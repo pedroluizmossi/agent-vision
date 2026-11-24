@@ -404,6 +404,22 @@ pub struct TaskCounts {
     pub review: u64,
 }
 
+/// Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
+/// e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct UsageRow {
+    /// Dia no fuso pedido, `AAAA-MM-DD`.
+    pub day: String,
+    pub agent: AgentKind,
+    pub model: Option<String>,
+    pub cwd: String,
+    pub tasks: u64,
+    pub failed: u64,
+    pub cost_usd: f64,
+    /// Soma do tempo de execução das tarefas que já terminaram.
+    pub duration_s: f64,
+}
+
 /// De quais projetos listar tarefas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectScope {

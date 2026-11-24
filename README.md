@@ -113,6 +113,11 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
   **Restaurar padrão** volta ao original.
 
+A tela **Uso** (`#/usage`, no cabeçalho) mostra custo, número de tarefas, taxa de falha e tempo
+de execução dos últimos 7, 30 ou 90 dias, com um gráfico por dia empilhado por projeto, agent ou
+modelo (os cinco maiores; o resto vira "Outros") e uma tabela com a média por tarefa. Período,
+agrupamento e métrica ficam no navegador (`av.usage`).
+
 A **paleta de comandos** (`Ctrl+K`, `⌘K` no macOS, ou o botão de busca no cabeçalho) navega
 para a visão geral, o quadro, as sessões, o quadro de um projeto ou uma tarefa recente (busca pelo
 prompt, id, agent ou função) e roda ações: delegar, presets, configurações, mostrar/ocultar a
@@ -327,6 +332,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
+| GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?}`; com `preset_id`, a função, as instruções e os limites vêm do preset |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |

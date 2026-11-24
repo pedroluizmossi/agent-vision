@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use chrono::Utc;
+
+use crate::model::UsageRow;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot};
@@ -265,6 +267,16 @@ impl Manager {
     }
 
     /// Contagem por status; `status` e `review` do filtro não se aplicam.
+    /// Uso dos últimos `days` dias (contando hoje) no fuso do cliente.
+    pub fn usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
+        let days = days.clamp(1, 366);
+        let offset = chrono::Duration::minutes(tz_offset_minutes.clamp(-14 * 60, 14 * 60).into());
+        let local_today = (Utc::now() + offset).date_naive();
+        let start = local_today - chrono::Days::new(u64::from(days - 1));
+        let since = start.and_hms_opt(0, 0, 0).expect("meia-noite").and_utc() - offset;
+        Ok(self.inner.store.usage(since, tz_offset_minutes.clamp(-14 * 60, 14 * 60))?)
+    }
+
     pub fn task_counts(&self, filter: &TaskFilter) -> Result<TaskCounts> {
         let filter = self.store_filter(filter)?;
         Ok(self.inner.store.task_counts(&filter)?)

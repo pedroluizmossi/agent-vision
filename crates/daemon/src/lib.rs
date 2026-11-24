@@ -155,6 +155,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/agents/{kind}/models", get(agent_models))
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/counts", get(task_counts))
+        .route("/api/stats/usage", get(usage_stats))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/tree", get(task_tree))
@@ -333,6 +334,19 @@ async fn task_counts(State(s): State<AppState>, Query(q): Query<FilterQuery>) ->
         Ok(filter) => respond(s.manager.task_counts(&filter)),
         Err(e) => manager_error(e),
     }
+}
+
+#[derive(Deserialize)]
+struct UsageQuery {
+    /// Quantos dias, contando hoje (padrão 30, máximo 366).
+    days: Option<u32>,
+    /// Minutos do fuso do cliente em relação ao UTC (UTC-3 = -180).
+    #[serde(default)]
+    tz_offset: i32,
+}
+
+async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
+    respond(s.manager.usage(q.days.unwrap_or(30), q.tz_offset))
 }
 
 async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
