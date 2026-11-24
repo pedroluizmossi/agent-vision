@@ -7,6 +7,7 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { CheckIcon, Trash2Icon } from "lucide-react";
 import { api, type PruneReport } from "@/api";
+import { WorktreesPanel } from "./WorktreesPanel";
 
 const AGES = [7, 30, 90, 180] as const;
 
@@ -94,6 +95,7 @@ export function MaintenancePanel() {
         {done && done.skipped > 0 && ` ${t("maintenance.skipped", { count: done.skipped })}`}
       </div>
       {error !== null && <p role="alert" className="text-failed text-sm">{error || t("maintenance.error")}</p>}
+      <WorktreesPanel />
     </>
   );
 }

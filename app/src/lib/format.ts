@@ -121,3 +121,20 @@ export function toolSummary(input: unknown): string {
   }
   return JSON.stringify(input);
 }
+
+/** Tamanho em bytes com a unidade adequada (kB, MB, GB), no idioma ativo. */
+export function bytes(n: number): string {
+  const units = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
+  let value = n;
+  let i = 0;
+  while (value >= 1000 && i < units.length - 1) {
+    value /= 1000;
+    i++;
+  }
+  return new Intl.NumberFormat(i18n.resolvedLanguage, {
+    style: "unit",
+    unit: units[i],
+    unitDisplay: "short",
+    maximumFractionDigits: value < 10 && i > 0 ? 1 : 0,
+  }).format(value);
+}

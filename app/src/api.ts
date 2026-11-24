@@ -334,6 +334,18 @@ export interface UsageRow {
   duration_s: number;
 }
 
+/** Espelha `OpenWorktree` e `WorktreeReport`. */
+export interface OpenWorktree {
+  task: Task;
+  size_bytes: number | null;
+  size_partial: boolean;
+}
+
+export interface WorktreeReport {
+  open: OpenWorktree[];
+  orphans: string[];
+}
+
 /** Espelha `PruneReport`. */
 export interface PruneReport {
   tasks: number;
@@ -464,6 +476,8 @@ export const api = {
   /** Fixa/desafixa e anota a tarefa. */
   annotateTask: (id: string, body: { pinned?: boolean; notes?: string }) =>
     request<Task>(`/tasks/${id}/annotate`, { method: "POST", body: JSON.stringify(body) }),
+  /** Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon. */
+  worktrees: () => request<WorktreeReport>("/worktrees"),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>

@@ -467,6 +467,23 @@ pub struct UsageRow {
     pub duration_s: f64,
 }
 
+/// Worktree aberta de uma tarefa, com o espaço que ocupa (`GET /api/worktrees`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenWorktree {
+    pub task: Task,
+    /// Bytes dos arquivos da worktree; `None` se a pasta sumiu.
+    pub size_bytes: Option<u64>,
+    /// A contagem parou no limite de arquivos: o tamanho real é maior.
+    pub size_partial: bool,
+}
+
+/// Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorktreeReport {
+    pub open: Vec<OpenWorktree>,
+    pub orphans: Vec<String>,
+}
+
 /// Resultado da limpeza de tarefas antigas (`POST /api/tasks/prune`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct PruneReport {
