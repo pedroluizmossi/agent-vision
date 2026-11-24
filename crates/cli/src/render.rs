@@ -856,6 +856,7 @@ mod tests {
             presets_updated: 1,
             templates_created: 0,
             templates_updated: 3,
+            projects_updated: 0,
             warnings: vec!["projeto /x não existe aqui".into()],
         };
         assert_eq!(

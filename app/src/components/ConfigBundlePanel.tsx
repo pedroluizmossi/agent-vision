@@ -68,6 +68,7 @@ export function ConfigBundlePanel() {
         {report && t("bundle.done", {
           presets: report.presets_created + report.presets_updated,
           templates: report.templates_created + report.templates_updated,
+          projects: report.projects_updated ?? 0,
         })}
       </div>
       {report && report.warnings.length > 0 && (

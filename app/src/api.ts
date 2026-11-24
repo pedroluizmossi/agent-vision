@@ -403,6 +403,7 @@ export interface ImportReport {
   presets_updated: number;
   templates_created: number;
   templates_updated: number;
+  projects_updated?: number;
   warnings: string[];
 }
 

@@ -104,7 +104,7 @@ test("importa presets e modelos de um arquivo JSON e mostra os avisos", async ()
   vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
   vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
   const imported = vi.spyOn(api, "importConfig").mockResolvedValue({
-    presets_created: 1, presets_updated: 1, templates_created: 1, templates_updated: 0,
+    presets_created: 1, presets_updated: 1, templates_created: 1, templates_updated: 0, projects_updated: 1,
     warnings: ["modelo Rodar testes: o projeto /x não está cadastrado aqui"],
   });
   vi.stubGlobal("WebSocket", class {
@@ -124,6 +124,6 @@ test("importa presets e modelos de um arquivo JSON e mostra os avisos", async ()
   const file = new File([JSON.stringify({ version: 1, presets: [], templates: [] })], "config.json", { type: "application/json" });
   fireEvent.change(input, { target: { files: [file] } });
   await waitFor(() => expect(imported).toHaveBeenCalledWith({ version: 1, presets: [], templates: [] }));
-  expect(await dialog.findByText("Importados 2 presets e 1 modelos.")).toBeTruthy();
+  expect(await dialog.findByText("Importados 2 presets, 1 modelos e as configurações de 1 projetos.")).toBeTruthy();
   expect(dialog.getByText(/o projeto \/x não está cadastrado/)).toBeTruthy();
 });
