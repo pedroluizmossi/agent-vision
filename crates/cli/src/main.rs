@@ -647,7 +647,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 println!("{}", serde_json::to_string_pretty(&tasks)?);
             } else {
                 for task in &tasks {
-                    println!("{} {}", render::short(task.id), task.status.as_str());
+                    match task.failure.filter(|_| task.status == av_core::TaskStatus::Failed) {
+                        Some(kind) => println!("{} {} ({})", render::short(task.id), task.status.as_str(), render::failure_hint(kind)),
+                        None => println!("{} {}", render::short(task.id), task.status.as_str()),
+                    }
                 }
             }
             let code = args::wait_code(&tasks);
