@@ -72,6 +72,17 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   nada. Subtarefas não entram na fila (o pai ocupa a vaga e as espera). `Manager::start_now`
   (`POST /api/tasks/{id}/start-now`, `av start`) marca a tarefa em `forced` e acorda o `Runner`
   (`force_wake`), que pula horário, dependência, pausa e vaga.
+- Teto diário: `Limits.max_daily_cost` (`AV_MAX_DAILY_COST`) e `ProjectDefaults.max_daily_cost` do
+  projeto; `submit_inner` recusa envios do usuário (sem pai) quando `spent_last_day` /
+  `project_spent_last_day` passam do teto.
+- `Manager::wait_tasks` (`POST /api/tasks/wait`, `av wait`) espera tarefas terminarem com prazo.
+  `Manager::activity` (`GET /api/tasks/activity`, `TaskActivity`) dá o último evento de cada tarefa;
+  o app marca as paradas com `lib/stall.ts` + `components/StallBadge.tsx` (limite `stallMinutes`).
+- Prompts favoritos: `Manager::favorite_prompts`/`set_favorite_prompts` (chave `favorite_prompts` em
+  `settings`, `GET`/`PUT /api/prompts/favorites`, `av favorites`); o `bundle.rs` também leva eles e as
+  regras de etiqueta.
+- `duplicate_preset`/`duplicate_template` (`POST /api/presets|templates/{id}/duplicate`) copiam com
+  nome livre (`copy_name`). `preset_usage` (`GET /api/stats/presets`) traz o uso de cada preset.
 - `orchestration.rs`: ferramentas que um agent usa para delegar a outros (`delegate`, `wait`,
   `result`, `send`, `cancel`, `merge`, `discard`, `list_agents`). A tabela `TOOLS` é a fonte
   única: dela saem o JSON Schema do MCP e a extensão do Oh My Pi (`omp_extension.ts`, embutida
@@ -113,7 +124,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `file_index` (arquivos do projeto para o `@arquivo` do Delegar, `GET /api/projects/{id}/file-index`),
   `create_worktree` (branch `av/<id>`), `review` (diff contra o commit de partida), `merge`
   (commit do que estiver solto + fast-forward ou commit de merge, sem sobrescrever mudanças
-  locais do projeto) e `remove_worktree`. O agent roda em `Task::run_dir()`, não em `spec.cwd`.
+  locais do projeto) e `remove_worktree`. `patch` gera o diff da worktree como `.patch`
+  (`Manager::task_patch`, `GET /api/tasks/{id}/patch`, `av diff --patch`, Baixar .patch no `ReviewDialog`). O agent roda em `Task::run_dir()`, não em `spec.cwd`.
 - `integrations.rs`: integrações embutidas (GitHub, Azure DevOps) atrás da trait `Integration`.
   A configuração (`IntegrationSettings`, tela Configurações → Integrações) fica na tabela
   `settings` do SQLite; `sources` decide quais valem para um projeto (GitHub pelo remote, Azure
@@ -139,7 +151,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   que o daemon conhece, nunca um caminho vindo do cliente.
 - `webhook.rs`: webhook de fim de tarefa. `serve` chama `webhook::spawn`, que segue o barramento e,
   na transição para um estado final, faz o POST (reqwest). Configuração na tabela `settings`
-  (`Manager::load_setting`/`save_setting`, chave `webhook`); o core continua sem rede.
+  (`Manager::load_setting`/`save_setting`, chave `webhook`); o core continua sem rede. A configuração
+  filtra por `projects` e `labels`.
 - `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
   `/api/projects/{id}/integrations` e `/work-items`.
 - `terminal.rs`: PTY (`portable-pty`) com a TUI interativa do agent, retomando a sessão
@@ -150,7 +163,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 
 `main.rs` (clap), `client.rs` (HTTP + WebSocket para o daemon; sobe o daemon se preciso),
 `render.rs` (saída colorida dos eventos, funções puras que devolvem `String`) e `watch.rs` (`av watch`,
-tabela ao vivo pelo WebSocket). IDs aceitam prefixo.
+tabela ao vivo pelo WebSocket). Filtros puros em `args.rs` (ex.: `keep_event` de `av logs --since`/`--only`).
+Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av projects`, `av pause`/`av resume`,
+`av favorites`. IDs aceitam prefixo.
 
 ### `app/` (frontend)
 
@@ -159,7 +174,7 @@ tabela ao vivo pelo WebSocket). IDs aceitam prefixo.
   `useProjects`, mutations). O WebSocket do daemon **só atualiza o cache** do Query; não crie
   estado paralelo.
 - `src/router.tsx` + `router-search.ts`: TanStack Router com hash history (`#/` visão geral,
-  `#/board` e `#/board/<projeto>` quadro, `#/tasks/<id>`, `#/sessions/<agent>/<id>`, `#/usage`, `#/live`, `#/tasks`, `#/projects/<id>`, `#/search?q=`, `#/compare?a=&b=`, `?filter=`).
+  `#/board` e `#/board/<projeto>` quadro, `#/tasks/<id>`, `#/sessions/<agent>/<id>`, `#/usage`, `#/live`, `#/tasks`, `#/projects/<id>`, `#/search?q=`, `#/compare?ids=` (`a`/`b` antigos ainda valem), `?filter=`).
 - `src/lib/task-chat.ts` + `transcript.ts`: cada tarefa é um chat do TanStack AI (`useChat`). O
   transcript é derivado dos eventos e entregue como `MESSAGES_SNAPSHOT`. Enviar mensagem chama
   `POST /tasks/{id}/messages`.
@@ -181,7 +196,7 @@ tabela ao vivo pelo WebSocket). IDs aceitam prefixo.
   `src/test/code-editor-stub.tsx`), `Transcript`, `DelegateDialog`, `ReviewDialog` + `FilePatch` (diff da worktree com comentários por linha; numeração e mensagem
   em `lib/review-comments.ts`), `WorkItems` (seletor e link
   de issue/work item), `SettingsDialog` (com `IntegrationsSettings`),
-  `AddProjectDialog`, `CommandPalette` (paleta `Ctrl+K` e ajuda de atalhos; diálogos com gatilho próprio abrem por `useCommand`/`runCommand` de `lib/commands.ts`), `Dashboard` (tela inicial; blocos da lista `HOME_BLOCKS` em `lib/layout.ts`, entre eles o Delegar rápido, que envia com `useSubmitTask` e os padrões das preferências, e o desempenho por agent e modelo, agregado em `lib/agent-stats.ts` a partir de `useUsage(30)`), `TemplatesDialog` (modelos de tarefa, aberto pela paleta; `DelegateDialog` salva e aplica modelos), `DailySummaryDialog` (botão Resumo da visão geral; texto em `lib/daily-summary.ts`), `ProjectView` (tela `#/projects/<id>`, aberta pelo menu do projeto e pela paleta), `TaskTable` (tela `#/tasks`, ordenação em `lib/task-table.ts`), `LiveWall` (tela `#/live`, linhas de `lib/live.ts` a partir de `useTaskActivity`), `CompareView` (tela `#/compare?a=&b=`, candidatos e arquivos unidos em `lib/compare.ts`), `SearchView` (tela `#/search?q=`, `GET /api/search` e `GET /api/sessions/search` com `useSessionSearch` de `lib/sessions.ts`), `UsageView` (tela `#/usage`: custo e tarefas por dia, agregados em `lib/usage.ts` a partir de `GET /api/stats/usage`) e `Board` (quadro kanban; colunas, filtros e regras de soltar em `src/lib/board.ts`; o modo de seleção guarda só um Set de ids em memória, e as regras e o resumo das ações em massa ficam em `src/lib/bulk.ts`, executados por `useBulkActions` em `lib/task-actions.ts`).
+  `AddProjectDialog`, `CommandPalette` (paleta `Ctrl+K` e ajuda de atalhos; diálogos com gatilho próprio abrem por `useCommand`/`runCommand` de `lib/commands.ts`), `Dashboard` (tela inicial; blocos da lista `HOME_BLOCKS` em `lib/layout.ts`, entre eles o Delegar rápido, que envia com `useSubmitTask` e os padrões das preferências, e o desempenho por agent e modelo, agregado em `lib/agent-stats.ts` a partir de `useUsage(30)`), `TemplatesDialog` (modelos de tarefa, aberto pela paleta; `DelegateDialog` salva e aplica modelos), `DailySummaryDialog` (botão Resumo da visão geral; texto em `lib/daily-summary.ts`), `ProjectView` (tela `#/projects/<id>`, aberta pelo menu do projeto e pela paleta), `TaskTable` (tela `#/tasks`; filtros na URL por `router-search.ts`, ordenação, `filterTable` e CSV `tableCsv` em `lib/task-table.ts`), `LiveWall` (tela `#/live`, linhas de `lib/live.ts` a partir de `useTaskActivity`), `CompareView` (tela `#/compare?ids=`, até 4 tarefas, destaques por `winners`, candidatos e arquivos unidos em `lib/compare.ts`), `SearchView` (tela `#/search?q=`, `GET /api/search` e `GET /api/sessions/search` com `useSessionSearch` de `lib/sessions.ts`), `UsageView` (tela `#/usage`: custo e tarefas por dia, agregados em `lib/usage.ts` a partir de `GET /api/stats/usage`) e `Board` (quadro kanban; colunas, filtros e regras de soltar em `src/lib/board.ts`; o modo de seleção guarda só um Set de ids em memória, e as regras e o resumo das ações em massa ficam em `src/lib/bulk.ts`, executados por `useBulkActions` em `lib/task-actions.ts`).
   A aba Manutenção (`MaintenancePanel`) limpa tarefas antigas por `POST /api/tasks/prune` e mostra o
   `WorktreesPanel` (`GET /api/worktrees`, `Manager::worktree_report`).
   A aba Sistema do `SettingsDialog` é só leitura e vem de `GET /api/system`; não entra em
@@ -189,6 +204,13 @@ tabela ao vivo pelo WebSocket). IDs aceitam prefixo.
   `PresetsDialog` (botão no cabeçalho) cria e edita presets pela API; no `DelegateDialog`, o
   campo "Preset ou função" casa o texto com o nome de um preset e, se casar, envia `preset_id`.
   Os dois diálogos escolhem modelo e esforço com o mesmo `ModelFields`, que lê o catálogo da CLI.
+  Outras peças: `Onboarding` (primeiros passos na visão geral), `ProjectHealth` na `ProjectView`
+  (`lib/project-health.ts`), calendário da `UsageView` (`lib/usage-calendar.ts`), `DndButton`
+  (não perturbe, `lib/dnd.ts`, respeitado por `lib/notify.ts`), lembrete do resumo diário
+  (`lib/summary-reminder.ts`, `summaryTime`), `FollowUpButton` (continuar em tarefa nova,
+  `lib/follow-up.ts`), aviso de pedido repetido no Delegar (`lib/duplicate-prompt.ts`),
+  `LabelRulesSettings`, `SpecPreview` (prévia do envio, com as etiquetas automáticas), `lib/timeout.ts`
+  (tempo máximo) e `summarizeTree` (`lib/task-tree.ts`, custo e progresso da árvore nos cartões do `Board`).
 - Layout ajustável: o shell (`router.tsx`) usa `Resizable` do ui-sdk com `layoutStorage`; a visão
   geral monta os blocos pelo `HomeLayout` e edita com o primitivo `blocks`
   (`components/board/blocks.ts`), que reordena dentro e entre zonas, inclusive pelo teclado.
