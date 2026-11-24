@@ -65,4 +65,5 @@ test("comparar agents manda o mesmo pedido isolado para cada CLI e abre a compar
   expect(submit.mock.calls[0][0]).toMatchObject({ agent: "claude_code", isolated: true, prompt: "trocar o hash de senha" });
   expect(submit.mock.calls[1][0]).toMatchObject({ agent: "codex", isolated: true, prompt: "trocar o hash de senha" });
   await waitFor(() => expect(router.state.location.pathname).toBe("/compare"));
+  expect(router.state.location.search).toEqual({ ids: "10000000-2222-3333-4444-555555555555,20000000-2222-3333-4444-555555555555" });
 });
