@@ -306,7 +306,10 @@ fn save_text(root: &Path, path: &str, body: SaveBody) -> Result<Document, FileEr
     let mut file = File::from(fs::openat(&dir, temp.as_str(), flags, Mode::RUSR | Mode::WUSR)?);
     let result = (|| {
         file.write_all(body.text.as_bytes())?;
-        fs::fchmod(&file, Mode::from_raw_mode(meta.mode() & 0o777))?;
+        // `RawMode` é u32 no Linux e u16 no macOS; as permissões (0o777) cabem nos dois.
+        #[allow(clippy::unnecessary_cast)]
+        let mode = (meta.mode() & 0o777) as fs::RawMode;
+        fs::fchmod(&file, Mode::from_raw_mode(mode))?;
         file.sync_all()?;
         if current_revision(&dir, name)? != body.revision {
             return Err(FileError::Conflict);
