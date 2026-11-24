@@ -88,7 +88,7 @@ function AppShell() {
       )}
 
       <main className="grid min-h-0 flex-1 grid-rows-[minmax(0,40%)_minmax(0,1fr)] min-[720px]:grid-cols-[minmax(250px,300px)_minmax(0,1fr)] min-[720px]:grid-rows-[minmax(0,1fr)]">
-        <ProjectSidebar disabled={connection !== "online"} />
+        <ProjectSidebar disabled={connection !== "online"} indicator={appearance.activityIndicator} />
         <Outlet />
       </main>
     </div>

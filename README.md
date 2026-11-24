@@ -83,7 +83,7 @@ expandir as chamadas de ferramenta.
 agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex resume <id>`).
 O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
 Clicar de novo na mesma sessão reaproveita o terminal aberto. **Fechar terminal** encerra o
-processo. O terminal é renderizado com [ghostty-web](https://github.com/coder/ghostty-web).
+processo. O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
 
 > **Wayland/NVIDIA:** o WebKitGTK pode derrubar a janela com
 > `Error 71 (Protocol error) dispatching to Wayland display`. O app define
@@ -135,6 +135,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/projects`                | projetos cadastrados                        |
 | POST   | `/projects`                | cadastra `{path, name?}` (409 se já existe) |
 | DELETE | `/projects/{id}`           | remove o projeto da lista                   |
+| GET    | `/projects/{id}/git`       | branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório) |
 | GET    | `/ws`                      | WebSocket com `task_updated`, `task_event`, `task_deleted` e `projects_changed` |
 
 ### Segurança

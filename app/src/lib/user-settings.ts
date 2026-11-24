@@ -7,6 +7,7 @@ export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
 export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
+export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
 export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
 
 export type Theme = (typeof THEMES)[number];
@@ -16,6 +17,7 @@ export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
+export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
 export type CodeFontSize = (typeof CODE_FONT_SIZES)[number];
 export type LanguagePreference = "en" | "pt-BR" | "system";
 export type DefaultAutonomy = Exclude<Autonomy, "full">;
@@ -29,6 +31,7 @@ export type UserSettings = {
   radius: Radius;
   reduceMotion: ReduceMotion;
   codeFontSize: CodeFontSize;
+  activityIndicator: ActivityIndicator;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -45,6 +48,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   radius: "none",
   reduceMotion: "system",
   codeFontSize: "13",
+  activityIndicator: "count",
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -85,6 +89,7 @@ export function loadUserSettings(): UserSettings {
     radius: oneOf(RADII, values.radius, d.radius),
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
+    activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
   };

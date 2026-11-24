@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 import {
@@ -8,18 +9,20 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
+import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
-import { ChevronRightIcon, FolderIcon, FolderPlusIcon, FolderXIcon, RotateCwIcon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, RotateCwIcon } from "lucide-react";
 import { AGENT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
-import { useAddProject, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
+import { useAddProject, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
+import { terminalsQuery } from "@/lib/terminals";
+import type { ActivityIndicator } from "@/lib/user-settings";
 import { basename, duration, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { hasDesktopSessionApi, useProjectSessions, type LocalSession } from "@/lib/sessions";
@@ -40,36 +43,61 @@ export function filterCount(counts: TaskCounts | undefined, filter: Filter): num
   return Object.values(counts).reduce((sum, n) => sum + n, 0);
 }
 
-type Group = { key: string; project?: Project; cwd: string; tasks: Task[]; sessions: LocalSession[] };
+type Group = {
+  key: string;
+  project?: Project;
+  cwd: string;
+  tasks: Task[];
+  sessions: LocalSession[];
+  activeTasks: number;
+  activeSessions: number;
+};
 
-function groups(projects: Project[], tasks: Task[], sessions: LocalSession[], locale: string | undefined): Group[] {
+/** A session counts as active with an open terminal or when its history changed recently. */
+export const RECENT_SESSION_MS = 5 * 60_000;
+
+function groups(
+  projects: Project[],
+  tasks: Task[],
+  filter: Filter,
+  sessions: LocalSession[],
+  isSessionActive: (session: LocalSession) => boolean,
+  locale: string | undefined,
+): Group[] {
+  const group = (key: string, cwd: string, project?: Project): Group =>
+    ({ key, project, cwd, tasks: [], sessions: [], activeTasks: 0, activeSessions: 0 });
   const registered = new Map<string, Group>(
-    projects.map((p) => [p.id, { key: p.id, project: p, cwd: p.path, tasks: [], sessions: [] }]),
+    projects.map((p) => [p.id, group(p.id, p.path, p)]),
   );
   const outside = new Map<string, Group>();
+  const shown = new Set(applyFilter(tasks, filter));
   for (const task of tasks) {
     const project = projectOf(task.cwd, projects);
-    if (project) {
-      registered.get(project.id)!.tasks.push(task);
-      continue;
+    let target = project && registered.get(project.id);
+    if (!target) {
+      const cwd = task.cwd.replace(/\/+$/, "") || "/";
+      target = outside.get(cwd);
+      if (!target) outside.set(cwd, (target = group(`cwd:${cwd}`, cwd)));
     }
-    const cwd = task.cwd.replace(/\/+$/, "") || "/";
-    let group = outside.get(cwd);
-    if (!group) outside.set(cwd, (group = { key: `cwd:${cwd}`, cwd, tasks: [], sessions: [] }));
-    group.tasks.push(task);
+    if (shown.has(task)) target.tasks.push(task);
+    if (!isTerminal(task.status)) target.activeTasks++;
   }
   for (const session of sessions) {
     const project = projectOf(session.cwd, projects);
-    if (project) registered.get(project.id)!.sessions.push(session);
+    const target = project && registered.get(project.id);
+    if (!target) continue;
+    target.sessions.push(session);
+    if (isSessionActive(session)) target.activeSessions++;
   }
   const byName = (a: Group, b: Group) =>
     (a.project?.name ?? basename(a.cwd)).localeCompare(b.project?.name ?? basename(b.cwd), locale);
-  return [...[...registered.values()].sort(byName), ...[...outside.values()].sort(byName)];
+  const visibleOutside = [...outside.values()].filter((g) => g.tasks.length > 0);
+  return [...[...registered.values()].sort(byName), ...visibleOutside.sort(byName)];
 }
 
 const SESSION_FILTERS = ["all", "claude_code", "codex", "omp"] as const;
 
-export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
+export function ProjectSidebar({ disabled, indicator = "count" }: { disabled?: boolean; indicator?: ActivityIndicator }) {
   const { t, i18n } = useTranslation();
   const tasks = useTasks();
   const counts = useTaskCounts();
@@ -81,7 +109,14 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
   const desktop = hasDesktopSessionApi();
   const [agent, setAgent] = useState("all");
   const local = (sessions.data?.sessions ?? []).filter((s) => agent === "all" || s.agent === agent);
-  const list = groups(projects.data ?? [], applyFilter(tasks.data ?? [], filter), local, i18n.resolvedLanguage);
+  const terminals = useQuery({ ...terminalsQuery, enabled: desktop });
+  const now = useNow(30_000);
+  const live = new Set(
+    (terminals.data ?? []).filter((term) => term.exit_code == null && term.session_id).map((term) => `${term.agent}:${term.session_id}`),
+  );
+  const isSessionActive = (s: LocalSession) =>
+    live.has(`${s.agent}:${s.id}`) || (!s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
+  const list = groups(projects.data ?? [], tasks.data ?? [], filter, local, isSessionActive, i18n.resolvedLanguage);
   const selected = list.find((group) =>
     group.tasks.some((task) => task.id === params.taskId) ||
     group.sessions.some((session) => session.id === params.sessionId && session.agent === params.agent),
@@ -163,7 +198,7 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
           <p className="text-muted-fg p-4 text-center text-sm">{t("sidebar.noMatchingProjects")}</p>
         )}
         {list.map((group) => (
-          <ProjectGroup key={group.key} group={group} initiallyOpen={group === (selected ?? list[0])} />
+          <ProjectGroup key={group.key} group={group} indicator={indicator} initiallyOpen={group === (selected ?? list[0])} />
         ))}
         {tasks.hasNextPage && (
           <Button
@@ -180,26 +215,74 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
   );
 }
 
-function ProjectGroup({ group, initiallyOpen }: { group: Group; initiallyOpen: boolean }) {
+function ProjectGroup({ group, indicator, initiallyOpen }: { group: Group; indicator: ActivityIndicator; initiallyOpen: boolean }) {
   const { t } = useTranslation();
-  const { project, cwd, tasks, sessions } = group;
+  const { project, cwd } = group;
   const name = project?.name ?? basename(cwd);
   const [open, setOpen] = useState<boolean>();
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const addProject = useAddProject();
+
+  const onAction = (value: unknown) => {
+    if (value === "copy-path") {
+      navigator.clipboard.writeText(cwd).then(
+        () => toast.success(t("sidebar.pathCopied")),
+        (e: Error) => toast.error(t("sidebar.copyError"), { description: e.message }),
+      );
+    } else if (value === "add") {
+      addProject.mutateAsync(cwd).catch((e: Error) =>
+        toast.error(t("projects.addError"), { description: e.message }),
+      );
+    } else if (value === "remove") {
+      setConfirmRemove(true);
+    }
+  };
 
   return (
     <Collapsible open={open ?? initiallyOpen} onOpenChange={setOpen} className="border-line rounded-lg border">
-      <div className="flex items-center gap-1 pr-1">
-        <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
-          <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
-          <FolderIcon aria-hidden className={cx("size-4 shrink-0", project ? "text-muted-fg" : "text-muted-fg/50")} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{name}</span>
-            <span className="text-muted-fg block truncate text-xs">{project ? cwd : t("sidebar.outsideProjects", { path: cwd })}</span>
-          </span>
-          <span className="text-muted-fg shrink-0 text-xs tabular-nums" aria-hidden>{tasks.length + sessions.length}</span>
-        </CollapsibleTrigger>
-        {project ? <RemoveProjectButton project={project} /> : <AddCwdButton cwd={cwd} />}
-      </div>
+      <Menu onAction={onAction}>
+        <MenuContextTrigger className="group/header flex items-center gap-1 pr-1">
+          <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
+            <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+            <FolderIcon aria-hidden className={cx("size-4 shrink-0", project ? "text-muted-fg" : "text-muted-fg/50")} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{name}</span>
+              {project ? <GitSummary project={project} /> : (
+                <span className="text-muted-fg block truncate text-xs">{t("sidebar.outsideProjects", { path: cwd })}</span>
+              )}
+            </span>
+            <Activity group={group} indicator={indicator} />
+          </CollapsibleTrigger>
+          <MenuTrigger
+            aria-label={t("sidebar.projectOptions", { name })}
+            title={t("sidebar.projectOptionsHint")}
+            className="text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 opacity-0 shadow-none group-hover/header:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
+          >
+            <EllipsisIcon aria-hidden className="size-3.5" />
+          </MenuTrigger>
+        </MenuContextTrigger>
+        <MenuContent className="min-w-44">
+          <MenuItem value="copy-path">
+            <CopyIcon aria-hidden className="size-3.5" />
+            {t("sidebar.copyPath")}
+          </MenuItem>
+          {project ? (
+            <>
+              <MenuSeparator />
+              <MenuItem value="remove" className="text-failed">
+                <FolderXIcon aria-hidden className="size-3.5" />
+                {t("sidebar.removeProject")}
+              </MenuItem>
+            </>
+          ) : (
+            <MenuItem value="add" disabled={addProject.isPending}>
+              <FolderPlusIcon aria-hidden className="size-3.5" />
+              {t("sidebar.addAsProject")}
+            </MenuItem>
+          )}
+        </MenuContent>
+      </Menu>
+      {project && <RemoveProjectDialog project={project} open={confirmRemove} onOpenChange={setConfirmRemove} />}
       <CollapsiblePanel className="space-y-2 px-2 pb-2">
         <GroupItems group={group} label={project ? name : cwd} />
       </CollapsiblePanel>
@@ -207,40 +290,85 @@ function ProjectGroup({ group, initiallyOpen }: { group: Group; initiallyOpen: b
   );
 }
 
-function AddCwdButton({ cwd }: { cwd: string }) {
+function GitSummary({ project }: { project: Project }) {
   const { t } = useTranslation();
-  const addProject = useAddProject();
+  const git = useProjectGit(project.id).data;
+  if (!git) return <span className="text-muted-fg block truncate text-xs">{project.path}</span>;
+
+  const changes = git.staged + git.unstaged + git.untracked + git.conflicted;
+  const ref = git.branch ?? (git.head ? t("sidebar.git.detached", { id: git.head.short_id }) : t("sidebar.git.noBranch"));
+  const details = [
+    project.path,
+    git.head && t("sidebar.git.lastCommit", { id: git.head.short_id, summary: git.head.summary }),
+    changes === 0
+      ? t("sidebar.git.clean")
+      : [
+          git.staged && t("sidebar.git.staged", { count: git.staged }),
+          git.unstaged && t("sidebar.git.unstaged", { count: git.unstaged }),
+          git.untracked && t("sidebar.git.untracked", { count: git.untracked }),
+          git.conflicted && t("sidebar.git.conflicted", { count: git.conflicted }),
+        ].filter(Boolean).join(" · "),
+    git.upstream && t("sidebar.git.upstream", { upstream: git.upstream, ahead: git.ahead, behind: git.behind }),
+  ].filter(Boolean).join("\n");
+
   return (
-    <Button
-      aria-label={t("sidebar.addDirectoryAsProject", { path: cwd })}
-      title={t("sidebar.addAsProject")}
-      disabled={addProject.isPending}
-      onClick={() =>
-        addProject.mutateAsync(cwd).catch((e: Error) =>
-          toast.error(t("projects.addError"), { description: e.message }),
-        )
-      }
-      className="size-7 shrink-0 p-0"
-    >
-      <FolderPlusIcon aria-hidden className="size-3.5" />
-    </Button>
+    <span data-git title={details} className="text-muted-fg flex min-w-0 items-center gap-1.5 text-xs">
+      <span className="sr-only">{details}</span>
+      <GitBranchIcon aria-hidden className="size-3 shrink-0" />
+      <span aria-hidden className="min-w-0 truncate font-mono">{ref}</span>
+      {changes > 0 && (
+        <span aria-hidden className={cx("shrink-0 tabular-nums", git.conflicted ? "text-failed" : "text-cancelled")}>
+          ±{changes}
+        </span>
+      )}
+      {git.ahead > 0 && <span aria-hidden className="shrink-0 tabular-nums">↑{git.ahead}</span>}
+      {git.behind > 0 && <span aria-hidden className="shrink-0 tabular-nums">↓{git.behind}</span>}
+    </span>
   );
 }
 
-function RemoveProjectButton({ project }: { project: Project }) {
+function Activity({ group, indicator }: { group: Group; indicator: ActivityIndicator }) {
+  const { t, i18n } = useTranslation();
+  const { activeTasks, activeSessions } = group;
+  if (activeTasks === 0 && activeSessions === 0) return null;
+  const items = [
+    activeTasks > 0 && { key: "tasks", count: activeTasks, label: t("sidebar.activeTasks", { count: activeTasks }), dot: "bg-running", badge: "bg-running/15 text-running" },
+    activeSessions > 0 && { key: "sessions", count: activeSessions, label: t("sidebar.activeSessions", { count: activeSessions }), dot: "bg-primary", badge: "bg-primary/15 text-primary" },
+  ].filter((item) => !!item);
+  const label = items.map((item) => item.label).join(" · ");
+
+  return (
+    <span data-activity={indicator} title={label} className="flex shrink-0 items-center gap-1">
+      <span className="sr-only">{label}</span>
+      {items.map((item) =>
+        indicator === "dot" ? (
+          <span
+            key={item.key}
+            aria-hidden
+            className={cx("size-2 rounded-full", item.dot, item.key === "tasks" && "animate-pulse motion-reduce:animate-none")}
+          />
+        ) : (
+          <span key={item.key} aria-hidden className={cx("min-w-5 rounded-full px-1.5 text-center text-xs font-medium tabular-nums", item.badge)}>
+            {item.count.toLocaleString(i18n.resolvedLanguage)}
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
+function RemoveProjectDialog({ project, open, onOpenChange }: { project: Project; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
   const removeProject = useRemoveProject();
   return (
-    <AlertDialog onOpenChange={(open, details) => {
-      if (!open && details.returnValue === "confirm") {
+    <AlertDialog open={open} onOpenChange={(next, details) => {
+      onOpenChange(next);
+      if (!next && details.returnValue === "confirm") {
         removeProject.mutateAsync(project.id).catch((e: Error) =>
           toast.error(t("sidebar.removeError"), { description: e.message }),
         );
       }
     }}>
-      <AlertDialogTrigger aria-label={t("sidebar.removeNamedProject", { name: project.name })} title={t("sidebar.removeProject")} className="size-7 shrink-0 p-0">
-        <FolderXIcon aria-hidden className="size-3.5" />
-      </AlertDialogTrigger>
       <AlertDialogBackdrop />
       <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
         <AlertDialogTitle className="text-lg font-semibold">{t("sidebar.removeConfirmTitle", { name: project.name })}</AlertDialogTitle>
@@ -256,16 +384,70 @@ function RemoveProjectButton({ project }: { project: Project }) {
   );
 }
 
+export const SIDEBAR_PAGE = 10;
+
+/** Shows the first items of a long list, growing on demand, and always keeps the selected item visible. */
+function useLimited<T>(items: T[], selectedIndex: number) {
+  const [limit, setLimit] = useState(SIDEBAR_PAGE);
+  const shown = Math.min(items.length, Math.max(limit, selectedIndex + 1));
+  return {
+    visible: items.slice(0, shown),
+    remaining: items.length - shown,
+    more: () => setLimit(shown + SIDEBAR_PAGE * 2),
+    less: shown > SIDEBAR_PAGE ? () => setLimit(SIDEBAR_PAGE) : undefined,
+  };
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Collapsible defaultOpen>
+      <CollapsibleTrigger className="group text-muted-fg hover:text-fg flex w-full items-center gap-1 px-1 pt-1 text-left text-xs font-medium">
+        <ChevronRightIcon aria-hidden className="size-3 shrink-0 group-data-open:rotate-90" />
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="space-y-2 pt-2">{children}</CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+function ShowMore({ remaining, more, less }: { remaining: number; more: () => void; less?: () => void }) {
+  const { t } = useTranslation();
+  if (remaining <= 0 && !less) return null;
+  return (
+    <div className="flex gap-2">
+      {remaining > 0 && (
+        <Button onClick={more} className="flex-1 text-xs">
+          {t("sidebar.showMore", { count: remaining })}
+        </Button>
+      )}
+      {less && (
+        <Button onClick={less} className="flex-1 text-xs">
+          {t("sidebar.showLess")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function GroupItems({ group, label }: { group: Group; label: string }) {
+  const { project } = group;
+  return (
+    <>
+      <TaskItems tasks={group.tasks} label={label} />
+      {project && <SessionItems sessions={group.sessions} label={label} />}
+    </>
+  );
+}
+
+function TaskItems({ tasks, label }: { tasks: Task[]; label: string }) {
   const { t: translate } = useTranslation();
-  const { project, tasks, sessions } = group;
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const now = useNow();
+  const page = useLimited(tasks, tasks.findIndex((t) => t.id === params.taskId));
 
   return (
-    <>
-        <h3 className="text-muted-fg px-1 pt-1 text-xs font-medium">{translate("sidebar.taskCount", { count: tasks.length })}</h3>
+    <Section title={translate("sidebar.taskCount", { count: tasks.length })}>
         {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noTasks")}</p> : (
           <Listbox
             aria-label={translate("sidebar.projectTasks", { name: label })}
@@ -276,7 +458,7 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
               navigate({ to: "/tasks/$taskId", params: { taskId: id }, search: (s) => s })
             }
           >
-            {tasks.map((t) => (
+            {page.visible.map((t) => (
               <ListboxItem
                 key={t.id}
                 value={t.id}
@@ -310,9 +492,23 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
             ))}
           </Listbox>
         )}
-        {project && (
-          <>
-            <h3 className="text-muted-fg px-1 pt-1 text-xs font-medium">{translate("sidebar.sessionCount", { count: sessions.length })}</h3>
+        <ShowMore {...page} />
+    </Section>
+  );
+}
+
+function SessionItems({ sessions, label }: { sessions: LocalSession[]; label: string }) {
+  const { t: translate } = useTranslation();
+  const params = useParams({ strict: false });
+  const navigate = useNavigate();
+  const now = useNow();
+  const page = useLimited(
+    sessions,
+    sessions.findIndex((s) => s.id === params.sessionId && s.agent === params.agent),
+  );
+
+  return (
+    <Section title={translate("sidebar.sessionCount", { count: sessions.length })}>
             {sessions.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noSessions")}</p> : (
               <Listbox
                 aria-label={translate("sidebar.projectSessions", { name: label })}
@@ -328,7 +524,7 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
                   });
                 }}
               >
-                {sessions.map((session) => {
+                {page.visible.map((session) => {
                   const title = session.title || translate("sidebar.untitledSession");
                   const date = new Date(session.updated_at_ms).toISOString();
                   return (
@@ -349,8 +545,7 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
                 })}
               </Listbox>
             )}
-          </>
-        )}
-    </>
+            <ShowMore {...page} />
+    </Section>
   );
 }

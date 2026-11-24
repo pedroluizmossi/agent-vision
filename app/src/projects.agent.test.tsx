@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Project, type Task } from "@/api";
+import { SIDEBAR_PAGE } from "@/components/ProjectSidebar";
 import { TASK_PAGE } from "@/lib/daemon";
 import { createAppRouter } from "@/router";
 
@@ -130,14 +131,33 @@ test("carrega tarefas mais antigas a partir da última da página", async () => 
     return all.slice(start, start + limit);
   });
   renderApp();
-  const list = await screen.findByRole("listbox", { name: "Tarefas — app" });
-  expect(within(list).getAllByRole("option")).toHaveLength(TASK_PAGE);
+  await screen.findByRole("listbox", { name: "Tarefas — app" });
+  await screen.findByRole("button", { name: `Mostrar mais ${TASK_PAGE - SIDEBAR_PAGE}` });
 
   const more = await agent.act({ steps: [{ ref: "Carregar tarefas mais antigas", action: "press" }] });
   expect(more.ok, more.error?.message).toBe(true);
-  await waitFor(() => expect(within(list).getAllByRole("option")).toHaveLength(all.length));
+  await screen.findByRole("button", { name: `Mostrar mais ${all.length - SIDEBAR_PAGE}` });
   expect(tasks).toHaveBeenLastCalledWith(TASK_PAGE, all[TASK_PAGE - 1]!.id);
   expect(screen.queryByRole("button", { name: "Carregar tarefas mais antigas" })).toBeNull();
+});
+
+test("a lateral pagina e recolhe as tarefas de um projeto", async () => {
+  const all = Array.from({ length: SIDEBAR_PAGE * 3 + 5 }, (_, i) => makeTask(i));
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue(all);
+  renderApp();
+  const list = await screen.findByRole("listbox", { name: "Tarefas — app" });
+  expect(within(list).getAllByRole("option")).toHaveLength(SIDEBAR_PAGE);
+
+  fireEvent.click(screen.getByRole("button", { name: `Mostrar mais ${all.length - SIDEBAR_PAGE}` }));
+  expect(within(list).getAllByRole("option")).toHaveLength(SIDEBAR_PAGE * 3);
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar mais 5" }));
+  expect(within(list).getAllByRole("option")).toHaveLength(all.length);
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar menos" }));
+  expect(within(list).getAllByRole("option")).toHaveLength(SIDEBAR_PAGE);
+
+  fireEvent.click(screen.getByRole("button", { name: `Tarefas · ${all.length}` }));
+  await waitFor(() => expect(screen.queryByRole("listbox", { name: "Tarefas — app" })).toBeNull());
 });
 
 test("excluir uma tarefa pede confirmação e só então apaga", async () => {
@@ -167,4 +187,64 @@ test("excluir uma tarefa pede confirmação e só então apaga", async () => {
   const list = await screen.findByRole("listbox", { name: "Tarefas — app" });
   await waitFor(() => expect(within(list).queryByText(task.prompt)).toBeNull());
   expect(within(list).getByText(other.prompt)).toBeTruthy();
+});
+
+test("o menu de opções do projeto remove após confirmação", async () => {
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  const remove = vi.spyOn(api, "removeProject").mockResolvedValue(undefined);
+  renderApp();
+  await screen.findByRole("button", { name: "Opções de app" });
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Projeto app" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Remover projeto" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Remover app?" });
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Remover projeto" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(project.id));
+});
+
+test("o projeto mostra só a quantidade de tarefas ativas, como número ou indicador", async () => {
+  const running = { ...makeTask(1), status: "running" as const };
+  const queued = { ...makeTask(2), status: "queued" as const };
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([running, queued, makeTask(3), makeTask(4)]);
+  renderApp();
+  const header = await screen.findByRole("button", { name: "Projeto app" });
+  await waitFor(() => expect(header.querySelector("[data-activity=count]")?.textContent).toContain("2 tarefas ativas"));
+  expect(within(header).queryByText("4")).toBeNull();
+  cleanup();
+
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", activityIndicator: "dot" }));
+  renderApp();
+  const again = await screen.findByRole("button", { name: "Projeto app" });
+  await waitFor(() => expect(again.querySelector("[data-activity=dot]")).not.toBeNull());
+  expect(again.querySelector("[data-activity=dot]")?.textContent).toBe("2 tarefas ativas");
+});
+
+test("o cabeçalho do projeto mostra a branch, as mudanças locais e a distância do remoto", async () => {
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  const git = vi.spyOn(api, "projectGit").mockResolvedValue({
+    root: project.path,
+    branch: "feat/git",
+    head: { id: "abc1234def", short_id: "abc1234", summary: "feat: git na lateral", author: "Dev", time: "2026-11-24T00:00:00Z" },
+    upstream: "origin/feat/git",
+    ahead: 2,
+    behind: 1,
+    staged: 1,
+    unstaged: 2,
+    untracked: 0,
+    conflicted: 0,
+  });
+  renderApp();
+  const header = await screen.findByRole("button", { name: "Projeto app" });
+  await waitFor(() => expect(header.querySelector("[data-git]")).not.toBeNull());
+  expect(git).toHaveBeenCalledWith(project.id);
+  const summary = header.querySelector("[data-git]")!;
+  expect(summary.textContent).toContain("feat/git");
+  expect(summary.textContent).toContain("±3");
+  expect(summary.textContent).toContain("↑2");
+  expect(summary.textContent).toContain("↓1");
+  expect(summary.getAttribute("title")).toContain("1 preparada · 2 modificadas");
+  expect(summary.getAttribute("title")).toContain("origin/feat/git: 2 à frente, 1 atrás");
 });

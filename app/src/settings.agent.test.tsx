@@ -48,31 +48,37 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
     expect(result.ok, result.error?.message).toBe(true);
   });
   await screen.findByRole("dialog", { name: "Configurações" });
-  const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
   const option = (ref: string, label: string) => {
+    const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
     const item = controls.find((entry) => entry.label === ref)?.items?.find((item) => item.label === label);
     expect(item, `${ref}: ${label}`).toBeDefined();
     return { ref, action: "setValue" as const, args: [item!.label] };
   };
-  const steps = [
-    option("Modo", "Escuro"),
-    option("Tema", "Alto contraste"),
-    option("Cor de destaque", "Verde"),
-    option("Tamanho da fonte", "Grande"),
-    option("Densidade", "Compacta"),
-    option("Arredondamento", "Médio"),
-    option("Fonte do código e do terminal", "15"),
-    option("Reduzir animações", "Sempre"),
-    option("Agent padrão", "Oh My Pi"),
-    option("Autonomia padrão", "Somente leitura"),
-    { ref: "Salvar configurações", action: "press" },
-  ] satisfies Parameters<typeof agent.act>[0]["steps"];
-  for (const step of steps) {
-    await act(async () => {
+  const run = async (step: Parameters<typeof agent.act>[0]["steps"][number]) =>
+    act(async () => {
       const result = await agent.act({ steps: [step] });
       expect(result.ok, result.error?.message).toBe(true);
     });
-  }
+  const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+
+  openTab("Aparência");
+  for (const [ref, label] of [
+    ["Modo", "Escuro"],
+    ["Tema", "Alto contraste"],
+    ["Cor de destaque", "Verde"],
+    ["Tamanho da fonte", "Grande"],
+    ["Densidade", "Compacta"],
+    ["Arredondamento", "Médio"],
+    ["Fonte do código e do terminal", "15"],
+    ["Reduzir animações", "Sempre"],
+  ]) await run(option(ref!, label!));
+  openTab("Lateral");
+  await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
+  openTab("Tarefas");
+  await run(option("Agent padrão", "Oh My Pi"));
+  await run(option("Autonomia padrão", "Somente leitura"));
+  await run({ ref: "Salvar configurações", action: "press" });
+  expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
   const appearance = {
     "data-av-theme": "dark",
     "data-av-preset": "contrast",
@@ -108,6 +114,8 @@ test("autonomia total legada não vira padrão e cancelar restauração mantém 
   const trigger = await screen.findByRole("button", { name: "Settings" });
   fireEvent.click(trigger);
   let dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  expect(dialog.getByRole("tab", { name: "General" }).getAttribute("aria-selected")).toBe("true");
+  fireEvent.click(dialog.getByRole("tab", { name: "Tasks" }));
   expect(dialog.getByRole("radio", { name: "Can edit" }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.queryByRole("radio", { name: "Full" })).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Restore defaults" }));
@@ -149,6 +157,7 @@ test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo
   expect(root.getAttribute("data-av-preset")).toBe("graphite");
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Appearance" }));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Indigo" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("indigo"));
   fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));

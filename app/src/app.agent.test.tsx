@@ -132,8 +132,8 @@ test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório"
   expect(opened.ok, opened.error?.message).toBe(true);
   expect(within(await screen.findByRole("listbox", { name: `Tarefas — ${outside.cwd}` })).getByText("avulsa")).toBeTruthy();
   expect(screen.queryByRole("listbox", { name: `Sessões — ${outside.cwd}` })).toBeNull();
-  const promote = await agent.act({ steps: [{ ref: `Adicionar ${outside.cwd} como projeto`, action: "press" }] });
-  expect(promote.ok, promote.error?.message).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Opções de app" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Adicionar como projeto" }));
   await waitFor(() => expect(added).toHaveBeenCalledWith(outside.cwd));
 
   fireEvent.click(screen.getByRole("radio", { name: "Codex" }));

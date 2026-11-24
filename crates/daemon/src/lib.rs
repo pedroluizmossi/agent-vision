@@ -130,6 +130,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/{id}/messages", post(send_message))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/{id}", delete(delete_project))
+        .route("/api/projects/{id}/git", get(project_git))
         .route("/api/ws", get(ws_upgrade))
         .route("/api/terminals", get(list_terminals).post(create_terminal))
         .route("/api/terminals/{id}/close", post(close_terminal))
@@ -227,6 +228,10 @@ async fn delete_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> Resp
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+async fn project_git(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.project_git(id).await)
 }
 
 async fn create_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> Response {
@@ -497,7 +502,11 @@ mod tests {
         let (_, list) = call(&app, Method::GET, "/api/projects", None).await;
         assert_eq!(list.as_array().unwrap().len(), 1);
         let uri = format!("/api/projects/{}", project["id"].as_str().unwrap());
+        let (status, git) = call(&app, Method::GET, &format!("{uri}/git"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(git.is_null() || git["root"].is_string());
         assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(call(&app, Method::GET, &format!("{uri}/git"), None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NOT_FOUND);
 
         let (status, counts) = call(&app, Method::GET, "/api/tasks/counts", None).await;

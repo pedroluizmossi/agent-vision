@@ -66,6 +66,27 @@ export interface Project {
 
 export type TaskCounts = Record<TaskStatus, number>;
 
+export interface GitCommit {
+  id: string;
+  short_id: string;
+  summary: string;
+  author: string;
+  time: string;
+}
+
+export interface GitInfo {
+  root: string;
+  branch: string | null;
+  head: GitCommit | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  staged: number;
+  unstaged: number;
+  untracked: number;
+  conflicted: number;
+}
+
 export interface AgentInfo {
   kind: AgentKind;
   label: string;
@@ -121,6 +142,7 @@ export const api = {
   addProject: (path: string) =>
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
+  projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
   events: (id: string, after?: number) =>
     request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),
   submit: (spec: TaskSpec) =>

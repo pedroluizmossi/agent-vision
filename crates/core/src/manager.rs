@@ -180,6 +180,20 @@ impl Manager {
         Ok(())
     }
 
+    /// Estado do git do projeto; `None` se a pasta não estiver num repositório.
+    pub async fn project_git(&self, id: Uuid) -> Result<Option<crate::GitInfo>> {
+        let project = self
+            .projects()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or(ManagerError::ProjectNotFound(id))?;
+        let path = PathBuf::from(project.path);
+        tokio::task::spawn_blocking(move || crate::git::inspect(&path))
+            .await
+            .map_err(anyhow::Error::from)?
+            .map_err(ManagerError::Internal)
+    }
+
     pub fn get_task(&self, id: Uuid) -> Result<Task> {
         self.inner
             .store

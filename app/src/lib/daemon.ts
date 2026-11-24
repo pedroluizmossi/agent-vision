@@ -9,7 +9,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { ApiError, api, type AgentKind, type BusMessage, type Task, type TaskEvent, type TaskSpec } from "@/api";
+import { ApiError, api, isTerminal, type AgentKind, type BusMessage, type Task, type TaskEvent, type TaskSpec } from "@/api";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,6 +27,7 @@ export const keys = {
   counts: ["task-counts"] as const,
   projects: ["projects"] as const,
   events: (id: string) => ["events", id] as const,
+  git: (projectId: string) => ["git", projectId] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -93,6 +94,19 @@ export function useProjects() {
   return useQuery({ queryKey: keys.projects, queryFn: api.projects });
 }
 
+// O git muda por fora do daemon (agents, editor, terminal): relê de tempos em tempos e ao focar.
+export function useProjectGit(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.git(projectId ?? ""),
+    queryFn: () => api.projectGit(projectId!),
+    enabled: !!projectId,
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}
+
 export function useTaskEvents(id: string) {
   return useQuery(eventsQuery(id));
 }
@@ -128,6 +142,8 @@ function upsertTask(qc: QueryClient, task: Task) {
   });
   qc.setQueryData(keys.task(task.id), task);
   void qc.invalidateQueries({ queryKey: keys.counts });
+  // Uma tarefa que terminou provavelmente mexeu nos arquivos.
+  if (isTerminal(task.status)) void qc.invalidateQueries({ queryKey: ["git"] });
 }
 
 function removeTask(qc: QueryClient, id: string) {
