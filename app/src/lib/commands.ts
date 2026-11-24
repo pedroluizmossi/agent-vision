@@ -39,6 +39,20 @@ export const SHORTCUTS = [
 
 export type ShortcutAction = (typeof SHORTCUTS)[number]["action"];
 
+/**
+ * Teclas do quadro, só para a ajuda (`?`): quem trata é o próprio `Board`. Ficam fora de
+ * `SHORTCUTS` para não entrar no `createSequenceMatcher`. Cada item lista teclas alternativas.
+ */
+export const BOARD_SHORTCUTS = [
+  { keys: ["j", "↓"], action: "boardDown" },
+  { keys: ["k", "↑"], action: "boardUp" },
+  { keys: ["h", "←"], action: "boardLeft" },
+  { keys: ["l", "→"], action: "boardRight" },
+  { keys: ["Enter"], action: "boardOpen" },
+  { keys: ["x"], action: "boardSelect" },
+  { keys: ["Esc"], action: "boardClear" },
+] as const;
+
 /** Onde digitar não pode disparar atalho de uma tecla. */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;

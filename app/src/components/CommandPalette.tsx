@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -49,6 +49,7 @@ import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
 import { TemplatesDialog, useLaunchTemplate } from "@/components/TemplatesDialog";
 import { StopAllButton } from "@/components/StopAllButton";
 import {
+  BOARD_SHORTCUTS,
   SHORTCUTS,
   createSequenceMatcher,
   formatKeys,
@@ -262,10 +263,11 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
 function ShortcutsDialog({ open, onOpenChange, enabled }: { open: boolean; onOpenChange: (open: boolean) => void; enabled: boolean }) {
   const { t } = useTranslation();
   const apple = isApple();
+  const boardHeading = useId();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
-      <DialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto">
         <div className="space-y-1">
           <DialogTitle className="text-lg font-semibold">{t("palette.shortcuts")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">
@@ -282,6 +284,24 @@ function ShortcutsDialog({ open, onOpenChange, enabled }: { open: boolean; onOpe
             </div>
           ))}
         </dl>
+        <section aria-labelledby={boardHeading} className="space-y-2">
+          <h3 id={boardHeading} className="text-sm font-semibold">{t("shortcuts.boardSection")}</h3>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
+            {BOARD_SHORTCUTS.map((shortcut) => (
+              <div key={shortcut.action} className="contents">
+                <dt className={enabled ? undefined : "text-muted-fg line-through"}>{t(`shortcuts.${shortcut.action}`)}</dt>
+                <dd className="flex items-center gap-1">
+                  {formatKeys(shortcut.keys, apple).map((key, i) => (
+                    <span key={key} className="flex items-center gap-1">
+                      {i > 0 && <span className="text-muted-fg text-xs">{t("shortcuts.or")}</span>}
+                      <Keys keys={[key]} />
+                    </span>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
         <div className="flex justify-end">
           <DialogClose>{t("shortcuts.close")}</DialogClose>
         </div>
