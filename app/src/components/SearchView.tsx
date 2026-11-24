@@ -62,6 +62,9 @@ export function SearchView({ q }: { q: string }) {
                 <AgentChip agent={task.agent} />
                 <span className="min-w-0 flex-1 truncate font-medium">{task.role ? `${task.role}: ` : ""}{task.prompt.split("\n", 1)[0]}</span>
                 <StatusBadge status={task.status} />
+                {task.status === "failed" && task.failure && (
+                  <span className="text-failed text-xs">{t(`failure.${task.failure}.title`)}</span>
+                )}
                 <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
                 <span className="text-muted-fg text-xs">{relative(task.created_at, now)}</span>
               </span>
