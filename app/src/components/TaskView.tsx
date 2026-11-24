@@ -31,6 +31,11 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from "@ui-sdk/react/scroll-area";
+import {
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control";
 import { Separator } from "@ui-sdk/react/separator";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
@@ -53,6 +58,9 @@ import { ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./TerminalView";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { Transcript } from "./Transcript";
+import { TaskTimeline } from "./TaskTimeline";
+
+type TaskViewMode = "conversation" | "timeline";
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
@@ -75,6 +83,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const files = useTaskFiles(task, referenceFile);
 
   const [technical, setTechnical] = usePersistentState("av.showTechnical", false);
+  const [storedView, setView] = usePersistentState<TaskViewMode>("av.taskView", "conversation");
+  const view: TaskViewMode = storedView === "timeline" ? "timeline" : "conversation";
   // Recolher os detalhes deixa mais espaço para a conversa; vale para todas as tarefas.
   const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
   const modelName = useModelName(task.agent, task.model);
@@ -272,22 +282,36 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       <FilesSplit
         open={filesOpen}
         main={<EditorSplit files={files}>
-          <ScrollArea stickToEnd aria-label={t("task.conversation")} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
+          <ScrollArea stickToEnd aria-label={t(`task.view.${view}`)} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
             <ScrollAreaViewport className="h-full overscroll-y-contain">
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-muted-fg text-xs font-medium tracking-wide uppercase">
-                    {t("task.conversation")}
-                  </h2>
-                  <label className="text-muted-fg flex items-center gap-2 text-xs">
-                    <Switch checked={technical} onCheckedChange={setTechnical}>
-                      <SwitchThumb />
-                    </Switch>
-                    {t("task.technicalDetails")}
-                  </label>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="sr-only">{t(`task.view.${view}`)}</h2>
+                  <SegmentedControl
+                    aria-label={t("task.view")}
+                    value={view}
+                    onValueChange={(value) => value && setView(value as TaskViewMode)}
+                    className="text-xs"
+                  >
+                    <SegmentedControlIndicator />
+                    <SegmentedControlItem value="conversation">{t("task.view.conversation")}</SegmentedControlItem>
+                    <SegmentedControlItem value="timeline">{t("task.view.timeline")}</SegmentedControlItem>
+                  </SegmentedControl>
+                  {view === "conversation" && (
+                    <label className="text-muted-fg flex items-center gap-2 text-xs">
+                      <Switch checked={technical} onCheckedChange={setTechnical}>
+                        <SwitchThumb />
+                      </Switch>
+                      {t("task.technicalDetails")}
+                    </label>
+                  )}
                 </div>
                 <Separator decorative />
-                <Transcript messages={chat.messages} running={running} showTechnical={technical} />
+                {view === "timeline" ? (
+                  <TaskTimeline task={task} events={events} />
+                ) : (
+                  <Transcript messages={chat.messages} running={running} showTechnical={technical} />
+                )}
               </ScrollAreaContent>
             </ScrollAreaViewport>
             <ScrollAreaScrollbar>
