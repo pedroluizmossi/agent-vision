@@ -62,6 +62,7 @@ av diff 1f81                             # diff colorido da worktree contra o co
 av diff 1f81 --stat                      # só o resumo por arquivo
 av merge 1f81                            # mescla na branch atual do projeto e remove a worktree
 av discard 1f81                          # joga fora a worktree e a branch av/<id>
+av export 1f81 -o conversa.md            # conversa em Markdown (--no-tools, --thinking)
 av prune -d 30 -n                        # conta tarefas encerradas há mais de 30 dias (sem -n, apaga)
 av search login quebrado                 # busca em prompts, resultados e conversas
 av tree 1f81                             # árvore de delegação com status, custo e custo total
@@ -151,6 +152,9 @@ ser excluída com a conversa dela. Selecione uma sessão local para ler a conver
 expandir as chamadas de ferramenta. O botão **Arquivos** da sessão abre a pasta do projeto: a aba
 **Alterados** mostra o que mudou desde o último commit (com arquivos novos) e **Todos** navega pela
 pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conversa da sessão.
+
+**Exportar**, na tela da tarefa, copia a conversa em Markdown (com as ferramentas ou só as
+mensagens) ou baixa o arquivo `.md`, com agent, modelo, custo, branch e resultado no topo.
 
 **Abrir no terminal** (numa tarefa encerrada ou numa sessão local) abre a TUI interativa do
 agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex resume <id>`).
@@ -379,6 +383,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?}`; com `preset_id`, a função, as instruções e os limites vêm do preset |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
+| GET    | `/tasks/{id}/export?tools=&thinking=` | a conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não) |
 | GET    | `/tasks/{id}/tree`         | a tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`) |
 | GET    | `/tasks/{id}/events?after=`| eventos normalizados; `?tail=N` traz só os últimos N |
 | POST   | `/tasks/{id}/cancel`       | cancela a tarefa e as subtarefas (SIGTERM no grupo, SIGKILL após 5s) |

@@ -1,0 +1,187 @@
+//! Exporta a conversa de uma tarefa em Markdown (`GET /api/tasks/{id}/export.md`, `av export`).
+
+use std::fmt::Write;
+
+use crate::model::{EventKind, Task, TaskEvent};
+
+/// Saída de ferramenta maior que isso é cortada: o arquivo é para ler, não para reproduzir.
+const MAX_OUTPUT: usize = 4000;
+
+/// Opções da exportação.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ExportOptions {
+    /// Inclui as chamadas de ferramenta e as saídas delas.
+    pub tools: bool,
+    /// Inclui o raciocínio que a CLI expõe.
+    pub thinking: bool,
+}
+
+/// Cerca de código que não colide com crases do conteúdo.
+fn fence(text: &str) -> String {
+    let longest = text
+        .split(|c| c != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or(0);
+    "`".repeat(longest.max(2) + 1)
+}
+
+fn code_block(out: &mut String, lang: &str, text: &str) {
+    let fence = fence(text);
+    let _ = writeln!(out, "{fence}{lang}\n{}\n{fence}\n", text.trim_end());
+}
+
+fn cut(text: &str) -> String {
+    if text.chars().count() <= MAX_OUTPUT {
+        return text.to_owned();
+    }
+    let head: String = text.chars().take(MAX_OUTPUT).collect();
+    format!("{head}\n… (cortado)")
+}
+
+pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) -> String {
+    let mut out = String::new();
+    let title = task
+        .spec
+        .role
+        .clone()
+        .filter(|r| !r.is_empty())
+        .unwrap_or_else(|| task.spec.prompt.lines().next().unwrap_or("").chars().take(80).collect());
+    let _ = writeln!(out, "# {title}\n");
+    let mut meta = vec![
+        format!("- **Agent:** {}", task.spec.agent.label()),
+        format!("- **Status:** {}", task.status.as_str()),
+        format!("- **Tarefa:** `{}`", task.id),
+        format!("- **Pasta:** `{}`", task.spec.cwd),
+        format!("- **Criada em:** {}", task.created_at.to_rfc3339()),
+    ];
+    if let Some(model) = &task.spec.model {
+        meta.push(format!("- **Modelo:** {model}"));
+    }
+    if let Some(cost) = task.cost_usd {
+        meta.push(format!("- **Custo:** US$ {cost:.4}"));
+    }
+    if let Some(wt) = &task.worktree {
+        meta.push(format!("- **Branch:** `{}`", wt.branch));
+    }
+    if let Some(source) = &task.spec.source {
+        meta.push(format!("- **Origem:** [{}]({})", source.title, source.url));
+    }
+    let _ = writeln!(out, "{}\n", meta.join("\n"));
+
+    // Tarefas antigas não gravaram a instrução inicial como evento.
+    if !events.iter().any(|e| matches!(e.kind, EventKind::UserMessage { .. })) {
+        let _ = writeln!(out, "## Você\n\n{}\n", task.spec.prompt.trim());
+    }
+    let mut last_speaker = "";
+    for event in events {
+        match &event.kind {
+            EventKind::UserMessage { text } => {
+                let _ = writeln!(out, "## Você\n\n{}\n", text.trim());
+                last_speaker = "user";
+            }
+            EventKind::Message { text } => {
+                if last_speaker != "agent" {
+                    let _ = writeln!(out, "## {}\n", task.spec.agent.label());
+                    last_speaker = "agent";
+                }
+                let _ = writeln!(out, "{}\n", text.trim());
+            }
+            EventKind::Thinking { text } if options.thinking => {
+                let quoted: Vec<String> = text.trim().lines().map(|l| format!("> {l}")).collect();
+                let _ = writeln!(out, "> _raciocínio_\n>\n{}\n", quoted.join("\n"));
+            }
+            EventKind::ToolCall { name, input, .. } if options.tools => {
+                if last_speaker != "agent" {
+                    let _ = writeln!(out, "## {}\n", task.spec.agent.label());
+                    last_speaker = "agent";
+                }
+                let _ = writeln!(out, "**Ferramenta `{name}`**\n");
+                let input = serde_json::to_string_pretty(input).unwrap_or_default();
+                code_block(&mut out, "json", &input);
+            }
+            EventKind::ToolResult { output, is_error, .. } if options.tools => {
+                let label = if *is_error { "Erro da ferramenta" } else { "Saída" };
+                let _ = writeln!(out, "<details><summary>{label}</summary>\n");
+                code_block(&mut out, "", &cut(output));
+                let _ = writeln!(out, "</details>\n");
+            }
+            EventKind::Error { message } => {
+                let _ = writeln!(out, "> **Erro:** {}\n", message.trim());
+            }
+            EventKind::Result { is_error, cost_usd, duration_ms, .. } => {
+                let mut parts = vec![if *is_error { "turno com erro".to_owned() } else { "turno concluído".to_owned() }];
+                if let Some(ms) = duration_ms {
+                    parts.push(format!("{:.1} s", *ms as f64 / 1000.0));
+                }
+                if let Some(cost) = cost_usd {
+                    parts.push(format!("US$ {cost:.4}"));
+                }
+                let _ = writeln!(out, "_{}_\n", parts.join(" · "));
+            }
+            _ => {}
+        }
+    }
+    if let Some(summary) = task.summary.as_deref().filter(|s| !s.trim().is_empty()) {
+        let _ = writeln!(out, "## Resultado\n\n{}\n", summary.trim());
+    }
+    out.trim_end().to_owned() + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task() -> Task {
+        serde_json::from_value(serde_json::json!({
+            "id": "11111111-2222-3333-4444-555555555555", "agent": "claude_code", "prompt": "liste os arquivos",
+            "cwd": "/p", "role": "revisor", "model": "haiku", "status": "completed",
+            "created_at": "2026-11-24T00:00:00Z", "started_at": null, "finished_at": null, "exit_code": 0,
+            "session_id": "s1", "cost_usd": 0.05, "summary": "Há um arquivo.", "retry_of": null
+        }))
+        .unwrap()
+    }
+
+    fn events() -> Vec<TaskEvent> {
+        [
+            serde_json::json!({"type": "user_message", "text": "liste os arquivos"}),
+            serde_json::json!({"type": "thinking", "text": "vou usar ls"}),
+            serde_json::json!({"type": "tool_call", "id": "c1", "name": "Bash", "input": {"command": "ls ```"}}),
+            serde_json::json!({"type": "tool_result", "id": "c1", "output": "a.txt", "is_error": false}),
+            serde_json::json!({"type": "message", "text": "Há um arquivo."}),
+            serde_json::json!({"type": "result", "text": "Há um arquivo.", "is_error": false, "cost_usd": 0.05, "duration_ms": 900}),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, mut e)| {
+            e["task_id"] = serde_json::json!("11111111-2222-3333-4444-555555555555");
+            e["seq"] = serde_json::json!(i + 1);
+            e["ts"] = serde_json::json!("2026-11-24T00:00:01Z");
+            serde_json::from_value(e).unwrap()
+        })
+        .collect()
+    }
+
+    #[test]
+    fn exporta_conversa_com_metadados_ferramentas_e_resultado() {
+        let md = task_markdown(&task(), &events(), ExportOptions { tools: true, thinking: false });
+        assert!(md.starts_with("# revisor\n\n- **Agent:** Claude Code\n"));
+        assert!(md.contains("- **Modelo:** haiku"));
+        assert!(md.contains("## Você\n\nliste os arquivos\n"));
+        assert!(md.contains("**Ferramenta `Bash`**"));
+        // A cerca é maior que as crases do conteúdo.
+        assert!(md.contains("````json\n{\n  \"command\": \"ls ```\"\n}\n````"));
+        assert!(md.contains("<details><summary>Saída</summary>"));
+        assert!(md.contains("_turno concluído · 0.9 s · US$ 0.0500_"));
+        assert!(md.ends_with("## Resultado\n\nHá um arquivo.\n"));
+        assert!(!md.contains("vou usar ls"));
+    }
+
+    #[test]
+    fn sem_ferramentas_fica_so_a_conversa() {
+        let md = task_markdown(&task(), &events(), ExportOptions { tools: false, thinking: true });
+        assert!(!md.contains("Ferramenta"));
+        assert!(md.contains("> vou usar ls"));
+        assert_eq!(md.matches("## Claude Code").count(), 1);
+    }
+}

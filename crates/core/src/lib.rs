@@ -4,6 +4,7 @@
 pub mod adapters;
 mod cache;
 mod catalog;
+pub mod export;
 pub mod git;
 pub mod integrations;
 pub mod manager;

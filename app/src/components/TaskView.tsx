@@ -54,6 +54,7 @@ import { modelBrand, type Brand } from "@/lib/brands";
 import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
 import { WorkItemLink } from "./WorkItems";
 import { Markdown } from "./Content";
+import { ExportMenu } from "./TaskExport";
 import { ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./TerminalView";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
@@ -161,6 +162,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           {running ? (
             <div className="flex flex-wrap gap-2">
             {worktree && <ReviewDialog task={task} worktree={worktree} />}
+            <ExportMenu task={task} />
             <Button
               className="text-failed"
               data-agent-confirm={t("task.cancelConfirm")}
@@ -195,6 +197,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               >
                 <RotateCcwIcon /> {t("task.retry")}
               </Button>
+              <ExportMenu task={task} />
               <DeleteTaskButton task={task} subtasks={below.length} />
             </div>
           )}

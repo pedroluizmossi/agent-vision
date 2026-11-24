@@ -86,6 +86,19 @@ enum Command {
         #[arg(short, long)]
         follow: bool,
     },
+    /// Exporta a conversa de uma tarefa em Markdown.
+    Export {
+        id: String,
+        /// Grava num arquivo em vez de imprimir.
+        #[arg(short, long)]
+        output: Option<std::path::PathBuf>,
+        /// Deixa de fora as chamadas de ferramenta e as saídas.
+        #[arg(long)]
+        no_tools: bool,
+        /// Inclui o raciocínio que a CLI expõe.
+        #[arg(long)]
+        thinking: bool,
+    },
     /// Apaga as tarefas encerradas há mais de N dias, com subtarefas, eventos e worktrees.
     Prune {
         /// Idade mínima, em dias, contada do fim da tarefa.
@@ -219,6 +232,17 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             render::created(&task);
             if follow {
                 return follow_task(&client, task.id).await;
+            }
+        }
+        Command::Export { id, output, no_tools, thinking } => {
+            let id = client.resolve(&id).await?;
+            let markdown = client.export(id, !no_tools, thinking).await?;
+            match output {
+                Some(path) => {
+                    std::fs::write(&path, markdown).with_context(|| format!("não deu para gravar {}", path.display()))?;
+                    eprintln!("conversa gravada em {}", path.display());
+                }
+                None => print!("{markdown}"),
             }
         }
         Command::Prune { days, include_review, dry_run } => {
@@ -423,6 +447,15 @@ mod tests {
         let cli = parse(&["--json", "diff", "1f81"]).unwrap();
         assert!(cli.json);
         assert!(matches!(cli.command, Command::Diff { stat: false, .. }));
+    }
+
+    #[test]
+    fn export_aceita_arquivo_e_filtros() {
+        let cli = parse(&["export", "ab", "-o", "x.md", "--no-tools", "--thinking"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Export { ref id, output: Some(_), no_tools: true, thinking: true } if id == "ab"
+        ));
     }
 
     #[test]

@@ -160,6 +160,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/events", get(task_events))
+        .route("/api/tasks/{id}/export", get(export_task))
         .route("/api/tasks/{id}/tree", get(task_tree))
         .route("/api/tasks/{id}/cancel", post(cancel_task))
         .route("/api/tasks/{id}/retry", post(retry_task))
@@ -428,9 +429,16 @@ struct RunTemplateBody {
 async fn run_template(
     State(s): State<AppState>,
     Path(id): Path<Uuid>,
-    body: Option<Json<RunTemplateBody>>,
+    body: axum::body::Bytes,
 ) -> Response {
-    let project = body.and_then(|Json(b)| b.project_id);
+    // Corpo opcional: vazio roda no projeto do modelo.
+    let project = match body.is_empty() {
+        true => None,
+        false => match serde_json::from_slice::<RunTemplateBody>(&body) {
+            Ok(b) => b.project_id,
+            Err(e) => return error(StatusCode::BAD_REQUEST, &format!("corpo inválido: {e}")),
+        },
+    };
     match s.manager.run_template(id, project) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
         Err(e) => manager_error(e),
@@ -567,6 +575,41 @@ struct EventsQuery {
     after: Option<u64>,
     /// Só os últimos N eventos (ignora `after`).
     tail: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct ExportQuery {
+    #[serde(default = "yes")]
+    tools: bool,
+    #[serde(default)]
+    thinking: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A conversa em Markdown, como anexo `tarefa-<id curto>.md`.
+async fn export_task(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<ExportQuery>) -> Response {
+    let task = match s.manager.get_task(id) {
+        Ok(task) => task,
+        Err(e) => return manager_error(e),
+    };
+    let events = match s.manager.events(id, None) {
+        Ok(events) => events,
+        Err(e) => return manager_error(e),
+    };
+    let options = av_core::export::ExportOptions { tools: q.tools, thinking: q.thinking };
+    let body = av_core::export::task_markdown(&task, &events, options);
+    let name = format!("attachment; filename=\"tarefa-{}.md\"", &id.simple().to_string()[..8]);
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/markdown; charset=utf-8".to_owned()),
+            (axum::http::header::CONTENT_DISPOSITION, name),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 async fn task_events(
@@ -820,6 +863,28 @@ mod tests {
         let status = resp.status();
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+    }
+
+    #[tokio::test]
+    async fn rotas_de_busca_uso_modelos_limpeza_e_exportacao() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+        };
+        let app = router(manager, &config);
+        assert_eq!(call(&app, Method::GET, "/api/search?q=login", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/usage?days=7&tz_offset=-180", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
+        let (status, body) = call(&app, Method::POST, "/api/templates", Some(json!({ "name": "", "agent": "codex", "prompt": "x" }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (status, report) = call(&app, Method::POST, "/api/tasks/prune", Some(json!({ "days": 30, "dry_run": true }))).await;
+        assert_eq!((status, report["tasks"].clone()), (StatusCode::OK, json!(0)));
+        let unknown = format!("/api/tasks/{}/export", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &unknown, None).await.0, StatusCode::NOT_FOUND);
+        let run = format!("/api/templates/{}/run", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &run, None).await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
