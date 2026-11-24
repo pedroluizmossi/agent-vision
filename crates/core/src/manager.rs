@@ -106,12 +106,7 @@ pub struct Limits {
     pub max_daily_cost: Option<f64>,
     /// Espera antes de cada tentativa automática, multiplicada pelo número da tentativa
     /// (`AV_RETRY_DELAY`, em segundos).
-    #[serde(default = "default_retry_delay")]
     pub retry_delay_secs: u64,
-}
-
-fn default_retry_delay() -> u64 {
-    10
 }
 
 impl Default for Limits {
