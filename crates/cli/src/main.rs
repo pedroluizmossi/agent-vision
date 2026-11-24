@@ -21,7 +21,7 @@ struct Cli {
     addr: String,
 
     /// Saída em JSON para scripts (run, ps, show, tree, diff, logs, merge, discard, watch, usage,
-    /// templates, pin, unpin, note, label, comment, config import).
+    /// templates, pin, unpin, note, label, comment, config import, favorites).
     #[arg(long, global = true)]
     json: bool,
 
@@ -261,6 +261,22 @@ enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
+    Favorites {
+        #[command(subcommand)]
+        action: Option<FavoritesAction>,
+    },
+}
+
+#[derive(Subcommand)]
+enum FavoritesAction {
+    /// Acrescenta um prompt aos favoritos.
+    Add {
+        #[arg(required = true)]
+        text: Vec<String>,
+    },
+    /// Tira o favorito pelo número da listagem (`av favorites`).
+    Rm { number: usize },
 }
 
 #[derive(Subcommand)]
@@ -813,6 +829,26 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 None => println!("{bundle}"),
             }
         }
+        Command::Favorites { action } => {
+            let current = client.favorite_prompts().await?;
+            let list = match action {
+                None => current,
+                Some(FavoritesAction::Add { text }) => {
+                    let mut list = current;
+                    list.push(text.join(" "));
+                    client.set_favorite_prompts(&list).await?
+                }
+                Some(FavoritesAction::Rm { number }) => {
+                    let list = without_favorite(current, number)?;
+                    client.set_favorite_prompts(&list).await?
+                }
+            };
+            if cli.json {
+                print_json(&list)?;
+            } else {
+                print!("{}", render::favorites_text(&list));
+            }
+        }
         Command::Config { action: ConfigAction::Import { file } } => {
             let text = if file.as_os_str() == "-" {
                 std::io::read_to_string(std::io::stdin()).context("não deu para ler a entrada padrão")?
@@ -923,6 +959,15 @@ fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
 /// Cores só quando a saída vai para um terminal: `av diff > x.patch` sai em texto puro.
 fn color() -> bool {
     std::io::IsTerminal::is_terminal(&std::io::stdout())
+}
+
+/// Tira o favorito de número `number` (contado a partir de 1, como na listagem).
+fn without_favorite(mut list: Vec<String>, number: usize) -> anyhow::Result<Vec<String>> {
+    if number == 0 || number > list.len() {
+        bail!("não há favorito número {number} (a lista tem {})", list.len());
+    }
+    list.remove(number - 1);
+    Ok(list)
 }
 
 #[cfg(test)]
@@ -1141,6 +1186,31 @@ mod tests {
         assert!(matches!(cli.command, Command::Config { action: ConfigAction::Import { ref file } } if file.as_os_str() == "av.json"));
         assert!(parse(&["config", "import"]).is_err());
         assert!(parse(&["config"]).is_err());
+    }
+
+    #[test]
+    fn favorites_lista_acrescenta_e_tira() {
+        let cli = parse(&["favorites", "--json"]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(cli.command, Command::Favorites { action: None }));
+        assert!(matches!(
+            parse(&["favorites", "add", "rode", "os", "testes"]).unwrap().command,
+            Command::Favorites { action: Some(FavoritesAction::Add { ref text }) } if text.join(" ") == "rode os testes"
+        ));
+        assert!(matches!(
+            parse(&["favorites", "rm", "2"]).unwrap().command,
+            Command::Favorites { action: Some(FavoritesAction::Rm { number: 2 }) }
+        ));
+        assert!(parse(&["favorites", "add"]).is_err());
+        assert!(parse(&["favorites", "rm", "dois"]).is_err());
+    }
+
+    #[test]
+    fn tirar_favorito_usa_o_numero_da_listagem() {
+        let list = vec!["a".to_string(), "b".into(), "c".into()];
+        assert_eq!(without_favorite(list.clone(), 2).unwrap(), vec!["a", "c"]);
+        assert!(without_favorite(list.clone(), 0).is_err());
+        assert!(without_favorite(list, 4).is_err());
     }
 
     #[test]
