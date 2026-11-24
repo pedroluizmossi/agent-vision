@@ -111,7 +111,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   e no navegador.
 - `src/lib/terminals.ts` + `components/TerminalView.tsx`: terminal com `xterm.js` (addon WebGL).
 - `src/components/`: `ProjectSidebar` (projetos → tarefas e sessões, menu de contexto do
-  projeto), `TaskView`, `SessionView`, `TaskFiles` (arquivos de uma tarefa ou do projeto de uma
+  projeto), `TaskView`, `TaskTree` (árvore de delegação inteira da tarefa com o `Tree` do ui-sdk;
+  montagem, custo por ramo e contagem de estados em `lib/task-tree.ts`), `SessionView`, `TaskFiles` (arquivos de uma tarefa ou do projeto de uma
   sessão: `useTaskFiles`/`useProjectFiles` montam o contexto, `FilesPanel` é a lista e a árvore,
   `EditorSplit` divide as abas abertas e a conversa, empilhadas ou lado a lado conforme
   `editorSplit` (lido com `useUserSettings`, de `lib/settings-context.tsx`, que o shell preenche com
