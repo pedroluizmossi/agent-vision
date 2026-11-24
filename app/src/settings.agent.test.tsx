@@ -190,7 +190,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     db_path: "/dados/agent-vision.db",
     worktrees: "/dados/worktrees",
     mcp_url: "http://127.0.0.1:7317/mcp",
-    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3 },
+    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3, prune_days: 60 },
   });
   const version = vi.spyOn(api, "agentVersion")
     .mockResolvedValueOnce({ version: "2.1.0 (Claude Code)" })
@@ -212,6 +212,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Subtarefas simultâneas")).toBe("4");
   expect(await value("Teto de custo por árvore")).toBe("sem limite");
   expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
+  expect(await value("Limpeza automática (AV_PRUNE_DAYS)")).toBe("todo dia, tarefas encerradas há mais de 60 dias");
 
   const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
   expect(clis.textContent).toContain("/bin/claude");

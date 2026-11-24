@@ -342,7 +342,7 @@ export interface SystemInfo {
   worktrees: string;
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;
-  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number };
+  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number; prune_days?: number | null };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
