@@ -18,6 +18,10 @@ struct Cli {
     #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
     addr: String,
 
+    /// Saída em JSON para scripts (ps, show, tree, diff, logs, merge, discard).
+    #[arg(long, global = true)]
+    json: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -82,6 +86,19 @@ enum Command {
         #[arg(short, long)]
         follow: bool,
     },
+    /// Mostra a árvore de delegação de uma tarefa (quem delegou o quê), com o custo total.
+    Tree { id: String },
+    /// Mostra o diff da worktree de uma tarefa isolada contra o commit de onde ela partiu.
+    Diff {
+        id: String,
+        /// Só o resumo por arquivo.
+        #[arg(long)]
+        stat: bool,
+    },
+    /// Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
+    Merge { id: String },
+    /// Joga fora a worktree e a branch de uma tarefa isolada.
+    Discard { id: String },
     /// Cancela uma tarefa em execução.
     Kill { id: String },
     /// Apaga uma tarefa parada e todo o histórico dela.
@@ -198,7 +215,11 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 .filter(|t| all || !t.status.is_terminal())
                 .take(limit)
                 .collect();
-            render::task_table(&tasks, all);
+            if cli.json {
+                print_json(&tasks)?;
+            } else {
+                render::task_table(&tasks, all);
+            }
         }
         Command::Models { agent, refresh } => {
             for model in client.models(agent, false, refresh).await? {
@@ -208,6 +229,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Show { id } => {
             let id = client.resolve(&id).await?;
             let task = client.task(id).await?;
+            if cli.json {
+                print_json(&task)?;
+                return Ok(ExitCode::SUCCESS);
+            }
             // Só o catálogo em cache: abrir a CLI para achar um nome deixaria o `show` lento.
             let name = match &task.spec.model {
                 Some(model) => client
@@ -223,11 +248,70 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         }
         Command::Logs { id, follow } => {
             let id = client.resolve(&id).await?;
+            if follow && cli.json {
+                // JSONL: um evento por linha, até a tarefa terminar.
+                let status = client
+                    .follow(id, |ev| match serde_json::to_string(ev) {
+                        Ok(line) => println!("{line}"),
+                        Err(e) => eprintln!("erro: {e}"),
+                    })
+                    .await?;
+                return Ok(exit_for(status));
+            }
             if follow {
                 return follow_task(&client, id).await;
             }
-            for ev in client.events(id, None).await? {
-                render::event(&ev);
+            let events = client.events(id, None).await?;
+            if cli.json {
+                print_json(&events)?;
+            } else {
+                for ev in &events {
+                    render::event(ev);
+                }
+            }
+        }
+        Command::Tree { id } => {
+            let id = client.resolve(&id).await?;
+            let tasks = client.tree(id).await?;
+            if cli.json {
+                print_json(&tasks)?;
+            } else {
+                print!("{}", render::tree_text(&tasks, id, color()));
+            }
+        }
+        Command::Diff { id, stat } => {
+            let id = client.resolve(&id).await?;
+            let review = client.review(id).await?;
+            if cli.json {
+                print_json(&review)?;
+            } else if stat {
+                print!("{}", render::diff_stat(&review, color()));
+            } else {
+                print!("{}", render::diff_text(&review, color()));
+            }
+        }
+        Command::Merge { id } => {
+            let id = client.resolve(&id).await?;
+            let task = client
+                .merge_worktree(id)
+                .await
+                .with_context(|| format!("não deu para mesclar a worktree de {}", render::short(id)))?;
+            if cli.json {
+                print_json(&task)?;
+            } else {
+                println!("{}", render::merged(&task));
+            }
+        }
+        Command::Discard { id } => {
+            let id = client.resolve(&id).await?;
+            let task = client
+                .discard_worktree(id)
+                .await
+                .with_context(|| format!("não deu para descartar a worktree de {}", render::short(id)))?;
+            if cli.json {
+                print_json(&task)?;
+            } else {
+                println!("{}", render::discarded(&task));
             }
         }
         Command::Kill { id } => {
@@ -267,8 +351,68 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
 /// Imprime o histórico e segue ao vivo até o status final. Sai com erro se a tarefa falhar.
 async fn follow_task(client: &Client, id: uuid::Uuid) -> anyhow::Result<ExitCode> {
     let status = client.follow(id, render::event).await?;
-    Ok(match status {
+    Ok(exit_for(status))
+}
+
+fn exit_for(status: TaskStatus) -> ExitCode {
+    match status {
         TaskStatus::Completed => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,
-    })
+    }
+}
+
+fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}
+
+/// Cores só quando a saída vai para um terminal: `av diff > x.patch` sai em texto puro.
+fn color() -> bool {
+    std::io::IsTerminal::is_terminal(&std::io::stdout())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("av").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn diff_aceita_stat_e_json_em_qualquer_posicao() {
+        let cli = parse(&["diff", "1f81", "--stat", "--json"]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(cli.command, Command::Diff { ref id, stat: true } if id == "1f81"));
+
+        let cli = parse(&["--json", "diff", "1f81"]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(cli.command, Command::Diff { stat: false, .. }));
+    }
+
+    #[test]
+    fn merge_discard_e_tree_exigem_id() {
+        assert!(matches!(parse(&["merge", "ab"]).unwrap().command, Command::Merge { ref id } if id == "ab"));
+        assert!(matches!(parse(&["discard", "ab"]).unwrap().command, Command::Discard { ref id } if id == "ab"));
+        assert!(matches!(parse(&["tree", "ab"]).unwrap().command, Command::Tree { ref id } if id == "ab"));
+        for cmd in ["merge", "discard", "tree", "diff"] {
+            assert!(parse(&[cmd]).is_err(), "`av {cmd}` sem id deveria falhar");
+        }
+    }
+
+    #[test]
+    fn json_vale_em_ps_show_e_logs() {
+        let cli = parse(&["ps", "-a", "--json"]).unwrap();
+        assert!(cli.json && matches!(cli.command, Command::Ps { all: true, .. }));
+        assert!(parse(&["show", "ab", "--json"]).unwrap().json);
+        let cli = parse(&["logs", "ab", "-f", "--json"]).unwrap();
+        assert!(cli.json && matches!(cli.command, Command::Logs { follow: true, .. }));
+        assert!(!parse(&["logs", "ab"]).unwrap().json);
+    }
+
+    #[test]
+    fn definicao_da_cli_e_valida() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
 }
