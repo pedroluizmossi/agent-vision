@@ -193,7 +193,8 @@ Um agent novo passa por todas as camadas:
   `app/src/lib/user-settings.ts` (`av.settings`), `app/src/lib/layout.ts` (`av.layout.*`: tamanhos dos
   painéis, detalhes da tarefa e blocos da visão geral), `app/src/lib/sidebar-state.ts` (`av.sidebar`:
   projetos expandidos, seções recolhidas, filtro de sessões e última tela) e
-  `app/src/hooks/use-persistent-state.ts`.
+  `app/src/hooks/use-persistent-state.ts` (inclui o rascunho não enviado do Delegar, `av.delegateDraft`;
+  o histórico de prompts vem das tarefas do daemon, `lib/prompt-history.ts`).
   Nunca guarde tarefas, projetos ou histórico ali; eles vêm da API do daemon.
 
 ## Configurações

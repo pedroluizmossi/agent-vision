@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
-import { BookmarkPlusIcon, LayoutTemplateIcon, PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
+import { BookmarkPlusIcon, HistoryIcon, LayoutTemplateIcon, PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Input } from "@ui-sdk/react/input";
@@ -46,6 +46,7 @@ import { isAgentKind, isTerminal, type Autonomy, type Project, type Task, type T
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAgents, usePresets, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTasks, useTemplates } from "@/lib/daemon";
 import { taskTitle } from "@/lib/task-actions";
+import { recentPrompts, stepHistory } from "@/lib/prompt-history";
 import { shortId } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import type { UserSettings } from "@/lib/user-settings";
@@ -83,7 +84,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   // `null` = padrão do agent. O Combobox guarda o id e mostra o nome amigável.
   const [model, setModel] = useState<string | null>(null);
   const [effort, setEffort] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState("");
+  // O rascunho sobrevive a fechar o diálogo e a recarregar o app; some ao enviar.
+  const [prompt, setPrompt] = usePersistentState("av.delegateDraft", "");
+  // Posição no histórico de prompts (↑/↓ com o campo vazio ou já navegando); -1 = rascunho.
+  const [historyIndex, setHistoryIndex] = useState(-1);
   // Issue ou work item de onde a tarefa sai; vale só para o projeto em que foi escolhido.
   const [source, setSource] = useState<WorkItemRef | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +99,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const project = projects.find((p) => p.id === projectId);
   const cwd = project?.path ?? "";
   const { data: allTasks = [] } = useTasks();
+  const history = recentPrompts(allTasks);
   const waitable = project
     ? allTasks.filter((task) => !task.parent_id && !isTerminal(task.status) && projectOf(task.cwd, projects)?.id === project.id)
     : [];
@@ -455,12 +460,48 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           </FieldSet>
 
           <Field invalid={error != null}>
-            <FieldLabel>{t("delegate.instructions")}</FieldLabel>
+            <span className="flex items-center justify-between gap-2">
+              <FieldLabel>{t("delegate.instructions")}</FieldLabel>
+              {history.length > 0 && (
+                <Menu onAction={(value) => {
+                  const chosen = history[Number(value)];
+                  if (chosen != null) {
+                    setPrompt(chosen);
+                    setHistoryIndex(Number(value));
+                  }
+                }}>
+                  <MenuTrigger className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none">
+                    <HistoryIcon aria-hidden className="size-3.5" /> {t("delegate.recentPrompts")}
+                  </MenuTrigger>
+                  <MenuContent className="max-w-[min(32rem,90vw)]">
+                    {history.map((text, i) => (
+                      <MenuItem key={text} value={String(i)} className="block max-w-full truncate">
+                        {text.split("\n", 1)[0]}
+                      </MenuItem>
+                    ))}
+                  </MenuContent>
+                </Menu>
+              )}
+            </span>
             <Textarea
               autoFocus
               rows={6}
               value={prompt}
-              onValueChange={setPrompt}
+              onValueChange={(value) => {
+                setPrompt(value);
+                setHistoryIndex(-1);
+              }}
+              onKeyDown={(event) => {
+                // ↑/↓ percorrem os prompts recentes só com o campo vazio ou já navegando no histórico.
+                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                if (prompt.trim() && historyIndex === -1) return;
+                const next = stepHistory(historyIndex, event.key === "ArrowUp" ? 1 : -1, history.length);
+                if (next === historyIndex) return;
+                event.preventDefault();
+                setHistoryIndex(next);
+                setPrompt(next === -1 ? "" : history[next]);
+              }}
               submitShortcut="mod+enter"
               required
               placeholder={t("delegate.instructionsPlaceholder")}
