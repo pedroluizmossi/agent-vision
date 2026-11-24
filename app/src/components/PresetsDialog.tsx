@@ -25,7 +25,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, isAgentKind, type Autonomy, type Preset, type PresetInput } from "@/api";
-import { useDeletePreset, usePresets, useSavePreset } from "@/lib/daemon";
+import { useDeletePreset, useDuplicatePreset, usePresets, useSavePreset } from "@/lib/daemon";
 import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "./ModelFields";
@@ -63,6 +63,7 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
   const { data: presets = [] } = usePresets();
   const save = useSavePreset();
   const remove = useDeletePreset();
+  const duplicate = useDuplicatePreset();
   // Id do preset em edição, `NEW` para um novo, `null` enquanto nada foi escolhido.
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<PresetInput>(() => blank(defaults));
@@ -327,12 +328,16 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
               {current && (
                 <>
                   <Button
-                    onClick={() => {
-                      setSelected(NEW);
-                      setDraft({ ...inputOf(current), name: t("presets.copyName", { name: current.name }), delegates_to: current.delegates_to });
-                      setCost(current.max_cost_usd != null ? String(current.max_cost_usd) : "");
-                      setError(null);
-                    }}
+                    disabled={duplicate.isPending}
+                    onClick={() =>
+                      duplicate
+                        .mutateAsync(current.id)
+                        .then((copy) => {
+                          edit(copy);
+                          toast.success(t("presets.duplicated", { name: copy.name }));
+                        })
+                        .catch((e: Error) => toast.error(t("presets.duplicateError"), { description: e.message }))
+                    }
                   >
                     <CopyIcon aria-hidden /> {t("presets.duplicate")}
                   </Button>

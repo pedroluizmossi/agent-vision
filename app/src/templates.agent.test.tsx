@@ -152,3 +152,40 @@ test("modelo com variáveis pede os valores antes de rodar", async () => {
   fireEvent.click(runButton);
   await waitFor(() => expect(run).toHaveBeenCalledWith("tpl1", "p1", { arquivo: "src/a.ts", foco: "erros" }));
 });
+
+test("duplicar um modelo cria a cópia no daemon e já a abre para edição", async () => {
+  setup([template]);
+  const list = [template];
+  vi.spyOn(api, "templates").mockImplementation(async () => [...list]);
+  const copy: TaskTemplate = { ...template, id: "tpl2", name: "Rodar testes (cópia)" };
+  const duplicate = vi.spyOn(api, "duplicateTemplate").mockImplementation(async () => {
+    list.push(copy);
+    return copy;
+  });
+  const update = vi.spyOn(api, "updateTemplate").mockImplementation(async (id, input) => ({ ...copy, ...input, id }));
+
+  fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  fireEvent.click(await palette.findByRole("option", { name: "Modelos de tarefa" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Modelos de tarefa" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Duplicar o modelo Rodar testes" }));
+  await waitFor(() => expect(duplicate).toHaveBeenCalledWith("tpl1"));
+
+  const form = within(await dialog.findByRole("form", { name: "Editando Rodar testes (cópia)" }));
+  expect(form.getByRole<HTMLInputElement>("textbox", { name: "Nome do modelo" }).value).toBe("Rodar testes (cópia)");
+  fireEvent.input(form.getByRole("textbox", { name: "Nome do modelo" }), { target: { value: "Rodar testes rápidos" } });
+  fireEvent.input(form.getByRole("textbox", { name: "Instruções" }), { target: { value: "rode só os testes rápidos" } });
+  fireEvent.click(form.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0][0]).toBe("tpl2");
+  expect(update.mock.calls[0][1]).toMatchObject({
+    name: "Rodar testes rápidos",
+    prompt: "rode só os testes rápidos",
+    agent: "codex",
+    project_id: "p1",
+    role: "testador",
+    autonomy: "read_only",
+  });
+  expect(update.mock.calls[0][1]).not.toHaveProperty("id");
+  await waitFor(() => expect(dialog.queryByRole("form")).toBeNull());
+});

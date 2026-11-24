@@ -486,6 +486,18 @@ export function useDeletePreset() {
   });
 }
 
+/** Cria uma cópia do preset no daemon ("<nome> (cópia)") e a põe no cache. */
+export function useDuplicatePreset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.duplicatePreset(id),
+    onSuccess: (copy) => {
+      qc.setQueryData(keys.presets, (list: (typeof copy)[] | undefined) => (list ? [...list, copy] : list));
+      void qc.invalidateQueries({ queryKey: keys.presets });
+    },
+  });
+}
+
 /** Versão da CLI (`--version`); só consulta quando `enabled`, porque abre o processo. */
 export function useAgentVersion(kind: AgentKind, enabled: boolean) {
   return useQuery({
@@ -526,6 +538,18 @@ export function useDeleteTemplate() {
   return useMutation({
     mutationFn: (id: string) => api.deleteTemplate(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.templates }),
+  });
+}
+
+/** Cria uma cópia do modelo no daemon ("<nome> (cópia)") e a põe no cache. */
+export function useDuplicateTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.duplicateTemplate(id),
+    onSuccess: (copy) => {
+      qc.setQueryData(keys.templates, (list: (typeof copy)[] | undefined) => (list ? [...list, copy] : list));
+      void qc.invalidateQueries({ queryKey: keys.templates });
+    },
   });
 }
 

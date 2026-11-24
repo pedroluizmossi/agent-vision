@@ -586,6 +586,7 @@ export const api = {
   updatePreset: (id: string, input: PresetInput) =>
     request<Preset>(`/presets/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deletePreset: (id: string) => request<void>(`/presets/${id}`, { method: "DELETE" }),
+  duplicatePreset: (id: string) => request<Preset>(`/presets/${id}/duplicate`, { method: "POST" }),
   agents: () => request<AgentInfo[]>("/agents"),
   models: (kind: AgentKind, signal?: AbortSignal) =>
     request<ModelInfo[]>(`/agents/${kind}/models`, { signal }),
@@ -612,6 +613,7 @@ export const api = {
   updateTemplate: (id: string, input: TemplateInput) =>
     request<TaskTemplate>(`/templates/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteTemplate: (id: string) => request<void>(`/templates/${id}`, { method: "DELETE" }),
+  duplicateTemplate: (id: string) => request<TaskTemplate>(`/templates/${id}/duplicate`, { method: "POST" }),
   /** Roda o modelo no projeto dele ou em `projectId`. */
   runTemplate: (id: string, projectId?: string | null, vars: Record<string, string> = {}) =>
     request<Task>(`/templates/${id}/run`, { method: "POST", body: JSON.stringify({ project_id: projectId ?? null, vars }) }),

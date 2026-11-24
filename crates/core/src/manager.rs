@@ -1004,6 +1004,25 @@ impl Manager {
         Ok(())
     }
 
+    /// Cria uma cópia do preset com um nome livre ("<nome> (cópia)", "<nome> (cópia 2)"...).
+    pub fn duplicate_preset(&self, id: Uuid) -> Result<Preset> {
+        let all = self.presets()?;
+        let original = all.iter().find(|p| p.id == id).ok_or(ManagerError::PresetNotFound(id))?;
+        let name = Self::copy_name(&original.name, all.iter().map(|p| p.name.as_str()), 40);
+        self.create_preset(PresetInput {
+            name,
+            description: original.description.clone(),
+            agent: original.agent,
+            model: original.model.clone(),
+            effort: original.effort.clone(),
+            autonomy: original.autonomy,
+            isolated: original.isolated,
+            instructions: original.instructions.clone(),
+            delegates_to: original.delegates_to.clone(),
+            max_cost_usd: original.max_cost_usd,
+        })
+    }
+
     pub fn templates(&self) -> Result<Vec<TaskTemplate>> {
         Ok(self.inner.store.list_templates()?)
     }
@@ -1057,6 +1076,29 @@ impl Manager {
         }
         self.publish(BusMessage::TemplatesChanged);
         Ok(())
+    }
+
+    /// Cria uma cópia do modelo com um nome livre ("<nome> (cópia)", "<nome> (cópia 2)"...).
+    pub fn duplicate_template(&self, id: Uuid) -> Result<TaskTemplate> {
+        let all = self.templates()?;
+        let original = all.iter().find(|t| t.id == id).ok_or(ManagerError::TemplateNotFound(id))?;
+        let name = Self::copy_name(&original.input.name, all.iter().map(|t| t.input.name.as_str()), 60);
+        self.save_template(None, TemplateInput { name, ..original.input.clone() })
+    }
+
+    /// Primeiro nome "<nome> (cópia)", "<nome> (cópia 2)"... que não está em `taken` (sem
+    /// diferenciar maiúsculas), encurtando `name` para caber em `max` caracteres.
+    fn copy_name<'a>(name: &str, taken: impl Iterator<Item = &'a str>, max: usize) -> String {
+        let taken: std::collections::HashSet<String> = taken.map(str::to_lowercase).collect();
+        (1..)
+            .map(|n| {
+                let suffix = if n == 1 { " (cópia)".to_owned() } else { format!(" (cópia {n})") };
+                let room = max.saturating_sub(suffix.chars().count());
+                let base: String = name.chars().take(room).collect();
+                format!("{}{suffix}", base.trim_end())
+            })
+            .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+            .expect("sempre há um número livre")
     }
 
     /// Envia uma tarefa a partir do modelo, no projeto dele ou em `project`.
