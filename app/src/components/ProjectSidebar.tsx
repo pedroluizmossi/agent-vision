@@ -67,7 +67,7 @@ function groups(projects: Project[], tasks: Task[], sessions: LocalSession[], lo
   return [...[...registered.values()].sort(byName), ...[...outside.values()].sort(byName)];
 }
 
-const SESSION_FILTERS = ["all", "claude_code", "codex"] as const;
+const SESSION_FILTERS = ["all", "claude_code", "codex", "omp"] as const;
 
 export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
   const { t, i18n } = useTranslation();

@@ -13,6 +13,7 @@ use tauri::Manager;
 pub(crate) enum Agent {
     ClaudeCode,
     Codex,
+    Omp,
 }
 
 #[derive(Serialize)]
@@ -95,6 +96,11 @@ impl Roots {
 }
 
 fn read_index(path: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) -> HashMap<String, Labels> {
+    let (id_key, title_key) = match agent {
+        Agent::ClaudeCode => ("sessionId", "display"),
+        Agent::Codex => ("id", "thread_name"),
+        Agent::Omp => return HashMap::new(),
+    };
     let rows = match records(path) {
         Ok(rows) => rows,
         Err(error) => {
@@ -106,22 +112,17 @@ fn read_index(path: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) 
     };
     let mut index = HashMap::<String, Labels>::new();
     for row in rows {
-        let (id, title) = match agent {
-            Agent::ClaudeCode => ("sessionId", "display"),
-            Agent::Codex => ("id", "thread_name"),
-        };
-        let Some(id) = row[id].as_str() else { continue };
+        let Some(id) = row[id_key].as_str() else { continue };
         if agent == Agent::ClaudeCode && !row["project"].as_str().is_some_and(|p| roots.contains(p)) {
             continue;
         }
         let entry = index.entry(id.to_owned()).or_default();
-        let title = row[title].as_str().and_then(preview);
-        match agent {
-            Agent::ClaudeCode => {
-                entry.title = entry.title.take().or(title);
-                entry.cwd = entry.cwd.take().or_else(|| row["project"].as_str().map(str::to_owned));
-            }
-            Agent::Codex => entry.title = title.or(entry.title.take()),
+        let title = row[title_key].as_str().and_then(preview);
+        if agent == Agent::ClaudeCode {
+            entry.title = entry.title.take().or(title);
+            entry.cwd = entry.cwd.take().or_else(|| row["project"].as_str().map(str::to_owned));
+        } else {
+            entry.title = title.or(entry.title.take());
         }
     }
     index
@@ -138,6 +139,20 @@ fn preview(text: &str) -> Option<String> {
         result.push('…');
     }
     Some(result)
+}
+
+/// O Oh My Pi prefixa títulos automáticos com um ícone de fonte (área de uso privado do Unicode).
+fn omp_title(title: &str) -> Option<String> {
+    let private = |c: char| matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}' | '\u{100000}'..='\u{10FFFD}');
+    preview(title.trim_start_matches(|c: char| private(c) || c.is_whitespace()))
+}
+
+fn first_text(content: &Value) -> Option<String> {
+    content.as_str().and_then(preview).or_else(|| {
+        content.as_array()?.iter()
+            .filter(|part| part["type"] == "text")
+            .find_map(|part| part["text"].as_str().and_then(preview))
+    })
 }
 
 fn directories(path: &Path, unreadable: &mut usize) -> Vec<(PathBuf, fs::FileType)> {
@@ -196,6 +211,10 @@ fn read_session(
             Some(id) if !id.is_empty() => id,
             _ => return Ok(None),
         },
+        Agent::Omp => match stem.split_once('_') {
+            Some((_, id)) if !id.is_empty() => id,
+            _ => return Ok(None),
+        },
     };
     let updated_at_ms = path
         .metadata()?
@@ -226,12 +245,7 @@ fn read_session(
                     session.cwd = row["cwd"].as_str().map(str::to_owned);
                 }
                 if session.title.is_none() && row["type"] == "user" && row["isMeta"] != true {
-                    let content = &row["message"]["content"];
-                    session.title = content.as_str().and_then(preview).or_else(|| {
-                        content.as_array()?.iter()
-                            .filter(|part| part["type"] == "text")
-                            .find_map(|part| part["text"].as_str().and_then(preview))
-                    });
+                    session.title = first_text(&row["message"]["content"]);
                 }
             }
             Agent::Codex => {
@@ -249,6 +263,26 @@ fn read_session(
                     session.title = payload["message"].as_str().and_then(preview);
                 }
             }
+            Agent::Omp => match row["type"].as_str() {
+                Some("title" | "title_change") => {
+                    if let Some(title) = row["title"].as_str().and_then(omp_title) {
+                        session.title = Some(title);
+                    }
+                }
+                Some("session") => {
+                    if let Some(id) = row["id"].as_str() {
+                        session.id = id.to_owned();
+                    }
+                    session.cwd = row["cwd"].as_str().map(str::to_owned);
+                    if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
+                        return Ok(None);
+                    }
+                }
+                Some("message") if session.title.is_none() && row["message"]["role"] == "user" => {
+                    session.title = first_text(&row["message"]["content"]);
+                }
+                _ => {}
+            },
         }
         if session.cwd.is_some() && session.title.is_some() {
             break;
@@ -263,19 +297,21 @@ fn read_session(
     Ok(Some(session))
 }
 
-fn collect_sessions(claude: &Path, codex: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
+fn collect_sessions(claude: &Path, codex: &Path, omp: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
     let mut list = SessionList::default();
     if roots.0.is_empty() {
         return (list, HashMap::new());
     }
     let claude_index = read_index(&claude.join("history.jsonl"), Agent::ClaudeCode, roots, &mut list.unreadable);
     let codex_index = read_index(&codex.join("session_index.jsonl"), Agent::Codex, roots, &mut list.unreadable);
+    let no_index = HashMap::new();
     let mut sessions = HashMap::<_, (Session, PathBuf)>::new();
 
     for (root, agent, archived, index) in [
         (claude.join("projects"), Agent::ClaudeCode, false, &claude_index),
         (codex.join("archived_sessions"), Agent::Codex, true, &codex_index),
         (codex.join("sessions"), Agent::Codex, false, &codex_index),
+        (omp.join("sessions"), Agent::Omp, false, &no_index),
     ] {
         for path in session_files(&root, agent, roots, &mut list.unreadable) {
             match read_session(&path, agent, archived, index, roots) {
@@ -334,7 +370,7 @@ fn conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<Conversat
                             Some("text") => part["text"].as_str().and_then(|text| message_text(text, role == Some("user"))),
                             Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
                             Some("tool_use") => tool_call(part, "id", "input"),
-                            Some("tool_result") => tool_result(part, "tool_use_id", "content"),
+                            Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error"),
                             _ => None,
                         };
                         if let Some(kind) = kind {
@@ -368,11 +404,41 @@ fn conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<Conversat
                     }
                     Some("function_call") => tool_call(payload, "call_id", "arguments"),
                     Some("custom_tool_call") => tool_call(payload, "call_id", "input"),
-                    Some("function_call_output" | "custom_tool_call_output") => tool_result(payload, "call_id", "output"),
+                    Some("function_call_output" | "custom_tool_call_output") => tool_result(payload, "call_id", "output", "is_error"),
                     _ => None,
                 };
                 if let Some(kind) = kind {
                     events.push(timestamp(kind));
+                }
+            }
+            Agent::Omp if row["type"] == "message" => {
+                let message = &row["message"];
+                let role = message["role"].as_str();
+                if role == Some("toolResult") {
+                    if let Some(kind) = tool_result(message, "toolCallId", "content", "isError") {
+                        events.push(timestamp(kind));
+                    }
+                    continue;
+                }
+                let user = role == Some("user");
+                if !user && role != Some("assistant") {
+                    continue;
+                }
+                if let Some(kind) = message["content"].as_str().and_then(|text| message_text(text, user)) {
+                    events.push(timestamp(kind));
+                }
+                for part in message["content"].as_array().into_iter().flatten() {
+                    let kind = match part["type"].as_str() {
+                        Some("text") => part["text"].as_str().and_then(|text| message_text(text, user)),
+                        Some("thinking") => part["thinking"].as_str()
+                            .filter(|text| !text.trim().is_empty())
+                            .map(|text| ConversationKind::Thinking { text: text.to_owned() }),
+                        Some("toolCall") => tool_call(part, "id", "arguments"),
+                        _ => None,
+                    };
+                    if let Some(kind) = kind {
+                        events.push(timestamp(kind));
+                    }
                 }
             }
             _ => {}
@@ -402,7 +468,7 @@ fn tool_call(row: &Value, id: &str, input: &str) -> Option<ConversationKind> {
     })
 }
 
-fn tool_result(row: &Value, id: &str, output: &str) -> Option<ConversationKind> {
+fn tool_result(row: &Value, id: &str, output: &str, error: &str) -> Option<ConversationKind> {
     let result = &row[output];
     let output = match result {
         Value::String(text) => text.clone(),
@@ -420,7 +486,7 @@ fn tool_result(row: &Value, id: &str, output: &str) -> Option<ConversationKind> 
     Some(ConversationKind::ToolResult {
         id: row[id].as_str()?.to_owned(),
         output,
-        is_error: row["is_error"] == true,
+        is_error: row[error] == true,
     })
 }
 
@@ -433,8 +499,9 @@ pub(crate) async fn list_sessions(app: tauri::AppHandle, projects: Vec<String>) 
     let codex = std::env::var_os("CODEX_HOME")
         .filter(|dir| !dir.is_empty())
         .map_or_else(|| home.join(".codex"), PathBuf::from);
+    let omp = home.join(".omp").join("agent");
     tauri::async_runtime::spawn_blocking(move || {
-        let (list, paths) = collect_sessions(&claude, &codex, &Roots::new(projects));
+        let (list, paths) = collect_sessions(&claude, &codex, &omp, &Roots::new(projects));
         *app.state::<SessionFiles>().0.lock().map_err(|error| error.to_string())? = paths;
         Ok(list)
     })
@@ -515,25 +582,44 @@ mod tests {
             "codex/archived_sessions/rollout-2026-11-23T00-00-00-archived-id.jsonl",
             r#"{"type":"session_meta","payload":{"id":"archived-id","cwd":"/projeto"}}"#,
         );
+        write(
+            "omp/sessions/-projeto/2026-11-24T00-00-00-000Z_omp-id.jsonl",
+            "{\"type\":\"title\",\"title\":\"\u{F03D8} Título Oh My Pi\"}\n\
+{\"type\":\"session\",\"id\":\"omp-id\",\"cwd\":\"/projeto/app\"}\n\
+{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Prompt OMP\"}]}}\n\
+{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Pensando\"},{\"type\":\"toolCall\",\"id\":\"call-3\",\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}]}}\n\
+{\"type\":\"message\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"call-3\",\"content\":[{\"type\":\"text\",\"text\":\"b.txt\"}],\"isError\":false}}\n\
+{\"type\":\"custom\",\"data\":{}}\n\
+{\"type\":\"message\",\"timestamp\":\"2026-11-24T00:00:01Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Resposta OMP\"}]}}",
+        );
+        write("omp/sessions/-projeto/2026-11-24T00-00-00-000Z_omp-id/sub.jsonl", "{}");
+        write(
+            "omp/sessions/-outro/2026-11-24T00-00-00-000Z_outside-omp.jsonl",
+            r#"{"type":"session","id":"outside-omp","cwd":"/outro"}"#,
+        );
 
-        let (none, _) = collect_sessions(&root.join("claude"), &root.join("codex"), &Roots::new(Vec::new()));
+        let homes = |roots| collect_sessions(&root.join("claude"), &root.join("codex"), &root.join("omp"), &Roots::new(roots));
+        let (none, _) = homes(Vec::new());
         assert!(none.sessions.is_empty());
-        let (output, paths) = collect_sessions(&root.join("claude"), &root.join("codex"), &Roots::new(vec!["/projeto/".into()]));
+        let (output, paths) = homes(vec!["/projeto/".into()]);
         let read = |agent, id: &str| {
             let path = &paths[&(agent, id.to_owned())];
             serde_json::to_value(conversation(path, agent, id).unwrap()).unwrap()
         };
         let claude = read(Agent::ClaudeCode, "claude-id");
         let codex = read(Agent::Codex, "codex-id");
+        let omp = read(Agent::Omp, "omp-id");
         fs::remove_dir_all(root).unwrap();
         assert_eq!(output.unreadable, 0);
-        assert_eq!(output.sessions.len(), 3);
+        assert_eq!(output.sessions.len(), 4);
         let find = |id| output.sessions.iter().find(|entry| entry.id == id).unwrap();
         assert_eq!(find("claude-id").title.as_deref(), Some("Prompt Claude"));
         assert_eq!(find("codex-id").title.as_deref(), Some("Título Codex"));
         assert_eq!(find("codex-id").cwd.as_deref(), Some("/projeto"));
         assert!(!find("codex-id").archived);
         assert!(find("archived-id").archived);
+        assert_eq!(find("omp-id").title.as_deref(), Some("Título Oh My Pi"));
+        assert_eq!(find("omp-id").cwd.as_deref(), Some("/projeto/app"));
         assert_eq!(claude, serde_json::json!([
             {"ts":null,"type":"user_message","text":"Prompt Claude"},
             {"ts":null,"type":"tool_call","id":"call-1","name":"Bash","input":{"command":"ls"}},
@@ -545,6 +631,13 @@ mod tests {
             {"ts":null,"type":"tool_call","id":"call-2","name":"shell","input":{"command":"pwd"}},
             {"ts":null,"type":"tool_result","id":"call-2","output":"/projeto","is_error":false},
             {"ts":"2026-11-24T00:00:00Z","type":"message","text":"Resposta Codex"}
+        ]));
+        assert_eq!(omp, serde_json::json!([
+            {"ts":null,"type":"user_message","text":"Prompt OMP"},
+            {"ts":null,"type":"thinking","text":"Pensando"},
+            {"ts":null,"type":"tool_call","id":"call-3","name":"bash","input":{"command":"ls"}},
+            {"ts":null,"type":"tool_result","id":"call-3","output":"b.txt","is_error":false},
+            {"ts":"2026-11-24T00:00:01Z","type":"message","text":"Resposta OMP"}
         ]));
     }
 }

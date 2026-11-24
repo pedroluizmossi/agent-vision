@@ -56,8 +56,9 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
       }
       setOpen(next);
     }}>
+      {/* Texto solto não conta para o :only-child do web.css, que deixaria o botão quadrado (só ícone). */}
       <DialogTrigger aria-label={t("projects.addProject")} title={t("projects.addProject")} disabled={disabled} className="h-7 gap-1 px-2 text-xs">
-        <FolderPlusIcon aria-hidden className="size-3.5" /> {t("projects.add")}
+        <FolderPlusIcon aria-hidden className="size-3.5" /> <span>{t("projects.add")}</span>
       </DialogTrigger>
       <DialogBackdrop />
       <DialogContent className="w-[min(32rem,calc(100vw-2rem))]">
