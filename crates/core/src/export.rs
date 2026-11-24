@@ -185,3 +185,73 @@ mod tests {
         assert_eq!(md.matches("## Claude Code").count(), 1);
     }
 }
+
+/// Tarefas em CSV (RFC 4180, separador `sep`), uma linha por tarefa, para planilhas.
+pub fn tasks_csv(tasks: &[Task], sep: char) -> String {
+    let cell = |value: &str| {
+        if value.contains(sep) || value.contains('"') || value.contains('\n') || value.contains('\r') {
+            format!("\"{}\"", value.replace('"', "\"\""))
+        } else {
+            value.to_owned()
+        }
+    };
+    let decimal = |n: f64| {
+        let text = format!("{n:.4}");
+        if sep == ';' { text.replace('.', ",") } else { text }
+    };
+    let header = [
+        "id", "created_at", "status", "agent", "model", "role", "prompt", "cwd", "cost_usd", "duration_s", "turns",
+        "branch", "labels", "parent_id",
+    ];
+    let mut out = header.join(&sep.to_string());
+    out.push_str("\r\n");
+    for t in tasks {
+        let duration = match (t.started_at, t.finished_at) {
+            (Some(a), Some(b)) => decimal((b - a).num_milliseconds() as f64 / 1000.0),
+            _ => String::new(),
+        };
+        let row = [
+            t.id.to_string(),
+            t.created_at.to_rfc3339(),
+            t.status.as_str().to_owned(),
+            t.spec.agent.as_str().to_owned(),
+            t.spec.model.clone().unwrap_or_default(),
+            t.spec.role.clone().unwrap_or_default(),
+            t.spec.prompt.clone(),
+            t.spec.cwd.clone(),
+            t.cost_usd.map(decimal).unwrap_or_default(),
+            duration,
+            t.turns.to_string(),
+            t.worktree.as_ref().map(|w| w.branch.clone()).unwrap_or_default(),
+            t.labels.join(" "),
+            t.parent_id.map(|p| p.to_string()).unwrap_or_default(),
+        ];
+        out.push_str(&row.iter().map(|v| cell(v)).collect::<Vec<_>>().join(&sep.to_string()));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+#[cfg(test)]
+mod csv_tests {
+    use super::*;
+
+    #[test]
+    fn csv_escapa_e_usa_virgula_decimal_com_ponto_e_virgula() {
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id": "11111111-2222-3333-4444-555555555555", "agent": "codex", "prompt": "linha 1\nlinha \"2\"; fim",
+            "cwd": "/p", "status": "completed", "created_at": "2026-11-24T00:00:00Z", "started_at": "2026-11-24T00:00:00Z",
+            "finished_at": "2026-11-24T00:01:30Z", "exit_code": 0, "session_id": null, "cost_usd": 0.5, "summary": null,
+            "retry_of": null, "labels": ["bug", "ui"]
+        }))
+        .unwrap();
+        let semi = tasks_csv(std::slice::from_ref(&task), ';');
+        let mut lines = semi.split("\r\n");
+        assert!(lines.next().unwrap().starts_with("id;created_at;status"));
+        let row = lines.next().unwrap();
+        assert!(row.contains(";\"linha 1\nlinha \"\"2\"\"; fim\";"), "{row}");
+        assert!(row.contains(";0,5000;90,0000;1;"), "{row}");
+        assert!(row.contains(";bug ui;"), "{row}");
+        assert!(tasks_csv(&[task], ',').contains(",0.5000,90.0000,1,"));
+    }
+}

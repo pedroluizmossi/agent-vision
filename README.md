@@ -63,6 +63,7 @@ av diff 1f81 --stat                      # só o resumo por arquivo
 av merge 1f81                            # mescla na branch atual do projeto e remove a worktree
 av discard 1f81                          # joga fora a worktree e a branch av/<id>
 av export 1f81 -o conversa.md            # conversa em Markdown (--no-tools, --thinking)
+av ps -a --csv --sep ';' > tarefas.csv  # lista de tarefas em CSV para planilha
 av prune -d 30 -n                        # conta tarefas encerradas há mais de 30 dias (sem -n, apaga)
 av search login quebrado                 # busca em prompts, resultados e conversas
 av tree 1f81                             # árvore de delegação com status, custo e custo total
@@ -160,6 +161,9 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
 
 **Pergunta rápida sobre o projeto**, na visão do projeto, manda a pergunta como tarefa só leitura
 para o agent padrão (o do projeto, se houver) e mostra a resposta ali mesmo quando ela fica pronta.
+
+**Exportar tarefas (CSV)**, na visão do projeto, baixa as tarefas dele numa planilha (id, data, estado,
+agent, modelo, função, prompt, custo, duração, branch, etiquetas); em português com `;` e vírgula decimal.
 
 **Pausar**, na visão do projeto, segura as tarefas novas daquele projeto na fila (o cartão diz "o
 projeto está pausado") até você **Retomar**; as que já rodam seguem até o fim. Subtarefas delegadas
@@ -566,6 +570,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
 | GET    | `/agents/{kind}/version?refresh=` | primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
+| GET    | `/tasks/export.csv?sep=`   | as tarefas do filtro (os mesmos de `/tasks`, até 5000) em CSV com BOM; `sep` é `,` ou `;` (com vírgula decimal) |
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
 | GET/POST | `/webhook`               | webhook de fim de tarefa `{enabled, url, format: json\|text, completed, failed, cancelled, review, subtasks}` |
 | POST   | `/webhook/test`            | manda um aviso de exemplo com a configuração enviada, sem salvar |

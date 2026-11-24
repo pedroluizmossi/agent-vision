@@ -524,8 +524,20 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
   return resp.text();
 }
 
+/** As tarefas do filtro em CSV (`GET /tasks/export.csv`), com BOM para o Excel. */
+async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<string> {
+  const params = filterParams(filter, new URLSearchParams({ sep }));
+  const resp = await fetch(`${BASE}/tasks/export.csv?${params}`);
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => ({}));
+    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+  }
+  return resp.text();
+}
+
 export const api = {
   exportTask,
+  exportTasksCsv,
   health: () => request<{ ok: boolean; version: string }>("/health"),
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),

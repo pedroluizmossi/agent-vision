@@ -12,6 +12,7 @@ import { count, money, relative, shortId } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { OpenInEditor } from "./OpenInEditor";
+import { ExportTasksButton } from "./ExportTasksButton";
 import { StopAllButton } from "./StopAllButton";
 import { PauseProjectButton } from "./PauseProjectButton";
 import { ProjectInstructions } from "./ProjectInstructions";
@@ -57,6 +58,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <PauseProjectButton project={project} />
           <StopAllButton project={{ id: projectId, name: project.name }} active={active.filter((t) => !t.parent_id).length} />
           <OpenInEditor target={{ project: projectId }} />
+          <ExportTasksButton filter={{ project: projectId }} name={project.name} />
           <Button render={<Link to="/board/$projectId" params={{ projectId }} />}>
             <SquareKanbanIcon aria-hidden /> {t("projectView.board")}
           </Button>
