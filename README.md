@@ -123,7 +123,7 @@ não foram mescladas ficam em **Em revisão**, com o resumo do diff. Arrastar um
 para **Concluída** mescla a worktree na branch do projeto. As mesmas ações, e a revisão do diff,
 estão no menu `…` de cada cartão. Os cartões mostram modelo e esforço, a branch da worktree, custo,
 quantas mensagens a tarefa recebeu, o resultado ou motivo da falha e, enquanto rodam, a ferramenta
-ou mensagem mais recente do agent.
+ou mensagem mais recente do agent. No modo de seleção, **Mensagem** manda o mesmo texto (ex.: "rode os testes") para todas as tarefas paradas selecionadas que têm sessão, continuando a conversa de cada uma.
 
 Para agir em várias tarefas de uma vez, **Selecionar** liga o modo de seleção: cada cartão ganha uma
 caixa de marcar, Shift+clique marca um intervalo dentro da coluna e o botão no topo de cada coluna
