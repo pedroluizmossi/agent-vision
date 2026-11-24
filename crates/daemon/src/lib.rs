@@ -191,6 +191,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/export.csv", get(export_tasks_csv))
         .route("/api/tasks/prune", post(prune_tasks))
         .route("/api/tasks/cancel-all", post(cancel_all))
+        .route("/api/tasks/preview", post(preview_task))
         .route("/api/worktrees", get(worktrees))
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/stats/tools", get(tool_stats))
@@ -836,6 +837,10 @@ async fn pause_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(bod
 
 async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.project_changes(id).await)
+}
+
+async fn preview_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> Response {
+    respond(s.manager.preview(spec))
 }
 
 async fn create_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> Response {

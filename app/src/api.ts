@@ -416,6 +416,16 @@ export interface ProjectCommit extends GitCommit {
   task: Task | null;
 }
 
+/** Espelha `TaskPreview`: o que o agent receberia, sem criar a tarefa. */
+export interface TaskPreview {
+  instructions: string | null;
+  role: string | null;
+  cwd: string;
+  program: string;
+  args: string[];
+  stdin: string;
+}
+
 /** Espelha `ToolUsage`: chamadas de uma ferramenta por agent no período. */
 export interface ToolUsage {
   agent: AgentKind;
@@ -652,6 +662,7 @@ export const api = {
     request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),
   /** Os últimos `n` eventos, em ordem. */
   recentEvents: (id: string, n: number) => request<TaskEvent[]>(`/tasks/${id}/events?tail=${n}`),
+  previewTask: (spec: TaskSpec) => request<TaskPreview>("/tasks/preview", { method: "POST", body: JSON.stringify(spec) }),
   submit: (spec: TaskSpec) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),

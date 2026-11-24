@@ -590,6 +590,19 @@ pub struct ToolUsage {
     pub tasks: u64,
 }
 
+/// Prévia de um envio (`POST /api/tasks/preview`): o que o agent recebe, sem criar a tarefa.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TaskPreview {
+    /// Instruções de sistema finais: preset, critérios de aceite e instruções do projeto.
+    pub instructions: Option<String>,
+    pub role: Option<String>,
+    pub cwd: String,
+    pub program: String,
+    pub args: Vec<String>,
+    /// O que vai pela entrada padrão (o prompt, em algumas CLIs).
+    pub stdin: String,
+}
+
 /// Tokens de um turno ou somados na tarefa. A entrada inclui o que veio do cache.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsage {

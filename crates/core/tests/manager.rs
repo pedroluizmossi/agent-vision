@@ -1631,3 +1631,22 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","usage
     let second = wait_terminal(&mgr, task.id).await;
     assert_eq!(second.tokens, Some(av_core::TokenUsage { input: 300, output: 40 }));
 }
+
+#[tokio::test]
+async fn previa_mostra_instrucoes_finais_e_comando_sem_criar_tarefa() {
+    let mgr = manager(fake_claude("true"));
+    let dir = std::env::temp_dir().join(format!("av-previa-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    mgr.update_project(project.id, None, Some("Use pnpm.".into()), None).unwrap();
+    let preview = mgr
+        .preview(TaskSpec { cwd: dir.display().to_string(), criteria: vec!["testes passam".into()], ..spec() })
+        .unwrap();
+    let instructions = preview.instructions.unwrap();
+    assert!(instructions.contains("testes passam") && instructions.contains("Use pnpm."), "{instructions}");
+    assert!(preview.args.iter().any(|a| a == "--permission-mode"), "{:?}", preview.args);
+    assert!(preview.program.ends_with("claude") || preview.program.contains("fake"), "{}", preview.program);
+    assert!(mgr.list_tasks(10, None, &all()).unwrap().is_empty());
+    assert!(matches!(mgr.preview(TaskSpec { prompt: " ".into(), ..spec() }), Err(av_core::ManagerError::Invalid(_))));
+    std::fs::remove_dir_all(dir).ok();
+}
