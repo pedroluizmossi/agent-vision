@@ -464,7 +464,7 @@ na fila), abre a CLI já, fora da fila; o mesmo vale para `av start <id>`.
 
 Quando uma tarefa falha, o daemon lê os erros da CLI e marca a causa provável (`Task.failure`: limite de
 uso, login, rede ou contexto). A tela da tarefa explica e oferece a ação: **Reenviar**, o comando de
-login da CLI para copiar ou **Nova tarefa com resumo** quando o contexto acabou.
+login da CLI para copiar ou **Nova tarefa com resumo** quando o contexto acabou. A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, em "Precisa de atenção", na notificação, no webhook e na CLI (`av ps`, `av show`, `av wait`); na falha por tempo máximo, o botão é **Editar e reenviar**.
 
 **Continuar em tarefa nova**, numa tarefa parada, abre o Delegar com um prompt que leva o pedido anterior,
 o resultado, a branch da worktree (se ainda aberta) e a lista de arquivos alterados, pronto para escrever
