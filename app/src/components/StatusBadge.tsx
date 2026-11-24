@@ -1,4 +1,5 @@
-import { AGENT_LABEL, STATUS_LABEL, type AgentKind, type TaskStatus } from "@/api";
+import { useTranslation } from "react-i18next";
+import { AGENT_LABEL, type AgentKind, type TaskStatus } from "@/api";
 import { cx } from "@/lib/cx";
 
 const AGENT_TEXT: Record<AgentKind, string> = {
@@ -24,6 +25,7 @@ export const STATUS_BG: Record<TaskStatus, string> = {
 };
 
 export function StatusBadge({ status, className }: { status: TaskStatus; className?: string }) {
+  const { t } = useTranslation();
   return (
     <span
       className={cx(
@@ -40,7 +42,7 @@ export function StatusBadge({ status, className }: { status: TaskStatus; classNa
           status === "running" && "animate-pulse motion-reduce:animate-none",
         )}
       />
-      {STATUS_LABEL[status]}
+      {t(`task.status.${status}`)}
     </span>
   );
 }

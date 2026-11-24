@@ -40,6 +40,7 @@ afterEach(() => {
 
 test("preferências são editáveis pelo agent e viram padrões de delegação após reabrir o app", async () => {
   setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const app = renderApp();
   await screen.findByRole("button", { name: "Configurações" });
   await act(async () => {
@@ -93,7 +94,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   expect(rootAttributes()).toEqual(appearance);
   fireEvent.click(delegate);
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
-  expect(dialog.getByRole("radio", { name: /Oh My Pi/ }).getAttribute("aria-checked")).toBe("true");
+  expect((await dialog.findByRole("radio", { name: /Oh My Pi/ })).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByText("/projetos/meu app", { selector: "[data-slot=field-description]" })).toBeTruthy();
 });
@@ -104,30 +105,53 @@ test("autonomia total legada não vira padrão e cancelar restauração mantém 
   localStorage.setItem("av.cwd", '"/projeto"');
   localStorage.setItem("av.autonomy", '"full"');
   renderApp();
-  const trigger = await screen.findByRole("button", { name: "Configurações" });
+  const trigger = await screen.findByRole("button", { name: "Settings" });
   fireEvent.click(trigger);
-  let dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  expect(dialog.getByRole("radio", { name: "Pode editar" }).getAttribute("aria-checked")).toBe("true");
-  expect(dialog.queryByRole("radio", { name: "Total" })).toBeNull();
-  fireEvent.click(dialog.getByRole("button", { name: "Restaurar padrões" }));
-  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  let dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  expect(dialog.getByRole("radio", { name: "Can edit" }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.queryByRole("radio", { name: "Full" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Restore defaults" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   fireEvent.click(trigger);
-  dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
-  expect(dialog.queryByRole("textbox", { name: "Diretório padrão" })).toBeNull();
+  expect(dialog.queryByRole("textbox", { name: "Default directory" })).toBeNull();
+});
+
+test("idioma começa em inglês, muda ao salvar e persiste ao reabrir", async () => {
+  setupDaemon();
+  const app = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  await screen.findByRole("dialog", { name: "Settings" });
+  const choice = agent.snapshot().find((entry) => entry.label === "Language")
+    ?.items?.find((item) => item.label === "Portuguese (Brazil)");
+  expect(choice).toBeDefined();
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Language", action: "setValue", args: [choice!.label] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await screen.findByRole("button", { name: "Configurações" });
+  expect(document.documentElement.lang).toBe("pt-BR");
+  expect(JSON.parse(localStorage.getItem("av.settings")!).language).toBe("pt-BR");
+  app.unmount();
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  expect(document.documentElement.lang).toBe("pt-BR");
 });
 
 test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo", async () => {
   setupDaemon();
   renderApp();
   const root = document.documentElement;
-  const trigger = await screen.findByRole("button", { name: "Configurações" });
+  const trigger = await screen.findByRole("button", { name: "Settings" });
   expect(root.getAttribute("data-av-preset")).toBe("graphite");
   fireEvent.click(trigger);
-  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Tema" })).getByRole("radio", { name: "Indigo" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Indigo" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("indigo"));
-  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("graphite"));
   expect(localStorage.getItem("av.settings")).toBeNull();
 });

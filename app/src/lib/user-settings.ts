@@ -17,6 +17,7 @@ export type Density = (typeof DENSITIES)[number];
 export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
 export type CodeFontSize = (typeof CODE_FONT_SIZES)[number];
+export type LanguagePreference = "en" | "pt-BR" | "system";
 export type DefaultAutonomy = Exclude<Autonomy, "full">;
 
 export type UserSettings = {
@@ -28,6 +29,7 @@ export type UserSettings = {
   radius: Radius;
   reduceMotion: ReduceMotion;
   codeFontSize: CodeFontSize;
+  language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
 };
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   radius: "none",
   reduceMotion: "system",
   codeFontSize: "13",
+  language: "en",
   agent: "claude_code",
   autonomy: "edit",
 };
@@ -71,6 +74,9 @@ export function loadUserSettings(): UserSettings {
   const d = DEFAULT_SETTINGS;
 
   return {
+    language: values.language === "pt-BR" || values.language === "system"
+      ? values.language
+      : d.language,
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: oneOf(PRESETS, values.preset, d.preset),
     accent: oneOf(ACCENTS, values.accent, d.accent),

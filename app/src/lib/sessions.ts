@@ -1,3 +1,4 @@
+import i18next from "i18next";
 import { useQuery } from "@tanstack/react-query";
 import type { AgentKind, EventKind } from "@/api";
 import { useProjects } from "@/lib/daemon";
@@ -32,7 +33,7 @@ export function useSessionConversation(session: LocalSession | undefined) {
     queryKey: ["local-session-conversation", session?.agent, session?.id, session?.updated_at_ms],
     queryFn: async () => {
       const api = tauriCore();
-      if (!api || !session) throw new Error("Sessão não encontrada.");
+      if (!api || !session) throw new Error(i18next.t("error.sessionNotFound"));
       const events = await api.invoke<ConversationEvent[]>("read_session_conversation", {
         agent: session.agent,
         id: session.id,
@@ -71,6 +72,6 @@ export function useProjectSessions() {
 
 async function listSessions(projects: string[]): Promise<SessionList> {
   const api = tauriCore();
-  if (!api) throw new Error("O histórico local está disponível no app desktop.");
+  if (!api) throw new Error(i18next.t("error.desktopOnly"));
   return api.invoke<SessionList>("list_sessions", { projects });
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
 import { RotateCcwIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { FitAddon, init, Terminal, type ITheme } from "ghostty-web";
 import { Button } from "@ui-sdk/react/button";
@@ -10,6 +11,7 @@ import { AgentChip } from "@/components/StatusBadge";
 import { terminalsQuery, useCloseTerminal, useOpenTerminal } from "@/lib/terminals";
 
 export function TerminalPage({ terminalId }: { terminalId: string }) {
+  const { t } = useTranslation();
   // A lista em cache pode ser anterior ao terminal: só conclui "não encontrado" depois de buscar de novo.
   const terminal = useQuery({
     ...terminalsQuery,
@@ -20,7 +22,7 @@ export function TerminalPage({ terminalId }: { terminalId: string }) {
   if (!terminal.data) {
     return (
       <p role="status" className="text-muted-fg p-8 text-sm">
-        Terminal não encontrado. Ele foi fechado ou o daemon reiniciou.
+        {t("terminal.notFound")}
       </p>
     );
   }
@@ -28,6 +30,7 @@ export function TerminalPage({ terminalId }: { terminalId: string }) {
 }
 
 export function OpenTerminalButton({ target }: { target: TerminalTarget }) {
+  const { t } = useTranslation();
   const open = useOpenTerminal();
   return (
     <Button
@@ -35,21 +38,22 @@ export function OpenTerminalButton({ target }: { target: TerminalTarget }) {
       onClick={() =>
         open
           .mutateAsync(target)
-          .catch((e: Error) => toast.error("Não foi possível abrir o terminal", { description: e.message }))
+          .catch((e: Error) => toast.error(t("terminal.openError"), { description: e.message }))
       }
     >
-      <SquareTerminalIcon /> Abrir no terminal
+      <SquareTerminalIcon /> {t("terminal.open")}
     </Button>
   );
 }
 
 function TerminalView({ terminal }: { terminal: TerminalInfo }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const close = useCloseTerminal();
   const reopen = useOpenTerminal();
   const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
   const [exitCode, setExitCode] = useState(terminal.exit_code);
-  const label = `Terminal do ${AGENT_LABEL[terminal.agent]}`;
+  const label = t("terminal.title", { agent: AGENT_LABEL[terminal.agent] });
 
   return (
     <section
@@ -63,7 +67,7 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
           {terminal.cwd}
         </code>
         <p role="status" className="text-muted-fg text-xs">
-          {exitCode == null ? "Rodando" : `Encerrado (código ${exitCode})`}
+          {exitCode == null ? t("terminal.running") : t("terminal.exited", { code: exitCode })}
         </p>
         <div className="ml-auto flex items-center gap-2">
           {exitCode != null && (
@@ -75,24 +79,24 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
                   .then(() =>
                     reopen.mutateAsync({ agent: terminal.agent, cwd: terminal.cwd, session_id: terminal.session_id }),
                   )
-                  .catch((e: Error) => toast.error("Não foi possível reabrir", { description: e.message }))
+                  .catch((e: Error) => toast.error(t("terminal.reopenError"), { description: e.message }))
               }
             >
-              <RotateCcwIcon /> Reabrir
+              <RotateCcwIcon /> {t("terminal.reopen")}
             </Button>
           )}
           <Button
             className={exitCode == null ? "text-failed" : undefined}
-            data-agent-confirm={exitCode == null ? "Encerra o agent que está rodando no terminal" : undefined}
+            data-agent-confirm={exitCode == null ? t("terminal.closeConfirm") : undefined}
             disabled={close.isPending}
             onClick={() =>
               close
                 .mutateAsync(terminal.id)
                 .then(() => navigate({ to: "/", search: (s) => s }))
-                .catch((e: Error) => toast.error("Não foi possível fechar", { description: e.message }))
+                .catch((e: Error) => toast.error(t("terminal.closeError"), { description: e.message }))
             }
           >
-            <XIcon /> Fechar terminal
+            <XIcon /> {t("terminal.close")}
           </Button>
         </div>
       </header>
@@ -112,9 +116,18 @@ function TerminalScreen({
   label: string;
   onExit: (code: number) => void;
 }) {
+  const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
   const [error, setError] = useState<string>();
+  const termRef = useRef<Terminal>(null);
+  const inputLabel = t("terminal.input");
+  const updateLabels = useEffectEvent(() => {
+    termRef.current?.element?.setAttribute("aria-label", label);
+    termRef.current?.textarea?.setAttribute("aria-label", inputLabel);
+  });
+
+  useEffect(() => updateLabels(), [label, inputLabel]);
 
   useEffect(() => {
     const el = host.current!;
@@ -177,6 +190,8 @@ function TerminalScreen({
         });
         term.loadAddon(fit);
         term.open(el);
+        termRef.current = term;
+        updateLabels();
         fit.fit();
         fit.observeResize();
         term.onData((data) => send(encoder.encode(data)));
@@ -191,6 +206,7 @@ function TerminalScreen({
       clearTimeout(retry);
       socket?.close();
       fit.dispose();
+      termRef.current = null;
       term?.dispose();
     };
   }, [id, onExit, qc]);
@@ -198,7 +214,7 @@ function TerminalScreen({
   if (error) {
     return (
       <p role="alert" className="text-failed p-8 text-sm">
-        Não foi possível iniciar o terminal: {error}
+        {t("terminal.initError", { error })}
       </p>
     );
   }

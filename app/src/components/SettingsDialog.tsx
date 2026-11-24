@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { SettingsIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -29,21 +30,8 @@ import {
   PRESETS,
   RADII,
   THEMES,
-  type Accent,
   type UserSettings,
 } from "@/lib/user-settings";
-
-const ACCENT_LABEL: Record<Accent, string> = {
-  preset: "Do tema",
-  neutral: "Neutro",
-  indigo: "Indigo",
-  blue: "Azul",
-  cyan: "Ciano",
-  green: "Verde",
-  amber: "Âmbar",
-  pink: "Rosa",
-  violet: "Violeta",
-};
 
 export function SettingsDialog({
   settings,
@@ -54,6 +42,7 @@ export function SettingsDialog({
   onSave: (next: UserSettings) => void;
   onPreview: (draft: UserSettings | null) => void;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(settings);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -71,7 +60,7 @@ export function SettingsDialog({
       }
       setOpen(next);
     }}>
-      <DialogTrigger aria-label="Configurações" title="Configurações">
+      <DialogTrigger aria-label={t("settings.title")} title={t("settings.title")}>
         <SettingsIcon aria-hidden="true" />
       </DialogTrigger>
       <DialogBackdrop />
@@ -86,25 +75,32 @@ export function SettingsDialog({
           }
         }}>
           <div className="flex flex-col gap-1">
-            <DialogTitle>Configurações</DialogTitle>
-            <DialogDescription>Preferências salvas localmente neste app.</DialogDescription>
+            <DialogTitle>{t("settings.title")}</DialogTitle>
+            <DialogDescription>{t("settings.description")}</DialogDescription>
           </div>
+          <Choice
+            label={t("settings.language")}
+            value={draft.language}
+            options={[["en", t("settings.english")], ["pt-BR", t("settings.portuguese")], ["system", t("settings.system")]]}
+            onChange={(v) => (v === "en" || v === "pt-BR" || v === "system") && set("language", v)}
+          />
 
-          <Section title="Aparência" description="A prévia aparece na hora; só fica gravada ao salvar.">
+
+          <Section title={t("settings.appearance")} description={t("settings.preview")}>
             <Choice
-              label="Modo"
+              label={t("settings.mode")}
               value={draft.theme}
-              options={[["system", "Sistema"], ["light", "Claro"], ["dark", "Escuro"]]}
+              options={[["system", t("settings.system")], ["light", t("settings.light")], ["dark", t("settings.dark")]]}
               onChange={(v) => isOneOf(THEMES, v) && set("theme", v)}
             />
             <Choice
-              label="Tema"
+              label={t("settings.theme")}
               value={draft.preset}
-              options={[["graphite", "Grafite"], ["indigo", "Indigo"], ["contrast", "Alto contraste"]]}
+              options={[["graphite", t("settings.graphite")], ["indigo", "Indigo"], ["contrast", t("settings.highContrast")]]}
               onChange={(v) => isOneOf(PRESETS, v) && set("preset", v)}
             />
             <Field>
-              <FieldLabel>Cor de destaque</FieldLabel>
+              <FieldLabel>{t("settings.accent")}</FieldLabel>
               <RadioGroup
                 value={draft.accent}
                 onValueChange={(v) => isOneOf(ACCENTS, v) && set("accent", v)}
@@ -116,66 +112,66 @@ export function SettingsDialog({
                       <RadioIndicator />
                     </Radio>
                     <span aria-hidden="true" data-av-swatch={accent} className="size-3 shrink-0 rounded-full" />
-                    {ACCENT_LABEL[accent]}
+                    {t(`settings.accent.${accent}`)}
                   </label>
                 ))}
               </RadioGroup>
             </Field>
             <Choice
-              label="Tamanho da fonte"
+              label={t("settings.fontSize")}
               value={draft.fontSize}
-              options={[["sm", "Pequena"], ["md", "Média"], ["lg", "Grande"]]}
+              options={[["sm", t("settings.small")], ["md", t("settings.medium")], ["lg", t("settings.large")]]}
               onChange={(v) => isOneOf(FONT_SIZES, v) && set("fontSize", v)}
             />
             <Choice
-              label="Densidade"
+              label={t("settings.density")}
               value={draft.density}
-              options={[["comfortable", "Confortável"], ["compact", "Compacta"]]}
+              options={[["comfortable", t("settings.comfortable")], ["compact", t("settings.compact")]]}
               onChange={(v) => isOneOf(DENSITIES, v) && set("density", v)}
             />
             <Choice
-              label="Arredondamento"
+              label={t("settings.radius")}
               value={draft.radius}
-              options={[["none", "Nenhum"], ["sm", "Pequeno"], ["md", "Médio"]]}
+              options={[["none", t("settings.none")], ["sm", t("settings.small")], ["md", t("settings.medium")]]}
               onChange={(v) => isOneOf(RADII, v) && set("radius", v)}
             />
             <Choice
-              label="Fonte do código e do terminal"
-              description="Tamanho em pixels."
+              label={t("settings.codeFontSize")}
+              description={t("settings.pixels")}
               value={draft.codeFontSize}
               options={CODE_FONT_SIZES.map((size) => [size, size])}
               onChange={(v) => isOneOf(CODE_FONT_SIZES, v) && set("codeFontSize", v)}
             />
             <Choice
-              label="Reduzir animações"
+              label={t("settings.reduceMotion")}
               value={draft.reduceMotion}
-              options={[["system", "Seguir sistema"], ["always", "Sempre"], ["never", "Nunca"]]}
+              options={[["system", t("settings.followSystem")], ["always", t("settings.always")], ["never", t("settings.never")]]}
               onChange={(v) => isOneOf(MOTIONS, v) && set("reduceMotion", v)}
             />
           </Section>
 
-          <Section title="Novas tarefas" description="Você pode alterar esses padrões ao delegar cada tarefa.">
+          <Section title={t("settings.newTasks")} description={t("settings.taskDefaults")}>
             <Choice
-              label="Agent padrão"
+              label={t("settings.defaultAgent")}
               value={draft.agent}
               options={Object.entries(AGENT_LABEL)}
               onChange={(v) => isAgentKind(v) && set("agent", v)}
             />
             <Choice
-              label="Autonomia padrão"
-              description="Autonomia total só pode ser escolhida por tarefa."
+              label={t("settings.defaultAutonomy")}
+              description={t("settings.autonomyDescription")}
               value={draft.autonomy}
-              options={[["read_only", "Somente leitura"], ["edit", "Pode editar"]]}
+              options={[["read_only", t("settings.readOnly")], ["edit", t("settings.edit")]]}
               onChange={(v) => (v === "read_only" || v === "edit") && set("autonomy", v)}
             />
           </Section>
 
-          {saveFailed && <p role="alert" className="text-failed text-sm">Não foi possível salvar as configurações neste app.</p>}
+          {saveFailed && <p role="alert" className="text-failed text-sm">{t("settings.saveError")}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button onClick={() => setDraft(DEFAULT_SETTINGS)}>Restaurar padrões</Button>
-            <DialogClose>Cancelar</DialogClose>
+            <Button onClick={() => setDraft(DEFAULT_SETTINGS)}>{t("settings.restoreDefaults")}</Button>
+            <DialogClose>{t("settings.cancel")}</DialogClose>
             <Button type="submit" className="bg-primary text-primary-fg border-primary">
-              Salvar configurações
+              {t("settings.save")}
             </Button>
           </div>
         </form>

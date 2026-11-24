@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Trans, useTranslation } from "react-i18next";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -39,11 +40,9 @@ export function filterCount(counts: TaskCounts | undefined, filter: Filter): num
   return Object.values(counts).reduce((sum, n) => sum + n, 0);
 }
 
-const LABEL: Record<Filter, string> = { active: "Ativas", all: "Todas", failed: "Falhas" };
-
 type Group = { key: string; project?: Project; cwd: string; tasks: Task[]; sessions: LocalSession[] };
 
-function groups(projects: Project[], tasks: Task[], sessions: LocalSession[]): Group[] {
+function groups(projects: Project[], tasks: Task[], sessions: LocalSession[], locale: string | undefined): Group[] {
   const registered = new Map<string, Group>(
     projects.map((p) => [p.id, { key: p.id, project: p, cwd: p.path, tasks: [], sessions: [] }]),
   );
@@ -64,17 +63,14 @@ function groups(projects: Project[], tasks: Task[], sessions: LocalSession[]): G
     if (project) registered.get(project.id)!.sessions.push(session);
   }
   const byName = (a: Group, b: Group) =>
-    (a.project?.name ?? basename(a.cwd)).localeCompare(b.project?.name ?? basename(b.cwd), "pt-BR");
+    (a.project?.name ?? basename(a.cwd)).localeCompare(b.project?.name ?? basename(b.cwd), locale);
   return [...[...registered.values()].sort(byName), ...[...outside.values()].sort(byName)];
 }
 
-const SESSION_FILTERS = [
-  { value: "all", label: "Todas" },
-  { value: "claude_code", label: AGENT_LABEL.claude_code },
-  { value: "codex", label: AGENT_LABEL.codex },
-] as const;
+const SESSION_FILTERS = ["all", "claude_code", "codex"] as const;
 
 export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
+  const { t, i18n } = useTranslation();
   const tasks = useTasks();
   const counts = useTaskCounts();
   const projects = useProjects();
@@ -85,7 +81,7 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
   const desktop = hasDesktopSessionApi();
   const [agent, setAgent] = useState("all");
   const local = (sessions.data?.sessions ?? []).filter((s) => agent === "all" || s.agent === agent);
-  const list = groups(projects.data ?? [], applyFilter(tasks.data ?? [], filter), local);
+  const list = groups(projects.data ?? [], applyFilter(tasks.data ?? [], filter), local, i18n.resolvedLanguage);
   const selected = list.find((group) =>
     group.tasks.some((task) => task.id === params.taskId) ||
     group.sessions.some((session) => session.id === params.sessionId && session.agent === params.agent),
@@ -93,15 +89,15 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
   const noProjects = projects.isSuccess && projects.data.length === 0;
 
   return (
-    <aside aria-label="Projetos" className="flex min-h-0 min-w-0 flex-col border-b border-line min-[720px]:border-r min-[720px]:border-b-0">
+    <aside aria-label={t("sidebar.projects")} className="flex min-h-0 min-w-0 flex-col border-b border-line min-[720px]:border-r min-[720px]:border-b-0">
       <div className="space-y-2 border-b border-line p-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">Projetos</h2>
+          <h2 className="text-sm font-semibold">{t("sidebar.projects")}</h2>
           <div className="flex items-center gap-1">
             {desktop && !noProjects && (
               <Button
-                aria-label="Atualizar sessões"
-                title="Atualizar sessões"
+                aria-label={t("sidebar.refreshSessions")}
+                title={t("sidebar.refreshSessions")}
                 onClick={() => sessions.refetch()}
                 disabled={sessions.isFetching}
                 className="size-7 p-0"
@@ -112,9 +108,9 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
             <AddProjectDialog disabled={disabled} />
           </div>
         </div>
-        <p className="text-muted-fg text-xs">Tarefas</p>
+        <p className="text-muted-fg text-xs">{t("sidebar.tasks")}</p>
         <SegmentedControl
-          aria-label="Filtrar tarefas"
+          aria-label={t("sidebar.filterTasks")}
           value={filter}
           onValueChange={(value) =>
             value && navigate({ to: ".", search: (s) => ({ ...s, filter: value as Filter }) })
@@ -124,7 +120,7 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
           <SegmentedControlIndicator />
           {FILTERS.map((f) => (
             <SegmentedControlItem key={f} value={f} className="flex-1 gap-1.5">
-              {LABEL[f]}
+              {t(`sidebar.taskFilter.${f}`)}
               <span aria-hidden className="text-muted-fg tabular-nums">
                 {filterCount(counts.data, f) ?? applyFilter(tasks.data ?? [], f).length}
               </span>
@@ -133,16 +129,18 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
         </SegmentedControl>
         {desktop && !noProjects && (
           <>
-            <p className="text-muted-fg text-xs">Sessões</p>
+            <p className="text-muted-fg text-xs">{t("sidebar.sessions")}</p>
             <SegmentedControl
-              aria-label="Filtrar sessões"
+              aria-label={t("sidebar.filterSessions")}
               value={agent}
               onValueChange={(value) => value && setAgent(value)}
               className="w-full"
             >
               <SegmentedControlIndicator />
-              {SESSION_FILTERS.map(({ value, label }) => (
-                <SegmentedControlItem key={value} value={value} className="flex-1 px-1">{label}</SegmentedControlItem>
+              {SESSION_FILTERS.map((value) => (
+                <SegmentedControlItem key={value} value={value} className="flex-1 px-1">
+                  {value === "all" ? t("sidebar.allSessions") : AGENT_LABEL[value]}
+                </SegmentedControlItem>
               ))}
             </SegmentedControl>
           </>
@@ -153,16 +151,16 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
         {noProjects && (
           <div className="text-muted-fg flex flex-col items-center gap-2 p-4 text-center text-sm">
             <FolderPlusIcon aria-hidden className="size-6" />
-            <p>Adicione um projeto para delegar tarefas e ver as sessões locais dele.</p>
+            <p>{t("sidebar.noProjects")}</p>
           </div>
         )}
-        {sessions.isLoading && <p role="status" className="text-muted-fg p-2 text-xs">Carregando sessões…</p>}
-        {sessions.isError && <p role="alert" className="text-failed p-2 text-xs">Não foi possível listar as sessões.</p>}
+        {sessions.isLoading && <p role="status" className="text-muted-fg p-2 text-xs">{t("sidebar.loadingSessions")}</p>}
+        {sessions.isError && <p role="alert" className="text-failed p-2 text-xs">{t("sidebar.sessionsError")}</p>}
         {!!sessions.data?.unreadable && (
-          <p role="status" className="text-muted-fg p-2 text-xs">Histórico parcialmente legível ({sessions.data.unreadable}).</p>
+          <p role="status" className="text-muted-fg p-2 text-xs">{t("sidebar.unreadableSessions", { count: sessions.data.unreadable })}</p>
         )}
         {list.length === 0 && !noProjects && !sessions.isLoading && (
-          <p className="text-muted-fg p-4 text-center text-sm">Nenhum projeto com esses filtros.</p>
+          <p className="text-muted-fg p-4 text-center text-sm">{t("sidebar.noMatchingProjects")}</p>
         )}
         {list.map((group) => (
           <ProjectGroup key={group.key} group={group} initiallyOpen={group === (selected ?? list[0])} />
@@ -173,16 +171,17 @@ export function ProjectSidebar({ disabled }: { disabled?: boolean }) {
             disabled={tasks.isFetchingNextPage}
             className="w-full text-xs"
           >
-            {tasks.isFetchingNextPage ? "Carregando…" : "Carregar tarefas mais antigas"}
+            {t(tasks.isFetchingNextPage ? "sidebar.loadingOlderTasks" : "sidebar.loadOlderTasks")}
           </Button>
         )}
-        {!desktop && !noProjects && <p className="text-muted-fg p-2 text-xs">Sessões locais disponíveis no app desktop.</p>}
+        {!desktop && !noProjects && <p className="text-muted-fg p-2 text-xs">{t("sidebar.desktopSessions")}</p>}
       </div>
     </aside>
   );
 }
 
 function ProjectGroup({ group, initiallyOpen }: { group: Group; initiallyOpen: boolean }) {
+  const { t } = useTranslation();
   const { project, cwd, tasks, sessions } = group;
   const name = project?.name ?? basename(cwd);
   const [open, setOpen] = useState<boolean>();
@@ -190,12 +189,12 @@ function ProjectGroup({ group, initiallyOpen }: { group: Group; initiallyOpen: b
   return (
     <Collapsible open={open ?? initiallyOpen} onOpenChange={setOpen} className="border-line rounded-lg border">
       <div className="flex items-center gap-1 pr-1">
-        <CollapsibleTrigger aria-label={`Projeto ${name}`} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
+        <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
           <FolderIcon aria-hidden className={cx("size-4 shrink-0", project ? "text-muted-fg" : "text-muted-fg/50")} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{name}</span>
-            <span className="text-muted-fg block truncate text-xs">{project ? cwd : `Fora dos projetos · ${cwd}`}</span>
+            <span className="text-muted-fg block truncate text-xs">{project ? cwd : t("sidebar.outsideProjects", { path: cwd })}</span>
           </span>
           <span className="text-muted-fg shrink-0 text-xs tabular-nums" aria-hidden>{tasks.length + sessions.length}</span>
         </CollapsibleTrigger>
@@ -209,15 +208,16 @@ function ProjectGroup({ group, initiallyOpen }: { group: Group; initiallyOpen: b
 }
 
 function AddCwdButton({ cwd }: { cwd: string }) {
+  const { t } = useTranslation();
   const addProject = useAddProject();
   return (
     <Button
-      aria-label={`Adicionar ${cwd} como projeto`}
-      title="Adicionar como projeto"
+      aria-label={t("sidebar.addDirectoryAsProject", { path: cwd })}
+      title={t("sidebar.addAsProject")}
       disabled={addProject.isPending}
       onClick={() =>
         addProject.mutateAsync(cwd).catch((e: Error) =>
-          toast.error("Não foi possível adicionar o projeto", { description: e.message }),
+          toast.error(t("projects.addError"), { description: e.message }),
         )
       }
       className="size-7 shrink-0 p-0"
@@ -228,28 +228,28 @@ function AddCwdButton({ cwd }: { cwd: string }) {
 }
 
 function RemoveProjectButton({ project }: { project: Project }) {
+  const { t } = useTranslation();
   const removeProject = useRemoveProject();
   return (
     <AlertDialog onOpenChange={(open, details) => {
       if (!open && details.returnValue === "confirm") {
         removeProject.mutateAsync(project.id).catch((e: Error) =>
-          toast.error("Não foi possível remover o projeto", { description: e.message }),
+          toast.error(t("sidebar.removeError"), { description: e.message }),
         );
       }
     }}>
-      <AlertDialogTrigger aria-label={`Remover projeto ${project.name}`} title="Remover projeto" className="size-7 shrink-0 p-0">
+      <AlertDialogTrigger aria-label={t("sidebar.removeNamedProject", { name: project.name })} title={t("sidebar.removeProject")} className="size-7 shrink-0 p-0">
         <FolderXIcon aria-hidden className="size-3.5" />
       </AlertDialogTrigger>
       <AlertDialogBackdrop />
       <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
-        <AlertDialogTitle className="text-lg font-semibold">Remover {project.name}?</AlertDialogTitle>
+        <AlertDialogTitle className="text-lg font-semibold">{t("sidebar.removeConfirmTitle", { name: project.name })}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">
-          O app deixa de ler as sessões locais de <code className="font-mono">{project.path}</code>. As
-          tarefas e os arquivos do diretório não são apagados.
+          <Trans t={t} i18nKey="sidebar.removeConfirmDescription" components={{ path: <code className="font-mono">{project.path}</code> }} />
         </AlertDialogDescription>
         <div className="flex justify-end gap-2">
-          <AlertDialogClose>Cancelar</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed">Remover projeto</AlertDialogClose>
+          <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" className="text-failed">{t("sidebar.removeProject")}</AlertDialogClose>
         </div>
       </AlertDialogContent>
     </AlertDialog>
@@ -257,6 +257,7 @@ function RemoveProjectButton({ project }: { project: Project }) {
 }
 
 function GroupItems({ group, label }: { group: Group; label: string }) {
+  const { t: translate } = useTranslation();
   const { project, tasks, sessions } = group;
   const params = useParams({ strict: false });
   const navigate = useNavigate();
@@ -264,10 +265,10 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
 
   return (
     <>
-        <h3 className="text-muted-fg px-1 pt-1 text-xs font-medium">Tarefas · {tasks.length}</h3>
-        {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">Nenhuma tarefa.</p> : (
+        <h3 className="text-muted-fg px-1 pt-1 text-xs font-medium">{translate("sidebar.taskCount", { count: tasks.length })}</h3>
+        {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noTasks")}</p> : (
           <Listbox
-            aria-label={`Tarefas — ${label}`}
+            aria-label={translate("sidebar.projectTasks", { name: label })}
             className="task-list"
             value={params.taskId ?? null}
             onValueChange={(id) =>
@@ -293,14 +294,14 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
                       t.role ? "capitalize" : "text-muted-fg",
                     )}
                   >
-                    {t.role || "Sem função"}
+                    {t.role || translate("sidebar.noRole")}
                   </span>{" "}
                   <StatusBadge status={t.status} />
                 </span>{" "}
                 <span className="text-muted-fg line-clamp-2 text-sm leading-snug">{t.prompt}</span>{" "}
                 <span className="text-muted-fg flex items-center gap-2 text-xs">
                   <AgentChip agent={t.agent} />{" "}
-                  {t.turns > 1 && <span className="tabular-nums">{t.turns} turnos</span>}{" "}
+                  {t.turns > 1 && <span className="tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
                   <span className="ml-auto shrink-0 tabular-nums">
                     {isTerminal(t.status) ? relative(t.created_at, now) : duration(t, now)}
                   </span>
@@ -311,10 +312,10 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
         )}
         {project && (
           <>
-            <h3 className="text-muted-fg px-1 pt-1 text-xs font-medium">Sessões · {sessions.length}</h3>
-            {sessions.length === 0 ? <p className="text-muted-fg px-1 text-xs">Nenhuma sessão.</p> : (
+            <h3 className="text-muted-fg px-1 pt-1 text-xs font-medium">{translate("sidebar.sessionCount", { count: sessions.length })}</h3>
+            {sessions.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noSessions")}</p> : (
               <Listbox
-                aria-label={`Sessões — ${label}`}
+                aria-label={translate("sidebar.projectSessions", { name: label })}
                 className="task-list"
                 value={params.agent && params.sessionId ? `${params.agent}:${params.sessionId}` : null}
                 onValueChange={(value) => {
@@ -328,7 +329,7 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
                 }}
               >
                 {sessions.map((session) => {
-                  const title = session.title || "Sessão sem título";
+                  const title = session.title || translate("sidebar.untitledSession");
                   const date = new Date(session.updated_at_ms).toISOString();
                   return (
                     <ListboxItem
@@ -340,7 +341,7 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
                       <span className="line-clamp-2 text-sm font-medium">{title}</span>
                       <span className="text-muted-fg flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                         <AgentChip agent={session.agent} />
-                        {session.archived && <span>Arquivada</span>}
+                        {session.archived && <span>{translate("sidebar.archivedSession")}</span>}
                         <time className="ml-auto shrink-0" dateTime={date}>{relative(date, now)}</time>
                       </span>
                     </ListboxItem>

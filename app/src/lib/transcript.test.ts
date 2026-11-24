@@ -47,7 +47,9 @@ describe("eventsToMessages", () => {
     const result = messages[1].parts[1];
     expect(result.type === "tool-result" && result.toolCallId).toBe("c1");
     expect(turnOf(messages[1])?.outcome).toEqual({ isError: false, costUsd: 0.1, durationMs: 900 });
-    expect(turnOf(messages[1])?.technical.map((t) => t.kind)).toEqual(["session"]);
+    expect(turnOf(messages[1])?.technical).toMatchObject([
+      { kind: "session", sessionId: "s1", model: "haiku" },
+    ]);
     expect(turnOf(messages[3])?.outcome).toBeUndefined();
   });
 

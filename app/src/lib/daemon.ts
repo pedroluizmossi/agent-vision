@@ -32,7 +32,7 @@ export const keys = {
 type TaskPage = { tasks: Task[]; more: boolean };
 type TaskPages = InfiniteData<TaskPage, string | undefined>;
 
-export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: api.agents });
+export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: () => api.agents() });
 
 export const tasksQuery = infiniteQueryOptions({
   queryKey: keys.tasks,

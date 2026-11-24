@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { FolderOpenIcon, FolderPlusIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -17,10 +18,11 @@ import { useAddProject } from "@/lib/daemon";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
 
 export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
+  const { t } = useTranslation();
   const addProject = useAddProject();
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ key: "projects.addError" | "projects.browseError"; detail: string } | null>(null);
 
   const add = async (dir: string) => {
     if (!dir.trim()) return;
@@ -28,21 +30,21 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
     try {
       const project = await addProject.mutateAsync(dir.trim());
       setOpen(false);
-      toast.success("Projeto adicionado", { description: project.path });
+      toast.success(t("projects.added"), { description: project.path });
     } catch (e) {
-      setError((e as Error).message);
+      setError({ key: "projects.addError", detail: e instanceof Error ? e.message : "" });
     }
   };
 
   const browse = async () => {
     try {
-      const picked = await pickDirectory("Escolher pasta do projeto");
+      const picked = await pickDirectory(t("projects.pickDirectory"));
       if (picked) {
         setPath(picked);
         await add(picked);
       }
     } catch (e) {
-      setError((e as Error).message);
+      setError({ key: "projects.browseError", detail: e instanceof Error ? e.message : typeof e === "string" ? e : "" });
     }
   };
 
@@ -54,8 +56,8 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
       }
       setOpen(next);
     }}>
-      <DialogTrigger aria-label="Adicionar projeto" title="Adicionar projeto" disabled={disabled} className="h-7 gap-1 px-2 text-xs">
-        <FolderPlusIcon aria-hidden className="size-3.5" /> Adicionar
+      <DialogTrigger aria-label={t("projects.addProject")} title={t("projects.addProject")} disabled={disabled} className="h-7 gap-1 px-2 text-xs">
+        <FolderPlusIcon aria-hidden className="size-3.5" /> {t("projects.add")}
       </DialogTrigger>
       <DialogBackdrop />
       <DialogContent className="w-[min(32rem,calc(100vw-2rem))]">
@@ -64,13 +66,13 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
           void add(path);
         }}>
           <div className="flex flex-col gap-1">
-            <DialogTitle className="text-lg font-semibold">Adicionar projeto</DialogTitle>
+            <DialogTitle className="text-lg font-semibold">{t("projects.addProject")}</DialogTitle>
             <DialogDescription className="text-muted-fg text-sm">
-              O app só lê tarefas e sessões locais de diretórios que você adicionar.
+              {t("projects.addDescription")}
             </DialogDescription>
           </div>
           <Field invalid={error != null}>
-            <FieldLabel>Diretório do projeto</FieldLabel>
+            <FieldLabel>{t("projects.directory")}</FieldLabel>
             <div className="flex gap-2">
               <Input
                 autoFocus
@@ -82,16 +84,20 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
               />
               {canPickDirectory() && (
                 <Button onClick={() => void browse()} disabled={addProject.isPending}>
-                  <FolderOpenIcon aria-hidden /> Escolher pasta…
+                  <FolderOpenIcon aria-hidden /> {t("projects.browse")}
                 </Button>
               )}
             </div>
-            {error ? <FieldError match>{error}</FieldError> : <FieldDescription>Use ~ para seu diretório pessoal.</FieldDescription>}
+            {error ? (
+              <FieldError match>
+                {error.detail ? t("projects.errorWithDetail", { message: t(error.key), detail: error.detail }) : t(error.key)}
+              </FieldError>
+            ) : <FieldDescription>{t("projects.homeHint")}</FieldDescription>}
           </Field>
           <div className="flex justify-end gap-2">
-            <DialogClose>Cancelar</DialogClose>
+            <DialogClose>{t("projects.cancel")}</DialogClose>
             <Button type="submit" disabled={!path.trim() || addProject.isPending} className="bg-primary text-primary-fg border-primary">
-              {addProject.isPending ? "Adicionando…" : "Salvar projeto"}
+              {t(addProject.isPending ? "projects.adding" : "projects.save")}
             </Button>
           </div>
         </form>

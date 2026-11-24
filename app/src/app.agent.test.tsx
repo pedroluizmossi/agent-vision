@@ -62,6 +62,7 @@ let approve = false;
 const agent = createAgent({ allow: (step) => !step.confirm || approve });
 
 beforeEach(() => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   approve = false;
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
@@ -207,6 +208,7 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   const opened = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press" }] });
   expect(opened.ok, opened.error?.message).toBe(true);
   await screen.findByRole("dialog", { name: "Delegar tarefa" });
+  await screen.findByRole("radio", { name: /Oh My Pi/ });
 
   const dialogLabels = visible().map((entry) => entry.label);
   for (const label of ["Agent", "Função", "Modelo", "Projeto", "Autonomia", "Instruções"]) {

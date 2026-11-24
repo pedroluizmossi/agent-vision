@@ -1,25 +1,72 @@
 import type { Task } from "@/api";
+import i18n from "@/lib/i18n";
+
+type LocaleFormatters = {
+  locale: string;
+  hours: Intl.NumberFormat;
+  minutes: Intl.NumberFormat;
+  seconds: Intl.NumberFormat;
+  time: Intl.DateTimeFormat;
+  date: Intl.DateTimeFormat;
+  relative: Intl.RelativeTimeFormat;
+  usd: Intl.NumberFormat;
+  fractionalUsd: Intl.NumberFormat;
+};
+
+function createFormatters(locale: string): LocaleFormatters {
+  const unit = (unit: string) => new Intl.NumberFormat(locale, {
+    style: "unit", unit, unitDisplay: "narrow",
+  });
+  const usd = (digits: number) => new Intl.NumberFormat(locale, {
+    style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits,
+  });
+  return {
+    locale,
+    hours: unit("hour"),
+    minutes: unit("minute"),
+    seconds: unit("second"),
+    time: new Intl.DateTimeFormat(locale, { timeStyle: "medium" }),
+    date: new Intl.DateTimeFormat(locale),
+    relative: new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" }),
+    usd: usd(2),
+    fractionalUsd: usd(4),
+  };
+}
+
+let formatters: LocaleFormatters | undefined;
+
+function getFormatters() {
+  const locale = i18n.resolvedLanguage ?? "en";
+  if (formatters?.locale !== locale) formatters = createFormatters(locale);
+  return formatters;
+}
 
 export function duration(task: Task, now: number): string {
   if (!task.started_at) return "—";
   const start = Date.parse(task.started_at);
   const end = task.finished_at ? Date.parse(task.finished_at) : now;
   const s = Math.max(0, Math.floor((end - start) / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
-  return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
+  if (!Number.isFinite(s)) return "—";
+  const { hours, minutes, seconds } = getFormatters();
+  if (s < 60) return seconds.format(s);
+  if (s < 3600) return `${minutes.format(Math.floor(s / 60))} ${seconds.format(s % 60)}`;
+  return `${hours.format(Math.floor(s / 3600))} ${minutes.format(Math.floor((s % 3600) / 60))}`;
 }
 
 export function timeOfDay(iso: string): string {
-  return new Date(iso).toLocaleTimeString("pt-BR", { hour12: false });
+  const timestamp = Date.parse(iso);
+  return Number.isFinite(timestamp) ? getFormatters().time.format(timestamp) : "—";
 }
 
 export function relative(iso: string, now: number): string {
-  const s = Math.floor((now - Date.parse(iso)) / 1000);
-  if (s < 60) return "agora";
-  if (s < 3600) return `há ${Math.floor(s / 60)} min`;
-  if (s < 86400) return `há ${Math.floor(s / 3600)} h`;
-  return new Date(iso).toLocaleDateString("pt-BR");
+  const timestamp = Date.parse(iso);
+  if (!Number.isFinite(timestamp)) return "—";
+  const s = Math.floor((now - timestamp) / 1000);
+  const { relative, date } = getFormatters();
+  if (s < 60) return relative.format(0, "second");
+  if (s < 3600) return relative.format(-Math.floor(s / 60), "minute");
+  if (s < 86400) return relative.format(-Math.floor(s / 3600), "hour");
+  return date.format(timestamp);
 }
 
 export function basename(path: string): string {
@@ -29,7 +76,9 @@ export function basename(path: string): string {
 export const shortId = (id: string) => id.slice(0, 8);
 
 export function cost(usd: number | null): string | null {
-  return usd == null ? null : `US$ ${usd.toFixed(usd < 1 ? 4 : 2)}`;
+  if (usd == null) return null;
+  const format = getFormatters();
+  return (usd < 1 ? format.fractionalUsd : format.usd).format(usd);
 }
 
 export function toolSummary(input: unknown): string {
