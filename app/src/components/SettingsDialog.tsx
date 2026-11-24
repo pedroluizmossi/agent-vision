@@ -461,6 +461,7 @@ function SystemPanel({ active }: { active: boolean }) {
                 ? t("settings.system.dailySpent", { spent: money(info.spent_last_day ?? 0), max: money(limits.max_daily_cost) })
                 : t("settings.system.noLimit")}
             </Row>
+            <Row label={t("settings.system.editor")} mono>{info.editor ?? "code"}</Row>
             <Row label={t("settings.system.retryDelay")}>
               {t("settings.system.seconds", { count: limits.retry_delay_secs ?? 10 })}
             </Row>

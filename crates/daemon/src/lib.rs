@@ -4,6 +4,7 @@
 //! então fechar a UI não interrompe nada.
 
 #[cfg(unix)]
+mod editor;
 mod files;
 mod mcp;
 mod integrations;
@@ -46,6 +47,8 @@ pub struct Config {
     pub addr: SocketAddr,
     pub db_path: PathBuf,
     pub allowed_origins: Vec<String>,
+    /// Editor de "Abrir no editor" (`AV_EDITOR`, padrão `code`): programa e argumentos.
+    pub editor: Vec<String>,
 }
 
 impl Config {
@@ -71,6 +74,7 @@ impl Config {
             addr,
             db_path,
             allowed_origins,
+            editor: editor::editor_command(std::env::var("AV_EDITOR").ok()),
         })
     }
 }
@@ -118,6 +122,7 @@ struct AppState {
 }
 
 struct SystemStatic {
+    editor: Vec<String>,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -131,6 +136,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         allowed_origins: std::sync::Arc::new(config.allowed_origins.clone()),
         check_host: config.addr.ip().is_loopback(),
         system: std::sync::Arc::new(SystemStatic {
+            editor: config.editor.clone(),
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
@@ -169,6 +175,8 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
+        .route("/api/tasks/{id}/open-editor", post(editor::open_task))
+        .route("/api/projects/{id}/open-editor", post(editor::open_project))
         .route("/api/labels", get(labels))
         .route("/api/tasks/{id}/source/comment", post(integrations::comment_on_source))
         .route("/api/tasks/{id}/events", get(task_events))
@@ -263,6 +271,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "worktrees": s.manager.worktrees_dir().display().to_string(),
         "mcp_url": s.manager.orchestration_url(),
         "limits": s.manager.limits(),
+        "editor": s.system.editor.join(" "),
         "spent_last_day": s.manager.spent_last_day().ok(),
     }))
 }
@@ -996,6 +1005,45 @@ mod tests {
         (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn abrir_no_editor_usa_o_editor_configurado_e_so_pastas_conhecidas() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("av-editor-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("args.txt");
+        let script = dir.join("editor.sh");
+        std::fs::write(&script, format!("#!/bin/sh\nprintf '%s ' \"$@\" > {}\n", log.display())).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec![script.display().to_string(), "-n".into()],
+        };
+        let app = router(manager, &config);
+        let project_dir = dir.canonicalize().unwrap().display().to_string();
+        let (_, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project_dir }))).await;
+        let uri = format!("/api/projects/{}/open-editor", project["id"].as_str().unwrap());
+        let (status, body) = call(&app, Method::POST, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let mut written = String::new();
+        for _ in 0..50 {
+            written = std::fs::read_to_string(&log).unwrap_or_default();
+            if !written.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(written.trim(), format!("-n {project_dir}"));
+        let unknown = format!("/api/projects/{}/open-editor", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &unknown, None).await.0, StatusCode::NOT_FOUND);
+        let (_, system) = call(&app, Method::GET, "/api/system", None).await;
+        assert!(system["editor"].as_str().unwrap().ends_with("editor.sh -n"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     #[tokio::test]
     async fn rotas_de_busca_uso_modelos_limpeza_e_exportacao() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
@@ -1003,6 +1051,7 @@ mod tests {
             addr: DEFAULT_ADDR.parse().unwrap(),
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/search?q=login", None).await, (StatusCode::OK, json!([])));
@@ -1041,6 +1090,7 @@ mod tests {
             addr: DEFAULT_ADDR.parse().unwrap(),
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
         };
         let app = router(manager, &config);
         let dir = std::env::temp_dir().canonicalize().unwrap().display().to_string();
@@ -1123,6 +1173,7 @@ mod tests {
             addr: DEFAULT_ADDR.parse().unwrap(),
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
         };
         let app = router(manager, &config);
         let uri = format!("/mcp/{}", Uuid::new_v4());
@@ -1200,7 +1251,7 @@ mod tests {
             store.save_task(&task).unwrap();
         }
         let manager = Manager::new(store).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new() };
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()] };
         let app = router(manager, &config);
         let (status, labels) = call(&app, Method::GET, "/api/labels", None).await;
         assert_eq!(status, StatusCode::OK);
