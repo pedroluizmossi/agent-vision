@@ -16,6 +16,8 @@ export interface BoardFilter {
   project?: string;
   agent?: AgentKind;
   q?: string;
+  /** Só tarefas com esta etiqueta. */
+  label?: string;
   period: Period;
 }
 
@@ -44,6 +46,7 @@ export function toTaskFilter(filter: BoardFilter, now = Date.now()): TaskFilter 
     agent: filter.agent,
     q: filter.q?.trim() || undefined,
     since: periodStart(filter.period, now),
+    label: filter.label || undefined,
   };
 }
 
@@ -56,6 +59,7 @@ export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[
   }
   const q = filter.q?.trim().toLowerCase();
   if (q && !`${task.prompt} ${task.role ?? ""}`.toLowerCase().includes(q)) return false;
+  if (filter.label && !task.labels?.includes(filter.label)) return false;
   const since = periodStart(filter.period, now);
   if (since && isTerminal(task.status) && !inReview(task)) {
     return Date.parse(task.finished_at ?? "") >= Date.parse(since);

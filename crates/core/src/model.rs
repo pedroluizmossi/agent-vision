@@ -334,6 +334,9 @@ pub struct Task {
     /// Anotações do usuário sobre a tarefa (decisões, o que falta). Não vão para o agent.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// Etiquetas livres do usuário ("bug", "sprint-12"), já normalizadas por [`normalize_labels`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
 }
 
 impl Task {
@@ -350,6 +353,44 @@ impl Task {
 
 fn one() -> u32 {
     1
+}
+
+/// Máximo de etiquetas por tarefa.
+pub const MAX_LABELS: usize = 10;
+/// Máximo de caracteres de uma etiqueta.
+pub const MAX_LABEL_LEN: usize = 32;
+
+/// Normaliza uma etiqueta: sem espaços nas pontas, minúsculas e espaços internos virando `-`.
+/// `None` se sobrar vazia; erro se tiver caractere fora de letras, números, `-`, `_` e `.`
+/// ou passar de [`MAX_LABEL_LEN`].
+pub fn normalize_label(label: &str) -> Result<Option<String>, String> {
+    let label = label.split_whitespace().collect::<Vec<_>>().join("-").to_lowercase();
+    if label.is_empty() {
+        return Ok(None);
+    }
+    if label.chars().count() > MAX_LABEL_LEN {
+        return Err(format!("a etiqueta \"{label}\" passa de {MAX_LABEL_LEN} caracteres"));
+    }
+    if !label.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+        return Err(format!("a etiqueta \"{label}\" só pode ter letras, números, `-`, `_` e `.`"));
+    }
+    Ok(Some(label))
+}
+
+/// Normaliza a lista toda ([`normalize_label`]), sem repetir e mantendo a ordem, até [`MAX_LABELS`].
+pub fn normalize_labels(labels: &[String]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for label in labels {
+        if let Some(label) = normalize_label(label)?
+            && !out.contains(&label)
+        {
+            out.push(label);
+        }
+    }
+    if out.len() > MAX_LABELS {
+        return Err(format!("no máximo {MAX_LABELS} etiquetas por tarefa"));
+    }
+    Ok(out)
 }
 
 /// Evento normalizado, independente da CLI que o produziu.
@@ -535,6 +576,15 @@ pub struct TaskFilter {
     /// Esconde as tarefas paradas que terminaram antes disso. As ativas e as que aguardam
     /// revisão aparecem sempre.
     pub since: Option<DateTime<Utc>>,
+    /// Só tarefas com esta etiqueta (normalizada como em [`normalize_label`]).
+    pub label: Option<String>,
+}
+
+/// Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LabelCount {
+    pub label: String,
+    pub count: u64,
 }
 
 /// Um modelo que a CLI aceita. `id` é o que vai para `--model`; o resto é só para exibir.
@@ -564,4 +614,20 @@ pub struct AgentInfo {
     /// Caminho resolvido no PATH, se encontrado.
     pub path: Option<String>,
     pub available: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn etiquetas_sao_normalizadas() {
+        let input = ["  Bug ", "bug", "Sprint 12", "", "v1.2_rc"].map(String::from);
+        assert_eq!(normalize_labels(&input).unwrap(), vec!["bug", "sprint-12", "v1.2_rc"]);
+        assert!(normalize_labels(&["a/b".into()]).is_err());
+        assert!(normalize_labels(&["x".repeat(MAX_LABEL_LEN + 1)]).is_err());
+        let many: Vec<String> = (0..=MAX_LABELS).map(|i| format!("e{i}")).collect();
+        assert!(normalize_labels(&many).is_err());
+        assert_eq!(normalize_label("Ação").unwrap().as_deref(), Some("ação"));
+    }
 }
