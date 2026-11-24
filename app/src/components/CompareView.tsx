@@ -214,6 +214,9 @@ function Side({ task, name, now, wins }: { task: Task; name: string; now: number
         <AgentChip agent={task.agent} />
         <StatusBadge status={task.status} />
         <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="font-mono text-xs">{shortId(task.id)}</Link>
+        {task.status === "failed" && task.failure && (
+          <span className="text-failed text-xs">{t(`failure.${task.failure}.title`)}</span>
+        )}
         {(state === "merged" || state === "discarded") && (
           <span className={cx("text-xs font-medium", state === "merged" ? "text-completed" : "text-muted-fg")}>{t(`compare.state.${state}`)}</span>
         )}

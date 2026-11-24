@@ -75,7 +75,7 @@ test("compara duas tentativas lado a lado a partir da tarefa", async () => {
 });
 
 test("compara três tarefas, adiciona e remove colunas, mescla uma e descarta as outras", async () => {
-  const third: Task = { ...first, id: "cccccccc-2222-3333-4444-555555555555", agent: "omp", model: null, cost_usd: 0.5, summary: "Outra ideia.", retry_of: null, worktree: wt("cccc") };
+  const third: Task = { ...first, id: "cccccccc-2222-3333-4444-555555555555", agent: "omp", model: null, cost_usd: 0.5, summary: "Outra ideia.", retry_of: null, worktree: wt("cccc"), status: "failed", failure: "timeout" };
   const fourth: Task = { ...first, id: "dddddddd-2222-3333-4444-555555555555", prompt: "outra coisa", summary: "Quarta.", worktree: null };
   const all = [first, second, third, fourth];
   vi.spyOn(api, "tasks").mockResolvedValue(all);
@@ -107,6 +107,7 @@ test("compara três tarefas, adiciona e remove colunas, mescla uma e descarta as
 
   const c = within(await screen.findByRole("article", { name: "Tarefa C" }));
   expect(await c.findByText("Outra ideia.")).toBeTruthy();
+  expect(c.getByText("Tempo máximo atingido.")).toBeTruthy();
   expect(screen.getAllByRole("article")).toHaveLength(3);
   const table = within(await screen.findByRole("table"));
   await waitFor(() => expect(table.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Arquivo", "Tarefa A", "Tarefa B", "Tarefa C"]));
