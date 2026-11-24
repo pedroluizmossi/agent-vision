@@ -153,6 +153,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/system", get(system))
         .route("/api/agents", get(agents))
         .route("/api/agents/{kind}/models", get(agent_models))
+        .route("/api/agents/{kind}/version", get(agent_version))
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/counts", get(task_counts))
         .route("/api/tasks/prune", post(prune_tasks))
@@ -261,6 +262,23 @@ struct ModelsQuery {
     /// Só o que já está em cache, sem abrir a CLI (vazio se nada foi consultado).
     #[serde(default)]
     cached: bool,
+}
+
+#[derive(Deserialize)]
+struct VersionQuery {
+    #[serde(default)]
+    refresh: bool,
+}
+
+async fn agent_version(
+    State(s): State<AppState>,
+    Path(kind): Path<AgentKind>,
+    Query(q): Query<VersionQuery>,
+) -> Response {
+    match s.manager.agent_version(kind, q.refresh).await {
+        Ok(version) => Json(json!({ "version": version })).into_response(),
+        Err(e) => manager_error(e),
+    }
 }
 
 async fn agent_models(
