@@ -488,6 +488,9 @@ function SystemPanel({ active }: { active: boolean }) {
                 : t("settings.system.noLimit")}
             </Row>
             <Row label={t("settings.system.editor")} mono>{info.editor ?? "code"}</Row>
+            <Row label={t("settings.system.autoPrune")}>
+              {limits.prune_days ? t("settings.system.autoPruneDays", { count: limits.prune_days }) : t("settings.system.off")}
+            </Row>
             <Row label={t("settings.system.retryDelay")}>
               {t("settings.system.seconds", { count: limits.retry_delay_secs ?? 10 })}
             </Row>

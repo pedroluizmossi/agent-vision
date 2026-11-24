@@ -93,6 +93,7 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
+    spawn_auto_prune(manager.clone());
     match manager.resume_scheduled() {
         Ok(0) => {}
         Ok(n) => tracing::info!("{n} tarefa(s) agendada(s) voltaram a esperar o horário"),
@@ -107,6 +108,24 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
         .with_graceful_shutdown(shutdown)
         .await?;
     Ok(())
+}
+
+/// Com `AV_PRUNE_DAYS`, apaga as tarefas antigas ao subir e depois uma vez por dia (sem as que
+/// aguardam revisão).
+fn spawn_auto_prune(manager: Manager) {
+    let Some(days) = manager.limits().prune_days else { return };
+    tokio::spawn(async move {
+        loop {
+            match manager.prune(days, false, false) {
+                Ok(report) if report.tasks > 0 => {
+                    tracing::info!("limpeza automática: {} tarefa(s) com mais de {days} dia(s) apagada(s)", report.tasks)
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!("limpeza automática falhou: {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+        }
+    });
 }
 
 #[derive(Clone)]
@@ -1133,6 +1152,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn limpeza_automatica_apaga_as_tarefas_antigas_ao_subir() {
+        let store = av_core::Store::in_memory().unwrap();
+        let old: av_core::Task = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "antiga", "cwd": "/tmp", "status": "completed",
+            "created_at": "2020-01-01T00:00:00Z", "started_at": null, "finished_at": "2020-01-01T00:00:00Z",
+            "exit_code": 0, "session_id": null, "cost_usd": null, "summary": null, "retry_of": null
+        }))
+        .unwrap();
+        store.save_task(&old).unwrap();
+        let limits = av_core::Limits { prune_days: Some(30), ..av_core::Limits::default() };
+        let manager = Manager::with_limits(store, Default::default(), limits).unwrap();
+        spawn_auto_prune(manager.clone());
+        for _ in 0..50 {
+            if manager.get_task(old.id).is_err() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(manager.get_task(old.id).is_err(), "a tarefa antiga deveria ter sido apagada");
+    }
+
+    #[tokio::test]
     async fn rotas_de_busca_uso_modelos_limpeza_e_exportacao() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = Config {
@@ -1307,6 +1348,7 @@ mod tests {
         assert_eq!(system["addr"], DEFAULT_ADDR);
         assert_eq!(system["limits"]["max_depth"], 2);
         assert!(system["limits"]["max_running"].is_null());
+        assert!(system["limits"]["prune_days"].is_null());
         assert!(system["pid"].is_number() && system["worktrees"].is_string());
         assert!(system["mcp_url"].is_null(), "só `serve` liga a orquestração");
 

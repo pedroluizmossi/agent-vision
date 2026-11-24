@@ -108,11 +108,13 @@ pub struct Limits {
     /// Espera antes de cada tentativa automática, multiplicada pelo número da tentativa
     /// (`AV_RETRY_DELAY`, em segundos).
     pub retry_delay_secs: u64,
+    /// Apaga sozinho, uma vez por dia, as tarefas encerradas há mais destes dias (`AV_PRUNE_DAYS`).
+    pub prune_days: Option<u32>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None, retry_delay_secs: 10 }
+        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None, retry_delay_secs: 10, prune_days: None }
     }
 }
 
@@ -129,6 +131,7 @@ impl Limits {
             max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
             max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
             retry_delay_secs: var("AV_RETRY_DELAY").unwrap_or(default.retry_delay_secs),
+            prune_days: var::<u32>("AV_PRUNE_DAYS").filter(|d| *d > 0),
         }
     }
 }
