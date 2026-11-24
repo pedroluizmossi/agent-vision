@@ -173,6 +173,7 @@ fn parse_claude(v: &Value) -> Vec<EventKind> {
                 || v["subtype"].as_str().is_some_and(|s| s != "success"),
             cost_usd: v["total_cost_usd"].as_f64(),
             duration_ms: v["duration_ms"].as_u64(),
+            tokens: claude_tokens(&v["usage"]),
         }),
         // stream_event, rate_limit_event, outros subtipos de system: ruído para o painel.
         _ => {}
@@ -319,12 +320,14 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
             is_error: false,
             cost_usd: None,
             duration_ms: None,
+            tokens: codex_tokens(&v["usage"]),
         }),
         Some("turn.failed") => out.push(EventKind::Result {
             text: v["error"]["message"].as_str().map(String::from),
             is_error: true,
             cost_usd: None,
             duration_ms: None,
+            tokens: None,
         }),
         Some("error") => out.push(EventKind::Error {
             message: v["message"].as_str().unwrap_or("erro").to_string(),
@@ -440,6 +443,7 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
                 is_error,
                 cost_usd: state.omp_cost.take(),
                 duration_ms: None,
+                tokens: None,
             });
         }
         _ => {}
@@ -463,6 +467,25 @@ fn persona(spec: &TaskSpec) -> Option<String> {
     });
     let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// `usage` do Claude Code: a entrada soma o que foi lido e gravado no cache.
+fn claude_tokens(usage: &serde_json::Value) -> Option<crate::model::TokenUsage> {
+    let input = usage["input_tokens"].as_u64()?;
+    Some(crate::model::TokenUsage {
+        input: input
+            + usage["cache_creation_input_tokens"].as_u64().unwrap_or(0)
+            + usage["cache_read_input_tokens"].as_u64().unwrap_or(0),
+        output: usage["output_tokens"].as_u64().unwrap_or(0),
+    })
+}
+
+/// `usage` do `turn.completed` do Codex (`cached_input_tokens` já está dentro de `input_tokens`).
+fn codex_tokens(usage: &serde_json::Value) -> Option<crate::model::TokenUsage> {
+    Some(crate::model::TokenUsage {
+        input: usage["input_tokens"].as_u64()?,
+        output: usage["output_tokens"].as_u64().unwrap_or(0),
+    })
 }
 
 /// O esforço vai para a config TOML do Codex (`-c`), então só passa se for uma palavra simples.
@@ -677,7 +700,7 @@ mod tests {
             EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}) },
             EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false },
             EventKind::Message { text: "Feito".into() },
-            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None },
+            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None, tokens: None },
         ]);
         let error = parse_line(
             AgentKind::Omp,
@@ -719,7 +742,8 @@ mod tests {
                     text: Some("Pronto".into()),
                     is_error: false,
                     cost_usd: Some(0.01),
-                    duration_ms: Some(1200)
+                    duration_ms: Some(1200),
+                    tokens: None
                 },
             ]
         );
@@ -751,5 +775,19 @@ mod tests {
             matches!(&events[4], EventKind::Result { text: Some(t), is_error: false, .. } if t == "Feito")
         );
         assert!(matches!(&events[5], EventKind::Raw { .. }));
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+
+    #[test]
+    fn tokens_vem_do_usage_do_claude_e_do_codex() {
+        let claude = serde_json::json!({"input_tokens": 10, "cache_read_input_tokens": 90, "cache_creation_input_tokens": 5, "output_tokens": 7});
+        assert_eq!(claude_tokens(&claude), Some(crate::model::TokenUsage { input: 105, output: 7 }));
+        assert_eq!(claude_tokens(&serde_json::Value::Null), None);
+        let codex = serde_json::json!({"input_tokens": 200, "cached_input_tokens": 150, "output_tokens": 30});
+        assert_eq!(codex_tokens(&codex), Some(crate::model::TokenUsage { input: 200, output: 30 }));
     }
 }

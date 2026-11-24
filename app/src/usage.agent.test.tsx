@@ -15,7 +15,7 @@ function today(offset = 0) {
 }
 
 const rows: UsageRow[] = [
-  { day: today(), agent: "claude_code", model: "opus", cwd: "/projetos/meu app", tasks: 3, failed: 1, cost_usd: 4.5, duration_s: 3600 },
+  { day: today(), agent: "claude_code", model: "opus", cwd: "/projetos/meu app", tasks: 3, failed: 1, cost_usd: 4.5, duration_s: 3600, tokens_in: 12000, tokens_out: 800 },
   { day: today(1), agent: "codex", model: null, cwd: "/tmp/avulso", tasks: 1, failed: 0, cost_usd: 0.5, duration_s: 1800 },
 ];
 
@@ -48,6 +48,7 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   const totals = within((await screen.findByText("Custo total")).closest("dl")!);
   await waitFor(() => expect(totals.getByText("US$ 5,00")).toBeTruthy());
   expect(totals.getByText("25%")).toBeTruthy();
+  expect(totals.getByText("12.000 / 800")).toBeTruthy();
   expect(usage).toHaveBeenCalledWith(30);
 
   const table = within(screen.getByRole("table"));

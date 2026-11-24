@@ -655,6 +655,7 @@ mod tests {
             worktree: None,
             parent_id: parent.map(Uuid::from_u128),
             root_id: parent.map(|_| Uuid::from_u128(1)),
+            tokens: None,
             interrupted: false,
             waiting: None,
             pinned: false,
@@ -1340,6 +1341,8 @@ mod cli_tests {
             failed,
             cost_usd: cost,
             duration_s: secs,
+            tokens_in: 0,
+            tokens_out: 0,
         }
     }
 

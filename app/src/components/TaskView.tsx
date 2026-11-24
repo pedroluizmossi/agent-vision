@@ -46,7 +46,7 @@ import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { compareCandidates } from "@/lib/compare";
-import { cost, dateTime, duration, shortId } from "@/lib/format";
+import { cost, count, dateTime, duration, shortId } from "@/lib/format";
 import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
 import { useTaskWorkspace } from "@/lib/task-workspace";
@@ -236,6 +236,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <WorkItemLink source={task.source} />
               </dd>
             </div>
+          )}
+          {task.tokens && (
+            <Meta label={t("task.tokens")} value={t("task.tokensValue", { input: count(task.tokens.input), output: count(task.tokens.output) })} />
           )}
           {(task.auto_retry ?? 0) > 0 && (
             <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />

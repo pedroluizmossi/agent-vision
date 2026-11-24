@@ -110,11 +110,14 @@ export function UsageView() {
         </Meter>
       )}
 
-      <dl aria-label={t("usage.totals")} className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl aria-label={t("usage.totals")} className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label={t("usage.totalCost")} value={money(totals.cost)} />
         <Stat label={t("usage.totalTasks")} value={count(totals.tasks)} />
         <Stat label={t("usage.failureRate")}
           value={totals.tasks ? `${Math.round((totals.failed / totals.tasks) * 100)}%` : "—"} />
+        <Stat label={t("usage.tokens")} value={totals.tokensIn + totals.tokensOut > 0
+          ? t("usage.tokensValue", { input: count(totals.tokensIn), output: count(totals.tokensOut) })
+          : "—"} />
         <Stat label={t("usage.runtime")} value={t("usage.hours", { value: hours.toLocaleString(i18n.resolvedLanguage, { maximumFractionDigits: 1 }) })} />
       </dl>
 

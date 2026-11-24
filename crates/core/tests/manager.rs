@@ -1614,3 +1614,20 @@ async fn pacote_leva_instrucoes_e_padroes_dos_projetos() {
     assert_eq!(updated.defaults.isolated, Some(true));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[tokio::test]
+async fn tokens_dos_turnos_somam_na_tarefa() {
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s-tok","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","usage":{"input_tokens":100,"cache_read_input_tokens":50,"output_tokens":20}}'"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    let first = wait_terminal(&mgr, task.id).await;
+    assert_eq!(first.tokens, Some(av_core::TokenUsage { input: 150, output: 20 }));
+    mgr.send_message(task.id, "de novo".into()).unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let second = wait_terminal(&mgr, task.id).await;
+    assert_eq!(second.tokens, Some(av_core::TokenUsage { input: 300, output: 40 }));
+}

@@ -347,6 +347,9 @@ pub struct Task {
     /// Tarefa do usuário no topo da árvore. `None` quando esta é a própria raiz.
     #[serde(default)]
     pub root_id: Option<Uuid>,
+    /// Tokens somados dos turnos, quando a CLI informa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<TokenUsage>,
     /// Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interrupted: bool,
@@ -459,6 +462,9 @@ pub enum EventKind {
         is_error: bool,
         cost_usd: Option<f64>,
         duration_ms: Option<u64>,
+        /// Tokens do turno, quando a CLI informa.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens: Option<TokenUsage>,
     },
     Stderr {
         line: String,
@@ -559,6 +565,11 @@ pub struct UsageRow {
     pub cost_usd: f64,
     /// Soma do tempo de execução das tarefas que já terminaram.
     pub duration_s: f64,
+    /// Tokens somados (só das tarefas cujas CLIs informam).
+    #[serde(default)]
+    pub tokens_in: u64,
+    #[serde(default)]
+    pub tokens_out: u64,
 }
 
 /// Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -577,6 +588,13 @@ pub struct ToolUsage {
     pub calls: u64,
     /// Tarefas diferentes em que a ferramenta apareceu.
     pub tasks: u64,
+}
+
+/// Tokens de um turno ou somados na tarefa. A entrada inclui o que veio do cache.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenUsage {
+    pub input: u64,
+    pub output: u64,
 }
 
 /// Motivo da espera de uma tarefa na fila.

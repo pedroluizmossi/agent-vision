@@ -1,4 +1,6 @@
 export const en = {
+  "task.tokens": "Tokens",
+  "task.tokensValue": "{{input}} in · {{output}} out",
   "resume.notice": "The daemon stopped while this task ran. The agent's session is kept: you can continue from where it stopped.",
   "resume.button": "Continue from where it stopped",
   "resume.message": "The previous run was interrupted (the orchestrator restarted). Continue from where you stopped.",
@@ -301,6 +303,8 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "task.tokens": "Tokens",
+  "task.tokensValue": "{{input}} de entrada · {{output}} de saída",
   "resume.notice": "O daemon parou enquanto esta tarefa rodava. A sessão do agent ficou guardada: dá para continuar de onde parou.",
   "resume.button": "Continuar de onde parou",
   "resume.message": "A execução anterior foi interrompida (o orquestrador reiniciou). Continue de onde parou.",
