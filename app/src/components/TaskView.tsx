@@ -9,8 +9,7 @@ import {
   RotateCcwIcon,
   SendIcon,
   SquareIcon,
-  Trash2Icon,
-} from "lucide-react";
+  Trash2Icon, PencilLineIcon } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -55,6 +54,7 @@ import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
 import { WorkItemLink } from "./WorkItems";
 import { Markdown } from "./Content";
 import { ExportMenu } from "./TaskExport";
+import { runCommand } from "@/lib/commands";
 import { ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./TerminalView";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
@@ -196,6 +196,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 }
               >
                 <RotateCcwIcon /> {t("task.retry")}
+              </Button>
+              <Button onClick={() => runCommand("delegate", task)}>
+                <PencilLineIcon aria-hidden /> {t("task.editRetry")}
               </Button>
               <ExportMenu task={task} />
               <DeleteTaskButton task={task} subtasks={below.length} />

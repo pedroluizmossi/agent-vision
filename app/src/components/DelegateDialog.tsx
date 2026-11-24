@@ -42,7 +42,7 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { isAgentKind, type Autonomy, type Project, type TaskTemplate, type WorkItemRef } from "@/api";
+import { isAgentKind, type Autonomy, type Project, type Task, type TaskTemplate, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAgents, usePresets, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTemplates } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
@@ -53,6 +53,9 @@ import { BrandDot } from "./StatusBadge";
 import { WorkItemPicker, toWorkItemRef, workItemPrompt } from "./WorkItems";
 
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
+
+const isTask = (value: unknown): value is Task =>
+  typeof value === "object" && value !== null && "prompt" in value && "agent" in value && "cwd" in value;
 
 export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defaults: UserSettings }) {
   const { t } = useTranslation();
@@ -191,7 +194,25 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     }
     setOpen(next);
   };
-  useCommand("delegate", () => !disabled && projects.length > 0 && change(true));
+  useCommand("delegate", (payload) => {
+    if (disabled || projects.length === 0) return;
+    change(true);
+    // Editar e reenviar: o formulário começa com a tarefa de origem.
+    if (isTask(payload)) applyTask(payload);
+  });
+  const applyTask = (task: Task) => {
+    const taskPreset = presets.find((p) => p.id === task.preset_id);
+    setRole(taskPreset?.name ?? task.role ?? "");
+    setAgent(task.agent);
+    setModel(task.model ?? null);
+    setEffort(task.effort ?? null);
+    setAutonomy(task.autonomy === "full" ? "edit" : task.autonomy);
+    setPresetIsolate(task.isolated ?? false);
+    setPrompt(task.prompt);
+    setSource(task.source ?? null);
+    const origin = projectOf(task.cwd, projects);
+    if (origin) setProjectId(origin.id);
+  };
 
   return (
     <Dialog open={open} onOpenChange={change}>
