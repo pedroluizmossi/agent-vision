@@ -973,3 +973,25 @@ async fn indice_de_arquivos_respeita_o_gitignore_e_inclui_novos() {
     std::fs::remove_dir_all(dir).ok();
     std::fs::remove_dir_all(plain).ok();
 }
+
+#[tokio::test]
+async fn fixar_e_anotar_sobrevive_ao_runner_gravando_a_tarefa() {
+    let bin = fake_claude(
+        r#"read prompt
+sleep 0.3
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let annotated = mgr.annotate(task.id, Some(true), Some("decidir o nome  \n".into())).unwrap();
+    assert!(annotated.pinned);
+    assert_eq!(annotated.notes, "decidir o nome");
+    let done = wait_terminal(&mgr, task.id).await;
+    assert!(done.pinned, "o fim da tarefa não pode apagar o que o usuário marcou");
+    assert_eq!(done.notes, "decidir o nome");
+    let unpinned = mgr.annotate(task.id, Some(false), None).unwrap();
+    assert!(!unpinned.pinned);
+    assert_eq!(unpinned.notes, "decidir o nome");
+    assert!(matches!(mgr.annotate(Uuid::new_v4(), Some(true), None), Err(av_core::ManagerError::NotFound(_))));
+}

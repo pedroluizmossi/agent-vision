@@ -1,4 +1,5 @@
 export const en = {
+  "sidebar.pinned": "Pinned:",
   "delegate.file": "File",
   "delegate.referenceFile": "Reference a project file",
   "delegate.searchFile": "Search project files",
@@ -252,6 +253,7 @@ export const en = {
 };
 
 export const pt = {
+  "sidebar.pinned": "Fixada:",
   "delegate.file": "Arquivo",
   "delegate.referenceFile": "Referenciar um arquivo do projeto",
   "delegate.searchFile": "Buscar arquivos do projeto",

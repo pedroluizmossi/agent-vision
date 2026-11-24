@@ -167,6 +167,10 @@ expandir as chamadas de ferramenta. O botão **Arquivos** da sessão abre a past
 **Alterados** mostra o que mudou desde o último commit (com arquivos novos) e **Todos** navega pela
 pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conversa da sessão.
 
+O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto, na lateral. Em
+**Anotações**, na tela da tarefa, você guarda decisões e o que falta; elas ficam no daemon, valem com
+a tarefa rodando e não vão para o agent.
+
 **Editar e reenviar**, numa tarefa parada, abre o **Delegar tarefa** preenchido com o prompt,
 agent, preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes
 de enviar como tarefa nova (o **Reenviar** continua mandando igual, sem abrir o diálogo).
@@ -429,6 +433,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar) |
 | GET    | `/tasks/{id}`              | detalhes                                    |
+| POST   | `/tasks/{id}/annotate`     | fixa/desafixa e anota a tarefa `{pinned?, notes?}` (as anotações não vão para o agent) |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
 | GET    | `/tasks/{id}/export?tools=&thinking=` | a conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não) |
 | POST   | `/sessions/{agent}/{id}/continue` | continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?}`, retomando a sessão no primeiro turno |

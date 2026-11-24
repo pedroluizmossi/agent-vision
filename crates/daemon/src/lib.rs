@@ -160,6 +160,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
+        .route("/api/tasks/{id}/annotate", post(annotate_task))
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/export", get(export_task))
         .route("/api/tasks/{id}/tree", get(task_tree))
@@ -403,6 +404,16 @@ async fn prune_tasks(State(s): State<AppState>, Json(body): Json<PruneBody>) -> 
         Ok(report) => Json(report).into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+#[derive(Deserialize)]
+struct AnnotateBody {
+    pinned: Option<bool>,
+    notes: Option<String>,
+}
+
+async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> Response {
+    respond(s.manager.annotate(id, body.pinned, body.notes))
 }
 
 async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -966,6 +977,8 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let index = format!("/api/projects/{}/file-index", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &index, None).await.0, StatusCode::NOT_FOUND);
+        let annotate = format!("/api/tasks/{}/annotate", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &annotate, Some(json!({ "pinned": true }))).await.0, StatusCode::NOT_FOUND);
         let run = format!("/api/templates/{}/run", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &run, None).await.0, StatusCode::NOT_FOUND);
     }

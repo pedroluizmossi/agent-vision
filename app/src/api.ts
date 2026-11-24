@@ -164,6 +164,10 @@ export interface Task extends TaskSpec {
   parent_id?: string | null;
   /** Tarefa do usuário no topo da árvore; vazio quando esta é a raiz. */
   root_id?: string | null;
+  /** Fixada pelo usuário; aparece primeiro na lateral. */
+  pinned?: boolean;
+  /** Anotações do usuário (não vão para o agent). */
+  notes?: string;
 }
 
 export type EventKind =
@@ -457,6 +461,9 @@ export const api = {
   /** Primeira linha de `<cli> --version`; `refresh` ignora o cache de 10 min do daemon. */
   agentVersion: (kind: AgentKind, refresh = false) =>
     request<{ version: string }>(`/agents/${kind}/version${refresh ? "?refresh=true" : ""}`),
+  /** Fixa/desafixa e anota a tarefa. */
+  annotateTask: (id: string, body: { pinned?: boolean; notes?: string }) =>
+    request<Task>(`/tasks/${id}/annotate`, { method: "POST", body: JSON.stringify(body) }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
