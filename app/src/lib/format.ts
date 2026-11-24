@@ -6,6 +6,8 @@ type LocaleFormatters = {
   hours: Intl.NumberFormat;
   minutes: Intl.NumberFormat;
   seconds: Intl.NumberFormat;
+  fractionalSeconds: Intl.NumberFormat;
+  milliseconds: Intl.NumberFormat;
   time: Intl.DateTimeFormat;
   date: Intl.DateTimeFormat;
   dateTime: Intl.DateTimeFormat;
@@ -26,6 +28,10 @@ function createFormatters(locale: string): LocaleFormatters {
     hours: unit("hour"),
     minutes: unit("minute"),
     seconds: unit("second"),
+    fractionalSeconds: new Intl.NumberFormat(locale, {
+      style: "unit", unit: "second", unitDisplay: "narrow", maximumFractionDigits: 1,
+    }),
+    milliseconds: unit("millisecond"),
     time: new Intl.DateTimeFormat(locale, { timeStyle: "medium" }),
     date: new Intl.DateTimeFormat(locale),
     dateTime: new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }),
@@ -50,6 +56,18 @@ export function duration(task: Task, now: number): string {
   const s = Math.max(0, Math.floor((end - start) / 1000));
   if (!Number.isFinite(s)) return "—";
   const { hours, minutes, seconds } = getFormatters();
+  if (s < 60) return seconds.format(s);
+  if (s < 3600) return `${minutes.format(Math.floor(s / 60))} ${seconds.format(s % 60)}`;
+  return `${hours.format(Math.floor(s / 3600))} ${minutes.format(Math.floor((s % 3600) / 60))}`;
+}
+
+/** Intervalo em milissegundos, com décimos de segundo abaixo de 10 s (passos da linha do tempo). */
+export function elapsed(ms: number): string {
+  const { hours, minutes, seconds, fractionalSeconds, milliseconds } = getFormatters();
+  const value = Math.max(0, ms);
+  if (value < 1000) return milliseconds.format(Math.round(value));
+  if (value < 10_000) return fractionalSeconds.format(Math.floor(value / 100) / 10);
+  const s = Math.floor(value / 1000);
   if (s < 60) return seconds.format(s);
   if (s < 3600) return `${minutes.format(Math.floor(s / 60))} ${seconds.format(s % 60)}`;
   return `${hours.format(Math.floor(s / 3600))} ${minutes.format(Math.floor((s % 3600) / 60))}`;

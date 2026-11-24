@@ -1,0 +1,174 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAgent } from "@ui-sdk/react/agent";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api, type EventKind, type Project, type Task, type TaskEvent } from "@/api";
+import { createAppRouter } from "@/router";
+
+const start = Date.parse("2026-11-24T10:00:00Z");
+const at = (base: number, seconds: number) => new Date(base + seconds * 1000).toISOString();
+
+const task: Task = {
+  id: "11111111-2222-3333-4444-555555555555",
+  agent: "claude_code",
+  prompt: "corrija o teste",
+  cwd: "/home/dev/projeto",
+  role: "corretor",
+  model: null,
+  autonomy: "edit",
+  status: "completed",
+  created_at: at(start, 0),
+  started_at: at(start, 0),
+  finished_at: at(start, 23),
+  exit_code: 0,
+  session_id: "s1",
+  cost_usd: 0.12,
+  summary: "Corrigi o teste.",
+  retry_of: null,
+  turns: 1,
+};
+
+const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: at(start, 0) };
+
+function eventsFrom(base: number, finished: boolean): TaskEvent[] {
+  const list: (EventKind & { ts: string })[] = [
+    { type: "user_message", text: "corrija o teste", ts: at(base, 0) },
+    { type: "session_started", session_id: "s1", model: "sonnet", ts: at(base, 1) },
+    { type: "tool_call", id: "toolu_1", name: "Read", input: { file_path: "src/a.test.ts" }, ts: at(base, 2) },
+    { type: "tool_result", id: "toolu_1", output: "export {}", is_error: false, ts: at(base, 3) },
+    { type: "tool_call", id: "toolu_2", name: "Bash", input: { command: "pnpm test" }, ts: at(base, 4) },
+    { type: "tool_result", id: "toolu_2", output: "1 failed", is_error: true, ts: at(base, 16) },
+    { type: "tool_call", id: "toolu_3", name: "Bash", input: { command: "pnpm test -- a" }, ts: at(base, 17) },
+  ];
+  if (finished) {
+    list.push(
+      { type: "tool_result", id: "toolu_3", output: "ok", is_error: false, ts: at(base, 21) },
+      { type: "message", text: "Corrigi o teste.", ts: at(base, 22) },
+      { type: "result", text: "Corrigi o teste.", is_error: false, cost_usd: 0.12, duration_ms: 22000, ts: at(base, 23) },
+    );
+  }
+  return list.map((e, i) => ({ ...e, task_id: task.id, seq: i + 1 }) as TaskEvent);
+}
+
+class FakeSocket {
+  onopen: (() => void) | null = null;
+  onmessage: ((m: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor() {
+    queueMicrotask(() => this.onopen?.());
+  }
+  close() {}
+}
+
+const agent = createAgent();
+
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  vi.restoreAllMocks();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.spyOn(api, "tasks").mockResolvedValue([task]);
+  vi.spyOn(api, "task").mockResolvedValue(task);
+  vi.spyOn(api, "taskTree").mockResolvedValue([task]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "events").mockResolvedValue(eventsFrom(start, true));
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "terminals").mockResolvedValue([]);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function renderApp() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${task.id}`] }));
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+async function openTimeline() {
+  await screen.findByRole("heading", { name: "corretor" });
+  const view = screen.getByRole("radiogroup", { name: "Visualização da tarefa" });
+  await act(async () => {
+    fireEvent.click(within(view).getByRole("radio", { name: "Linha do tempo" }));
+  });
+  return screen.findByRole("treegrid", { name: "Linha do tempo da tarefa" });
+}
+
+test("a linha do tempo mostra os passos, a duração de cada um e o resumo por ferramenta", async () => {
+  renderApp();
+  const grid = await openTimeline();
+
+  expect(screen.getByRole("heading", { name: "Linha do tempo" })).toBeTruthy();
+  // Os detalhes técnicos são da conversa; na linha do tempo o filtro é outro.
+  expect(screen.queryByRole("switch", { name: "Detalhes técnicos" })).toBeNull();
+  expect(localStorage.getItem("av.taskView")).toBe('"timeline"');
+
+  const total = screen.getByText("Duração total").nextElementSibling!;
+  expect(total.textContent).toMatch(/23\s*s/);
+  expect(screen.getByText("Chamadas de ferramenta").nextElementSibling!.textContent).toBe("3");
+  expect(screen.getByText("Ferramenta mais lenta").nextElementSibling!.textContent).toMatch(/Bash · 12\s*s.*pnpm test/);
+  const tools = screen.getByRole("region", { name: "Ferramentas mais usadas" });
+  expect(within(tools).getByText("Bash").parentElement!.textContent).toMatch(/2 chamadas · 16\s*s/);
+  expect(within(tools).getByText("Read").parentElement!.textContent).toMatch(/1 chamada · 1\s*s/);
+
+  const rows = within(grid).getAllByRole("row").slice(1);
+  expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual([
+    expect.stringContaining("Você"),
+    expect.stringContaining("Read"),
+    expect.stringContaining("Bash"),
+    expect.stringContaining("Bash"),
+    expect.stringContaining("Resposta"),
+    expect.stringContaining("Resultado"),
+  ]);
+  const failing = rows[2];
+  expect(within(failing).getByText("pnpm test")).toBeTruthy();
+  expect(within(failing).getByText(/^\+4/)).toBeTruthy();
+  expect(failing.querySelector("[data-slot='waterfall-bar']")!.className).toContain("before:bg-failed");
+  expect(within(failing).getByRole("gridcell", { name: /dura 12\s*s/ })).toBeTruthy();
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole("switch", { name: "Só ferramentas" }));
+  });
+  const onlyTools = within(grid).getAllByRole("row").slice(1);
+  expect(onlyTools).toHaveLength(3);
+  expect(within(grid).queryByText("Você")).toBeNull();
+});
+
+test("um agent alterna para a linha do tempo pelos controles nomeados", async () => {
+  renderApp();
+  await screen.findByRole("heading", { name: "corretor" });
+  const labels = agent.snapshot().map((entry) => entry.label);
+  expect(labels).toContain("Visualização da tarefa");
+
+  const result = await act(() =>
+    agent.act({ steps: [{ ref: "Visualização da tarefa", action: "setValue", args: ["timeline"] }] }),
+  );
+  expect(result.ok, result.error?.message).toBe(true);
+  await screen.findByRole("treegrid", { name: "Linha do tempo da tarefa" });
+  expect(agent.snapshot().map((entry) => entry.label)).toContain("Só ferramentas");
+});
+
+test("em execução, o passo atual aparece em andamento e a duração cresce", async () => {
+  const base = Date.now() - 20_000;
+  const running: Task = { ...task, status: "running", started_at: at(base, 0), finished_at: null, cost_usd: null, summary: null };
+  vi.spyOn(api, "task").mockResolvedValue(running);
+  vi.spyOn(api, "tasks").mockResolvedValue([running]);
+  vi.spyOn(api, "taskTree").mockResolvedValue([running]);
+  vi.spyOn(api, "events").mockResolvedValue(eventsFrom(base, false));
+  localStorage.setItem("av.taskView", '"timeline"');
+  renderApp();
+  const grid = await screen.findByRole("treegrid", { name: "Linha do tempo da tarefa" });
+
+  const current = within(grid).getAllByRole("row").at(-1)!;
+  expect(current.getAttribute("data-running")).toBe("true");
+  const progress = within(current).getByText(/^em andamento · /);
+  const first = progress.textContent;
+  await waitFor(() => expect(progress.textContent).not.toBe(first), { timeout: 3000 });
+  expect(within(grid).getAllByText(/^em andamento/)).toHaveLength(1);
+});
