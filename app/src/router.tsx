@@ -13,7 +13,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, ChartColumnIcon, FolderPlusIcon, HouseIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon } from "lucide-react";
+import { BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon } from "lucide-react";
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable";
 import { DAEMON_ADDR } from "@/api";
 import { Board } from "@/components/Board";
@@ -24,6 +24,7 @@ import { PresetsDialog } from "@/components/PresetsDialog";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SearchView } from "@/components/SearchView";
 import { CompareView } from "@/components/CompareView";
+import { LiveWall } from "@/components/LiveWall";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { TaskView } from "@/components/TaskView";
@@ -107,6 +108,9 @@ function AppShell() {
           </Button>
           <Button render={<Link to="/board" search={(s) => s} />} className={NAV_LINK}>
             <SquareKanbanIcon aria-hidden /> {t("nav.board")}
+          </Button>
+          <Button render={<Link to="/live" search={(s) => s} />} className={NAV_LINK}>
+            <RadioIcon aria-hidden /> {t("nav.live")}
           </Button>
           <Button render={<Link to="/usage" search={(s) => s} />} className={NAV_LINK}>
             <ChartColumnIcon aria-hidden /> {t("nav.usage")}
@@ -323,6 +327,8 @@ const compareRoute = createRoute({
   },
 });
 
+const liveRoute = createRoute({ getParentRoute: () => rootRoute, path: "/live", component: () => <LiveWall /> });
+
 const usageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/usage", component: () => <UsageView /> });
 
 const sessionsRoute = createRoute({
@@ -360,6 +366,7 @@ const routeTree = rootRoute.addChildren([
   usageRoute,
   searchRoute,
   compareRoute,
+  liveRoute,
   sessionsRoute,
   sessionRoute,
   terminalRoute,

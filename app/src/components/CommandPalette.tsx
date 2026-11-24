@@ -31,6 +31,7 @@ import {
   KeyboardIcon,
   LayoutTemplateIcon,
   PlayIcon,
+  RadioIcon,
   PanelLeftIcon,
   PlusIcon,
   SearchIcon,
@@ -84,6 +85,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
   const go: Action[] = [
     { value: "go:home", label: t("palette.home"), icon: HouseIcon, keys: keysOf("home") },
     { value: "go:board", label: t("palette.board"), icon: SquareKanbanIcon, keys: keysOf("board") },
+    { value: "go:live", label: t("nav.live"), icon: RadioIcon, keywords: ["live", "ao vivo", "mural"] },
     { value: "go:usage", label: t("nav.usage"), icon: ChartColumnIcon, keywords: ["cost", "custo", "usage"] },
     { value: "go:sessions", label: t("palette.sessions"), icon: HistoryIcon, keys: keysOf("sessions") },
   ];
@@ -99,7 +101,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
   const run = (value: string) => {
     setOpen(false);
     const [kind, id] = [value.slice(0, value.indexOf(":")), value.slice(value.indexOf(":") + 1)];
-    if (kind === "go") void navigate({ to: id === "home" ? "/" : id === "board" ? "/board" : id === "usage" ? "/usage" : "/sessions" });
+    if (kind === "go") void navigate({ to: id === "home" ? "/" : id === "board" ? "/board" : id === "usage" ? "/usage" : id === "live" ? "/live" : "/sessions" });
     else if (kind === "cmd") {
       // O diálogo da paleta precisa fechar antes que outro diálogo modal abra.
       setTimeout(() => (id === "shortcuts" ? setHelpOpen(true) : runCommand(id as AppCommand)), 0);
