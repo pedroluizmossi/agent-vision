@@ -324,6 +324,8 @@ export interface SystemInfo {
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;
   limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number };
+  /** Editor de "Abrir no editor" (`AV_EDITOR`). */
+  editor?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
   spent_last_day?: number | null;
 }
@@ -541,6 +543,9 @@ export const api = {
   exportConfig: () => request<ConfigBundle>("/config/export"),
   importConfig: (bundle: unknown) =>
     request<ImportReport>("/config/import", { method: "POST", body: JSON.stringify(bundle) }),
+  /** Abre a pasta da tarefa (a worktree, se houver) ou do projeto no editor do daemon (`AV_EDITOR`). */
+  openTaskInEditor: (id: string) => request<{ opened: string }>(`/tasks/${id}/open-editor`, { method: "POST" }),
+  openProjectInEditor: (id: string) => request<{ opened: string }>(`/projects/${id}/open-editor`, { method: "POST" }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>

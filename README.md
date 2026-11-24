@@ -220,6 +220,10 @@ e abre `#/compare?a=&b=`: as duas lado a lado com agent, modelo, estado, tempo, 
 resultado, e, se rodaram em worktrees, a lista de arquivos que cada uma alterou. Dá para trocar
 qualquer um dos lados por outra tarefa recente.
 
+**Abrir no editor**, na tela da tarefa e na visão do projeto, pede ao daemon que abra a pasta (a
+worktree da tarefa, se ainda existir) no seu editor (`AV_EDITOR`, padrão `code`). Só pastas de tarefas e
+projetos cadastrados podem ser abertas.
+
 **Exportar**, na tela da tarefa, copia a conversa em Markdown (com as ferramentas ou só as
 mensagens) ou baixa o arquivo `.md`, com agent, modelo, custo, branch e resultado no topo.
 
@@ -519,6 +523,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?, auto_retry?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | POST   | `/tasks/{id}/source/comment` | comenta `{body}` na issue/work item de onde a tarefa saiu (`gh`/`az`) |
+| POST   | `/tasks/{id}/open-editor`, `/projects/{id}/open-editor` | abre a pasta (ou a worktree) no editor `AV_EDITOR` |
 | POST   | `/tasks/{id}/annotate`     | fixa/desafixa, anota e etiqueta a tarefa `{pinned?, notes?, labels?}` (as anotações não vão para o agent; `labels` substitui a lista, normalizada) |
 | GET    | `/labels`                  | etiquetas em uso, das mais usadas às menos: `[{label, count}]` |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
@@ -607,6 +612,7 @@ CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambien
 | `AV_MAX_RUNNING`      | (vazio = sem limite; tarefas do usuário rodando ao mesmo tempo por projeto, as demais esperam na fila em ordem de envio) |
 | `AV_MAX_DAILY_COST`   | (vazio = sem teto; em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h já custaram isso. Aparece em **Sistema** e numa barra na tela **Uso**) |
 | `AV_RETRY_DELAY`      | `10` (segundos de espera antes de uma tentativa automática, vezes o número da tentativa) |
+| `AV_EDITOR`           | `code` (programa e argumentos do **Abrir no editor**, ex. `zed`, `code -n`, `idea`) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
 | `AV_OMP_BIN`          | `omp` no PATH                                |

@@ -55,6 +55,7 @@ import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
 import { WorkItemLink } from "./WorkItems";
 import { Markdown } from "./Content";
 import { ExportMenu } from "./TaskExport";
+import { OpenInEditor } from "./OpenInEditor";
 import { SourceCommentDialog } from "./SourceCommentDialog";
 import { runCommand } from "@/lib/commands";
 import { ReviewDialog } from "./ReviewDialog";
@@ -212,6 +213,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 </Button>
               )}
               {task.source && <SourceCommentDialog task={task} />}
+              <OpenInEditor target={{ task: task.id }} />
               <ExportMenu task={task} />
               <DeleteTaskButton task={task} subtasks={below.length} />
             </div>

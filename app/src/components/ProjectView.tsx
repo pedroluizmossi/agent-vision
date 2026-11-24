@@ -11,6 +11,7 @@ import { runCommand } from "@/lib/commands";
 import { count, money, relative, shortId } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { OpenInEditor } from "./OpenInEditor";
 
 /** Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. */
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -46,6 +47,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <p className="text-muted-fg truncate font-mono text-xs">{project.path}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <OpenInEditor target={{ project: projectId }} />
           <Button render={<Link to="/board/$projectId" params={{ projectId }} />}>
             <SquareKanbanIcon aria-hidden /> {t("projectView.board")}
           </Button>
