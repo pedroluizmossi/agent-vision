@@ -34,6 +34,8 @@ export interface TaskSpec {
   repeat_daily?: boolean;
   /** Reenvios automáticos que ainda restam se falhar (0 a 3). */
   auto_retry?: number;
+  /** Preset que revisa o diff da worktree quando a tarefa conclui (subtarefa só leitura). */
+  review_with?: string | null;
 }
 
 export type IntegrationProvider = "github" | "azure_devops";

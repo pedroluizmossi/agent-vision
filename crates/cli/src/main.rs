@@ -369,6 +369,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 start_at,
                 repeat_daily: daily,
                 auto_retry: 0,
+                review_with: None,
             };
             let task = client.submit(&spec).await?;
             if also.is_empty() {

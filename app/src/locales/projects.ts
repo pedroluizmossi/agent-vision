@@ -1,4 +1,7 @@
 export const en = {
+  "delegate.reviewWith": "Review when done with",
+  "delegate.reviewNone": "No automatic review",
+  "delegate.reviewHint": "When the task completes in its worktree, this preset reviews the diff as a read-only subtask; the answer shows in the delegation tree.",
   "projectCommits.title": "Recent commits",
   "projectCommits.none": "No commit yet.",
   "projectCommits.fromTask": "Merged from the task {{title}}",
@@ -316,6 +319,9 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.reviewWith": "Revisar ao concluir com",
+  "delegate.reviewNone": "Sem revisão automática",
+  "delegate.reviewHint": "Quando a tarefa concluir na worktree, este preset revisa o diff numa subtarefa só leitura; a resposta aparece na árvore de delegação.",
   "projectCommits.title": "Commits recentes",
   "projectCommits.none": "Nenhum commit ainda.",
   "projectCommits.fromTask": "Mesclado da tarefa {{title}}",

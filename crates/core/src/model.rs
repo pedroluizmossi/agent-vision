@@ -135,6 +135,9 @@ pub struct TaskSpec {
     /// Quantas vezes ainda reenviar sozinha se falhar (até 3); cada reenvio leva um a menos.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub auto_retry: u8,
+    /// Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_with: Option<Uuid>,
 }
 
 fn is_zero(n: &u8) -> bool {

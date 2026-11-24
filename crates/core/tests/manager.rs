@@ -45,6 +45,7 @@ fn spec() -> TaskSpec {
         start_at: None,
         repeat_daily: false,
         auto_retry: 0,
+        review_with: None,
     }
 }
 
@@ -1428,4 +1429,40 @@ async fn estimativa_relaxa_do_preset_ao_agent() {
     assert!(matches!(mgr.estimate(&missing), Err(av_core::ManagerError::PresetNotFound(_))));
     assert!(matches!(mgr.estimate(&EstimateQuery::default()), Err(av_core::ManagerError::Invalid(_))));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn revisao_automatica_cria_subtarefa_com_o_diff() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let reviewer = mgr.create_preset(av_core::PresetInput { autonomy: Autonomy::ReadOnly, ..preset_input("Revisor auto") }).unwrap();
+    let task = mgr
+        .submit(TaskSpec {
+            cwd: project.display().to_string(),
+            isolated: true,
+            prompt: "escreva o arquivo".into(),
+            review_with: Some(reviewer.id),
+            ..spec()
+        })
+        .unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let review = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(t) = mgr.tree(task.id).unwrap().into_iter().find(|t| t.parent_id == Some(task.id)) {
+                return t;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("subtarefa de revisão");
+    assert_eq!(review.spec.preset_id, Some(reviewer.id));
+    assert_eq!(review.spec.autonomy, Autonomy::ReadOnly);
+    assert!(review.spec.prompt.contains("feito.txt"), "{}", review.spec.prompt);
+    assert_eq!(review.spec.cwd, task.worktree.as_ref().unwrap().dir);
+    wait_terminal(&mgr, review.id).await;
+    assert!(matches!(
+        mgr.submit(TaskSpec { review_with: Some(Uuid::new_v4()), ..spec() }),
+        Err(av_core::ManagerError::PresetNotFound(_))
+    ));
 }
