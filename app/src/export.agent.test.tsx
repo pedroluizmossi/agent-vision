@@ -60,4 +60,11 @@ test("exportar copia a conversa em Markdown, com ou sem ferramentas", async () =
   fireEvent.click(screen.getByRole("button", { name: "Exportar" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar só a conversa (sem ferramentas)" }));
   await waitFor(() => expect(exportTask).toHaveBeenLastCalledWith(task.id, false));
+
+  fireEvent.click(screen.getByRole("button", { name: "Exportar" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar link" }));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenLastCalledWith(`${location.origin}${location.pathname}#/tasks/${task.id}`),
+  );
+  expect(exportTask).toHaveBeenCalledTimes(2);
 });
