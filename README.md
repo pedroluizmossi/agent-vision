@@ -264,6 +264,9 @@ minúsculas, sem repetir, até 10 por tarefa e 32 caracteres cada, só com letra
 `.`. Aparecem nos cartões do quadro e na lateral; clicar numa etiqueta do cartão filtra o quadro por
 ela, e o filtro **Etiqueta** volta a mostrar tudo. Reenviar uma tarefa leva as etiquetas junto.
 
+Em **Configurações → Lateral → Sessões locais na lateral**, dá para esconder as sessões sem uso há
+mais de 7, 30 ou 90 dias (a sessão aberta continua visível e a busca ainda encontra as escondidas).
+
 Na lateral, além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas** restringem as tarefas
 de cada projeto (a escolha fica em `av.sidebar`). O título da janela mostra quantas tarefas rodam e
 quantas falharam desde a última vez que você olhou, ex. `(2 ▶ · 1 ✕) agent-vision` (desligue em

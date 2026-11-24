@@ -77,6 +77,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   ]) await run(option(ref!, label!));
   openTab("Lateral");
   await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
+  await run(option("Sessões locais na lateral", "30 dias"));
   openTab("Tarefas");
   await run(option("Agent padrão", "Oh My Pi"));
   await run(option("Autonomia padrão", "Somente leitura"));
@@ -85,6 +86,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   await run(option("Atalhos de uma tecla", "Desligado"));
   await run({ ref: "Salvar configurações", action: "press" });
   expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
+  expect(JSON.parse(localStorage.getItem("av.settings")!).sessionMaxAge).toBe("30");
   expect(JSON.parse(localStorage.getItem("av.settings")!).openFiles).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
   expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);

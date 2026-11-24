@@ -1,4 +1,6 @@
 export const en = {
+  "sidebar.oldSessionsHidden_one": "{{count, number}} session older than {{days}} days hidden",
+  "sidebar.oldSessionsHidden_other": "{{count, number}} sessions older than {{days}} days hidden",
   "exportTasks.button": "Export tasks (CSV)",
   "exportTasks.error": "Could not export the tasks",
   "templates.varsTitle": "Run “{{name}}”",
@@ -365,6 +367,9 @@ export const en = {
 };
 
 export const pt = {
+  "sidebar.oldSessionsHidden_one": "{{count, number}} sessão com mais de {{days}} dias escondida",
+  "sidebar.oldSessionsHidden_many": "{{count, number}} sessões com mais de {{days}} dias escondidas",
+  "sidebar.oldSessionsHidden_other": "{{count, number}} sessões com mais de {{days}} dias escondidas",
   "exportTasks.button": "Exportar tarefas (CSV)",
   "exportTasks.error": "Não deu para exportar as tarefas",
   "templates.varsTitle": "Rodar “{{name}}”",
