@@ -156,6 +156,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/counts", get(task_counts))
         .route("/api/stats/usage", get(usage_stats))
+        .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/tree", get(task_tree))
@@ -347,6 +348,20 @@ struct UsageQuery {
 
 async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
     respond(s.manager.usage(q.days.unwrap_or(30), q.tz_offset))
+}
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    q: String,
+    limit: Option<usize>,
+    project: Option<Uuid>,
+}
+
+async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> Response {
+    match s.manager.search(&q.q, q.limit.unwrap_or(50), q.project) {
+        Ok(results) => Json(results).into_response(),
+        Err(e) => manager_error(e),
+    }
 }
 
 async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

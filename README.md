@@ -62,6 +62,7 @@ av diff 1f81                             # diff colorido da worktree contra o co
 av diff 1f81 --stat                      # só o resumo por arquivo
 av merge 1f81                            # mescla na branch atual do projeto e remove a worktree
 av discard 1f81                          # joga fora a worktree e a branch av/<id>
+av search login quebrado                 # busca em prompts, resultados e conversas
 av tree 1f81                             # árvore de delegação com status, custo e custo total
 av ps -a --json                          # --json em ps, show, tree, diff e logs (logs -f sai em JSONL)
 av logs 1f81 -f --json | jq .kind
@@ -117,6 +118,13 @@ A tela **Uso** (`#/usage`, no cabeçalho) mostra custo, número de tarefas, taxa
 de execução dos últimos 7, 30 ou 90 dias, com um gráfico por dia empilhado por projeto, agent ou
 modelo (os cinco maiores; o resto vira "Outros") e uma tabela com a média por tarefa. Período,
 agrupamento e métrica ficam no navegador (`av.usage`).
+
+A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
+e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,
+inclusive nomes e argumentos de ferramentas, sem diferenciar acentos. Cada resultado mostra até três
+trechos com o termo destacado e abre a tarefa. Na CLI: `av search <texto>` (ou `--json`). O índice
+(tabela `search`, FTS5) é mantido por triggers e preenchido sozinho na primeira abertura de um banco
+antigo.
 
 A **paleta de comandos** (`Ctrl+K`, `⌘K` no macOS, ou o botão de busca no cabeçalho) navega
 para a visão geral, o quadro, as sessões, o quadro de um projeto ou uma tarefa recente (busca pelo
@@ -332,6 +340,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
+| GET    | `/search?q=&limit=&project=` | busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003` |
 | GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?}`; com `preset_id`, a função, as instruções e os limites vêm do preset |
 | GET    | `/tasks/{id}`              | detalhes                                    |

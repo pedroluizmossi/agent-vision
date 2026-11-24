@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use crate::model::UsageRow;
+use crate::model::{SearchResult, UsageRow};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot};
@@ -267,6 +267,29 @@ impl Manager {
     }
 
     /// Contagem por status; `status` e `review` do filtro não se aplicam.
+    /// Busca de texto em tarefas e conversas; com `project`, só as tarefas daquela pasta.
+    pub fn search(&self, text: &str, limit: usize, project: Option<Uuid>) -> Result<Vec<SearchResult>> {
+        let limit = limit.clamp(1, 200);
+        let Some(project) = project else {
+            return Ok(self.inner.store.search(text, limit)?);
+        };
+        let project = self
+            .projects()?
+            .into_iter()
+            .find(|p| p.id == project)
+            .ok_or(ManagerError::ProjectNotFound(project))?;
+        let root = project.path.trim_end_matches('/');
+        let prefix = format!("{root}/");
+        Ok(self
+            .inner
+            .store
+            .search(text, 200)?
+            .into_iter()
+            .filter(|r| r.task.spec.cwd == root || r.task.spec.cwd.starts_with(&prefix))
+            .take(limit)
+            .collect())
+    }
+
     /// Uso dos últimos `days` dias (contando hoje) no fuso do cliente.
     pub fn usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
         let days = days.clamp(1, 366);

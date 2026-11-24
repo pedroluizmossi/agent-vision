@@ -158,6 +158,18 @@ export function useTaskActivity(id: string, enabled: boolean) {
   });
 }
 
+/** Busca de texto no daemon; vazia não consulta. Mantém o resultado anterior enquanto digita. */
+export function useSearch(q: string) {
+  const text = q.trim();
+  return useQuery({
+    queryKey: ["search", text],
+    queryFn: ({ signal }) => api.search(text, 50, signal),
+    enabled: text.length > 0,
+    placeholderData: (previous) => previous,
+    staleTime: 5_000,
+  });
+}
+
 export function useUsage(days: number) {
   return useQuery({ queryKey: keys.usage(days), queryFn: () => api.usage(days), placeholderData: (previous) => previous });
 }

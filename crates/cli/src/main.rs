@@ -86,6 +86,13 @@ enum Command {
         #[arg(short, long)]
         follow: bool,
     },
+    /// Busca texto nos prompts, resultados e conversas das tarefas.
+    Search {
+        #[arg(required = true, num_args = 1..)]
+        query: Vec<String>,
+        #[arg(short = 'n', long, default_value_t = 20)]
+        limit: usize,
+    },
     /// Mostra a árvore de delegação de uma tarefa (quem delegou o quê), com o custo total.
     Tree { id: String },
     /// Mostra o diff da worktree de uma tarefa isolada contra o commit de onde ela partiu.
@@ -200,6 +207,14 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             render::created(&task);
             if follow {
                 return follow_task(&client, task.id).await;
+            }
+        }
+        Command::Search { query, limit } => {
+            let results = client.search(&query.join(" "), limit).await?;
+            if cli.json {
+                print_json(&results)?;
+            } else {
+                print!("{}", render::search_text(&results, color()));
             }
         }
         Command::Presets => {

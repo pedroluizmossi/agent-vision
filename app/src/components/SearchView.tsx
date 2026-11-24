@@ -1,0 +1,81 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Input } from "@ui-sdk/react/input";
+import { SearchIcon } from "lucide-react";
+import { useSearch } from "@/lib/daemon";
+import { snippetParts } from "@/lib/search";
+import { relative, shortId } from "@/lib/format";
+import { AgentChip, StatusBadge } from "./StatusBadge";
+
+const KNOWN_KINDS = ["task", "user_message", "message", "result", "error", "tool_call"];
+
+export function SearchView({ q }: { q: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [text, setText] = useState(q);
+  useEffect(() => setText(q), [q]);
+  // Espera a digitação pausar antes de mudar a URL (e consultar o daemon).
+  useEffect(() => {
+    if (text === q) return;
+    const timer = setTimeout(() => void navigate({ to: "/search", search: text.trim() ? { q: text } : {}, replace: true }), 250);
+    return () => clearTimeout(timer);
+  }, [text, q, navigate]);
+  const search = useSearch(q);
+  const results = search.data ?? [];
+  const now = Date.now();
+
+  return (
+    <section className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-6 md:px-8">
+      <h1 className="text-xl font-semibold">{t("search.title")}</h1>
+      <label className="border-line flex items-center gap-2 rounded-lg border px-3">
+        <SearchIcon aria-hidden className="text-muted-fg size-4" />
+        <Input
+          type="search"
+          autoFocus
+          aria-label={t("search.input")}
+          placeholder={t("search.placeholder")}
+          value={text}
+          onChange={(event) => setText(event.currentTarget.value)}
+          className="min-w-0 flex-1 border-0 bg-transparent shadow-none"
+        />
+      </label>
+      {!q.trim() && <p className="text-muted-fg text-sm">{t("search.hint")}</p>}
+      {search.isError && <p role="alert" className="text-failed text-sm">{t("search.error")}</p>}
+      {q.trim() && search.isSuccess && (
+        <p role="status" className="text-muted-fg text-sm">{t("search.count", { count: results.length })}</p>
+      )}
+      <ul aria-label={t("search.results")} className="flex flex-col gap-2">
+        {results.map(({ task, hits }) => (
+          <li key={task.id}>
+            <Link
+              to="/tasks/$taskId"
+              params={{ taskId: task.id }}
+              className="border-line hover:bg-muted flex flex-col gap-2 rounded-lg border px-4 py-3 text-sm no-underline"
+            >
+              <span className="flex flex-wrap items-center gap-2">
+                <AgentChip agent={task.agent} />
+                <span className="min-w-0 flex-1 truncate font-medium">{task.role ? `${task.role}: ` : ""}{task.prompt.split("\n", 1)[0]}</span>
+                <StatusBadge status={task.status} />
+                <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
+                <span className="text-muted-fg text-xs">{relative(task.created_at, now)}</span>
+              </span>
+              {hits.map((hit) => (
+                <span key={hit.seq} className="text-muted-fg flex gap-2 text-xs">
+                  <span className="bg-muted shrink-0 rounded-sm px-1.5 py-px">
+                    {t(`search.kind.${KNOWN_KINDS.includes(hit.kind) ? hit.kind : "other"}`)}
+                  </span>
+                  <span className="min-w-0 break-words">
+                    {snippetParts(hit.snippet).map((part, i) =>
+                      part.match ? <mark key={i} className="bg-primary/20 text-fg rounded-sm">{part.text}</mark> : <span key={i}>{part.text}</span>,
+                    )}
+                  </span>
+                </span>
+              ))}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use av_core::{
-    AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, Task, TaskEvent, TaskReview, TaskSpec, TaskStatus,
+    AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, SearchResult, Task, TaskEvent, TaskReview, TaskSpec, TaskStatus,
 };
 use futures_util::StreamExt;
 use reqwest::{Response, StatusCode};
@@ -187,6 +187,11 @@ impl Client {
         self.post(&format!("/tasks/{id}/worktree/discard"), None::<&()>).await
     }
 
+    /// Busca de texto em tarefas e conversas.
+    pub async fn search(&self, text: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {
+        self.get(&format!("/search?q={}&limit={limit}", encode(text))).await
+    }
+
     /// Aceita o UUID completo ou um prefixo único (como no `docker ps`).
     pub async fn resolve(&self, id_or_prefix: &str) -> anyhow::Result<Uuid> {
         if let Ok(id) = id_or_prefix.parse() {
@@ -270,4 +275,22 @@ async fn check(resp: Response) -> anyhow::Result<Response> {
 
 async fn decode<T: DeserializeOwned>(resp: Response) -> anyhow::Result<T> {
     Ok(check(resp).await?.json().await?)
+}
+
+/// Codifica um valor para a query string (tudo fora de `A-Z a-z 0-9 - _ . ~` vira `%XX`).
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn codifica_a_busca_para_a_url() {
+        assert_eq!(super::encode("ação & x=1"), "a%C3%A7%C3%A3o%20%26%20x%3D1");
+    }
 }

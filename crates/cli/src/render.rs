@@ -694,3 +694,52 @@ mod tests {
         assert!(d.contains("descartada; branch av/00000000 apagada"), "{d}");
     }
 }
+
+/// Resultado de `av search`: uma linha por tarefa e os trechos encontrados, com o termo destacado.
+pub fn search_text(results: &[av_core::SearchResult], color: bool) -> String {
+    use std::fmt::Write;
+    if results.is_empty() {
+        return "nada encontrado\n".into();
+    }
+    let (on, off) = if color { ("\x1b[1;33m", "\x1b[0m") } else { ("", "") };
+    let mut out = String::new();
+    for result in results {
+        let task = &result.task;
+        let prompt: String = task.spec.prompt.lines().next().unwrap_or("").chars().take(70).collect();
+        let _ = writeln!(out, "{}  {:<10} {:<11} {prompt}", short(task.id), task.status.as_str(), task.spec.agent.as_str());
+        for hit in &result.hits {
+            let snippet = hit
+                .snippet
+                .replace('\n', " ")
+                .replace(av_core::store::MARK_START, on)
+                .replace(av_core::store::MARK_END, off);
+            let _ = writeln!(out, "    {:<11} {snippet}", hit.kind);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    #[test]
+    fn busca_mostra_tarefa_e_trechos_destacados() {
+        let task: av_core::Task = serde_json::from_value(serde_json::json!({
+            "id": "abcdef12-0000-0000-0000-000000000000", "agent": "codex", "prompt": "corrigir login\nmais",
+            "cwd": "/p", "status": "completed", "created_at": "2026-11-24T00:00:00Z", "started_at": null,
+            "finished_at": null, "exit_code": null, "session_id": null, "cost_usd": null, "summary": null,
+            "retry_of": null
+        }))
+        .unwrap();
+        let results = vec![av_core::SearchResult {
+            task,
+            hits: vec![av_core::SearchHit { seq: 1, kind: "message".into(), snippet: "o \u{2}login\u{3} quebrou".into() }],
+        }];
+        let text = search_text(&results, false);
+        assert!(text.starts_with("abcdef12  completed  codex       corrigir login\n"));
+        assert!(text.contains("message     o login quebrou"));
+        assert!(search_text(&results, true).contains("\x1b[1;33mlogin\x1b[0m"));
+        assert_eq!(search_text(&[], false), "nada encontrado\n");
+    }
+}

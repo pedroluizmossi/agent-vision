@@ -327,6 +327,18 @@ export interface UsageRow {
   duration_s: number;
 }
 
+/** Trecho de uma tarefa encontrada pela busca; o que casou fica entre `\u0002` e `\u0003`. */
+export interface SearchHit {
+  seq: number;
+  kind: string;
+  snippet: string;
+}
+
+export interface SearchResult {
+  task: Task;
+  hits: SearchHit[];
+}
+
 export const DAEMON_ADDR: string = import.meta.env.VITE_AV_ADDR ?? "127.0.0.1:7317";
 const BASE = `http://${DAEMON_ADDR}/api`;
 
@@ -376,6 +388,8 @@ export const api = {
   /** Uso dos últimos `days` dias, agrupado no fuso do navegador. */
   usage: (days: number) =>
     request<UsageRow[]>(`/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}`),
+  search: (q: string, limit = 50, signal?: AbortSignal) =>
+    request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
