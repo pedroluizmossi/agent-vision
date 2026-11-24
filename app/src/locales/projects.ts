@@ -1,4 +1,9 @@
 export const en = {
+  "presets.usage_one": "30 days: {{tasks}} task · {{cost}}",
+  "presets.usage_other": "30 days: {{tasks}} tasks · {{cost}}",
+  "presets.usageNone": "Not used in 30 days",
+  "presets.usageFailed_one": "{{count, number}} failed",
+  "presets.usageFailed_other": "{{count, number}} failed",
   "delegate.favorites": "Favorites",
   "delegate.favorite": "Save prompt to favorites",
   "delegate.unfavorite": "Remove prompt from favorites",
@@ -433,6 +438,13 @@ export const en = {
 };
 
 export const pt = {
+  "presets.usage_one": "30 dias: {{tasks}} tarefa · {{cost}}",
+  "presets.usage_many": "30 dias: {{tasks}} tarefas · {{cost}}",
+  "presets.usage_other": "30 dias: {{tasks}} tarefas · {{cost}}",
+  "presets.usageNone": "Sem uso em 30 dias",
+  "presets.usageFailed_one": "{{count, number}} falhou",
+  "presets.usageFailed_many": "{{count, number}} falharam",
+  "presets.usageFailed_other": "{{count, number}} falharam",
   "delegate.favorites": "Favoritos",
   "delegate.favorite": "Guardar o prompt nos favoritos",
   "delegate.unfavorite": "Tirar o prompt dos favoritos",

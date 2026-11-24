@@ -1924,3 +1924,22 @@ async fn tarefa_do_usuario_nasce_com_as_etiquetas_das_regras() {
     wait_terminal(&mgr, other.id).await;
     wait_terminal(&mgr, retried.id).await;
 }
+
+#[tokio::test]
+async fn uso_por_preset_soma_tarefas_falhas_e_custo() {
+    let mgr = manager(fake_claude(
+        r#"read prompt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.25}'"#,
+    ));
+    let preset = mgr.create_preset(preset_input("contador de custo")).unwrap();
+    let a = mgr.submit(TaskSpec { preset_id: Some(preset.id), ..spec() }).unwrap();
+    let b = mgr.submit(TaskSpec { preset_id: Some(preset.id), ..spec() }).unwrap();
+    let solo = mgr.submit(spec()).unwrap();
+    for id in [a.id, b.id, solo.id] {
+        wait_terminal(&mgr, id).await;
+    }
+    let usage = mgr.preset_usage(30).unwrap();
+    assert_eq!(usage.len(), 1);
+    assert_eq!((usage[0].preset_id, usage[0].tasks, usage[0].failed), (preset.id, 2, 0));
+    assert!((usage[0].cost_usd - 0.5).abs() < 1e-9, "{}", usage[0].cost_usd);
+}

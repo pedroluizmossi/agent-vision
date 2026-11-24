@@ -307,6 +307,27 @@ impl Store {
         Ok(out)
     }
 
+    /// Tarefas, falhas e custo por preset desde `since`.
+    pub fn preset_usage(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<crate::model::PresetUsage>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT json_extract(data, '$.preset_id'), COUNT(*), SUM(status = 'failed'), TOTAL(json_extract(data, '$.cost_usd'))
+             FROM tasks
+             WHERE json_extract(data, '$.preset_id') IS NOT NULL AND julianday(created_at) >= julianday(?1)
+             GROUP BY 1 ORDER BY 4 DESC",
+        )?;
+        let rows = stmt.query_map(params![since.to_rfc3339()], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, f64>(3)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, tasks, failed, cost) = row?;
+            let Ok(preset_id) = Uuid::parse_str(&id) else { continue };
+            out.push(crate::model::PresetUsage { preset_id, tasks: tasks as u64, failed: failed as u64, cost_usd: cost });
+        }
+        Ok(out)
+    }
+
     /// Tarefas cuja worktree foi mesclada com um destes commits.
     pub fn tasks_by_merge_commit(&self, commits: &[String]) -> anyhow::Result<Vec<Task>> {
         if commits.is_empty() {

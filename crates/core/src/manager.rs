@@ -418,7 +418,6 @@ impl Manager {
         Ok(self.inner.store.tool_usage(since, 200)?)
     }
 
-    /// Gasto somado das tarefas criadas nas últimas 24 horas.
     /// O projeto mais específico que contém a pasta.
     fn project_for(&self, cwd: &str) -> Result<Option<Project>> {
         Ok(self
@@ -431,11 +430,18 @@ impl Manager {
             .max_by_key(|p| p.path.len()))
     }
 
+    /// Tarefas, falhas e custo por preset nos últimos `days` dias (só tarefas enviadas com preset).
+    pub fn preset_usage(&self, days: u32) -> Result<Vec<crate::model::PresetUsage>> {
+        let since = Utc::now() - chrono::Duration::days(i64::from(days.clamp(1, 366)));
+        Ok(self.inner.store.preset_usage(since)?)
+    }
+
     /// Gasto das últimas 24 h dentro da pasta do projeto.
     pub fn project_spent_last_day(&self, project: &Project) -> Result<f64> {
         Ok(self.inner.store.cost_since_in(Utc::now() - chrono::Duration::hours(24), &project.path)?)
     }
 
+    /// Gasto somado das tarefas criadas nas últimas 24 horas.
     pub fn spent_last_day(&self) -> Result<f64> {
         Ok(self.inner.store.cost_since(Utc::now() - chrono::Duration::hours(24))?)
     }
