@@ -63,6 +63,7 @@ av rm 1f81                               # apaga uma tarefa parada e o históric
 av run claude -C ~/projeto -w "refatore o módulo X"   # isolada numa worktree (branch av/<id>)
 av diff 1f81                             # diff colorido da worktree contra o commit de partida
 av diff 1f81 --stat                      # só o resumo por arquivo
+av diff 1f81 --patch > x.patch          # diff inteiro para git apply (também "Baixar .patch" na revisão)
 av merge 1f81                            # mescla na branch atual do projeto e remove a worktree
 av discard 1f81                          # joga fora a worktree e a branch av/<id>
 av export 1f81 -o conversa.md            # conversa em Markdown (--no-tools, --thinking)
@@ -699,6 +700,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/tasks/{id}/retry`        | reenvia como nova tarefa                    |
 | POST   | `/tasks/{id}/messages`     | continua a conversa `{text}` (409 se rodando) |
 | GET    | `/tasks/{id}/review`       | diff da worktree da tarefa: arquivos, patch e branch de destino |
+| GET    | `/tasks/{id}/patch`        | o diff inteiro da worktree (ou do merge) em formato unificado, como anexo `.patch` |
 | GET    | `/tasks/{id}/files?path=`  | lista uma pasta da tarefa como `{entries: [{name, directory}], truncated}`; caminho vazio lista a raiz |
 | GET    | `/tasks/{id}/file?path=`   | lê um arquivo existente como `{text, revision}` |
 | PUT    | `/tasks/{id}/file?path=`   | salva `{text, revision}`, retorna a nova versão (409 se o arquivo mudou) |

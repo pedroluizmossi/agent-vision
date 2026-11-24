@@ -301,6 +301,45 @@ pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
     }
 }
 
+/// O diff inteiro da tarefa em formato unificado (`git apply`), sem cortes: para baixar ou aplicar
+/// noutro lugar. Arquivos binários aparecem só com o cabeçalho.
+pub fn patch(wt: &TaskWorktree) -> Result<String, GitError> {
+    let base = Oid::from_str(&wt.base)?;
+    let mut out = String::new();
+    let mut print = |diff: git2::Diff<'_>| -> Result<(), GitError> {
+        diff.print(git2::DiffFormat::Patch, |_, _, line| {
+            if matches!(line.origin(), '+' | '-' | ' ') {
+                out.push(line.origin());
+            }
+            out.push_str(&String::from_utf8_lossy(line.content()));
+            true
+        })?;
+        Ok(())
+    };
+    match wt.state {
+        WorktreeState::Active => {
+            let repo = Repository::open(&wt.path)?;
+            let tree = repo.find_commit(base)?.tree()?;
+            let mut options = DiffOptions::new();
+            options.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
+            print(repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))?)?;
+        }
+        WorktreeState::Merged => {
+            let commit = wt.commit.as_deref().ok_or_else(|| {
+                GitError::Invalid("a tarefa foi mesclada sem registrar o commit".into())
+            })?;
+            let source = Repository::open(&wt.repo)?;
+            let old = source.find_commit(base)?.tree()?;
+            let new = source.find_commit(Oid::from_str(commit)?)?.tree()?;
+            print(source.diff_tree_to_tree(Some(&old), Some(&new), None)?)?;
+        }
+        WorktreeState::Discarded => {
+            return Err(GitError::Invalid("as mudanças desta tarefa foram descartadas".into()));
+        }
+    }
+    Ok(out)
+}
+
 /// Mudanças da pasta do projeto em relação ao HEAD (índice, pasta e arquivos novos), com caminhos
 /// relativos a `path`. `None` se a pasta não estiver num repositório git.
 pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {

@@ -560,6 +560,16 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
   return resp.text();
 }
 
+/** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`). */
+async function taskPatch(id: string): Promise<string> {
+  const resp = await fetch(`${BASE}/tasks/${id}/patch`);
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => ({}));
+    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+  }
+  return resp.text();
+}
+
 /** As tarefas do filtro em CSV (`GET /tasks/export.csv`), com BOM para o Excel. */
 async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<string> {
   const params = filterParams(filter, new URLSearchParams({ sep }));
@@ -573,6 +583,7 @@ async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<strin
 
 export const api = {
   exportTask,
+  taskPatch,
   exportTasksCsv,
   health: () => request<{ ok: boolean; version: string }>("/health"),
   system: () => request<SystemInfo>("/system"),

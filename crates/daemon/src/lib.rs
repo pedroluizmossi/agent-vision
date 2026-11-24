@@ -213,6 +213,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/{id}/retry", post(retry_task))
         .route("/api/tasks/{id}/messages", post(send_message))
         .route("/api/tasks/{id}/review", get(task_review))
+        .route("/api/tasks/{id}/patch", get(task_patch))
         .route("/api/tasks/{id}/worktree/merge", post(merge_worktree))
         .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
         .route("/api/presets", get(list_presets).post(create_preset))
@@ -1007,6 +1008,24 @@ async fn task_review(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respons
     respond(s.manager.task_review(id).await)
 }
 
+/// O diff da worktree como anexo `tarefa-<id curto>.patch`, para `git apply`.
+async fn task_patch(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.task_patch(id).await {
+        Ok(body) => (
+            [
+                (axum::http::header::CONTENT_TYPE, "text/x-diff; charset=utf-8".to_owned()),
+                (
+                    axum::http::header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"tarefa-{}.patch\"", &id.simple().to_string()[..8]),
+                ),
+            ],
+            body,
+        )
+            .into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
 async fn merge_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.merge_worktree(id).await)
 }
@@ -1314,6 +1333,8 @@ mod tests {
         let saved = call(&app, Method::PUT, "/api/prompts/favorites", Some(json!([" revise o PR ", "Revise  o pr", "", "rode os testes"]))).await;
         assert_eq!(saved, (StatusCode::OK, json!(["revise o PR", "rode os testes"])));
         assert_eq!(call(&app, Method::GET, "/api/prompts/favorites", None).await.1, json!(["revise o PR", "rode os testes"]));
+        let patch = format!("/api/tasks/{}/patch", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &patch, None).await.0, StatusCode::NOT_FOUND);
         let start = format!("/api/tasks/{}/start-now", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &start, None).await.0, StatusCode::NOT_FOUND);
         let index = format!("/api/projects/{}/file-index", Uuid::new_v4());

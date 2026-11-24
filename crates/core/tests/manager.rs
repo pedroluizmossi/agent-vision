@@ -1825,3 +1825,19 @@ async fn duplicar_modelo_de_tarefa_copia_tudo_com_nome_livre() {
     assert_eq!(mgr.templates().unwrap().len(), 4);
     assert!(matches!(mgr.duplicate_template(Uuid::new_v4()), Err(av_core::ManagerError::TemplateNotFound(_))));
 }
+
+#[tokio::test]
+async fn patch_da_worktree_aplica_com_git_apply_antes_e_depois_do_merge() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let patch = mgr.task_patch(task.id).await.unwrap();
+    assert!(patch.starts_with("diff --git a/feito.txt b/feito.txt\n"), "{patch}");
+    assert!(patch.contains("+++ b/feito.txt\n@@ -0,0 +1 @@\n+diga oi\n"), "{patch}");
+    // O mesmo patch sai depois do merge, lido do commit.
+    mgr.merge_worktree(task.id).await.unwrap();
+    assert_eq!(mgr.task_patch(task.id).await.unwrap(), patch);
+    assert!(mgr.task_patch(Uuid::new_v4()).await.is_err());
+    std::fs::remove_dir_all(project).unwrap();
+}

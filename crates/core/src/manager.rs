@@ -803,6 +803,12 @@ impl Manager {
         blocking(move || git::review(&wt)).await
     }
 
+    /// O diff inteiro da worktree da tarefa, pronto para `git apply`.
+    pub async fn task_patch(&self, id: Uuid) -> Result<String> {
+        let wt = self.worktree_of(&self.get_task(id)?)?;
+        blocking(move || git::patch(&wt)).await
+    }
+
     /// Conteúdo de um arquivo no commit de onde a worktree da tarefa partiu.
     pub async fn task_file_base(&self, id: Uuid, path: String) -> Result<Option<String>> {
         let wt = self.worktree_of(&self.get_task(id)?)?;

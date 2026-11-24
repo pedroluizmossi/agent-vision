@@ -189,6 +189,16 @@ impl Client {
         Ok(check(resp).await?.json().await?)
     }
 
+    pub async fn patch(&self, id: Uuid) -> anyhow::Result<String> {
+        let resp = self
+            .http
+            .get(format!("{}/tasks/{id}/patch", self.base))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        Ok(check(resp).await?.text().await?)
+    }
+
     pub async fn start_now(&self, id: Uuid) -> anyhow::Result<()> {
         let resp = self
             .http
