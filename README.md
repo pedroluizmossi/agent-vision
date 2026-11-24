@@ -180,6 +180,10 @@ a tarefa rodando e não vão para o agent.
 agent, preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes
 de enviar como tarefa nova (o **Reenviar** continua mandando igual, sem abrir o diálogo).
 
+Para **comparar agents**, marque em **Delegar tarefa → Mandar também para** as outras CLIs
+instaladas: o mesmo pedido vai para cada uma, todas isoladas em worktrees (exige um repositório git
+com commit), e a comparação abre em seguida. Os outros agents usam o modelo padrão da própria CLI.
+
 **Comparar** aparece na tela de uma tarefa que tem um reenvio ou outra tarefa com o mesmo prompt
 e abre `#/compare?a=&b=`: as duas lado a lado com agent, modelo, estado, tempo, custo, mensagens e
 resultado, e, se rodaram em worktrees, a lista de arquivos que cada uma alterou. Dá para trocar

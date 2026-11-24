@@ -1,4 +1,8 @@
 export const en = {
+  "delegate.compareWith": "Also send to (compare agents)",
+  "delegate.compareHint": "Each agent works on the same request in its own worktree; then compare the results and merge the best one.",
+  "delegate.compareOn": "All of them run isolated in worktrees. After sending, the comparison opens.",
+  "delegate.compareUnavailable": "Comparing agents needs a git repository with at least one commit.",
   "delegate.when": "When",
   "delegate.whenNow": "Now",
   "delegate.whenLater": "Schedule",
@@ -276,6 +280,10 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.compareWith": "Mandar também para (comparar agents)",
+  "delegate.compareHint": "Cada agent faz o mesmo pedido na própria worktree; depois compare os resultados e mescle o melhor.",
+  "delegate.compareOn": "Todos rodam isolados em worktrees. Depois de enviar, a comparação abre.",
+  "delegate.compareUnavailable": "Comparar agents exige um repositório git com pelo menos um commit.",
   "delegate.when": "Quando",
   "delegate.whenNow": "Agora",
   "delegate.whenLater": "Agendar",

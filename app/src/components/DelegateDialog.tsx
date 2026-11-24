@@ -43,7 +43,7 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { isAgentKind, isTerminal, type Autonomy, type Project, type Task, type TaskTemplate, type WorkItemRef } from "@/api";
+import { AGENT_LABEL, isAgentKind, isTerminal, type AgentKind, type Autonomy, type Project, type Task, type TaskTemplate, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAgents, usePresets, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTasks, useTemplates } from "@/lib/daemon";
 import { taskTitle } from "@/lib/task-actions";
@@ -110,6 +110,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [error, setError] = useState<string | null>(null);
   // Tarefa ativa do mesmo projeto que precisa terminar antes; `null` começa agora.
   const [after, setAfter] = useState<string | null>(null);
+  // Comparar agents: o mesmo pedido também vai para estas CLIs, cada uma na sua worktree.
+  const [alsoTo, setAlsoTo] = useState<AgentKind[]>([]);
   // Agendar: horário local (`datetime-local`) e se repete todo dia.
   const [schedule, setSchedule] = useState<{ at: string; daily: boolean } | null>(null);
   const scheduledAt = schedule && schedule.at ? new Date(schedule.at) : null;
@@ -127,7 +129,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   // `null` = a pasta não é um repositório; sem commits não há de onde criar a branch.
   const git = useProjectGit(open ? project?.id : undefined).data;
   const canIsolate = git === undefined || git?.head != null;
-  const isolated = (presetIsolate ?? isolate) && canIsolate;
+  const comparing = alsoTo.filter((kind) => kind !== agent).length > 0 && canIsolate && git != null;
+  const isolated = comparing || ((presetIsolate ?? isolate) && canIsolate);
   const changeRole = (value: string) => {
     setRole(value);
     const next = presets.find((p) => p.name.toLowerCase() === value.trim().toLowerCase());
@@ -166,6 +169,25 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         ...(after && waitable.some((w) => w.id === after) ? { after } : {}),
         ...(schedule && scheduledAt ? { start_at: scheduledAt.toISOString(), repeat_daily: schedule.daily } : {}),
       });
+      // Os outros agents recebem o mesmo pedido, sem o modelo e o esforço (são de outra CLI).
+      const others = comparing
+        ? await Promise.all(
+            alsoTo
+              .filter((kind) => kind !== agent)
+              .map((kind) =>
+                submitTask.mutateAsync({
+                  agent: kind,
+                  prompt,
+                  cwd,
+                  role: role.trim() || null,
+                  autonomy,
+                  isolated: true,
+                  source,
+                }),
+              ),
+          )
+        : [];
+      setAlsoTo([]);
       setLastProject(project!.id);
       setPrompt("");
       setSource(null);
@@ -177,7 +199,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setSchedule(null);
       setOpen(false);
       toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
-      void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
+      if (others.length > 0) void navigate({ to: "/compare", search: { a: task.id, b: others[0].id } });
+      else void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
     }
@@ -235,6 +258,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setPresetIsolate(null);
       setAfter(null);
       setSchedule(null);
+      setAlsoTo([]);
     }
     setOpen(next);
   };
@@ -502,12 +526,37 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               <Switch
                 checked={isolated}
                 onCheckedChange={(value) => (preset ? setPresetIsolate(value) : setIsolate(value))}
-                disabled={!canIsolate}
+                disabled={!canIsolate || comparing}
               >
                 <SwitchThumb />
               </Switch>
             </div>
           </Field>
+
+          {agents.filter((a) => a.available && a.kind !== agent).length > 0 && (
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="text-sm font-medium">{t("delegate.compareWith")}</legend>
+              <span className="flex flex-wrap gap-4">
+                {agents.filter((a) => a.available && a.kind !== agent).map((a) => (
+                  <label key={a.kind} data-slot="label" className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={alsoTo.includes(a.kind)}
+                      disabled={!canIsolate || git == null}
+                      onCheckedChange={(v) =>
+                        setAlsoTo((current) => (v === true ? [...current, a.kind] : current.filter((k) => k !== a.kind)))
+                      }
+                    >
+                      <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
+                    </Checkbox>
+                    {AGENT_LABEL[a.kind]}
+                  </label>
+                ))}
+              </span>
+              <p className="text-muted-fg text-xs">
+                {t(canIsolate && git != null ? (comparing ? "delegate.compareOn" : "delegate.compareHint") : "delegate.compareUnavailable")}
+              </p>
+            </fieldset>
+          )}
 
           <FieldSet>
             <FieldLegend>{t("delegate.autonomy")}</FieldLegend>
