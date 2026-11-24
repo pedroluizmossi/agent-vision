@@ -40,3 +40,26 @@ test("falha por limite de uso explica e reenvia", async () => {
   fireEvent.click(within(hint).getByRole("button", { name: "Reenviar" }));
   await waitFor(() => expect(retry).toHaveBeenCalledWith(queued.id));
 });
+
+test("falha por tempo máximo oferece editar e reenviar", async () => {
+  const timedOut = { ...queued, failure: "timeout" } as Task;
+  vi.spyOn(api, "tasks").mockResolvedValue([timedOut]);
+  vi.spyOn(api, "task").mockResolvedValue(timedOut);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 1, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${timedOut.id}`] }))} /></QueryClientProvider>);
+  const hint = await screen.findByRole("status", { name: "Por que a tarefa falhou" });
+  expect(hint.textContent).toContain("Tempo máximo atingido.");
+  expect(within(hint).getByRole("button", { name: "Editar e reenviar" })).toBeTruthy();
+  expect(within(hint).queryByRole("button", { name: "Reenviar" })).toBeNull();
+});

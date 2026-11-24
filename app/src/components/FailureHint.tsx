@@ -14,7 +14,7 @@ export function FailureHint({ task }: { task: Task }) {
   const retry = useRetryTask();
   if (task.status !== "failed" || !task.failure) return null;
   const kind = task.failure;
-  // Num timeout, reenviar repete o mesmo limite; vale ajustar no Delegar.
+  // Num timeout, reenviar repetiria o mesmo limite: o botão abre o Delegar para ajustar.
   const resend = () =>
     retry.mutateAsync(task.id).then(
       () => toast.success(t("failure.retried")),
@@ -43,7 +43,11 @@ export function FailureHint({ task }: { task: Task }) {
           </Button>
         </span>
       )}
-      {kind === "context" ? (
+      {kind === "timeout" ? (
+        <Button onClick={() => runCommand("delegate", task)}>
+          <RotateCwIcon aria-hidden /> {t("task.editRetry")}
+        </Button>
+      ) : kind === "context" ? (
         <Button onClick={fresh}>
           <MessageSquarePlusIcon aria-hidden /> {t("failure.fresh")}
         </Button>
