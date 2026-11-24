@@ -108,7 +108,10 @@ amigável do modelo (o ID aparece logo abaixo). No Oh My Pi, elas incluem o prov
 (`provedor/modelo`). Você também pode digitar um ID manualmente ou deixar o campo vazio para
 usar o padrão da CLI. O **Esforço** lista os níveis de raciocínio que o modelo aceita, segundo a
 própria CLI; ele vai para `--effort` no Claude Code, `-c model_reasoning_effort=…` no Codex e
-`--thinking=…` no Oh My Pi.
+`--thinking=…` no Oh My Pi. Perto do botão **Delegar**, uma linha mostra quanto tarefas parecidas
+costumam custar e levar (mediana e percentil 90, das concluídas ou com falha nos últimos 90 dias, pelo
+preset, pelo agent e modelo ou só pelo agent, nessa ordem) e quantas foram concluídas; com menos de
+três tarefas parecidas, ela não aparece.
 
 O app abre na **Visão geral** (`Início`): o que está rodando, as falhas que ainda não foram
 reenviadas, o que terminou há pouco, o custo do dia, os projetos e quais CLIs estão instaladas.
@@ -546,6 +549,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/templates/{id}/run`      | envia uma tarefa a partir do modelo `{project_id?}` (sem projeto, usa o do modelo) |
 | GET    | `/search?q=&limit=&project=` | busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003` |
 | GET    | `/stats/tools?days=`       | ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` |
+| GET    | `/stats/estimate?agent=&model=&preset_id=&project=` | custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, duration_p50_s, duration_p90_s, success_rate}`. Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id` |
 | GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?, auto_retry?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
 | GET    | `/tasks/{id}`              | detalhes                                    |
