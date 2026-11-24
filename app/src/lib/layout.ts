@@ -28,7 +28,16 @@ export const layoutStorage: ResizableStorage = {
   },
 };
 
-export const HOME_BLOCKS = ["stats", "active", "attention", "recent", "projects", "agents"] as const;
+export const HOME_BLOCKS = [
+  "stats",
+  "quickDelegate",
+  "active",
+  "attention",
+  "recent",
+  "projects",
+  "agentStats",
+  "agents",
+] as const;
 export type HomeBlock = (typeof HOME_BLOCKS)[number];
 
 /** Zonas da visão geral: faixa de cima, coluna principal e coluna lateral. */
@@ -41,7 +50,11 @@ export interface HomeLayout {
 }
 
 export const DEFAULT_HOME_LAYOUT: HomeLayout = {
-  zones: { top: ["stats"], main: ["active", "attention", "recent"], side: ["projects", "agents"] },
+  zones: {
+    top: ["stats"],
+    main: ["quickDelegate", "active", "attention", "recent"],
+    side: ["projects", "agentStats", "agents"],
+  },
   hidden: [],
 };
 
