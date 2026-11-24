@@ -143,6 +143,17 @@ pub fn ps_prompt(t: &Task, width: usize) -> String {
     if t.parent_id.is_some() {
         prefix.push_str("↳ ");
     }
+    // Causa provável da falha, curta, para bater o olho na lista.
+    if let Some(kind) = t.failure.filter(|_| t.status == av_core::TaskStatus::Failed) {
+        let cause = match kind {
+            av_core::FailureKind::RateLimit => "limite",
+            av_core::FailureKind::Auth => "login",
+            av_core::FailureKind::Network => "rede",
+            av_core::FailureKind::Context => "contexto",
+            av_core::FailureKind::Timeout => "tempo",
+        };
+        prefix.push_str(&format!("[{cause}] "));
+    }
     let labels: String = t.labels.iter().map(|l| format!(" #{l}")).collect();
     let room = width.saturating_sub(prefix.chars().count() + labels.chars().count()).max(12);
     format!("{prefix}{}{labels}", one_line(&t.spec.prompt, room))
@@ -1592,6 +1603,19 @@ mod cli_tests {
         project.paused = true;
         project.defaults.max_daily_cost = Some(5.0);
         assert_eq!(project_line(&project, false), "app  /w/app  [pausado, teto US$ 5.00/dia]");
+    }
+
+    #[test]
+    fn ps_marca_a_causa_da_falha() {
+        let mut t: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "corrigir o login", "cwd": "/p", "status": "failed",
+            "created_at": "2026-11-24T00:00:00Z", "started_at": null, "finished_at": null, "exit_code": 1,
+            "session_id": null, "cost_usd": null, "summary": null, "retry_of": null, "failure": "rate_limit"
+        }))
+        .unwrap();
+        assert_eq!(ps_prompt(&t, 60), "[limite] corrigir o login");
+        t.status = av_core::TaskStatus::Completed;
+        assert_eq!(ps_prompt(&t, 60), "corrigir o login");
     }
 
     #[test]
