@@ -1641,9 +1641,17 @@ async fn previa_mostra_instrucoes_finais_e_comando_sem_criar_tarefa() {
     std::fs::create_dir_all(&dir).unwrap();
     let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
     mgr.update_project(project.id, None, Some("Use pnpm.".into()), None).unwrap();
+    mgr.set_label_rules(vec![av_core::LabelRule {
+        label: "saudacao".into(),
+        prompt_contains: Some("oi".into()),
+        project: None,
+        agent: None,
+    }])
+    .unwrap();
     let preview = mgr
         .preview(TaskSpec { cwd: dir.display().to_string(), criteria: vec!["testes passam".into()], ..spec() })
         .unwrap();
+    assert_eq!(preview.labels, vec!["saudacao"]);
     let instructions = preview.instructions.unwrap();
     assert!(instructions.contains("testes passam") && instructions.contains("Use pnpm."), "{instructions}");
     assert!(preview.args.iter().any(|a| a == "--permission-mode"), "{:?}", preview.args);

@@ -32,6 +32,12 @@ export function SpecPreview({ spec, disabled }: { spec: () => TaskSpec; disabled
                 {preview.instructions ?? t("preview.none")}
               </pre>
             </div>
+            {(preview.labels?.length ?? 0) > 0 && (
+              <p>
+                <span className="text-muted-fg">{t("preview.labels")}</span>{" "}
+                <span aria-label={t("preview.labels")}>{preview.labels!.join(", ")}</span>
+              </p>
+            )}
             <div>
               <p className="text-muted-fg mb-1">{t("preview.command", { cwd: preview.cwd })}</p>
               <pre aria-label={t("preview.commandLabel")} className="border-line bg-muted max-h-32 overflow-auto rounded-md border p-2 whitespace-pre-wrap">
