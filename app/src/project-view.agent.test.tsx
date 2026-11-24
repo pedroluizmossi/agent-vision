@@ -1,0 +1,65 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import { api, type Task } from "@/api";
+import { createAppRouter } from "@/router";
+
+const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
+const base: Task = {
+  id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar o banco", cwd: "/projetos/meu app", role: null,
+  model: null, autonomy: "edit", status: "running", created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null,
+  exit_code: null, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
+};
+const finished: Task = { ...base, id: "bbbbbbbb-2222-3333-4444-555555555555", prompt: "corrigir o login", status: "completed" };
+const elsewhere: Task = { ...base, id: "cccccccc-2222-3333-4444-555555555555", prompt: "outra pasta", cwd: "/outro" };
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+test("a visão do projeto junta git, tarefas, custo e sessões, e abre pela lateral", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([base, finished, elsewhere]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 1, running: 1, completed: 4, failed: 2, cancelled: 0, review: 3 });
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "templates").mockResolvedValue([]);
+  vi.spyOn(api, "projectGit").mockResolvedValue({
+    root: project.path, branch: "main", head: { id: "a", short_id: "a", summary: "último commit", author: "x", time: "" }, upstream: null,
+    ahead: 1, behind: 0, staged: 1, unstaged: 1, untracked: 0, conflicted: 0,
+  });
+  vi.spyOn(api, "usage").mockResolvedValue([
+    { day: "2026-11-24", agent: "codex", model: null, cwd: "/projetos/meu app/sub", tasks: 2, failed: 0, cost_usd: 1.25, duration_s: 10 },
+    { day: "2026-11-24", agent: "codex", model: null, cwd: "/outro", tasks: 1, failed: 0, cost_usd: 9, duration_s: 10 },
+  ]);
+  vi.spyOn(api, "sessions").mockResolvedValue({
+    sessions: [{ agent: "claude_code", id: "s1", title: "Ajustar o CSS", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    unreadable: 0,
+  });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory());
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Opções de meu app" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Visão do projeto" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/projects/p1"));
+  await screen.findByRole("heading", { name: "meu app" });
+  const value = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+  await waitFor(() => expect(value("Rodando ou na fila")).toBe("2"));
+  expect(value("Aguardando revisão")).toBe("3");
+  await waitFor(() => expect(value("Custo (30 dias)")?.replace(/ /g, " ")).toBe("US$ 1,25"));
+  expect(await screen.findByText("2 mudanças locais")).toBeTruthy();
+  const active = within(screen.getByRole("region", { name: "Tarefas ativas" }));
+  expect(active.getByText("migrar o banco")).toBeTruthy();
+  expect(active.queryByText("outra pasta")).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Terminadas há pouco" })).getByText("corrigir o login")).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Ajustar o CSS" })).toBeTruthy();
+});

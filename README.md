@@ -141,6 +141,11 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
   **Restaurar padrão** volta ao original.
 
+A **visão do projeto** (`#/projects/<id>`, pelo menu `…` do projeto na lateral ou pela paleta de
+comandos) junta num lugar o estado do git, quantas tarefas rodam, aguardam revisão e falharam, o
+custo dos últimos 30 dias, as tarefas ativas e as terminadas há pouco, as sessões locais e os modelos
+de tarefa ligados ao projeto, com atalhos para o quadro e para delegar ali.
+
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, um cartão por
 tarefa rodando ou na fila com as últimas mensagens, ferramentas e erros do agent, atualizados pelo
 WebSocket, mais tempo e custo. Dá para esconder as subtarefas (a escolha fica em `av.live.subtasks`).
