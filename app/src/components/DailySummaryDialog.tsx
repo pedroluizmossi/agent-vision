@@ -14,15 +14,16 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { toast } from "@ui-sdk/react/toast";
 import { ClipboardCopyIcon, NotebookTextIcon } from "lucide-react";
 import { useProjects, useTasks } from "@/lib/daemon";
-import { SUMMARY_PERIODS, dailySummary, type SummaryPeriod } from "@/lib/daily-summary";
+import { SUMMARY_PERIODS, dailySummary, releaseNotes, type SummaryPeriod } from "@/lib/daily-summary";
 
 /** Resumo do que os agents fizeram no período, em Markdown, para colar num status ou daily. */
 export function DailySummaryDialog() {
   const { t } = useTranslation();
   const [period, setPeriod] = useState<SummaryPeriod>("today");
+  const [kind, setKind] = useState<"summary" | "notes">("summary");
   const tasks = useTasks().data ?? [];
   const projects = useProjects().data ?? [];
-  const text = dailySummary(tasks, projects, period, new Date(), t);
+  const text = (kind === "summary" ? dailySummary : releaseNotes)(tasks, projects, period, new Date(), t);
   const copy = () =>
     navigator.clipboard.writeText(text).then(
       () => toast.success(t("summary.copied")),
@@ -39,6 +40,11 @@ export function DailySummaryDialog() {
           <DialogTitle className="text-lg font-semibold">{t("summary.title")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">{t("summary.description")}</DialogDescription>
         </div>
+        <SegmentedControl aria-label={t("summary.kind")} value={kind} onValueChange={(v) => (v === "summary" || v === "notes") && setKind(v)}>
+          <SegmentedControlIndicator />
+          <SegmentedControlItem value="summary">{t("summary.kind.summary")}</SegmentedControlItem>
+          <SegmentedControlItem value="notes">{t("summary.kind.notes")}</SegmentedControlItem>
+        </SegmentedControl>
         <SegmentedControl aria-label={t("summary.period")} value={period} onValueChange={(v) => v && setPeriod(v as SummaryPeriod)}>
           <SegmentedControlIndicator />
           {SUMMARY_PERIODS.map((p) => <SegmentedControlItem key={p} value={p}>{t(`summary.period.${p}`)}</SegmentedControlItem>)}

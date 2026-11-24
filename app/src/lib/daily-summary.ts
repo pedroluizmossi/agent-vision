@@ -45,3 +45,29 @@ export function dailySummary(tasks: Task[], projects: Project[], period: Summary
   }
   return lines.join("\n").trimEnd();
 }
+
+/** Notas de versão: tarefas mescladas no período, por projeto, com o commit de cada uma. */
+export function releaseNotes(tasks: Task[], projects: Project[], period: SummaryPeriod, now: Date, t: TFunction): string {
+  const [from, to] = periodRange(period, now);
+  const merged = tasks.filter((task) => {
+    if (task.worktree?.state !== "merged") return false;
+    const at = Date.parse(task.finished_at ?? task.created_at);
+    return at >= from.getTime() && at < to.getTime() + 1;
+  });
+  const lines = [`## ${t(`notes.heading.${period}`)}`, ""];
+  if (merged.length === 0) return [...lines, t("notes.none")].join("\n");
+  const groups = new Map<string, Task[]>();
+  for (const task of merged) {
+    const name = projectOf(task.cwd, projects)?.name ?? t("summary.outside");
+    groups.set(name, [...(groups.get(name) ?? []), task]);
+  }
+  for (const [name, list] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    lines.push(`### ${name}`, "");
+    for (const task of list) {
+      const commit = task.worktree?.commit ? ` (\`${task.worktree.commit.slice(0, 7)}\`)` : "";
+      lines.push(`- ${taskTitle(task).split("\n", 1)[0]}${commit} — ${AGENT_LABEL[task.agent]}`);
+    }
+    lines.push("");
+  }
+  return lines.join("\n").trimEnd();
+}
