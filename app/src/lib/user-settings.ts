@@ -82,6 +82,8 @@ export type UserSettings = {
   showCostToday: boolean;
   /** Custo e progresso da árvore de delegação nos cartões do quadro. */
   boardTreeCost: boolean;
+  /** Aviso no Delegar quando já há tarefa parecida no mesmo projeto. */
+  warnDuplicatePrompt: boolean;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -121,6 +123,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   titleCounts: true,
   showCostToday: true,
   boardTreeCost: true,
+  warnDuplicatePrompt: true,
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -190,6 +193,7 @@ export function loadUserSettings(): UserSettings {
     titleCounts: bool(values.titleCounts, d.titleCounts),
     showCostToday: bool(values.showCostToday, d.showCostToday),
     boardTreeCost: bool(values.boardTreeCost, d.boardTreeCost),
+    warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),
