@@ -89,6 +89,9 @@ function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: stri
         </span>
         {current && <span className="text-muted-fg text-xs">{t("task.tree.current")}</span>}
         <StatusBadge status={task.status} />
+        {task.status === "failed" && task.failure && (
+          <span className="text-failed text-xs">{t(`failure.${task.failure}.title`)}</span>
+        )}
         <span className="text-muted-fg hidden text-xs tabular-nums sm:inline">{duration(task, now)}</span>
         {nodeCost && <span className="text-muted-fg text-xs tabular-nums">{nodeCost}</span>}
         {branchCost && (
