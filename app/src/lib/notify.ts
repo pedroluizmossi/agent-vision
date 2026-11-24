@@ -1,4 +1,5 @@
 import i18next from "i18next";
+import { dndUntil } from "@/lib/dnd";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, type Task } from "@/api";
 import { money } from "@/lib/format";
@@ -116,6 +117,7 @@ export function crossedCost(before: number | null | undefined, after: number | n
 
 /** Avisa que uma tarefa passou do custo configurado, pelo mesmo canal dos outros avisos. */
 export function notifyCostAlert(task: Task, before: number | null | undefined) {
+  if (dndUntil()) return;
   const settings = loadUserSettings();
   if (!settings.notifications || !crossedCost(before, task.cost_usd, settings.costAlertUsd)) return;
   const channel = settings.notifyChannel;
@@ -132,6 +134,7 @@ export function notifyCostAlert(task: Task, before: number | null | undefined) {
 
 /** Avisa que a tarefa terminou, conforme as escolhas de Configurações → Notificações. */
 export function notifyTaskFinished(task: Task) {
+  if (dndUntil()) return;
   const delivery = planNotification(task, loadUserSettings(), {
     focused: document.hasFocus(),
     viewing: location.hash.includes(task.id),

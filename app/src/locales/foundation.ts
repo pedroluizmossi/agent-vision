@@ -1,4 +1,9 @@
 export const en = {
+  "dnd.label": "Do not disturb",
+  "dnd.activeUntil": "Do not disturb until {{time}}",
+  "dnd.hour": "Silence for 1 hour",
+  "dnd.morning": "Silence until tomorrow 8:00",
+  "dnd.off": "Turn notifications back on",
   "webhook.projects": "Only these projects",
   "webhook.projectsHint": "None checked: tasks of every project.",
   "webhook.labels": "Only tasks with these labels",
@@ -291,6 +296,11 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "dnd.label": "Não perturbe",
+  "dnd.activeUntil": "Não perturbe até {{time}}",
+  "dnd.hour": "Silenciar por 1 hora",
+  "dnd.morning": "Silenciar até amanhã às 8h",
+  "dnd.off": "Voltar a avisar",
   "webhook.projects": "Só destes projetos",
   "webhook.projectsHint": "Nenhum marcado: tarefas de todos os projetos.",
   "webhook.labels": "Só tarefas com estas etiquetas",

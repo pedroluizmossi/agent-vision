@@ -29,6 +29,7 @@ import { TaskTable } from "@/components/TaskTable";
 import { ProjectView } from "@/components/ProjectView";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { DndButton } from "@/components/DndButton";
 import { TaskView } from "@/components/TaskView";
 import { UsageView } from "@/components/UsageView";
 import { TerminalPage } from "@/components/TerminalView";
@@ -133,6 +134,7 @@ function AppShell() {
         </div>
         <div className="ml-auto flex items-center gap-3">
           <ConnectionIndicator connection={connection} />
+          <DndButton />
           <CommandPalette keyboardShortcuts={settings.keyboardShortcuts} />
           <SettingsDialog settings={settings} onPreview={setPreview} onSave={(next) => {
             saveUserSettings(next);
