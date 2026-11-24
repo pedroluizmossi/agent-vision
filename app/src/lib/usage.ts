@@ -52,7 +52,7 @@ export function projectOf(cwd: string, projects: Project[]): Project | null {
   return best;
 }
 
-function groupKey(row: UsageRow, group: UsageGroup, projects: Project[]): [string, string] {
+export function groupKey(row: UsageRow, group: UsageGroup, projects: Project[]): [string, string] {
   if (group === "agent") return [row.agent, AGENT_LABEL[row.agent]];
   if (group === "model") return row.model ? [row.model, row.model] : [DEFAULT_MODEL, ""];
   const project = projectOf(row.cwd, projects);

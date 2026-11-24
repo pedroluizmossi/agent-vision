@@ -93,3 +93,58 @@ test("com teto diário, a tela de uso mostra quanto já foi gasto nas últimas 2
   expect(meter.getAttribute("aria-valuenow")).toBe("5");
   expect(screen.getByText(/6,50 de US\$\s5,00/)).toBeTruthy();
 });
+
+test("baixar CSV da tela de uso respeita o agrupamento e o separador escolhido", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([
+    { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
+  ]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue(rows);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  const blobs: Blob[] = [];
+  const names: string[] = [];
+  vi.stubGlobal("URL", Object.assign(URL, {
+    createObjectURL: vi.fn((blob: Blob) => {
+      blobs.push(blob);
+      return "blob:uso";
+    }),
+    revokeObjectURL: vi.fn(),
+  }));
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    names.push(this.download);
+  });
+  const read = async (blob: Blob) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(await blob.arrayBuffer());
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  await waitFor(() => expect(within(screen.getByRole("table")).getByText("meu app")).toBeTruthy());
+
+  fireEvent.click(screen.getByRole("button", { name: "Baixar CSV" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Por dia" }));
+  await waitFor(() => expect(blobs).toHaveLength(1));
+  expect(names[0]).toBe(`agent-vision-uso-${today()}.csv`);
+  expect(await read(blobs[0])).toBe(
+    "﻿Dia;Projeto;Tarefas;Falhas;Custo (US$);Horas\r\n" +
+      `${today(1)};Fora de projetos;1;0;0,5;0,5\r\n` +
+      `${today()};meu app;3;1;4,5;1\r\n`,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Baixar CSV" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Vírgula (,) e ponto decimal" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Detalhado" }));
+  await waitFor(() => expect(blobs).toHaveLength(2));
+  expect((await read(blobs[1])).split("\r\n")).toEqual([
+    "﻿day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s",
+    `${today()},claude_code,opus,meu app,/projetos/meu app,3,1,4.5,3600`,
+    `${today(1)},codex,,,/tmp/avulso,1,0,0.5,1800`,
+    "",
+  ]);
+  expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ csvSeparator: "comma" });
+});

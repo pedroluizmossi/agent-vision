@@ -1,7 +1,11 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { ChartColumnIcon } from "lucide-react";
+import {
+  Menu, MenuContent, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger,
+} from "@ui-sdk/react/menu";
+import { ChartColumnIcon, DownloadIcon, ListIcon, TableIcon } from "lucide-react";
+import type { Project, UsageRow } from "@/api";
 import { useProjects, useSystem, useUsage } from "@/lib/daemon";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack } from "@ui-sdk/react/meter";
 import { count, cost, money } from "@/lib/format";
@@ -18,10 +22,18 @@ import {
   type UsageMetric,
   type UsagePeriod,
 } from "@/lib/usage";
+import {
+  CSV_SEPARATORS,
+  csvFileName,
+  dailyCsv,
+  defaultCsvSeparator,
+  detailedCsv,
+  type CsvSeparator,
+} from "@/lib/usage-csv";
 import { cx } from "@/lib/cx";
 import i18n from "@/lib/i18n";
 
-type UsagePrefs = { period: UsagePeriod; group: UsageGroup; metric: UsageMetric };
+type UsagePrefs = { period: UsagePeriod; group: UsageGroup; metric: UsageMetric; csvSeparator?: CsvSeparator };
 const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "cost" };
 
 function validPrefs(value: Partial<UsagePrefs>): UsagePrefs {
@@ -29,6 +41,7 @@ function validPrefs(value: Partial<UsagePrefs>): UsagePrefs {
     period: USAGE_PERIODS.includes(value.period as UsagePeriod) ? value.period! : DEFAULT_PREFS.period,
     group: USAGE_GROUPS.includes(value.group as UsageGroup) ? value.group! : DEFAULT_PREFS.group,
     metric: USAGE_METRICS.includes(value.metric as UsageMetric) ? value.metric! : DEFAULT_PREFS.metric,
+    csvSeparator: CSV_SEPARATORS.includes(value.csvSeparator as CsvSeparator) ? value.csvSeparator : undefined,
   };
 }
 
@@ -74,6 +87,9 @@ export function UsageView() {
           <Segmented label={t("usage.metric")} value={prefs.metric}
             options={USAGE_METRICS.map((m) => [m, t(`usage.metric.${m}`)])}
             onChange={(v) => set({ metric: v as UsageMetric })} />
+          <CsvMenu rows={usage.data ?? []} projects={projects} group={prefs.group} period={prefs.period} label={label}
+            separator={prefs.csvSeparator ?? defaultCsvSeparator(i18n.resolvedLanguage)}
+            onSeparatorChange={(csvSeparator) => set({ csvSeparator })} />
         </div>
       </header>
 
@@ -169,6 +185,65 @@ export function UsageView() {
         </table>
       )}
     </section>
+  );
+}
+
+type CsvKind = "daily" | "detailed";
+
+function CsvMenu({ rows, projects, group, period, separator, label, onSeparatorChange }: {
+  rows: UsageRow[];
+  projects: Project[];
+  group: UsageGroup;
+  period: UsagePeriod;
+  separator: CsvSeparator;
+  label: (key: string, text: string) => string;
+  onSeparatorChange: (separator: CsvSeparator) => void;
+}) {
+  const { t } = useTranslation();
+  const download = (kind: CsvKind) => {
+    const today = new Date();
+    const csv = kind === "detailed"
+      ? detailedCsv(rows, projects, separator)
+      : dailyCsv(rows, {
+        projects, group, period, today, separator, label,
+        headers: {
+          day: t("usage.csv.day"), group: t(`usage.group.${group}`), tasks: t("usage.metric.tasks"),
+          failed: t("usage.failed"), cost: t("usage.csv.cost"), hours: t("usage.csv.hours"),
+        },
+      });
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = csvFileName(today);
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <Menu onAction={(value) => download(value as CsvKind)}>
+      <MenuTrigger>
+        <DownloadIcon aria-hidden /> {t("usage.csv.menu")}
+      </MenuTrigger>
+      <MenuContent className="min-w-64">
+        <MenuItem value="daily">
+          <TableIcon aria-hidden className="size-3.5" />
+          {t("usage.csv.daily")}
+        </MenuItem>
+        <MenuItem value="detailed">
+          <ListIcon aria-hidden className="size-3.5" />
+          {t("usage.csv.detailed")}
+        </MenuItem>
+        <MenuSeparator />
+        <MenuRadioGroup value={separator} onValueChange={(v) => v && onSeparatorChange(v as CsvSeparator)}>
+          <MenuGroupLabel>{t("usage.csv.separator")}</MenuGroupLabel>
+          {CSV_SEPARATORS.map((s) => (
+            <MenuRadioItem key={s} value={s}>
+              <MenuItemIndicator />
+              {t(`usage.csv.${s}`)}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   );
 }
 
