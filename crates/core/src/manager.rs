@@ -467,6 +467,25 @@ impl Manager {
         Ok(report)
     }
 
+    /// Fixa/desafixa e anota a tarefa. Vale com ela rodando ou parada.
+    pub fn annotate(&self, id: Uuid, pinned: Option<bool>, notes: Option<String>) -> Result<Task> {
+        let mut task = self.get_task(id)?;
+        if let Some(notes) = &notes
+            && notes.chars().count() > 20_000
+        {
+            return Err(ManagerError::Invalid("as anotações passam de 20 000 caracteres".into()));
+        }
+        if let Some(pinned) = pinned {
+            task.pinned = pinned;
+        }
+        if let Some(notes) = notes {
+            task.notes = notes.trim_end().to_owned();
+        }
+        self.inner.store.save_task(&task)?;
+        self.publish(BusMessage::TaskUpdated(task.clone()));
+        Ok(task)
+    }
+
     /// A árvore de delegação da tarefa: a raiz e tudo o que saiu dela, da mais antiga à mais nova.
     pub fn tree(&self, id: Uuid) -> Result<Vec<Task>> {
         Ok(self.inner.store.tree(self.get_task(id)?.root())?)
@@ -1121,6 +1140,8 @@ impl Manager {
             worktree,
             parent_id: parent.map(|p| p.id),
             root_id: parent.map(Task::root),
+            pinned: false,
+            notes: String::new(),
         };
         Ok(self.start(task, program, turn, 0)?)
     }
@@ -1426,7 +1447,12 @@ impl Runner {
         self.save();
     }
 
-    fn save(&self) {
+    fn save(&mut self) {
+        // Fixar e anotar acontecem por fora enquanto a tarefa roda: preserva o que está gravado.
+        if let Ok(Some(stored)) = self.mgr.inner.store.get_task(self.task.id) {
+            self.task.pinned = stored.pinned;
+            self.task.notes = stored.notes;
+        }
         if let Err(e) = self.mgr.inner.store.save_task(&self.task) {
             tracing::error!(task = %self.task.id, "falha ao gravar tarefa: {e:#}");
         }

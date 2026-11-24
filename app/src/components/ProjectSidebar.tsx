@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
@@ -16,7 +16,7 @@ import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
-import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, RotateCwIcon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, PinIcon, RotateCwIcon } from "lucide-react";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { useAddProject, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
@@ -495,8 +495,10 @@ function TaskItems({ tasks, label, stateKey }: { tasks: Task[]; label: string; s
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const now = useNow();
-  const selected = tasks.findIndex((t) => t.id === params.taskId);
-  const page = useLimited(tasks, selected);
+  // Fixadas primeiro; dentro de cada grupo, a ordem do daemon (mais novas antes).
+  const ordered = useMemo(() => [...tasks].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)), [tasks]);
+  const selected = ordered.findIndex((t) => t.id === params.taskId);
+  const page = useLimited(ordered, selected);
 
   return (
     <Section title={translate("sidebar.taskCount", { count: tasks.length })} stateKey={stateKey} reveal={selected >= 0}>
@@ -528,6 +530,12 @@ function TaskItems({ tasks, label, stateKey }: { tasks: Task[]; label: string; s
                       t.role ? "capitalize" : "text-muted-fg",
                     )}
                   >
+                    {t.pinned && (
+                      <>
+                        <PinIcon aria-hidden className="text-primary me-1 inline size-3 align-[-1px]" />
+                        <span className="sr-only">{translate("sidebar.pinned")} </span>
+                      </>
+                    )}
                     {t.role || translate("sidebar.noRole")}
                   </span>{" "}
                   <StatusBadge status={t.status} />

@@ -328,6 +328,12 @@ pub struct Task {
     /// Tarefa do usuário no topo da árvore. `None` quando esta é a própria raiz.
     #[serde(default)]
     pub root_id: Option<Uuid>,
+    /// Fixada pelo usuário: aparece primeiro na lateral.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// Anotações do usuário sobre a tarefa (decisões, o que falta). Não vão para o agent.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
 }
 
 impl Task {

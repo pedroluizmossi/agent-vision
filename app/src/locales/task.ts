@@ -1,4 +1,12 @@
 export const en = {
+  "task.pin": "Pin to the top of the sidebar",
+  "task.unpin": "Unpin",
+  "task.annotateError": "Could not save on the daemon",
+  "task.notes": "Notes",
+  "task.notesPlaceholder": "Decisions, what is left, links… Only for you: the agent does not see this.",
+  "task.notesHint": "Saved when you leave the field or press Ctrl+Enter.",
+  "task.notesSaving": "Saving…",
+  "task.notesSaved": "Saved.",
   "review.commentLine": "Comment on line {{line}}",
   "review.commentLabel": "Comment on {{path}}:{{line}}",
   "review.commentPlaceholder": "What should the agent change here?",
@@ -263,6 +271,14 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "task.pin": "Fixar no topo da lateral",
+  "task.unpin": "Desafixar",
+  "task.annotateError": "Não deu para salvar no daemon",
+  "task.notes": "Anotações",
+  "task.notesPlaceholder": "Decisões, o que falta, links… Só para você: o agent não vê.",
+  "task.notesHint": "Salva ao sair do campo ou com Ctrl+Enter.",
+  "task.notesSaving": "Salvando…",
+  "task.notesSaved": "Salvo.",
   "review.commentLine": "Comentar a linha {{line}}",
   "review.commentLabel": "Comentário em {{path}}:{{line}}",
   "review.commentPlaceholder": "O que o agent deve mudar aqui?",

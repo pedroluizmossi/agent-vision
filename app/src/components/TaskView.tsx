@@ -59,6 +59,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./TerminalView";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
+import { PinButton, TaskNotes } from "./TaskNotes";
 import { Transcript } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
 
@@ -115,6 +116,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 {task.role || t("task.noRole")}
               </h1>
               <StatusBadge status={task.status} className="text-sm" />
+              <PinButton task={task} />
             </div>
             <div className="text-muted-fg mt-2 flex flex-wrap items-center gap-2 text-sm">
               <AgentChip agent={task.agent} />
@@ -250,6 +252,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         </dl>
 
         <TaskTree task={task} tasks={tree} />
+
+        <TaskNotes task={task} />
 
         {isTerminal(task.status) && task.summary && (
           <Collapsible defaultOpen>

@@ -510,6 +510,14 @@ export function useContinueSession() {
   });
 }
 
+export function useAnnotateTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; pinned?: boolean; notes?: string }) => api.annotateTask(id, body),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
 export function useSubmitTask() {
   const qc = useQueryClient();
   return useMutation({

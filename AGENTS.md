@@ -38,6 +38,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `manager.rs`: ciclo de vida das tarefas (submit, cancel via SIGTERM no grupo e depois SIGKILL,
   retry, `send_message` que retoma a sessão num processo novo por turno), projetos e o
   `broadcast` de `BusMessage`.
+- `Task.pinned`/`Task.notes` são do usuário (`Manager::annotate`); `Runner::save` relê os dois do
+  banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela rodava.
 - Tarefa encadeada: `TaskSpec.after`; `Runner::wait_dependency` espera a anterior concluir (bus +
   checagem a cada 2 s) antes da fila; se ela falhar, a tarefa é cancelada sem abrir a CLI.
 - Fila por projeto: com `Limits.max_running` (`AV_MAX_RUNNING`), `Runner::run` espera uma vaga
