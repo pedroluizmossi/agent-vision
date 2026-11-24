@@ -1,5 +1,6 @@
 //! `av`: CLI do agent-vision. Fala com o daemon pela API; `av daemon` sobe o próprio daemon.
 
+mod args;
 mod client;
 mod render;
 mod watch;
@@ -19,7 +20,8 @@ struct Cli {
     #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
     addr: String,
 
-    /// Saída em JSON para scripts (ps, show, tree, diff, logs, merge, discard, watch, usage, templates).
+    /// Saída em JSON para scripts (run, ps, show, tree, diff, logs, merge, discard, watch, usage,
+    /// templates, pin, unpin, note, label, comment, config import).
     #[arg(long, global = true)]
     json: bool,
 
@@ -58,8 +60,20 @@ enum Command {
         #[arg(short, long)]
         worktree: bool,
         /// Acompanha a saída até a tarefa terminar.
-        #[arg(short, long)]
+        #[arg(short, long, conflicts_with = "also")]
         follow: bool,
+        /// Só começa quando esta tarefa (id ou prefixo) terminar com sucesso.
+        #[arg(long, value_name = "ID")]
+        after: Option<String>,
+        /// Agenda no horário local: "2026-11-25 22:00", ou só "22:00" (hoje, ou amanhã se já passou).
+        #[arg(long, value_name = "HORÁRIO")]
+        at: Option<String>,
+        /// Repete todo dia no mesmo horário (exige --at).
+        #[arg(long, requires = "at")]
+        daily: bool,
+        /// Manda o mesmo pedido também para estas CLIs (ex.: codex,omp); todas rodam em worktree.
+        #[arg(long, value_delimiter = ',', value_name = "AGENTS")]
+        also: Vec<AgentKind>,
     },
     /// Lista os presets (agents pré-configurados) que dá para usar em `av run`.
     Presets,
@@ -70,6 +84,9 @@ enum Command {
         all: bool,
         #[arg(short = 'n', long, default_value_t = 30)]
         limit: usize,
+        /// Só as tarefas com esta etiqueta.
+        #[arg(short, long)]
+        label: Option<String>,
     },
     /// Acompanha ao vivo as tarefas ativas (ou as recentes com -a). Sai com Ctrl+C.
     ///
@@ -174,6 +191,68 @@ enum Command {
         #[arg(short, long)]
         follow: bool,
     },
+    /// Fixa a tarefa: ela aparece primeiro na lateral do app.
+    Pin { id: String },
+    /// Desafixa a tarefa.
+    Unpin { id: String },
+    /// Mostra a anotação da tarefa; com texto, troca; com --clear, apaga.
+    Note {
+        id: String,
+        text: Vec<String>,
+        #[arg(long, conflicts_with = "text")]
+        clear: bool,
+    },
+    /// Mostra as etiquetas; `+bug -refactor` adiciona e remove; nomes sem sinal substituem a lista.
+    Label {
+        id: String,
+        #[arg(allow_hyphen_values = true)]
+        labels: Vec<String>,
+        /// Tira todas as etiquetas.
+        #[arg(long, conflicts_with = "labels")]
+        clear: bool,
+    },
+    /// Comenta na issue ou work item de onde a tarefa saiu. Sem texto, manda o resultado,
+    /// a branch e o custo da tarefa.
+    Comment { id: String, text: Vec<String> },
+    /// Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigAction {
+    /// Imprime presets e modelos de tarefa em JSON (`av config export > av.json`).
+    Export {
+        /// Grava num arquivo em vez de imprimir.
+        #[arg(short, long)]
+        output: Option<std::path::PathBuf>,
+    },
+    /// Importa um arquivo gerado por `av config export` (`-` lê da entrada padrão).
+    /// Presets e modelos com o mesmo nome são atualizados.
+    Import { file: std::path::PathBuf },
+}
+
+impl Cli {
+    /// `av label` aceita `-refactor` como valor (`allow_hyphen_values`), e aí o clap também
+    /// engole as flags que vierem depois das etiquetas. Devolve `--json` e `--clear` ao lugar.
+    fn normalized(mut self) -> Self {
+        if let Command::Label { labels, clear, .. } = &mut self.command {
+            labels.retain(|arg| match arg.as_str() {
+                "--json" => {
+                    self.json = true;
+                    false
+                }
+                "--clear" => {
+                    *clear = true;
+                    false
+                }
+                _ => true,
+            });
+        }
+        self
+    }
 }
 
 #[derive(Subcommand)]
@@ -196,7 +275,7 @@ enum TemplatesAction {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match run(Cli::parse()).await {
+    match run(Cli::parse().normalized()).await {
         Ok(code) => code,
         Err(e) => {
             eprintln!("erro: {e:#}");
@@ -237,8 +316,18 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             autonomy,
             worktree,
             follow,
+            after,
+            at,
+            daily,
+            also,
         } => {
+            // Valida o horário antes de subir o daemon ou resolver ids.
+            let start_at = at.as_deref().map(|at| args::parse_at(at, &chrono::Local::now())).transpose()?;
             client.ensure_daemon().await?;
+            let after = match after {
+                Some(id) => Some(client.resolve(&id).await?),
+                None => None,
+            };
             let cwd = std::path::absolute(&cwd)?.display().to_string();
             // Um agent pelo nome, ou um preset; as opções da linha de comando ganham do preset.
             let preset = match agent.parse::<AgentKind>() {
@@ -252,33 +341,72 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                         .with_context(|| format!("`{agent}` não é um agent (claude, codex, omp) nem um preset"))?,
                 ),
             };
-            let task = client
-                .submit(&TaskSpec {
-                    agent: match &preset {
-                        Some(p) => p.agent,
-                        None => agent.parse().map_err(anyhow::Error::msg)?,
-                    },
-                    prompt: prompt.join(" "),
-                    cwd,
-                    role,
-                    model: model.or_else(|| preset.as_ref().and_then(|p| p.model.clone())),
-                    effort: effort.or_else(|| preset.as_ref().and_then(|p| p.effort.clone())),
-                    autonomy: autonomy.or(preset.as_ref().map(|p| p.autonomy)).unwrap_or_default(),
-                    isolated: worktree || preset.as_ref().is_some_and(|p| p.isolated),
-                    source: None,
-                    preset_id: preset.as_ref().map(|p| p.id),
-                    instructions: None,
-                    delegates_to: None,
-                    max_cost_usd: None,
-                    after: None,
-                    start_at: None,
-                    repeat_daily: false,
-                    auto_retry: 0,
-                })
-                .await?;
-            render::created(&task);
-            if follow {
-                return follow_task(&client, task.id).await;
+            let spec = TaskSpec {
+                agent: match &preset {
+                    Some(p) => p.agent,
+                    None => agent.parse().map_err(anyhow::Error::msg)?,
+                },
+                prompt: prompt.join(" "),
+                cwd,
+                role,
+                model: model.or_else(|| preset.as_ref().and_then(|p| p.model.clone())),
+                effort: effort.or_else(|| preset.as_ref().and_then(|p| p.effort.clone())),
+                autonomy: autonomy.or(preset.as_ref().map(|p| p.autonomy)).unwrap_or_default(),
+                // Com --also, todas em worktree: é o que permite comparar as respostas.
+                isolated: worktree || !also.is_empty() || preset.as_ref().is_some_and(|p| p.isolated),
+                source: None,
+                preset_id: preset.as_ref().map(|p| p.id),
+                instructions: None,
+                delegates_to: None,
+                max_cost_usd: None,
+                after,
+                start_at,
+                repeat_daily: daily,
+                auto_retry: 0,
+            };
+            let task = client.submit(&spec).await?;
+            if also.is_empty() {
+                if cli.json && follow {
+                    return follow_jsonl(&client, task.id).await;
+                }
+                if cli.json {
+                    print_json(&task)?;
+                    return Ok(ExitCode::SUCCESS);
+                }
+                render::created(&task);
+                if let Some(text) = render::waiting(&task) {
+                    println!("{text}");
+                }
+                if follow {
+                    return follow_task(&client, task.id).await;
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let mut tasks = vec![task];
+            let mut failed = false;
+            for spec in args::also_specs(&spec, &also) {
+                match client.submit(&spec).await {
+                    Ok(task) => tasks.push(task),
+                    // As que já foram continuam; só avisa a que não deu.
+                    Err(e) => {
+                        failed = true;
+                        eprintln!("erro ao delegar a {}: {e:#}", spec.agent.label());
+                    }
+                }
+            }
+            if cli.json {
+                print_json(&tasks)?;
+            } else {
+                for task in &tasks {
+                    render::created(task);
+                }
+                if let Some(text) = render::waiting(&tasks[0]) {
+                    println!("{text}");
+                }
+                print!("{}", render::compare_hint(&tasks));
+            }
+            if failed {
+                return Ok(ExitCode::FAILURE);
             }
         }
         Command::Export { id, output, no_tools, thinking } => {
@@ -363,10 +491,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 render::preset(&preset);
             }
         }
-        Command::Ps { all, limit } => {
-            let tasks: Vec<_> = client
-                .tasks(if all { limit } else { 1000 })
-                .await?
+        Command::Ps { all, limit, label } => {
+            let fetch = if all { limit } else { 1000 };
+            let tasks = match &label {
+                Some(label) => client.tasks_labeled(fetch, label).await?,
+                None => client.tasks(fetch).await?,
+            };
+            let tasks: Vec<_> = tasks
                 .into_iter()
                 .filter(|t| all || !t.status.is_terminal())
                 .take(limit)
@@ -493,8 +624,104 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 return follow_task(&client, task.id).await;
             }
         }
+        Command::Pin { id } => pin(&client, &id, true, cli.json).await?,
+        Command::Unpin { id } => pin(&client, &id, false, cli.json).await?,
+        Command::Note { id, text, clear } => {
+            let id = client.resolve(&id).await?;
+            let task = if clear || !text.is_empty() {
+                client.annotate(id, None, Some(&text.join(" ")), None).await?
+            } else {
+                client.task(id).await?
+            };
+            if cli.json {
+                print_json(&serde_json::json!({ "id": task.id, "notes": task.notes }))?;
+            } else if task.notes.is_empty() {
+                println!("{} sem anotação", render::short(task.id));
+            } else {
+                println!("{}", task.notes);
+            }
+        }
+        Command::Label { id, labels, clear } => {
+            if clear && !labels.is_empty() {
+                bail!("use --clear sozinho ou passe as etiquetas, não os dois");
+            }
+            let id = client.resolve(&id).await?;
+            let task = if clear {
+                client.annotate(id, None, None, Some(&[])).await?
+            } else {
+                let task = client.task(id).await?;
+                if labels.is_empty() {
+                    task
+                } else {
+                    let next = args::apply_labels(&task.labels, &labels)?;
+                    client.annotate(id, None, None, Some(&next)).await?
+                }
+            };
+            if cli.json {
+                print_json(&serde_json::json!({ "id": task.id, "labels": task.labels }))?;
+            } else {
+                println!("{}", render::labels_text(&task));
+            }
+        }
+        Command::Comment { id, text } => {
+            let id = client.resolve(&id).await?;
+            let body = if text.is_empty() {
+                let task = client.task(id).await?;
+                if task.spec.source.is_none() {
+                    bail!("a tarefa {} não saiu de uma issue nem de um work item", render::short(id));
+                }
+                render::default_comment(&task)
+            } else {
+                text.join(" ")
+            };
+            let reply = client.comment_on_source(id, &body).await?;
+            if cli.json {
+                print_json(&reply)?;
+            } else {
+                println!("comentário enviado: {}", reply["url"].as_str().unwrap_or("-"));
+            }
+        }
+        Command::Config { action: ConfigAction::Export { output } } => {
+            let bundle = serde_json::to_string_pretty(&client.config_export().await?)?;
+            match output {
+                Some(path) => {
+                    std::fs::write(&path, format!("{bundle}\n"))
+                        .with_context(|| format!("não deu para gravar {}", path.display()))?;
+                    eprintln!("configuração gravada em {}", path.display());
+                }
+                None => println!("{bundle}"),
+            }
+        }
+        Command::Config { action: ConfigAction::Import { file } } => {
+            let text = if file.as_os_str() == "-" {
+                std::io::read_to_string(std::io::stdin()).context("não deu para ler a entrada padrão")?
+            } else {
+                std::fs::read_to_string(&file).with_context(|| format!("não deu para ler {}", file.display()))?
+            };
+            // Valida aqui para o erro apontar o arquivo, e não vir como um 422 sem explicação.
+            let bundle: av_core::bundle::Bundle = serde_json::from_str(&text)
+                .with_context(|| format!("{} não é um arquivo de `av config export`", file.display()))?;
+            let report = client.config_import(&serde_json::to_value(bundle)?).await?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                print!("{}", render::import_text(&report));
+            }
+        }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Fixa ou desafixa a tarefa.
+async fn pin(client: &Client, id: &str, pinned: bool, json: bool) -> anyhow::Result<()> {
+    let id = client.resolve(id).await?;
+    let task = client.annotate(id, Some(pinned), None, None).await?;
+    if json {
+        print_json(&task)
+    } else {
+        println!("{} {}", render::short(id), if pinned { "fixada 📌" } else { "desafixada" });
+        Ok(())
+    }
 }
 
 /// Imprime o histórico e segue ao vivo até o status final. Sai com erro se a tarefa falhar.
@@ -574,7 +801,7 @@ mod tests {
     use super::*;
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-        Cli::try_parse_from(std::iter::once("av").chain(args.iter().copied()))
+        Cli::try_parse_from(std::iter::once("av").chain(args.iter().copied())).map(Cli::normalized)
     }
 
     #[test]
@@ -693,6 +920,69 @@ mod tests {
         assert_eq!(find_project(&list, "web").unwrap().name, "Web");
         assert_eq!(find_project(&list, "0000cd").unwrap().name, "api");
         assert!(find_project(&list, "outro").is_err());
+    }
+
+    #[test]
+    fn pin_unpin_e_note_aceitam_id_texto_e_clear() {
+        assert!(matches!(parse(&["pin", "ab"]).unwrap().command, Command::Pin { ref id } if id == "ab"));
+        assert!(matches!(parse(&["unpin", "ab", "--json"]).unwrap().command, Command::Unpin { .. }));
+        let cli = parse(&["note", "ab", "falta", "o", "teste"]).unwrap();
+        assert!(matches!(cli.command, Command::Note { ref text, clear: false, .. } if text.join(" ") == "falta o teste"));
+        assert!(matches!(parse(&["note", "ab"]).unwrap().command, Command::Note { ref text, clear: false, .. } if text.is_empty()));
+        assert!(matches!(parse(&["note", "ab", "--clear"]).unwrap().command, Command::Note { clear: true, .. }));
+        assert!(parse(&["note", "ab", "texto", "--clear"]).is_err());
+        assert!(parse(&["pin"]).is_err());
+    }
+
+    #[test]
+    fn label_aceita_sinais_de_mais_e_menos() {
+        let cli = parse(&["label", "ab", "+bug", "-refactor", "sprint-12", "--json"]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(
+            cli.command,
+            Command::Label { ref id, ref labels, clear: false } if id == "ab" && labels == &["+bug", "-refactor", "sprint-12"]
+        ));
+        assert!(matches!(parse(&["label", "ab"]).unwrap().command, Command::Label { ref labels, .. } if labels.is_empty()));
+        assert!(matches!(parse(&["label", "ab", "--clear"]).unwrap().command, Command::Label { clear: true, .. }));
+    }
+
+    #[test]
+    fn ps_filtra_por_etiqueta() {
+        let cli = parse(&["ps", "-a", "--label", "bug"]).unwrap();
+        assert!(matches!(cli.command, Command::Ps { all: true, label: Some(ref l), .. } if l == "bug"));
+        assert!(matches!(parse(&["ps"]).unwrap().command, Command::Ps { label: None, .. }));
+    }
+
+    #[test]
+    fn run_aceita_espera_agenda_e_outras_clis() {
+        let cli = parse(&["run", "claude", "corrige", "o", "login", "--after", "ab12", "--at", "22:00", "--daily"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Run { after: Some(ref a), at: Some(ref t), daily: true, ref also, .. }
+                if a == "ab12" && t == "22:00" && also.is_empty()
+        ));
+        let cli = parse(&["run", "claude", "faz", "x", "--also", "codex,omp"]).unwrap();
+        assert!(matches!(cli.command, Command::Run { ref also, .. } if also == &[AgentKind::Codex, AgentKind::Omp]));
+        // --daily sem horário, CLI desconhecida e --follow com várias tarefas são recusados.
+        assert!(parse(&["run", "claude", "x", "--daily"]).is_err());
+        assert!(parse(&["run", "claude", "x", "--also", "gemini"]).is_err());
+        assert!(parse(&["run", "claude", "x", "--also", "codex", "-f"]).is_err());
+    }
+
+    #[test]
+    fn comment_e_config_import_export() {
+        let cli = parse(&["comment", "ab", "pronto", "para", "revisão"]).unwrap();
+        assert!(matches!(cli.command, Command::Comment { ref text, .. } if text.len() == 3));
+        assert!(matches!(parse(&["comment", "ab"]).unwrap().command, Command::Comment { ref text, .. } if text.is_empty()));
+        assert!(matches!(
+            parse(&["config", "export"]).unwrap().command,
+            Command::Config { action: ConfigAction::Export { output: None } }
+        ));
+        let cli = parse(&["config", "import", "av.json", "--json"]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(cli.command, Command::Config { action: ConfigAction::Import { ref file } } if file.as_os_str() == "av.json"));
+        assert!(parse(&["config", "import"]).is_err());
+        assert!(parse(&["config"]).is_err());
     }
 
     #[test]

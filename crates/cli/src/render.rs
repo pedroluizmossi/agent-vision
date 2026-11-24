@@ -127,14 +127,99 @@ pub fn task_table(tasks: &[Task], all: bool) {
             one_line(t.spec.role.as_deref().unwrap_or("-"), 14),
             status,
             elapsed(t),
-            // Subtarefa delegada por outro agent.
-            if t.parent_id.is_some() {
-                format!("↳ {}", one_line(&t.spec.prompt, 58))
-            } else {
-                one_line(&t.spec.prompt, 60)
-            }
+            ps_prompt(t, 60)
         );
     }
+}
+
+/// Coluna PROMPT do `av ps`: 📌 nas fixadas, `↳` nas subtarefas e as etiquetas no fim
+/// (`#bug`), com o prompt cortado para caber em `width` caracteres além das marcas.
+pub fn ps_prompt(t: &Task, width: usize) -> String {
+    let mut prefix = String::new();
+    if t.pinned {
+        prefix.push_str("📌 ");
+    }
+    // Subtarefa delegada por outro agent.
+    if t.parent_id.is_some() {
+        prefix.push_str("↳ ");
+    }
+    let labels: String = t.labels.iter().map(|l| format!(" #{l}")).collect();
+    let room = width.saturating_sub(prefix.chars().count() + labels.chars().count()).max(12);
+    format!("{prefix}{}{labels}", one_line(&t.spec.prompt, room))
+}
+
+/// O que a tarefa espera antes de começar (`--after`, `--at`), ou `None` se começa já.
+pub fn waiting(t: &Task) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(after) = t.spec.after {
+        parts.push(format!("começa quando {} terminar bem", short(after)));
+    }
+    if let Some(at) = t.spec.start_at {
+        let daily = if t.spec.repeat_daily { ", e repete todo dia" } else { "" };
+        parts.push(format!("agendada para {}{daily}", local(at)));
+    }
+    (!parts.is_empty()).then(|| format!("  {}", parts.join("; ")))
+}
+
+/// Depois de `av run --also`: os ids e o link do app que compara a primeira com cada outra.
+pub fn compare_hint(tasks: &[Task]) -> String {
+    let Some((first, rest)) = tasks.split_first() else { return String::new() };
+    let mut out = String::new();
+    for other in rest {
+        out.push_str(&format!("compare no app: #/compare?a={}&b={}\n", first.id, other.id));
+    }
+    out
+}
+
+/// Etiquetas de uma tarefa numa linha (`av label <id>` sem argumentos).
+pub fn labels_text(t: &Task) -> String {
+    if t.labels.is_empty() {
+        format!("{} sem etiquetas", short(t.id))
+    } else {
+        format!("{} {}", short(t.id), t.labels.iter().map(|l| format!("#{l}")).collect::<Vec<_>>().join(" "))
+    }
+}
+
+/// Texto padrão de `av comment`: o mesmo que o app sugere (resultado, branch e custo).
+pub fn default_comment(t: &Task) -> String {
+    let mut lines = vec![
+        format!(
+            "Resultado da tarefa do {} ({}) delegada pelo agent-vision:",
+            t.spec.agent.label(),
+            status_text(t.status)
+        ),
+        String::new(),
+        t.summary
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("(o agent não deixou mensagem final)")
+            .to_string(),
+    ];
+    let extra: Vec<String> = [
+        t.worktree.as_ref().map(|w| format!("Branch: {}", w.branch)),
+        t.cost_usd.map(|c| format!("Custo: US$ {c:.2}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !extra.is_empty() {
+        lines.push(String::new());
+        lines.push(extra.join(" · "));
+    }
+    lines.join("\n")
+}
+
+/// Relatório de `av config import`: o que foi criado e atualizado, mais os avisos.
+pub fn import_text(r: &av_core::bundle::ImportReport) -> String {
+    let mut out = format!(
+        "presets: {} criado(s), {} atualizado(s)\nmodelos de tarefa: {} criado(s), {} atualizado(s)\n",
+        r.presets_created, r.presets_updated, r.templates_created, r.templates_updated
+    );
+    for warning in &r.warnings {
+        out.push_str(&format!("aviso: {warning}\n"));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -704,6 +789,77 @@ mod tests {
         assert!(m.contains("(commit 01234567)") && m.contains("branch av/00000000 removidas"), "{m}");
         let d = strip(&discarded(&t));
         assert!(d.contains("descartada; branch av/00000000 apagada"), "{d}");
+    }
+
+    #[test]
+    fn ps_mostra_fixada_subtarefa_e_etiquetas() {
+        let mut t = task(2, Some(1), TaskStatus::Running, None, "corrigir   o\nlogin");
+        assert_eq!(ps_prompt(&t, 60), "↳ corrigir o login");
+        t.pinned = true;
+        t.labels = vec!["bug".into(), "sprint-12".into()];
+        assert_eq!(ps_prompt(&t, 60), "📌 ↳ corrigir o login #bug #sprint-12");
+        // As marcas ficam; o prompt é que encolhe.
+        let long = task(3, None, TaskStatus::Running, None, &"x".repeat(80));
+        let long = Task { labels: vec!["bug".into()], ..long };
+        let cell = ps_prompt(&long, 30);
+        assert!(cell.ends_with("… #bug") && cell.chars().count() == 30, "{cell}");
+        assert_eq!(labels_text(&long), "00000000 #bug");
+        assert_eq!(labels_text(&task(4, None, TaskStatus::Queued, None, "p")), "00000000 sem etiquetas");
+    }
+
+    #[test]
+    fn run_mostra_espera_e_link_de_comparacao() {
+        let mut t = task(1, None, TaskStatus::Queued, None, "p");
+        assert_eq!(waiting(&t), None);
+        t.spec.after = Some(Uuid::from_u128(0xabcdef12 << 96));
+        assert_eq!(waiting(&t).unwrap(), "  começa quando abcdef12 terminar bem");
+        t.spec.start_at = Some(Utc::now());
+        t.spec.repeat_daily = true;
+        assert!(waiting(&t).unwrap().contains("; agendada para ") && waiting(&t).unwrap().ends_with(", e repete todo dia"));
+
+        let tasks = [t, task(2, None, TaskStatus::Queued, None, "p"), task(3, None, TaskStatus::Queued, None, "p")];
+        let hint = compare_hint(&tasks);
+        assert_eq!(hint.lines().count(), 2);
+        assert!(hint.starts_with(&format!("compare no app: #/compare?a={}&b={}\n", tasks[0].id, tasks[1].id)));
+        assert_eq!(compare_hint(&tasks[..1]), "");
+    }
+
+    #[test]
+    fn comentario_padrao_traz_resultado_branch_e_custo() {
+        let mut t = task(5, None, TaskStatus::Completed, Some(0.4567), "p");
+        t.summary = Some("  Corrigi o login.\n".into());
+        assert_eq!(
+            default_comment(&t),
+            "Resultado da tarefa do Claude Code (concluída) delegada pelo agent-vision:\n\nCorrigi o login.\n\nCusto: US$ 0.46"
+        );
+        t.cost_usd = None;
+        t.summary = None;
+        t.worktree = Some(TaskWorktree {
+            repo: "/r".into(),
+            name: "av-5".into(),
+            path: "/w".into(),
+            dir: "/w".into(),
+            branch: "av/00000005".into(),
+            base: "abc".into(),
+            commit: None,
+            state: WorktreeState::Active,
+        });
+        assert!(default_comment(&t).ends_with("(o agent não deixou mensagem final)\n\nBranch: av/00000005"));
+    }
+
+    #[test]
+    fn importacao_lista_contagens_e_avisos() {
+        let report = av_core::bundle::ImportReport {
+            presets_created: 2,
+            presets_updated: 1,
+            templates_created: 0,
+            templates_updated: 3,
+            warnings: vec!["projeto /x não existe aqui".into()],
+        };
+        assert_eq!(
+            import_text(&report),
+            "presets: 2 criado(s), 1 atualizado(s)\nmodelos de tarefa: 0 criado(s), 3 atualizado(s)\naviso: projeto /x não existe aqui\n"
+        );
     }
 }
 
