@@ -897,3 +897,12 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     assert!(done.summary.unwrap().contains("--resume sess-local"));
     assert!(matches!(mgr.continue_session(spec(), " ".into()), Err(av_core::ManagerError::Invalid(_))));
 }
+
+#[tokio::test]
+async fn versao_da_cli_vem_do_version_e_falha_explica() {
+    let mgr = manager(fake_claude(r#"[ "$1" = "--version" ] && echo "  " && echo "2.1.0 (Claude Code)""#));
+    assert_eq!(mgr.agent_version(AgentKind::ClaudeCode, false).await.unwrap(), "2.1.0 (Claude Code)");
+    let broken = manager(fake_claude("echo quebrado >&2; exit 3"));
+    let err = broken.agent_version(AgentKind::ClaudeCode, false).await.unwrap_err().to_string();
+    assert!(err.contains("falhou") && err.contains("quebrado"), "{err}");
+}

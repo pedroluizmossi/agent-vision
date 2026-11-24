@@ -452,6 +452,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  /** Primeira linha de `<cli> --version`; `refresh` ignora o cache de 10 min do daemon. */
+  agentVersion: (kind: AgentKind, refresh = false) =>
+    request<{ version: string }>(`/agents/${kind}/version${refresh ? "?refresh=true" : ""}`),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>

@@ -450,6 +450,17 @@ export function useDeletePreset() {
   });
 }
 
+/** Versão da CLI (`--version`); só consulta quando `enabled`, porque abre o processo. */
+export function useAgentVersion(kind: AgentKind, enabled: boolean) {
+  return useQuery({
+    queryKey: ["agent-version", kind],
+    queryFn: () => api.agentVersion(kind),
+    enabled,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
 export function useTemplates() {
   return useQuery({ queryKey: keys.templates, queryFn: () => api.templates() });
 }

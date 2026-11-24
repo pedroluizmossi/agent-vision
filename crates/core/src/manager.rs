@@ -76,6 +76,8 @@ struct Inner {
     worktrees: PathBuf,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
     models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
+    /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
+    versions: TtlCache<AgentKind, String>,
     /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
     git: TtlCache<Uuid, Option<crate::GitInfo>>,
     /// Endpoint MCP do daemon (sem o id da tarefa); vazio enquanto ninguém ligou a orquestração.
@@ -197,6 +199,7 @@ impl Manager {
                 binaries,
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
+                versions: TtlCache::new(MODELS_TTL),
                 git: TtlCache::new(GIT_TTL),
                 orchestration: OnceLock::new(),
                 limits,
@@ -275,6 +278,36 @@ impl Manager {
             .await
     }
 
+    /// Versão que a CLI informa em `--version` (primeira linha), para diagnosticar falhas.
+    pub async fn agent_version(&self, kind: AgentKind, refresh: bool) -> Result<String> {
+        let program = self.program_for(kind)?;
+        self.inner
+            .versions
+            .get(kind, refresh, || async {
+                let mut cmd = Command::new(&program);
+                cmd.arg("--version")
+                    .stdin(Stdio::null())
+                    .kill_on_drop(true)
+                    .env_remove("CLAUDECODE")
+                    .env_remove("CLAUDE_CODE_ENTRYPOINT");
+                let output = tokio::time::timeout(Duration::from_secs(15), cmd.output())
+                    .await
+                    .map_err(|_| ManagerError::Invalid(format!("`{} --version` não respondeu em 15 s", kind.binary())))?
+                    .map_err(|e| ManagerError::Invalid(format!("não deu para rodar `{}`: {e}", kind.binary())))?;
+                let text = if output.stdout.is_empty() { &output.stderr } else { &output.stdout };
+                let line = String::from_utf8_lossy(text).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_owned();
+                if !output.status.success() || line.is_empty() {
+                    return Err(ManagerError::Invalid(format!(
+                        "`{} --version` falhou ({}): {line}",
+                        kind.binary(),
+                        output.status
+                    )));
+                }
+                Ok(line)
+            })
+            .await
+    }
+
     /// Catálogo já consultado, sem abrir a CLI; vazio se ninguém pediu ainda.
     pub fn cached_models(&self, kind: AgentKind) -> Vec<crate::ModelInfo> {
         self.inner.models.peek(&kind).unwrap_or_default()
@@ -287,7 +320,6 @@ impl Manager {
         Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
     }
 
-    /// Contagem por status; `status` e `review` do filtro não se aplicam.
     /// Busca de texto em tarefas e conversas; com `project`, só as tarefas daquela pasta.
     pub fn search(&self, text: &str, limit: usize, project: Option<Uuid>) -> Result<Vec<SearchResult>> {
         let limit = limit.clamp(1, 200);
@@ -321,6 +353,7 @@ impl Manager {
         Ok(self.inner.store.usage(since, tz_offset_minutes.clamp(-14 * 60, 14 * 60))?)
     }
 
+    /// Contagem por status; `status` e `review` do filtro não se aplicam.
     pub fn task_counts(&self, filter: &TaskFilter) -> Result<TaskCounts> {
         let filter = self.store_filter(filter)?;
         Ok(self.inner.store.task_counts(&filter)?)

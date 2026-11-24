@@ -190,6 +190,9 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     mcp_url: "http://127.0.0.1:7317/mcp",
     limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3 },
   });
+  const version = vi.spyOn(api, "agentVersion")
+    .mockResolvedValueOnce({ version: "2.1.0 (Claude Code)" })
+    .mockRejectedValue(new Error("travou"));
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
@@ -211,6 +214,11 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
   expect(clis.textContent).toContain("/bin/claude");
   expect(clis.textContent).toContain("codex não encontrado no PATH do daemon");
+  await waitFor(() => expect(clis.textContent).toContain("versão 2.1.0 (Claude Code)"));
+  expect(version).toHaveBeenCalledWith("claude_code");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar o Claude Code de novo" }));
+  await waitFor(() => expect(clis.textContent).toContain("não responde a --version: travou"));
+  expect(version).toHaveBeenLastCalledWith("claude_code", true);
 });
 
 test("a aba Sistema avisa quando o daemon não responde", async () => {

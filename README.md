@@ -191,6 +191,10 @@ vê o diff e escolhe:
 Depois de mesclar ou descartar, a worktree deixa de existir e a conversa não pode ser retomada;
 reenvie como tarefa nova.
 
+Em **Configurações → Sistema**, cada CLI encontrada mostra a versão que ela informa em
+`--version` (ou o erro, quando ela não responde), com um botão para verificar de novo: ajuda a
+entender por que um agent falha logo ao começar.
+
 Com `AV_MAX_RUNNING=N`, cada projeto (ou pasta fora de projetos) roda no máximo N tarefas do
 usuário ao mesmo tempo; as outras ficam em **Na fila** até uma vaga abrir, na ordem de envio, e
 podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entram na fila (elas
@@ -387,6 +391,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/system`                  | como o daemon está rodando: versão, endereço, PID, executável, início, banco, pasta de worktrees, endpoint MCP e limites de orquestração |
 | GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
 | GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
+| GET    | `/agents/{kind}/version?refresh=` | primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |

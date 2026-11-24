@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useCommand } from "@/lib/commands";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { useTranslation } from "react-i18next";
-import { BellIcon, CheckIcon, SettingsIcon } from "lucide-react";
+import { BellIcon, CheckIcon, RefreshCwIcon, SettingsIcon } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
@@ -22,8 +23,8 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
-import { AGENT_LABEL, DAEMON_ADDR, isAgentKind, type IntegrationSettings } from "@/api";
-import { useAgents, useIntegrationSettings, useSaveIntegrationSettings, useSystem } from "@/lib/daemon";
+import { AGENT_LABEL, DAEMON_ADDR, api, isAgentKind, type AgentKind, type IntegrationSettings } from "@/api";
+import { useAgentVersion, useAgents, useIntegrationSettings, useSaveIntegrationSettings, useSystem } from "@/lib/daemon";
 import { IntegrationsSettings } from "./IntegrationsSettings";
 import { cost, dateTime } from "@/lib/format";
 import { cx } from "@/lib/cx";
@@ -468,7 +469,10 @@ function SystemPanel({ active }: { active: boolean }) {
               <li key={agent.kind} className="flex min-w-0 items-center gap-3">
                 <AgentChip agent={agent.kind} />
                 {agent.available ? (
-                  <code className="min-w-0 truncate font-mono text-xs" title={agent.path ?? undefined}>{agent.path}</code>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <code className="min-w-0 truncate font-mono text-xs" title={agent.path ?? undefined}>{agent.path}</code>
+                    <AgentVersion kind={agent.kind} active={active} />
+                  </span>
                 ) : (
                   <span className="text-failed">{t("settings.system.agentMissing", { binary: agent.binary })}</span>
                 )}
@@ -478,6 +482,41 @@ function SystemPanel({ active }: { active: boolean }) {
         </section>
       )}
     </>
+  );
+}
+
+function AgentVersion({ kind, active }: { kind: AgentKind; active: boolean }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const version = useAgentVersion(kind, active);
+  const [checking, setChecking] = useState(false);
+  const recheck = async () => {
+    setChecking(true);
+    // Erro fica no estado da consulta e aparece abaixo; aqui não há o que tratar.
+    await qc
+      .fetchQuery({ queryKey: ["agent-version", kind], queryFn: () => api.agentVersion(kind, true), staleTime: 0 })
+      .catch(() => {});
+    setChecking(false);
+  };
+  return (
+    <span className="flex items-center gap-2 text-xs">
+      {version.isPending || checking ? (
+        <span className="text-muted-fg">{t("settings.system.versionChecking")}</span>
+      ) : version.isError ? (
+        <span className="text-failed min-w-0 break-words">{t("settings.system.versionError", { error: version.error.message })}</span>
+      ) : (
+        <span className="text-muted-fg">{t("settings.system.versionOf", { version: version.data.version })}</span>
+      )}
+      <Button
+        aria-label={t("settings.system.versionRecheck", { agent: AGENT_LABEL[kind] })}
+        title={t("settings.system.versionRecheck", { agent: AGENT_LABEL[kind] })}
+        disabled={checking}
+        onClick={() => void recheck()}
+        className="text-muted-fg h-auto border-transparent bg-transparent p-0.5 shadow-none"
+      >
+        <RefreshCwIcon aria-hidden className="size-3" />
+      </Button>
+    </span>
   );
 }
 
