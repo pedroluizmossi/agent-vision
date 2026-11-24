@@ -4,6 +4,7 @@ import { PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import {
   Autocomplete,
   AutocompleteContent,
+  AutocompleteEmpty,
   AutocompleteInput,
   AutocompleteItem,
   AutocompleteLabel,
@@ -28,7 +29,6 @@ import {
   FieldLegend,
   FieldSet,
 } from "@ui-sdk/react/field";
-import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import {
   SegmentedControl,
@@ -37,9 +37,9 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import type { AgentKind, Autonomy, Project } from "@/api";
+import { isAgentKind, type Autonomy, type Project } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useAgents, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { useAgents, useModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import type { UserSettings } from "@/lib/user-settings";
 
@@ -71,6 +71,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const selected = agents.find((a) => a.kind === agent);
   const project = projects.find((p) => p.id === projectId);
   const cwd = project?.path ?? "";
+  const models = useModels(agent, open && selected?.available === true);
   const autonomyOption = AUTONOMY.find((option) => option.id === autonomy)!;
   const ompEdit = agent === "omp" && autonomy === "edit";
   const canSubmit =
@@ -106,6 +107,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         setAgent(defaults.agent);
         setProjectId(defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject));
         setAutonomy(defaults.autonomy);
+        setModel("");
       }
       setOpen(next);
     }}>
@@ -135,7 +137,11 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             <SegmentedControl
               aria-label="Agent"
               value={agent}
-              onValueChange={(v) => v && setAgent(v as AgentKind)}
+              onValueChange={(v) => {
+                if (!isAgentKind(v) || v === agent) return;
+                setAgent(v);
+                setModel("");
+              }}
               className="w-full"
             >
               <SegmentedControlIndicator />
@@ -172,14 +178,26 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 </AutocompleteContent>
               </Autocomplete>
             </div>
-            <Field>
-              <FieldLabel>Modelo</FieldLabel>
-              <Input
-                value={model}
-                onValueChange={setModel}
-                placeholder={agent === "claude_code" ? "padrão (ex.: sonnet)" : "padrão (ex.: gpt-5)"}
-              />
-            </Field>
+            <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
+              <Autocomplete key={agent} value={model} onValueChange={setModel} openOnFocus>
+                <AutocompleteLabel>Modelo</AutocompleteLabel>
+                <AutocompleteInput placeholder="Padrão do agent" spellCheck={false} className="w-full" />
+                <AutocompleteContent>
+                  <AutocompleteEmpty>
+                    {models.isFetching ? "Carregando modelos…" : models.isError
+                      ? "Catálogo indisponível. Digite um modelo ou deixe em branco."
+                      : "Nenhum modelo encontrado."}
+                  </AutocompleteEmpty>
+                  <AutocompleteList className="max-h-56 overflow-y-auto">
+                    {models.data?.map((id) => (
+                      <AutocompleteItem key={id} value={id} className="break-all">
+                        {id}
+                      </AutocompleteItem>
+                    ))}
+                  </AutocompleteList>
+                </AutocompleteContent>
+              </Autocomplete>
+            </div>
           </div>
 
           <Field>

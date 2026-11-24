@@ -1,13 +1,14 @@
 # agent-vision
 
 Orquestrador de agents de IA. Delega tarefas para CLIs de agents que você já usa
-(**Claude Code** e **Codex**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app desktop.
+(**Claude Code**, **Codex** e **Oh My Pi**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app desktop.
 
 ```
             ┌──────────── av (CLI) ────────────┐
             │                                   │
  app Tauri ─┼──► daemon (axum: REST + WebSocket) ┼──► claude -p --output-format stream-json
  (React)    │        │                          │──► codex exec --json
+            │        │                          │──► omp --print --mode json
             │        └─ SQLite (tarefas + eventos)
 ```
 
@@ -29,7 +30,7 @@ Orquestrador de agents de IA. Delega tarefas para CLIs de agents que você já u
 ## Requisitos
 
 - Rust (stable) e Node + pnpm
-- `claude` e/ou `codex` no PATH (ou `AV_CLAUDE_BIN` / `AV_CODEX_BIN`)
+- `claude`, `codex` e/ou `omp` no PATH (ou `AV_CLAUDE_BIN`, `AV_CODEX_BIN`, `AV_OMP_BIN`)
 - Para o app desktop no Linux: `webkit2gtk-4.1` (Arch/Manjaro: `sudo pacman -S webkit2gtk-4.1`)
 
 ## Uso
@@ -43,6 +44,7 @@ av daemon                           # sobe o daemon (o `av run` também sobe soz
 av agents                           # CLIs detectadas
 av run claude -C ~/projeto -r revisor "revise o último commit" -f
 av run codex -a read-only -r analista "explique a arquitetura deste repo"
+av run omp -C ~/projeto -a read-only "explique a arquitetura deste repo" -f
 av ps                               # tarefas ativas (-a para todas)
 av logs 1f81 -f                     # IDs aceitam prefixo
 av show 1f81
@@ -62,6 +64,10 @@ pnpm tauri dev
 
 O app usa um daemon que já esteja rodando ou sobe um embutido. O daemon embutido termina
 quando o app fecha. Para que os agents sobrevivam ao app, rode `av daemon` separadamente.
+
+Em **Delegar tarefa**, as sugestões de modelo vêm da CLI selecionada. No Oh My Pi,
+elas incluem o provedor (`provedor/modelo`). Você também pode digitar um ID manualmente
+ou deixar o campo vazio para usar o padrão da CLI.
 
 O app trabalha por **projetos**: adicione as pastas em **Adicionar**, na lateral (no desktop há
 um seletor de pasta nativo). Só os projetos cadastrados têm as sessões locais do Claude Code e do
@@ -96,16 +102,17 @@ cd app && pnpm dev        # http://localhost:1420
 
 ## Autonomia
 
-| `--autonomy` | Claude Code                      | Codex                                        |
-| ------------ | -------------------------------- | -------------------------------------------- |
-| `read-only`  | `--permission-mode plan`         | `-s read-only`                               |
-| `edit` (padrão) | `--permission-mode acceptEdits` | `-s workspace-write`                       |
-| `full`       | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` |
+| `--autonomy` | Claude Code                      | Codex                                        | Oh My Pi                                          |
+| ------------ | -------------------------------- | -------------------------------------------- | ------------------------------------------------- |
+| `read-only`  | `--permission-mode plan`         | `-s read-only`                               | Ferramentas de leitura, extensões desativadas      |
+| `edit` (padrão) | `--permission-mode acceptEdits` | `-s workspace-write`                       | `--approval-mode=write`: escrita **sem sandbox**  |
+| `full`       | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--approval-mode=yolo`                            |
 
-A função (`--role`) vira `--append-system-prompt` no Claude Code e um preâmbulo no prompt do Codex.
+A função (`--role`) vira `--append-system-prompt` no Claude Code e no Oh My Pi;
+no Codex, vira um preâmbulo no prompt.
 
-Continuar a conversa usa `claude -p --resume <sessão>` e `codex exec resume <thread> -`. Cada
-turno é um processo novo; o custo exibido é a soma dos turnos.
+`av send` retoma a sessão da CLI pelo ID. No Oh My Pi, o adapter passa `--resume <id>`
+e envia o novo prompt pelo stdin. Cada turno é um processo novo; o custo exibido é a soma dos turnos.
 
 ## API
 
@@ -115,6 +122,7 @@ Base: `http://127.0.0.1:7317/api`
 | ------ | -------------------------- | ------------------------------------------- |
 | GET    | `/health`                  | status do daemon                            |
 | GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
+| GET    | `/agents/{kind}/models`    | seletores de modelo listados pela CLI       |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior |
 | GET    | `/tasks/counts`            | quantidade de tarefas por status            |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, autonomy?}` |
@@ -155,6 +163,7 @@ Autonomia total só pode ser escolhida por tarefa.
 | `AV_ALLOWED_ORIGINS`  | (vazio; soma-se às origens padrão)           |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
+| `AV_OMP_BIN`          | `omp` no PATH                                |
 | `VITE_AV_ADDR` (UI)   | `127.0.0.1:7317`                             |
 
 ## Desenvolvimento

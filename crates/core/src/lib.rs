@@ -2,6 +2,7 @@
 //! persistência e o gerenciador de ciclo de vida das tarefas.
 
 pub mod adapters;
+mod catalog;
 pub mod manager;
 pub mod model;
 pub mod store;

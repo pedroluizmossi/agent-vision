@@ -111,6 +111,11 @@ impl Manager {
             .collect()
     }
 
+    pub async fn models(&self, kind: AgentKind) -> Result<Vec<String>> {
+        let program = self.program_for(kind)?;
+        Ok(crate::catalog::models(kind, &program).await?)
+    }
+
     /// Mais recentes primeiro. `before` é o id da última tarefa da página anterior.
     pub fn list_tasks(&self, limit: usize, before: Option<Uuid>) -> Result<Vec<Task>> {
         let cursor = before.map(|id| self.get_task(id)).transpose()?;

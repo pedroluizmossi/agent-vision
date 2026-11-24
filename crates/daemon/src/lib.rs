@@ -120,6 +120,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .route("/api/agents", get(agents))
+        .route("/api/agents/{kind}/models", get(agent_models))
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/counts", get(task_counts))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
@@ -176,6 +177,10 @@ async fn health() -> Json<serde_json::Value> {
 
 async fn agents(State(s): State<AppState>) -> impl IntoResponse {
     Json(s.manager.agents())
+}
+
+async fn agent_models(State(s): State<AppState>, Path(kind): Path<AgentKind>) -> Response {
+    respond(s.manager.models(kind).await)
 }
 
 #[derive(Deserialize)]

@@ -45,6 +45,7 @@ const events: TaskEvent[] = [
 const agents: AgentInfo[] = [
   { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
   { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+  { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
 ];
 
 class FakeSocket {
@@ -73,6 +74,11 @@ beforeEach(() => {
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "events").mockResolvedValue(events);
   vi.spyOn(api, "agents").mockResolvedValue(agents);
+  vi.spyOn(api, "models").mockImplementation(async (kind) => ({
+    claude_code: ["sonnet"],
+    codex: ["gpt-6.2-sol"],
+    omp: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6.2-sol"],
+  })[kind]);
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -207,6 +213,12 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
     expect(dialogLabels, `${label} não aparece para o agent`).toContain(label);
   }
 
+  await agent.act({ steps: [{ ref: "Agent", action: "setValue", args: ["omp"] }] });
+  let model = screen.getByRole<HTMLInputElement>("combobox", { name: "Modelo" });
+  act(() => model.focus());
+  fireEvent.click(await screen.findByRole("option", { name: "openai-codex/gpt-6.2-sol" }));
+  expect(model.value).toBe("openai-codex/gpt-6.2-sol");
+
   const fill = await agent.act({
     steps: [
       { ref: "Agent", action: "setValue", args: ["codex"] },
@@ -216,6 +228,11 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
     ],
   });
   expect(fill.ok, fill.error?.message).toBe(true);
+  model = screen.getByRole<HTMLInputElement>("combobox", { name: "Modelo" });
+  expect(model.value).toBe("");
+  act(() => model.focus());
+  fireEvent.click(await screen.findByRole("option", { name: "gpt-6.2-sol" }));
+  expect(screen.queryByRole("option", { name: "openai-codex/gpt-6.2-sol" })).toBeNull();
 
   const press = { steps: [{ ref: "Delegar tarefa", action: "press", args: ["Delegar"] }] };
   expect((await agent.act(press)).ok).toBe(false);
@@ -232,7 +249,7 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
       prompt: "rode os testes",
       cwd: project.path,
       role: "testador",
-      model: null,
+      model: "gpt-6.2-sol",
       autonomy: "read_only",
     }),
   );
