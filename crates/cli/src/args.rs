@@ -106,6 +106,50 @@ pub fn find_project<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str
     }
 }
 
+/// Tipos de evento que `av logs --only` aceita.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventFilter {
+    User,
+    Message,
+    Thinking,
+    Tool,
+    Error,
+    Result,
+}
+
+pub fn parse_event_kind(text: &str) -> Result<EventFilter, String> {
+    Ok(match text.trim() {
+        "user" => EventFilter::User,
+        "message" => EventFilter::Message,
+        "thinking" => EventFilter::Thinking,
+        "tool" => EventFilter::Tool,
+        "error" => EventFilter::Error,
+        "result" => EventFilter::Result,
+        other => return Err(format!("tipo desconhecido: {other} (use user, message, thinking, tool, error ou result)")),
+    })
+}
+
+/// Se o evento entra em `av logs`: depois de `since` e de um dos tipos pedidos (vazio: todos).
+pub fn keep_event(ev: &av_core::TaskEvent, since: Option<chrono::DateTime<chrono::Utc>>, only: &[EventFilter]) -> bool {
+    use av_core::EventKind as K;
+    if since.is_some_and(|cutoff| ev.ts < cutoff) {
+        return false;
+    }
+    if only.is_empty() {
+        return true;
+    }
+    let kind = match &ev.kind {
+        K::UserMessage { .. } => EventFilter::User,
+        K::Message { .. } => EventFilter::Message,
+        K::Thinking { .. } => EventFilter::Thinking,
+        K::ToolCall { .. } | K::ToolResult { .. } => EventFilter::Tool,
+        K::Error { .. } | K::Stderr { .. } => EventFilter::Error,
+        K::Result { .. } => EventFilter::Result,
+        _ => return false,
+    };
+    only.contains(&kind)
+}
+
 /// Código de saída do `av wait`: 0 todas concluídas, 1 alguma falhou ou foi cancelada, 2 ainda rodando.
 pub fn wait_code(tasks: &[av_core::Task]) -> i32 {
     use av_core::TaskStatus::*;
@@ -213,6 +257,27 @@ mod tests {
         let prefix = &list[2].id.simple().to_string()[..8];
         assert_eq!(find_project(&list, prefix, "/").unwrap().name, "api");
         assert!(find_project(&list, "nada", "/").is_err());
+    }
+
+    #[test]
+    fn logs_filtram_por_tempo_e_tipo() {
+        let ev = |kind: serde_json::Value, ts: &str| -> av_core::TaskEvent {
+            let mut v = kind;
+            v["task_id"] = serde_json::json!(uuid::Uuid::nil());
+            v["seq"] = serde_json::json!(1);
+            v["ts"] = serde_json::json!(ts);
+            serde_json::from_value(v).unwrap()
+        };
+        let tool = ev(serde_json::json!({"type": "tool_call", "id": "c", "name": "Bash", "input": {}}), "2026-11-24T10:00:00Z");
+        let err = ev(serde_json::json!({"type": "stderr", "line": "falhou"}), "2026-11-24T10:05:00Z");
+        let msg = ev(serde_json::json!({"type": "message", "text": "oi"}), "2026-11-24T10:06:00Z");
+        let cutoff = Some("2026-11-24T10:01:00Z".parse().unwrap());
+        assert!(keep_event(&tool, None, &[]));
+        assert!(!keep_event(&tool, cutoff, &[]));
+        assert!(keep_event(&err, cutoff, &[EventFilter::Error]));
+        assert!(!keep_event(&msg, cutoff, &[EventFilter::Error, EventFilter::Tool]));
+        assert!(keep_event(&tool, None, &[EventFilter::Tool]));
+        assert!(parse_event_kind("nada").is_err());
     }
 
     #[test]

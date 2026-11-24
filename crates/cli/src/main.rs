@@ -158,6 +158,12 @@ enum Command {
         id: String,
         #[arg(short, long)]
         follow: bool,
+        /// Só os eventos dos últimos "90s", "10m", "2h".
+        #[arg(long, value_name = "TEMPO", value_parser = args::parse_duration, conflicts_with = "follow")]
+        since: Option<u32>,
+        /// Só estes tipos: user, message, thinking, tool, error, result (separados por vírgula).
+        #[arg(long, value_delimiter = ',', value_name = "TIPOS", value_parser = args::parse_event_kind, conflicts_with = "follow")]
+        only: Vec<args::EventFilter>,
     },
     /// Exporta a conversa de uma tarefa em Markdown.
     Export {
@@ -633,7 +639,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 std::process::exit(code);
             }
         }
-        Command::Logs { id, follow } => {
+        Command::Logs { id, follow, since, only } => {
             let id = client.resolve(&id).await?;
             if follow && cli.json {
                 return follow_jsonl(&client, id).await;
@@ -641,7 +647,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             if follow {
                 return follow_task(&client, id).await;
             }
-            let events = client.events(id, None).await?;
+            let cutoff = since.map(|secs| chrono::Utc::now() - chrono::Duration::seconds(secs.into()));
+            let events: Vec<_> = client
+                .events(id, None)
+                .await?
+                .into_iter()
+                .filter(|ev| args::keep_event(ev, cutoff, &only))
+                .collect();
             if cli.json {
                 print_json(&events)?;
             } else {
@@ -977,6 +989,10 @@ mod tests {
         assert!(parse(&["show", "ab", "--json"]).unwrap().json);
         let cli = parse(&["logs", "ab", "-f", "--json"]).unwrap();
         assert!(cli.json && matches!(cli.command, Command::Logs { follow: true, .. }));
+        let cli = Cli::try_parse_from(["av", "logs", "1f81", "--since", "10m", "--only", "tool,error"]).unwrap();
+        assert!(matches!(cli.command, Command::Logs { since: Some(600), ref only, .. } if only.len() == 2));
+        assert!(Cli::try_parse_from(["av", "logs", "1f81", "-f", "--since", "10m"]).is_err());
+        assert!(Cli::try_parse_from(["av", "logs", "1f81", "--only", "nada"]).is_err());
         assert!(!parse(&["logs", "ab"]).unwrap().json);
     }
 
