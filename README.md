@@ -110,6 +110,12 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   altura) e recolhida pelo botão no canto do cabeçalho, com clique duplo ou Enter na alça.
 - Na tela da tarefa, **Ocultar detalhes** recolhe diretório, modelo, custo, subtarefas e resultado
   para dar espaço à conversa.
+- Ainda na tela da tarefa, **Conversa | Linha do tempo** alterna entre o chat e a linha do tempo
+  (a escolha fica em `av.taskView`). A linha do tempo mostra cada passo (mensagens, chamadas de
+  ferramenta, pensamentos, resultado e erros) com o horário relativo ao início, a duração e uma
+  barra proporcional, mais o resumo: duração total, chamadas e tempo por ferramenta e a ferramenta
+  mais lenta. **Só ferramentas** filtra os passos, e numa tarefa em execução o passo atual aparece
+  como em andamento.
 - Em **Personalizar**, na visão geral, os blocos (resumo, em andamento, precisa de atenção,
   concluídas, projetos e agents) podem ser escondidos e arrastados entre o topo, a coluna principal
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
