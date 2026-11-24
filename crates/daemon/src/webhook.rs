@@ -127,6 +127,16 @@ fn text(event: Event, task: &Task) -> String {
         .filter(|r| !r.is_empty())
         .unwrap_or_else(|| task.spec.prompt.lines().next().unwrap_or("").chars().take(80).collect());
     let mut out = format!("Tarefa do {} {what}: {title}", task.spec.agent.label());
+    if let (Event::Failed, Some(kind)) = (event, task.failure) {
+        let cause = match kind {
+            av_core::FailureKind::RateLimit => "limite de uso",
+            av_core::FailureKind::Auth => "CLI sem login",
+            av_core::FailureKind::Network => "rede",
+            av_core::FailureKind::Context => "contexto esgotado",
+            av_core::FailureKind::Timeout => "tempo máximo",
+        };
+        out.push_str(&format!(" [causa: {cause}]"));
+    }
     if let Some(cost) = task.cost_usd {
         out.push_str(&format!(" (US$ {cost:.2})"));
     }
@@ -287,6 +297,9 @@ mod tests {
         let mut urgent = task("failed", false, None);
         urgent.labels = vec!["urgente".into()];
         assert_eq!(decide(Some(TaskStatus::Running), &urgent, &labeled), Some(Event::Failed));
+        urgent.failure = Some(av_core::FailureKind::RateLimit);
+        let (_, body) = payload(Event::Failed, &urgent, Format::Text);
+        assert!(body.starts_with("Tarefa do Codex falhou: corrigir o login [causa: limite de uso]"), "{body}");
         let off = WebhookSettings { enabled: false, ..on() };
         assert_eq!(decide(Some(TaskStatus::Running), &task("completed", false, None), &off), None);
     }
