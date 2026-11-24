@@ -30,6 +30,7 @@ import {
   HouseIcon,
   KeyboardIcon,
   LayoutTemplateIcon,
+  OctagonXIcon,
   PlayIcon,
   RadioIcon,
   PanelLeftIcon,
@@ -39,10 +40,11 @@ import {
   SquareKanbanIcon,
   type LucideIcon,
 } from "lucide-react";
-import { AGENT_LABEL } from "@/api";
+import { AGENT_LABEL, isTerminal } from "@/api";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
 import { TemplatesDialog, useLaunchTemplate } from "@/components/TemplatesDialog";
+import { StopAllButton } from "@/components/StopAllButton";
 import {
   SHORTCUTS,
   createSequenceMatcher,
@@ -91,6 +93,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
   ];
   const actions: Action[] = [
     { value: "cmd:delegate", label: t("palette.delegate"), icon: PlusIcon, keywords: ["new", "nova", "task"], keys: keysOf("delegate") },
+    { value: "cmd:stop-all", label: t("stopAll.title"), icon: OctagonXIcon, keywords: ["stop", "parar", "cancel", "cancelar"] },
     { value: "cmd:templates", label: t("templates.title"), icon: LayoutTemplateIcon, keywords: ["template", "modelo"] },
     { value: "cmd:presets", label: t("presets.title"), icon: BotIcon, keywords: ["preset"] },
     { value: "cmd:settings", label: t("settings.title"), icon: SettingsIcon, keywords: ["preferences", "preferências"] },
@@ -207,6 +210,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
         </DialogContent>
       </Dialog>
       <TemplatesDialog />
+      <StopAllButton active={tasks.filter((task) => !task.parent_id && !isTerminal(task.status)).length} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} enabled={keyboardShortcuts} />
     </>
   );

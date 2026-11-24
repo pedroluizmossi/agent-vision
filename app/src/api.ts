@@ -548,6 +548,9 @@ export const api = {
   /** Abre a pasta da tarefa (a worktree, se houver) ou do projeto no editor do daemon (`AV_EDITOR`). */
   openTaskInEditor: (id: string) => request<{ opened: string }>(`/tasks/${id}/open-editor`, { method: "POST" }),
   openProjectInEditor: (id: string) => request<{ opened: string }>(`/projects/${id}/open-editor`, { method: "POST" }),
+  /** Cancela as tarefas ativas do usuário (com subtarefas), de um projeto ou de todos. */
+  cancelAll: (project?: string | null) =>
+    request<{ cancelled: number }>("/tasks/cancel-all", { method: "POST", body: JSON.stringify({ project: project ?? null }) }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>

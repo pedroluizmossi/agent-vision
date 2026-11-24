@@ -1,4 +1,13 @@
 export const en = {
+  "stopAll.button": "Stop all",
+  "stopAll.title": "Stop all tasks",
+  "stopAll.titleProject": "Stop all tasks of {{name}}",
+  "stopAll.description_one": "Cancels {{count, number}} running or queued task, with its subtasks. Worktrees stay for review.",
+  "stopAll.description_other": "Cancels {{count, number}} running or queued tasks, with their subtasks. Worktrees stay for review.",
+  "stopAll.confirm": "Stop",
+  "stopAll.done_one": "{{count, number}} task stopped",
+  "stopAll.done_other": "{{count, number}} tasks stopped",
+  "stopAll.error": "Could not stop the tasks",
   "projectInstructions.title": "Project instructions",
   "projectInstructions.placeholder": "e.g. Use pnpm, never npm. Run `cargo test` before finishing. Comments in Portuguese.",
   "projectInstructions.hint": "Goes as a system instruction to every new task of this project (copied when sent: editing does not change existing tasks).",
@@ -295,6 +304,17 @@ export const en = {
 };
 
 export const pt = {
+  "stopAll.button": "Parar tudo",
+  "stopAll.title": "Parar todas as tarefas",
+  "stopAll.titleProject": "Parar todas as tarefas de {{name}}",
+  "stopAll.description_one": "Cancela {{count, number}} tarefa rodando ou na fila, com as subtarefas. As worktrees ficam para revisar.",
+  "stopAll.description_many": "Cancela {{count, number}} tarefas rodando ou na fila, com as subtarefas. As worktrees ficam para revisar.",
+  "stopAll.description_other": "Cancela {{count, number}} tarefas rodando ou na fila, com as subtarefas. As worktrees ficam para revisar.",
+  "stopAll.confirm": "Parar",
+  "stopAll.done_one": "{{count, number}} tarefa parada",
+  "stopAll.done_many": "{{count, number}} tarefas paradas",
+  "stopAll.done_other": "{{count, number}} tarefas paradas",
+  "stopAll.error": "Não deu para parar as tarefas",
   "projectInstructions.title": "Instruções do projeto",
   "projectInstructions.placeholder": "ex.: Use pnpm, nunca npm. Rode `cargo test` antes de terminar. Comentários em português.",
   "projectInstructions.hint": "Vão como instrução de sistema para toda tarefa nova deste projeto (copiadas no envio: editar não muda as tarefas existentes).",

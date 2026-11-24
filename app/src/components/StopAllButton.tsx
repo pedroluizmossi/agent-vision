@@ -1,0 +1,55 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@ui-sdk/react/alert-dialog";
+import { toast } from "@ui-sdk/react/toast";
+import { OctagonXIcon } from "lucide-react";
+import { api } from "@/api";
+import { useCommand } from "@/lib/commands";
+
+/** Para todas as tarefas ativas (de um projeto ou de todos), depois de confirmar. */
+export function StopAllButton({ project, active }: { project?: { id: string; name: string }; active: number }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  // Na paleta, "Parar todas as tarefas" abre a confirmação global.
+  useCommand("stop-all", () => !project && setOpen(true));
+  const stop = async () => {
+    try {
+      const { cancelled } = await api.cancelAll(project?.id);
+      toast.success(t("stopAll.done", { count: cancelled }));
+    } catch (e) {
+      toast.error(t("stopAll.error"), { description: e instanceof Error ? e.message : undefined });
+    }
+  };
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      {project && (
+        <AlertDialogTrigger disabled={active === 0} className="text-failed">
+          <OctagonXIcon aria-hidden /> {t("stopAll.button")}
+        </AlertDialogTrigger>
+      )}
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+        <div className="space-y-1">
+          <AlertDialogTitle className="text-lg font-semibold">
+            {project ? t("stopAll.titleProject", { name: project.name }) : t("stopAll.title")}
+          </AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-fg text-sm">{t("stopAll.description", { count: active })}</AlertDialogDescription>
+        </div>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" className="text-failed" onClick={() => void stop()}>
+            {t("stopAll.confirm")}
+          </AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
