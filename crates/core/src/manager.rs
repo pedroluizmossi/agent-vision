@@ -96,6 +96,27 @@ struct Inner {
     limits: Limits,
     /// Vagas por projeto (ou pasta fora de projetos) quando `limits.max_running` existe.
     slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+    /// Tarefas do usuário que este reinício interrompeu e que podem continuar pela sessão.
+    interrupted: Mutex<Vec<Uuid>>,
+    /// Mensagens do barramento que algum ouvinte perdeu por ficar para trás.
+    bus_lagged: std::sync::atomic::AtomicU64,
+}
+
+/// Mensagem enviada à CLI ao continuar sozinho uma tarefa interrompida (a mesma do app).
+pub const RESUME_MESSAGE: &str = "A execução anterior foi interrompida (o orquestrador reiniciou). Continue de onde parou.";
+
+/// Retrato de [`Manager::health`].
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Health {
+    pub running: u64,
+    pub queued: u64,
+    /// Tarefas com um `Runner` vivo (rodando ou esperando vaga, horário ou dependência).
+    pub processes: usize,
+    /// Clientes ouvindo o barramento (WebSockets, webhook, esperas).
+    pub subscribers: usize,
+    /// Mensagens perdidas por ouvintes lentos desde a subida.
+    pub bus_lagged: u64,
+    pub db_bytes: Option<u64>,
 }
 
 /// Freios da delegação entre agents, por árvore (a tarefa do usuário e tudo o que saiu dela).
@@ -120,11 +141,14 @@ pub struct Limits {
     pub retry_delay_secs: u64,
     /// Apaga sozinho, uma vez por dia, as tarefas encerradas há mais destes dias (`AV_PRUNE_DAYS`).
     pub prune_days: Option<u32>,
+    /// Ao subir, continua sozinho as tarefas do usuário que o reinício interrompeu (`AV_RESUME_INTERRUPTED`).
+    #[serde(default)]
+    pub resume_interrupted: bool,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None, retry_delay_secs: 10, prune_days: None }
+        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None, retry_delay_secs: 10, prune_days: None, resume_interrupted: false }
     }
 }
 
@@ -142,6 +166,8 @@ impl Limits {
             max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
             retry_delay_secs: var("AV_RETRY_DELAY").unwrap_or(default.retry_delay_secs),
             prune_days: var::<u32>("AV_PRUNE_DAYS").filter(|d| *d > 0),
+            resume_interrupted: std::env::var("AV_RESUME_INTERRUPTED")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
         }
     }
 }
@@ -199,6 +225,7 @@ impl Manager {
         limits: Limits,
     ) -> anyhow::Result<Self> {
         // Processos de uma execução anterior do daemon morreram com ele.
+        let mut interrupted = Vec::new();
         for mut task in store.tasks_with_status(TaskStatus::Running)?
             .into_iter()
             .chain(store.tasks_with_status(TaskStatus::Queued)?)
@@ -210,6 +237,9 @@ impl Manager {
             task.summary = Some("interrompida: o daemon foi reiniciado".into());
             task.interrupted = task.session_id.is_some();
             store.save_task(&task)?;
+            if task.interrupted && task.parent_id.is_none() {
+                interrupted.push(task.id);
+            }
         }
         if store.mark_once("presets_seeded")? && store.list_presets()?.is_empty() {
             for preset in crate::presets::starter() {
@@ -233,6 +263,8 @@ impl Manager {
                 orchestration: OnceLock::new(),
                 limits,
                 slots: Mutex::new(HashMap::new()),
+                interrupted: Mutex::new(interrupted),
+                bus_lagged: Default::default(),
             }),
         })
     }
@@ -509,6 +541,7 @@ impl Manager {
                 .transpose()
                 .map_err(ManagerError::Invalid)?
                 .flatten(),
+            chat: filter.chat,
         })
     }
 
@@ -620,6 +653,50 @@ impl Manager {
         }
     }
 
+    /// Com `AV_RESUME_INTERRUPTED`, continua pela sessão da CLI as tarefas do usuário que o
+    /// reinício interrompeu (as subtarefas ficam a cargo de quem as delegou). Vale uma vez.
+    pub fn resume_interrupted(&self) -> usize {
+        if !self.inner.limits.resume_interrupted {
+            return 0;
+        }
+        let ids = std::mem::take(&mut *self.inner.interrupted.lock().unwrap());
+        let mut resumed = 0;
+        for id in ids {
+            match self.send_message(id, RESUME_MESSAGE.to_owned()) {
+                Ok(_) => resumed += 1,
+                Err(e) => tracing::warn!(task = %id, "não deu para continuar a tarefa interrompida: {e}"),
+            }
+        }
+        resumed
+    }
+
+    /// Último `seq` gravado de cada tarefa com `Runner` vivo, para um cliente que perdeu mensagens
+    /// do barramento buscar só os eventos que faltam.
+    pub fn active_seqs(&self) -> HashMap<Uuid, u64> {
+        let ids: Vec<Uuid> = self.inner.running.lock().unwrap().keys().copied().collect();
+        ids.into_iter()
+            .filter_map(|id| Some((id, self.inner.store.last_seq(id).ok()?)))
+            .collect()
+    }
+
+    /// Anota mensagens do barramento perdidas por um ouvinte lento (aparece em `health`).
+    pub fn note_bus_lag(&self, missed: u64) {
+        self.inner.bus_lagged.fetch_add(missed, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Números para saber se o daemon está saudável: tarefas ativas, ouvintes e banco.
+    pub fn health(&self) -> Health {
+        let counts = self.inner.store.task_counts(&StoreFilter::default()).unwrap_or_default();
+        Health {
+            running: counts.running,
+            queued: counts.queued,
+            processes: self.inner.running.lock().unwrap().len(),
+            subscribers: self.inner.bus.receiver_count(),
+            bus_lagged: self.inner.bus_lagged.load(std::sync::atomic::Ordering::Relaxed),
+            db_bytes: self.inner.store.size_bytes().ok(),
+        }
+    }
+
     /// Religa as tarefas agendadas que esperavam quando o daemon parou.
     pub fn resume_scheduled(&self) -> Result<usize> {
         let mut resumed = 0;
@@ -662,6 +739,17 @@ impl Manager {
         }
         self.inner.store.save_task(&task)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
+        Ok(task)
+    }
+
+    /// Tira a conversa do painel e a põe no quadro e nas listas como uma tarefa comum.
+    pub fn promote_chat(&self, id: Uuid) -> Result<Task> {
+        let mut task = self.get_task(id)?;
+        if task.spec.chat {
+            task.spec.chat = false;
+            self.inner.store.save_task(&task)?;
+            self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
         Ok(task)
     }
 
@@ -768,6 +856,7 @@ impl Manager {
             review_with: None,
             criteria: Vec::new(),
             timeout_secs: None,
+            chat: false,
         };
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
@@ -1222,6 +1311,7 @@ impl Manager {
             review_with: None,
             criteria: Vec::new(),
             timeout_secs: None,
+            chat: false,
         })
     }
 
@@ -1488,6 +1578,7 @@ impl Manager {
             review_with: None,
             criteria: Vec::new(),
             timeout_secs: None,
+            chat: false,
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
@@ -1848,6 +1939,8 @@ impl Manager {
             task: task.clone(),
             seq,
             turn,
+            pending: Vec::new(),
+            batching: false,
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
@@ -1983,6 +2076,22 @@ struct Runner {
     task: Task,
     seq: u64,
     turn: Turn,
+    /// Eventos ainda não gravados; com `batching`, `emit` junta em vez de gravar um por um.
+    pending: Vec<TaskEvent>,
+    batching: bool,
+}
+
+/// Linhas da CLI já disponíveis que entram numa mesma transação.
+const EVENT_BATCH: usize = 64;
+
+/// O resultado do future se ele já estiver pronto, sem esperar.
+async fn ready_now<F: std::future::Future>(fut: F) -> Option<F::Output> {
+    let mut fut = std::pin::pin!(fut);
+    std::future::poll_fn(|cx| std::task::Poll::Ready(match fut.as_mut().poll(cx) {
+        std::task::Poll::Ready(v) => Some(v),
+        std::task::Poll::Pending => None,
+    }))
+    .await
 }
 
 impl Runner {
@@ -2214,11 +2323,32 @@ impl Runner {
                 }
                 line = stdout.next_line(), if out_open => match line? {
                     Some(line) => {
-                        for ev in adapters::parse_line(agent, &line, &mut state) {
-                            if let EventKind::Result { is_error, .. } = &ev {
-                                result_error = Some(*is_error);
+                        // Sob carga a CLI manda várias linhas de uma vez: grava todas numa transação.
+                        self.batching = true;
+                        let mut next = Some(line);
+                        let mut taken = 0;
+                        let mut failed = None;
+                        while let Some(line) = next.take() {
+                            for ev in adapters::parse_line(agent, &line, &mut state) {
+                                if let EventKind::Result { is_error, .. } = &ev {
+                                    result_error = Some(*is_error);
+                                }
+                                self.emit(ev);
                             }
-                            self.emit(ev);
+                            taken += 1;
+                            if taken < EVENT_BATCH {
+                                match ready_now(stdout.next_line()).await {
+                                    Some(Ok(Some(line))) => next = Some(line),
+                                    Some(Ok(None)) => out_open = false,
+                                    Some(Err(e)) => failed = Some(e),
+                                    None => {}
+                                }
+                            }
+                        }
+                        self.batching = false;
+                        self.flush_events();
+                        if let Some(e) = failed {
+                            return Err(e.into());
                         }
                     }
                     None => out_open = false,
@@ -2282,18 +2412,31 @@ impl Runner {
         }
 
         self.seq += 1;
-        let event = TaskEvent {
+        self.pending.push(TaskEvent {
             task_id: self.task.id,
             seq: self.seq,
             ts: Utc::now(),
             kind,
-        };
-        if let Err(e) = self.mgr.inner.store.append_event(&event) {
-            tracing::error!(task = %self.task.id, "falha ao gravar evento: {e:#}");
-        }
-        self.mgr.publish(BusMessage::TaskEvent(event));
+        });
         if changed {
             self.save();
+        } else if !self.batching {
+            self.flush_events();
+        }
+    }
+
+    /// Grava os eventos pendentes numa transação e só então avisa os clientes, para quem buscar
+    /// `events?after=` ao receber o aviso já achar o evento no banco.
+    fn flush_events(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let events = std::mem::take(&mut self.pending);
+        if let Err(e) = self.mgr.inner.store.append_events(&events) {
+            tracing::error!(task = %self.task.id, "falha ao gravar {} evento(s): {e:#}", events.len());
+        }
+        for event in events {
+            self.mgr.publish(BusMessage::TaskEvent(event));
         }
     }
 
@@ -2334,11 +2477,13 @@ impl Runner {
     }
 
     fn save(&mut self) {
+        self.flush_events();
         // Fixar e anotar acontecem por fora enquanto a tarefa roda: preserva o que está gravado.
         if let Ok(Some(stored)) = self.mgr.inner.store.get_task(self.task.id) {
             self.task.pinned = stored.pinned;
             self.task.notes = stored.notes;
             self.task.labels = stored.labels;
+            self.task.spec.chat = stored.spec.chat;
         }
         if let Err(e) = self.mgr.inner.store.save_task(&self.task) {
             tracing::error!(task = %self.task.id, "falha ao gravar tarefa: {e:#}");

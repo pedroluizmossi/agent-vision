@@ -70,3 +70,37 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
   await waitFor(() => expect(delegate.getByRole<HTMLInputElement>("combobox", { name: "Preset ou função" }).value).toBe("Revisor"));
   expect(delegate.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe("true");
 });
+
+test("escolher um preset na lista do Delegar preenche só o nome e liga o preset", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
+  vi.spyOn(api, "templates").mockResolvedValue([]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+  ]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+
+  const open = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  await waitFor(() => expect(open).toHaveProperty("disabled", false));
+  fireEvent.click(open);
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  const role = dialog.getByRole<HTMLInputElement>("combobox", { name: "Preset ou função" });
+  fireEvent.focus(role);
+  fireEvent.click(await screen.findByRole("option", { name: /Revisor/ }));
+  // Antes o campo recebia "Revisorrevisa diffs" (nome + descrição) e a tarefa saía sem preset.
+  await waitFor(() => expect(role.value).toBe("Revisor"));
+  expect(dialog.getByText(/Preset Revisor: as instruções e os limites dele vão com a tarefa/)).toBeTruthy();
+});

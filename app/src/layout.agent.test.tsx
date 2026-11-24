@@ -108,14 +108,20 @@ test("a lateral recolhe e volta pelo botão do cabeçalho, e tem alça para redi
 test("os detalhes da tarefa recolhem e a escolha vale para as próximas", async () => {
   renderApp(`/tasks/${task.id}`);
   await screen.findByRole("heading", { name: "implementador" });
-  const details = document.getElementById("task-details")!;
+  const details = screen.getByRole("complementary", { name: "Detalhes" });
   expect(within(details).getByText("Diretório")).toBeTruthy();
   const toggle = screen.getByRole("button", { name: "Ocultar detalhes" });
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(toggle);
-  expect(details.className).toBe("hidden");
-  expect(screen.getByRole("button", { name: "Mostrar detalhes" }).getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("complementary", { name: "Detalhes" })).toBeNull();
+  const show = screen.getByRole("button", { name: "Mostrar detalhes" });
+  expect(show.getAttribute("aria-expanded")).toBe("false");
   expect(localStorage.getItem("av.layout.taskDetails")).toBe("false");
+  // O painel lateral também fecha pelo próprio botão e devolve o foco ao botão do cabeçalho.
+  fireEvent.click(show);
+  fireEvent.click(within(screen.getByRole("complementary", { name: "Detalhes" })).getByRole("button", { name: "Fechar detalhes" }));
+  expect(screen.queryByRole("complementary", { name: "Detalhes" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Mostrar detalhes" }));
 });
 
 test("personalizar a visão geral esconde, move pelo teclado e restaura os blocos", async () => {

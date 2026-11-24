@@ -1,3 +1,4 @@
+import { chooseMore } from "@/test/task-actions";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -174,14 +175,15 @@ test("excluir uma tarefa pede confirmação e só então apaga", async () => {
   await screen.findByRole("heading", { name: task.role! });
 
   await act(async () => {
-    const opened = await agent.act({ steps: [{ ref: "Excluir", action: "press" }] });
+    const opened = await agent.act({ steps: [{ ref: "Mais", action: "press" }] });
     expect(opened.ok, opened.error?.message).toBe(true);
   });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Excluir" }));
   const dialog = within(await screen.findByRole("alertdialog", { name: "Excluir esta tarefa?" }));
   fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
   expect(remove).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole("button", { name: "Excluir" }));
+  await chooseMore("Excluir");
   const again = within(await screen.findByRole("alertdialog", { name: "Excluir esta tarefa?" }));
   fireEvent.click(again.getByRole("button", { name: "Excluir tarefa" }));
   await waitFor(() => expect(remove).toHaveBeenCalledWith(task.id));

@@ -40,6 +40,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `broadcast` de `BusMessage`.
 - `Task.pinned`/`Task.notes` são do usuário (`Manager::annotate`); `Runner::save` relê os dois do
   banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela rodava.
+- Chats do painel: `TaskSpec.chat`. `TaskFilter.chat`/`StoreFilter.chat` (o daemon usa `Some(false)` quando
+  a query não traz `chat`, então listas, contagens e CSV ficam sem eles); `Manager::promote_chat`
+  (`POST /api/tasks/{id}/promote`) desliga a marca e `Runner::save` relê a marca do banco.
 - Critérios de aceite: `TaskSpec.criteria`, normalizados e acrescentados às instruções no `submit_inner`
   (sem repetir no reenvio) e ao prompt da revisão automática.
 - Revisão automática: `TaskSpec.review_with` (preset). No fim do `Runner::run`, concluída com a
@@ -51,6 +54,14 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   (`WaitReason::Paused`) antes da vaga; subtarefas não param.
 - `Task.waiting` (`WaitReason`: schedule, dependency, slot, paused) é gravado pelo `Runner` antes de cada espera
   e limpo quando a CLI abre ou o estado muda; o app mostra com `components/WaitReason.tsx`.
+- Interrompidas: `build` marca como falha (com `interrupted`) o que rodava quando o daemon caiu e guarda as
+  tarefas do usuário em `Inner.interrupted`; com `Limits.resume_interrupted` (`AV_RESUME_INTERRUPTED`),
+  `serve` chama `resume_interrupted`, que faz `send_message` com `RESUME_MESSAGE`.
+- Eventos: `Runner::emit` junta em `pending` e `flush_events` grava numa transação (`Store::append_events`)
+  e só depois publica no bus. No `execute`, as linhas já prontas no stdout (até `EVENT_BATCH`) entram
+  na mesma transação; `save` sempre grava os pendentes antes.
+- `Manager::health` (`GET /api/health`: tarefas, ouvintes, `bus_lagged`, tamanho do banco) e
+  `active_seqs` (o `resync` do WebSocket leva o último `seq` das tarefas ativas).
 - `Task.failure` (`FailureKind::classify`, `model.rs`): no fim de um turno com falha, `Runner::failure_kind`
   lê stderr, erros e o resultado; o app mostra a ação sugerida em `components/FailureHint.tsx`.
 - Tempo máximo: `TaskSpec.timeout_secs`; `Runner::execute` encerra a CLI no prazo (mensagem com
@@ -154,8 +165,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   (`Manager::load_setting`/`save_setting`, chave `webhook`); o core continua sem rede. A configuração
   filtra por `projects` e `labels`.
 - `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
-  `/api/projects/{id}/integrations` e `/work-items`.
-- `terminal.rs`: PTY (`portable-pty`) com a TUI interativa do agent, retomando a sessão
+  `/api/projects/{id}/integrations` e `/work-items`. `GET /api/system/tools` usa `Integrations::check`
+  (versão, conta e extensão do `az`, rodando as CLIs).
+- `terminal.rs`: PTY (`portable-pty`) com um shell solto (`TerminalSpec.agent` vazio: `$SHELL -l`, só em
+  pastas que `known_dir` aceita: projetos e worktrees) ou a TUI interativa do agent, retomando a sessão
   (`claude --resume`, `codex resume`, `omp --resume`). Mantém scrollback para reconectar.
   Rotas `/api/terminals*`.
 
@@ -216,6 +229,10 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   `lib/follow-up.ts`), aviso de pedido repetido no Delegar (`lib/duplicate-prompt.ts`),
   `LabelRulesSettings`, `SpecPreview` (prévia do envio, com as etiquetas automáticas), `lib/timeout.ts`
   (tempo máximo) e `summarizeTree` (`lib/task-tree.ts`, custo e progresso da árvore nos cartões do `Board`).
+- Painel inferior: `components/BottomPanel.tsx` (carregado com `lazy`, puxa o xterm) dentro de um `Resizable`
+  vertical no `router.tsx`; abas em `lib/bottom-panel.ts` (store com `useSyncExternalStore`, `av.layout.panel`),
+  comandos `toggle-panel`/`new-chat` e `Ctrl+J`. Chats usam `useChats`/`usePromoteChat`; `upsertTask` tira os
+  chats da lista e `matchesBoard` do quadro.
 - Layout ajustável: o shell (`router.tsx`) usa `Resizable` do ui-sdk com `layoutStorage`; a visão
   geral monta os blocos pelo `HomeLayout` e edita com o primitivo `blocks`
   (`components/board/blocks.ts`), que reordena dentro e entre zonas, inclusive pelo teclado.
@@ -250,11 +267,15 @@ Um agent novo passa por todas as camadas:
 ## Armazenamento
 
 - **Daemon (fonte da verdade):** SQLite via `rusqlite` (bundled, WAL) em
-  `crates/core/src/store.rs`. Caminho padrão `dirs::data_dir()/agent-vision/agent-vision.db`;
+  `crates/core/src/store.rs`. Uma conexão grava (`conn()`) e `READERS` conexões só de leitura
+  (`read()`) atendem as consultas em paralelo; use `read()` em todo método que só lê. As rotas que
+  consultam o banco chamam o `Manager` por `blocking` (`spawn_blocking`) no daemon. Caminho padrão `dirs::data_dir()/agent-vision/agent-vision.db`;
   `AV_DB` sobrescreve.
   - `tasks(id, status, created_at, data)`: `data` é o `Task` inteiro em JSON; as outras colunas
     existem só para índice e ordenação. Paginação por cursor (`before` = id da última tarefa).
-    O índice `tasks_root` (sobre `$.root_id`) atende a consulta da árvore de delegação.
+    O índice `tasks_root` (sobre `$.root_id`) atende a consulta da árvore de delegação; `tasks_status`,
+    `tasks_cwd` e `tasks_parent` atendem os filtros. O filtro de pasta usa o intervalo
+    [`pasta/`, `pasta0`) para o `tasks_cwd` valer (expressões precisam ser idênticas às do índice).
   - `events(task_id, seq, data)`: log de eventos por tarefa, só de inserção (`TaskEvent` em
     JSON), lido de forma incremental com `events(task_id, after)`.
   - `projects(id, path UNIQUE, data)`: diretórios que o usuário adicionou.
@@ -339,8 +360,11 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
   `fireEvent` + `findByRole("menuitem")`.
 - `app/src/test/setup.ts` cobre lacunas do jsdom que o ui-sdk usa. Se um componente novo
   quebrar no jsdom, complete ali.
-- Ao mudar comportamento visível, atualize ou crie o teste correspondente e rode
-  `pnpm typecheck` + `pnpm test` (frontend) ou `cargo test` (Rust).
+- Ao mudar comportamento visível, atualize ou crie o teste correspondente e rode só os testes
+  relacionados à mudança: `pnpm typecheck` + `pnpm vitest run src/<arquivo>.agent.test.tsx`
+  (os que usam o componente ou a lib alterada) no frontend, ou `cargo test -p <crate> <filtro>`
+  no Rust. Não rode a suíte inteira (`pnpm test`, `cargo test`) a menos que o usuário peça; o
+  CI roda tudo.
 
 ## Convenções
 

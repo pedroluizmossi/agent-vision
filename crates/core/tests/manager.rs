@@ -48,6 +48,7 @@ fn spec() -> TaskSpec {
         review_with: None,
         criteria: Vec::new(),
         timeout_secs: None,
+        chat: false,
     }
 }
 
@@ -1989,4 +1990,116 @@ async fn pacote_leva_regras_de_etiqueta_e_favoritos_sem_repetir() {
     let old: av_core::bundle::Bundle = serde_json::from_str(r#"{"version":1}"#).unwrap();
     assert!(old.label_rules.is_empty() && old.favorite_prompts.is_empty());
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn com_a_opcao_ligada_a_tarefa_interrompida_continua_sozinha_na_subida() {
+    let store = Store::in_memory().unwrap();
+    let interrupted = |parent: Option<Uuid>| -> av_core::Task {
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "longa", "cwd": std::env::temp_dir(), "status": "running",
+            "created_at": chrono::Utc::now().to_rfc3339(), "started_at": chrono::Utc::now().to_rfc3339(), "finished_at": null,
+            "exit_code": null, "session_id": "sess-x", "cost_usd": null, "summary": null, "retry_of": null, "parent_id": parent
+        }))
+        .unwrap()
+    };
+    let root = interrupted(None);
+    let child = interrupted(Some(root.id));
+    store.save_task(&root).unwrap();
+    store.save_task(&child).unwrap();
+    let bin = fake_claude(
+        r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"retomado: $prompt\"}""#,
+    );
+    let limits = av_core::Limits { resume_interrupted: true, ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(store, HashMap::from([(AgentKind::ClaudeCode, bin)]), limits).unwrap();
+
+    // Só a tarefa do usuário: a subtarefa fica para quem a delegou.
+    assert_eq!(mgr.resume_interrupted(), 1);
+    let done = wait_terminal(&mgr, root.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.summary, Some(format!("retomado: {}", av_core::RESUME_MESSAGE)));
+    assert_eq!(mgr.get_task(child.id).unwrap().status, TaskStatus::Failed);
+    // Vale uma vez por subida.
+    assert_eq!(mgr.resume_interrupted(), 0);
+}
+
+#[tokio::test]
+async fn sem_a_opcao_a_tarefa_interrompida_espera_o_usuario() {
+    let store = Store::in_memory().unwrap();
+    let running: av_core::Task = serde_json::from_value(serde_json::json!({
+        "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "longa", "cwd": std::env::temp_dir(), "status": "running",
+        "created_at": chrono::Utc::now().to_rfc3339(), "started_at": chrono::Utc::now().to_rfc3339(), "finished_at": null,
+        "exit_code": null, "session_id": "sess-x", "cost_usd": null, "summary": null, "retry_of": null
+    }))
+    .unwrap();
+    store.save_task(&running).unwrap();
+    let mgr = manager_with_store(store, fake_claude("true"));
+    assert_eq!(mgr.resume_interrupted(), 0);
+    assert_eq!(mgr.get_task(running.id).unwrap().status, TaskStatus::Failed);
+}
+
+#[tokio::test]
+async fn rajada_de_linhas_grava_todos_os_eventos_em_ordem_e_avisa_cada_um() {
+    let bin = fake_claude(
+        r#"read prompt
+i=1
+while [ $i -le 300 ]; do
+  echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"linha $i\"}]}}"
+  i=$((i+1))
+done
+echo '{"type":"result","subtype":"success","is_error":false,"result":"fim"}'"#,
+    );
+    let mgr = manager(bin);
+    let mut rx = mgr.subscribe();
+    let task = mgr.submit(spec()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+
+    let events = mgr.events(task.id, None).unwrap();
+    let seqs: Vec<u64> = events.iter().map(|e| e.seq).collect();
+    assert_eq!(seqs, (1..=events.len() as u64).collect::<Vec<_>>());
+    let texts: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::Message { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts.len(), 300);
+    assert_eq!((texts[0], texts[299]), ("linha 1", "linha 300"));
+
+    // Cada evento gravado também passou pelo barramento, na mesma ordem.
+    let mut announced = Vec::new();
+    while let Ok(msg) = rx.try_recv() {
+        if let BusMessage::TaskEvent(e) = msg && e.task_id == task.id {
+            announced.push(e.seq);
+        }
+    }
+    assert_eq!(announced, seqs);
+}
+
+#[tokio::test]
+async fn chat_do_painel_fica_fora_do_filtro_comum_ate_virar_tarefa() {
+    let mgr = manager(fake_claude(
+        r#"read prompt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"oi"}'"#,
+    ));
+    let chat = mgr.submit(TaskSpec { chat: true, ..spec() }).unwrap();
+    let normal = mgr.submit(spec()).unwrap();
+    assert!(wait_terminal(&mgr, chat.id).await.spec.chat);
+    wait_terminal(&mgr, normal.id).await;
+
+    let ids = |chat: Option<bool>| {
+        mgr.list_tasks(50, None, &TaskFilter { chat, ..all() }).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(Some(false)), vec![normal.id]);
+    assert_eq!(ids(Some(true)), vec![chat.id]);
+    assert_eq!(ids(None).len(), 2);
+
+    // Virar tarefa põe a conversa nas listas e avisa os clientes.
+    let mut rx = mgr.subscribe();
+    assert!(!mgr.promote_chat(chat.id).unwrap().spec.chat);
+    assert!(matches!(rx.recv().await, Ok(BusMessage::TaskUpdated(t)) if t.id == chat.id && !t.spec.chat));
+    assert_eq!(ids(Some(false)).len(), 2);
 }

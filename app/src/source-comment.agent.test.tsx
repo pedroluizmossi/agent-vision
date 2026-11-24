@@ -1,3 +1,4 @@
+import { chooseMore } from "@/test/task-actions";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -52,7 +53,7 @@ test("comentar na issue abre com o resultado para editar e publica", async () =>
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${task.id}`] }))} /></QueryClientProvider>);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Comentar na issue" }));
+  await chooseMore("Comentar na issue");
   const dialog = within(await screen.findByRole("dialog", { name: "Comentar na issue" }));
   const field = dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Comentário" });
   expect(field.value.replace(/\u00a0/g, " ")).toBe(

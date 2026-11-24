@@ -1,8 +1,9 @@
 import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "contrast"] as const;
+export const PRESETS = ["graphite", "indigo", "slate", "sand", "paper", "mist", "dusk", "contrast"] as const;
 export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", "amber", "pink", "violet"] as const;
+export const ACCENT_BLOCKS = ["off", "soft", "medium", "strong"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
 export const RADII = ["none", "sm", "md"] as const;
@@ -30,6 +31,7 @@ export const NOTIFY_CHANNELS = ["both", "app", "system"] as const;
 export type Theme = (typeof THEMES)[number];
 export type Preset = (typeof PRESETS)[number];
 export type Accent = (typeof ACCENTS)[number];
+export type AccentBlocks = (typeof ACCENT_BLOCKS)[number];
 export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Radius = (typeof RADII)[number];
@@ -47,6 +49,8 @@ export type UserSettings = {
   theme: Theme;
   preset: Preset;
   accent: Accent;
+  /** Quanto da cor de destaque o fundo e a borda dos blocos levam. */
+  accentBlocks: AccentBlocks;
   fontSize: FontSize;
   density: Density;
   radius: Radius;
@@ -97,6 +101,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   theme: "system",
   preset: "graphite",
   accent: "preset",
+  accentBlocks: "off",
   fontSize: "md",
   density: "comfortable",
   radius: "none",
@@ -164,6 +169,8 @@ export function loadUserSettings(): UserSettings {
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: oneOf(PRESETS, values.preset, d.preset),
     accent: oneOf(ACCENTS, values.accent, d.accent),
+    // `true` é o formato antigo (liga/desliga), que equivalia ao nível médio.
+    accentBlocks: values.accentBlocks === true ? "medium" : oneOf(ACCENT_BLOCKS, values.accentBlocks, d.accentBlocks),
     fontSize: oneOf(FONT_SIZES, values.fontSize, d.fontSize),
     density: oneOf(DENSITIES, values.density, d.density),
     radius: oneOf(RADII, values.radius, d.radius),
@@ -217,6 +224,7 @@ const APPEARANCE_ATTRIBUTES = [
   "data-av-theme",
   "data-av-preset",
   "data-av-accent",
+  "data-av-accent-blocks",
   "data-av-font-size",
   "data-av-density",
   "data-av-radius",
@@ -229,6 +237,7 @@ export function applyAppearance(root: HTMLElement, settings: UserSettings) {
     settings.theme,
     settings.preset,
     settings.accent,
+    settings.accentBlocks,
     settings.fontSize,
     settings.density,
     settings.radius,

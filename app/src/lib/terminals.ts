@@ -4,7 +4,7 @@ import { api, type TerminalTarget } from "@/api";
 
 export const terminalsQuery = queryOptions({
   queryKey: ["terminals"],
-  queryFn: api.terminals,
+  queryFn: () => api.terminals(),
   staleTime: 0,
 });
 
