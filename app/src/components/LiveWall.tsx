@@ -11,6 +11,7 @@ import { taskTitle } from "@/lib/task-actions";
 import { cx } from "@/lib/cx";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { waitText } from "./WaitReason";
 
 /** Mural: a conversa recente de cada tarefa ativa, lado a lado, atualizada pelo WebSocket. */
 export function LiveWall() {
@@ -65,7 +66,7 @@ function LiveCard({ task, now }: { task: Task; now: number }) {
         <StatusBadge status={task.status} />
       </div>
       <ol aria-label={t("live.activity")} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-2 text-xs">
-        {lines.length === 0 && <li className="text-muted-fg">{t("live.waiting")}</li>}
+        {lines.length === 0 && <li className="text-muted-fg">{waitText(task, t) ?? t("live.waiting")}</li>}
         {lines.map((line) => <Line key={line.seq} line={line} />)}
         <li ref={end} aria-hidden />
       </ol>

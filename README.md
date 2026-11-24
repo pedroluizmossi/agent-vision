@@ -306,6 +306,10 @@ mesmo com o app fechado. O formato JSON traz `text`/`content` (Slack, Discord) e
 tarefa; o texto simples serve ao ntfy. **Enviar teste** manda um aviso de exemplo com o que está na
 tela, antes de salvar. A configuração fica no banco do daemon; é a única saída de rede dele.
 
+Uma tarefa **Na fila** diz por que ainda não começou, no cartão do quadro, na tela da tarefa e no
+mural: agendada para um horário, esperando a tarefa anterior terminar ou esperando vaga no projeto
+(`Task.waiting`, que some quando ela começa).
+
 Com `AV_MAX_RUNNING=N`, cada projeto (ou pasta fora de projetos) roda no máximo N tarefas do
 usuário ao mesmo tempo; as outras ficam em **Na fila** até uma vaga abrir, na ordem de envio, e
 podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entram na fila (elas

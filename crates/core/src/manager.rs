@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use crate::model::{OpenWorktree, PruneReport, WorktreeReport, SearchResult, TaskTemplate, TemplateInput, UsageRow};
+use crate::model::{OpenWorktree, WaitReason, PruneReport, WorktreeReport, SearchResult, TaskTemplate, TemplateInput, UsageRow};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot};
@@ -1394,6 +1394,7 @@ impl Manager {
             worktree,
             parent_id: parent.map(|p| p.id),
             root_id: parent.map(Task::root),
+            waiting: None,
             pinned: false,
             notes: String::new(),
             // As etiquetas são do usuário e acompanham o reenvio.
@@ -1506,7 +1507,8 @@ impl Runner {
     async fn run(mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
         let id = self.task.id;
         // Agendada: espera o horário (relendo o relógio a cada minuto, por causa de suspensões).
-        if let Some(at) = self.task.spec.start_at {
+        if let Some(at) = self.task.spec.start_at.filter(|at| *at > Utc::now()) {
+            self.set_waiting(Some(WaitReason::Schedule));
             loop {
                 let left = (at - Utc::now()).to_std().unwrap_or_default();
                 if left.is_zero() {
@@ -1528,6 +1530,9 @@ impl Runner {
             }
         }
         // Encadeada: espera a tarefa anterior terminar bem; se ela falhar, esta nem roda.
+        if self.task.spec.after.is_some() {
+            self.set_waiting(Some(WaitReason::Dependency));
+        }
         if let Some(dep) = self.task.spec.after
             && let Err(reason) = self.wait_dependency(dep, &mut cancel).await
         {
@@ -1539,6 +1544,20 @@ impl Runner {
         }
         // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
         let _permit = match self.mgr.slot_for(&self.task) {
+            Some(slot) if slot.available_permits() == 0 => {
+                self.set_waiting(Some(WaitReason::Slot));
+                tokio::select! {
+                    permit = slot.acquire_owned() => permit.ok(),
+                    _ = &mut cancel => {
+                        self.mgr.inner.running.lock().unwrap().remove(&id);
+                        self.task.waiting = None;
+                        self.task.finished_at = Some(Utc::now());
+                        self.task.summary = Some("cancelada enquanto esperava na fila".into());
+                        self.set_status(TaskStatus::Cancelled);
+                        return;
+                    }
+                }
+            }
             Some(slot) => tokio::select! {
                 permit = slot.acquire_owned() => permit.ok(),
                 _ = &mut cancel => {
@@ -1630,6 +1649,7 @@ impl Runner {
         });
         let mut child = cmd.spawn()?;
         self.task.started_at = Some(Utc::now());
+        self.task.waiting = None;
         self.set_status(TaskStatus::Running);
 
         let mut stdin = child.stdin.take().expect("stdin piped");
@@ -1726,8 +1746,18 @@ impl Runner {
         }
     }
 
+    fn set_waiting(&mut self, reason: Option<WaitReason>) {
+        if self.task.waiting != reason {
+            self.task.waiting = reason;
+            self.save();
+        }
+    }
+
     fn set_status(&mut self, status: TaskStatus) {
         self.task.status = status;
+        if status != TaskStatus::Queued {
+            self.task.waiting = None;
+        }
         self.emit(EventKind::Status { status });
         self.save();
     }

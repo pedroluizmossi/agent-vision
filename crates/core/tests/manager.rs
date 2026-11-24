@@ -1289,3 +1289,31 @@ async fn parar_tudo_cancela_as_ativas_do_projeto_e_deixa_as_outras() {
     assert_eq!(mgr.cancel_all(None).unwrap(), 0);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[tokio::test]
+async fn tarefa_na_fila_diz_por_que_espera() {
+    let bin = fake_claude(
+        r#"read prompt
+sleep 0.4
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
+    let limits = av_core::Limits { max_running: Some(1), ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+    let first = mgr.submit(spec()).unwrap();
+    let blocked = mgr.submit(spec()).unwrap();
+    let chained = mgr.submit(TaskSpec { after: Some(first.id), ..spec() }).unwrap();
+    let later = mgr
+        .submit(TaskSpec { start_at: Some(chrono::Utc::now() + chrono::Duration::hours(1)), ..spec() })
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    use av_core::WaitReason;
+    assert_eq!(mgr.get_task(first.id).unwrap().waiting, None);
+    assert_eq!(mgr.get_task(blocked.id).unwrap().waiting, Some(WaitReason::Slot));
+    assert_eq!(mgr.get_task(chained.id).unwrap().waiting, Some(WaitReason::Dependency));
+    assert_eq!(mgr.get_task(later.id).unwrap().waiting, Some(WaitReason::Schedule));
+    let started = wait_terminal(&mgr, blocked.id).await;
+    assert_eq!(started.waiting, None);
+    mgr.cancel(later.id).unwrap();
+    assert_eq!(wait_terminal(&mgr, later.id).await.waiting, None);
+}

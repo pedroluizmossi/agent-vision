@@ -1,4 +1,7 @@
 export const en = {
+  "wait.schedule": "scheduled for {{when}}",
+  "wait.dependency": "waiting for task {{id}} to finish",
+  "wait.slot": "waiting for a free slot in the project",
   "task.pin": "Pin to the top of the sidebar",
   "task.unpin": "Unpin",
   "task.annotateError": "Could not save on the daemon",
@@ -284,6 +287,9 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "wait.schedule": "agendada para {{when}}",
+  "wait.dependency": "esperando a tarefa {{id}} terminar",
+  "wait.slot": "esperando vaga no projeto",
   "task.pin": "Fixar no topo da lateral",
   "task.unpin": "Desafixar",
   "task.annotateError": "Não deu para salvar no daemon",
