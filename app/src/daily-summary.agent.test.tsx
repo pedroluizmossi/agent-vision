@@ -30,6 +30,10 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
     { ...base, id: "bbbbbbbb-2222-3333-4444-555555555555", prompt: "corrigir o login", status: "failed", cost_usd: 0.5, summary: null, cwd: "/outro" },
     { ...base, id: "cccccccc-2222-3333-4444-555555555555", prompt: "subtarefa", parent_id: base.id },
     { ...base, id: "dddddddd-2222-3333-4444-555555555555", prompt: "antiga", created_at: "2020-01-01T00:00:00Z" },
+    {
+      ...base, id: "eeeeeeee-2222-3333-4444-555555555555", prompt: "trocar o hash", finished_at: now,
+      worktree: { repo: "/projetos/meu app", name: "x", path: "/w", dir: "/w", branch: "av/x", base: "a", commit: "abcdef0123", state: "merged" },
+    },
   ];
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 2, failed: 1, cancelled: 0, review: 0 });
@@ -51,13 +55,17 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   const preview = dialog.getByLabelText("Prévia do resumo");
   await waitFor(() => expect(preview.textContent).toContain("### meu app"));
   const text = preview.textContent!.replace(/ /g, " ");
-  expect(text).toContain("2 tarefas, 1 concluídas, 1 com falha, US$ 2,00.");
+  expect(text).toContain("3 tarefas, 2 concluídas, 1 com falha, US$ 3,50.");
   expect(text).toContain("- [x] migrar o banco — Codex: Migração aplicada.");
   expect(text).toContain("### Fora de projetos\n\n- [ ] corrigir o login — Codex _(Falhou)_");
   expect(text).not.toContain("subtarefa");
   expect(text).not.toContain("antiga");
   fireEvent.click(dialog.getByRole("button", { name: "Copiar Markdown" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(preview.textContent));
+  fireEvent.click(dialog.getByRole("radio", { name: "Notas de versão" }));
+  await waitFor(() => expect(preview.textContent).toContain("## Mesclado hoje"));
+  expect(preview.textContent).toContain("- trocar o hash (`abcdef0`) — Codex");
+  expect(preview.textContent).not.toContain("migrar o banco");
   fireEvent.click(dialog.getByRole("radio", { name: "Ontem" }));
-  await waitFor(() => expect(preview.textContent).toContain("Nenhuma tarefa neste período."));
+  await waitFor(() => expect(preview.textContent).toContain("Nenhuma tarefa foi mesclada neste período."));
 });

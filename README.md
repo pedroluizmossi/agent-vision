@@ -172,7 +172,7 @@ projetos. Os dois pedem confirmação, e as worktrees ficam para revisar.
 
 **Resumo**, na visão geral, monta em Markdown o que os agents fizeram hoje, ontem ou nos últimos 7
 dias: totais (tarefas, concluídas, falhas, custo) e, por projeto, uma lista de tarefas com o agent e a
-primeira linha do resultado, pronta para copiar num status ou na daily.
+primeira linha do resultado, pronta para copiar num status ou na daily. A aba **Notas de versão** lista só as tarefas mescladas no período, por projeto, com o commit de cada uma.
 
 A **visão do projeto** (`#/projects/<id>`, pelo menu `…` do projeto na lateral ou pela paleta de
 comandos) junta num lugar o estado do git, quantas tarefas rodam, aguardam revisão e falharam, o
