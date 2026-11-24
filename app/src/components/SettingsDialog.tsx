@@ -448,6 +448,9 @@ function SystemPanel({ active }: { active: boolean }) {
             <Row label={t("settings.system.maxCost")}>
               {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
             </Row>
+            <Row label={t("settings.system.maxRunning")}>
+              {limits.max_running != null ? limits.max_running : t("settings.system.noLimit")}
+            </Row>
           </dl>
         </section>
       )}

@@ -294,7 +294,7 @@ export interface SystemInfo {
   worktrees: string;
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;
-  limits: { max_depth: number; max_active: number; max_cost: number | null };
+  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null };
 }
 
 export interface AgentInfo {
