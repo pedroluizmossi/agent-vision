@@ -1,0 +1,172 @@
+//! Interpretação de argumentos que não cabem no clap: horário de `--at`, operações de
+//! etiquetas (`+bug -refactor`) e as cópias de uma tarefa para `--also`.
+
+use anyhow::bail;
+use av_core::{AgentKind, TaskSpec};
+use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
+
+/// Formatos de data e hora aceitos em `--at`, no fuso local.
+const DATE_TIME_FORMATS: [&str; 6] =
+    ["%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S"];
+const TIME_FORMATS: [&str; 2] = ["%H:%M", "%H:%M:%S"];
+
+/// Converte o `--at` em instante UTC. Aceita RFC 3339, data e hora locais
+/// (`2026-11-25 22:00`, `25/11/2026 22:00`) ou só a hora (`22:00`): hoje, ou amanhã se já passou.
+pub fn parse_at<Tz: TimeZone>(input: &str, now: &DateTime<Tz>) -> anyhow::Result<DateTime<Utc>> {
+    let input = input.trim();
+    if let Ok(at) = DateTime::parse_from_rfc3339(input) {
+        return future(at.to_utc(), now, input);
+    }
+    let tz = now.timezone();
+    let local = |naive: NaiveDateTime| {
+        tz.from_local_datetime(&naive)
+            .earliest()
+            .map(|d| d.to_utc())
+            .ok_or_else(|| anyhow::anyhow!("`{input}` não existe no fuso local (mudança de horário de verão)"))
+    };
+    if let Some(naive) = DATE_TIME_FORMATS.iter().find_map(|f| NaiveDateTime::parse_from_str(input, f).ok()) {
+        return future(local(naive)?, now, input);
+    }
+    if let Some(time) = TIME_FORMATS.iter().find_map(|f| NaiveTime::parse_from_str(input, f).ok()) {
+        let today: NaiveDate = now.date_naive();
+        let at = local(today.and_time(time))?;
+        if at > now.to_utc() {
+            return Ok(at);
+        }
+        let tomorrow = today.checked_add_days(Days::new(1)).expect("data dentro do intervalo");
+        return local(tomorrow.and_time(time));
+    }
+    bail!("horário inválido: `{input}` (use \"2026-11-25 22:00\" ou \"22:00\")")
+}
+
+fn future<Tz: TimeZone>(at: DateTime<Utc>, now: &DateTime<Tz>, input: &str) -> anyhow::Result<DateTime<Utc>> {
+    if at <= now.to_utc() {
+        bail!("o horário `{input}` já passou");
+    }
+    Ok(at)
+}
+
+/// Aplica os argumentos de `av label` às etiquetas atuais. Com algum `+`/`-`, adiciona e remove
+/// (o que vier sem sinal também é adicionado); sem nenhum sinal, a lista passa a ser a dada.
+/// Os nomes são normalizados como no daemon, então `-Bug` remove `bug`.
+pub fn apply_labels(current: &[String], args: &[String]) -> anyhow::Result<Vec<String>> {
+    let normalize = |label: &str| av_core::normalize_label(label).map_err(anyhow::Error::msg);
+    let signed = args.iter().any(|a| a.starts_with('+') || a.starts_with('-'));
+    let mut labels: Vec<String> = if signed { current.to_vec() } else { Vec::new() };
+    for arg in args {
+        if let Some(name) = arg.strip_prefix('-') {
+            if let Some(name) = normalize(name)? {
+                labels.retain(|l| *l != name);
+            }
+        } else if let Some(name) = normalize(arg.strip_prefix('+').unwrap_or(arg))?
+            && !labels.contains(&name)
+        {
+            labels.push(name);
+        }
+    }
+    Ok(labels)
+}
+
+/// As cópias de `--also`: o mesmo pedido para cada outra CLI. Modelo e esforço ficam de fora
+/// (são da CLI principal) e todas rodam em worktree, para dar para comparar o resultado.
+/// Repetições e a própria CLI principal são ignoradas.
+pub fn also_specs(base: &TaskSpec, also: &[AgentKind]) -> Vec<TaskSpec> {
+    let mut seen = vec![base.agent];
+    let mut out = Vec::new();
+    for &agent in also {
+        if seen.contains(&agent) {
+            continue;
+        }
+        seen.push(agent);
+        out.push(TaskSpec { agent, model: None, effort: None, isolated: true, ..base.clone() });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::FixedOffset;
+
+    /// 24/11/2026 15:30 em UTC-3.
+    fn now() -> DateTime<FixedOffset> {
+        FixedOffset::west_opt(3 * 3600).unwrap().with_ymd_and_hms(2026, 11, 24, 15, 30, 0).unwrap()
+    }
+
+    fn utc(s: &str) -> DateTime<Utc> {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn at_aceita_data_e_hora_locais() {
+        assert_eq!(parse_at("2026-11-25 22:00", &now()).unwrap(), utc("2026-11-26T01:00:00Z"));
+        assert_eq!(parse_at("2026-11-25T22:00", &now()).unwrap(), utc("2026-11-26T01:00:00Z"));
+        assert_eq!(parse_at("25/11/2026 22:00:30", &now()).unwrap(), utc("2026-11-26T01:00:30Z"));
+        assert_eq!(parse_at("2026-11-25T22:00:00Z", &now()).unwrap(), utc("2026-11-25T22:00:00Z"));
+    }
+
+    #[test]
+    fn at_so_com_hora_e_hoje_ou_amanha() {
+        assert_eq!(parse_at("22:00", &now()).unwrap(), utc("2026-11-25T01:00:00Z"));
+        assert_eq!(parse_at(" 09:15 ", &now()).unwrap(), utc("2026-11-25T12:15:00Z"));
+        // A hora exata de agora já passou: fica para amanhã.
+        assert_eq!(parse_at("15:30", &now()).unwrap(), utc("2026-11-25T18:30:00Z"));
+    }
+
+    #[test]
+    fn at_recusa_passado_e_formato_desconhecido() {
+        assert!(parse_at("2026-11-24 10:00", &now()).unwrap_err().to_string().contains("já passou"));
+        assert!(parse_at("amanhã", &now()).unwrap_err().to_string().contains("horário inválido"));
+        assert!(parse_at("25:00", &now()).is_err());
+    }
+
+    fn strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn etiquetas_com_sinal_adicionam_e_removem() {
+        let current = strings(&["refactor", "ui"]);
+        let out = apply_labels(&current, &strings(&["+bug", "-refactor", "sprint-12"])).unwrap();
+        assert_eq!(out, strings(&["ui", "bug", "sprint-12"]));
+        // Normaliza antes de comparar e não repete.
+        let out = apply_labels(&current, &strings(&["-UI", "+Refactor", "+novo item"])).unwrap();
+        assert_eq!(out, strings(&["refactor", "novo-item"]));
+    }
+
+    #[test]
+    fn etiquetas_sem_sinal_substituem_a_lista() {
+        let out = apply_labels(&strings(&["velha"]), &strings(&["Bug", "bug", "sprint-12"])).unwrap();
+        assert_eq!(out, strings(&["bug", "sprint-12"]));
+        assert!(apply_labels(&[], &strings(&["com/barra"])).is_err());
+    }
+
+    #[test]
+    fn also_copia_o_pedido_para_as_outras_clis_em_worktree() {
+        let base = TaskSpec {
+            agent: AgentKind::ClaudeCode,
+            prompt: "corrige o login".into(),
+            cwd: "/w".into(),
+            role: Some("revisor".into()),
+            model: Some("opus".into()),
+            effort: Some("high".into()),
+            autonomy: Default::default(),
+            isolated: true,
+            source: None,
+            preset_id: None,
+            instructions: None,
+            delegates_to: None,
+            max_cost_usd: None,
+            after: None,
+            start_at: None,
+            repeat_daily: false,
+        };
+        let specs = also_specs(&base, &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp, AgentKind::Codex]);
+        let agents: Vec<AgentKind> = specs.iter().map(|s| s.agent).collect();
+        assert_eq!(agents, [AgentKind::Codex, AgentKind::Omp]);
+        for spec in &specs {
+            assert!(spec.isolated && spec.model.is_none() && spec.effort.is_none());
+            assert_eq!((spec.prompt.as_str(), spec.role.as_deref()), ("corrige o login", Some("revisor")));
+        }
+    }
+}
