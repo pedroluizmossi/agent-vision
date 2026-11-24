@@ -1,0 +1,107 @@
+import { useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+import { ChevronDownIcon } from "lucide-react";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
+import type { Task, TaskStatus } from "@/api";
+import { useNow } from "@/hooks/use-now";
+import { cost, duration, money } from "@/lib/format";
+import { branchIds, buildTaskTree, countStatuses, type TaskTreeNode } from "@/lib/task-tree";
+import { AgentChip, StatusBadge } from "./StatusBadge";
+
+const SUMMARY_ORDER: TaskStatus[] = ["running", "queued", "completed", "failed", "cancelled"];
+const SUMMARY_TEXT: Record<TaskStatus, string> = {
+  queued: "text-queued",
+  running: "text-running",
+  completed: "text-completed",
+  failed: "text-failed",
+  cancelled: "text-cancelled",
+};
+
+/** Árvore de delegação inteira a que `task` pertence: raiz, filhos e netos. */
+export function TaskTree({ task, tasks }: { task: Task; tasks: Task[] }) {
+  const { t } = useTranslation();
+  const root = useMemo(() => buildTaskTree(tasks, task), [tasks, task]);
+  const counts = useMemo(() => countStatuses(root), [root]);
+  const branches = useMemo(() => branchIds(root), [root]);
+  // Guarda o que o usuário recolheu, não o que está aberto: ramos que surgem ao vivo já chegam abertos.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const expanded = branches.filter((id) => !collapsed.has(id));
+
+  if (!task.parent_id && root.size < 2) return null;
+
+  return (
+    <Collapsible defaultOpen>
+      <CollapsibleTrigger className="h-auto border-0 bg-transparent px-0 text-sm font-medium">
+        {t("task.tree", { count: root.size })}
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="mt-2 flex flex-col gap-2">
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          {SUMMARY_ORDER.filter((status) => counts[status] > 0).map((status) => (
+            <span key={status} className={SUMMARY_TEXT[status]}>
+              {t(`task.tree.count.${status}`, { count: counts[status] })}
+            </span>
+          ))}
+        </p>
+        <div className="border-line max-h-64 overflow-y-auto rounded-lg border p-1">
+          <Tree
+            aria-label={t("task.tree.label")}
+            mode="none"
+            current={task.id}
+            expanded={expanded}
+            onExpandedChange={(next) => setCollapsed(new Set(branches.filter((id) => !next.includes(id))))}
+            className="max-w-none"
+          >
+            <TaskTreeItem node={root} currentId={task.id} />
+          </Tree>
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: string }) {
+  const { t } = useTranslation();
+  const now = useNow();
+  const { task } = node;
+  const current = task.id === currentId;
+  const branch = node.children.length > 0;
+  const nodeCost = cost(task.cost_usd);
+  const branchCost = branch && node.branchCost != null ? money(node.branchCost) : null;
+
+  return (
+    <TreeItem value={task.id} label={task.role || task.prompt}>
+      <TreeItemLabel
+        className="min-w-0 text-sm"
+        title={task.prompt}
+        render={current ? undefined : <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />}
+      >
+        {branch && (
+          <TreeItemIndicator>
+            <ChevronDownIcon aria-hidden />
+          </TreeItemIndicator>
+        )}
+        <AgentChip agent={task.agent} />
+        <span className="min-w-0 flex-1 truncate">
+          {task.role && <span className="font-medium capitalize">{task.role}: </span>}
+          <span className="text-muted-fg">{task.prompt}</span>
+        </span>
+        {current && <span className="text-muted-fg text-xs">{t("task.tree.current")}</span>}
+        <StatusBadge status={task.status} />
+        <span className="text-muted-fg hidden text-xs tabular-nums sm:inline">{duration(task, now)}</span>
+        {nodeCost && <span className="text-muted-fg text-xs tabular-nums">{nodeCost}</span>}
+        {branchCost && (
+          <span className="text-muted-fg text-xs tabular-nums">{t("task.tree.branchCost", { cost: branchCost })}</span>
+        )}
+      </TreeItemLabel>
+      {branch && (
+        <TreeGroup>
+          {node.children.map((child) => (
+            <TaskTreeItem key={child.task.id} node={child} currentId={currentId} />
+          ))}
+        </TreeGroup>
+      )}
+    </TreeItem>
+  );
+}
