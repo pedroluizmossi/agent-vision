@@ -1,0 +1,202 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "@tanstack/react-router";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { ArrowDownIcon, ArrowUpIcon, EqualIcon, HeartPulseIcon } from "lucide-react";
+import { AGENT_LABEL, type Project, type Task } from "@/api";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { count, elapsed, money, relative, shortId } from "@/lib/format";
+import { cx } from "@/lib/cx";
+import i18n from "@/lib/i18n";
+import { taskTitle } from "@/lib/task-actions";
+import {
+  HEALTH_PERIODS, change, sortGroups, summarizeHealth, validPeriod,
+  type HealthGroup, type HealthPeriod, type HealthSort, type HealthSortKey,
+} from "@/lib/project-health";
+import { useUsage } from "@/lib/daemon";
+import { AgentChip } from "./StatusBadge";
+
+const percent = (ratio: number) => `${count(Math.round(ratio * 100))}%`;
+const seconds = (s: number | null) => (s == null ? "—" : elapsed(s * 1000));
+
+/** Como os agents estão indo no projeto: números do período, comparação, agents, falhas e custo por dia. */
+export function ProjectHealth({ project, projects, tasks }: { project: Project; projects: Project[]; tasks: Task[] }) {
+  const { t } = useTranslation();
+  const [saved, setSaved] = usePersistentState<number>("av.projectHealth.period", 30);
+  const period = validPeriod(saved);
+  // O dobro do período: o anterior, de mesmo tamanho, é a base da comparação.
+  const usage = useUsage(period * 2);
+  const [sort, setSort] = useState<HealthSort>({ key: "cost", dir: "desc" });
+  const summary = useMemo(
+    () => summarizeHealth(usage.data ?? [], tasks, projects, project.id, period, new Date()),
+    [usage.data, tasks, projects, project.id, period],
+  );
+  const groupLabel = (g: HealthGroup) => `${AGENT_LABEL[g.agent]} ${g.model ?? t("usage.defaultModel")}`;
+  const rows = sortGroups(summary.groups, sort, groupLabel);
+  const toggle = (key: HealthSortKey) =>
+    setSort(sort.key === key ? { key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "group" ? "asc" : "desc" });
+  const { current, previous } = summary;
+  const now = Date.now();
+
+  return (
+    <section aria-labelledby="pv-health" className="border-line flex flex-col gap-4 rounded-lg border p-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="pv-health" className="flex items-center gap-2 text-sm font-medium">
+          <HeartPulseIcon aria-hidden className="text-muted-fg size-4" /> {t("projectHealth.title")}
+        </h2>
+        <SegmentedControl aria-label={t("usage.period")} value={String(period)}
+          onValueChange={(v) => v && setSaved(Number(v) as HealthPeriod)}>
+          <SegmentedControlIndicator />
+          {HEALTH_PERIODS.map((p) => (
+            <SegmentedControlItem key={p} value={String(p)}>{t("usage.days", { count: p })}</SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      </header>
+
+      {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
+
+      <dl aria-label={t("projectHealth.numbers")} className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <HealthNumber label={t("projectHealth.tasks")} value={count(current.tasks)}
+          delta={<Delta ratio={change(current.tasks, previous.tasks)} good={null} period={period} />} />
+        <HealthNumber label={t("projectHealth.success")} value={current.success == null ? "—" : percent(current.success)}
+          delta={<Delta points={current.success == null || previous.success == null ? null : current.success - previous.success} good="up" period={period} />} />
+        <HealthNumber label={t("projectHealth.cost")} value={money(current.cost)}
+          delta={<Delta ratio={change(current.cost, previous.cost)} good="down" period={period} />} />
+        <HealthNumber label={t("projectHealth.avgCost")} value={current.avgCost == null ? "—" : money(current.avgCost)}
+          delta={<Delta ratio={change(current.avgCost, previous.avgCost)} good="down" period={period} />} />
+        <HealthNumber label={t("projectHealth.duration")} value={seconds(current.medianDuration)}
+          delta={<Delta ratio={change(current.medianDuration, previous.medianDuration)} good="down" period={period} />} />
+      </dl>
+
+      <CostChart days={summary.days} total={current.cost} period={period} />
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <h3 id="pv-health-agents" className="text-sm font-medium">{t("projectHealth.byAgent")}</h3>
+          {rows.length === 0 ? <p className="text-muted-fg text-sm">{t("projectHealth.empty")}</p> : (
+            <div className="overflow-x-auto">
+              <table aria-labelledby="pv-health-agents" className="w-full text-left text-sm">
+                <thead className="text-muted-fg text-xs">
+                  <tr>
+                    {(["group", "tasks", "success", "cost", "duration"] as const).map((key) => (
+                      <th key={key} className={cx("py-1 font-medium", key !== "group" && "text-right")}
+                        aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+                        <button type="button" onClick={() => toggle(key)} className="hover:text-fg inline-flex items-center gap-1">
+                          {t(`projectHealth.col.${key}`)}
+                          {sort.key === key && (sort.dir === "asc"
+                            ? <ArrowUpIcon aria-hidden className="size-3" />
+                            : <ArrowDownIcon aria-hidden className="size-3" />)}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((g) => (
+                    <tr key={g.key} className="border-line border-t">
+                      <td className="py-1">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <AgentChip agent={g.agent} />
+                          <span className="truncate font-mono text-xs">{g.model ?? t("usage.defaultModel")}</span>
+                        </span>
+                      </td>
+                      <td className="py-1 text-right tabular-nums">{count(g.tasks)}</td>
+                      <td className="py-1 text-right tabular-nums">{g.success == null ? "—" : percent(g.success)}</td>
+                      <td className="py-1 text-right tabular-nums">{money(g.cost)}</td>
+                      <td className="py-1 text-right tabular-nums">{seconds(g.medianDuration)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <section aria-labelledby="pv-health-failures" className="flex flex-col gap-2">
+          <h3 id="pv-health-failures" className="text-sm font-medium">{t("projectHealth.failures")}</h3>
+          {summary.failures.length === 0 ? <p className="text-muted-fg text-sm">{t("projectHealth.noFailures")}</p> : (
+            <ul className="flex flex-col gap-1 text-sm">
+              {summary.failures.map((task) => (
+                <li key={task.id} className="flex flex-wrap items-center gap-x-2">
+                  <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="min-w-0 flex-1 truncate">{taskTitle(task)}</Link>
+                  {task.failure && <span className="text-failed text-xs">{t(`failure.${task.failure}.title`)}</span>}
+                  <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
+                  <span className="text-muted-fg text-xs">{relative(task.finished_at ?? task.created_at, now)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <p className="text-muted-fg text-xs">{t("projectHealth.hint")}</p>
+    </section>
+  );
+}
+
+function HealthNumber({ label, value, delta }: { label: string; value: string; delta: ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-muted-fg text-xs">{label}</dt>
+      <dd className="flex items-baseline gap-2">
+        <span className="text-lg font-semibold tabular-nums">{value}</span>
+        {delta}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * Variação contra o período anterior: `ratio` é relativa, `points` é diferença de proporções.
+ * `good` diz para que lado é melhora (`null`: nenhum, fica neutro).
+ */
+function Delta({ ratio, points, good, period }: { ratio?: number | null; points?: number | null; good: "up" | "down" | null; period: number }) {
+  const { t } = useTranslation();
+  const diff = ratio ?? points ?? null;
+  if (diff == null) return null;
+  const rounded = Math.round(Math.abs(diff) * 100);
+  const value = ratio != null ? `${count(rounded)}%` : t("projectHealth.points", { value: count(rounded) });
+  if (rounded === 0) {
+    return (
+      <span role="img" aria-label={t("projectHealth.same", { days: period })} title={t("projectHealth.same", { days: period })}
+        className="text-muted-fg inline-flex items-center text-xs">
+        <EqualIcon aria-hidden className="size-3" />
+      </span>
+    );
+  }
+  const up = diff > 0;
+  const label = t(up ? "projectHealth.up" : "projectHealth.down", { value, days: period });
+  const tone = good == null ? "text-muted-fg" : (up === (good === "up")) ? "text-completed" : "text-failed";
+  const Icon = up ? ArrowUpIcon : ArrowDownIcon;
+  return (
+    <span role="img" aria-label={label} title={label} className={cx("inline-flex items-center gap-0.5 text-xs tabular-nums", tone)}>
+      <Icon aria-hidden className="size-3" />
+      <span aria-hidden>{value}</span>
+    </span>
+  );
+}
+
+function CostChart({ days, total, period }: { days: { day: string; cost: number }[]; total: number; period: number }) {
+  const { t } = useTranslation();
+  const max = Math.max(0, ...days.map((d) => d.cost));
+  const dayFormat = new Intl.DateTimeFormat(i18n.resolvedLanguage, { day: "numeric", month: "short" });
+  const width = days.length * 10;
+  const height = 40;
+  return (
+    <figure className="flex flex-col gap-1">
+      <figcaption className="text-muted-fg text-xs">{t("projectHealth.chart")}</figcaption>
+      <svg role="img" aria-label={t("projectHealth.chartLabel", { total: money(total), days: period })}
+        viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-12 w-full">
+        <line x1={0} x2={width} y1={height - 0.5} y2={height - 0.5} className="stroke-line" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        {max > 0 && days.map((d, i) => {
+          const h = (d.cost / max) * (height - 2);
+          return (
+            <rect key={d.day} x={i * 10 + 1} y={height - h} width={8} height={h} className="fill-primary">
+              <title>{`${dayFormat.format(new Date(`${d.day}T12:00:00`))}: ${money(d.cost)}`}</title>
+            </rect>
+          );
+        })}
+      </svg>
+    </figure>
+  );
+}

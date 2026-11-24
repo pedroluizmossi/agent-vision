@@ -209,6 +209,15 @@ comandos) junta num lugar o estado do git, quantas tarefas rodam, aguardam revis
 custo dos últimos 30 dias, as tarefas ativas e as terminadas há pouco, as sessões locais e os modelos
 de tarefa ligados ao projeto, com atalhos para o quadro e para delegar ali. **Commits recentes** mostra o histórico da branch atual e marca os commits que vieram de tarefas mescladas, com link para cada tarefa.
 
+O bloco **Saúde do projeto** responde como os agents estão indo ali, em 7, 30 ou 90 dias (a escolha
+fica em `av.projectHealth.period`): tarefas, taxa de sucesso (concluídas ÷ terminadas), custo total,
+custo médio por tarefa concluída e duração mediana, cada um com uma seta que compara com o período
+anterior de mesmo tamanho (verde quando melhorou, vermelha quando piorou). Abaixo vêm o custo por dia
+num minigráfico, uma tabela por agent e modelo (tarefas, sucesso, custo e duração mediana, ordenável
+por coluna) e as **Falhas recentes**, até cinco, com a causa provável quando o daemon a reconheceu.
+Tarefas e custo vêm de `GET /api/stats/usage` e cobrem o período inteiro; sucesso, duração e falhas
+usam as tarefas já carregadas no app.
+
 **Todas as tarefas** (`#/tasks`, pela paleta de comandos) é uma tabela com data, estado, agent, tempo e
 custo, ordenável por coluna (a ordem fica em `av.taskTable`), com as subtarefas opcionais e
 "carregar mais" para as antigas. A barra de filtros recorta por estado e agent (vários de cada),
