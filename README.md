@@ -299,9 +299,14 @@ instaladas: o mesmo pedido vai para cada uma, todas isoladas em worktrees (exige
 com commit), e a comparação abre em seguida. Os outros agents usam o modelo padrão da própria CLI.
 
 **Comparar** aparece na tela de uma tarefa que tem um reenvio ou outra tarefa com o mesmo prompt
-e abre `#/compare?a=&b=`: as duas lado a lado com agent, modelo, estado, tempo, custo, mensagens e
-resultado, e, se rodaram em worktrees, a lista de arquivos que cada uma alterou. Dá para trocar
-qualquer um dos lados por outra tarefa recente.
+e abre a comparação, `#/compare?ids=<id>,<id>,…` (até quatro tarefas; links antigos `?a=&b=`
+continuam valendo). Depois de mandar o mesmo pedido para várias CLIs, a comparação abre com todas.
+Cada tarefa vira uma coluna com agent, modelo, estado, tempo, custo, mensagens e resultado; dá para
+trocar a tarefa de uma coluna, remover colunas e **Adicionar tarefa**. Se rodaram em worktrees, a
+tabela de arquivos mostra o +/− de cada uma, e os destaques dizem qual custou menos, qual levou
+menos tempo e qual mudou menos linhas. **Mesclar esta** (numa tarefa concluída com worktree aberta)
+pede confirmação e mescla a escolhida; em seguida, **Descartar as outras** apaga as worktrees das
+tentativas que sobraram.
 
 **Abrir no editor**, na tela da tarefa e na visão do projeto, pede ao daemon que abra a pasta (a
 worktree da tarefa, se ainda existir) no seu editor (`AV_EDITOR`, padrão `code`). Só pastas de tarefas e
