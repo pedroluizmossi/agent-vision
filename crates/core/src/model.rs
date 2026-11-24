@@ -149,6 +149,13 @@ pub struct Task {
     pub summary: Option<String>,
     /// Tarefa de origem quando esta é um reenvio.
     pub retry_of: Option<Uuid>,
+    /// Quantas instruções a tarefa já recebeu (a inicial conta como 1).
+    #[serde(default = "one")]
+    pub turns: u32,
+}
+
+fn one() -> u32 {
+    1
 }
 
 /// Evento normalizado, independente da CLI que o produziu.
@@ -157,6 +164,10 @@ pub struct Task {
 pub enum EventKind {
     Status {
         status: TaskStatus,
+    },
+    /// Instrução enviada ao agent: a inicial ou uma continuação da conversa.
+    UserMessage {
+        text: String,
     },
     SessionStarted {
         session_id: String,

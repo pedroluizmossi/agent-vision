@@ -191,6 +191,9 @@ pub fn event(ev: &TaskEvent) {
             .dimmed()
         ),
         EventKind::Message { text } => println!("{time} {text}"),
+        EventKind::UserMessage { text } => {
+            println!("{time} {} {}", "você:".magenta().bold(), one_line(text, 200))
+        }
         EventKind::Thinking { text } => {
             println!("{time} {}", format!("pensando: {}", one_line(text, 160)).dimmed().italic())
         }

@@ -1,37 +1,46 @@
-import { useState, type FormEvent } from "react";
-import { SendIcon, TriangleAlertIcon } from "lucide-react";
-import { api, type AgentInfo, type AgentKind, type Autonomy, type Task } from "@/api";
-import { Button } from "@/components/ui/button";
+import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  Autocomplete,
+  AutocompleteContent,
+  AutocompleteInput,
+  AutocompleteItem,
+  AutocompleteLabel,
+  AutocompleteList,
+} from "@ui-sdk/react/autocomplete";
+import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
+  DialogBackdrop,
+  DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
-  DialogHeader,
+  DialogShortcut,
   DialogTitle,
-} from "@/components/ui/dialog";
+  DialogTrigger,
+} from "@ui-sdk/react/dialog";
 import {
   Field,
   FieldDescription,
   FieldError,
-  FieldGroup,
   FieldLabel,
-} from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { Textarea } from "@/components/ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { usePersistentState } from "@/hooks/use-orchestrator";
-import { cn } from "@/lib/utils";
+  FieldLegend,
+  FieldSet,
+} from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import {
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { toast } from "@ui-sdk/react/toast";
+import type { AgentKind, Autonomy } from "@/api";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useAgents, useSubmitTask } from "@/lib/daemon";
 
-const ROLE_SUGGESTIONS = [
-  "implementador",
-  "revisor",
-  "testador",
-  "documentador",
-  "pesquisador",
-  "arquiteto",
-];
+const ROLES = ["implementador", "revisor", "testador", "documentador", "pesquisador", "arquiteto"];
 
 const AUTONOMY: { id: Autonomy; label: string; hint: string }[] = [
   { id: "read_only", label: "Somente leitura", hint: "Analisa e planeja, sem alterar arquivos." },
@@ -39,14 +48,11 @@ const AUTONOMY: { id: Autonomy; label: string; hint: string }[] = [
   { id: "full", label: "Total", hint: "Sem sandbox nem aprovações. Use com cuidado." },
 ];
 
-interface Props {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  agents: AgentInfo[];
-  onCreated: (t: Task) => void;
-}
-
-export function DelegateDialog({ open, onOpenChange, agents, onCreated }: Props) {
+export function DelegateDialog({ disabled }: { disabled: boolean }) {
+  const navigate = useNavigate();
+  const { data: agents = [] } = useAgents();
+  const submitTask = useSubmitTask();
+  const [open, setOpen] = useState(false);
   const [agent, setAgent] = usePersistentState<AgentKind>("av.agent", "claude_code");
   const [cwd, setCwd] = usePersistentState("av.cwd", "~");
   const [autonomy, setAutonomy] = usePersistentState<Autonomy>("av.autonomy", "edit");
@@ -54,18 +60,15 @@ export function DelegateDialog({ open, onOpenChange, agents, onCreated }: Props)
   const [model, setModel] = useState("");
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
 
-  const selectedAgent = agents.find((a) => a.kind === agent);
-  const canSubmit = prompt.trim() !== "" && !sending && selectedAgent?.available !== false;
+  const selected = agents.find((a) => a.kind === agent);
+  const canSubmit = prompt.trim() !== "" && !submitTask.isPending && selected?.available !== false;
 
-  const submit = async (e?: FormEvent) => {
-    e?.preventDefault();
+  const submit = async () => {
     if (!canSubmit) return;
-    setSending(true);
     setError(null);
     try {
-      const task = await api.submit({
+      const task = await submitTask.mutateAsync({
         agent,
         prompt,
         cwd,
@@ -76,148 +79,146 @@ export function DelegateDialog({ open, onOpenChange, agents, onCreated }: Props)
       setPrompt("");
       setRole("");
       setModel("");
-      onCreated(task);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSending(false);
+      setOpen(false);
+      toast.success("Tarefa delegada", { description: task.role ?? task.prompt.slice(0, 80) });
+      void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
+    } catch (e) {
+      setError((e as Error).message);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <form onSubmit={submit} className="flex flex-col gap-6">
-          <DialogHeader>
-            <DialogTitle>Delegar tarefa</DialogTitle>
-            <DialogDescription>
-              Escolha o agent, a função e o que ele deve fazer. Você acompanha tudo ao vivo.
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger shortcut="n" disabled={disabled} className="bg-primary text-primary-fg border-primary">
+        <PlusIcon /> Delegar tarefa <DialogShortcut className="opacity-70" />
+      </DialogTrigger>
+      <DialogBackdrop />
+      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto">
+        <form
+          className="flex flex-col gap-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <div className="flex flex-col gap-1">
+            <DialogTitle className="text-lg font-semibold">Delegar tarefa</DialogTitle>
+            <DialogDescription className="text-muted-fg text-sm">
+              Escolha o agent, a função e o que ele deve fazer. Depois é só acompanhar e continuar a
+              conversa.
             </DialogDescription>
-          </DialogHeader>
+          </div>
 
-          <FieldGroup>
-            <Field>
-              <FieldLabel>Agent</FieldLabel>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                spacing={2}
-                value={agent}
-                onValueChange={(v) => v && setAgent(v as AgentKind)}
-                className="w-full"
-              >
-                {agents.map((a) => (
-                  <ToggleGroupItem
-                    key={a.kind}
-                    value={a.kind}
-                    disabled={!a.available}
-                    className="h-auto flex-1 flex-col items-start gap-0.5 px-3 py-2"
-                  >
-                    <span className="font-medium">{a.label}</span>
-                    <span className="text-muted-foreground font-mono text-xs">
-                      {a.available ? a.binary : "não instalado"}
-                    </span>
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </Field>
+          <FieldSet>
+            <FieldLegend>Agent</FieldLegend>
+            <SegmentedControl
+              aria-label="Agent"
+              value={agent}
+              onValueChange={(v) => v && setAgent(v as AgentKind)}
+              className="w-full"
+            >
+              <SegmentedControlIndicator />
+              {agents.map((a) => (
+                <SegmentedControlItem
+                  key={a.kind}
+                  value={a.kind}
+                  disabled={!a.available}
+                  className="h-auto flex-1 flex-col gap-0 py-1.5"
+                >
+                  <span className="font-medium">{a.label}</span>
+                  <span className="text-muted-fg font-mono text-xs">
+                    {a.available ? a.binary : "não instalado"}
+                  </span>
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          </FieldSet>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="role">Função</FieldLabel>
-                <Input
-                  id="role"
-                  list="role-suggestions"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  placeholder="ex.: revisor"
-                />
-                <datalist id="role-suggestions">
-                  {ROLE_SUGGESTIONS.map((r) => (
-                    <option key={r} value={r} />
-                  ))}
-                </datalist>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="model">Modelo</FieldLabel>
-                <Input
-                  id="model"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={agent === "claude_code" ? "padrão (ex.: sonnet)" : "padrão (ex.: gpt-5)"}
-                />
-              </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {/* A raiz do Autocomplete não renderiza elemento; o div imita o layout do Field. */}
+            <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
+              <Autocomplete value={role} onValueChange={setRole} openOnFocus>
+                <AutocompleteLabel>Função</AutocompleteLabel>
+                <AutocompleteInput placeholder="ex.: revisor" className="w-full" />
+                <AutocompleteContent>
+                  <AutocompleteList>
+                    {ROLES.map((r) => (
+                      <AutocompleteItem key={r} value={r}>
+                        {r}
+                      </AutocompleteItem>
+                    ))}
+                  </AutocompleteList>
+                </AutocompleteContent>
+              </Autocomplete>
             </div>
-
             <Field>
-              <FieldLabel htmlFor="cwd">Diretório de trabalho</FieldLabel>
+              <FieldLabel>Modelo</FieldLabel>
               <Input
-                id="cwd"
-                value={cwd}
-                onChange={(e) => setCwd(e.target.value)}
-                spellCheck={false}
-                className="font-mono text-xs"
+                value={model}
+                onValueChange={setModel}
+                placeholder={agent === "claude_code" ? "padrão (ex.: sonnet)" : "padrão (ex.: gpt-5)"}
               />
             </Field>
+          </div>
 
-            <Field>
-              <FieldLabel>Autonomia</FieldLabel>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                value={autonomy}
-                onValueChange={(v) => v && setAutonomy(v as Autonomy)}
-                className="w-full"
-              >
-                {AUTONOMY.map((a) => (
-                  <ToggleGroupItem key={a.id} value={a.id} className="flex-1">
-                    {a.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              <FieldDescription
-                className={cn(autonomy === "full" && "text-cancelled flex items-center gap-1.5")}
-              >
-                {autonomy === "full" && <TriangleAlertIcon className="size-3.5" />}
-                {AUTONOMY.find((a) => a.id === autonomy)?.hint}
-              </FieldDescription>
-            </Field>
+          <Field>
+            <FieldLabel>Diretório de trabalho</FieldLabel>
+            <Input value={cwd} onValueChange={setCwd} spellCheck={false} className="font-mono text-xs" />
+          </Field>
 
-            <Field data-invalid={!!error || undefined}>
-              <FieldLabel htmlFor="prompt">Instruções</FieldLabel>
-              <Textarea
-                id="prompt"
-                autoFocus
-                rows={6}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void submit();
-                }}
-                placeholder="O que esse agent deve fazer?"
-                className="min-h-32"
-              />
-              {error && <FieldError>{error}</FieldError>}
-            </Field>
-          </FieldGroup>
+          <FieldSet>
+            <FieldLegend>Autonomia</FieldLegend>
+            <SegmentedControl
+              aria-label="Autonomia"
+              value={autonomy}
+              onValueChange={(v) => v && setAutonomy(v as Autonomy)}
+              className="w-full"
+            >
+              <SegmentedControlIndicator />
+              {AUTONOMY.map((a) => (
+                <SegmentedControlItem key={a.id} value={a.id} className="flex-1">
+                  {a.label}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+            <FieldDescription
+              className={autonomy === "full" ? "text-cancelled flex items-center gap-1.5" : undefined}
+            >
+              {autonomy === "full" && <TriangleAlertIcon className="size-3.5" />}
+              {AUTONOMY.find((a) => a.id === autonomy)?.hint}
+            </FieldDescription>
+          </FieldSet>
 
-          <DialogFooter className="items-center sm:justify-between">
-            <span className="text-muted-foreground hidden items-center gap-1.5 text-xs sm:flex">
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>Enter</Kbd>
-              </KbdGroup>
-              para enviar
-            </span>
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={!canSubmit}>
-                <SendIcon /> {sending ? "Delegando…" : "Delegar"}
-              </Button>
-            </div>
-          </DialogFooter>
+          <Field invalid={error != null}>
+            <FieldLabel>Instruções</FieldLabel>
+            <Textarea
+              autoFocus
+              rows={6}
+              value={prompt}
+              onValueChange={setPrompt}
+              submitShortcut="mod+enter"
+              required
+              placeholder="O que esse agent deve fazer?"
+              className="min-h-32"
+            />
+            {error ? (
+              <FieldError match>{error}</FieldError>
+            ) : (
+              <FieldDescription>Ctrl+Enter envia.</FieldDescription>
+            )}
+          </Field>
+
+          <div className="flex justify-end gap-2">
+            <DialogClose>Cancelar</DialogClose>
+            <Button
+              type="submit"
+              disabled={!canSubmit}
+              className="bg-primary text-primary-fg border-primary"
+              data-agent-confirm={`Inicia o ${selected?.label ?? "agent"} em ${cwd} com autonomia "${AUTONOMY.find((a) => a.id === autonomy)?.label}"`}
+            >
+              <SendIcon /> {submitTask.isPending ? "Delegando…" : "Delegar"}
+            </Button>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

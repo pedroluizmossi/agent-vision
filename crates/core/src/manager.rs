@@ -13,7 +13,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
-use crate::adapters::{self, ParseState};
+use crate::adapters::{self, ParseState, Turn};
 use crate::model::{
     AgentInfo, AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskSpec, TaskStatus,
 };
@@ -27,6 +27,8 @@ pub enum ManagerError {
     Invalid(String),
     #[error("a tarefa {0} não está em execução")]
     NotRunning(Uuid),
+    #[error("a tarefa {0} ainda está em execução")]
+    Busy(Uuid),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -131,6 +133,33 @@ impl Manager {
         self.submit_inner(original.spec, Some(id))
     }
 
+    /// Continua a conversa de uma tarefa parada, retomando a sessão da CLI.
+    pub fn send_message(&self, id: Uuid, text: String) -> Result<Task> {
+        if text.trim().is_empty() {
+            return Err(ManagerError::Invalid("a mensagem não pode ser vazia".into()));
+        }
+        let mut task = self.get_task(id)?;
+        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
+            return Err(ManagerError::Busy(id));
+        }
+        let session = task.session_id.clone().ok_or_else(|| {
+            ManagerError::Invalid("a tarefa não registrou sessão; não há como continuar".into())
+        })?;
+        let program = self.program_for(task.spec.agent)?;
+
+        task.status = TaskStatus::Queued;
+        task.finished_at = None;
+        task.exit_code = None;
+        task.summary = None;
+        task.turns += 1;
+        let seq = self.inner.store.last_seq(id)?;
+        let turn = Turn {
+            prompt: text,
+            resume: Some(session),
+        };
+        Ok(self.start(task, program, turn, seq)?)
+    }
+
     pub fn cancel(&self, id: Uuid) -> Result<()> {
         self.get_task(id)?;
         let tx = self
@@ -160,13 +189,8 @@ impl Manager {
             .map_err(anyhow::Error::from)?
             .display()
             .to_string();
-        let program = self.resolve_binary(spec.agent).ok_or_else(|| {
-            ManagerError::Invalid(format!(
-                "`{}` não foi encontrado no PATH do daemon (ou defina {})",
-                spec.agent.binary(),
-                binary_env_var(spec.agent)
-            ))
-        })?;
+        let program = self.program_for(spec.agent)?;
+        let turn = Turn::first(&spec);
 
         let task = Task {
             id: Uuid::new_v4(),
@@ -180,7 +204,12 @@ impl Manager {
             cost_usd: None,
             summary: None,
             retry_of,
+            turns: 1,
         };
+        Ok(self.start(task, program, turn, 0)?)
+    }
+
+    fn start(&self, task: Task, program: PathBuf, turn: Turn, seq: u64) -> anyhow::Result<Task> {
         self.inner.store.save_task(&task)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
@@ -194,10 +223,21 @@ impl Manager {
         let runner = Runner {
             mgr: self.clone(),
             task: task.clone(),
-            seq: 0,
+            seq,
+            turn,
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
+    }
+
+    fn program_for(&self, kind: AgentKind) -> Result<PathBuf> {
+        self.resolve_binary(kind).ok_or_else(|| {
+            ManagerError::Invalid(format!(
+                "`{}` não foi encontrado no PATH do daemon (ou defina {})",
+                kind.binary(),
+                binary_env_var(kind)
+            ))
+        })
     }
 
     fn resolve_binary(&self, kind: AgentKind) -> Option<PathBuf> {
@@ -213,11 +253,12 @@ impl Manager {
     }
 }
 
-/// Executa uma tarefa do início ao fim.
+/// Executa um turno de uma tarefa, do início ao fim.
 struct Runner {
     mgr: Manager,
     task: Task,
     seq: u64,
+    turn: Turn,
 }
 
 impl Runner {
@@ -249,7 +290,7 @@ impl Runner {
         program: PathBuf,
         cancel: &mut oneshot::Receiver<()>,
     ) -> anyhow::Result<(TaskStatus, Option<i32>, Option<String>)> {
-        let inv = adapters::build_invocation(&self.task.spec, program);
+        let inv = adapters::build_invocation(&self.task.spec, program, &self.turn);
         let mut cmd = Command::new(&inv.program);
         cmd.args(&inv.args)
             .current_dir(&self.task.spec.cwd)
@@ -263,6 +304,9 @@ impl Runner {
         #[cfg(unix)]
         cmd.process_group(0);
 
+        self.emit(EventKind::UserMessage {
+            text: self.turn.prompt.clone(),
+        });
         let mut child = cmd.spawn()?;
         self.task.started_at = Some(Utc::now());
         self.set_status(TaskStatus::Running);
@@ -336,8 +380,9 @@ impl Runner {
                 if let Some(t) = text {
                     self.task.summary = Some(t.clone());
                 }
-                if cost_usd.is_some() {
-                    self.task.cost_usd = *cost_usd;
+                // Cada turno é um processo novo e reporta o próprio custo.
+                if let Some(c) = cost_usd {
+                    self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + c);
                 }
                 changed = true;
             }

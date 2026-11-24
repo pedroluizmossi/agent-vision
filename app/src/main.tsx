@@ -1,21 +1,25 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "@/App";
-import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider } from "@tanstack/react-router";
+import { Toast, ToastClose, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
+import { queryClient } from "@/lib/daemon";
+import { router } from "@/router";
 import "@/index.css";
-
-// Tema segue o sistema (o shadcn usa a classe .dark).
-const dark = window.matchMedia("(prefers-color-scheme: dark)");
-const applyTheme = () => document.documentElement.classList.toggle("dark", dark.matches);
-applyTheme();
-dark.addEventListener("change", applyTheme);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <TooltipProvider>
-      <App />
-      <Toaster position="bottom-right" />
-    </TooltipProvider>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+      <ToastRegion side="bottom" align="end">
+        {() => (
+          <Toast>
+            <ToastTitle />
+            <ToastDescription />
+            <ToastClose aria-label="Fechar notificação" />
+          </Toast>
+        )}
+      </ToastRegion>
+    </QueryClientProvider>
   </StrictMode>,
 );

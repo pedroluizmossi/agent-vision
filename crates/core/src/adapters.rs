@@ -19,10 +19,26 @@ pub struct Invocation {
     pub stdin: String,
 }
 
-pub fn build_invocation(spec: &TaskSpec, program: PathBuf) -> Invocation {
+/// Um turno da conversa: a instrução e, a partir do segundo, a sessão a retomar.
+#[derive(Debug, Clone)]
+pub struct Turn {
+    pub prompt: String,
+    pub resume: Option<String>,
+}
+
+impl Turn {
+    pub fn first(spec: &TaskSpec) -> Self {
+        Self {
+            prompt: spec.prompt.clone(),
+            resume: None,
+        }
+    }
+}
+
+pub fn build_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
     match spec.agent {
-        AgentKind::ClaudeCode => claude_invocation(spec, program),
-        AgentKind::Codex => codex_invocation(spec, program),
+        AgentKind::ClaudeCode => claude_invocation(spec, program, turn),
+        AgentKind::Codex => codex_invocation(spec, program, turn),
     }
 }
 
@@ -50,10 +66,13 @@ pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<E
 
 // ---------------------------------------------------------------- Claude Code
 
-fn claude_invocation(spec: &TaskSpec, program: PathBuf) -> Invocation {
+fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
     let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose"]
         .map(String::from)
         .to_vec();
+    if let Some(session) = &turn.resume {
+        args.extend(["--resume".into(), session.clone()]);
+    }
     match spec.autonomy {
         Autonomy::ReadOnly => args.extend(["--permission-mode".into(), "plan".into()]),
         Autonomy::Edit => args.extend(["--permission-mode".into(), "acceptEdits".into()]),
@@ -68,7 +87,7 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf) -> Invocation {
     Invocation {
         program,
         args,
-        stdin: spec.prompt.clone(),
+        stdin: turn.prompt.clone(),
     }
 }
 
@@ -123,28 +142,46 @@ fn parse_claude(v: &Value) -> Vec<EventKind> {
 
 // ---------------------------------------------------------------------- Codex
 
-fn codex_invocation(spec: &TaskSpec, program: PathBuf) -> Invocation {
-    let mut args: Vec<String> = vec![
-        "exec".into(),
-        "--json".into(),
-        "--skip-git-repo-check".into(),
-        "-C".into(),
-        spec.cwd.clone(),
-    ];
-    match spec.autonomy {
-        Autonomy::ReadOnly => args.extend(["-s".into(), "read-only".into()]),
-        Autonomy::Edit => args.extend(["-s".into(), "workspace-write".into()]),
-        Autonomy::Full => args.push("--dangerously-bypass-approvals-and-sandbox".into()),
+fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
+    // `exec resume` não aceita -s nem -C: a sandbox vai por config e o
+    // diretório vem do current_dir do processo.
+    let mut args: Vec<String> = match &turn.resume {
+        None => vec![
+            "exec".into(),
+            "--json".into(),
+            "--skip-git-repo-check".into(),
+            "-C".into(),
+            spec.cwd.clone(),
+        ],
+        Some(_) => vec![
+            "exec".into(),
+            "resume".into(),
+            "--json".into(),
+            "--skip-git-repo-check".into(),
+        ],
+    };
+    let sandbox = match spec.autonomy {
+        Autonomy::ReadOnly => Some("read-only"),
+        Autonomy::Edit => Some("workspace-write"),
+        Autonomy::Full => None,
+    };
+    match (sandbox, &turn.resume) {
+        (None, _) => args.push("--dangerously-bypass-approvals-and-sandbox".into()),
+        (Some(mode), None) => args.extend(["-s".into(), mode.into()]),
+        (Some(mode), Some(_)) => args.extend(["-c".into(), format!("sandbox_mode=\"{mode}\"")]),
     }
     if let Some(model) = non_empty(&spec.model) {
         args.extend(["-m".into(), model.to_string()]);
     }
+    if let Some(session) = &turn.resume {
+        args.push(session.clone());
+    }
     // "-" = ler instruções do stdin.
     args.push("-".into());
 
-    let stdin = match non_empty(&spec.role) {
-        Some(role) => format!("{}\n\n{}", role_instruction(role), spec.prompt),
-        None => spec.prompt.clone(),
+    let stdin = match (non_empty(&spec.role), &turn.resume) {
+        (Some(role), None) => format!("{}\n\n{}", role_instruction(role), turn.prompt),
+        _ => turn.prompt.clone(),
     };
     Invocation {
         program,
@@ -315,7 +352,8 @@ mod tests {
 
     #[test]
     fn claude_invocation_uses_stdin_and_stream_json() {
-        let inv = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into());
+        let s = spec(AgentKind::ClaudeCode);
+        let inv = build_invocation(&s, "claude".into(), &Turn::first(&s));
         assert_eq!(inv.stdin, "--faça algo");
         assert!(inv.args.windows(2).any(|w| w == ["--output-format", "stream-json"]));
         assert!(inv.args.windows(2).any(|w| w == ["--permission-mode", "acceptEdits"]));
@@ -324,10 +362,30 @@ mod tests {
 
     #[test]
     fn codex_invocation_reads_prompt_from_stdin() {
-        let inv = build_invocation(&spec(AgentKind::Codex), "codex".into());
+        let s = spec(AgentKind::Codex);
+        let inv = build_invocation(&s, "codex".into(), &Turn::first(&s));
         assert_eq!(inv.args.last().unwrap(), "-");
         assert!(inv.args.windows(2).any(|w| w == ["-s", "workspace-write"]));
         assert!(inv.stdin.contains("revisor") && inv.stdin.ends_with("--faça algo"));
+    }
+
+    #[test]
+    fn resume_continues_the_session() {
+        let turn = Turn {
+            prompt: "e agora?".into(),
+            resume: Some("sess-9".into()),
+        };
+        let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
+        assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
+        assert_eq!(claude.stdin, "e agora?");
+
+        let codex = build_invocation(&spec(AgentKind::Codex), "codex".into(), &turn);
+        assert_eq!(&codex.args[..2], ["exec", "resume"]);
+        assert!(!codex.args.contains(&"-C".to_string()));
+        assert!(codex.args.contains(&r#"sandbox_mode="workspace-write""#.to_string()));
+        assert_eq!(&codex.args[codex.args.len() - 2..], ["sess-9", "-"]);
+        // O papel só é anunciado no primeiro turno.
+        assert_eq!(codex.stdin, "e agora?");
     }
 
     #[test]

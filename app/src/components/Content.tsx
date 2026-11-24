@@ -1,0 +1,68 @@
+import { useState } from "react";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { Streamdown } from "streamdown";
+import { Button } from "@ui-sdk/react/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import { useHighlightedCode } from "@/hooks/use-highlighted-code";
+import { cx } from "@/lib/cx";
+
+export function Markdown({ text, className }: { text: string; className?: string }) {
+  return (
+    <Streamdown className={cx("text-sm leading-relaxed [&>*:first-child]:mt-0", className)}>
+      {text}
+    </Streamdown>
+  );
+}
+
+export function CodeBlock({
+  value,
+  language,
+  error,
+  label,
+}: {
+  value: string;
+  language: string;
+  error?: boolean;
+  label: string;
+}) {
+  const lines = useHighlightedCode(value, language);
+  const [copied, setCopied] = useState(false);
+  return (
+    <figure
+      className={cx(
+        "group relative overflow-hidden rounded-lg border text-xs",
+        error ? "border-danger/50 text-danger" : "border-input",
+      )}
+    >
+      <figcaption className="sr-only">{label}</figcaption>
+      <pre className="max-h-80 overflow-auto px-3 py-2.5 font-mono leading-relaxed whitespace-pre-wrap break-words">
+        <code>
+          {lines.map((line, i) => (
+            // Linhas não têm identidade além da posição no bloco.
+            <span key={i} className="block min-h-lh">
+              {line}
+            </span>
+          ))}
+        </code>
+      </pre>
+      <Tooltip closeOnPress={false}>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label={`Copiar ${label}`}
+              className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              onClick={async () => {
+                await navigator.clipboard.writeText(value);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              }}
+            />
+          }
+        >
+          {copied ? <CheckIcon /> : <CopyIcon />}
+        </TooltipTrigger>
+        <TooltipContent>{copied ? "Copiado" : "Copiar"}</TooltipContent>
+      </Tooltip>
+    </figure>
+  );
+}

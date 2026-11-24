@@ -24,10 +24,12 @@ export interface Task extends TaskSpec {
   cost_usd: number | null;
   summary: string | null;
   retry_of: string | null;
+  turns: number;
 }
 
 export type EventKind =
   | { type: "status"; status: TaskStatus }
+  | { type: "user_message"; text: string }
   | { type: "session_started"; session_id: string; model: string | null }
   | { type: "message"; text: string }
   | { type: "thinking"; text: string }
@@ -85,6 +87,8 @@ export const api = {
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
+  sendMessage: (id: string, text: string) =>
+    request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
   wsUrl: () => `ws://${DAEMON_ADDR}/api/ws`,
 };
 

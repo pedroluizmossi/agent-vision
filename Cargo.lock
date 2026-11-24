@@ -13,6 +13,8 @@ name = "agent-vision-app"
 version = "0.1.0"
 dependencies = [
  "av-daemon",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tracing",

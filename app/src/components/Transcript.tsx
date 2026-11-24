@@ -1,0 +1,236 @@
+import type { MessagePart, UIMessage } from "@tanstack/ai";
+import {
+  AlertTriangleIcon,
+  BrainIcon,
+  CheckCircle2Icon,
+  FilePenIcon,
+  GlobeIcon,
+  InfoIcon,
+  TerminalIcon,
+  WrenchIcon,
+  XCircleIcon,
+} from "lucide-react";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { cx } from "@/lib/cx";
+import { cost, timeOfDay, toolSummary } from "@/lib/format";
+import { turnOf, type TechnicalLine } from "@/lib/transcript";
+import { CodeBlock, Markdown } from "./Content";
+
+type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
+type ToolResult = Extract<MessagePart, { type: "tool-result" }>;
+
+const TOOL_ICONS: Record<string, typeof WrenchIcon> = {
+  Bash: TerminalIcon,
+  shell: TerminalIcon,
+  Edit: FilePenIcon,
+  Write: FilePenIcon,
+  MultiEdit: FilePenIcon,
+  file_change: FilePenIcon,
+  WebFetch: GlobeIcon,
+  WebSearch: GlobeIcon,
+  web_search: GlobeIcon,
+};
+
+interface Props {
+  messages: ReadonlyArray<UIMessage>;
+  running: boolean;
+  showTechnical: boolean;
+}
+
+export function Transcript({ messages, running, showTechnical }: Props) {
+  const lastAssistant = messages.findLast((m) => m.role === "assistant")?.id;
+  return (
+    <ol className="flex flex-col gap-5" aria-label="Conversa com o agent">
+      {messages.map((m) => (
+        <li key={m.id}>
+          {m.role === "user" ? (
+            <UserMessage message={m} />
+          ) : (
+            <AssistantMessage
+              message={m}
+              running={running && m.id === lastAssistant}
+              showTechnical={showTechnical}
+            />
+          )}
+        </li>
+      ))}
+      {running && messages.at(-1)?.role === "user" && (
+        <li className="text-running text-sm">Iniciando…</li>
+      )}
+    </ol>
+  );
+}
+
+function UserMessage({ message }: { message: UIMessage }) {
+  const text = message.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
+  return (
+    <div className="flex justify-end">
+      <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+        {text}
+      </div>
+    </div>
+  );
+}
+
+function AssistantMessage({
+  message,
+  running,
+  showTechnical,
+}: {
+  message: UIMessage;
+  running: boolean;
+  showTechnical: boolean;
+}) {
+  const results = new Map<string, ToolResult>();
+  for (const p of message.parts) if (p.type === "tool-result") results.set(p.toolCallId, p);
+  const calls = new Set(
+    message.parts.filter((p): p is ToolCall => p.type === "tool-call").map((p) => p.id),
+  );
+  const turn = turnOf(message);
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {message.parts.map((part, i) => {
+        // Partes não têm id próprio; texto e raciocínio só existem pela posição.
+        const key = part.type === "tool-call" ? part.id : `${part.type}-${i}`;
+        switch (part.type) {
+          case "text":
+            return <Markdown key={key} text={part.content} />;
+          case "thinking":
+            return (
+              <Activity key={key} icon={<BrainIcon />} title="Raciocínio">
+                <Markdown text={part.content} className="text-muted-fg" />
+              </Activity>
+            );
+          case "tool-call":
+            return (
+              <ToolActivity key={key} call={part} result={results.get(part.id)} running={running} />
+            );
+          case "tool-result":
+            return calls.has(part.toolCallId) ? null : (
+              <ToolActivity key={key} result={part} running={false} />
+            );
+          default:
+            return null;
+        }
+      })}
+
+      {showTechnical &&
+        turn?.technical.map((line) => <TechnicalRow key={line.seq} line={line} />)}
+
+      {!showTechnical &&
+        turn?.errors.map((error) => (
+          <p key={error} className="text-failed flex items-center gap-2 text-sm">
+            <AlertTriangleIcon className="size-4 shrink-0" />
+            {error}
+          </p>
+        ))}
+
+      {turn?.outcome && (
+        <p
+          className={cx(
+            "flex items-center gap-2 text-sm",
+            turn.outcome.isError ? "text-failed" : "text-completed",
+          )}
+        >
+          {turn.outcome.isError ? (
+            <XCircleIcon className="size-4" />
+          ) : (
+            <CheckCircle2Icon className="size-4" />
+          )}
+          {turn.outcome.isError ? "Terminou com erro" : "Concluído"}
+          {turn.outcome.costUsd != null && (
+            <span className="text-muted-fg tabular-nums">{cost(turn.outcome.costUsd)}</span>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Activity({
+  icon,
+  title,
+  detail,
+  tone,
+  children,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  detail?: string;
+  tone?: "running" | "error";
+  children: React.ReactNode;
+}) {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger
+        className={cx(
+          "flex h-auto max-w-full min-w-0 items-center gap-2 rounded-md border-0 bg-transparent px-0 py-0.5 text-left text-sm [&_svg]:size-4 [&_svg]:shrink-0",
+          tone === "error" ? "text-failed" : "text-muted-fg hover:text-fg",
+          tone === "running" && "animate-pulse motion-reduce:animate-none",
+        )}
+      >
+        {icon}
+        <span className="text-fg font-medium">{title}</span>
+        {detail && <span className="min-w-0 truncate font-mono text-xs"> {detail}</span>}
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="border-line mt-2 ml-2 flex flex-col gap-2 border-l pl-4">
+        {children}
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+function ToolActivity({
+  call,
+  result,
+  running,
+}: {
+  call?: ToolCall;
+  result?: ToolResult;
+  running: boolean;
+}) {
+  const name = call?.name ?? "resultado";
+  const Icon = TOOL_ICONS[name] ?? WrenchIcon;
+  const failed = result?.state === "error";
+  const summary = call ? toolSummary(call.input) : "";
+  const isShell = name === "Bash" || name === "shell";
+  const output = typeof result?.content === "string" ? result.content : JSON.stringify(result?.content);
+
+  return (
+    <Activity
+      icon={<Icon />}
+      title={name}
+      detail={summary}
+      tone={failed ? "error" : running && call && !result ? "running" : undefined}
+    >
+      {call && call.input != null && (
+        <CodeBlock
+          label={`entrada de ${name}`}
+          value={isShell && summary ? summary : JSON.stringify(call.input, null, 2)}
+          language={isShell ? "bash" : "json"}
+        />
+      )}
+      {result ? (
+        <CodeBlock label={`saída de ${name}`} value={output || "(sem saída)"} language="ansi" error={failed} />
+      ) : (
+        <p className="text-muted-fg text-xs">{running ? "Aguardando saída…" : "Sem saída."}</p>
+      )}
+    </Activity>
+  );
+}
+
+function TechnicalRow({ line }: { line: TechnicalLine }) {
+  return (
+    <p
+      className={cx(
+        "flex items-start gap-2 font-mono text-xs break-all",
+        line.kind === "error" ? "text-failed" : line.kind === "stderr" ? "text-cancelled" : "text-muted-fg",
+      )}
+    >
+      <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
+      <span className="shrink-0 tabular-nums opacity-70">{timeOfDay(line.ts)}</span>
+      <span>{line.text}</span>
+    </p>
+  );
+}

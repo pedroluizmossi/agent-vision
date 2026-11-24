@@ -137,3 +137,64 @@ async fn bus_carries_updates() {
     let first = rx.recv().await.unwrap();
     assert!(matches!(first, BusMessage::TaskUpdated(t) if t.id == task.id));
 }
+
+#[tokio::test]
+async fn send_message_resumes_the_session() {
+    // Ecoa os argumentos para provar que o segundo turno usa --resume.
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $*\"}]}}"
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\",\"total_cost_usd\":0.25}""#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let first_turn = mgr.events(task.id, None).unwrap().len() as u64;
+
+    let resumed = mgr.send_message(task.id, "e agora?".into()).unwrap();
+    assert_eq!(resumed.turns, 2);
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.summary.as_deref(), Some("ok: e agora?"));
+    assert_eq!(done.cost_usd, Some(0.5));
+
+    let events = mgr.events(task.id, None).unwrap();
+    assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
+    let second: Vec<_> = events.iter().filter(|e| e.seq > first_turn).map(|e| &e.kind).collect();
+    assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into() });
+    assert!(second.iter().any(
+        |k| matches!(k, EventKind::Message { text } if text.contains("--resume sess-1"))
+    ));
+    let user_messages = events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::UserMessage { .. }))
+        .count();
+    assert_eq!(user_messages, 2);
+}
+
+#[tokio::test]
+async fn send_message_requires_idle_task_with_session() {
+    let mgr = manager(fake_claude(
+        r#"echo '{"type":"system","subtype":"init","session_id":"s"}'; sleep 30"#,
+    ));
+    let task = mgr.submit(spec()).unwrap();
+    let mut rx = mgr.subscribe();
+    while mgr.get_task(task.id).unwrap().session_id.is_none() {
+        let _ = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await;
+    }
+    assert!(matches!(
+        mgr.send_message(task.id, "oi".into()),
+        Err(av_core::ManagerError::Busy(_))
+    ));
+    mgr.cancel(task.id).unwrap();
+    wait_terminal(&mgr, task.id).await;
+
+    let no_session = manager(fake_claude("true"));
+    let t = no_session.submit(spec()).unwrap();
+    wait_terminal(&no_session, t.id).await;
+    assert!(matches!(
+        no_session.send_message(t.id, "oi".into()),
+        Err(av_core::ManagerError::Invalid(_))
+    ));
+}

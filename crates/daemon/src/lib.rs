@@ -119,6 +119,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/cancel", post(cancel_task))
         .route("/api/tasks/{id}/retry", post(retry_task))
+        .route("/api/tasks/{id}/messages", post(send_message))
         .route("/api/ws", get(ws_upgrade))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .layer(cors)
@@ -212,6 +213,22 @@ async fn retry_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response
     }
 }
 
+#[derive(Deserialize)]
+struct MessageBody {
+    text: String,
+}
+
+async fn send_message(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<MessageBody>,
+) -> Response {
+    match s.manager.send_message(id, body.text) {
+        Ok(task) => (StatusCode::ACCEPTED, Json(task)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
 async fn ws_upgrade(State(s): State<AppState>, ws: WebSocketUpgrade) -> Response {
     ws.on_upgrade(move |socket| stream_bus(socket, s.manager))
 }
@@ -253,7 +270,7 @@ fn manager_error(e: ManagerError) -> Response {
     let status = match &e {
         ManagerError::NotFound(_) => StatusCode::NOT_FOUND,
         ManagerError::Invalid(_) => StatusCode::BAD_REQUEST,
-        ManagerError::NotRunning(_) => StatusCode::CONFLICT,
+        ManagerError::NotRunning(_) | ManagerError::Busy(_) => StatusCode::CONFLICT,
         ManagerError::Internal(err) => {
             tracing::error!("erro interno: {err:#}");
             StatusCode::INTERNAL_SERVER_ERROR

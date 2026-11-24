@@ -16,10 +16,15 @@ Orquestrador de agents de IA. Delega tarefas para CLIs de agents que você já u
 - **`crates/daemon`** (`av-daemon`): expõe o `Manager` por HTTP/WebSocket. **É o dono dos
   processos**: fechar a UI ou a CLI não interrompe os agents.
 - **`crates/cli`** (`av`): CLI; `av daemon` sobe o daemon.
-- **`app/`**: frontend React + Vite e o shell Tauri (`app/src-tauri`). A UI usa
-  [shadcn/ui](https://ui.shadcn.com) (Radix + Tailwind v4) e os componentes de IA que vieram
-  do AI Elements (`trace`, `message`, `code-block`). O markdown das respostas é renderizado
-  com Streamdown. Para adicionar componentes: `pnpm dlx shadcn@latest add <nome>`.
+- **`app/`**: frontend React + Vite e o shell Tauri (`app/src-tauri`).
+  - **UI:** [ui-sdk](https://ui-sdk.dev) (componentes sem estilo + `web.css`) com Tailwind v4
+    para layout. Antes de mexer, leia o `AGENTS.md` e a skill `.claude/skills/ui-sdk`.
+  - **Dados:** TanStack Query. O WebSocket do daemon só atualiza o cache.
+  - **Rotas:** TanStack Router com hash history (`#/tasks/<id>`, filtro em `?filter=`).
+  - **Conversa:** TanStack AI (`useChat`). Cada tarefa é um chat: o transcript é derivado
+    dos eventos e entregue como `MESSAGES_SNAPSHOT`, e enviar uma mensagem continua a sessão
+    do agent (`POST /tasks/{id}/messages`).
+  - **Markdown:** Streamdown, com destaque de código pelo Shiki.
 
 ## Requisitos
 
@@ -42,7 +47,8 @@ av ps                               # tarefas ativas (-a para todas)
 av logs 1f81 -f                     # IDs aceitam prefixo
 av show 1f81
 av kill 1f81
-av retry 1f81 -f
+av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão)
+av retry 1f81 -f                         # reenvia como tarefa nova
 ```
 
 ### App desktop
@@ -78,6 +84,9 @@ cd app && pnpm dev        # http://localhost:1420
 
 A função (`--role`) vira `--append-system-prompt` no Claude Code e um preâmbulo no prompt do Codex.
 
+Continuar a conversa usa `claude -p --resume <sessão>` e `codex exec resume <thread> -`. Cada
+turno é um processo novo; o custo exibido é a soma dos turnos.
+
 ## API
 
 Base: `http://127.0.0.1:7317/api`
@@ -92,6 +101,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/tasks/{id}/events?after=`| eventos normalizados                        |
 | POST   | `/tasks/{id}/cancel`       | cancela (SIGTERM no grupo, SIGKILL após 5s) |
 | POST   | `/tasks/{id}/retry`        | reenvia como nova tarefa                    |
+| POST   | `/tasks/{id}/messages`     | continua a conversa `{text}` (409 se rodando) |
 | GET    | `/ws`                      | WebSocket com `task_updated` / `task_event` |
 
 ### Segurança
@@ -119,6 +129,7 @@ O daemon dispara processos com acesso ao seu disco. Por isso:
 ```sh
 cargo test                 # core (adapters + manager com CLI falsa) e daemon
 cargo clippy --all-targets
+cd app && pnpm test        # transcript, conexão do chat e teste de agent da UI
 cd app && pnpm build       # typecheck + build do frontend
 ```
 

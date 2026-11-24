@@ -106,6 +106,15 @@ impl Store {
         Ok(())
     }
 
+    pub fn last_seq(&self, task_id: Uuid) -> anyhow::Result<u64> {
+        let seq: Option<i64> = self.conn().query_row(
+            "SELECT MAX(seq) FROM events WHERE task_id = ?1",
+            [task_id.to_string()],
+            |r| r.get(0),
+        )?;
+        Ok(seq.unwrap_or(0) as u64)
+    }
+
     /// Eventos com `seq > after`, em ordem.
     pub fn events(&self, task_id: Uuid, after: Option<u64>) -> anyhow::Result<Vec<TaskEvent>> {
         let conn = self.conn();

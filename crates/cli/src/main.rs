@@ -68,6 +68,14 @@ enum Command {
     },
     /// Cancela uma tarefa em execução.
     Kill { id: String },
+    /// Continua a conversa de uma tarefa parada (retoma a sessão do agent).
+    Send {
+        id: String,
+        #[arg(required = true, num_args = 1..)]
+        message: Vec<String>,
+        #[arg(short, long)]
+        follow: bool,
+    },
     /// Reenvia uma tarefa com a mesma especificação.
     Retry {
         id: String,
@@ -162,6 +170,18 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let id = client.resolve(&id).await?;
             client.cancel(id).await?;
             println!("cancelamento solicitado para {}", render::short(id));
+        }
+        Command::Send {
+            id,
+            message,
+            follow,
+        } => {
+            let id = client.resolve(&id).await?;
+            let task = client.send_message(id, &message.join(" ")).await?;
+            println!("mensagem enviada ({}º turno)", task.turns);
+            if follow {
+                return follow_task(&client, id).await;
+            }
         }
         Command::Retry { id, follow } => {
             let id = client.resolve(&id).await?;
