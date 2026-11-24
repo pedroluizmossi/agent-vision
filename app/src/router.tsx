@@ -1,17 +1,22 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import {
-  Navigate,
+  Link,
   Outlet,
   createHashHistory,
   createRootRoute,
   createRoute,
   createRouter,
   type RouterHistory,
+  useNavigate,
+  useRouterState,
 } from "@tanstack/react-router";
-import { BotIcon, FolderPlusIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { BotIcon, FolderPlusIcon, HouseIcon, SquareKanbanIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
+import { Board } from "@/components/Board";
+import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SessionView } from "@/components/SessionView";
@@ -24,12 +29,12 @@ import {
   useTask,
   useTaskCounts,
   useTaskEvents,
-  useTasks,
   type Connection,
 } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import i18n, { applyLanguage } from "@/lib/i18n";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
+import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { validateRootSearch } from "@/router-search";
 
 function AppShell() {
@@ -45,6 +50,7 @@ function AppShell() {
     window.addEventListener("languagechange", update);
     return () => window.removeEventListener("languagechange", update);
   }, [settings.language]);
+  useRestoreLastLocation();
   const connection = useDaemonSync();
   const { data: counts } = useTaskCounts();
   const completed = counts?.completed ?? 0;
@@ -59,6 +65,17 @@ function AppShell() {
           </span>
           agent-vision
         </div>
+        <nav aria-label={t("nav.main")} className="flex items-center gap-1">
+          <Button
+            render={<Link to="/" search={(s) => s} activeOptions={{ exact: true, includeSearch: false }} />}
+            className={NAV_LINK}
+          >
+            <HouseIcon aria-hidden /> {t("nav.home")}
+          </Button>
+          <Button render={<Link to="/board" search={(s) => s} />} className={NAV_LINK}>
+            <SquareKanbanIcon aria-hidden /> {t("nav.board")}
+          </Button>
+        </nav>
         <div className="text-muted-fg hidden items-center gap-4 text-sm sm:flex">
           <Stat value={counts?.running ?? 0} label={t("router.running")} className="text-running" />
           <Stat value={completed} label={t("router.completed", { count: completed })} className="text-completed" />
@@ -88,12 +105,19 @@ function AppShell() {
       )}
 
       <main className="grid min-h-0 flex-1 grid-rows-[minmax(0,40%)_minmax(0,1fr)] min-[720px]:grid-cols-[minmax(250px,300px)_minmax(0,1fr)] min-[720px]:grid-rows-[minmax(0,1fr)]">
-        <ProjectSidebar disabled={connection !== "online"} indicator={appearance.activityIndicator} />
+        <ProjectSidebar
+          disabled={connection !== "online"}
+          indicator={appearance.activityIndicator}
+          sessionActivity={appearance.sessionActivity}
+        />
         <Outlet />
       </main>
     </div>
   );
 }
+
+const NAV_LINK =
+  "text-muted-fg no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
 
 function Stat({ value, label, className }: { value: number; label: string; className: string }) {
   return (
@@ -128,9 +152,8 @@ function ConnectionIndicator({ connection }: { connection: Connection }) {
 
 function Home() {
   const { t } = useTranslation();
-  const { data: tasks, isPending } = useTasks();
   const projects = useProjects();
-  if (isPending || projects.isPending) return null;
+  if (projects.isPending) return null;
   if (projects.data?.length === 0) {
     return (
       <section className="text-muted-fg flex flex-col items-center justify-center gap-2 p-8 text-center">
@@ -146,17 +169,7 @@ function Home() {
       </section>
     );
   }
-  const latest = tasks?.[0];
-  if (latest) {
-    return <Navigate to="/tasks/$taskId" params={{ taskId: latest.id }} search={(s) => s} replace />;
-  }
-  return (
-    <section className="text-muted-fg flex flex-col items-center justify-center gap-2 p-8 text-center">
-      <BotIcon className="size-8" />
-      <h1 className="text-fg text-lg font-semibold">{t("router.noTasks")}</h1>
-      <p className="text-sm">{t("router.noTasksHelp")}</p>
-    </section>
-  );
+  return <Dashboard />;
 }
 
 function TaskPage() {
@@ -206,6 +219,17 @@ const taskRoute = createRoute({
   component: TaskPage,
 });
 
+const boardRoute = createRoute({ getParentRoute: () => rootRoute, path: "/board", component: () => <Board /> });
+
+const projectBoardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/board/$projectId",
+  component: () => {
+    const { projectId } = projectBoardRoute.useParams();
+    return <Board projectId={projectId} />;
+  },
+});
+
 const sessionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sessions",
@@ -236,6 +260,8 @@ const terminalRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   taskRoute,
+  boardRoute,
+  projectBoardRoute,
   sessionsRoute,
   sessionRoute,
   terminalRoute,
@@ -257,4 +283,23 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
   }
+}
+
+/** Reabre a última tela (tarefa, sessão, filtro) quando o app começa na tela inicial, e acompanha a navegação. */
+function useRestoreLastLocation() {
+  const navigate = useNavigate();
+  const href = useRouterState({ select: (s) => s.location.href });
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!restored.current) {
+      restored.current = true;
+      const last = getSidebarState().last;
+      // Terminais vivem na memória do daemon e podem não existir mais.
+      if (href === "/" && last && last !== "/" && !last.startsWith("/terminals/")) {
+        void navigate({ href: last, replace: true });
+        return;
+      }
+    }
+    setLastLocation(href);
+  }, [href, navigate]);
 }

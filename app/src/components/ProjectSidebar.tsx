@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
@@ -20,15 +20,17 @@ import { ChevronRightIcon, CopyIcon, EllipsisIcon, FolderIcon, GitBranchIcon, Fo
 import { AGENT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { useAddProject, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
+import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
+import { setGroupOpen, setSectionCollapsed, setSessionAgent, useSidebarState } from "@/lib/sidebar-state";
 import { terminalsQuery } from "@/lib/terminals";
-import type { ActivityIndicator } from "@/lib/user-settings";
+import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { basename, duration, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { hasDesktopSessionApi, useProjectSessions, type LocalSession } from "@/lib/sessions";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
-import { AgentChip, STATUS_BG, StatusBadge } from "./StatusBadge";
+import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
 
 export function applyFilter(tasks: Task[], filter: Filter): Task[] {
   if (filter === "active") return tasks.filter((t) => !isTerminal(t.status));
@@ -97,7 +99,15 @@ function groups(
 
 const SESSION_FILTERS = ["all", "claude_code", "codex", "omp"] as const;
 
-export function ProjectSidebar({ disabled, indicator = "count" }: { disabled?: boolean; indicator?: ActivityIndicator }) {
+export function ProjectSidebar({
+  disabled,
+  indicator = "count",
+  sessionActivity = "recent",
+}: {
+  disabled?: boolean;
+  indicator?: ActivityIndicator;
+  sessionActivity?: SessionActivity;
+}) {
   const { t, i18n } = useTranslation();
   const tasks = useTasks();
   const counts = useTaskCounts();
@@ -107,7 +117,7 @@ export function ProjectSidebar({ disabled, indicator = "count" }: { disabled?: b
   const navigate = useNavigate();
   const sessions = useProjectSessions();
   const desktop = hasDesktopSessionApi();
-  const [agent, setAgent] = useState("all");
+  const agent = useSidebarState((s) => s.agent);
   const local = (sessions.data?.sessions ?? []).filter((s) => agent === "all" || s.agent === agent);
   const terminals = useQuery({ ...terminalsQuery, enabled: desktop });
   const now = useNow(30_000);
@@ -115,7 +125,8 @@ export function ProjectSidebar({ disabled, indicator = "count" }: { disabled?: b
     (terminals.data ?? []).filter((term) => term.exit_code == null && term.session_id).map((term) => `${term.agent}:${term.session_id}`),
   );
   const isSessionActive = (s: LocalSession) =>
-    live.has(`${s.agent}:${s.id}`) || (!s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
+    live.has(`${s.agent}:${s.id}`) ||
+    (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
   const list = groups(projects.data ?? [], tasks.data ?? [], filter, local, isSessionActive, i18n.resolvedLanguage);
   const selected = list.find((group) =>
     group.tasks.some((task) => task.id === params.taskId) ||
@@ -168,13 +179,18 @@ export function ProjectSidebar({ disabled, indicator = "count" }: { disabled?: b
             <SegmentedControl
               aria-label={t("sidebar.filterSessions")}
               value={agent}
-              onValueChange={(value) => value && setAgent(value)}
+              onValueChange={(value) => value && setSessionAgent(value)}
               className="w-full"
             >
               <SegmentedControlIndicator />
               {SESSION_FILTERS.map((value) => (
                 <SegmentedControlItem key={value} value={value} className="flex-1 px-1">
-                  {value === "all" ? t("sidebar.allSessions") : AGENT_LABEL[value]}
+                  {value === "all" ? t("sidebar.allSessions") : (
+                    <span className="inline-flex items-center gap-1.5">
+                      <BrandDot brand={AGENT_BRAND[value]} className="size-1.5" />
+                      {AGENT_LABEL[value]}
+                    </span>
+                  )}
                 </SegmentedControlItem>
               ))}
             </SegmentedControl>
@@ -198,7 +214,13 @@ export function ProjectSidebar({ disabled, indicator = "count" }: { disabled?: b
           <p className="text-muted-fg p-4 text-center text-sm">{t("sidebar.noMatchingProjects")}</p>
         )}
         {list.map((group) => (
-          <ProjectGroup key={group.key} group={group} indicator={indicator} initiallyOpen={group === (selected ?? list[0])} />
+          <ProjectGroup
+            key={group.key}
+            group={group}
+            indicator={indicator}
+            initiallyOpen={group === (selected ?? list[0])}
+            selection={group === selected ? (params.taskId ?? `${params.agent}:${params.sessionId}`) : undefined}
+          />
         ))}
         {tasks.hasNextPage && (
           <Button
@@ -215,11 +237,27 @@ export function ProjectSidebar({ disabled, indicator = "count" }: { disabled?: b
   );
 }
 
-function ProjectGroup({ group, indicator, initiallyOpen }: { group: Group; indicator: ActivityIndicator; initiallyOpen: boolean }) {
+function ProjectGroup({
+  group,
+  indicator,
+  initiallyOpen,
+  selection,
+}: {
+  group: Group;
+  indicator: ActivityIndicator;
+  initiallyOpen: boolean;
+  /** Item selecionado dentro deste projeto; ao mudar, o projeto se expande para mostrá-lo. */
+  selection?: string;
+}) {
   const { t } = useTranslation();
   const { project, cwd } = group;
   const name = project?.name ?? basename(cwd);
-  const [open, setOpen] = useState<boolean>();
+  const saved = useSidebarState((s) => s.open[group.key]);
+  const open = saved ?? initiallyOpen;
+  const setOpen = (next: boolean) => setGroupOpen(group.key, next);
+  useEffect(() => {
+    if (selection) setGroupOpen(group.key, true);
+  }, [selection, group.key]);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const addProject = useAddProject();
 
@@ -239,7 +277,7 @@ function ProjectGroup({ group, indicator, initiallyOpen }: { group: Group; indic
   };
 
   return (
-    <Collapsible open={open ?? initiallyOpen} onOpenChange={setOpen} className="border-line rounded-lg border">
+    <Collapsible open={open} onOpenChange={setOpen} className="border-line rounded-lg border">
       <Menu onAction={onAction}>
         <MenuContextTrigger className="group/header flex items-center gap-1 pr-1">
           <CollapsibleTrigger aria-label={t("sidebar.project", { name })} title={cwd} className="group min-w-0 flex-1 gap-2 px-2 py-2 text-left">
@@ -247,7 +285,7 @@ function ProjectGroup({ group, indicator, initiallyOpen }: { group: Group; indic
             <FolderIcon aria-hidden className={cx("size-4 shrink-0", project ? "text-muted-fg" : "text-muted-fg/50")} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">{name}</span>
-              {project ? <GitSummary project={project} /> : (
+              {project ? <GitSummary project={project} live={open} /> : (
                 <span className="text-muted-fg block truncate text-xs">{t("sidebar.outsideProjects", { path: cwd })}</span>
               )}
             </span>
@@ -290,15 +328,16 @@ function ProjectGroup({ group, indicator, initiallyOpen }: { group: Group; indic
   );
 }
 
-function GitSummary({ project }: { project: Project }) {
+export function GitSummary({ project, live = true }: { project: Project; live?: boolean }) {
   const { t } = useTranslation();
-  const git = useProjectGit(project.id).data;
+  const git = useProjectGit(project.id, live).data;
   if (!git) return <span className="text-muted-fg block truncate text-xs">{project.path}</span>;
 
   const changes = git.staged + git.unstaged + git.untracked + git.conflicted;
   const ref = git.branch ?? (git.head ? t("sidebar.git.detached", { id: git.head.short_id }) : t("sidebar.git.noBranch"));
   const details = [
     project.path,
+    git.root !== project.path.replace(/\/+$/, "") && t("sidebar.git.root", { root: git.root }),
     git.head && t("sidebar.git.lastCommit", { id: git.head.short_id, summary: git.head.summary }),
     changes === 0
       ? t("sidebar.git.clean")
@@ -398,9 +437,13 @@ function useLimited<T>(items: T[], selectedIndex: number) {
   };
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, stateKey, reveal, children }: { title: string; stateKey: string; reveal: boolean; children: ReactNode }) {
+  const collapsed = useSidebarState((s) => !!s.collapsed[stateKey]);
+  useEffect(() => {
+    if (reveal) setSectionCollapsed(stateKey, false);
+  }, [reveal, stateKey]);
   return (
-    <Collapsible defaultOpen>
+    <Collapsible open={!collapsed} onOpenChange={(open) => setSectionCollapsed(stateKey, !open)}>
       <CollapsibleTrigger className="group text-muted-fg hover:text-fg flex w-full items-center gap-1 px-1 pt-1 text-left text-xs font-medium">
         <ChevronRightIcon aria-hidden className="size-3 shrink-0 group-data-open:rotate-90" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
@@ -433,21 +476,22 @@ function GroupItems({ group, label }: { group: Group; label: string }) {
   const { project } = group;
   return (
     <>
-      <TaskItems tasks={group.tasks} label={label} />
-      {project && <SessionItems sessions={group.sessions} label={label} />}
+      <TaskItems tasks={group.tasks} label={label} stateKey={`${group.key}:tasks`} />
+      {project && <SessionItems sessions={group.sessions} label={label} stateKey={`${group.key}:sessions`} />}
     </>
   );
 }
 
-function TaskItems({ tasks, label }: { tasks: Task[]; label: string }) {
+function TaskItems({ tasks, label, stateKey }: { tasks: Task[]; label: string; stateKey: string }) {
   const { t: translate } = useTranslation();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const now = useNow();
-  const page = useLimited(tasks, tasks.findIndex((t) => t.id === params.taskId));
+  const selected = tasks.findIndex((t) => t.id === params.taskId);
+  const page = useLimited(tasks, selected);
 
   return (
-    <Section title={translate("sidebar.taskCount", { count: tasks.length })}>
+    <Section title={translate("sidebar.taskCount", { count: tasks.length })} stateKey={stateKey} reveal={selected >= 0}>
         {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noTasks")}</p> : (
           <Listbox
             aria-label={translate("sidebar.projectTasks", { name: label })}
@@ -497,18 +541,16 @@ function TaskItems({ tasks, label }: { tasks: Task[]; label: string }) {
   );
 }
 
-function SessionItems({ sessions, label }: { sessions: LocalSession[]; label: string }) {
+function SessionItems({ sessions, label, stateKey }: { sessions: LocalSession[]; label: string; stateKey: string }) {
   const { t: translate } = useTranslation();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const now = useNow();
-  const page = useLimited(
-    sessions,
-    sessions.findIndex((s) => s.id === params.sessionId && s.agent === params.agent),
-  );
+  const selected = sessions.findIndex((s) => s.id === params.sessionId && s.agent === params.agent);
+  const page = useLimited(sessions, selected);
 
   return (
-    <Section title={translate("sidebar.sessionCount", { count: sessions.length })}>
+    <Section title={translate("sidebar.sessionCount", { count: sessions.length })} stateKey={stateKey} reveal={selected >= 0}>
             {sessions.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noSessions")}</p> : (
               <Listbox
                 aria-label={translate("sidebar.projectSessions", { name: label })}

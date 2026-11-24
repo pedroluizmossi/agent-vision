@@ -128,6 +128,9 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/{id}/cancel", post(cancel_task))
         .route("/api/tasks/{id}/retry", post(retry_task))
         .route("/api/tasks/{id}/messages", post(send_message))
+        .route("/api/tasks/{id}/review", get(task_review))
+        .route("/api/tasks/{id}/worktree/merge", post(merge_worktree))
+        .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/{id}", delete(delete_project))
         .route("/api/projects/{id}/git", get(project_git))
@@ -180,8 +183,25 @@ async fn agents(State(s): State<AppState>) -> impl IntoResponse {
     Json(s.manager.agents())
 }
 
-async fn agent_models(State(s): State<AppState>, Path(kind): Path<AgentKind>) -> Response {
-    respond(s.manager.models(kind).await)
+#[derive(Deserialize)]
+struct ModelsQuery {
+    /// Ignora o cache e consulta a CLI de novo.
+    #[serde(default)]
+    refresh: bool,
+    /// Só o que já está em cache, sem abrir a CLI (vazio se nada foi consultado).
+    #[serde(default)]
+    cached: bool,
+}
+
+async fn agent_models(
+    State(s): State<AppState>,
+    Path(kind): Path<AgentKind>,
+    Query(q): Query<ModelsQuery>,
+) -> Response {
+    if q.cached {
+        return Json(s.manager.cached_models(kind)).into_response();
+    }
+    respond(s.manager.models(kind, q.refresh).await)
 }
 
 #[derive(Deserialize)]
@@ -286,6 +306,18 @@ async fn send_message(
         Ok(task) => (StatusCode::ACCEPTED, Json(task)).into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+async fn task_review(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.task_review(id).await)
+}
+
+async fn merge_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.merge_worktree(id).await)
+}
+
+async fn discard_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.discard_worktree(id).await)
 }
 
 async fn ws_upgrade(State(s): State<AppState>, ws: WebSocketUpgrade) -> Response {

@@ -19,8 +19,29 @@
   --failed: light-dark(oklch(0.53 0.2 25), oklch(0.72 0.17 22));
   --cancelled: light-dark(oklch(0.55 0.13 70), oklch(0.82 0.14 85));
   --queued: light-dark(oklch(0.52 0.01 260), oklch(0.7 0.01 260));
-  --claude: light-dark(oklch(0.55 0.14 40), oklch(0.75 0.13 42));
-  --codex: light-dark(oklch(0.5 0.16 275), oklch(0.76 0.12 278));
+
+  /* Cores de marca dos provedores de IA (ver src/lib/brands.ts). Tons escuros no claro e
+     claros no escuro, para manter o contraste do texto. Marcas monocromáticas usam o texto (exceto a OpenAI: o Codex usa azul). */
+  --brand-anthropic: light-dark(oklch(0.56 0.14 40), oklch(0.74 0.13 42));
+  --brand-openai: light-dark(oklch(0.52 0.15 228), oklch(0.76 0.12 225));
+  --brand-google: light-dark(oklch(0.53 0.19 260), oklch(0.72 0.14 258));
+  --brand-xai: var(--ui-foreground);
+  --brand-mistral: light-dark(oklch(0.58 0.2 47), oklch(0.76 0.16 55));
+  --brand-deepseek: light-dark(oklch(0.52 0.22 268), oklch(0.72 0.15 270));
+  --brand-meta: light-dark(oklch(0.52 0.22 255), oklch(0.72 0.15 252));
+  --brand-openrouter: light-dark(oklch(0.52 0.2 280), oklch(0.74 0.13 282));
+  --brand-groq: light-dark(oklch(0.56 0.21 30), oklch(0.73 0.16 30));
+  --brand-cerebras: light-dark(oklch(0.58 0.2 38), oklch(0.75 0.15 42));
+  --brand-github: light-dark(oklch(0.5 0.24 300), oklch(0.73 0.16 300));
+  --brand-amazon: light-dark(oklch(0.6 0.15 65), oklch(0.8 0.15 72));
+  --brand-opencode: var(--ui-foreground);
+  --brand-omp: light-dark(oklch(0.55 0.2 350), oklch(0.76 0.14 350));
+  --brand-other: var(--ui-muted-foreground);
+  --brand: var(--brand-other);
+
+  /* Nomes antigos, mantidos para quem ainda usa text-claude/text-codex. */
+  --claude: var(--brand-anthropic);
+  --codex: var(--brand-openai);
 
   --av-accent-neutral: var(--ui-foreground);
   --av-accent-indigo: light-dark(oklch(0.5 0.19 275), oklch(0.74 0.14 275));
@@ -174,7 +195,24 @@
   --color-queued: var(--queued);
   --color-claude: var(--claude);
   --color-codex: var(--codex);
+  --color-brand: var(--brand);
 }
+
+[data-brand="anthropic"] { --brand: var(--brand-anthropic); }
+[data-brand="openai"] { --brand: var(--brand-openai); }
+[data-brand="google"] { --brand: var(--brand-google); }
+[data-brand="xai"] { --brand: var(--brand-xai); }
+[data-brand="mistral"] { --brand: var(--brand-mistral); }
+[data-brand="deepseek"] { --brand: var(--brand-deepseek); }
+[data-brand="meta"] { --brand: var(--brand-meta); }
+[data-brand="openrouter"] { --brand: var(--brand-openrouter); }
+[data-brand="groq"] { --brand: var(--brand-groq); }
+[data-brand="cerebras"] { --brand: var(--brand-cerebras); }
+[data-brand="github"] { --brand: var(--brand-github); }
+[data-brand="amazon"] { --brand: var(--brand-amazon); }
+[data-brand="opencode"] { --brand: var(--brand-opencode); }
+[data-brand="omp"] { --brand: var(--brand-omp); }
+[data-brand="other"] { --brand: var(--brand-other); }
 
 @layer base {
   html,
@@ -211,4 +249,11 @@ pre code {
   border-radius: 0;
   background: none;
   font-size: inherit;
+}
+
+/* A cópia que segue o ponteiro enquanto um cartão do quadro é arrastado. */
+[data-slot="board-card"][data-drag-preview] {
+  cursor: grabbing;
+  rotate: 2deg;
+  box-shadow: 0 8px 24px -8px var(--ui-shadow, rgb(0 0 0 / 0.35));
 }

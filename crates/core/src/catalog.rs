@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 
-use crate::AgentKind;
+use crate::{AgentKind, ModelInfo};
 
-pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<String>> {
+pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<ModelInfo>> {
     let mut command = Command::new(program);
     command.kill_on_drop(true).stderr(Stdio::null());
     tokio::time::timeout(Duration::from_secs(8), async {
@@ -23,7 +23,7 @@ pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<String
                     .await?;
                 ensure!(output.status.success(), "Oh My Pi saiu com {}", output.status);
                 let payload: Value = serde_json::from_slice(&output.stdout)?;
-                selectors(&payload["models"], "selector")
+                omp_catalog(&payload)
             }
         }
     })
@@ -31,7 +31,7 @@ pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<String
     .context("tempo limite ao listar modelos")?
 }
 
-async fn claude_models(mut command: Command) -> Result<Vec<String>> {
+async fn claude_models(mut command: Command) -> Result<Vec<ModelInfo>> {
     let mut child = command
         .args([
             "--safe-mode",
@@ -61,12 +61,10 @@ async fn claude_models(mut command: Command) -> Result<Vec<String>> {
     .await?;
     let response = &reply["response"];
     ensure!(response["subtype"] == "success", "Claude Code recusou a consulta de modelos");
-    let mut models = selectors(&response["response"]["models"], "value")?;
-    models.retain(|model| model != "default");
-    Ok(models)
+    claude_catalog(&response["response"]["models"])
 }
 
-async fn codex_models(mut command: Command) -> Result<Vec<String>> {
+async fn codex_models(mut command: Command) -> Result<Vec<ModelInfo>> {
     let mut child = command
         .args(["app-server", "--listen", "stdio://"])
         .stdin(Stdio::piped())
@@ -98,7 +96,7 @@ async fn codex_models(mut command: Command) -> Result<Vec<String>> {
         .await?;
         let reply = receive(&mut lines, |msg| msg["id"] == id).await?;
         let page = &reply["result"];
-        models.extend(selectors(&page["data"], "model")?);
+        models.extend(codex_catalog(&page["data"])?);
         match page["nextCursor"].as_str() {
             Some(next) => cursor = json!(next),
             None => return Ok(models),
@@ -128,17 +126,121 @@ async fn receive<R: tokio::io::AsyncBufRead + Unpin>(
     anyhow::bail!("a CLI encerrou sem responder à consulta de modelos")
 }
 
-fn selectors(models: &Value, field: &str) -> Result<Vec<String>> {
-    models
-        .as_array()
-        .context("catálogo de modelos ausente na resposta da CLI")?
+fn entries(models: &Value) -> Result<&Vec<Value>> {
+    models.as_array().context("catálogo de modelos ausente na resposta da CLI")
+}
+
+fn text(value: &Value) -> Option<String> {
+    value.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+fn required(model: &Value, field: &str) -> Result<String> {
+    text(&model[field]).with_context(|| format!("campo {field} ausente no catálogo de modelos"))
+}
+
+/// Claude Code: `value` é o alias aceito em `--model` (`opus`, `sonnet`). A entrada `default`
+/// não é um modelo; ela só diz qual modelo é o padrão (`resolvedModel`).
+fn claude_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
+    let entries = entries(models)?;
+    let default = entries
         .iter()
-        .map(|model| {
-            model[field]
-                .as_str()
-                .filter(|selector| !selector.is_empty())
-                .map(str::to_owned)
-                .with_context(|| format!("campo {field} ausente no catálogo de modelos"))
+        .find(|m| m["value"] == "default")
+        .and_then(|m| text(&m["resolvedModel"]));
+    let mut marked = false;
+    entries
+        .iter()
+        .filter(|m| m["value"] != "default")
+        .map(|m| {
+            let id = required(m, "value")?;
+            let is_default = !marked && default.is_some() && text(&m["resolvedModel"]) == default;
+            marked |= is_default;
+            Ok(ModelInfo {
+                name: text(&m["displayName"]).unwrap_or_else(|| id.clone()),
+                description: text(&m["description"]),
+                provider: None,
+                default: is_default,
+                id,
+            })
         })
         .collect()
+}
+
+fn codex_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
+    entries(models)?
+        .iter()
+        .filter(|m| m["hidden"] != true)
+        .map(|m| {
+            let id = required(m, "model")?;
+            Ok(ModelInfo {
+                name: text(&m["displayName"]).unwrap_or_else(|| id.clone()),
+                description: text(&m["description"]),
+                provider: None,
+                default: m["isDefault"] == true,
+                id,
+            })
+        })
+        .collect()
+}
+
+/// Oh My Pi: `selector` é `provedor/modelo`; o mesmo modelo pode vir de vários provedores.
+fn omp_catalog(payload: &Value) -> Result<Vec<ModelInfo>> {
+    entries(&payload["models"])?
+        .iter()
+        .map(|m| {
+            let id = required(m, "selector")?;
+            Ok(ModelInfo {
+                name: text(&m["name"]).unwrap_or_else(|| id.clone()),
+                description: None,
+                provider: text(&m["provider"]),
+                default: false,
+                id,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_usa_nome_e_marca_o_padrao() {
+        let models = claude_catalog(&json!([
+            {"value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)"},
+            {"value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5", "description": "Para tudo"},
+            {"value": "sonnet", "resolvedModel": "claude-sonnet-5-5", "displayName": "Sonnet 5.5"},
+        ]))
+        .unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!((models[0].id.as_str(), models[0].name.as_str(), models[0].default), ("opus", "Opus 5.5", true));
+        assert_eq!(models[0].description.as_deref(), Some("Para tudo"));
+        assert!(!models[1].default);
+    }
+
+    #[test]
+    fn codex_esconde_modelos_ocultos() {
+        let models = codex_catalog(&json!([
+            {"model": "gpt-6.2-sol", "displayName": "GPT-6.2-Sol", "isDefault": true, "hidden": false},
+            {"model": "interno", "hidden": true},
+            {"model": "gpt-sem-nome"},
+        ]))
+        .unwrap();
+        let ids: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.default)).collect();
+        assert_eq!(ids, [("gpt-6.2-sol", "GPT-6.2-Sol", true), ("gpt-sem-nome", "gpt-sem-nome", false)]);
+    }
+
+    #[test]
+    fn omp_guarda_o_provedor() {
+        let models = omp_catalog(&json!({"models": [
+            {"selector": "anthropic/claude-fable-5", "name": "Claude Fable 5", "provider": "anthropic"},
+        ]}))
+        .unwrap();
+        assert_eq!(models[0].provider.as_deref(), Some("anthropic"));
+        assert_eq!(models[0].name, "Claude Fable 5");
+    }
+
+    #[test]
+    fn campo_obrigatorio_ausente_e_erro() {
+        assert!(codex_catalog(&json!([{"displayName": "sem id"}])).is_err());
+    }
 }

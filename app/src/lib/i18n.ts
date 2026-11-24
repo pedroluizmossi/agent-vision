@@ -1,6 +1,7 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { en as foundationEn, pt as foundationPt } from "@/locales/foundation";
+import { en as homeEn, pt as homePt } from "@/locales/home";
 import { en as projectsEn, pt as projectsPt } from "@/locales/projects";
 import { en as taskEn, pt as taskPt } from "@/locales/task";
 import { loadUserSettings, type LanguagePreference } from "@/lib/user-settings";
@@ -22,8 +23,8 @@ i18n.on("languageChanged", (language) => {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    en: { translation: { ...foundationEn, ...projectsEn, ...taskEn } },
-    "pt-BR": { translation: { ...foundationPt, ...projectsPt, ...taskPt } },
+    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn } },
+    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt } },
   },
   lng: resolveLanguage(loadUserSettings().language),
   fallbackLng: "en",

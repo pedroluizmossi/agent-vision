@@ -91,6 +91,38 @@ pub struct TaskSpec {
     pub model: Option<String>,
     #[serde(default)]
     pub autonomy: Autonomy,
+    /// Roda numa worktree e branch próprias do repositório, em vez da pasta do projeto.
+    #[serde(default)]
+    pub isolated: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeState {
+    /// A pasta e a branch existem; dá para revisar, mesclar ou descartar.
+    Active,
+    Merged,
+    Discarded,
+}
+
+/// Cópia de trabalho isolada de uma tarefa (`git worktree` numa branch `av/…`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskWorktree {
+    /// Raiz do repositório de origem.
+    pub repo: String,
+    /// Nome da worktree no repositório de origem.
+    pub name: String,
+    /// Raiz da worktree.
+    pub path: String,
+    /// Pasta dentro da worktree equivalente ao `cwd` da tarefa; é onde o agent roda.
+    pub dir: String,
+    pub branch: String,
+    /// Commit de onde a branch partiu.
+    pub base: String,
+    /// Commit com o trabalho da tarefa, gravado ao mesclar.
+    #[serde(default)]
+    pub commit: Option<String>,
+    pub state: WorktreeState,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +189,15 @@ pub struct Task {
     /// Quantas instruções a tarefa já recebeu (a inicial conta como 1).
     #[serde(default = "one")]
     pub turns: u32,
+    #[serde(default)]
+    pub worktree: Option<TaskWorktree>,
+}
+
+impl Task {
+    /// Onde o agent roda: a worktree da tarefa, se houver, ou a pasta do projeto.
+    pub fn run_dir(&self) -> &str {
+        self.worktree.as_ref().map_or(&self.spec.cwd, |w| &w.dir)
+    }
 }
 
 fn one() -> u32 {
@@ -229,6 +270,8 @@ pub struct TaskEvent {
 /// Mensagem do barramento consumida pela API/WebSocket.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
+// `TaskUpdated` é a mensagem mais comum; uma indireção ali não compensa.
+#[allow(clippy::large_enum_variant)]
 pub enum BusMessage {
     TaskUpdated(Task),
     TaskEvent(TaskEvent),
@@ -253,6 +296,19 @@ pub struct TaskCounts {
     pub completed: u64,
     pub failed: u64,
     pub cancelled: u64,
+}
+
+/// Um modelo que a CLI aceita. `id` é o que vai para `--model`; o resto é só para exibir.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelInfo {
+    pub id: String,
+    /// Nome amigável da CLI (`Opus 5.5`, `GPT-6.2-Sol`); cai no `id` se ela não informar.
+    pub name: String,
+    pub description: Option<String>,
+    /// Provedor, quando a CLI atende vários (Oh My Pi).
+    pub provider: Option<String>,
+    /// Modelo usado quando nenhum é escolhido.
+    pub default: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

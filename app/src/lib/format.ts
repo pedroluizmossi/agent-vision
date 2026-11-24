@@ -73,6 +73,8 @@ export function basename(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
+export const count = (n: number) => n.toLocaleString(i18n.resolvedLanguage);
+
 export const shortId = (id: string) => id.slice(0, 8);
 
 export function cost(usd: number | null): string | null {
@@ -80,6 +82,9 @@ export function cost(usd: number | null): string | null {
   const format = getFormatters();
   return (usd < 1 ? format.fractionalUsd : format.usd).format(usd);
 }
+
+/** Total em dólar com dois decimais, para somas (o `cost` detalha valores abaixo de US$ 1). */
+export const money = (usd: number) => getFormatters().usd.format(usd);
 
 export function toolSummary(input: unknown): string {
   if (input == null) return "";

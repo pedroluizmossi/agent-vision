@@ -9,6 +9,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
+import { notifyTaskFinished } from "@/lib/notify";
 import { ApiError, api, isTerminal, type AgentKind, type BusMessage, type Task, type TaskEvent, type TaskSpec } from "@/api";
 
 export const queryClient = new QueryClient({
@@ -27,6 +28,7 @@ export const keys = {
   counts: ["task-counts"] as const,
   projects: ["projects"] as const,
   events: (id: string) => ["events", id] as const,
+  review: (id: string) => ["review", id] as const,
   git: (projectId: string) => ["git", projectId] as const,
 };
 
@@ -95,14 +97,15 @@ export function useProjects() {
 }
 
 // O git muda por fora do daemon (agents, editor, terminal): relê de tempos em tempos e ao focar.
-export function useProjectGit(projectId: string | undefined) {
+// `live` desligado (projeto recolhido) lê uma vez e para de atualizar sozinho.
+export function useProjectGit(projectId: string | undefined, live = true) {
   return useQuery({
     queryKey: keys.git(projectId ?? ""),
     queryFn: () => api.projectGit(projectId!),
     enabled: !!projectId,
     staleTime: 10_000,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: true,
+    refetchInterval: live ? 30_000 : false,
+    refetchOnWindowFocus: live,
     retry: false,
   });
 }
@@ -115,12 +118,19 @@ export function useAgents() {
   return useQuery(agentsQuery);
 }
 
+/** Nome amigável de um modelo, se o catálogo da CLI já estiver em cache (não dispara a consulta). */
+export function useModelName(kind: AgentKind, id: string | null | undefined) {
+  const { data } = useModels(kind, false);
+  return id ? data?.find((m) => m.id === id)?.name : undefined;
+}
+
 export function useModels(kind: AgentKind, enabled: boolean) {
   return useQuery({
     queryKey: ["models", kind],
     queryFn: ({ signal }) => api.models(kind, signal),
     enabled,
-    staleTime: 60_000,
+    // O daemon guarda o catálogo por 10 minutos; aqui basta não repetir a consulta à toa.
+    staleTime: 5 * 60_000,
     retry: false,
   });
 }
@@ -155,6 +165,7 @@ function removeTask(qc: QueryClient, id: string) {
   );
   qc.setQueryData(keys.task(id), null);
   qc.removeQueries({ queryKey: keys.events(id) });
+  qc.removeQueries({ queryKey: keys.review(id) });
   void qc.invalidateQueries({ queryKey: keys.counts });
 }
 
@@ -189,7 +200,12 @@ export function useDaemonSync(): Connection {
       };
       ws.onmessage = (msg) => {
         const bus = JSON.parse(msg.data) as BusMessage;
-        if (bus.kind === "task_updated") upsertTask(qc, bus.data);
+        if (bus.kind === "task_updated") {
+          const before = qc.getQueryData<Task | null>(keys.task(bus.data.id)) ?? cachedTask(qc, bus.data.id);
+          upsertTask(qc, bus.data);
+          // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
+          if (before && !isTerminal(before.status)) notifyTaskFinished(bus.data);
+        }
         else if (bus.kind === "task_event") appendEvent(qc, bus.data);
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
         else if (bus.kind === "projects_changed") void qc.invalidateQueries({ queryKey: keys.projects });
@@ -212,11 +228,16 @@ export function useDaemonSync(): Connection {
   return connection;
 }
 
+// A resposta de criar uma tarefa pode chegar depois de o WebSocket já ter trazido estados mais novos dela.
+function addTask(qc: QueryClient, task: Task) {
+  if (!cachedTask(qc, task.id)) upsertTask(qc, task);
+}
+
 export function useSubmitTask() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (spec: TaskSpec) => api.submit(spec),
-    onSuccess: (task) => upsertTask(qc, task),
+    onSuccess: (task) => addTask(qc, task),
   });
 }
 
@@ -224,12 +245,39 @@ export function useRetryTask() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.retry(id),
-    onSuccess: (task) => upsertTask(qc, task),
+    onSuccess: (task) => addTask(qc, task),
   });
 }
 
 export function useCancelTask() {
   return useMutation({ mutationFn: (id: string) => api.cancel(id) });
+}
+
+// A worktree muda por fora do daemon (o agent, um terminal): relê sempre que a revisão abre.
+export function useTaskReview(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.review(id),
+    queryFn: () => api.taskReview(id),
+    enabled,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+export function useMergeWorktree() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.mergeWorktree(id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useDiscardWorktree() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.discardWorktree(id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
 }
 
 export function useDeleteTask() {

@@ -13,10 +13,12 @@ use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
+use crate::cache::TtlCache;
 use crate::adapters::{self, ParseState, Turn};
+use crate::git::{self, GitError, TaskReview};
 use crate::model::{
     AgentInfo, AgentKind, BusMessage, EventKind, Project, Task, TaskCounts, TaskEvent, TaskSpec,
-    TaskStatus,
+    TaskStatus, TaskWorktree, WorktreeState,
 };
 use crate::store::Store;
 
@@ -38,6 +40,16 @@ pub enum ManagerError {
     Internal(#[from] anyhow::Error),
 }
 
+impl From<GitError> for ManagerError {
+    fn from(e: GitError) -> Self {
+        match e {
+            GitError::Invalid(m) => ManagerError::Invalid(m),
+            GitError::Conflict(m) => ManagerError::Conflict(m),
+            GitError::Other(e) => ManagerError::Internal(e),
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, ManagerError>;
 
 #[derive(Clone)]
@@ -51,20 +63,37 @@ struct Inner {
     running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
     /// Caminhos explícitos das CLIs (env `AV_CLAUDE_BIN` / `AV_CODEX_BIN` ou testes).
     binaries: HashMap<AgentKind, PathBuf>,
+    /// Onde ficam as worktrees das tarefas.
+    worktrees: PathBuf,
+    /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
+    models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
+    /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
+    git: TtlCache<Uuid, Option<crate::GitInfo>>,
 }
+
+const MODELS_TTL: Duration = Duration::from_secs(10 * 60);
+const GIT_TTL: Duration = Duration::from_secs(5);
 
 impl Manager {
     pub fn new(store: Store) -> anyhow::Result<Self> {
-        let binaries = AgentKind::ALL
-            .iter()
-            .filter_map(|&k| std::env::var_os(binary_env_var(k)).map(|p| (k, PathBuf::from(p))))
-            .collect();
-        Self::with_binaries(store, binaries)
+        Self::with_binaries(store, env_binaries())
     }
 
+    /// As worktrees ficam em `AV_WORKTREES` ou numa pasta temporária; `open` usa a pasta do banco.
     pub fn with_binaries(
         store: Store,
         binaries: HashMap<AgentKind, PathBuf>,
+    ) -> anyhow::Result<Self> {
+        let worktrees = std::env::var_os("AV_WORKTREES")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("agent-vision-worktrees"));
+        Self::build(store, binaries, worktrees)
+    }
+
+    fn build(
+        store: Store,
+        binaries: HashMap<AgentKind, PathBuf>,
+        worktrees: PathBuf,
     ) -> anyhow::Result<Self> {
         // Processos de uma execução anterior do daemon morreram com ele.
         for mut task in store.tasks_with_status(TaskStatus::Running)?
@@ -83,12 +112,18 @@ impl Manager {
                 bus,
                 running: Mutex::new(HashMap::new()),
                 binaries,
+                worktrees,
+                models: TtlCache::new(MODELS_TTL),
+                git: TtlCache::new(GIT_TTL),
             }),
         })
     }
 
     pub fn open(db_path: &Path) -> anyhow::Result<Self> {
-        Self::new(Store::open(db_path)?)
+        let worktrees = std::env::var_os("AV_WORKTREES").map(PathBuf::from).unwrap_or_else(|| {
+            db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
+        });
+        Self::build(Store::open(db_path)?, env_binaries(), worktrees)
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<BusMessage> {
@@ -111,9 +146,20 @@ impl Manager {
             .collect()
     }
 
-    pub async fn models(&self, kind: AgentKind) -> Result<Vec<String>> {
+    /// Catálogo de modelos da CLI, guardado por alguns minutos. `refresh` força uma nova consulta.
+    pub async fn models(&self, kind: AgentKind, refresh: bool) -> Result<Vec<crate::ModelInfo>> {
         let program = self.program_for(kind)?;
-        Ok(crate::catalog::models(kind, &program).await?)
+        self.inner
+            .models
+            .get(kind, refresh, || async {
+                crate::catalog::models(kind, &program).await.map_err(ManagerError::Internal)
+            })
+            .await
+    }
+
+    /// Catálogo já consultado, sem abrir a CLI; vazio se ninguém pediu ainda.
+    pub fn cached_models(&self, kind: AgentKind) -> Vec<crate::ModelInfo> {
+        self.inner.models.peek(&kind).unwrap_or_default()
     }
 
     /// Mais recentes primeiro. `before` é o id da última tarefa da página anterior.
@@ -132,11 +178,76 @@ impl Manager {
         if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::Busy(id));
         }
+        // O que não foi mesclado vai embora junto com a tarefa.
+        if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active) {
+            git::remove_worktree(wt)?;
+        }
         if !self.inner.store.delete_task(id)? {
             return Err(ManagerError::NotFound(id));
         }
         self.publish(BusMessage::TaskDeleted(id));
         Ok(())
+    }
+
+    /// O que a tarefa mudou na worktree dela.
+    pub async fn task_review(&self, id: Uuid) -> Result<TaskReview> {
+        let wt = self.worktree_of(&self.get_task(id)?)?;
+        blocking(move || git::review(&wt)).await
+    }
+
+    /// Leva o trabalho da tarefa para a branch atual do projeto e remove a worktree.
+    pub async fn merge_worktree(&self, id: Uuid) -> Result<Task> {
+        let (mut task, mut wt) = self.idle_worktree(id)?;
+        let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
+        let summary: String = summary.chars().take(72).collect();
+        wt = blocking(move || {
+            let commit = git::merge(&wt, &summary)?;
+            wt.commit = Some(commit.to_string());
+            wt.state = WorktreeState::Merged;
+            git::remove_worktree(&wt)?;
+            Ok(wt)
+        })
+        .await?;
+        task.worktree = Some(wt);
+        self.save_and_publish(task)
+    }
+
+    /// Joga fora a worktree e a branch da tarefa.
+    pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
+        let (mut task, mut wt) = self.idle_worktree(id)?;
+        wt = blocking(move || {
+            git::remove_worktree(&wt)?;
+            wt.state = WorktreeState::Discarded;
+            Ok(wt)
+        })
+        .await?;
+        task.worktree = Some(wt);
+        self.save_and_publish(task)
+    }
+
+    fn worktree_of(&self, task: &Task) -> Result<TaskWorktree> {
+        task.worktree
+            .clone()
+            .ok_or_else(|| ManagerError::Invalid("a tarefa não rodou numa worktree".into()))
+    }
+
+    /// Tarefa parada com a worktree ainda de pé.
+    fn idle_worktree(&self, id: Uuid) -> Result<(Task, TaskWorktree)> {
+        let task = self.get_task(id)?;
+        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
+            return Err(ManagerError::Busy(id));
+        }
+        let wt = self.worktree_of(&task)?;
+        if wt.state != WorktreeState::Active {
+            return Err(ManagerError::Invalid("a worktree desta tarefa já foi encerrada".into()));
+        }
+        Ok((task, wt))
+    }
+
+    fn save_and_publish(&self, task: Task) -> Result<Task> {
+        self.inner.store.save_task(&task)?;
+        self.publish(BusMessage::TaskUpdated(task.clone()));
+        Ok(task)
     }
 
     pub fn projects(&self) -> Result<Vec<Project>> {
@@ -188,10 +299,15 @@ impl Manager {
             .find(|p| p.id == id)
             .ok_or(ManagerError::ProjectNotFound(id))?;
         let path = PathBuf::from(project.path);
-        tokio::task::spawn_blocking(move || crate::git::inspect(&path))
+        self.inner
+            .git
+            .get(id, false, || async move {
+                tokio::task::spawn_blocking(move || crate::git::inspect(&path))
+                    .await
+                    .map_err(anyhow::Error::from)?
+                    .map_err(ManagerError::Internal)
+            })
             .await
-            .map_err(anyhow::Error::from)?
-            .map_err(ManagerError::Internal)
     }
 
     pub fn get_task(&self, id: Uuid) -> Result<Task> {
@@ -225,6 +341,11 @@ impl Manager {
         let mut task = self.get_task(id)?;
         if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::Busy(id));
+        }
+        if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
+            return Err(ManagerError::Invalid(
+                "a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova".into(),
+            ));
         }
         let session = task.session_id.clone().ok_or_else(|| {
             ManagerError::Invalid("a tarefa não registrou sessão; não há como continuar".into())
@@ -276,8 +397,20 @@ impl Manager {
         let program = self.program_for(spec.agent)?;
         let turn = Turn::first(&spec);
 
+        let id = Uuid::new_v4();
+        let worktree = if spec.isolated {
+            let short = &id.simple().to_string()[..8];
+            let dest = self.inner.worktrees.join(format!("av-{short}"));
+            let wt = git::create_worktree(Path::new(&spec.cwd), &dest, short)?;
+            // A subpasta do projeto pode não ter nada rastreado e não existir na worktree.
+            std::fs::create_dir_all(&wt.dir).map_err(anyhow::Error::from)?;
+            Some(wt)
+        } else {
+            None
+        };
+
         let task = Task {
-            id: Uuid::new_v4(),
+            id,
             spec,
             status: TaskStatus::Queued,
             created_at: Utc::now(),
@@ -289,6 +422,7 @@ impl Manager {
             summary: None,
             retry_of,
             turns: 1,
+            worktree,
         };
         Ok(self.start(task, program, turn, 0)?)
     }
@@ -365,6 +499,8 @@ impl Runner {
         }
         self.task.exit_code = exit_code;
         self.task.finished_at = Some(Utc::now());
+        // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
+        self.mgr.inner.git.clear();
         self.set_status(status);
     }
 
@@ -374,10 +510,13 @@ impl Runner {
         program: PathBuf,
         cancel: &mut oneshot::Receiver<()>,
     ) -> anyhow::Result<(TaskStatus, Option<i32>, Option<String>)> {
-        let inv = adapters::build_invocation(&self.task.spec, program, &self.turn);
+        // Os adapters leem o diretório de `spec.cwd`; numa worktree ele é outro.
+        let mut spec = self.task.spec.clone();
+        spec.cwd = self.task.run_dir().to_owned();
+        let inv = adapters::build_invocation(&spec, program, &self.turn);
         let mut cmd = Command::new(&inv.program);
         cmd.args(&inv.args)
-            .current_dir(&self.task.spec.cwd)
+            .current_dir(&spec.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -522,6 +661,20 @@ async fn terminate(child: &mut Child) {
         }
     }
     let _ = child.kill().await;
+}
+
+/// libgit2 é síncrona; não pode segurar uma thread do runtime.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> std::result::Result<T, GitError> + Send + 'static,
+) -> Result<T> {
+    Ok(tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)??)
+}
+
+fn env_binaries() -> HashMap<AgentKind, PathBuf> {
+    AgentKind::ALL
+        .iter()
+        .filter_map(|&k| std::env::var_os(binary_env_var(k)).map(|p| (k, PathBuf::from(p))))
+        .collect()
 }
 
 fn binary_env_var(kind: AgentKind) -> &'static str {

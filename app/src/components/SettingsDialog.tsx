@@ -23,6 +23,7 @@ import { AGENT_LABEL, isAgentKind } from "@/api";
 import {
   ACCENTS,
   ACTIVITY_INDICATORS,
+  SESSION_ACTIVITY,
   CODE_FONT_SIZES,
   DEFAULT_SETTINGS,
   DENSITIES,
@@ -184,6 +185,13 @@ export function SettingsDialog({
                 options={[["count", t("settings.activityCount")], ["dot", t("settings.activityDot")]]}
                 onChange={(v) => isOneOf(ACTIVITY_INDICATORS, v) && set("activityIndicator", v)}
               />
+              <Choice
+                label={t("settings.sessionActivity")}
+                description={t("settings.sessionActivityDescription")}
+                value={draft.sessionActivity}
+                options={[["recent", t("settings.sessionActivity.recent")], ["terminal", t("settings.sessionActivity.terminal")]]}
+                onChange={(v) => isOneOf(SESSION_ACTIVITY, v) && set("sessionActivity", v)}
+              />
             </TabsPanel>
 
             <TabsPanel value="tasks" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
@@ -200,6 +208,13 @@ export function SettingsDialog({
                 value={draft.autonomy}
                 options={[["read_only", t("settings.readOnly")], ["edit", t("settings.edit")]]}
                 onChange={(v) => (v === "read_only" || v === "edit") && set("autonomy", v)}
+              />
+              <Choice
+                label={t("settings.notifications")}
+                description={t("settings.notificationsDescription")}
+                value={draft.notifications ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("notifications", v === "on")}
               />
             </TabsPanel>
           </Tabs>

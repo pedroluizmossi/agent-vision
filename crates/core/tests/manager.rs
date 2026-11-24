@@ -31,6 +31,7 @@ fn spec() -> TaskSpec {
         role: Some("tester".into()),
         model: None,
         autonomy: Autonomy::ReadOnly,
+        isolated: false,
     }
 }
 
@@ -263,5 +264,94 @@ async fn registers_projects_once_by_canonical_path() {
         mgr.remove_project(project.id),
         Err(av_core::ManagerError::ProjectNotFound(_))
     ));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Repositório com um commit, para as tarefas isoladas.
+fn git_project() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("av-proj-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let repo = git2::Repository::init(&dir).unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    std::fs::write(dir.join("a.txt"), "original\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(std::path::Path::new("a.txt")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "primeiro", &tree, &[]).unwrap();
+    dir
+}
+
+const WRITES_FILE: &str = r#"read prompt
+echo "$prompt" > feito.txt
+echo '{"type":"system","subtype":"init","session_id":"sess-wt","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#;
+
+#[tokio::test]
+async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let task = mgr
+        .submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() })
+        .unwrap();
+    let wt = task.worktree.clone().expect("worktree criada no submit");
+    assert_eq!(task.spec.cwd, project.display().to_string());
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+
+    // O agent escreveu na worktree, não na pasta do projeto.
+    assert!(std::path::Path::new(&wt.dir).join("feito.txt").exists());
+    assert!(!project.join("feito.txt").exists());
+
+    let review = mgr.task_review(task.id).await.unwrap();
+    assert_eq!(review.files.len(), 1);
+    assert_eq!(review.files[0].path, "feito.txt");
+    assert_eq!(review.target_branch.as_deref(), Some("main"));
+
+    let merged = mgr.merge_worktree(task.id).await.unwrap();
+    let merged_wt = merged.worktree.unwrap();
+    assert_eq!(merged_wt.state, av_core::WorktreeState::Merged);
+    assert!(project.join("feito.txt").exists());
+    assert!(!std::path::Path::new(&wt.path).exists());
+    // O diff continua disponível depois do merge.
+    assert_eq!(mgr.task_review(task.id).await.unwrap().files.len(), 1);
+    // Sem a worktree não há onde retomar a sessão, nem o que mesclar de novo.
+    assert!(matches!(mgr.send_message(task.id, "mais".into()), Err(av_core::ManagerError::Invalid(_))));
+    assert!(matches!(mgr.merge_worktree(task.id).await, Err(av_core::ManagerError::Invalid(_))));
+    std::fs::remove_dir_all(project).unwrap();
+}
+
+#[tokio::test]
+async fn descartar_ou_apagar_a_tarefa_remove_a_worktree() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let isolated = || TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() };
+
+    let first = mgr.submit(isolated()).unwrap();
+    wait_terminal(&mgr, first.id).await;
+    let discarded = mgr.discard_worktree(first.id).await.unwrap().worktree.unwrap();
+    assert_eq!(discarded.state, av_core::WorktreeState::Discarded);
+    assert!(!std::path::Path::new(&discarded.path).exists());
+    assert!(mgr.task_review(first.id).await.is_err());
+
+    let second = mgr.submit(isolated()).unwrap();
+    let path = second.worktree.clone().unwrap().path;
+    wait_terminal(&mgr, second.id).await;
+    mgr.delete_task(second.id).unwrap();
+    assert!(!std::path::Path::new(&path).exists());
+    assert!(!project.join("feito.txt").exists());
+    assert_eq!(git2::Repository::open(&project).unwrap().branches(None).unwrap().count(), 1);
+    std::fs::remove_dir_all(project).unwrap();
+}
+
+#[tokio::test]
+async fn tarefa_isolada_fora_de_repositorio_e_recusada() {
+    let dir = std::env::temp_dir().join(format!("av-plain-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let err = mgr.submit(TaskSpec { cwd: dir.display().to_string(), isolated: true, ..spec() });
+    assert!(matches!(err, Err(av_core::ManagerError::Invalid(_))));
     std::fs::remove_dir_all(dir).unwrap();
 }

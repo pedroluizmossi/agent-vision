@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Project, type Task } from "@/api";
 import { SIDEBAR_PAGE } from "@/components/ProjectSidebar";
 import { TASK_PAGE } from "@/lib/daemon";
+import { resetSidebarState } from "@/lib/sidebar-state";
 import { createAppRouter } from "@/router";
 
 const project: Project = { id: "p1", name: "app", path: "/home/dev/app", created_at: "2026-11-24T00:00:00Z" };
@@ -247,4 +248,29 @@ test("o cabeçalho do projeto mostra a branch, as mudanças locais e a distânci
   expect(summary.textContent).toContain("↓1");
   expect(summary.getAttribute("title")).toContain("1 preparada · 2 modificadas");
   expect(summary.getAttribute("title")).toContain("origin/feat/git: 2 à frente, 1 atrás");
+});
+
+test("a lateral lembra projetos, seções e a última tarefa ao reabrir o app", async () => {
+  const other: Project = { id: "p2", name: "outro", path: "/home/dev/outro", created_at: project.created_at };
+  const task = makeTask(1);
+  vi.spyOn(api, "projects").mockResolvedValue([project, other]);
+  vi.spyOn(api, "tasks").mockResolvedValue([task]);
+  vi.spyOn(api, "task").mockResolvedValue(task);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Projeto outro" }));
+  fireEvent.click(within(await screen.findByRole("listbox", { name: "Tarefas — app" })).getAllByRole("option")[0]!);
+  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.sidebar")!).last).toBe(`/tasks/${task.id}`));
+  fireEvent.click(screen.getByRole("button", { name: "Projeto outro" }));
+  cleanup();
+  resetSidebarState();
+
+  renderApp();
+  const list = await screen.findByRole("listbox", { name: "Tarefas — app" });
+  await waitFor(() => expect(within(list).getAllByRole("option")[0]!.getAttribute("aria-selected")).toBe("true"));
+  expect(screen.getByRole("button", { name: "Projeto outro" }).getAttribute("aria-expanded")).toBe("false");
+
+  fireEvent.click(screen.getByRole("button", { name: "Tarefas · 1" }));
+  await waitFor(() => expect(screen.queryByRole("listbox", { name: "Tarefas — app" })).toBeNull());
+  expect(JSON.parse(localStorage.getItem("av.sidebar")!).collapsed).toEqual({ "p1:tasks": true });
 });

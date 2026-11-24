@@ -4,7 +4,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use av_core::{AgentInfo, BusMessage, EventKind, Task, TaskEvent, TaskSpec, TaskStatus};
+use av_core::{AgentInfo, AgentKind, BusMessage, ModelInfo, EventKind, Task, TaskEvent, TaskSpec, TaskStatus};
 use futures_util::StreamExt;
 use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
@@ -103,6 +103,11 @@ impl Client {
 
     pub async fn agents(&self) -> anyhow::Result<Vec<AgentInfo>> {
         self.get("/agents").await
+    }
+
+    /// Catálogo de modelos da CLI. `cached` não abre a CLI: só o que o daemon já consultou.
+    pub async fn models(&self, kind: AgentKind, cached: bool, refresh: bool) -> anyhow::Result<Vec<ModelInfo>> {
+        self.get(&format!("/agents/{}/models?cached={cached}&refresh={refresh}", kind.as_str())).await
     }
 
     pub async fn tasks(&self, limit: usize) -> anyhow::Result<Vec<Task>> {

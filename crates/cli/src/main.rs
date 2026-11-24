@@ -46,6 +46,9 @@ enum Command {
         /// read-only, edit ou full.
         #[arg(short, long, default_value = "edit")]
         autonomy: Autonomy,
+        /// Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto.
+        #[arg(short, long)]
+        worktree: bool,
         /// Acompanha a saída até a tarefa terminar.
         #[arg(short, long)]
         follow: bool,
@@ -57,6 +60,14 @@ enum Command {
         all: bool,
         #[arg(short = 'n', long, default_value_t = 30)]
         limit: usize,
+    },
+    /// Lista os modelos que a CLI de um agent aceita em `--model`.
+    Models {
+        /// claude, codex ou omp.
+        agent: AgentKind,
+        /// Consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon.
+        #[arg(short, long)]
+        refresh: bool,
     },
     /// Mostra detalhes de uma tarefa.
     Show { id: String },
@@ -126,6 +137,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             role,
             model,
             autonomy,
+            worktree,
             follow,
         } => {
             client.ensure_daemon().await?;
@@ -138,6 +150,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     role,
                     model,
                     autonomy,
+                    isolated: worktree,
                 })
                 .await?;
             render::created(&task);
@@ -155,9 +168,26 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 .collect();
             render::task_table(&tasks, all);
         }
+        Command::Models { agent, refresh } => {
+            for model in client.models(agent, false, refresh).await? {
+                render::model(&model);
+            }
+        }
         Command::Show { id } => {
             let id = client.resolve(&id).await?;
-            render::task_detail(&client.task(id).await?);
+            let task = client.task(id).await?;
+            // Só o catálogo em cache: abrir a CLI para achar um nome deixaria o `show` lento.
+            let name = match &task.spec.model {
+                Some(model) => client
+                    .models(task.spec.agent, true, false)
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|m| &m.id == model)
+                    .map(|m| m.name),
+                None => None,
+            };
+            render::task_detail(&task, name.as_deref());
         }
         Command::Logs { id, follow } => {
             let id = client.resolve(&id).await?;

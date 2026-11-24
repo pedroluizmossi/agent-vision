@@ -13,6 +13,44 @@ export interface TaskSpec {
   role?: string | null;
   model?: string | null;
   autonomy: Autonomy;
+  /** Roda numa worktree e branch próprias, sem tocar na pasta do projeto. */
+  isolated?: boolean;
+}
+
+export type WorktreeState = "active" | "merged" | "discarded";
+
+export interface TaskWorktree {
+  repo: string;
+  name: string;
+  path: string;
+  /** Pasta onde o agent roda, dentro da worktree. */
+  dir: string;
+  branch: string;
+  base: string;
+  commit: string | null;
+  state: WorktreeState;
+}
+
+export type FileChange = "added" | "modified" | "deleted" | "renamed";
+
+export interface FileDiff {
+  path: string;
+  old_path: string | null;
+  change: FileChange;
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  truncated: boolean;
+  patch: string;
+}
+
+export interface TaskReview {
+  files: FileDiff[];
+  omitted: number;
+  additions: number;
+  deletions: number;
+  /** Branch do projeto que recebe o merge; `null` com HEAD destacado. */
+  target_branch: string | null;
 }
 
 export interface Task extends TaskSpec {
@@ -27,6 +65,7 @@ export interface Task extends TaskSpec {
   summary: string | null;
   retry_of: string | null;
   turns: number;
+  worktree?: TaskWorktree | null;
 }
 
 export type EventKind =
@@ -65,6 +104,15 @@ export interface Project {
 }
 
 export type TaskCounts = Record<TaskStatus, number>;
+
+export interface ModelInfo {
+  /** Valor passado para `--model`. */
+  id: string;
+  name: string;
+  description: string | null;
+  provider: string | null;
+  default: boolean;
+}
 
 export interface GitCommit {
   id: string;
@@ -132,7 +180,7 @@ export const api = {
   health: () => request<{ ok: boolean; version: string }>("/health"),
   agents: () => request<AgentInfo[]>("/agents"),
   models: (kind: AgentKind, signal?: AbortSignal) =>
-    request<string[]>(`/agents/${kind}/models`, { signal }),
+    request<ModelInfo[]>(`/agents/${kind}/models`, { signal }),
   tasks: (limit = 200, before?: string) =>
     request<Task[]>(`/tasks?limit=${limit}${before ? `&before=${before}` : ""}`),
   task: (id: string) => request<Task>(`/tasks/${id}`),
@@ -152,6 +200,9 @@ export const api = {
   sendMessage: (id: string, text: string) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
   wsUrl: () => `ws://${DAEMON_ADDR}/api/ws`,
+  taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),
+  mergeWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/merge`, { method: "POST" }),
+  discardWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/discard`, { method: "POST" }),
   terminals: () => request<TerminalInfo[]>("/terminals"),
   openTerminal: (target: TerminalTarget & { cols: number; rows: number }) =>
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),

@@ -1,5 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { resetSidebarState } from "@/lib/sidebar-state";
 
 // Lacunas do jsdom que os componentes do ui-sdk usam (ver skill ui-sdk, testing.md).
 HTMLElement.prototype.showPopover = function () {};
@@ -22,4 +23,8 @@ document.head.append(
   }),
 );
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.removeItem("av.sidebar");
+  resetSidebarState();
+});

@@ -30,7 +30,11 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
 - `adapters.rs`: para cada CLI, `build_invocation` monta argv e stdin (autonomia, função, modelo e
   retomada de sessão em `Turn`) e `parse_line` normaliza o JSONL da CLI em `EventKind`. Testes
   unitários no fim do arquivo usam linhas JSONL reais.
-- `catalog.rs`: lista os modelos que cada CLI oferece (`GET /agents/{kind}/models`), com timeout.
+- `catalog.rs`: lista os modelos que cada CLI oferece (`GET /agents/{kind}/models`), com nome,
+  descrição e provedor, e timeout. O `Manager` guarda o catálogo por 10 min (`cache.rs`).
+- `cache.rs`: `TtlCache`, cache com validade e um lock por chave (chamadas simultâneas carregam
+  uma vez só). Usado no catálogo de modelos e no estado do git (5 s, limpo quando uma tarefa
+  termina).
 - `manager.rs`: ciclo de vida das tarefas (submit, cancel via SIGTERM no grupo e depois SIGKILL,
   retry, `send_message` que retoma a sessão num processo novo por turno), projetos e o
   `broadcast` de `BusMessage`.
@@ -38,7 +42,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents
-  editam essas pastas.
+  editam essas pastas. Também cuida das worktrees das tarefas isoladas (`TaskSpec.isolated`):
+  `create_worktree` (branch `av/<id>`), `review` (diff contra o commit de partida), `merge`
+  (commit do que estiver solto + fast-forward ou commit de merge, sem sobrescrever mudanças
+  locais do projeto) e `remove_worktree`. O agent roda em `Task::run_dir()`, não em `spec.cwd`.
 - `tests/manager.rs`: testes de integração com uma CLI falsa (script shell) via
   `Manager::with_binaries` e `Store::in_memory()`.
 
@@ -63,8 +70,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
 - `src/lib/daemon.ts`: hooks TanStack Query (`useTasks` paginado com `TASK_PAGE`,
   `useProjects`, mutations). O WebSocket do daemon **só atualiza o cache** do Query; não crie
   estado paralelo.
-- `src/router.tsx` + `router-search.ts`: TanStack Router com hash history (`#/tasks/<id>`,
-  `#/sessions/<agent>/<id>`, `?filter=`).
+- `src/router.tsx` + `router-search.ts`: TanStack Router com hash history (`#/` visão geral,
+  `#/board` e `#/board/<projeto>` quadro, `#/tasks/<id>`, `#/sessions/<agent>/<id>`, `?filter=`).
 - `src/lib/task-chat.ts` + `transcript.ts`: cada tarefa é um chat do TanStack AI (`useChat`). O
   transcript é derivado dos eventos e entregue como `MESSAGES_SNAPSHOT`. Enviar mensagem chama
   `POST /tasks/{id}/messages`.
@@ -73,13 +80,18 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
 - `src/lib/terminals.ts` + `components/TerminalView.tsx`: terminal com `xterm.js` (addon WebGL).
 - `src/components/`: `ProjectSidebar` (projetos → tarefas e sessões, menu de contexto do
   projeto), `TaskView`, `SessionView`, `Transcript`, `DelegateDialog`, `SettingsDialog`,
-  `AddProjectDialog`.
+  `AddProjectDialog`, `Dashboard` (tela inicial) e `Board` (quadro kanban).
+- `src/components/board/`: primitivo `board` feito com `createTransfer` do `@ui-sdk/core`
+  (arrastar cartões entre colunas). As colunas são o estado das tarefas, que é do daemon: soltar
+  um cartão só pede a ação por `onMove` (cancelar ou reenviar) e o cartão muda de coluna quando
+  o daemon avisa. Não guarde ordem ou coluna de cartão no app.
 - Markdown com Streamdown e código com Shiki (`lib/highlighter.tsx`).
 
 ### `app/src-tauri`
 
 - `main.rs`: usa um daemon já rodando ou sobe um embutido, registra `tauri-plugin-dialog`
-  (seletor de pasta) e define `WEBKIT_DISABLE_DMABUF_RENDERER=1` no Linux.
+  (seletor de pasta) e `tauri-plugin-notification` (que substitui `window.Notification`, usado
+  por `app/src/lib/notify.ts`) e define `WEBKIT_DISABLE_DMABUF_RENDERER=1` no Linux.
 - `sessions.rs`: comandos `list_sessions` e `read_session_conversation`. Lê o histórico local
   de `~/.claude` (ou `CLAUDE_CONFIG_DIR`), `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`,
   **só dentro dos projetos cadastrados**. É somente leitura: nunca escreva nesses diretórios.
@@ -109,7 +121,9 @@ Um agent novo passa por todas as camadas:
   - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. Bancos existentes precisam
     continuar abrindo.
 - **App:** `localStorage` só para preferências de UI (chaves `av.*`), via
-  `app/src/lib/user-settings.ts` (`av.settings`) e `app/src/hooks/use-persistent-state.ts`.
+  `app/src/lib/user-settings.ts` (`av.settings`), `app/src/lib/sidebar-state.ts` (`av.sidebar`:
+  projetos expandidos, seções recolhidas, filtro de sessões e última tela) e
+  `app/src/hooks/use-persistent-state.ts`.
   Nunca guarde tarefas, projetos ou histórico ali; eles vêm da API do daemon.
 
 ## UI SDK (`app/`)
@@ -122,11 +136,14 @@ Um agent novo passa por todas as camadas:
 - Estilo: `@ui-sdk/core/web.css` na camada `components` (`app/src/index.css`) + Tailwind v4 para
   layout. Use os tokens de cor do tema (`text-muted-fg`, `border-line`, `bg-muted`,
   `text-failed`, `primary`...), não cores fixas: temas e cor de destaque são configuráveis.
+- Cores de marca dos provedores de IA: `app/src/lib/brands.ts` (`AGENT_BRAND`, `providerBrand`,
+  `modelBrand`) + tokens `--brand-*` em `index.css`. Use `data-brand` com `text-brand`/`bg-brand`
+  (ou `AgentChip`/`BrandDot`) em vez de cores fixas por agent.
 - Ícones: `lucide-react`, sempre com `aria-hidden` e rótulo acessível no controle.
 
 ## i18n
 
-- i18next com `keySeparator: false`. Textos em `app/src/locales/{foundation,projects,task}.ts`,
+- i18next com `keySeparator: false`. Textos em `app/src/locales/{foundation,home,projects,task}.ts`,
   cada arquivo com `en` e `pt`. **Toda chave nova vai nos dois idiomas**; plurais em pt precisam
   de `_one`, `_many` e `_other`.
 - Nada de texto visível fixo em componente. Datas, números e moeda passam por

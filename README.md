@@ -21,7 +21,8 @@ Orquestrador de agents de IA. Delega tarefas para CLIs de agents que você já u
   - **UI:** [ui-sdk](https://ui-sdk.dev) (componentes sem estilo + `web.css`) com Tailwind v4
     para layout. Antes de mexer, leia o `AGENTS.md` e a skill `.claude/skills/ui-sdk`.
   - **Dados:** TanStack Query. O WebSocket do daemon só atualiza o cache.
-  - **Rotas:** TanStack Router com hash history (`#/tasks/<id>`, filtro em `?filter=`).
+  - **Rotas:** TanStack Router com hash history (`#/` visão geral, `#/board` quadro,
+    `#/tasks/<id>`, filtro em `?filter=`).
   - **Conversa:** TanStack AI (`useChat`). Cada tarefa é um chat: o transcript é derivado
     dos eventos e entregue como `MESSAGES_SNAPSHOT`, e enviar uma mensagem continua a sessão
     do agent (`POST /tasks/{id}/messages`).
@@ -42,6 +43,7 @@ cargo install --path crates/cli     # instala o binário `av`
 
 av daemon                           # sobe o daemon (o `av run` também sobe sozinho se precisar)
 av agents                           # CLIs detectadas
+av models claude                    # modelos aceitos em --model (-r consulta a CLI de novo)
 av run claude -C ~/projeto -r revisor "revise o último commit" -f
 av run codex -a read-only -r analista "explique a arquitetura deste repo"
 av run omp -C ~/projeto -a read-only "explique a arquitetura deste repo" -f
@@ -52,6 +54,7 @@ av kill 1f81
 av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão)
 av retry 1f81 -f                         # reenvia como tarefa nova
 av rm 1f81                               # apaga uma tarefa parada e o histórico dela
+av run claude -C ~/projeto -w "refatore o módulo X"   # isolada numa worktree (branch av/<id>)
 ```
 
 ### App desktop
@@ -69,6 +72,12 @@ Em **Delegar tarefa**, as sugestões de modelo vêm da CLI selecionada. No Oh My
 elas incluem o provedor (`provedor/modelo`). Você também pode digitar um ID manualmente
 ou deixar o campo vazio para usar o padrão da CLI.
 
+O app abre na **Visão geral** (`Início`): o que está rodando, as falhas que ainda não foram
+reenviadas, o que terminou há pouco, o custo do dia, os projetos e quais CLIs estão instaladas.
+O **Quadro** mostra as tarefas em colunas por estado, com filtro por projeto. Arrastar um cartão
+para **Cancelada** interrompe a tarefa; arrastar para **Na fila** a reenvia como tarefa nova. As
+mesmas ações estão no menu `…` de cada cartão.
+
 O app trabalha por **projetos**: adicione as pastas em **Adicionar**, na lateral (no desktop há
 um seletor de pasta nativo). Só os projetos cadastrados têm as sessões locais do Claude Code e do
 Codex lidas, e delegar uma tarefa exige escolher um projeto. Tarefas criadas pela CLI em outros
@@ -84,6 +93,24 @@ agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex
 O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
 Clicar de novo na mesma sessão reaproveita o terminal aberto. **Fechar terminal** encerra o
 processo. O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
+
+**Isolar numa worktree** (ao delegar, ou `av run -w`) faz o agent trabalhar numa branch própria
+(`av/<id>`), numa `git worktree` fora da pasta do projeto, para que vários agents não se
+atropelem. Exige um repositório git com pelo menos um commit; mudanças sem commit do projeto e
+arquivos ignorados (como `node_modules`) não vão junto. Em **Revisar mudanças**, na tarefa, você
+vê o diff e escolhe:
+
+- **Mesclar:** o que estiver solto na worktree vira um commit, que entra na branch atual do
+  projeto por fast-forward ou commit de merge, e a pasta do projeto é atualizada. Se houver
+  conflito, ou se o projeto tiver mudanças locais nos mesmos arquivos, nada é alterado.
+- **Descartar:** apaga a worktree e a branch. Excluir a tarefa faz o mesmo.
+
+Depois de mesclar ou descartar, a worktree deixa de existir e a conversa não pode ser retomada;
+reenvie como tarefa nova.
+
+O app avisa quando uma tarefa termina ou falha: notificação do sistema se a janela estiver fora
+de foco, ou um aviso dentro do app se você estiver em outra tela. Desligue em
+**Configurações → Tarefas**.
 
 > **Wayland/NVIDIA:** o WebKitGTK pode derrubar a janela com
 > `Error 71 (Protocol error) dispatching to Wayland display`. O app define
@@ -122,16 +149,19 @@ Base: `http://127.0.0.1:7317/api`
 | ------ | -------------------------- | ------------------------------------------- |
 | GET    | `/health`                  | status do daemon                            |
 | GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
-| GET    | `/agents/{kind}/models`    | seletores de modelo listados pela CLI       |
+| GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior |
 | GET    | `/tasks/counts`            | quantidade de tarefas por status            |
-| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, autonomy?}` |
+| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, autonomy?, isolated?}` |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | DELETE | `/tasks/{id}`              | apaga a tarefa e os eventos (409 se rodando) |
 | GET    | `/tasks/{id}/events?after=`| eventos normalizados                        |
 | POST   | `/tasks/{id}/cancel`       | cancela (SIGTERM no grupo, SIGKILL após 5s) |
 | POST   | `/tasks/{id}/retry`        | reenvia como nova tarefa                    |
 | POST   | `/tasks/{id}/messages`     | continua a conversa `{text}` (409 se rodando) |
+| GET    | `/tasks/{id}/review`       | diff da worktree da tarefa: arquivos, patch e branch de destino |
+| POST   | `/tasks/{id}/worktree/merge` | mescla na branch atual do projeto e remove a worktree (409 em conflito) |
+| POST   | `/tasks/{id}/worktree/discard` | apaga a worktree e a branch da tarefa |
 | GET    | `/projects`                | projetos cadastrados                        |
 | POST   | `/projects`                | cadastra `{path, name?}` (409 se já existe) |
 | DELETE | `/projects/{id}`           | remove o projeto da lista                   |
@@ -163,6 +193,7 @@ esses padrões. Autonomia total só pode ser escolhida por tarefa.
 | `AV_ADDR`             | `127.0.0.1:7317`                             |
 | `AV_DB`               | `~/.local/share/agent-vision/agent-vision.db` |
 | `AV_ALLOWED_ORIGINS`  | (vazio; soma-se às origens padrão)           |
+| `AV_WORKTREES`        | pasta `worktrees` ao lado do banco           |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
 | `AV_OMP_BIN`          | `omp` no PATH                                |

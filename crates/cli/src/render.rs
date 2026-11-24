@@ -135,16 +135,37 @@ fn local(ts: DateTime<Utc>) -> String {
     ts.with_timezone(&Local).format("%d/%m %H:%M:%S").to_string()
 }
 
-pub fn task_detail(t: &Task) {
+pub fn model(m: &av_core::ModelInfo) {
+    let default = if m.default { " (padrão)".green().to_string() } else { String::new() };
+    let provider = m.provider.as_deref().map(|p| format!(" [{p}]")).unwrap_or_default();
+    println!("{:<36} {}{default}{}", m.id, m.name.bold(), provider.dimmed());
+    if let Some(d) = &m.description {
+        println!("{:<36} {}", "", d.dimmed());
+    }
+}
+
+/// `model_name`: nome amigável do modelo, se o catálogo já for conhecido.
+pub fn task_detail(t: &Task, model_name: Option<&str>) {
     let row = |k: &str, v: String| println!("{:<11} {v}", format!("{k}:").dimmed());
     row("id", t.id.to_string());
     row("agent", t.spec.agent.label().to_string());
     row("função", t.spec.role.clone().unwrap_or("-".into()));
     row("status", status_label(t.status));
     row("diretório", t.spec.cwd.clone());
+    if let Some(w) = &t.worktree {
+        let state = match w.state {
+            av_core::WorktreeState::Active => "ativa",
+            av_core::WorktreeState::Merged => "mesclada",
+            av_core::WorktreeState::Discarded => "descartada",
+        };
+        row("worktree", format!("{} ({state}) em {}", w.branch, w.path));
+    }
     row("autonomia", format!("{:?}", t.spec.autonomy).to_lowercase());
     if let Some(m) = &t.spec.model {
-        row("modelo", m.clone());
+        row("modelo", match model_name {
+            Some(name) if name != m => format!("{name} ({m})"),
+            _ => m.clone(),
+        });
     }
     row("criada", local(t.created_at));
     row("duração", elapsed(t));

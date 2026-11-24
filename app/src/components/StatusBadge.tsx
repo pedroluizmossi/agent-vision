@@ -1,12 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { AGENT_LABEL, type AgentKind, type TaskStatus } from "@/api";
+import { AGENT_BRAND, type Brand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
-
-const AGENT_TEXT: Record<AgentKind, string> = {
-  claude_code: "text-claude",
-  codex: "text-codex",
-  omp: "text-completed",
-};
 
 const TEXT: Record<TaskStatus, string> = {
   queued: "text-queued",
@@ -50,12 +45,16 @@ export function StatusBadge({ status, className }: { status: TaskStatus; classNa
 export function AgentChip({ agent }: { agent: AgentKind }) {
   return (
     <span
-      className={cx(
-        "rounded-full border border-current/40 px-2 py-px text-xs font-medium",
-        AGENT_TEXT[agent],
-      )}
+      data-brand={AGENT_BRAND[agent]}
+      className="text-brand border-brand/40 bg-brand/10 inline-flex items-center gap-1.5 rounded-full border px-2 py-px text-xs font-medium whitespace-nowrap"
     >
+      <span aria-hidden className="bg-brand size-1.5 rounded-full" />
       {AGENT_LABEL[agent]}
     </span>
   );
+}
+
+/** Bolinha com a cor da marca; decorativa, o texto ao lado dá o nome. */
+export function BrandDot({ brand, className }: { brand: Brand; className?: string }) {
+  return <span aria-hidden data-brand={brand} className={cx("bg-brand inline-block size-2 shrink-0 rounded-full", className)} />;
 }

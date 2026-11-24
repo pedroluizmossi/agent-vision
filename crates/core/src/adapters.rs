@@ -450,6 +450,7 @@ mod tests {
             role: Some("revisor".into()),
             model: None,
             autonomy: Autonomy::Edit,
+            isolated: false,
         }
     }
 

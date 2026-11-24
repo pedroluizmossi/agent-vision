@@ -8,6 +8,7 @@ export const DENSITIES = ["comfortable", "compact"] as const;
 export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
+export const SESSION_ACTIVITY = ["recent", "terminal"] as const;
 export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
 
 export type Theme = (typeof THEMES)[number];
@@ -18,6 +19,8 @@ export type Density = (typeof DENSITIES)[number];
 export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
 export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
+/** O que conta como sessão ativa: terminal aberto, ou também uso recente do histórico. */
+export type SessionActivity = (typeof SESSION_ACTIVITY)[number];
 export type CodeFontSize = (typeof CODE_FONT_SIZES)[number];
 export type LanguagePreference = "en" | "pt-BR" | "system";
 export type DefaultAutonomy = Exclude<Autonomy, "full">;
@@ -32,6 +35,8 @@ export type UserSettings = {
   reduceMotion: ReduceMotion;
   codeFontSize: CodeFontSize;
   activityIndicator: ActivityIndicator;
+  sessionActivity: SessionActivity;
+  notifications: boolean;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -49,6 +54,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reduceMotion: "system",
   codeFontSize: "13",
   activityIndicator: "count",
+  sessionActivity: "recent",
+  notifications: true,
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -90,6 +97,8 @@ export function loadUserSettings(): UserSettings {
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
+    sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
+    notifications: typeof values.notifications === "boolean" ? values.notifications : d.notifications,
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
   };

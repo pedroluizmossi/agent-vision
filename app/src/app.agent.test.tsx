@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, api, type AgentInfo, type Project, type Task, type TaskEvent } from "@/api";
+import { ApiError, api, type AgentInfo, type ModelInfo, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
 
 const task: Task = {
@@ -75,10 +75,15 @@ beforeEach(() => {
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "events").mockResolvedValue(events);
   vi.spyOn(api, "agents").mockResolvedValue(agents);
+  const model = (id: string, name: string, extra: Partial<ModelInfo> = {}): ModelInfo =>
+    ({ id, name, description: null, provider: null, default: false, ...extra });
   vi.spyOn(api, "models").mockImplementation(async (kind) => ({
-    claude_code: ["sonnet"],
-    codex: ["gpt-6.2-sol"],
-    omp: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6.2-sol"],
+    claude_code: [model("sonnet", "Sonnet 5.5", { default: true, description: "Rápido" })],
+    codex: [model("gpt-6.2-sol", "GPT-6.2-Sol")],
+    omp: [
+      model("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", { provider: "anthropic" }),
+      model("openai-codex/gpt-6.2-sol", "GPT-6.2-Sol", { provider: "openai-codex" }),
+    ],
   })[kind]);
 });
 
@@ -218,8 +223,15 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   await agent.act({ steps: [{ ref: "Agent", action: "setValue", args: ["omp"] }] });
   let model = screen.getByRole<HTMLInputElement>("combobox", { name: "Modelo" });
   act(() => model.focus());
-  fireEvent.click(await screen.findByRole("option", { name: "openai-codex/gpt-6.2-sol" }));
+  // As sugestões do Oh My Pi vêm agrupadas por provedor.
+  const suggestions = await screen.findByRole("listbox", { name: "Modelo" });
+  expect(within(suggestions).getAllByRole("group").map((g) => g.textContent)).toEqual([
+    expect.stringContaining("anthropic"),
+    expect.stringContaining("openai-codex"),
+  ]);
+  fireEvent.click(await screen.findByRole("option", { name: "GPT-6.2-Sol (openai-codex/gpt-6.2-sol)" }));
   expect(model.value).toBe("openai-codex/gpt-6.2-sol");
+  expect(screen.getByText("GPT-6.2-Sol", { selector: "p" })).toBeTruthy();
 
   const fill = await agent.act({
     steps: [
@@ -233,8 +245,9 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   model = screen.getByRole<HTMLInputElement>("combobox", { name: "Modelo" });
   expect(model.value).toBe("");
   act(() => model.focus());
-  fireEvent.click(await screen.findByRole("option", { name: "gpt-6.2-sol" }));
-  expect(screen.queryByRole("option", { name: "openai-codex/gpt-6.2-sol" })).toBeNull();
+  fireEvent.click(await screen.findByRole("option", { name: "GPT-6.2-Sol (gpt-6.2-sol)" }));
+  expect(model.value).toBe("gpt-6.2-sol");
+  expect(screen.queryByRole("option", { name: "GPT-6.2-Sol (openai-codex/gpt-6.2-sol)" })).toBeNull();
 
   const press = { steps: [{ ref: "Delegar tarefa", action: "press", args: ["Delegar"] }] };
   expect((await agent.act(press)).ok).toBe(false);
@@ -253,6 +266,30 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
       role: "testador",
       model: "gpt-6.2-sol",
       autonomy: "read_only",
+      isolated: false,
     }),
   );
+});
+
+test("o que conta como sessão ativa segue a configuração", async () => {
+  vi.spyOn(api, "terminals").mockResolvedValue([]);
+  const invoke = vi.fn(async (command: string) => {
+    if (command === "list_sessions") return {
+      sessions: [{ agent: "claude_code", id: "agora", title: "Em uso", cwd: task.cwd, updated_at_ms: Date.now(), archived: false }],
+      unreadable: 0,
+    };
+    throw new Error(`Comando inesperado: ${command}`);
+  });
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  const activity = () => screen.getByRole("button", { name: "Projeto projeto" }).querySelector("[data-activity]");
+
+  renderApp();
+  await screen.findByRole("listbox", { name: "Sessões — projeto" });
+  await waitFor(() => expect(activity()?.textContent).toContain("1 sessão ativa"));
+  cleanup();
+
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", sessionActivity: "terminal" }));
+  renderApp();
+  await screen.findByRole("listbox", { name: "Sessões — projeto" });
+  expect(activity()).toBeNull();
 });

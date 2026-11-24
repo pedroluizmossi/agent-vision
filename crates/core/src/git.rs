@@ -6,8 +6,14 @@
 use std::path::Path;
 
 use chrono::{DateTime, TimeZone, Utc};
-use git2::{BranchType, ErrorCode, Repository, StatusOptions};
+use git2::build::CheckoutBuilder;
+use git2::{
+    BranchType, Delta, Diff, DiffOptions, ErrorCode, IndexAddOption, Oid, Patch, Repository,
+    Signature, StatusOptions, WorktreeAddOptions, WorktreePruneOptions,
+};
 use serde::{Deserialize, Serialize};
+
+use crate::model::{TaskWorktree, WorktreeState};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitInfo {
@@ -38,7 +44,15 @@ pub struct GitCommit {
 
 /// Lê o estado do repositório que contém `path`. `Ok(None)` se a pasta não estiver num repositório.
 pub fn inspect(path: &Path) -> anyhow::Result<Option<GitInfo>> {
-    let repo = match Repository::discover(path) {
+    // Não sobe até a pasta pessoal: um repositório de dotfiles em `~` faria qualquer projeto
+    // fora de um repositório "estar" nele.
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    inspect_within(path, home.as_deref())
+}
+
+/// Como [`inspect`], mas a busca pelo repositório não entra em `ceiling` nem acima dele.
+pub fn inspect_within(path: &Path, ceiling: Option<&Path>) -> anyhow::Result<Option<GitInfo>> {
+    let repo = match Repository::open_ext(path, git2::RepositoryOpenFlags::empty(), ceiling) {
         Ok(repo) => repo,
         Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
@@ -136,6 +150,323 @@ pub fn inspect(path: &Path) -> anyhow::Result<Option<GitInfo>> {
     Ok(Some(info))
 }
 
+/// Falha de uma operação de worktree. `Invalid` e `Conflict` são situações do repositório que o
+/// usuário resolve; o resto é erro interno.
+#[derive(Debug, thiserror::Error)]
+pub enum GitError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error(transparent)]
+    Other(#[from] anyhow::Error),
+}
+
+impl From<git2::Error> for GitError {
+    fn from(e: git2::Error) -> Self {
+        GitError::Other(e.into())
+    }
+}
+
+impl From<std::io::Error> for GitError {
+    fn from(e: std::io::Error) -> Self {
+        GitError::Other(e.into())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileChange {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileDiff {
+    pub path: String,
+    /// Caminho anterior, quando o arquivo foi renomeado.
+    pub old_path: Option<String>,
+    pub change: FileChange,
+    pub additions: usize,
+    pub deletions: usize,
+    pub binary: bool,
+    /// O patch passou de `MAX_PATCH` e foi cortado.
+    pub truncated: bool,
+    /// Diff unificado do arquivo; vazio para binários.
+    pub patch: String,
+}
+
+/// O que a tarefa mudou em relação ao commit de onde partiu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskReview {
+    pub files: Vec<FileDiff>,
+    /// Arquivos além de `MAX_FILES`, que ficaram de fora.
+    pub omitted: usize,
+    pub additions: usize,
+    pub deletions: usize,
+    /// Branch atual do projeto, que recebe o merge; `None` com HEAD destacado.
+    pub target_branch: Option<String>,
+}
+
+const MAX_FILES: usize = 300;
+const MAX_PATCH: usize = 256 * 1024;
+
+/// Cria a branch `av/<id>` no HEAD do repositório de `cwd` e a worktree `av-<id>` dela em `dest`.
+/// Mudanças sem commit na pasta do projeto não vão junto.
+pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree, GitError> {
+    let name = format!("av-{id}");
+    let repo = match Repository::discover(cwd) {
+        Ok(repo) => repo,
+        Err(e) if e.code() == ErrorCode::NotFound => {
+            return Err(GitError::Invalid(format!(
+                "{} não está num repositório git; não dá para isolar a tarefa numa worktree",
+                cwd.display()
+            )));
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let root = repo
+        .workdir()
+        .ok_or_else(|| GitError::Invalid("o repositório não tem pasta de trabalho".into()))?
+        .canonicalize()?;
+    let head = repo.head().and_then(|h| h.peel_to_commit()).map_err(|_| {
+        GitError::Invalid("o repositório ainda não tem commits; não há de onde criar a worktree".into())
+    })?;
+
+    let branch_name = format!("av/{id}");
+    let branch = repo.branch(&branch_name, &head, false)?;
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut options = WorktreeAddOptions::new();
+    options.reference(Some(branch.get()));
+    if let Err(e) = repo.worktree(&name, dest, Some(&options)) {
+        let _ = repo.find_branch(&branch_name, BranchType::Local).and_then(|mut b| b.delete());
+        return Err(e.into());
+    }
+
+    let dir = match cwd.strip_prefix(&root) {
+        Ok(rel) if !rel.as_os_str().is_empty() => dest.join(rel),
+        _ => dest.to_owned(),
+    };
+    Ok(TaskWorktree {
+        repo: root.display().to_string(),
+        name,
+        path: dest.display().to_string(),
+        dir: dir.display().to_string(),
+        branch: branch_name,
+        base: head.id().to_string(),
+        commit: None,
+        state: WorktreeState::Active,
+    })
+}
+
+/// Diff entre o commit de partida e o estado atual da worktree (com arquivos novos e mudanças
+/// sem commit). Depois do merge, compara com o commit mesclado.
+pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
+    let base = Oid::from_str(&wt.base)?;
+    let source = Repository::open(&wt.repo)?;
+    let target_branch = source
+        .head()
+        .ok()
+        .filter(|h| h.is_branch())
+        .and_then(|h| h.shorthand().map(str::to_owned));
+
+    match wt.state {
+        WorktreeState::Active => {
+            let repo = Repository::open(&wt.path)?;
+            let tree = repo.find_commit(base)?.tree()?;
+            let mut options = DiffOptions::new();
+            options
+                .include_untracked(true)
+                .recurse_untracked_dirs(true)
+                .show_untracked_content(true);
+            let diff = repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))?;
+            summarize(diff, target_branch)
+        }
+        WorktreeState::Merged => {
+            let commit = wt.commit.as_deref().ok_or_else(|| {
+                GitError::Invalid("a tarefa foi mesclada sem registrar o commit".into())
+            })?;
+            let old = source.find_commit(base)?.tree()?;
+            let new = source.find_commit(Oid::from_str(commit)?)?.tree()?;
+            let diff = source.diff_tree_to_tree(Some(&old), Some(&new), None)?;
+            summarize(diff, target_branch)
+        }
+        WorktreeState::Discarded => Err(GitError::Invalid(
+            "as mudanças desta tarefa foram descartadas".into(),
+        )),
+    }
+}
+
+fn summarize(mut diff: Diff<'_>, target_branch: Option<String>) -> Result<TaskReview, GitError> {
+    diff.find_similar(None)?;
+    let total = diff.deltas().len();
+    let mut review = TaskReview {
+        files: Vec::new(),
+        omitted: total.saturating_sub(MAX_FILES),
+        additions: 0,
+        deletions: 0,
+        target_branch,
+    };
+    for index in 0..total.min(MAX_FILES) {
+        let delta = diff.get_delta(index).expect("índice dentro do diff");
+        let path_of = |file: git2::DiffFile<'_>| file.path().map(|p| p.to_string_lossy().into_owned());
+        let change = match delta.status() {
+            Delta::Added | Delta::Untracked | Delta::Copied => FileChange::Added,
+            Delta::Deleted => FileChange::Deleted,
+            Delta::Renamed => FileChange::Renamed,
+            _ => FileChange::Modified,
+        };
+        let new_path = path_of(delta.new_file());
+        let old_path = path_of(delta.old_file());
+        let mut file = FileDiff {
+            path: new_path.clone().or_else(|| old_path.clone()).unwrap_or_default(),
+            old_path: old_path.filter(|old| change == FileChange::Renamed && Some(old) != new_path.as_ref()),
+            change,
+            additions: 0,
+            deletions: 0,
+            binary: delta.flags().is_binary(),
+            truncated: false,
+            patch: String::new(),
+        };
+        if let Some(mut patch) = Patch::from_diff(&diff, index)? {
+            let (_, additions, deletions) = patch.line_stats()?;
+            file.additions = additions;
+            file.deletions = deletions;
+            file.binary = patch.delta().flags().is_binary();
+            if !file.binary {
+                let text = patch.to_buf()?;
+                let mut text = String::from_utf8_lossy(&text).into_owned();
+                if text.len() > MAX_PATCH {
+                    let mut cut = MAX_PATCH;
+                    while !text.is_char_boundary(cut) {
+                        cut -= 1;
+                    }
+                    text.truncate(cut);
+                    file.truncated = true;
+                }
+                file.patch = text;
+            }
+        }
+        review.additions += file.additions;
+        review.deletions += file.deletions;
+        review.files.push(file);
+    }
+    Ok(review)
+}
+
+/// Grava num commit tudo o que estiver solto na worktree. Devolve o HEAD da branch da tarefa.
+fn commit_all(repo: &Repository, message: &str) -> Result<Oid, GitError> {
+    let mut index = repo.index()?;
+    index.add_all(["*"], IndexAddOption::DEFAULT, None)?;
+    // `add_all` não tira do índice o que foi apagado da pasta.
+    index.update_all(["*"], None)?;
+    index.write()?;
+    let tree_id = index.write_tree()?;
+    let head = repo.head()?.peel_to_commit()?;
+    if head.tree_id() == tree_id {
+        return Ok(head.id());
+    }
+    let tree = repo.find_tree(tree_id)?;
+    let author = signature(repo)?;
+    Ok(repo.commit(Some("HEAD"), &author, &author, message, &tree, &[&head])?)
+}
+
+fn signature(repo: &Repository) -> Result<Signature<'static>, GitError> {
+    match repo.signature() {
+        Ok(s) => Ok(s),
+        Err(_) => Ok(Signature::now("agent-vision", "agent-vision@localhost")?),
+    }
+}
+
+/// Leva o trabalho da tarefa para a branch atual do projeto: grava um commit com o que estiver
+/// solto na worktree, faz fast-forward ou um commit de merge e atualiza a pasta do projeto.
+/// Não mexe em nada se houver conflito ou se mudanças locais do projeto fossem sobrescritas.
+/// Devolve o commit da tarefa. Não remove a worktree.
+pub fn merge(wt: &TaskWorktree, summary: &str) -> Result<Oid, GitError> {
+    let theirs_id = commit_all(&Repository::open(&wt.path)?, summary)?;
+    if theirs_id.to_string() == wt.base {
+        return Err(GitError::Invalid("a tarefa não alterou nenhum arquivo; não há o que mesclar".into()));
+    }
+
+    let repo = Repository::open(&wt.repo)?;
+    let head = repo.head()?;
+    let (Some(head_ref), true) = (head.name().map(str::to_owned), head.is_branch()) else {
+        return Err(GitError::Invalid(
+            "o projeto está com o HEAD destacado; faça checkout de uma branch antes de mesclar".into(),
+        ));
+    };
+    let branch = head.shorthand().unwrap_or_default().to_owned();
+    let ours = head.peel_to_commit()?;
+    let theirs = repo.find_commit(theirs_id)?;
+
+    let target = if ours.id() == theirs_id || repo.graph_descendant_of(ours.id(), theirs_id)? {
+        // O trabalho já está na branch.
+        ours.id()
+    } else if repo.graph_descendant_of(theirs_id, ours.id())? {
+        theirs_id
+    } else {
+        let mut index = repo.merge_commits(&ours, &theirs, None)?;
+        if index.has_conflicts() {
+            let mut paths: Vec<String> = index
+                .conflicts()?
+                .filter_map(|c| c.ok())
+                .filter_map(|c| c.our.or(c.their).or(c.ancestor))
+                .map(|entry| String::from_utf8_lossy(&entry.path).into_owned())
+                .collect();
+            paths.dedup();
+            return Err(GitError::Conflict(format!(
+                "conflito ao mesclar em {branch}: {}. Continue a tarefa pedindo ao agent para atualizar a branch, ou resolva pelo terminal",
+                paths.join(", ")
+            )));
+        }
+        let tree = repo.find_tree(index.write_tree_to(&repo)?)?;
+        let author = signature(&repo)?;
+        let message = format!("Merge da branch '{}'\n\n{summary}", wt.branch);
+        repo.commit(None, &author, &author, &message, &tree, &[&ours, &theirs])?
+    };
+
+    if target != ours.id() {
+        let object = repo.find_object(target, None)?;
+        repo.checkout_tree(&object, Some(CheckoutBuilder::new().safe())).map_err(|e| {
+            if e.code() == ErrorCode::Conflict {
+                GitError::Conflict(format!(
+                    "o projeto tem mudanças locais em arquivos que a tarefa alterou; faça commit ou guarde-as antes de mesclar ({})",
+                    e.message()
+                ))
+            } else {
+                e.into()
+            }
+        })?;
+        repo.find_reference(&head_ref)?
+            .set_target(target, &format!("agent-vision: merge de {}", wt.branch))?;
+    }
+    Ok(theirs_id)
+}
+
+/// Apaga a worktree e a branch da tarefa. O que não foi mesclado se perde.
+pub fn remove_worktree(wt: &TaskWorktree) -> Result<(), GitError> {
+    if let Ok(repo) = Repository::open(&wt.repo) {
+        if let Ok(tree) = repo.find_worktree(&wt.name) {
+            let mut options = WorktreePruneOptions::new();
+            options.valid(true).locked(true).working_tree(true);
+            tree.prune(Some(&mut options))?;
+        }
+        if let Ok(mut branch) = repo.find_branch(&wt.branch, BranchType::Local) {
+            branch.delete()?;
+        }
+    }
+    // Só apaga a pasta se ela for mesmo uma worktree ligada (`.git` é um arquivo).
+    let dir = Path::new(&wt.path);
+    if dir.join(".git").is_file() {
+        std::fs::remove_dir_all(dir)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +490,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("av-git-{name}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn nao_procura_repositorio_acima_do_limite() {
+        let outer = temp_dir("ceiling");
+        Repository::init(&outer).unwrap();
+        let project = outer.join("pessoal").join("projeto");
+        fs::create_dir_all(&project).unwrap();
+        assert!(inspect_within(&project, None).unwrap().is_some());
+        assert_eq!(inspect_within(&project, Some(&outer)).unwrap(), None);
+        // A própria pasta limite ainda pode ser o projeto.
+        assert!(inspect_within(&outer, Some(&outer)).unwrap().is_some());
+        fs::remove_dir_all(outer).unwrap();
     }
 
     #[test]
@@ -213,5 +557,125 @@ mod tests {
         assert_eq!((info.staged, info.unstaged, info.untracked), (1, 1, 1));
         fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(origin_dir).unwrap();
+    }
+
+    fn repo_with_commit(name: &str) -> (std::path::PathBuf, Repository) {
+        let dir = temp_dir(name).canonicalize().unwrap();
+        let repo = Repository::init(&dir).unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        commit(&repo, "a.txt", "um\ndois\n", "primeiro");
+        (dir, repo)
+    }
+
+    fn worktree(dir: &Path, id: &str) -> TaskWorktree {
+        let wt = create_worktree(dir, &temp_dir("wt").join(id), id).unwrap();
+        assert_eq!(wt.dir, wt.path);
+        wt
+    }
+
+    #[test]
+    fn worktree_isola_as_mudancas_e_o_review_mostra_o_diff() {
+        let (dir, repo) = repo_with_commit("wt-review");
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        let wt = create_worktree(&dir.join("sub"), &temp_dir("wt").join("av-1"), "1");
+        // `sub` não tem arquivo rastreado, então não existe na worktree; a pasta do agent é criada à parte.
+        let wt = wt.unwrap();
+        assert_eq!((wt.name.as_str(), wt.branch.as_str()), ("av-1", "av/1"));
+        assert!(wt.dir.ends_with("av-1/sub"));
+        assert_eq!(wt.base, repo.head().unwrap().target().unwrap().to_string());
+
+        let root = Path::new(&wt.path);
+        fs::write(root.join("a.txt"), "um\ntrês\n").unwrap();
+        fs::write(root.join("novo.txt"), "novo\n").unwrap();
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "um\ndois\n");
+
+        let review = review(&wt).unwrap();
+        assert_eq!(review.target_branch.as_deref(), Some("main"));
+        assert_eq!((review.additions, review.deletions), (2, 1));
+        let novo = review.files.iter().find(|f| f.path == "novo.txt").unwrap();
+        assert_eq!(novo.change, FileChange::Added);
+        let a = review.files.iter().find(|f| f.path == "a.txt").unwrap();
+        assert_eq!(a.change, FileChange::Modified);
+        assert!(a.patch.contains("-dois") && a.patch.contains("+três"));
+
+        remove_worktree(&wt).unwrap();
+        assert!(!root.exists());
+        assert!(repo.find_branch("av/1", BranchType::Local).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merge_faz_fast_forward_e_atualiza_a_pasta_do_projeto() {
+        let (dir, repo) = repo_with_commit("wt-ff");
+        let mut wt = worktree(&dir, "av-2");
+        fs::write(Path::new(&wt.path).join("a.txt"), "um\ntrês\n").unwrap();
+        fs::remove_file(Path::new(&wt.path).join("a.txt")).unwrap();
+        fs::write(Path::new(&wt.path).join("b.txt"), "b\n").unwrap();
+        // Mudança local do projeto em outro arquivo sobrevive ao merge.
+        fs::write(dir.join("local.txt"), "meu\n").unwrap();
+
+        let commit_id = merge(&wt, "troca a por b").unwrap();
+        assert_eq!(repo.head().unwrap().target().unwrap(), commit_id);
+        assert!(!dir.join("a.txt").exists());
+        assert_eq!(fs::read_to_string(dir.join("b.txt")).unwrap(), "b\n");
+        assert_eq!(fs::read_to_string(dir.join("local.txt")).unwrap(), "meu\n");
+        assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().summary(), Some("troca a por b"));
+
+        remove_worktree(&wt).unwrap();
+        wt.state = WorktreeState::Merged;
+        wt.commit = Some(commit_id.to_string());
+        let after = review(&wt).unwrap();
+        assert_eq!(after.files.len(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merge_com_historico_divergente_cria_commit_de_merge() {
+        let (dir, repo) = repo_with_commit("wt-merge");
+        let wt = worktree(&dir, "av-3");
+        fs::write(Path::new(&wt.path).join("b.txt"), "da tarefa\n").unwrap();
+        commit(&repo, "c.txt", "do projeto\n", "segundo");
+
+        let theirs = merge(&wt, "adiciona b").unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 2);
+        assert_eq!(head.parent_id(1).unwrap(), theirs);
+        assert!(dir.join("b.txt").exists() && dir.join("c.txt").exists());
+        assert_eq!(inspect(&dir).unwrap().unwrap().unstaged, 0);
+        remove_worktree(&wt).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merge_recusa_conflito_e_mudanca_local_sem_alterar_o_projeto() {
+        let (dir, repo) = repo_with_commit("wt-conflict");
+        let wt = worktree(&dir, "av-4");
+        fs::write(Path::new(&wt.path).join("a.txt"), "da tarefa\n").unwrap();
+
+        // Mudança local sem commit no mesmo arquivo.
+        fs::write(dir.join("a.txt"), "local\n").unwrap();
+        let before = repo.head().unwrap().target().unwrap();
+        assert!(matches!(merge(&wt, "muda a"), Err(GitError::Conflict(_))));
+        assert_eq!(repo.head().unwrap().target().unwrap(), before);
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "local\n");
+
+        // Commit divergente no mesmo trecho.
+        commit(&repo, "a.txt", "do projeto\n", "segundo");
+        let before = repo.head().unwrap().target().unwrap();
+        let err = merge(&wt, "muda a").unwrap_err();
+        assert!(matches!(&err, GitError::Conflict(m) if m.contains("a.txt")), "{err}");
+        assert_eq!(repo.head().unwrap().target().unwrap(), before);
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "do projeto\n");
+        remove_worktree(&wt).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn worktree_exige_repositorio_com_commits() {
+        let dir = temp_dir("wt-none");
+        assert!(matches!(create_worktree(&dir, &dir.join("x"), "av-5"), Err(GitError::Invalid(_))));
+        Repository::init(&dir).unwrap();
+        assert!(matches!(create_worktree(&dir, &temp_dir("wt").join("av-5"), "av-5"), Err(GitError::Invalid(_))));
+        fs::remove_dir_all(dir).unwrap();
     }
 }

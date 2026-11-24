@@ -30,12 +30,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeleteTask, useRetryTask } from "@/lib/daemon";
+import { useCancelTask, useDeleteTask, useModelName, useRetryTask } from "@/lib/daemon";
 import { cost, duration, shortId } from "@/lib/format";
 import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
-import { AgentChip, StatusBadge } from "./StatusBadge";
+import { modelBrand, type Brand } from "@/lib/brands";
+import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
 import { Markdown } from "./Content";
+import { ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./TerminalView";
 import { Transcript } from "./Transcript";
 
@@ -47,7 +49,11 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const cancel = useCancelTask();
   const retry = useRetryTask();
   const [technical, setTechnical] = usePersistentState("av.showTechnical", false);
+  const modelName = useModelName(task.agent, task.model);
   const running = !isTerminal(task.status);
+  const worktree = task.worktree ?? null;
+  // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
+  const worktreeClosed = worktree != null && worktree.state !== "active";
   const chatErrorKey = taskChatErrorKey(chat.error);
 
   return (
@@ -82,6 +88,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             </div>
           </div>
           {running ? (
+            <div className="flex flex-wrap gap-2">
+            {worktree && <ReviewDialog task={task} worktree={worktree} />}
             <Button
               className="text-failed"
               data-agent-confirm={t("task.cancelConfirm")}
@@ -93,11 +101,13 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             >
               <SquareIcon /> {t("task.cancel")}
             </Button>
+            </div>
           ) : (
             <div className="flex flex-wrap gap-2">
-              {task.session_id && (
+              {worktree && <ReviewDialog task={task} worktree={worktree} />}
+              {task.session_id && !worktreeClosed && (
                 <OpenTerminalButton
-                  target={{ agent: task.agent, cwd: task.cwd, session_id: task.session_id }}
+                  target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id }}
                 />
               )}
               <Button
@@ -121,8 +131,20 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 
         <dl className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm sm:flex sm:flex-wrap">
           <Meta label={t("task.directory")} value={task.cwd} mono wide />
+          {worktree && (
+            <Meta
+              label={t("task.worktree")}
+              value={t(`task.worktree.${worktree.state}`, { branch: worktree.branch })}
+            />
+          )}
           <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
-          <Meta label={t("task.model")} value={task.model || t("task.defaultModel")} />
+          <Meta
+            label={t("task.model")}
+            value={modelName
+              ? (modelName !== task.model ? `${modelName} (${task.model})` : modelName)
+              : task.model || t("task.defaultModel")}
+            brand={modelBrand(task.agent, task.model)}
+          />
           <Meta label={t("task.duration")} value={duration(task, now)} />
           {task.cost_usd != null && <Meta label={t("task.cost")} value={cost(task.cost_usd)!} />}
         </dl>
@@ -176,6 +198,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       <Composer
         disabled={running}
         canContinue={task.session_id != null}
+        closed={worktreeClosed}
         onSend={(text) => chat.sendMessage(text)}
         error={chatErrorKey ? t(chatErrorKey) : (chat.error?.message ?? null)}
       />
@@ -186,17 +209,19 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 function Composer({
   disabled,
   canContinue,
+  closed,
   onSend,
   error,
 }: {
   disabled: boolean;
   canContinue: boolean;
+  closed: boolean;
   onSend: (text: string) => Promise<void>;
   error: string | null;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
-  const blocked = disabled || !canContinue;
+  const blocked = disabled || !canContinue || closed;
   const submit = async () => {
     const value = text.trim();
     if (!value || blocked) return;
@@ -222,7 +247,9 @@ function Composer({
             onValueChange={setText}
             disabled={blocked}
             placeholder={
-              !canContinue
+              closed
+                ? t("task.composer.worktreeClosed")
+                : !canContinue
                 ? t("task.composer.noSession")
                 : disabled
                   ? t("task.composer.wait")
@@ -280,16 +307,19 @@ function Meta({
   value,
   mono,
   wide,
+  brand,
 }: {
   label: string;
   value: string;
   mono?: boolean;
   wide?: boolean;
+  brand?: Brand;
 }) {
   return (
     <div className={cx("min-w-0", wide && "col-span-2 sm:max-w-md")}>
       <dt className="text-muted-fg text-xs">{label}</dt>
       <dd className={cx("mt-0.5 truncate tabular-nums", mono && "font-mono text-xs leading-5")} title={value}>
+        {brand && <BrandDot brand={brand} className="mr-1.5 align-middle" />}
         {value}
       </dd>
     </div>

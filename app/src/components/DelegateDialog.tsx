@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
@@ -6,10 +6,13 @@ import {
   Autocomplete,
   AutocompleteContent,
   AutocompleteEmpty,
+  AutocompleteGroup,
+  AutocompleteGroupLabel,
   AutocompleteInput,
   AutocompleteItem,
   AutocompleteLabel,
   AutocompleteList,
+  AutocompleteSeparator,
 } from "@ui-sdk/react/autocomplete";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -30,6 +33,7 @@ import {
   FieldLegend,
   FieldSet,
 } from "@ui-sdk/react/field";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import {
   SegmentedControl,
@@ -38,11 +42,13 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { isAgentKind, type Autonomy, type Project } from "@/api";
+import { isAgentKind, type AgentKind, type Autonomy, type ModelInfo, type Project } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useAgents, useModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { useAgents, useModels, useProjectGit, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import type { UserSettings } from "@/lib/user-settings";
+import { AGENT_BRAND, modelBrand, providerBrand } from "@/lib/brands";
+import { BrandDot } from "./StatusBadge";
 
 const ROLES = ["implementer", "reviewer", "tester", "documenter", "researcher", "architect"] as const;
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
@@ -64,11 +70,19 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [model, setModel] = useState("");
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [isolate, setIsolate] = usePersistentState("av.isolate", false);
 
   const selected = agents.find((a) => a.kind === agent);
   const project = projects.find((p) => p.id === projectId);
   const cwd = project?.path ?? "";
+  // `null` = a pasta não é um repositório; sem commits não há de onde criar a branch.
+  const git = useProjectGit(open ? project?.id : undefined).data;
+  const canIsolate = git === undefined || git?.head != null;
+  const isolated = isolate && canIsolate;
   const models = useModels(agent, open && selected?.available === true);
+  const defaultModel = models.data?.find((m) => m.default);
+  const chosenModel = models.data?.find((m) => m.id === model.trim());
+  const modelGroups = groupByProvider(models.data ?? []);
   const autonomyLabel = t(`delegate.autonomy.${autonomy}`);
   const ompEdit = agent === "omp" && autonomy === "edit";
   const canSubmit =
@@ -85,6 +99,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         role: role.trim() || null,
         model: model.trim() || null,
         autonomy,
+        isolated,
       });
       setLastProject(project!.id);
       setPrompt("");
@@ -148,7 +163,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                   disabled={!a.available}
                   className="h-auto flex-1 flex-col gap-0 py-1.5"
                 >
-                  <span className="font-medium">{a.label}</span>
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <BrandDot brand={AGENT_BRAND[a.kind]} />
+                    {a.label}
+                  </span>
                   <span className="text-muted-fg font-mono text-xs">
                     {a.available ? a.binary : t("delegate.notInstalled")}
                   </span>
@@ -176,7 +194,11 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
               <Autocomplete key={agent} value={model} onValueChange={setModel} openOnFocus>
                 <AutocompleteLabel>{t("delegate.model")}</AutocompleteLabel>
-                <AutocompleteInput placeholder={t("delegate.defaultModel")} spellCheck={false} className="w-full" />
+                <AutocompleteInput
+                  placeholder={defaultModel ? t("delegate.defaultModelNamed", { name: defaultModel.name }) : t("delegate.defaultModel")}
+                  spellCheck={false}
+                  className="w-full"
+                />
                 <AutocompleteContent>
                   <AutocompleteEmpty>
                     {t(models.isFetching ? "delegate.loadingModels" : models.isError
@@ -184,14 +206,31 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                       : "delegate.noModels")}
                   </AutocompleteEmpty>
                   <AutocompleteList className="max-h-56 overflow-y-auto">
-                    {models.data?.map((id) => (
-                      <AutocompleteItem key={id} value={id} className="break-all">
-                        {id}
-                      </AutocompleteItem>
+                    {modelGroups.map((group, index) => (
+                      <Fragment key={group.provider ?? ""}>
+                        {index > 0 && <AutocompleteSeparator />}
+                        <AutocompleteGroup>
+                          {group.provider && (
+                            <AutocompleteGroupLabel
+                              data-brand={providerBrand(group.provider)}
+                              className="text-brand flex items-center gap-1.5 text-xs font-semibold"
+                            >
+                              <BrandDot brand={providerBrand(group.provider)} />
+                              {group.provider}
+                            </AutocompleteGroupLabel>
+                          )}
+                          {group.models.map((m) => (
+                            <ModelSuggestion key={m.id} agent={agent} model={m} />
+                          ))}
+                        </AutocompleteGroup>
+                      </Fragment>
                     ))}
                   </AutocompleteList>
                 </AutocompleteContent>
               </Autocomplete>
+              {chosenModel && chosenModel.name !== chosenModel.id && (
+                <p className="text-muted-fg truncate text-xs" title={chosenModel.description ?? undefined}>{chosenModel.name}</p>
+              )}
             </div>
           </div>
 
@@ -217,6 +256,20 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               </SelectContent>
             </Select>
             <FieldDescription className="font-mono text-xs">{cwd || t("delegate.projectHint")}</FieldDescription>
+          </Field>
+
+          <Field>
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex min-w-0 flex-col gap-1">
+                <FieldLabel>{t("delegate.isolate")}</FieldLabel>
+                <FieldDescription>
+                  {t(canIsolate ? "delegate.isolateHint" : "delegate.isolateUnavailable")}
+                </FieldDescription>
+              </div>
+              <Switch checked={isolated} onCheckedChange={setIsolate} disabled={!canIsolate}>
+                <SwitchThumb />
+              </Switch>
+            </div>
           </Field>
 
           <FieldSet>
@@ -291,4 +344,37 @@ function defaultProject(projects: Project[], taskCwd: string | null, last: strin
     projects[0]?.id ??
     null
   );
+}
+
+/** Uma sugestão de modelo: nome, id e descrição. O provedor já aparece no título do grupo. */
+function ModelSuggestion({ agent, model: m }: { agent: AgentKind; model: ModelInfo }) {
+  const { t } = useTranslation();
+  return (
+    <AutocompleteItem
+      value={m.id}
+      label={m.id}
+      keywords={[m.name, m.provider ?? "", m.description ?? ""]}
+      aria-label={m.name === m.id ? m.id : `${m.name} (${m.id})`}
+      className="flex flex-col items-start gap-0.5"
+    >
+      <span className="flex w-full items-center gap-2">
+        <BrandDot brand={modelBrand(agent, m.id, m.provider)} />
+        <span className="min-w-0 truncate font-medium">{m.name}</span>
+        {m.default && <span className="text-muted-fg shrink-0 text-xs">{t("delegate.defaultBadge")}</span>}
+      </span>
+      {m.name !== m.id && <span className="text-muted-fg font-mono text-xs break-all">{m.id}</span>}
+      {m.description && <span className="text-muted-fg text-xs">{m.description}</span>}
+    </AutocompleteItem>
+  );
+}
+
+/** Agrupa por provedor, na ordem em que a CLI listou; sem provedor vira um grupo só, sem título. */
+function groupByProvider(models: ModelInfo[]) {
+  const groups = new Map<string | null, ModelInfo[]>();
+  for (const m of models) {
+    const list = groups.get(m.provider) ?? [];
+    list.push(m);
+    groups.set(m.provider, list);
+  }
+  return [...groups].map(([provider, list]) => ({ provider, models: list }));
 }
