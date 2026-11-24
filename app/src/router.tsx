@@ -25,6 +25,7 @@ import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SearchView } from "@/components/SearchView";
 import { CompareView } from "@/components/CompareView";
 import { LiveWall } from "@/components/LiveWall";
+import { TaskTable } from "@/components/TaskTable";
 import { ProjectView } from "@/components/ProjectView";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
@@ -359,6 +360,8 @@ const projectRoute = createRoute({
   },
 });
 
+const tableRoute = createRoute({ getParentRoute: () => rootRoute, path: "/tasks", component: () => <TaskTable /> });
+
 const liveRoute = createRoute({ getParentRoute: () => rootRoute, path: "/live", component: () => <LiveWall /> });
 
 const usageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/usage", component: () => <UsageView /> });
@@ -399,6 +402,7 @@ const routeTree = rootRoute.addChildren([
   searchRoute,
   compareRoute,
   liveRoute,
+  tableRoute,
   projectRoute,
   sessionsRoute,
   sessionRoute,

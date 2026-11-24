@@ -191,6 +191,10 @@ comandos) junta num lugar o estado do git, quantas tarefas rodam, aguardam revis
 custo dos últimos 30 dias, as tarefas ativas e as terminadas há pouco, as sessões locais e os modelos
 de tarefa ligados ao projeto, com atalhos para o quadro e para delegar ali. **Commits recentes** mostra o histórico da branch atual e marca os commits que vieram de tarefas mescladas, com link para cada tarefa.
 
+**Todas as tarefas** (`#/tasks`, pela paleta de comandos) é uma tabela com data, estado, agent, tempo e
+custo, ordenável por coluna (a escolha fica em `av.taskTable`), com as subtarefas opcionais e
+"carregar mais" para as antigas.
+
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, um cartão por
 tarefa rodando ou na fila com as últimas mensagens, ferramentas e erros do agent, atualizados pelo
 WebSocket, mais tempo e custo. Dá para esconder as subtarefas (a escolha fica em `av.live.subtasks`).
