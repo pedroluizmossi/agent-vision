@@ -66,3 +66,30 @@ export function branchIds(node: TaskTreeNode): string[] {
   if (node.children.length === 0) return [];
   return [node.task.id, ...node.children.flatMap(branchIds)];
 }
+
+/** O que o cartão do quadro mostra da árvore de uma tarefa raiz. */
+export interface TreeSummary {
+  /** Custo da raiz somado ao das subtarefas; `null` quando ninguém informou custo. */
+  cost: number | null;
+  /** Subtarefas, sem contar a raiz. */
+  total: number;
+  done: number;
+  /** Estados só das subtarefas. */
+  counts: StatusCounts;
+}
+
+/**
+ * Resume a árvore de `root` a partir da lista de `GET /tasks/{id}/tree`. `null` quando a
+ * tarefa não é raiz ou ainda não delegou nada: o cartão não mostra a linha.
+ */
+export function summarizeTree(tasks: Task[], root: Task): TreeSummary | null {
+  if (root.root_id && root.root_id !== root.id) return null;
+  const tree = buildTaskTree(tasks, root);
+  if (tree.children.length === 0) return null;
+  const counts: StatusCounts = { queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0 };
+  for (const child of tree.children) {
+    const sub = countStatuses(child);
+    for (const status of Object.keys(counts) as (keyof StatusCounts)[]) counts[status] += sub[status];
+  }
+  return { cost: tree.branchCost, total: tree.size - 1, done: counts.completed, counts };
+}

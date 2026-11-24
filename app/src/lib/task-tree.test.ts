@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Task } from "@/api";
-import { branchIds, buildTaskTree, countStatuses } from "./task-tree";
+import { branchIds, buildTaskTree, countStatuses, summarizeTree } from "./task-tree";
 
 const base: Task = {
   id: "raiz",
@@ -69,5 +69,26 @@ describe("countStatuses e branchIds", () => {
     const tree = buildTaskTree([root, a, b, a1], root);
     expect(countStatuses(tree)).toEqual({ queued: 0, running: 1, completed: 2, failed: 1, cancelled: 0 });
     expect(branchIds(tree)).toEqual(["raiz", "a"]);
+  });
+});
+
+describe("summarizeTree", () => {
+  test("soma o custo da árvore e conta só as subtarefas", () => {
+    const summary = summarizeTree([root, a, b, a1], root);
+    expect(summary?.cost).toBeCloseTo(0.6);
+    expect(summary?.total).toBe(3);
+    expect(summary?.done).toBe(2);
+    expect(summary?.counts).toEqual({ queued: 0, running: 0, completed: 2, failed: 1, cancelled: 0 });
+  });
+
+  test("sem subtarefas, ou para uma subtarefa, não há resumo", () => {
+    expect(summarizeTree([root], root)).toBeNull();
+    expect(summarizeTree([], root)).toBeNull();
+    expect(summarizeTree([root, a, a1], a)).toBeNull();
+  });
+
+  test("custo nulo quando ninguém na árvore informou", () => {
+    const quiet = { ...root, cost_usd: null };
+    expect(summarizeTree([quiet, b], quiet)?.cost).toBeNull();
   });
 });
