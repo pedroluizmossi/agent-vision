@@ -1,4 +1,9 @@
 export const en = {
+  "resume.notice": "The daemon stopped while this task ran. The agent's session is kept: you can continue from where it stopped.",
+  "resume.button": "Continue from where it stopped",
+  "resume.message": "The previous run was interrupted (the orchestrator restarted). Continue from where you stopped.",
+  "resume.done": "Continuing the task",
+  "resume.error": "Could not continue the task",
   "wait.paused": "the project is paused",
   "wait.schedule": "scheduled for {{when}}",
   "wait.dependency": "waiting for task {{id}} to finish",
@@ -296,6 +301,11 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "resume.notice": "O daemon parou enquanto esta tarefa rodava. A sessão do agent ficou guardada: dá para continuar de onde parou.",
+  "resume.button": "Continuar de onde parou",
+  "resume.message": "A execução anterior foi interrompida (o orquestrador reiniciou). Continue de onde parou.",
+  "resume.done": "Continuando a tarefa",
+  "resume.error": "Não deu para continuar a tarefa",
   "wait.paused": "o projeto está pausado",
   "wait.schedule": "agendada para {{when}}",
   "wait.dependency": "esperando a tarefa {{id}} terminar",

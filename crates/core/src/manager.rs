@@ -198,6 +198,7 @@ impl Manager {
             task.status = TaskStatus::Failed;
             task.finished_at = Some(Utc::now());
             task.summary = Some("interrompida: o daemon foi reiniciado".into());
+            task.interrupted = task.session_id.is_some();
             store.save_task(&task)?;
         }
         if store.mark_once("presets_seeded")? && store.list_presets()?.is_empty() {
@@ -1359,6 +1360,7 @@ impl Manager {
         task.finished_at = None;
         task.exit_code = None;
         task.summary = None;
+        task.interrupted = false;
         task.turns += 1;
         let seq = self.inner.store.last_seq(id)?;
         let turn = Turn {
@@ -1567,6 +1569,7 @@ impl Manager {
             worktree,
             parent_id: parent.map(|p| p.id),
             root_id: parent.map(Task::root),
+            interrupted: false,
             waiting: None,
             pinned: false,
             notes: String::new(),

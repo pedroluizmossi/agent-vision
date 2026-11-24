@@ -64,6 +64,7 @@ import { OpenTerminalButton } from "./TerminalView";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
 import { PinButton, TaskNotes } from "./TaskNotes";
+import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskCriteria } from "./TaskCriteria";
 import { WaitReason } from "./WaitReason";
 import { TaskLabels } from "./TaskLabels";
@@ -276,6 +277,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <Meta label={t("task.treeCost")} value={cost(treeCost)!} />
           )}
         </dl>
+
+        <ResumeInterrupted task={task} />
 
         <TaskTree task={task} tasks={tree} />
 

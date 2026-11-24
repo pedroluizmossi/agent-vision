@@ -347,6 +347,9 @@ pub struct Task {
     /// Tarefa do usuário no topo da árvore. `None` quando esta é a própria raiz.
     #[serde(default)]
     pub root_id: Option<Uuid>,
+    /// Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interrupted: bool,
     /// Por que uma tarefa na fila ainda não começou. Some quando ela começa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<WaitReason>,

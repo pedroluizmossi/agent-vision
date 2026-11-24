@@ -174,6 +174,8 @@ export interface Task extends TaskSpec {
   parent_id?: string | null;
   /** Tarefa do usuário no topo da árvore; vazio quando esta é a raiz. */
   root_id?: string | null;
+  /** Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão. */
+  interrupted?: boolean;
   /** Por que a tarefa na fila ainda não começou (espelha `WaitReason`). */
   waiting?: "schedule" | "dependency" | "slot" | "paused" | null;
   /** Fixada pelo usuário; aparece primeiro na lateral. */
