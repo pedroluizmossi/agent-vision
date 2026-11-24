@@ -304,6 +304,9 @@ projetos cadastrados podem ser abertas.
 mensagens) ou baixa o arquivo `.md`, com agent, modelo, custo, branch e resultado no topo.
 Os botões de copiar ao lado do id e do bloco **Resultado**/**Motivo** copiam o prompt e o resultado.
 
+**Exportar**, numa sessão local, copia ou baixa a conversa dela em Markdown, no mesmo formato das
+tarefas.
+
 **Continuar como tarefa**, numa sessão local de um projeto cadastrado, cria uma tarefa do daemon
 que retoma aquela sessão (`--resume`) com uma nova instrução, na pasta da sessão e sem worktree.
 Daí em diante ela é uma tarefa como as outras: ao vivo, com custo, mensagens e notificações.

@@ -6,6 +6,7 @@ import type { Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { OpenTerminalButton } from "@/components/TerminalView";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
+import { SessionExport } from "@/components/SessionExport";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
 import { useProjects } from "@/lib/daemon";
@@ -76,6 +77,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
                 <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
               </Button>
             )}
+            <SessionExport session={session} />
             {session.cwd && project && (
               <ContinueSessionDialog agent={session.agent} sessionId={session.id} cwd={session.cwd} />
             )}
