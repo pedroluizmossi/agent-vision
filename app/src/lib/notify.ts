@@ -141,7 +141,8 @@ export function notifyTaskFinished(task: Task) {
   });
   if (!delivery) return;
   const title = i18next.t(TITLE_KEY[delivery.event as NotifyEvent], { agent: AGENT_LABEL[task.agent] });
-  const body = task.role || task.prompt.split("\n", 1)[0].slice(0, 120);
+  const what = task.role || task.prompt.split("\n", 1)[0].slice(0, 120);
+  const body = task.status === "failed" && task.failure ? `${i18next.t(`failure.${task.failure}.title`)} ${what}` : what;
   deliver(delivery, title, body);
 }
 
