@@ -170,10 +170,16 @@ pub enum EventKind {
         text: String,
     },
     ToolCall {
+        /// Liga a chamada ao seu resultado. `None` quando a CLI não fornece
+        /// ou quando a ação já chega concluída (ex.: `file_change` do Codex).
+        #[serde(default)]
+        id: Option<String>,
         name: String,
         input: serde_json::Value,
     },
     ToolResult {
+        #[serde(default)]
+        id: Option<String>,
         output: String,
         is_error: bool,
     },

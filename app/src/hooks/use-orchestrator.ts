@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type AgentInfo, type BusMessage, type Task, type TaskEvent } from "./api";
+import { api, type AgentInfo, type BusMessage, type Task, type TaskEvent } from "@/api";
 
 export type Connection = "connecting" | "online" | "offline";
 

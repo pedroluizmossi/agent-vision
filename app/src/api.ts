@@ -31,8 +31,8 @@ export type EventKind =
   | { type: "session_started"; session_id: string; model: string | null }
   | { type: "message"; text: string }
   | { type: "thinking"; text: string }
-  | { type: "tool_call"; name: string; input: unknown }
-  | { type: "tool_result"; output: string; is_error: boolean }
+  | { type: "tool_call"; id: string | null; name: string; input: unknown }
+  | { type: "tool_result"; id: string | null; output: string; is_error: boolean }
   | {
       type: "result";
       text: string | null;

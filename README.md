@@ -16,7 +16,10 @@ Orquestrador de agents de IA. Delega tarefas para CLIs de agents que você já u
 - **`crates/daemon`** (`av-daemon`): expõe o `Manager` por HTTP/WebSocket. **É o dono dos
   processos**: fechar a UI ou a CLI não interrompe os agents.
 - **`crates/cli`** (`av`): CLI; `av daemon` sobe o daemon.
-- **`app/`**: frontend React + Vite e o shell Tauri (`app/src-tauri`).
+- **`app/`**: frontend React + Vite e o shell Tauri (`app/src-tauri`). A UI usa
+  [shadcn/ui](https://ui.shadcn.com) (Radix + Tailwind v4) e os componentes de IA que vieram
+  do AI Elements (`trace`, `message`, `code-block`). O markdown das respostas é renderizado
+  com Streamdown. Para adicionar componentes: `pnpm dlx shadcn@latest add <nome>`.
 
 ## Requisitos
 

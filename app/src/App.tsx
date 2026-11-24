@@ -1,9 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
-import { DAEMON_ADDR, type Task } from "./api";
-import { DelegateForm } from "./components/DelegateForm";
-import { TaskDetail } from "./components/TaskDetail";
-import { applyFilter, TaskList, type Filter } from "./components/TaskList";
-import { useOrchestrator, usePersistentState, useTaskEvents } from "./hooks";
+import { BotIcon, PlusIcon } from "lucide-react";
+import { toast } from "sonner";
+import { DAEMON_ADDR, type Task } from "@/api";
+import { Button } from "@/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Kbd } from "@/components/ui/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { DelegateDialog } from "@/components/DelegateDialog";
+import { TaskDetail } from "@/components/TaskDetail";
+import { applyFilter, TaskList, type Filter } from "@/components/TaskList";
+import {
+  useOrchestrator,
+  usePersistentState,
+  useTaskEvents,
+  type Connection,
+} from "@/hooks/use-orchestrator";
+import { cn } from "@/lib/utils";
 
 export function App() {
   const orch = useOrchestrator();
@@ -11,6 +30,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [delegating, setDelegating] = useState(false);
   const events = useTaskEvents(selected, orch.subscribe);
+  const online = orch.connection === "online";
 
   const counts = useMemo(
     () => ({
@@ -21,7 +41,7 @@ export function App() {
     [orch.tasks],
   );
   const running = orch.tasks.filter((t) => t.status === "running").length;
-  const visible = applyFilter(orch.tasks, filter);
+  const completed = orch.tasks.filter((t) => t.status === "completed").length;
   const task = selected ? orch.byId.get(selected) : undefined;
 
   // Seleciona a tarefa mais recente ao abrir.
@@ -29,17 +49,18 @@ export function App() {
     if (!selected && orch.tasks.length) setSelected(orch.tasks[0].id);
   }, [selected, orch.tasks]);
 
+  // Atalho N para delegar.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement).closest("input, textarea");
-      if (e.key === "n" && !typing && !delegating) {
+      const typing = (e.target as HTMLElement).closest("input, textarea, [contenteditable]");
+      if (e.key === "n" && !e.ctrlKey && !e.metaKey && !e.altKey && !typing && online) {
         e.preventDefault();
         setDelegating(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [delegating]);
+  }, [online]);
 
   const focus = (t: Task) => {
     orch.upsert(t);
@@ -47,47 +68,45 @@ export function App() {
   };
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="logo" aria-hidden>
-            ◉
+    <div className="flex h-dvh flex-col">
+      <header className="bg-card flex items-center gap-4 border-b px-4 py-2.5 md:gap-6">
+        <div className="flex items-center gap-2 font-semibold tracking-tight">
+          <span className="bg-brand/15 text-brand grid size-7 place-items-center rounded-lg">
+            <BotIcon className="size-4" />
           </span>
           agent-vision
         </div>
-        <div className="stats">
-          <Stat label="rodando" value={running} tone="running" />
-          <Stat label="concluídas" value={orch.tasks.filter((t) => t.status === "completed").length} tone="completed" />
-          <Stat label="falhas" value={counts.failed} tone="failed" />
+        <div className="text-muted-foreground hidden items-center gap-4 text-sm sm:flex">
+          <Stat value={running} label="rodando" className="text-running" />
+          <Stat value={completed} label="concluídas" className="text-completed" />
+          <Stat value={counts.failed} label="falhas" className="text-failed" />
         </div>
-        <span className="spacer" />
-        <span className={`conn conn-${orch.connection}`} title={`daemon em ${DAEMON_ADDR}`}>
-          {orch.connection === "online"
-            ? "conectado"
-            : orch.connection === "connecting"
-              ? "conectando…"
-              : "daemon offline"}
-        </span>
-        <button
-          className="btn primary"
-          onClick={() => setDelegating(true)}
-          disabled={orch.connection !== "online"}
-          title="Atalho: N"
-        >
-          + Delegar tarefa
-        </button>
+        <div className="ml-auto flex items-center gap-3">
+          <ConnectionIndicator connection={orch.connection} />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button onClick={() => setDelegating(true)} disabled={!online}>
+                <PlusIcon /> Delegar tarefa
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              Atalho <Kbd>N</Kbd>
+            </TooltipContent>
+          </Tooltip>
+        </div>
       </header>
 
       {orch.connection === "offline" && (
-        <div className="banner">
-          Não foi possível conectar ao daemon em <code>{DAEMON_ADDR}</code>. Rode{" "}
-          <code>av daemon</code> ou abra pelo app desktop. Tentando novamente…
+        <div className="bg-failed/10 border-b px-4 py-2 text-sm">
+          Não foi possível conectar ao daemon em <code className="font-mono">{DAEMON_ADDR}</code>.
+          Rode <code className="font-mono">av daemon</code> ou abra pelo app desktop. Tentando
+          novamente…
         </div>
       )}
 
-      <main className="layout">
+      <main className="grid min-h-0 flex-1 grid-rows-[40%_1fr] md:grid-cols-[minmax(300px,380px)_1fr] md:grid-rows-1">
         <TaskList
-          tasks={visible}
+          tasks={applyFilter(orch.tasks, filter)}
           filter={filter}
           onFilter={setFilter}
           selected={selected}
@@ -97,38 +116,68 @@ export function App() {
         {task ? (
           <TaskDetail task={task} events={events} onRetried={focus} onSelect={setSelected} />
         ) : (
-          <section className="detail empty-state">
-            <h2>Nenhuma tarefa selecionada</h2>
-            <p>Delegue uma tarefa para um agent e acompanhe tudo por aqui.</p>
-            <button
-              className="btn primary"
-              onClick={() => setDelegating(true)}
-              disabled={orch.connection !== "online"}
-            >
-              + Delegar tarefa
-            </button>
-          </section>
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <BotIcon />
+              </EmptyMedia>
+              <EmptyTitle>Nenhuma tarefa selecionada</EmptyTitle>
+              <EmptyDescription>
+                Delegue uma tarefa para um agent e acompanhe tudo por aqui.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button onClick={() => setDelegating(true)} disabled={!online}>
+                <PlusIcon /> Delegar tarefa
+              </Button>
+            </EmptyContent>
+          </Empty>
         )}
       </main>
 
-      {delegating && (
-        <DelegateForm
-          agents={orch.agents}
-          onClose={() => setDelegating(false)}
-          onCreated={(t) => {
-            setDelegating(false);
-            focus(t);
-          }}
-        />
-      )}
+      <DelegateDialog
+        open={delegating}
+        onOpenChange={setDelegating}
+        agents={orch.agents}
+        onCreated={(t) => {
+          setDelegating(false);
+          focus(t);
+          toast.success("Tarefa delegada", {
+            description: t.role ? `${t.role} · ${t.prompt.slice(0, 60)}` : t.prompt.slice(0, 80),
+          });
+        }}
+      />
     </div>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: number; tone: string }) {
+function Stat({ value, label, className }: { value: number; label: string; className: string }) {
   return (
-    <span className={`stat stat-${tone}`}>
-      <strong>{value}</strong> {label}
+    <span>
+      <strong className={cn("font-semibold tabular-nums", className)}>{value}</strong> {label}
+    </span>
+  );
+}
+
+function ConnectionIndicator({ connection }: { connection: Connection }) {
+  const label = { online: "conectado", connecting: "conectando…", offline: "daemon offline" }[
+    connection
+  ];
+  return (
+    <span
+      className="text-muted-foreground flex items-center gap-1.5 text-xs"
+      title={`daemon em ${DAEMON_ADDR}`}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "size-2 rounded-full",
+          connection === "online" && "bg-completed",
+          connection === "connecting" && "bg-queued animate-pulse",
+          connection === "offline" && "bg-failed",
+        )}
+      />
+      {label}
     </span>
   );
 }

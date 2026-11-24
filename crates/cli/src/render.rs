@@ -194,10 +194,12 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Thinking { text } => {
             println!("{time} {}", format!("pensando: {}", one_line(text, 160)).dimmed().italic())
         }
-        EventKind::ToolCall { name, input } => {
+        EventKind::ToolCall { name, input, .. } => {
             println!("{time} {} {}", "→".cyan(), tool_summary(name, input).cyan())
         }
-        EventKind::ToolResult { output, is_error } => {
+        EventKind::ToolResult {
+            output, is_error, ..
+        } => {
             let lines: Vec<&str> = output.lines().take(4).collect();
             let more = output.lines().count().saturating_sub(4);
             for l in &lines {

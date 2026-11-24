@@ -89,6 +89,7 @@ fn parse_claude(v: &Value) -> Vec<EventKind> {
                     Some("text") => push_text(&mut out, block["text"].as_str(), false),
                     Some("thinking") => push_text(&mut out, block["thinking"].as_str(), true),
                     Some("tool_use") => out.push(EventKind::ToolCall {
+                        id: str_field(&block["id"]),
                         name: block["name"].as_str().unwrap_or("tool").to_string(),
                         input: block["input"].clone(),
                     }),
@@ -100,6 +101,7 @@ fn parse_claude(v: &Value) -> Vec<EventKind> {
             for block in v["message"]["content"].as_array().into_iter().flatten() {
                 if block["type"] == "tool_result" {
                     out.push(EventKind::ToolResult {
+                        id: str_field(&block["tool_use_id"]),
                         output: truncate(&content_to_string(&block["content"])),
                         is_error: block["is_error"].as_bool().unwrap_or(false),
                     });
@@ -165,10 +167,12 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
         }
         Some("item.started") => match item["type"].as_str() {
             Some("command_execution") => out.push(EventKind::ToolCall {
+                id: str_field(&item["id"]),
                 name: "shell".into(),
                 input: json!({ "command": item["command"] }),
             }),
             Some("mcp_tool_call") => out.push(EventKind::ToolCall {
+                id: str_field(&item["id"]),
                 name: format!(
                     "{}.{}",
                     item["server"].as_str().unwrap_or("mcp"),
@@ -187,6 +191,7 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
             }
             Some("reasoning") => push_text(&mut out, item["text"].as_str(), true),
             Some("command_execution") => out.push(EventKind::ToolResult {
+                id: str_field(&item["id"]),
                 output: truncate(item["aggregated_output"].as_str().unwrap_or_default()),
                 is_error: item["exit_code"].as_i64().is_some_and(|c| c != 0)
                     || item["status"] == "failed",
@@ -195,15 +200,18 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
                 let failed = item["status"] == "failed" || !item["error"].is_null();
                 let payload = if failed { &item["error"] } else { &item["result"] };
                 out.push(EventKind::ToolResult {
+                    id: str_field(&item["id"]),
                     output: truncate(&content_to_string(payload)),
                     is_error: failed,
                 });
             }
             Some("file_change") => out.push(EventKind::ToolCall {
+                id: None,
                 name: "file_change".into(),
                 input: item["changes"].clone(),
             }),
             Some("web_search") => out.push(EventKind::ToolCall {
+                id: None,
                 name: "web_search".into(),
                 input: json!({ "query": item["query"] }),
             }),
@@ -233,6 +241,10 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
 }
 
 // -------------------------------------------------------------------- helpers
+
+fn str_field(v: &Value) -> Option<String> {
+    v.as_str().map(String::from)
+}
 
 fn role_instruction(role: &str) -> String {
     format!(
@@ -323,8 +335,8 @@ mod tests {
         let mut st = ParseState::default();
         let lines = [
             r#"{"type":"system","subtype":"init","session_id":"s1","model":"opus"}"#,
-            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Olá"},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}"#,
-            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"a.txt"}],"is_error":false}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Olá"},{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"ls"}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":[{"type":"text","text":"a.txt"}],"is_error":false}]}}"#,
             r#"{"type":"result","subtype":"success","is_error":false,"result":"Pronto","total_cost_usd":0.01,"duration_ms":1200}"#,
         ];
         let events: Vec<_> = lines
@@ -336,8 +348,16 @@ mod tests {
             vec![
                 EventKind::SessionStarted { session_id: "s1".into(), model: Some("opus".into()) },
                 EventKind::Message { text: "Olá".into() },
-                EventKind::ToolCall { name: "Bash".into(), input: json!({"command":"ls"}) },
-                EventKind::ToolResult { output: "a.txt".into(), is_error: false },
+                EventKind::ToolCall {
+                    id: Some("tu1".into()),
+                    name: "Bash".into(),
+                    input: json!({"command":"ls"})
+                },
+                EventKind::ToolResult {
+                    id: Some("tu1".into()),
+                    output: "a.txt".into(),
+                    is_error: false
+                },
                 EventKind::Result {
                     text: Some("Pronto".into()),
                     is_error: false,
@@ -364,8 +384,12 @@ mod tests {
             .flat_map(|l| parse_line(AgentKind::Codex, l, &mut st))
             .collect();
         assert_eq!(events.len(), 6);
-        assert!(matches!(&events[1], EventKind::ToolCall { name, .. } if name == "shell"));
-        assert!(matches!(&events[2], EventKind::ToolResult { is_error: false, .. }));
+        assert!(
+            matches!(&events[1], EventKind::ToolCall { id: Some(i), name, .. } if name == "shell" && i == "1")
+        );
+        assert!(
+            matches!(&events[2], EventKind::ToolResult { id: Some(i), is_error: false, .. } if i == "1")
+        );
         assert!(
             matches!(&events[4], EventKind::Result { text: Some(t), is_error: false, .. } if t == "Feito")
         );

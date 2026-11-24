@@ -1,12 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AGENT_LABEL, api, isTerminal, type Task, type TaskEvent } from "../api";
-import { cost, duration, shortId } from "../format";
-import { useNow, usePersistentState } from "../hooks";
-import { EventLine } from "./EventLine";
-import { StatusBadge } from "./StatusBadge";
+import { useLayoutEffect, useRef, useState } from "react";
+import { ChevronRightIcon, RotateCcwIcon, SquareIcon } from "lucide-react";
+import { toast } from "sonner";
+import { api, isTerminal, type Task, type TaskEvent } from "@/api";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import { cost, duration, shortId } from "@/format";
+import { useNow, usePersistentState } from "@/hooks/use-orchestrator";
+import { cn } from "@/lib/utils";
+import { AgentBadge, StatusBadge } from "./StatusBadge";
+import { Markdown, Timeline } from "./Timeline";
 
 const AUTONOMY_LABEL = { read_only: "Somente leitura", edit: "Pode editar", full: "Total" };
-const TECHNICAL: TaskEvent["type"][] = ["stderr", "raw", "session_started"];
 
 interface Props {
   task: Task;
@@ -18,135 +26,165 @@ interface Props {
 export function TaskDetail({ task, events, onRetried, onSelect }: Props) {
   const now = useNow();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [technical, setTechnical] = usePersistentState("av.showTechnical", false);
-  const timeline = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const running = task.status === "running";
 
-  useEffect(() => setError(null), [task.id]);
-
-  const visible = technical ? events : events.filter((e) => !TECHNICAL.includes(e.type));
-
-  // Acompanha o fim da timeline enquanto o usuário não rolar para cima.
+  // Acompanha o fim da atividade enquanto o usuário não rolar para cima.
   useLayoutEffect(() => {
-    const el = timeline.current;
+    const el = scroller.current;
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [visible.length, task.id]);
+  }, [events.length, task.id, technical]);
 
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>, failure: string) => {
     setBusy(true);
-    setError(null);
     try {
       await fn();
     } catch (e) {
-      setError((e as Error).message);
+      toast.error(failure, { description: (e as Error).message });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <section className="detail">
-      <header className="detail-head">
-        <div>
-          <div className="detail-title">
-            <h2 className={task.role ? "" : "no-role"}>{task.role || "Sem função"}</h2>
-            <StatusBadge status={task.status} />
+    <section
+      ref={scroller}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      }}
+      className="min-h-0 overflow-y-auto"
+    >
+      <div className="mx-auto flex max-w-4xl flex-col gap-5 px-4 py-5 md:px-8">
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2
+                className={cn(
+                  "font-heading truncate text-xl font-semibold",
+                  task.role ? "capitalize" : "text-muted-foreground",
+                )}
+              >
+                {task.role || "Sem função"}
+              </h2>
+              <StatusBadge status={task.status} className="text-sm" />
+            </div>
+            <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-2 text-sm">
+              <AgentBadge agent={task.agent} />
+              <code className="font-mono text-xs">{shortId(task.id)}</code>
+              {task.retry_of && (
+                <Button
+                  variant="link"
+                  size="xs"
+                  className="h-auto p-0"
+                  onClick={() => onSelect(task.retry_of!)}
+                >
+                  reenvio de {shortId(task.retry_of)}
+                </Button>
+              )}
+            </div>
           </div>
-          <div className="detail-sub">
-            <span className={`agent-chip agent-${task.agent}`}>{AGENT_LABEL[task.agent]}</span>
-            <code>{shortId(task.id)}</code>
-            {task.retry_of && (
-              <button className="link" onClick={() => onSelect(task.retry_of!)}>
-                reenvio de {shortId(task.retry_of)}
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="actions">
-          {!isTerminal(task.status) ? (
-            <button
-              className="btn danger"
+          {isTerminal(task.status) ? (
+            <Button
+              variant="outline"
               disabled={busy}
-              onClick={() => act(() => api.cancel(task.id))}
+              onClick={() =>
+                act(async () => onRetried(await api.retry(task.id)), "Não foi possível reenviar")
+              }
             >
-              Cancelar
-            </button>
+              <RotateCcwIcon /> Reenviar
+            </Button>
           ) : (
-            <button
-              className="btn"
+            <Button
+              variant="destructive"
               disabled={busy}
-              onClick={() => act(async () => onRetried(await api.retry(task.id)))}
+              onClick={() => act(() => api.cancel(task.id), "Não foi possível cancelar")}
             >
-              Reenviar
-            </button>
+              <SquareIcon /> Cancelar
+            </Button>
           )}
-        </div>
-      </header>
+        </header>
 
-      {error && <div className="alert">{error}</div>}
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:flex sm:flex-wrap">
+          <Meta label="Diretório" value={task.cwd} mono wide />
+          <Meta label="Autonomia" value={AUTONOMY_LABEL[task.autonomy]} />
+          <Meta label="Modelo" value={task.model || "padrão"} />
+          <Meta label="Duração" value={duration(task, now)} />
+          {task.cost_usd != null && <Meta label="Custo" value={cost(task.cost_usd)!} />}
+        </dl>
 
-      <dl className="meta">
-        <div>
-          <dt>Diretório</dt>
-          <dd title={task.cwd}>{task.cwd}</dd>
-        </div>
-        <div>
-          <dt>Autonomia</dt>
-          <dd>{AUTONOMY_LABEL[task.autonomy]}</dd>
-        </div>
-        <div>
-          <dt>Modelo</dt>
-          <dd>{task.model || "padrão"}</dd>
-        </div>
-        <div>
-          <dt>Duração</dt>
-          <dd>{duration(task, now)}</dd>
-        </div>
-        {task.cost_usd != null && (
-          <div>
-            <dt>Custo</dt>
-            <dd>{cost(task.cost_usd)}</dd>
-          </div>
+        <Collapsible defaultOpen={events.length < 3} key={task.id}>
+          <CollapsibleTrigger className="group/prompt text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm">
+            <ChevronRightIcon className="size-4 transition-transform group-aria-expanded/prompt:rotate-90" />
+            Instruções delegadas
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <p className="bg-muted/50 mt-2 rounded-lg border p-3 text-sm leading-relaxed whitespace-pre-wrap">
+              {task.prompt}
+            </p>
+          </CollapsibleContent>
+        </Collapsible>
+
+        {isTerminal(task.status) && task.summary && (
+          <Card
+            size="sm"
+            className={cn(
+              "ring-1",
+              task.status === "completed" ? "ring-completed/40" : "ring-failed/40",
+            )}
+          >
+            <CardHeader>
+              <CardTitle className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                {task.status === "completed" ? "Resultado" : "Motivo"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="max-h-72 overflow-y-auto">
+              <Markdown text={task.summary} />
+            </CardContent>
+          </Card>
         )}
-      </dl>
 
-      <details className="prompt-box" open={events.length < 3}>
-        <summary>Instruções delegadas</summary>
-        <p>{task.prompt}</p>
-      </details>
+        <Separator />
 
-      {isTerminal(task.status) && task.summary && (
-        <div className={`summary status-${task.status}`}>
-          <h3>{task.status === "completed" ? "Resultado" : "Motivo"}</h3>
-          <p>{task.summary}</p>
+        <div className="flex items-center justify-between">
+          <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            Atividade
+          </h3>
+          <div className="flex items-center gap-2">
+            <Switch id="technical" size="sm" checked={technical} onCheckedChange={setTechnical} />
+            <Label htmlFor="technical" className="text-muted-foreground text-xs font-normal">
+              Detalhes técnicos
+            </Label>
+          </div>
         </div>
-      )}
 
-      <div className="timeline-head">
-        <h3>Atividade</h3>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={technical}
-            onChange={(e) => setTechnical(e.target.checked)}
-          />
-          detalhes técnicos
-        </label>
-      </div>
-      <div
-        className="timeline"
-        ref={timeline}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}
-      >
-        {visible.map((e) => (
-          <EventLine key={e.seq} event={e} />
-        ))}
-        {task.status === "running" && <div className="ev ev-typing">trabalhando…</div>}
+        <div className="pb-8">
+          <Timeline events={events} running={running} showTechnical={technical} />
+        </div>
       </div>
     </section>
+  );
+}
+
+function Meta({
+  label,
+  value,
+  mono,
+  wide,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  wide?: boolean;
+}) {
+  return (
+    <div className={cn("min-w-0", wide && "col-span-2 sm:max-w-md")}>
+      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dd className={cn("mt-0.5 truncate tabular-nums", mono && "font-mono text-xs leading-5")} title={value}>
+        {value}
+      </dd>
+    </div>
   );
 }
