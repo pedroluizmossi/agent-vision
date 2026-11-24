@@ -108,7 +108,12 @@ pub fn task_table(tasks: &[Task], all: bool) {
             one_line(t.spec.role.as_deref().unwrap_or("-"), 14),
             status,
             elapsed(t),
-            one_line(&t.spec.prompt, 60)
+            // Subtarefa delegada por outro agent.
+            if t.parent_id.is_some() {
+                format!("↳ {}", one_line(&t.spec.prompt, 58))
+            } else {
+                one_line(&t.spec.prompt, 60)
+            }
         );
     }
 }
@@ -142,9 +147,36 @@ pub fn model(m: &av_core::ModelInfo) {
     if let Some(d) = &m.description {
         println!("{:<36} {}", "", d.dimmed());
     }
+    if !m.efforts.is_empty() {
+        let efforts = m
+            .efforts
+            .iter()
+            .map(|e| if m.default_effort.as_ref() == Some(e) { format!("{e}*") } else { e.clone() })
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("{:<36} {}", "", format!("esforço: {efforts}").dimmed());
+    }
 }
 
 /// `model_name`: nome amigável do modelo, se o catálogo já for conhecido.
+pub fn preset(p: &av_core::Preset) {
+    let autonomy = match p.autonomy {
+        av_core::Autonomy::ReadOnly => "read-only",
+        av_core::Autonomy::Edit => "edit",
+        av_core::Autonomy::Full => "full",
+    };
+    let mut config = vec![p.agent.label().to_string(), autonomy.to_string()];
+    config.extend(p.model.clone());
+    config.extend(p.effort.clone());
+    if p.isolated {
+        config.push("worktree".into());
+    }
+    println!("{}  {}", p.name.bold(), config.join(" · ").dimmed());
+    if !p.description.is_empty() {
+        println!("  {}", p.description);
+    }
+}
+
 pub fn task_detail(t: &Task, model_name: Option<&str>) {
     let row = |k: &str, v: String| println!("{:<11} {v}", format!("{k}:").dimmed());
     row("id", t.id.to_string());
@@ -167,6 +199,9 @@ pub fn task_detail(t: &Task, model_name: Option<&str>) {
             _ => m.clone(),
         });
     }
+    if let Some(e) = &t.spec.effort {
+        row("esforço", e.clone());
+    }
     row("criada", local(t.created_at));
     row("duração", elapsed(t));
     if let Some(s) = &t.session_id {
@@ -180,6 +215,9 @@ pub fn task_detail(t: &Task, model_name: Option<&str>) {
     }
     if let Some(r) = t.retry_of {
         row("reenvio de", short(r));
+    }
+    if let Some(p) = t.parent_id {
+        row("delegada por", short(p));
     }
     println!("\n{}\n{}", "prompt:".dimmed(), t.spec.prompt);
     if let Some(s) = &t.summary {

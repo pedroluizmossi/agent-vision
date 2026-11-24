@@ -17,6 +17,20 @@ pub struct Invocation {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub stdin: String,
+    /// Variáveis de ambiente a mais para o processo.
+    pub env: Vec<(String, String)>,
+}
+
+/// Nome do servidor MCP de orquestração dentro das CLIs (`mcp__agent_vision__delegate`...).
+pub const MCP_SERVER: &str = "agent_vision";
+
+/// Como a CLI alcança as ferramentas de orquestração (delegar, esperar, mesclar) desta tarefa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Orchestration {
+    /// Endpoint MCP (HTTP) do daemon já com o id da tarefa.
+    pub url: String,
+    /// Extensão que expõe as mesmas ferramentas no Oh My Pi, que não aceita MCP por execução.
+    pub omp_extension: Option<PathBuf>,
 }
 
 /// Um turno da conversa: a instrução e, a partir do segundo, a sessão a retomar.
@@ -24,6 +38,10 @@ pub struct Invocation {
 pub struct Turn {
     pub prompt: String,
     pub resume: Option<String>,
+    /// `None`: a tarefa roda sem as ferramentas de orquestração.
+    pub orchestration: Option<Orchestration>,
+    /// Quanto a tarefa ainda pode gastar, em dólares, se ela tiver teto de custo.
+    pub budget_usd: Option<f64>,
 }
 
 impl Turn {
@@ -31,6 +49,8 @@ impl Turn {
         Self {
             prompt: spec.prompt.clone(),
             resume: None,
+            orchestration: None,
+            budget_usd: None,
         }
     }
 }
@@ -84,13 +104,30 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     if let Some(model) = non_empty(&spec.model) {
         args.extend(["--model".into(), model.to_string()]);
     }
-    if let Some(role) = non_empty(&spec.role) {
-        args.extend(["--append-system-prompt".into(), role_instruction(role)]);
+    if let Some(effort) = effort(spec) {
+        args.extend(["--effort".into(), effort.to_string()]);
+    }
+    if let Some(persona) = persona(spec) {
+        args.extend(["--append-system-prompt".into(), persona]);
+    }
+    if let Some(budget) = turn.budget_usd {
+        args.extend(["--max-budget-usd".into(), format!("{budget:.4}")]);
+    }
+    if let Some(o) = &turn.orchestration {
+        let config = json!({ "mcpServers": { MCP_SERVER: { "type": "http", "url": o.url } } });
+        // Sem terminal ninguém aprova a chamada; as ferramentas do servidor já saem liberadas.
+        args.extend([
+            "--mcp-config".into(),
+            config.to_string(),
+            "--allowedTools".into(),
+            format!("mcp__{MCP_SERVER}"),
+        ]);
     }
     Invocation {
         program,
         args,
         stdin: turn.prompt.clone(),
+        env: Vec::new(),
     }
 }
 
@@ -176,20 +213,37 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
     if let Some(model) = non_empty(&spec.model) {
         args.extend(["-m".into(), model.to_string()]);
     }
+    if let Some(effort) = effort(spec) {
+        args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")]);
+    }
+    if let Some(o) = &turn.orchestration {
+        args.extend([
+            "-c".into(),
+            format!("mcp_servers.{MCP_SERVER}.url=\"{}\"", o.url),
+            // `wait` segura a chamada até as subtarefas terminarem; o padrão do Codex é 60 s.
+            "-c".into(),
+            format!("mcp_servers.{MCP_SERVER}.tool_timeout_sec=600"),
+            // Sem terminal ninguém aprova a chamada, e o `exec` recusa o que pede aprovação.
+            "-c".into(),
+            format!("mcp_servers.{MCP_SERVER}.default_tools_approval_mode=\"approve\""),
+        ]);
+    }
     if let Some(session) = &turn.resume {
         args.push(session.clone());
     }
     // "-" = ler instruções do stdin.
     args.push("-".into());
 
-    let stdin = match (non_empty(&spec.role), &turn.resume) {
-        (Some(role), None) => format!("{}\n\n{}", role_instruction(role), turn.prompt),
+    // O Codex não tem opção de texto de sistema: a função e as instruções abrem o primeiro prompt.
+    let stdin = match (persona(spec), &turn.resume) {
+        (Some(persona), None) => format!("{persona}\n\n{}", turn.prompt),
         _ => turn.prompt.clone(),
     };
     Invocation {
         program,
         args,
         stdin,
+        env: Vec::new(),
     }
 }
 
@@ -290,8 +344,14 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     if let Some(model) = non_empty(&spec.model) {
         args.push(format!("--model={model}"));
     }
-    if let Some(role) = non_empty(&spec.role) {
-        args.push(format!("--append-system-prompt={}", role_instruction(role)));
+    if let Some(effort) = effort(spec) {
+        args.push(format!("--thinking={effort}"));
+    }
+    if let Some(persona) = persona(spec) {
+        args.push(format!("--append-system-prompt={persona}"));
+    }
+    if let Some(budget) = turn.budget_usd {
+        args.push(format!("--max-cost={budget:.4}"));
     }
     let approval = match spec.autonomy {
         Autonomy::ReadOnly => {
@@ -302,13 +362,20 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
         Autonomy::Full => "yolo",
     };
     args.push(format!("--approval-mode={approval}"));
+    let mut env = Vec::new();
+    if let Some(o) = &turn.orchestration
+        && let Some(extension) = &o.omp_extension
+    {
+        args.push(format!("--extension={}", extension.display()));
+        env.push((crate::orchestration::OMP_URL_ENV.to_owned(), o.url.clone()));
+    }
     // O modo print também despacha slash commands locais; a mensagem é para o modelo.
     let stdin = if turn.prompt.trim_start().starts_with('/') {
         format!("Instrução:\n{}", turn.prompt)
     } else {
         turn.prompt.clone()
     };
-    Invocation { program, args, stdin }
+    Invocation { program, args, stdin, env }
 }
 
 fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
@@ -386,11 +453,22 @@ fn str_field(v: &Value) -> Option<String> {
     v.as_str().map(String::from)
 }
 
-fn role_instruction(role: &str) -> String {
-    format!(
-        "Você foi delegado pelo orquestrador agent-vision para atuar com a função: {role}. \
-         Concentre-se nessa função."
-    )
+/// Texto de sistema da tarefa: a função e, quando ela vem de um preset, as instruções dele.
+fn persona(spec: &TaskSpec) -> Option<String> {
+    let role = non_empty(&spec.role).map(|role| {
+        format!(
+            "Você foi delegado pelo orquestrador agent-vision para atuar com a função: {role}. \
+             Concentre-se nessa função."
+        )
+    });
+    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// O esforço vai para a config TOML do Codex (`-c`), então só passa se for uma palavra simples.
+/// O `Manager` já recusa valores inválidos; aqui é a última barreira.
+fn effort(spec: &TaskSpec) -> Option<&str> {
+    non_empty(&spec.effort).filter(|e| crate::model::valid_effort(e))
 }
 
 fn non_empty(s: &Option<String>) -> Option<&str> {
@@ -449,9 +527,70 @@ mod tests {
             cwd: "/tmp".into(),
             role: Some("revisor".into()),
             model: None,
+            effort: None,
             autonomy: Autonomy::Edit,
             isolated: false,
+            source: None,
+            preset_id: None,
+            instructions: None,
+            delegates_to: None,
+            max_cost_usd: None,
         }
+    }
+
+    #[test]
+    fn effort_vai_para_a_flag_de_cada_cli() {
+        let turn = |s: &TaskSpec| Turn::first(s);
+        let mut s = spec(AgentKind::ClaudeCode);
+        s.effort = Some("high".into());
+        let args = build_invocation(&s, "claude".into(), &turn(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["--effort", "high"]));
+
+        s.agent = AgentKind::Codex;
+        let args = build_invocation(&s, "codex".into(), &turn(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["-c", "model_reasoning_effort=\"high\""]));
+
+        s.agent = AgentKind::Omp;
+        let args = build_invocation(&s, "omp".into(), &turn(&s)).args;
+        assert!(args.contains(&"--thinking=high".to_string()));
+    }
+
+    #[test]
+    fn orquestracao_chega_a_cada_cli_do_jeito_dela() {
+        let orchestration = Orchestration {
+            url: "http://127.0.0.1:7317/mcp/abc".into(),
+            omp_extension: Some("/tmp/av.ts".into()),
+        };
+        let turn = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
+
+        let s = spec(AgentKind::ClaudeCode);
+        let args = build_invocation(&s, "claude".into(), &turn(&s)).args;
+        let config = &args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1];
+        let config: Value = serde_json::from_str(config).unwrap();
+        assert_eq!(config["mcpServers"]["agent_vision"]["url"], orchestration.url);
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision"]));
+
+        let s = spec(AgentKind::Codex);
+        let args = build_invocation(&s, "codex".into(), &turn(&s)).args;
+        assert!(args.contains(&"mcp_servers.agent_vision.url=\"http://127.0.0.1:7317/mcp/abc\"".to_string()));
+        assert_eq!(args.last().map(String::as_str), Some("-"));
+
+        let s = spec(AgentKind::Omp);
+        let inv = build_invocation(&s, "omp".into(), &turn(&s));
+        assert!(inv.args.contains(&"--extension=/tmp/av.ts".to_string()));
+        assert_eq!(inv.env, [("AV_MCP_URL".to_string(), orchestration.url.clone())]);
+
+        // Sem orquestração nada disso aparece.
+        let inv = build_invocation(&s, "omp".into(), &Turn::first(&s));
+        assert!(inv.env.is_empty() && !inv.args.iter().any(|a| a.contains("extension=")));
+    }
+
+    #[test]
+    fn effort_invalido_e_ignorado() {
+        let mut s = spec(AgentKind::Codex);
+        s.effort = Some("high\"\nsandbox_mode=\"danger".into());
+        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
+        assert!(!args.iter().any(|a| a.contains("reasoning")));
     }
 
     #[test]
@@ -478,6 +617,8 @@ mod tests {
         let turn = Turn {
             prompt: "e agora?".into(),
             resume: Some("sess-9".into()),
+            orchestration: None,
+            budget_usd: None,
         };
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
         assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));

@@ -301,6 +301,99 @@ pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
     }
 }
 
+/// Mudanças da pasta do projeto em relação ao HEAD (índice, pasta e arquivos novos), com caminhos
+/// relativos a `path`. `None` se a pasta não estiver num repositório git.
+pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {
+    let repo = match Repository::discover(path) {
+        Ok(repo) => repo,
+        Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(workdir) = repo.workdir() else {
+        return Ok(None);
+    };
+    let prefix = path
+        .canonicalize()?
+        .strip_prefix(workdir.canonicalize()?)
+        .map(|rel| rel.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let target_branch = repo
+        .head()
+        .ok()
+        .filter(|h| h.is_branch())
+        .and_then(|h| h.shorthand().map(str::to_owned));
+    // Repositório sem commits: tudo aparece como novo.
+    let tree = repo.head().and_then(|h| h.peel_to_tree()).ok();
+    let mut options = DiffOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .show_untracked_content(true);
+    if !prefix.is_empty() {
+        options.pathspec(format!("{prefix}/")).disable_pathspec_match(true);
+    }
+    let diff = repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut options))?;
+    let mut review = summarize(diff, target_branch)?;
+    if !prefix.is_empty() {
+        let strip = |p: &mut String| {
+            if let Some(rest) = p.strip_prefix(&format!("{prefix}/")) {
+                *p = rest.to_owned();
+            }
+        };
+        for file in &mut review.files {
+            strip(&mut file.path);
+            if let Some(old) = &mut file.old_path {
+                strip(old);
+            }
+        }
+    }
+    Ok(Some(review))
+}
+
+/// Conteúdo de `rel` (relativo a `dir`) no commit `commit`, ou no HEAD se `None`. `None` quando o
+/// arquivo não existia lá. Só texto UTF-8 de até 256 KiB, como o editor de arquivos.
+pub fn base_text(dir: &Path, commit: Option<&str>, rel: &str) -> Result<Option<String>, GitError> {
+    let rel_path = Path::new(rel);
+    if rel.is_empty() || !rel_path.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+        return Err(GitError::Invalid("caminho de arquivo inválido".into()));
+    }
+    let repo = match Repository::discover(dir) {
+        Ok(repo) => repo,
+        Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(workdir) = repo.workdir() else {
+        return Ok(None);
+    };
+    let prefix = dir
+        .canonicalize()?
+        .strip_prefix(workdir.canonicalize()?)
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    let tree = match commit {
+        Some(id) => repo.find_commit(Oid::from_str(id)?)?.tree()?,
+        None => match repo.head().and_then(|h| h.peel_to_tree()) {
+            Ok(tree) => tree,
+            Err(_) => return Ok(None),
+        },
+    };
+    let entry = match tree.get_path(&prefix.join(rel_path)) {
+        Ok(entry) => entry,
+        Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let blob = entry
+        .to_object(&repo)?
+        .into_blob()
+        .map_err(|_| GitError::Invalid("o caminho não é um arquivo".into()))?;
+    if blob.is_binary() || blob.size() > 256 * 1024 {
+        return Err(GitError::Invalid("apenas arquivos de texto UTF-8 de até 256 KiB podem ser abertos".into()));
+    }
+    String::from_utf8(blob.content().to_vec())
+        .map(Some)
+        .map_err(|_| GitError::Invalid("apenas arquivos de texto UTF-8 de até 256 KiB podem ser abertos".into()))
+}
+
 fn summarize(mut diff: Diff<'_>, target_branch: Option<String>) -> Result<TaskReview, GitError> {
     diff.find_similar(None)?;
     let total = diff.deltas().len();
@@ -510,6 +603,34 @@ mod tests {
         let dir = temp_dir("none");
         assert_eq!(inspect(&dir).unwrap(), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn mudancas_do_projeto_ficam_dentro_da_pasta_e_relativas_a_ela() {
+        let dir = temp_dir("changes");
+        let repo = Repository::init(&dir).unwrap();
+        fs::create_dir_all(dir.join("app")).unwrap();
+        commit(&repo, "app/a.txt", "1\n", "primeiro");
+        commit(&repo, "fora.txt", "1\n", "segundo");
+        fs::write(dir.join("app/a.txt"), "2\n").unwrap();
+        fs::write(dir.join("app/novo.txt"), "x\n").unwrap();
+        fs::write(dir.join("fora.txt"), "2\n").unwrap();
+
+        let todas = working_changes(&dir).unwrap().unwrap();
+        assert_eq!(todas.files.len(), 3);
+        let app = working_changes(&dir.join("app")).unwrap().unwrap();
+        let mut caminhos: Vec<_> = app.files.iter().map(|f| (f.path.as_str(), f.change)).collect();
+        caminhos.sort_by_key(|(p, _)| *p);
+        assert_eq!(caminhos, [("a.txt", FileChange::Modified), ("novo.txt", FileChange::Added)]);
+        assert_eq!(base_text(&dir.join("app"), None, "a.txt").unwrap().as_deref(), Some("1\n"));
+        assert_eq!(base_text(&dir.join("app"), None, "novo.txt").unwrap(), None);
+        assert!(base_text(&dir.join("app"), None, "../fora.txt").is_err());
+        fs::remove_dir_all(&dir).unwrap();
+
+        let solta = temp_dir("changes-none");
+        assert_eq!(base_text(&solta, None, "a.txt").unwrap(), None);
+        assert_eq!(working_changes(&solta).unwrap(), None);
+        fs::remove_dir_all(solta).unwrap();
     }
 
     #[test]

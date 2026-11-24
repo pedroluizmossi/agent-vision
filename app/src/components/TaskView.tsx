@@ -1,7 +1,16 @@
-import { useState } from "react";
+import { useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { ArrowDownIcon, RotateCcwIcon, SendIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
+  FolderOpenIcon,
+  RotateCcwIcon,
+  SendIcon,
+  SquareIcon,
+  Trash2Icon,
+} from "lucide-react";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -30,15 +39,19 @@ import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeleteTask, useModelName, useRetryTask } from "@/lib/daemon";
+import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree } from "@/lib/daemon";
 import { cost, duration, shortId } from "@/lib/format";
 import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
+import { useTaskWorkspace } from "@/lib/task-workspace";
+import { useTaskDetailsOpen } from "@/lib/layout";
 import { modelBrand, type Brand } from "@/lib/brands";
 import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
+import { WorkItemLink } from "./WorkItems";
 import { Markdown } from "./Content";
 import { ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./TerminalView";
+import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { Transcript } from "./Transcript";
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
@@ -48,13 +61,33 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const chat = useTaskChat(task, events);
   const cancel = useCancelTask();
   const retry = useRetryTask();
+  const { workspace: { filesOpen, message }, update } = useTaskWorkspace(task);
+  const setFilesOpen = (open: boolean) => update((state) => ({ ...state, filesOpen: open }));
+  const filesTrigger = useRef<HTMLButtonElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const referenceFile = (reference: string) => {
+    update((state) => ({
+      ...state,
+      message: state.message.trim() ? `${state.message.trimEnd()}\n${reference} ` : `${reference} `,
+    }));
+    composer.current?.focus();
+  };
+  const files = useTaskFiles(task, referenceFile);
+
   const [technical, setTechnical] = usePersistentState("av.showTechnical", false);
+  // Recolher os detalhes deixa mais espaço para a conversa; vale para todas as tarefas.
+  const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
   const modelName = useModelName(task.agent, task.model);
   const running = !isTerminal(task.status);
   const worktree = task.worktree ?? null;
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
   const chatErrorKey = taskChatErrorKey(chat.error);
+  const tree = useTaskTree(task).data ?? [];
+  const subtasks = tree.filter((other) => other.parent_id === task.id);
+  const below = descendants(tree, task.id);
+  // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
+  const treeCost = below.reduce((sum, other) => sum + (other.cost_usd ?? 0), task.cost_usd ?? 0);
 
   return (
     <section className="grid min-h-0 min-w-0 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
@@ -85,6 +118,34 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   {t("task.retryOf", { id: shortId(task.retry_of) })}
                 </Link>
               )}
+              {task.parent_id && (
+                <Link
+                  to="/tasks/$taskId"
+                  params={{ taskId: task.parent_id }}
+                  search={(s) => s}
+                  className="text-primary text-xs underline-offset-2 hover:underline"
+                >
+                  {t("task.delegatedBy", { id: shortId(task.parent_id) })}
+                </Link>
+              )}
+              <Button
+                ref={filesTrigger}
+                aria-expanded={filesOpen}
+                aria-controls="task-files"
+                onClick={() => setFilesOpen(!filesOpen)}
+                className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none"
+              >
+                <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
+              </Button>
+              <Button
+                aria-expanded={detailsOpen}
+                aria-controls="task-details"
+                onClick={() => setDetailsOpen(!detailsOpen)}
+                className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none"
+              >
+                {detailsOpen ? <ChevronsDownUpIcon aria-hidden /> : <ChevronsUpDownIcon aria-hidden />}
+                {t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
+              </Button>
             </div>
           </div>
           {running ? (
@@ -124,13 +185,22 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               >
                 <RotateCcwIcon /> {t("task.retry")}
               </Button>
-              <DeleteTaskButton task={task} />
+              <DeleteTaskButton task={task} subtasks={below.length} />
             </div>
           )}
         </div>
 
+        <div id="task-details" className={detailsOpen ? "contents" : "hidden"}>
         <dl className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm sm:flex sm:flex-wrap">
           <Meta label={t("task.directory")} value={task.cwd} mono wide />
+          {task.source && (
+            <div className="col-span-2 min-w-0 sm:max-w-md">
+              <dt className="text-muted-fg text-xs">{t(`workItems.label.${task.source.provider}`)}</dt>
+              <dd className="mt-0.5 flex min-w-0">
+                <WorkItemLink source={task.source} />
+              </dd>
+            </div>
+          )}
           {worktree && (
             <Meta
               label={t("task.worktree")}
@@ -147,7 +217,39 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           />
           <Meta label={t("task.duration")} value={duration(task, now)} />
           {task.cost_usd != null && <Meta label={t("task.cost")} value={cost(task.cost_usd)!} />}
+          {below.some((other) => other.cost_usd != null) && (
+            <Meta label={t("task.treeCost")} value={cost(treeCost)!} />
+          )}
         </dl>
+
+        {subtasks.length > 0 && (
+          <Collapsible defaultOpen>
+            <CollapsibleTrigger className="h-auto border-0 bg-transparent px-0 text-sm font-medium">
+              {t("task.subtasks", { count: subtasks.length })}
+            </CollapsibleTrigger>
+            <CollapsiblePanel className="mt-2">
+              <ul aria-label={t("task.subtasks.label")} className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
+                {subtasks.map((sub) => (
+                  <li key={sub.id}>
+                    <Link
+                      to="/tasks/$taskId"
+                      params={{ taskId: sub.id }}
+                      search={(s) => s}
+                      className="border-line hover:bg-muted flex items-center gap-3 rounded-lg border px-3 py-2 text-sm"
+                    >
+                      <AgentChip agent={sub.agent} />
+                      <span className="min-w-0 flex-1 truncate">
+                        {sub.role && <span className="font-medium capitalize">{sub.role}: </span>}
+                        <span className="text-muted-fg">{sub.prompt}</span>
+                      </span>
+                      <StatusBadge status={sub.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </CollapsiblePanel>
+          </Collapsible>
+        )}
 
         {isTerminal(task.status) && task.summary && (
           <Collapsible defaultOpen>
@@ -164,38 +266,56 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             </CollapsiblePanel>
           </Collapsible>
         )}
+        </div>
       </header>
 
-      <ScrollArea stickToEnd aria-label={t("task.conversation")} className="relative min-h-0 rounded-none border-0">
-        <ScrollAreaViewport className="h-full overscroll-y-contain">
-          <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
-            <div className="flex items-center justify-between">
-              <h2 className="text-muted-fg text-xs font-medium tracking-wide uppercase">
-                {t("task.conversation")}
-              </h2>
-              <label className="text-muted-fg flex items-center gap-2 text-xs">
-                <Switch checked={technical} onCheckedChange={setTechnical}>
-                  <SwitchThumb />
-                </Switch>
-                {t("task.technicalDetails")}
-              </label>
-            </div>
-            <Separator decorative />
-            <Transcript messages={chat.messages} running={running} showTechnical={technical} />
-          </ScrollAreaContent>
-        </ScrollAreaViewport>
-        <ScrollAreaScrollbar>
-          <ScrollAreaThumb />
-        </ScrollAreaScrollbar>
-        <ScrollAreaScrollToEnd
-          aria-label={t("task.scrollToEnd")}
-          className="bg-bg absolute right-6 bottom-4 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0"
-        >
-          <ArrowDownIcon />
-        </ScrollAreaScrollToEnd>
-      </ScrollArea>
+      <FilesSplit
+        open={filesOpen}
+        main={<EditorSplit files={files}>
+          <ScrollArea stickToEnd aria-label={t("task.conversation")} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
+            <ScrollAreaViewport className="h-full overscroll-y-contain">
+              <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-muted-fg text-xs font-medium tracking-wide uppercase">
+                    {t("task.conversation")}
+                  </h2>
+                  <label className="text-muted-fg flex items-center gap-2 text-xs">
+                    <Switch checked={technical} onCheckedChange={setTechnical}>
+                      <SwitchThumb />
+                    </Switch>
+                    {t("task.technicalDetails")}
+                  </label>
+                </div>
+                <Separator decorative />
+                <Transcript messages={chat.messages} running={running} showTechnical={technical} />
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+            <ScrollAreaScrollbar>
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+            <ScrollAreaScrollToEnd
+              aria-label={t("task.scrollToEnd")}
+              className="bg-bg absolute right-6 bottom-4 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0"
+            >
+              <ArrowDownIcon />
+            </ScrollAreaScrollToEnd>
+          </ScrollArea>
+        </EditorSplit>}
+        files={
+          <FilesPanel
+            files={files}
+            onClose={() => {
+              setFilesOpen(false);
+              filesTrigger.current?.focus();
+            }}
+          />
+        }
+      />
 
       <Composer
+        text={message}
+        setText={(text) => update((state) => ({ ...state, message: text }))}
+        inputRef={composer}
         disabled={running}
         canContinue={task.session_id != null}
         closed={worktreeClosed}
@@ -207,12 +327,18 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 }
 
 function Composer({
+  text,
+  setText,
+  inputRef,
   disabled,
   canContinue,
   closed,
   onSend,
   error,
 }: {
+  text: string;
+  setText: (text: string) => void;
+  inputRef: React.Ref<HTMLTextAreaElement>;
   disabled: boolean;
   canContinue: boolean;
   closed: boolean;
@@ -220,7 +346,6 @@ function Composer({
   error: string | null;
 }) {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
   const blocked = disabled || !canContinue || closed;
   const submit = async () => {
     const value = text.trim();
@@ -241,6 +366,7 @@ function Composer({
         <Field className="flex-1" invalid={error != null}>
           <FieldLabel className="sr-only">{t("task.composer.label")}</FieldLabel>
           <Textarea
+            ref={inputRef}
             autoResize
             submitShortcut="enter"
             value={text}
@@ -272,7 +398,13 @@ function Composer({
   );
 }
 
-function DeleteTaskButton({ task }: { task: Task }) {
+/** Tudo o que foi delegado abaixo de `id`, em qualquer nível. */
+function descendants(tree: Task[], id: string): Task[] {
+  const direct = tree.filter((task) => task.parent_id === id);
+  return direct.flatMap((task) => [task, ...descendants(tree, task.id)]);
+}
+
+function DeleteTaskButton({ task, subtasks }: { task: Task; subtasks: number }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const remove = useDeleteTask();
@@ -292,6 +424,7 @@ function DeleteTaskButton({ task }: { task: Task }) {
         <AlertDialogTitle className="text-lg font-semibold">{t("task.deleteTitle")}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">
           {t("task.deleteDescription", { agent: AGENT_LABEL[task.agent] })}
+          {subtasks > 0 && ` ${t("task.deleteSubtasks", { count: subtasks })}`}
         </AlertDialogDescription>
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>

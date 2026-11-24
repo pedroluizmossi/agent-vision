@@ -3,19 +3,23 @@
 //! Ele é o dono dos processos dos agents. A CLI `av` e o app Tauri são só clientes,
 //! então fechar a UI não interrompe nada.
 
+#[cfg(unix)]
+mod files;
+mod mcp;
+mod integrations;
 mod terminal;
 
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use av_core::{AgentKind, BusMessage, Manager, ManagerError, TaskSpec};
+use av_core::{AgentKind, BusMessage, Manager, ManagerError, PresetInput, ProjectScope, TaskFilter, TaskSpec};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -81,6 +85,8 @@ pub fn default_db_path() -> PathBuf {
 pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
     let manager = Manager::open(&config.db_path)?;
     let listener = tokio::net::TcpListener::bind(config.addr).await?;
+    // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
+    manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     tracing::info!(
         addr = %config.addr,
         db = %config.db_path.display(),
@@ -96,16 +102,31 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
 struct AppState {
     manager: Manager,
     terminals: Terminals,
+    integrations: std::sync::Arc<av_core::integrations::Integrations>,
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
+    /// O que `GET /api/system` mostra e não muda enquanto o daemon roda.
+    system: std::sync::Arc<SystemStatic>,
+}
+
+struct SystemStatic {
+    addr: SocketAddr,
+    db_path: PathBuf,
+    started_at: chrono::DateTime<chrono::Utc>,
 }
 
 pub fn router(manager: Manager, config: &Config) -> Router {
     let state = AppState {
         manager,
         terminals: Terminals::default(),
+        integrations: Default::default(),
         allowed_origins: std::sync::Arc::new(config.allowed_origins.clone()),
         check_host: config.addr.ip().is_loopback(),
+        system: std::sync::Arc::new(SystemStatic {
+            addr: config.addr,
+            db_path: config.db_path.clone(),
+            started_at: chrono::Utc::now(),
+        }),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -114,27 +135,48 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .collect();
     let cors = CorsLayer::new()
         .allow_origin(origins)
-        .allow_methods([Method::GET, Method::POST, Method::DELETE])
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
         .allow_headers([header::CONTENT_TYPE]);
 
-    Router::new()
+    let routes = Router::new();
+    #[cfg(unix)]
+    let routes = routes
+        .route("/api/tasks/{id}/files", get(files::list))
+        .route("/api/tasks/{id}/file", get(files::read).put(files::save))
+        .route("/api/projects/{id}/files", get(files::project_list))
+        .route("/api/projects/{id}/file", get(files::project_read).put(files::project_save));
+
+    routes
         .route("/api/health", get(health))
+        .route("/api/system", get(system))
         .route("/api/agents", get(agents))
         .route("/api/agents/{kind}/models", get(agent_models))
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/counts", get(task_counts))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/events", get(task_events))
+        .route("/api/tasks/{id}/tree", get(task_tree))
         .route("/api/tasks/{id}/cancel", post(cancel_task))
         .route("/api/tasks/{id}/retry", post(retry_task))
         .route("/api/tasks/{id}/messages", post(send_message))
         .route("/api/tasks/{id}/review", get(task_review))
         .route("/api/tasks/{id}/worktree/merge", post(merge_worktree))
         .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
+        .route("/api/presets", get(list_presets).post(create_preset))
+        .route("/api/presets/{id}", put(update_preset).delete(delete_preset))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/{id}", delete(delete_project))
         .route("/api/projects/{id}/git", get(project_git))
+        .route("/api/projects/{id}/changes", get(project_changes))
+        .route("/api/projects/{id}/base", get(project_file_base))
+        .route("/api/tasks/{id}/base", get(task_file_base))
+        .route("/api/projects/{id}/integrations", get(integrations::project_sources))
+        .route("/api/integrations", get(integrations::get_settings).post(integrations::save_settings))
+        .route("/api/integrations/test", post(integrations::test_connection))
+        .route("/api/projects/{id}/work-items", get(integrations::work_items))
+        .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
         .route("/api/ws", get(ws_upgrade))
+        .route("/mcp/{task}", post(mcp::post))
         .route("/api/terminals", get(list_terminals).post(create_terminal))
         .route("/api/terminals/{id}/close", post(close_terminal))
         .route("/api/terminals/{id}/ws", get(terminal_ws))
@@ -179,6 +221,22 @@ async fn health() -> Json<serde_json::Value> {
     Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }))
 }
 
+/// Como este daemon está rodando: processo, armazenamento e orquestração. Só leitura.
+async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "addr": s.system.addr.to_string(),
+        "pid": std::process::id(),
+        // `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido.
+        "executable": std::env::current_exe().ok().map(|p| p.display().to_string()),
+        "started_at": s.system.started_at.to_rfc3339(),
+        "db_path": s.system.db_path.display().to_string(),
+        "worktrees": s.manager.worktrees_dir().display().to_string(),
+        "mcp_url": s.manager.orchestration_url(),
+        "limits": s.manager.limits(),
+    }))
+}
+
 async fn agents(State(s): State<AppState>) -> impl IntoResponse {
     Json(s.manager.agents())
 }
@@ -211,16 +269,96 @@ struct ListQuery {
     before: Option<Uuid>,
 }
 
-async fn list_tasks(State(s): State<AppState>, Query(q): Query<ListQuery>) -> Response {
-    respond(s.manager.list_tasks(q.limit.unwrap_or(200).min(1000), q.before))
+/// Filtros comuns da lista e da contagem, validados em [`FilterQuery::parse`] para que um
+/// valor inválido responda com o mesmo JSON de erro das outras rotas.
+#[derive(Deserialize, Default)]
+struct FilterQuery {
+    /// Id de um projeto, ou `none` para as tarefas fora de todos os projetos.
+    project: Option<String>,
+    agent: Option<String>,
+    status: Option<String>,
+    /// `true`: só as que aguardam revisão; `false`: sem elas.
+    review: Option<String>,
+    q: Option<String>,
+    /// Data RFC 3339: esconde as tarefas paradas que terminaram antes dela.
+    since: Option<String>,
 }
 
-async fn task_counts(State(s): State<AppState>) -> Response {
-    respond(s.manager.task_counts())
+impl FilterQuery {
+    fn parse(self) -> Result<TaskFilter, ManagerError> {
+        let invalid = |what: &str, value: &str| ManagerError::Invalid(format!("{what} inválido: {value}"));
+        let project = match self.project.as_deref().filter(|p| !p.is_empty()) {
+            None => None,
+            Some("none") => Some(ProjectScope::Outside),
+            Some(id) => Some(ProjectScope::Project(id.parse().map_err(|_| invalid("projeto", id))?)),
+        };
+        let parse = |value: Option<String>| value.filter(|v| !v.is_empty());
+        Ok(TaskFilter {
+            project,
+            agent: parse(self.agent).map(|a| a.parse()).transpose().map_err(ManagerError::Invalid)?,
+            status: parse(self.status).map(|s| s.parse()).transpose().map_err(ManagerError::Invalid)?,
+            review: parse(self.review)
+                .map(|r| r.parse::<bool>().map_err(|_| invalid("review", &r)))
+                .transpose()?,
+            text: parse(self.q),
+            since: parse(self.since)
+                .map(|d| {
+                    chrono::DateTime::parse_from_rfc3339(&d)
+                        .map(|d| d.to_utc())
+                        .map_err(|_| invalid("since", &d))
+                })
+                .transpose()?,
+        })
+    }
+}
+
+async fn list_tasks(
+    State(s): State<AppState>,
+    Query(q): Query<ListQuery>,
+    Query(filter): Query<FilterQuery>,
+) -> Response {
+    let filter = match filter.parse() {
+        Ok(f) => f,
+        Err(e) => return manager_error(e),
+    };
+    respond(s.manager.list_tasks(q.limit.unwrap_or(200).min(1000), q.before, &filter))
+}
+
+async fn task_counts(State(s): State<AppState>, Query(q): Query<FilterQuery>) -> Response {
+    match q.parse() {
+        Ok(filter) => respond(s.manager.task_counts(&filter)),
+        Err(e) => manager_error(e),
+    }
 }
 
 async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     match s.manager.delete_task(id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn list_presets(State(s): State<AppState>) -> Response {
+    respond(s.manager.presets())
+}
+
+async fn create_preset(State(s): State<AppState>, Json(input): Json<PresetInput>) -> Response {
+    match s.manager.create_preset(input) {
+        Ok(preset) => (StatusCode::CREATED, Json(preset)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn update_preset(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<PresetInput>,
+) -> Response {
+    respond(s.manager.update_preset(id, input))
+}
+
+async fn delete_preset(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.delete_preset(id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => manager_error(e),
     }
@@ -254,6 +392,27 @@ async fn project_git(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respons
     respond(s.manager.project_git(id).await)
 }
 
+#[derive(Deserialize)]
+struct BaseQuery {
+    path: String,
+}
+
+async fn project_file_base(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<BaseQuery>,
+) -> Response {
+    respond(s.manager.project_file_base(id, q.path).await)
+}
+
+async fn task_file_base(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<BaseQuery>) -> Response {
+    respond(s.manager.task_file_base(id, q.path).await)
+}
+
+async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.project_changes(id).await)
+}
+
 async fn create_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> Response {
     match s.manager.submit(spec) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
@@ -265,9 +424,16 @@ async fn get_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.get_task(id))
 }
 
+/// A tarefa do usuário e todas as subtarefas delegadas a partir dela.
+async fn task_tree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.tree(id))
+}
+
 #[derive(Deserialize)]
 struct EventsQuery {
     after: Option<u64>,
+    /// Só os últimos N eventos (ignora `after`).
+    tail: Option<usize>,
 }
 
 async fn task_events(
@@ -275,7 +441,10 @@ async fn task_events(
     Path(id): Path<Uuid>,
     Query(q): Query<EventsQuery>,
 ) -> Response {
-    respond(s.manager.events(id, q.after))
+    match q.tail {
+        Some(n) => respond(s.manager.tail_events(id, n.min(1000))),
+        None => respond(s.manager.events(id, q.after)),
+    }
 }
 
 async fn cancel_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -464,7 +633,9 @@ fn respond<T: serde::Serialize>(r: Result<T, ManagerError>) -> Response {
 
 fn manager_error(e: ManagerError) -> Response {
     let status = match &e {
-        ManagerError::NotFound(_) | ManagerError::ProjectNotFound(_) => StatusCode::NOT_FOUND,
+        ManagerError::NotFound(_) | ManagerError::ProjectNotFound(_) | ManagerError::PresetNotFound(_) => {
+            StatusCode::NOT_FOUND
+        }
         ManagerError::Invalid(_) => StatusCode::BAD_REQUEST,
         ManagerError::NotRunning(_) | ManagerError::Busy(_) | ManagerError::Conflict(_) => {
             StatusCode::CONFLICT
@@ -537,6 +708,38 @@ mod tests {
         let (status, git) = call(&app, Method::GET, &format!("{uri}/git"), None).await;
         assert_eq!(status, StatusCode::OK);
         assert!(git.is_null() || git["root"].is_string());
+        // A pasta temporária não tem remote; sem board configurado, nenhuma fonte de itens.
+        let (status, sources) = call(&app, Method::GET, &format!("{uri}/integrations"), None).await;
+        assert_eq!((status, sources), (StatusCode::OK, json!([])));
+        let (status, body) = call(&app, Method::GET, &format!("{uri}/work-items?provider=github&q=x"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body["error"].as_str().unwrap().contains("GitHub"), "{body}");
+        let unknown = format!("/api/projects/{}/work-items?provider=github", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &unknown, None).await.0, StatusCode::NOT_FOUND);
+
+        // Configuração das integrações: padrão, salva normalizada, inválida recusada.
+        let (status, current) = call(&app, Method::GET, "/api/integrations", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(current["settings"]["github"]["enabled"], true);
+        assert_eq!(current["clis"].as_array().unwrap().len(), 2);
+        let board = json!({
+            "github": { "enabled": true, "assigned_to_me": true },
+            "azure_devops": {
+                "enabled": true, "organization": "senior-sistemas", "project": "Pesquisa e Arquitetura",
+                "team": "PTFCTZ", "backlog": "requirements", "assigned_to_me": false, "current_sprint": true
+            }
+        });
+        let (status, saved) = call(&app, Method::POST, "/api/integrations", Some(board)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["azure_devops"]["organization"], "https://dev.azure.com/senior-sistemas");
+        let (_, current) = call(&app, Method::GET, "/api/integrations", None).await;
+        assert_eq!(current["settings"], saved);
+        // Com o board salvo, o Azure DevOps vale para qualquer projeto.
+        let (_, sources) = call(&app, Method::GET, &format!("{uri}/integrations"), None).await;
+        assert_eq!(sources[0]["provider"], "azure_devops");
+        assert_eq!(sources[0]["label"], "senior-sistemas/Pesquisa e Arquitetura/PTFCTZ");
+        let bad = json!({ "azure_devops": { "organization": "acme" } });
+        assert_eq!(call(&app, Method::POST, "/api/integrations", Some(bad)).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
         assert_eq!(call(&app, Method::GET, &format!("{uri}/git"), None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NOT_FOUND);
@@ -544,9 +747,93 @@ mod tests {
         let (status, counts) = call(&app, Method::GET, "/api/tasks/counts", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(counts["completed"], 0);
+        assert_eq!(counts["review"], 0);
+
+        // Filtros do quadro: válidos respondem, inválidos dão 400 e projeto desconhecido 404.
+        let filtered = "/api/tasks?limit=5&project=none&agent=codex&status=completed&review=false&q=x&since=2026-01-01T00:00:00Z";
+        let (status, list) = call(&app, Method::GET, filtered, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(list, json!([]));
+        assert_eq!(call(&app, Method::GET, "/api/tasks/counts?project=none&q=x", None).await.0, StatusCode::OK);
+        for bad in ["agent=gpt", "status=parada", "review=talvez", "since=ontem", "project=abc"] {
+            let (status, body) = call(&app, Method::GET, &format!("/api/tasks?{bad}"), None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+            assert!(body["error"].is_string());
+        }
+        let unknown = format!("/api/tasks/counts?project={}", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &unknown, None).await.0, StatusCode::NOT_FOUND);
         let missing = format!("/api/tasks/{}", Uuid::new_v4());
         assert_eq!(call(&app, Method::DELETE, &missing, None).await.0, StatusCode::NOT_FOUND);
         let page = format!("/api/tasks?before={}", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &page, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn mcp_responde_o_handshake_e_lista_as_ferramentas() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+        };
+        let app = router(manager, &config);
+        let uri = format!("/mcp/{}", Uuid::new_v4());
+        let rpc = |id: u32, method: &str, params: serde_json::Value| {
+            Some(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+        };
+
+        let init = rpc(1, "initialize", json!({ "protocolVersion": "2025-03-26", "capabilities": {} }));
+        let (status, body) = call(&app, Method::POST, &uri, init).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["id"], 1);
+        assert_eq!(body["result"]["protocolVersion"], "2025-03-26");
+        assert!(body["result"]["capabilities"]["tools"].is_object());
+
+        // Notificação não tem resposta.
+        let note = Some(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+        assert_eq!(call(&app, Method::POST, &uri, note).await.0, StatusCode::ACCEPTED);
+
+        let (_, body) = call(&app, Method::POST, &uri, rpc(2, "tools/list", json!({}))).await;
+        let names: Vec<&str> =
+            body["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"delegate") && names.contains(&"wait") && names.contains(&"merge"));
+        assert_eq!(body["result"]["tools"][1]["inputSchema"]["type"], "object");
+
+        // Erro de ferramenta volta como resultado, para o agent ler; método estranho é erro RPC.
+        let delegate = rpc(3, "tools/call", json!({ "name": "delegate", "arguments": { "agent": "claude", "prompt": "x" } }));
+        let (status, body) = call(&app, Method::POST, &uri, delegate).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["result"]["isError"], true);
+        assert!(body["result"]["content"][0]["text"].as_str().unwrap().contains("tarefa não encontrada"));
+        let (_, body) = call(&app, Method::POST, &uri, rpc(4, "resources/list", json!({}))).await;
+        assert_eq!(body["error"]["code"], -32601);
+
+        let (status, system) = call(&app, Method::GET, "/api/system", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(system["addr"], DEFAULT_ADDR);
+        assert_eq!(system["limits"]["max_depth"], 2);
+        assert!(system["pid"].is_number() && system["worktrees"].is_string());
+        assert!(system["mcp_url"].is_null(), "só `serve` liga a orquestração");
+
+        // Presets: já vêm alguns prontos; criar, editar e apagar pela API.
+        let (_, presets) = call(&app, Method::GET, "/api/presets", None).await;
+        assert!(presets.as_array().unwrap().iter().any(|p| p["name"] == "Tech lead"));
+        let body = json!({ "name": "Poeta", "agent": "codex", "instructions": "Em versos." });
+        let (status, preset) = call(&app, Method::POST, "/api/presets", Some(body.clone())).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!((&preset["autonomy"], &preset["delegates_to"]), (&json!("edit"), &json!([])));
+        assert_eq!(call(&app, Method::POST, "/api/presets", Some(body)).await.0, StatusCode::CONFLICT);
+        let uri = format!("/api/presets/{}", preset["id"].as_str().unwrap());
+        let edited = json!({ "name": "Poeta", "agent": "omp", "max_cost_usd": 2.5 });
+        let (status, preset) = call(&app, Method::PUT, &uri, Some(edited.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((&preset["agent"], &preset["max_cost_usd"]), (&json!("omp"), &json!(2.5)));
+        let bad = json!({ "name": "claude", "agent": "omp" });
+        assert_eq!(call(&app, Method::PUT, &uri, Some(bad)).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(call(&app, Method::PUT, &uri, Some(edited)).await.0, StatusCode::NOT_FOUND);
+
+        let tree = format!("/api/tasks/{}/tree", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &tree, None).await.0, StatusCode::NOT_FOUND);
     }
 }

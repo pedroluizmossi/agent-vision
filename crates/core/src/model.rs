@@ -53,7 +53,8 @@ impl std::str::FromStr for AgentKind {
 }
 
 /// Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Autonomy {
     /// Só lê e planeja; não altera arquivos.
@@ -78,6 +79,13 @@ impl std::str::FromStr for Autonomy {
     }
 }
 
+/// Um nível de esforço é uma palavra curta (`low`, `xhigh`); qualquer outra coisa é recusada.
+pub fn valid_effort(effort: &str) -> bool {
+    !effort.is_empty()
+        && effort.len() <= 32
+        && effort.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// O que foi delegado: qual agent, com qual papel, fazendo o quê, onde.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskSpec {
@@ -89,11 +97,94 @@ pub struct TaskSpec {
     pub role: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// Esforço de raciocínio (`low`, `high`...). Vazio usa o padrão da CLI.
+    #[serde(default)]
+    pub effort: Option<String>,
     #[serde(default)]
     pub autonomy: Autonomy,
     /// Roda numa worktree e branch próprias do repositório, em vez da pasta do projeto.
     #[serde(default)]
     pub isolated: bool,
+    /// Issue ou work item de onde a tarefa saiu.
+    #[serde(default)]
+    pub source: Option<WorkItemRef>,
+    /// Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
+    /// `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
+    #[serde(default)]
+    pub preset_id: Option<Uuid>,
+    /// Instruções de sistema do preset.
+    #[serde(default)]
+    pub instructions: Option<String>,
+    /// Presets para os quais a tarefa pode delegar. `None`: livre (qualquer agent ou preset);
+    /// lista vazia: não delega.
+    #[serde(default)]
+    pub delegates_to: Option<Vec<Uuid>>,
+    /// Teto de gasto da tarefa, em dólares, somando os turnos.
+    #[serde(default)]
+    pub max_cost_usd: Option<f64>,
+}
+
+/// Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
+/// pelo app, pela CLI ou por outro agent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Preset {
+    pub id: Uuid,
+    /// Único, sem diferenciar maiúsculas. É por ele que agents e a CLI escolhem o preset.
+    pub name: String,
+    /// Quando usar: é o que um agent orquestrador lê para escolher.
+    #[serde(default)]
+    pub description: String,
+    pub agent: AgentKind,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub autonomy: Autonomy,
+    /// Roda numa worktree própria quando a pasta for um repositório git.
+    #[serde(default)]
+    pub isolated: bool,
+    #[serde(default)]
+    pub instructions: String,
+    /// Presets que este pode chamar. Vazio: não delega.
+    #[serde(default)]
+    pub delegates_to: Vec<Uuid>,
+    #[serde(default)]
+    pub max_cost_usd: Option<f64>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// O que o usuário edita num preset; o daemon cuida de id e datas.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PresetInput {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub agent: AgentKind,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub autonomy: Autonomy,
+    #[serde(default)]
+    pub isolated: bool,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default)]
+    pub delegates_to: Vec<Uuid>,
+    #[serde(default)]
+    pub max_cost_usd: Option<f64>,
+}
+
+/// Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkItemRef {
+    pub provider: crate::integrations::Provider,
+    pub id: String,
+    pub title: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,12 +282,23 @@ pub struct Task {
     pub turns: u32,
     #[serde(default)]
     pub worktree: Option<TaskWorktree>,
+    /// Tarefa que delegou esta pelas ferramentas de orquestração. `None` nas do usuário.
+    #[serde(default)]
+    pub parent_id: Option<Uuid>,
+    /// Tarefa do usuário no topo da árvore. `None` quando esta é a própria raiz.
+    #[serde(default)]
+    pub root_id: Option<Uuid>,
 }
 
 impl Task {
     /// Onde o agent roda: a worktree da tarefa, se houver, ou a pasta do projeto.
     pub fn run_dir(&self) -> &str {
         self.worktree.as_ref().map_or(&self.spec.cwd, |w| &w.dir)
+    }
+
+    /// Raiz da árvore de delegação a que a tarefa pertence.
+    pub fn root(&self) -> Uuid {
+        self.root_id.unwrap_or(self.id)
     }
 }
 
@@ -277,6 +379,7 @@ pub enum BusMessage {
     TaskEvent(TaskEvent),
     TaskDeleted(Uuid),
     ProjectsChanged,
+    PresetsChanged,
 }
 
 /// Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.
@@ -296,6 +399,33 @@ pub struct TaskCounts {
     pub completed: u64,
     pub failed: u64,
     pub cancelled: u64,
+    /// Concluídas com a worktree ainda aberta, à espera de merge. Já entram em `completed`.
+    #[serde(default)]
+    pub review: u64,
+}
+
+/// De quais projetos listar tarefas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectScope {
+    /// Tarefas cujo `cwd` está no projeto, sem as de projetos cadastrados dentro dele.
+    Project(Uuid),
+    /// Tarefas fora de todos os projetos cadastrados.
+    Outside,
+}
+
+/// Recorte da lista de tarefas. Campos vazios não filtram.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TaskFilter {
+    pub project: Option<ProjectScope>,
+    pub agent: Option<AgentKind>,
+    pub status: Option<TaskStatus>,
+    /// `true`: só as que aguardam revisão (concluídas com worktree aberta); `false`: sem elas.
+    pub review: Option<bool>,
+    /// Trecho do prompt ou da função, sem diferenciar maiúsculas.
+    pub text: Option<String>,
+    /// Esconde as tarefas paradas que terminaram antes disso. As ativas e as que aguardam
+    /// revisão aparecem sempre.
+    pub since: Option<DateTime<Utc>>,
 }
 
 /// Um modelo que a CLI aceita. `id` é o que vai para `--model`; o resto é só para exibir.
@@ -309,6 +439,12 @@ pub struct ModelInfo {
     pub provider: Option<String>,
     /// Modelo usado quando nenhum é escolhido.
     pub default: bool,
+    /// Níveis de esforço que o modelo aceita, do menor ao maior. Vazio: a CLI não informou.
+    #[serde(default)]
+    pub efforts: Vec<String>,
+    /// Esforço usado quando nenhum é escolhido, se a CLI informar.
+    #[serde(default)]
+    pub default_effort: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

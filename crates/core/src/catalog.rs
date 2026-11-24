@@ -134,6 +134,10 @@ fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
+fn strings(value: &Value) -> Vec<String> {
+    value.as_array().map(|l| l.iter().filter_map(text).collect()).unwrap_or_default()
+}
+
 fn required(model: &Value, field: &str) -> Result<String> {
     text(&model[field]).with_context(|| format!("campo {field} ausente no catálogo de modelos"))
 }
@@ -159,6 +163,8 @@ fn claude_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
                 description: text(&m["description"]),
                 provider: None,
                 default: is_default,
+                efforts: strings(&m["supportedEffortLevels"]),
+                default_effort: None,
                 id,
             })
         })
@@ -176,6 +182,11 @@ fn codex_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
                 description: text(&m["description"]),
                 provider: None,
                 default: m["isDefault"] == true,
+                efforts: m["supportedReasoningEfforts"]
+                    .as_array()
+                    .map(|l| l.iter().filter_map(|e| text(&e["reasoningEffort"])).collect())
+                    .unwrap_or_default(),
+                default_effort: text(&m["defaultReasoningEffort"]),
                 id,
             })
         })
@@ -193,6 +204,8 @@ fn omp_catalog(payload: &Value) -> Result<Vec<ModelInfo>> {
                 description: None,
                 provider: text(&m["provider"]),
                 default: false,
+                efforts: strings(&m["thinking"]),
+                default_effort: None,
                 id,
             })
         })
@@ -207,36 +220,43 @@ mod tests {
     fn claude_usa_nome_e_marca_o_padrao() {
         let models = claude_catalog(&json!([
             {"value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)"},
-            {"value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5", "description": "Para tudo"},
+            {"value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5", "description": "Para tudo", "supportedEffortLevels": ["low", "high"]},
             {"value": "sonnet", "resolvedModel": "claude-sonnet-5-5", "displayName": "Sonnet 5.5"},
         ]))
         .unwrap();
         assert_eq!(models.len(), 2);
         assert_eq!((models[0].id.as_str(), models[0].name.as_str(), models[0].default), ("opus", "Opus 5.5", true));
         assert_eq!(models[0].description.as_deref(), Some("Para tudo"));
+        assert_eq!(models[0].efforts, ["low", "high"]);
         assert!(!models[1].default);
+        assert!(models[1].efforts.is_empty());
     }
 
     #[test]
     fn codex_esconde_modelos_ocultos() {
         let models = codex_catalog(&json!([
-            {"model": "gpt-6.2-sol", "displayName": "GPT-6.2-Sol", "isDefault": true, "hidden": false},
+            {"model": "gpt-6.2-sol", "displayName": "GPT-6.2-Sol", "isDefault": true, "hidden": false,
+             "supportedReasoningEfforts": [{"reasoningEffort": "low"}, {"reasoningEffort": "high"}],
+             "defaultReasoningEffort": "low"},
             {"model": "interno", "hidden": true},
             {"model": "gpt-sem-nome"},
         ]))
         .unwrap();
         let ids: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.default)).collect();
         assert_eq!(ids, [("gpt-6.2-sol", "GPT-6.2-Sol", true), ("gpt-sem-nome", "gpt-sem-nome", false)]);
+        assert_eq!(models[0].efforts, ["low", "high"]);
+        assert_eq!(models[0].default_effort.as_deref(), Some("low"));
     }
 
     #[test]
     fn omp_guarda_o_provedor() {
         let models = omp_catalog(&json!({"models": [
-            {"selector": "anthropic/claude-fable-5", "name": "Claude Fable 5", "provider": "anthropic"},
+            {"selector": "anthropic/claude-fable-5", "name": "Claude Fable 5", "provider": "anthropic", "thinking": ["low", "max"]},
         ]}))
         .unwrap();
         assert_eq!(models[0].provider.as_deref(), Some("anthropic"));
         assert_eq!(models[0].name, "Claude Fable 5");
+        assert_eq!(models[0].efforts, ["low", "max"]);
     }
 
     #[test]

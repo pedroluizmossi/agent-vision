@@ -33,6 +33,8 @@ Orquestrador de agents de IA. Delega tarefas para CLIs de agents que você já u
 - Rust (stable) e Node + pnpm
 - `claude`, `codex` e/ou `omp` no PATH (ou `AV_CLAUDE_BIN`, `AV_CODEX_BIN`, `AV_OMP_BIN`)
 - Para o app desktop no Linux: `webkit2gtk-4.1` (Arch/Manjaro: `sudo pacman -S webkit2gtk-4.1`)
+- Opcional, para as integrações: `gh` logado (GitHub) e `az` com a extensão `azure-devops` logado
+  (Azure DevOps)
 
 ## Uso
 
@@ -43,9 +45,10 @@ cargo install --path crates/cli     # instala o binário `av`
 
 av daemon                           # sobe o daemon (o `av run` também sobe sozinho se precisar)
 av agents                           # CLIs detectadas
-av models claude                    # modelos aceitos em --model (-r consulta a CLI de novo)
+av models claude                    # modelos aceitos em --model e níveis de --effort (-r consulta a CLI de novo)
 av run claude -C ~/projeto -r revisor "revise o último commit" -f
 av run codex -a read-only -r analista "explique a arquitetura deste repo"
+av run claude -m opus -e high "planeje a migração"   # modelo e esforço de raciocínio
 av run omp -C ~/projeto -a read-only "explique a arquitetura deste repo" -f
 av ps                               # tarefas ativas (-a para todas)
 av logs 1f81 -f                     # IDs aceitam prefixo
@@ -55,6 +58,8 @@ av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão
 av retry 1f81 -f                         # reenvia como tarefa nova
 av rm 1f81                               # apaga uma tarefa parada e o histórico dela
 av run claude -C ~/projeto -w "refatore o módulo X"   # isolada numa worktree (branch av/<id>)
+av presets                               # presets de agent disponíveis
+av run revisor -C ~/projeto "revise o último commit" -f   # usa um preset pelo nome
 ```
 
 ### App desktop
@@ -68,15 +73,38 @@ pnpm tauri dev
 O app usa um daemon que já esteja rodando ou sobe um embutido. O daemon embutido termina
 quando o app fecha. Para que os agents sobrevivam ao app, rode `av daemon` separadamente.
 
-Em **Delegar tarefa**, as sugestões de modelo vêm da CLI selecionada. No Oh My Pi,
-elas incluem o provedor (`provedor/modelo`). Você também pode digitar um ID manualmente
-ou deixar o campo vazio para usar o padrão da CLI.
+Em **Delegar tarefa**, as sugestões de modelo vêm da CLI selecionada e o campo mostra o nome
+amigável do modelo (o ID aparece logo abaixo). No Oh My Pi, elas incluem o provedor
+(`provedor/modelo`). Você também pode digitar um ID manualmente ou deixar o campo vazio para
+usar o padrão da CLI. O **Esforço** lista os níveis de raciocínio que o modelo aceita, segundo a
+própria CLI; ele vai para `--effort` no Claude Code, `-c model_reasoning_effort=…` no Codex e
+`--thinking=…` no Oh My Pi.
 
 O app abre na **Visão geral** (`Início`): o que está rodando, as falhas que ainda não foram
 reenviadas, o que terminou há pouco, o custo do dia, os projetos e quais CLIs estão instaladas.
-O **Quadro** mostra as tarefas em colunas por estado, com filtro por projeto. Arrastar um cartão
-para **Cancelada** interrompe a tarefa; arrastar para **Na fila** a reenvia como tarefa nova. As
-mesmas ações estão no menu `…` de cada cartão.
+O **Quadro** mostra as tarefas em colunas por estado. As tarefas isoladas que terminaram e ainda
+não foram mescladas ficam em **Em revisão**, com o resumo do diff. Arrastar um cartão para
+**Cancelada** interrompe a tarefa, para **Na fila** a reenvia como tarefa nova, e de **Em revisão**
+para **Concluída** mescla a worktree na branch do projeto. As mesmas ações, e a revisão do diff,
+estão no menu `…` de cada cartão. Os cartões mostram modelo e esforço, a branch da worktree, custo,
+quantas mensagens a tarefa recebeu, o resultado ou motivo da falha e, enquanto rodam, a ferramenta
+ou mensagem mais recente do agent.
+
+Cada coluna é paginada e filtrada pelo daemon: por projeto, agent, texto do prompt ou função e
+período (hoje, 7 dias ou tudo; o período não esconde o que está ativo nem o que aguarda revisão).
+Colunas podem ser recolhidas, e em **Todos os projetos** o quadro pode ser agrupado em uma faixa por
+projeto. Essas preferências ficam no navegador (`av.board`).
+
+O layout é ajustável e fica salvo no navegador (`av.layout.*`):
+
+- A **lateral** de projetos pode ser arrastada para mudar de largura (em telas estreitas, de
+  altura) e recolhida pelo botão no canto do cabeçalho, com clique duplo ou Enter na alça.
+- Na tela da tarefa, **Ocultar detalhes** recolhe diretório, modelo, custo, subtarefas e resultado
+  para dar espaço à conversa.
+- Em **Personalizar**, na visão geral, os blocos (resumo, em andamento, precisa de atenção,
+  concluídas, projetos e agents) podem ser escondidos e arrastados entre o topo, a coluna principal
+  e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
+  **Restaurar padrão** volta ao original.
 
 O app trabalha por **projetos**: adicione as pastas em **Adicionar**, na lateral (no desktop há
 um seletor de pasta nativo). Só os projetos cadastrados têm as sessões locais do Claude Code e do
@@ -86,7 +114,9 @@ projeto só para a leitura das sessões; tarefas e arquivos continuam onde estã
 
 A lista carrega 50 tarefas por vez (**Carregar tarefas mais antigas**). Uma tarefa parada pode
 ser excluída com a conversa dela. No desktop, selecione uma sessão local para ler a conversa e
-expandir as chamadas de ferramenta.
+expandir as chamadas de ferramenta. O botão **Arquivos** da sessão abre a pasta do projeto: a aba
+**Alterados** mostra o que mudou desde o último commit (com arquivos novos) e **Todos** navega pela
+pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conversa da sessão.
 
 **Abrir no terminal** (numa tarefa encerrada ou numa sessão local) abre a TUI interativa do
 agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex resume <id>`).
@@ -141,6 +171,136 @@ no Codex, vira um preâmbulo no prompt.
 `av send` retoma a sessão da CLI pelo ID. No Oh My Pi, o adapter passa `--resume <id>`
 e envia o novo prompt pelo stdin. Cada turno é um processo novo; o custo exibido é a soma dos turnos.
 
+## Integrações
+
+O agent-vision lê issues do **GitHub** e work items do **Azure DevOps** para delegar tarefas a
+partir deles. Tudo se configura em **Configurações → Integrações**:
+
+- **GitHub:** liga/desliga e "só atribuídas a mim". Vale para os projetos cujo remote do git está no
+  GitHub.
+- **Azure DevOps:** cole a URL do board (por exemplo
+  `https://dev.azure.com/org/Projeto/_boards/board/t/Time/Stories`) e organização, projeto, time e
+  nível do backlog são preenchidos. Também há "só atribuídos a mim" e "só a sprint atual". Com um
+  board configurado, ele vale para **todos os projetos**, mesmo os que têm o código no GitHub. Sem
+  board, os projetos com remote no Azure DevOps usam esse remote (o projeto inteiro, itens alterados
+  nos últimos 180 dias).
+- **Testar conexão** confere a CLI e o login com o que está na tela, antes de salvar.
+
+A lista do board segue o board do time: as áreas do time (`az boards area team list`), o nível do
+backlog (Stories = categoria de requisitos: User Story, PBI, Requirement ou Issue) e os itens não
+encerrados, com a coluna do board de cada um.
+
+O daemon usa as CLIs oficiais, `gh` e `az` (com a extensão `azure-devops`), com o login que você
+já tem nelas (`gh auth login`, `az login` ou `az devops login`); ele não guarda token nenhum. A
+configuração fica no SQLite do daemon.
+
+Em **Delegar tarefa**, escolha um item aberto (busca pelo título, ou pelo número). Quando o projeto
+tem as duas fontes, escolha antes entre GitHub e Azure DevOps. As instruções são preenchidas com o
+título, a descrição e o link do item (no Azure DevOps, também os passos para reproduzir e os
+critérios de aceite), e a tarefa guarda a origem, que aparece no cartão do quadro e na tela da
+tarefa.
+
+As integrações ficam em `crates/core/src/integrations.rs`, atrás da trait `Integration`. Por ora
+elas só leem: abrir PRs ou comentar nos itens fica para depois.
+
+## Presets de agent
+
+Um preset é um agent já configurado para um papel: nome, descrição de quando usar, CLI, modelo,
+esforço, autonomia, se roda em worktree própria, instruções, para quais presets pode delegar e
+um teto de custo. Ficam no banco do daemon e são editados no app, no botão **Presets de agent**
+do cabeçalho. Um banco novo já vem com quatro exemplos editáveis: Tech lead, Implementador,
+Revisor e Investigador.
+
+Onde usar:
+
+- **No app**: o campo **Preset ou função** do diálogo de delegar. Escolher um preset preenche
+  agent, modelo, esforço, autonomia e worktree, que ainda podem ser ajustados antes de enviar.
+  Digitar outro texto vale como função livre, sem preset.
+- **Na CLI**: `av run <preset> "..."`. As opções da linha de comando (`-m`, `-e`, `-a`, `-w`)
+  ganham do preset.
+- **Por outro agent**: `list_agents` mostra os presets com a descrição, e `delegate` aceita
+  `{preset, prompt}`.
+
+Como funciona:
+
+- A tarefa copia do preset o nome (como função), as instruções, a lista de para quem pode delegar
+  e o teto de custo. Editar ou apagar o preset depois não muda as tarefas já criadas.
+- As instruções vão como texto de sistema no Claude Code e no Oh My Pi. O Codex não tem opção
+  para isso, então elas abrem o primeiro prompt.
+- **Pode delegar para**: com a lista vazia, as tarefas do preset não recebem as ferramentas de
+  delegação. Com presets marcados, só delegam para eles. Uma tarefa sem preset continua livre
+  para delegar a qualquer preset ou agent.
+- **Teto de custo**: vale por tarefa, somando os turnos. O Claude Code (`--max-budget-usd`) e o
+  Oh My Pi (`--max-cost`) recebem o que ainda resta; o Codex não tem opção equivalente. Atingido
+  o teto, a tarefa não aceita novas mensagens.
+- O nome é único, sem diferenciar maiúsculas, e não pode ser o de um agent (`claude`, `codex`,
+  `omp`).
+
+## Orquestração entre agents
+
+Uma tarefa pode delegar subtarefas a outros agents. Toda tarefa com autonomia `edit` ou `full`
+recebe as ferramentas abaixo; quem roda em `read-only` não recebe.
+
+| Ferramenta    | O que faz                                                                  |
+| ------------- | -------------------------------------------------------------------------- |
+| `list_agents` | presets liberados para a tarefa e agents instalados, com modelos e esforços já conhecidos |
+| `delegate`    | cria uma subtarefa `{preset?, agent?, prompt, role?, model?, effort?, autonomy?, isolated?}` e devolve o id; precisa de `preset` ou `agent` |
+| `wait`        | espera subtarefas terminarem `{ids?, timeout_seconds?}` (padrão 120 s, máximo 300 s) |
+| `result`      | resposta final da subtarefa e, se isolada, o diff da worktree              |
+| `send`        | manda uma nova instrução para uma subtarefa parada                         |
+| `cancel`      | cancela uma subtarefa em execução                                          |
+| `merge`       | leva o trabalho de uma subtarefa isolada para a pasta de quem delegou       |
+| `discard`     | apaga a worktree e a branch de uma subtarefa isolada                       |
+
+Regras:
+
+- A subtarefa roda na pasta de quem delegou e nunca com autonomia maior.
+- Subtarefas que podem escrever rodam numa worktree própria quando a pasta é um repositório git;
+  fora de um repositório, rodam na própria pasta.
+- Um agent só enxerga e controla as subtarefas que ele mesmo delegou.
+- Cancelar uma tarefa cancela as subtarefas dela. Apagar uma tarefa apaga as subtarefas junto,
+  e é recusado enquanto alguma ainda roda.
+- Limites por árvore (a tarefa do usuário e tudo o que saiu dela): 2 níveis de subtarefas,
+  4 rodando ao mesmo tempo e, opcionalmente, um teto de custo. Veja [Ambiente](#ambiente).
+
+O agent recebe as ferramentas de formas diferentes em cada CLI:
+
+| CLI         | Como recebe                                                                          |
+| ----------- | ------------------------------------------------------------------------------------ |
+| Claude Code | servidor MCP `agent_vision` por `--mcp-config`, liberado com `--allowedTools`          |
+| Codex       | servidor MCP `agent_vision` por `-c mcp_servers.agent_vision.*`, com aprovação automática |
+| Oh My Pi    | extensão gerada pelo daemon (`--extension`), com as ferramentas prefixadas por `av_`    |
+
+O servidor MCP fica no próprio daemon, em `http://127.0.0.1:7317/mcp/{id da tarefa}`
+(Streamable HTTP, sem sessão). No app, a tela da tarefa lista as subtarefas e o custo somado;
+em `av ps`, as subtarefas aparecem com `↳`.
+
+### Arquivos da tarefa
+
+Na tela da tarefa, o painel **Arquivos** já vem aberto (em Configurações → Tarefas dá para
+fazê-lo começar fechado) e o botão ao lado dos detalhes abre e fecha. O painel fica ao lado da
+conversa quando há largura e abaixo dela quando não há; arraste a divisória para mudar o tamanho,
+que fica guardado. **Nesta tarefa** mostra o diff entre a
+worktree e o commit de partida, com atualização enquanto o painel está aberto. Em **Todos**,
+expanda a árvore para abrir um arquivo. Tarefas sem worktree abrem na pasta compartilhada e não
+atribuem as mudanças dessa pasta ao agent.
+
+Escolher um arquivo abre uma aba no editor, que divide a área central com a conversa, com
+divisória ajustável. Por padrão os dois ficam lado a lado (a conversa à esquerda, o editor junto do
+painel de arquivos) e voltam a empilhar quando a janela fica estreita; em Configurações → Tarefas →
+**Editor e conversa** dá para escolher **Empilhados** (editor em cima, conversa embaixo).
+
+O editor é o Monaco, o mesmo do VS Code, com realce
+de sintaxe, busca, minimapa e as cores do tema do app; ele só é carregado quando o primeiro
+arquivo abre. Um arquivo alterado abre no diff lado a lado (original à esquerda, atual à direita,
+editável); arquivos novos abrem direto para editar. **Editar** e **Ver diff** alternam entre os
+dois, e cada aba guarda o rascunho e o histórico de desfazer até ser fechada.
+
+No Linux e macOS, o editor abre arquivos de texto UTF-8 de até 256 KiB. Use **Salvar arquivo**
+ou `Ctrl+S` (`⌘S` no macOS). Se o arquivo tiver mudado no disco, o editor mostra a versão atual
+para comparar com sua edição antes de uma nova tentativa. **Referenciar no chat** insere o
+caminho e, quando houver uma seleção no editor, o intervalo de linhas na próxima mensagem.
+
 ## API
 
 Base: `http://127.0.0.1:7317/api`
@@ -148,25 +308,56 @@ Base: `http://127.0.0.1:7317/api`
 | Método | Rota                       | Descrição                                   |
 | ------ | -------------------------- | ------------------------------------------- |
 | GET    | `/health`                  | status do daemon                            |
+| GET    | `/system`                  | como o daemon está rodando: versão, endereço, PID, executável, início, banco, pasta de worktrees, endpoint MCP e limites de orquestração |
 | GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
-| GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
-| GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior |
-| GET    | `/tasks/counts`            | quantidade de tarefas por status            |
-| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, autonomy?, isolated?}` |
+| GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
+| GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
+| GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
+| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?}`; com `preset_id`, a função, as instruções e os limites vêm do preset |
 | GET    | `/tasks/{id}`              | detalhes                                    |
-| DELETE | `/tasks/{id}`              | apaga a tarefa e os eventos (409 se rodando) |
-| GET    | `/tasks/{id}/events?after=`| eventos normalizados                        |
-| POST   | `/tasks/{id}/cancel`       | cancela (SIGTERM no grupo, SIGKILL após 5s) |
+| DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
+| GET    | `/tasks/{id}/tree`         | a tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`) |
+| GET    | `/tasks/{id}/events?after=`| eventos normalizados; `?tail=N` traz só os últimos N |
+| POST   | `/tasks/{id}/cancel`       | cancela a tarefa e as subtarefas (SIGTERM no grupo, SIGKILL após 5s) |
 | POST   | `/tasks/{id}/retry`        | reenvia como nova tarefa                    |
 | POST   | `/tasks/{id}/messages`     | continua a conversa `{text}` (409 se rodando) |
 | GET    | `/tasks/{id}/review`       | diff da worktree da tarefa: arquivos, patch e branch de destino |
+| GET    | `/tasks/{id}/files?path=`  | lista uma pasta da tarefa como `{entries: [{name, directory}], truncated}`; caminho vazio lista a raiz |
+| GET    | `/tasks/{id}/file?path=`   | lê um arquivo existente como `{text, revision}` |
+| PUT    | `/tasks/{id}/file?path=`   | salva `{text, revision}`, retorna a nova versão (409 se o arquivo mudou) |
+| GET    | `/tasks/{id}/base?path=`   | texto do arquivo no commit de partida da worktree (`null` se não existia), para o diff do editor |
 | POST   | `/tasks/{id}/worktree/merge` | mescla na branch atual do projeto e remove a worktree (409 em conflito) |
 | POST   | `/tasks/{id}/worktree/discard` | apaga a worktree e a branch da tarefa |
+| GET    | `/presets`                 | presets de agent                            |
+| POST   | `/presets`                 | cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?}` (409 se o nome já existe) |
+| PUT    | `/presets/{id}`            | substitui o preset, com o mesmo corpo       |
+| DELETE | `/presets/{id}`            | apaga o preset e o tira de quem delegava para ele |
 | GET    | `/projects`                | projetos cadastrados                        |
 | POST   | `/projects`                | cadastra `{path, name?}` (409 se já existe) |
 | DELETE | `/projects/{id}`           | remove o projeto da lista                   |
 | GET    | `/projects/{id}/git`       | branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório) |
-| GET    | `/ws`                      | WebSocket com `task_updated`, `task_event`, `task_deleted` e `projects_changed` |
+| GET    | `/projects/{id}/base?path=` | texto do arquivo no HEAD do projeto (`null` se não existia) |
+| GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
+| GET    | `/projects/{id}/files?path=` | lista uma pasta do projeto, como `/tasks/{id}/files` |
+| GET/PUT | `/projects/{id}/file?path=` | lê e salva um arquivo do projeto, como `/tasks/{id}/file` |
+| GET    | `/projects/{id}/integrations` | fontes de itens do projeto: `[{provider, label, url, binary, available}]` |
+| GET    | `/projects/{id}/work-items?provider=&q=&refresh=` | issues/work items abertos (até 50) de `github` ou `azure_devops`; `q` busca no título ou pelo número. Guardados por 1 min. 502 se a CLI falhar |
+| GET    | `/projects/{id}/work-items/{item}?provider=` | um item com a descrição em texto |
+| GET    | `/integrations`            | configuração das integrações e onde estão `gh` e `az` |
+| POST   | `/integrations`            | salva a configuração (400 se inválida)      |
+| POST   | `/integrations/test`       | testa `{provider, settings}` sem salvar: conta do `gh` ou quantos itens o board devolve |
+| GET    | `/ws`                      | WebSocket com `task_updated`, `task_event`, `task_deleted`, `projects_changed` e `presets_changed` |
+
+Filtros de `/tasks` e `/tasks/counts`, todos opcionais:
+
+- `project`: id de um projeto (sem as tarefas de projetos cadastrados dentro dele) ou `none` para
+  as tarefas fora de todos os projetos.
+- `agent`: `claude_code`, `codex` ou `omp`.
+- `status`: `queued`, `running`, `completed`, `failed` ou `cancelled`.
+- `review`: `true` só as concluídas com worktree aberta; `false` sem elas.
+- `q`: trecho do prompt ou da função, sem diferenciar maiúsculas.
+- `since`: data RFC 3339; esconde as tarefas paradas que terminaram antes (as ativas e as que
+  aguardam revisão sempre aparecem).
 
 ### Segurança
 
@@ -186,6 +377,10 @@ padrões de agent, diretório de trabalho e autonomia para novas delegações. O
 armazenamento local do app ou navegador. Alterações feitas ao delegar uma tarefa não mudam
 esses padrões. Autonomia total só pode ser escolhida por tarefa.
 
+A aba **Sistema** é somente leitura. Ela mostra o estado do daemon (endereço, versão, processo,
+banco e pasta de worktrees), o servidor MCP e os limites da orquestração, e o caminho de cada
+CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambiente abaixo.
+
 ### Ambiente
 
 | Variável              | Padrão                                       |
@@ -194,9 +389,14 @@ esses padrões. Autonomia total só pode ser escolhida por tarefa.
 | `AV_DB`               | `~/.local/share/agent-vision/agent-vision.db` |
 | `AV_ALLOWED_ORIGINS`  | (vazio; soma-se às origens padrão)           |
 | `AV_WORKTREES`        | pasta `worktrees` ao lado do banco           |
+| `AV_MAX_DEPTH`        | `2` níveis de subtarefas abaixo da tarefa do usuário |
+| `AV_MAX_SUBTASKS`     | `4` subtarefas rodando ao mesmo tempo, por árvore |
+| `AV_MAX_TREE_COST`    | (vazio; teto em dólares do custo somado da árvore para continuar delegando) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
 | `AV_OMP_BIN`          | `omp` no PATH                                |
+| `AV_GH_BIN`           | `gh` no PATH (integração com o GitHub)       |
+| `AV_AZ_BIN`           | `az` no PATH (integração com o Azure DevOps) |
 | `VITE_AV_ADDR` (UI)   | `127.0.0.1:7317`                             |
 
 ## Desenvolvimento

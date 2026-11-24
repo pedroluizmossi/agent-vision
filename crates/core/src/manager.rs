@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -14,13 +14,16 @@ use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use crate::cache::TtlCache;
-use crate::adapters::{self, ParseState, Turn};
+use crate::adapters::{self, Orchestration, ParseState, Turn};
 use crate::git::{self, GitError, TaskReview};
 use crate::model::{
-    AgentInfo, AgentKind, BusMessage, EventKind, Project, Task, TaskCounts, TaskEvent, TaskSpec,
-    TaskStatus, TaskWorktree, WorktreeState,
+    AgentInfo, AgentKind, Autonomy, BusMessage, EventKind, Preset, PresetInput, Project, ProjectScope, Task, TaskCounts, TaskEvent,
+    TaskFilter, TaskSpec, TaskStatus, TaskWorktree, WorktreeState,
 };
-use crate::store::Store;
+use crate::store::{Store, StoreFilter};
+
+/// Chave da configuração das integrações na tabela `settings`.
+const INTEGRATIONS_KEY: &str = "integrations";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ManagerError {
@@ -34,6 +37,8 @@ pub enum ManagerError {
     Busy(Uuid),
     #[error("projeto não encontrado: {0}")]
     ProjectNotFound(Uuid),
+    #[error("preset não encontrado: {0}")]
+    PresetNotFound(Uuid),
     #[error("{0}")]
     Conflict(String),
     #[error(transparent)]
@@ -69,6 +74,57 @@ struct Inner {
     models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
     /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
     git: TtlCache<Uuid, Option<crate::GitInfo>>,
+    /// Endpoint MCP do daemon (sem o id da tarefa); vazio enquanto ninguém ligou a orquestração.
+    orchestration: OnceLock<Orchestration>,
+    limits: Limits,
+}
+
+/// Freios da delegação entre agents, por árvore (a tarefa do usuário e tudo o que saiu dela).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct Limits {
+    /// Níveis de subtarefa abaixo da tarefa do usuário (`AV_MAX_DEPTH`).
+    pub max_depth: u32,
+    /// Subtarefas rodando ao mesmo tempo (`AV_MAX_SUBTASKS`).
+    pub max_active: usize,
+    /// Custo somado, em dólares, a partir do qual não se delega mais (`AV_MAX_TREE_COST`).
+    pub max_cost: Option<f64>,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { max_depth: 2, max_active: 4, max_cost: None }
+    }
+}
+
+impl Limits {
+    fn from_env() -> Self {
+        fn var<T: std::str::FromStr>(name: &str) -> Option<T> {
+            std::env::var(name).ok()?.trim().parse().ok()
+        }
+        let default = Self::default();
+        Self {
+            max_depth: var("AV_MAX_DEPTH").unwrap_or(default.max_depth),
+            max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active),
+            max_cost: var("AV_MAX_TREE_COST"),
+        }
+    }
+}
+
+/// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
+#[derive(Debug, Clone)]
+pub struct Delegation {
+    /// Nome ou id de um preset. Com ele, o que não for informado aqui vem do preset.
+    pub preset: Option<String>,
+    /// Obrigatório quando não há preset.
+    pub agent: Option<AgentKind>,
+    pub prompt: String,
+    pub role: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// Nunca passa da autonomia de quem delega.
+    pub autonomy: Option<Autonomy>,
+    /// `None`: isola numa worktree se a subtarefa puder escrever e a pasta for um repositório.
+    pub isolated: Option<bool>,
 }
 
 const MODELS_TTL: Duration = Duration::from_secs(10 * 60);
@@ -105,6 +161,11 @@ impl Manager {
             task.summary = Some("interrompida: o daemon foi reiniciado".into());
             store.save_task(&task)?;
         }
+        if store.mark_once("presets_seeded")? && store.list_presets()?.is_empty() {
+            for preset in crate::presets::starter() {
+                store.save_preset(&preset)?;
+            }
+        }
         let (bus, _) = broadcast::channel(4096);
         Ok(Self {
             inner: Arc::new(Inner {
@@ -115,6 +176,8 @@ impl Manager {
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 git: TtlCache::new(GIT_TTL),
+                orchestration: OnceLock::new(),
+                limits: Limits::from_env(),
             }),
         })
     }
@@ -124,6 +187,38 @@ impl Manager {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
         Self::build(Store::open(db_path)?, env_binaries(), worktrees)
+    }
+
+    /// Liga as ferramentas de orquestração: daqui em diante as tarefas que podem escrever
+    /// recebem o endpoint MCP `<url>/<id da tarefa>`. Vale a primeira chamada.
+    pub fn enable_orchestration(&self, url: &str) {
+        // O Oh My Pi não aceita servidor MCP por execução; ele carrega uma extensão equivalente.
+        let path = self.inner.worktrees.with_file_name("agent-vision-omp.ts");
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&path, crate::orchestration::omp_extension_source()));
+        if let Err(e) = &written {
+            tracing::warn!("sem orquestração no Oh My Pi: falha ao gravar {}: {e}", path.display());
+        }
+        let _ = self.inner.orchestration.set(Orchestration {
+            url: url.trim_end_matches('/').to_owned(),
+            omp_extension: written.is_ok().then_some(path),
+        });
+    }
+
+    pub fn limits(&self) -> Limits {
+        self.inner.limits
+    }
+
+    /// Onde ficam as worktrees das tarefas isoladas.
+    pub fn worktrees_dir(&self) -> &Path {
+        &self.inner.worktrees
+    }
+
+    /// Endpoint MCP de orquestração (sem o id da tarefa), se estiver ligado.
+    pub fn orchestration_url(&self) -> Option<&str> {
+        self.inner.orchestration.get().map(|o| o.url.as_str())
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<BusMessage> {
@@ -163,36 +258,231 @@ impl Manager {
     }
 
     /// Mais recentes primeiro. `before` é o id da última tarefa da página anterior.
-    pub fn list_tasks(&self, limit: usize, before: Option<Uuid>) -> Result<Vec<Task>> {
+    pub fn list_tasks(&self, limit: usize, before: Option<Uuid>, filter: &TaskFilter) -> Result<Vec<Task>> {
+        let filter = self.store_filter(filter)?;
         let cursor = before.map(|id| self.get_task(id)).transpose()?;
-        Ok(self.inner.store.list_tasks(limit, cursor.as_ref())?)
+        Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
     }
 
-    pub fn task_counts(&self) -> Result<TaskCounts> {
-        Ok(self.inner.store.task_counts()?)
+    /// Contagem por status; `status` e `review` do filtro não se aplicam.
+    pub fn task_counts(&self, filter: &TaskFilter) -> Result<TaskCounts> {
+        let filter = self.store_filter(filter)?;
+        Ok(self.inner.store.task_counts(&filter)?)
     }
 
-    /// Apaga uma tarefa parada e todo o seu histórico.
+    /// Os últimos `n` eventos da tarefa, para mostrar o que ela está fazendo agora.
+    pub fn tail_events(&self, id: Uuid, n: usize) -> Result<Vec<TaskEvent>> {
+        self.get_task(id)?;
+        Ok(self.inner.store.tail_events(id, n)?)
+    }
+
+    /// Traduz o projeto do filtro em pastas, do mesmo jeito que o app atribui uma tarefa
+    /// ao projeto mais específico que contém o `cwd`.
+    fn store_filter(&self, filter: &TaskFilter) -> Result<StoreFilter> {
+        let (within, exclude) = match filter.project {
+            None => (None, Vec::new()),
+            Some(scope) => {
+                let projects = self.projects()?;
+                match scope {
+                    ProjectScope::Outside => (None, projects.into_iter().map(|p| p.path).collect()),
+                    ProjectScope::Project(id) => {
+                        let root = projects
+                            .iter()
+                            .find(|p| p.id == id)
+                            .ok_or(ManagerError::ProjectNotFound(id))?
+                            .path
+                            .clone();
+                        let nested = projects
+                            .into_iter()
+                            .map(|p| p.path)
+                            .filter(|path| path != &root && Path::new(path).starts_with(&root))
+                            .collect();
+                        (Some(root), nested)
+                    }
+                }
+            }
+        };
+        Ok(StoreFilter {
+            within,
+            exclude,
+            agent: filter.agent,
+            status: filter.status,
+            review: filter.review,
+            text: filter.text.clone(),
+            since: filter.since,
+        })
+    }
+
+    /// Apaga uma tarefa parada, as subtarefas dela e todo o histórico.
     pub fn delete_task(&self, id: Uuid) -> Result<()> {
         let task = self.get_task(id)?;
-        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
-            return Err(ManagerError::Busy(id));
+        let mut doomed = self.descendants(&task)?;
+        doomed.push(task);
+        {
+            let running = self.inner.running.lock().unwrap();
+            if let Some(busy) = doomed.iter().find(|t| !t.status.is_terminal() || running.contains_key(&t.id)) {
+                return Err(ManagerError::Busy(busy.id));
+            }
         }
-        // O que não foi mesclado vai embora junto com a tarefa.
-        if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active) {
-            git::remove_worktree(wt)?;
+        for task in doomed {
+            // O que não foi mesclado vai embora junto com a tarefa.
+            if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active) {
+                git::remove_worktree(wt)?;
+            }
+            if !self.inner.store.delete_task(task.id)? && task.id == id {
+                return Err(ManagerError::NotFound(id));
+            }
+            self.publish(BusMessage::TaskDeleted(task.id));
         }
-        if !self.inner.store.delete_task(id)? {
-            return Err(ManagerError::NotFound(id));
-        }
-        self.publish(BusMessage::TaskDeleted(id));
         Ok(())
+    }
+
+    /// A árvore de delegação da tarefa: a raiz e tudo o que saiu dela, da mais antiga à mais nova.
+    pub fn tree(&self, id: Uuid) -> Result<Vec<Task>> {
+        Ok(self.inner.store.tree(self.get_task(id)?.root())?)
+    }
+
+    /// Subtarefas delegadas diretamente por esta tarefa.
+    pub fn children(&self, id: Uuid) -> Result<Vec<Task>> {
+        Ok(self.tree(id)?.into_iter().filter(|t| t.parent_id == Some(id)).collect())
+    }
+
+    /// Tudo o que foi delegado abaixo da tarefa, em qualquer nível; as mais fundas primeiro.
+    fn descendants(&self, task: &Task) -> Result<Vec<Task>> {
+        let mut rest = self.inner.store.tree(task.root())?;
+        let mut found: Vec<Task> = Vec::new();
+        let mut frontier = vec![task.id];
+        while !frontier.is_empty() {
+            let (next, others): (Vec<Task>, Vec<Task>) =
+                rest.into_iter().partition(|t| t.parent_id.is_some_and(|p| frontier.contains(&p)));
+            rest = others;
+            frontier = next.iter().map(|t| t.id).collect();
+            found.extend(next);
+        }
+        found.reverse();
+        Ok(found)
+    }
+
+    /// Cria uma subtarefa em nome de `parent`, que precisa estar rodando. Aplica os [`Limits`].
+    pub fn delegate(&self, parent: Uuid, request: Delegation) -> Result<Task> {
+        let parent = self.get_task(parent)?;
+        if !self.inner.running.lock().unwrap().contains_key(&parent.id) {
+            return Err(ManagerError::Invalid("só uma tarefa em execução pode delegar".into()));
+        }
+        let limits = self.inner.limits;
+        let tree = self.inner.store.tree(parent.root())?;
+        if depth(&tree, &parent) >= limits.max_depth {
+            return Err(ManagerError::Invalid(format!(
+                "limite de {} níveis de subtarefas atingido; faça este trabalho você mesmo",
+                limits.max_depth
+            )));
+        }
+        let active = tree.iter().filter(|t| t.parent_id.is_some() && !t.status.is_terminal()).count();
+        if active >= limits.max_active {
+            return Err(ManagerError::Invalid(format!(
+                "já há {active} subtarefas rodando (limite {}); espere alguma terminar",
+                limits.max_active
+            )));
+        }
+        let spent: f64 = tree.iter().filter_map(|t| t.cost_usd).sum();
+        if let Some(max) = limits.max_cost.filter(|max| spent >= *max) {
+            return Err(ManagerError::Invalid(format!(
+                "a árvore já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"
+            )));
+        }
+
+        let allowed = self.delegable_presets(&parent)?;
+        let preset = match request.preset.as_deref().map(str::trim).filter(|key| !key.is_empty()) {
+            Some(key) => Some(
+                allowed
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(key) || p.id.to_string() == key)
+                    .ok_or_else(|| ManagerError::Invalid(format!("preset `{key}` não existe ou não está liberado para esta tarefa; veja `list_agents`")))?,
+            ),
+            None => None,
+        };
+        if parent.spec.delegates_to.is_some() && preset.is_none() {
+            let names: Vec<&str> = allowed.iter().map(|p| p.name.as_str()).collect();
+            return Err(ManagerError::Invalid(format!(
+                "esta tarefa só delega para os presets: {}",
+                names.join(", ")
+            )));
+        }
+        let Some(agent) = request.agent.or(preset.map(|p| p.agent)) else {
+            return Err(ManagerError::Invalid("informe `preset` ou `agent`".into()));
+        };
+        let autonomy = request
+            .autonomy
+            .or(preset.map(|p| p.autonomy))
+            .unwrap_or(parent.spec.autonomy)
+            .min(parent.spec.autonomy);
+        let spec = |isolated| TaskSpec {
+            agent,
+            prompt: request.prompt.clone(),
+            // A subtarefa vê o que o pai vê, inclusive quando ele próprio está numa worktree.
+            cwd: parent.run_dir().to_owned(),
+            role: request.role.clone(),
+            model: request.model.clone().or_else(|| preset.and_then(|p| p.model.clone())),
+            effort: request.effort.clone().or_else(|| preset.and_then(|p| p.effort.clone())),
+            autonomy,
+            isolated,
+            // A subtarefa trabalha no mesmo item que o pai.
+            source: parent.spec.source.clone(),
+            // `submit_inner` copia do preset a função, as instruções e os limites.
+            preset_id: preset.map(|p| p.id),
+            instructions: None,
+            delegates_to: None,
+            max_cost_usd: None,
+        };
+        // Um preset que não pede worktree roda na pasta do pai.
+        let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
+        match isolated {
+            Some(isolated) => self.submit_inner(spec(isolated), None, Some(&parent)),
+            None if autonomy == Autonomy::ReadOnly => self.submit_inner(spec(false), None, Some(&parent)),
+            // Fora de um repositório git não há worktree; a subtarefa roda na própria pasta.
+            None => match self.submit_inner(spec(true), None, Some(&parent)) {
+                Err(ManagerError::Invalid(_)) => self.submit_inner(spec(false), None, Some(&parent)),
+                other => other,
+            },
+        }
+    }
+
+    /// Espera as tarefas pararem, até `timeout`. Devolve o estado delas no fim da espera.
+    pub async fn wait_tasks(&self, ids: &[Uuid], timeout: Duration) -> Result<Vec<Task>> {
+        // Assina antes de ler para não perder a mudança de status no intervalo.
+        let mut bus = self.subscribe();
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let tasks = ids.iter().map(|id| self.get_task(*id)).collect::<Result<Vec<_>>>()?;
+            if tasks.iter().all(|t| t.status.is_terminal()) {
+                return Ok(tasks);
+            }
+            loop {
+                match tokio::time::timeout_at(deadline, bus.recv()).await {
+                    Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => return Ok(tasks),
+                    Ok(Ok(BusMessage::TaskUpdated(t))) if ids.contains(&t.id) && t.status.is_terminal() => break,
+                    Ok(Ok(BusMessage::TaskDeleted(id))) if ids.contains(&id) => break,
+                    // Ficou para trás no barramento: relê tudo.
+                    Ok(Err(broadcast::error::RecvError::Lagged(_))) => break,
+                    Ok(Ok(_)) => {}
+                }
+            }
+        }
     }
 
     /// O que a tarefa mudou na worktree dela.
     pub async fn task_review(&self, id: Uuid) -> Result<TaskReview> {
         let wt = self.worktree_of(&self.get_task(id)?)?;
         blocking(move || git::review(&wt)).await
+    }
+
+    /// Conteúdo de um arquivo no commit de onde a worktree da tarefa partiu.
+    pub async fn task_file_base(&self, id: Uuid, path: String) -> Result<Option<String>> {
+        let wt = self.worktree_of(&self.get_task(id)?)?;
+        if wt.state != WorktreeState::Active {
+            return Err(ManagerError::Invalid("a worktree da tarefa foi encerrada".into()));
+        }
+        blocking(move || git::base_text(Path::new(&wt.path), Some(&wt.base), &path)).await
     }
 
     /// Leva o trabalho da tarefa para a branch atual do projeto e remove a worktree.
@@ -250,6 +540,113 @@ impl Manager {
         Ok(task)
     }
 
+    /// Configuração das integrações; a padrão se nunca foi salva.
+    pub fn integration_settings(&self) -> Result<crate::integrations::IntegrationSettings> {
+        Ok(match self.inner.store.setting(INTEGRATIONS_KEY)? {
+            Some(data) => serde_json::from_str(&data).map_err(anyhow::Error::from)?,
+            None => Default::default(),
+        })
+    }
+
+    /// Valida e grava a configuração das integrações.
+    pub fn save_integration_settings(
+        &self,
+        settings: crate::integrations::IntegrationSettings,
+    ) -> Result<crate::integrations::IntegrationSettings> {
+        let settings = settings.normalized().map_err(|e| ManagerError::Invalid(e.to_string()))?;
+        let data = serde_json::to_string(&settings).map_err(anyhow::Error::from)?;
+        self.inner.store.set_setting(INTEGRATIONS_KEY, &data)?;
+        Ok(settings)
+    }
+
+    pub fn presets(&self) -> Result<Vec<Preset>> {
+        Ok(self.inner.store.list_presets()?)
+    }
+
+    pub fn create_preset(&self, input: PresetInput) -> Result<Preset> {
+        self.save_preset(None, input)
+    }
+
+    pub fn update_preset(&self, id: Uuid, input: PresetInput) -> Result<Preset> {
+        self.save_preset(Some(id), input)
+    }
+
+    fn save_preset(&self, id: Option<Uuid>, input: PresetInput) -> Result<Preset> {
+        let all = self.presets()?;
+        let existing = match id {
+            Some(id) => Some(all.iter().find(|p| p.id == id).ok_or(ManagerError::PresetNotFound(id))?),
+            None => None,
+        };
+        let invalid = |message: &str| Err(ManagerError::Invalid(message.into()));
+        let name = input.name.trim().to_owned();
+        if name.is_empty() || name.chars().count() > 40 {
+            return invalid("o nome do preset precisa ter de 1 a 40 caracteres");
+        }
+        // `av run <agent|preset>` e a ferramenta `delegate` distinguem os dois pelo nome.
+        if name.parse::<AgentKind>().is_ok() {
+            return invalid("o nome do preset não pode ser o de um agent (claude, codex, omp)");
+        }
+        let text = |value: Option<String>| value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let effort = text(input.effort);
+        if effort.as_deref().is_some_and(|e| !crate::model::valid_effort(e)) {
+            return invalid("esforço inválido");
+        }
+        if input.max_cost_usd.is_some_and(|max| !max.is_finite() || max <= 0.0) {
+            return invalid("o teto de custo precisa ser maior que zero");
+        }
+        let mut delegates_to = input.delegates_to;
+        delegates_to.dedup();
+        if delegates_to.iter().any(|target| Some(*target) == id || !all.iter().any(|p| p.id == *target)) {
+            return invalid("um preset só pode delegar para outros presets que existem");
+        }
+        let now = Utc::now();
+        let preset = Preset {
+            id: id.unwrap_or_else(Uuid::new_v4),
+            name,
+            description: input.description.trim().to_owned(),
+            agent: input.agent,
+            model: text(input.model),
+            effort,
+            autonomy: input.autonomy,
+            isolated: input.isolated,
+            instructions: input.instructions.trim().to_owned(),
+            delegates_to,
+            max_cost_usd: input.max_cost_usd,
+            created_at: existing.map_or(now, |p| p.created_at),
+            updated_at: now,
+        };
+        if !self.inner.store.save_preset(&preset)? {
+            return Err(ManagerError::Conflict(format!("já existe um preset chamado {}", preset.name)));
+        }
+        self.publish(BusMessage::PresetsChanged);
+        Ok(preset)
+    }
+
+    /// Apaga o preset e o tira da lista de quem podia delegar para ele. As tarefas já criadas
+    /// a partir dele não mudam.
+    pub fn delete_preset(&self, id: Uuid) -> Result<()> {
+        if !self.inner.store.delete_preset(id)? {
+            return Err(ManagerError::PresetNotFound(id));
+        }
+        for mut other in self.presets()? {
+            if other.delegates_to.contains(&id) {
+                other.delegates_to.retain(|target| *target != id);
+                self.inner.store.save_preset(&other)?;
+            }
+        }
+        self.publish(BusMessage::PresetsChanged);
+        Ok(())
+    }
+
+    /// Presets para os quais a tarefa pode delegar: todos, se ela for livre.
+    pub fn delegable_presets(&self, task: &Task) -> Result<Vec<Preset>> {
+        let presets = self.presets()?;
+        Ok(match &task.spec.delegates_to {
+            Some(allowed) => presets.into_iter().filter(|p| allowed.contains(&p.id)).collect(),
+            None => presets,
+        })
+    }
+
     pub fn projects(&self) -> Result<Vec<Project>> {
         Ok(self.inner.store.list_projects()?)
     }
@@ -292,13 +689,29 @@ impl Manager {
     }
 
     /// Estado do git do projeto; `None` se a pasta não estiver num repositório.
-    pub async fn project_git(&self, id: Uuid) -> Result<Option<crate::GitInfo>> {
-        let project = self
-            .projects()?
+    /// Pasta de um projeto cadastrado.
+    pub fn project_path(&self, id: Uuid) -> Result<PathBuf> {
+        self.projects()?
             .into_iter()
             .find(|p| p.id == id)
-            .ok_or(ManagerError::ProjectNotFound(id))?;
-        let path = PathBuf::from(project.path);
+            .map(|p| PathBuf::from(p.path))
+            .ok_or(ManagerError::ProjectNotFound(id))
+    }
+
+    /// O que mudou na pasta do projeto desde o HEAD; `None` fora de um repositório git.
+    pub async fn project_changes(&self, id: Uuid) -> Result<Option<TaskReview>> {
+        let path = self.project_path(id)?;
+        blocking(move || git::working_changes(&path)).await
+    }
+
+    /// Conteúdo de um arquivo do projeto no HEAD, para o diff do editor.
+    pub async fn project_file_base(&self, id: Uuid, path: String) -> Result<Option<String>> {
+        let dir = self.project_path(id)?;
+        blocking(move || git::base_text(&dir, None, &path)).await
+    }
+
+    pub async fn project_git(&self, id: Uuid) -> Result<Option<crate::GitInfo>> {
+        let path = self.project_path(id)?;
         self.inner
             .git
             .get(id, false, || async move {
@@ -324,13 +737,19 @@ impl Manager {
 
     /// Delega uma nova tarefa e começa a executá-la imediatamente.
     pub fn submit(&self, spec: TaskSpec) -> Result<Task> {
-        self.submit_inner(spec, None)
+        self.submit_inner(spec, None, None)
     }
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
     pub fn retry(&self, id: Uuid) -> Result<Task> {
-        let original = self.get_task(id)?;
-        self.submit_inner(original.spec, Some(id))
+        let mut original = self.get_task(id)?;
+        // Se o preset foi apagado, o reenvio usa o que a tarefa copiou dele.
+        if original.spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
+            original.spec.preset_id = None;
+        }
+        // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
+        let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
+        self.submit_inner(original.spec, Some(id), parent.as_ref())
     }
 
     /// Continua a conversa de uma tarefa parada, retomando a sessão da CLI.
@@ -351,6 +770,11 @@ impl Manager {
             ManagerError::Invalid("a tarefa não registrou sessão; não há como continuar".into())
         })?;
         let program = self.program_for(task.spec.agent)?;
+        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.cost_usd.unwrap_or(0.0) >= *max) {
+            return Err(ManagerError::Invalid(format!(
+                "a tarefa já atingiu o teto de custo de US$ {max:.2}"
+            )));
+        }
 
         task.status = TaskStatus::Queued;
         task.finished_at = None;
@@ -361,26 +785,49 @@ impl Manager {
         let turn = Turn {
             prompt: text,
             resume: Some(session),
+            orchestration: None,
+            budget_usd: None,
         };
         Ok(self.start(task, program, turn, seq)?)
     }
 
+    /// Cancela a tarefa e, junto, todas as subtarefas que ainda rodam abaixo dela.
     pub fn cancel(&self, id: Uuid) -> Result<()> {
-        self.get_task(id)?;
-        let tx = self
-            .inner
-            .running
-            .lock()
-            .unwrap()
-            .remove(&id)
-            .ok_or(ManagerError::NotRunning(id))?;
-        let _ = tx.send(());
+        let task = self.get_task(id)?;
+        let mut targets: Vec<Uuid> = self.descendants(&task)?.into_iter().map(|t| t.id).collect();
+        targets.push(id);
+        let mut running = self.inner.running.lock().unwrap();
+        let senders: Vec<_> = targets.into_iter().filter_map(|id| running.remove(&id)).collect();
+        if senders.is_empty() {
+            return Err(ManagerError::NotRunning(id));
+        }
+        for tx in senders {
+            let _ = tx.send(());
+        }
         Ok(())
     }
 
-    fn submit_inner(&self, mut spec: TaskSpec, retry_of: Option<Uuid>) -> Result<Task> {
+    fn submit_inner(&self, mut spec: TaskSpec, retry_of: Option<Uuid>, parent: Option<&Task>) -> Result<Task> {
         if spec.prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
+        }
+        if let Some(id) = spec.preset_id {
+            let preset = self
+                .presets()?
+                .into_iter()
+                .find(|p| p.id == id)
+                .ok_or(ManagerError::PresetNotFound(id))?;
+            spec.role = Some(preset.name);
+            spec.instructions = Some(preset.instructions).filter(|text| !text.is_empty());
+            spec.delegates_to = Some(preset.delegates_to);
+            spec.max_cost_usd = preset.max_cost_usd;
+        }
+        if spec.max_cost_usd.is_some_and(|max| !max.is_finite() || max <= 0.0) {
+            return Err(ManagerError::Invalid("o teto de custo precisa ser maior que zero".into()));
+        }
+        spec.effort = spec.effort.map(|e| e.trim().to_owned()).filter(|e| !e.is_empty());
+        if let Some(effort) = spec.effort.as_deref().filter(|e| !crate::model::valid_effort(e)) {
+            return Err(ManagerError::Invalid(format!("esforço inválido: {effort}")));
         }
         let cwd = expand_home(&spec.cwd);
         if !cwd.is_dir() {
@@ -423,11 +870,15 @@ impl Manager {
             retry_of,
             turns: 1,
             worktree,
+            parent_id: parent.map(|p| p.id),
+            root_id: parent.map(Task::root),
         };
         Ok(self.start(task, program, turn, 0)?)
     }
 
-    fn start(&self, task: Task, program: PathBuf, turn: Turn, seq: u64) -> anyhow::Result<Task> {
+    fn start(&self, task: Task, program: PathBuf, mut turn: Turn, seq: u64) -> anyhow::Result<Task> {
+        turn.orchestration = self.orchestration_for(&task);
+        turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.cost_usd.unwrap_or(0.0)).max(0.0));
         self.inner.store.save_task(&task)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
@@ -446,6 +897,25 @@ impl Manager {
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
+    }
+
+    /// Quem só lê não delega (a subtarefa também só leria), nem quem já está no último nível.
+    fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {
+        let base = self.inner.orchestration.get()?;
+        if task.spec.autonomy == Autonomy::ReadOnly {
+            return None;
+        }
+        // Preset sem ninguém para quem delegar.
+        if task.spec.delegates_to.as_ref().is_some_and(Vec::is_empty) {
+            return None;
+        }
+        if task.parent_id.is_some() {
+            let tree = self.inner.store.tree(task.root()).ok()?;
+            if depth(&tree, task) >= self.inner.limits.max_depth {
+                return None;
+            }
+        }
+        Some(Orchestration { url: format!("{}/{}", base.url, task.id), ..base.clone() })
     }
 
     fn program_for(&self, kind: AgentKind) -> Result<PathBuf> {
@@ -516,6 +986,7 @@ impl Runner {
         let inv = adapters::build_invocation(&spec, program, &self.turn);
         let mut cmd = Command::new(&inv.program);
         cmd.args(&inv.args)
+            .envs(inv.env.iter().map(|(k, v)| (k, v)))
             .current_dir(&spec.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -640,6 +1111,20 @@ impl Runner {
         }
         self.mgr.publish(BusMessage::TaskUpdated(self.task.clone()));
     }
+}
+
+/// Quantos níveis a tarefa está abaixo da raiz da árvore (a raiz é 0).
+fn depth(tree: &[Task], task: &Task) -> u32 {
+    let mut depth = 0;
+    let mut parent = task.parent_id;
+    while let Some(id) = parent {
+        depth += 1;
+        parent = tree.iter().find(|t| t.id == id).and_then(|t| t.parent_id);
+        if depth as usize > tree.len() {
+            break; // dados corrompidos: não gira para sempre
+        }
+    }
+    depth
 }
 
 /// SIGTERM no grupo de processos (a CLI costuma ter filhos), SIGKILL após 5s.

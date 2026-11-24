@@ -1,6 +1,7 @@
 // Esconde o console extra no Windows em builds de release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod links;
 mod sessions;
 
 use std::net::TcpStream;
@@ -26,7 +27,11 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(sessions::SessionFiles::default())
-        .invoke_handler(tauri::generate_handler![sessions::list_sessions, sessions::read_session_conversation])
+        .invoke_handler(tauri::generate_handler![
+            sessions::list_sessions,
+            sessions::read_session_conversation,
+            links::open_url
+        ])
         .setup(|_app| {
             let config = av_daemon::Config::from_env()?;
             // Se já há um daemon (ex.: `av daemon`), a UI só se conecta a ele.

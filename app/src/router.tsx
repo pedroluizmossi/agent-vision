@@ -13,11 +13,13 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, FolderPlusIcon, HouseIcon, SquareKanbanIcon } from "lucide-react";
+import { BotIcon, FolderPlusIcon, HouseIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon } from "lucide-react";
+import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable";
 import { DAEMON_ADDR } from "@/api";
 import { Board } from "@/components/Board";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
+import { PresetsDialog } from "@/components/PresetsDialog";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
@@ -33,9 +35,15 @@ import {
 } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import i18n, { applyLanguage } from "@/lib/i18n";
+import { UserSettingsContext } from "@/lib/settings-context";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { validateRootSearch } from "@/router-search";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { TaskWorkspaceProvider } from "@/lib/task-workspace";
+import { layoutStorage } from "@/lib/layout";
+
+const SIDEBAR_PANEL = "sidebar";
 
 function AppShell() {
   const { t } = useTranslation();
@@ -53,12 +61,30 @@ function AppShell() {
   useRestoreLastLocation();
   const connection = useDaemonSync();
   const { data: counts } = useTaskCounts();
+  const wide = useMediaQuery("(min-width: 720px)");
+  const [shell] = useState(createResizableController);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // O layout salvo só é lido quando o grupo monta; acompanha o estado da lateral depois disso.
+  useEffect(() => setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL)), [shell, wide]);
   const completed = counts?.completed ?? 0;
   const failed = counts?.failed ?? 0;
 
   return (
     <div className="flex h-dvh flex-col overflow-clip">
       <header className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2.5 md:gap-x-6">
+        <Button
+          aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
+          title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
+          aria-pressed={!sidebarCollapsed}
+          onClick={() => {
+            if (shell.isCollapsed(SIDEBAR_PANEL)) shell.expand(SIDEBAR_PANEL);
+            else shell.collapse(SIDEBAR_PANEL);
+            setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL));
+          }}
+          className="text-muted-fg -ml-1 border-transparent bg-transparent px-1.5 shadow-none"
+        >
+          {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
+        </Button>
         <div className="flex items-center gap-2 font-semibold tracking-tight">
           <span className="bg-primary/15 text-primary grid size-7 place-items-center rounded-lg">
             <BotIcon className="size-4" />
@@ -87,6 +113,7 @@ function AppShell() {
             saveUserSettings(next);
             setSettings(next);
           }} />
+          <PresetsDialog disabled={connection !== "online"} defaults={settings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
         </div>
       </header>
@@ -104,13 +131,44 @@ function AppShell() {
         </p>
       )}
 
-      <main className="grid min-h-0 flex-1 grid-rows-[minmax(0,40%)_minmax(0,1fr)] min-[720px]:grid-cols-[minmax(250px,300px)_minmax(0,1fr)] min-[720px]:grid-rows-[minmax(0,1fr)]">
-        <ProjectSidebar
-          disabled={connection !== "online"}
-          indicator={appearance.activityIndicator}
-          sessionActivity={appearance.sessionActivity}
-        />
-        <Outlet />
+      <main className="flex min-h-0 flex-1">
+        <UserSettingsContext value={appearance}>
+        <TaskWorkspaceProvider>
+          {/* Larga: lateral à esquerda; estreita: lateral em cima. Cada uma guarda o próprio tamanho. */}
+          <Resizable
+            key={wide ? "wide" : "narrow"}
+            orientation={wide ? "horizontal" : "vertical"}
+            autoSaveId={wide ? "shell" : "shell-narrow"}
+            storage={layoutStorage}
+            controller={shell}
+            onLayoutCommit={() => setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL))}
+            className="min-h-0 flex-1 rounded-none border-0"
+          >
+            <ResizablePanel
+              id={SIDEBAR_PANEL}
+              defaultSize={wide ? "280px" : 40}
+              minSize={wide ? "200px" : 15}
+              maxSize={wide ? "50%" : 75}
+              collapsible
+              className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0"
+            >
+              <ProjectSidebar
+                disabled={connection !== "online"}
+                indicator={appearance.activityIndicator}
+                sessionActivity={appearance.sessionActivity}
+              />
+            </ResizablePanel>
+            <ResizableHandle aria-label={t("layout.resizeSidebar")} title={t("layout.resizeSidebarHint")} />
+            <ResizablePanel
+              id="content"
+              minSize={wide ? "320px" : 25}
+              className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0"
+            >
+              <Outlet />
+            </ResizablePanel>
+          </Resizable>
+        </TaskWorkspaceProvider>
+        </UserSettingsContext>
       </main>
     </div>
   );
@@ -139,7 +197,7 @@ function ConnectionIndicator({ connection }: { connection: Connection }) {
       <span
         aria-hidden
         className={cx(
-          "size-2 rounded-full",
+          "size-2 rounded-pill",
           connection === "online" && "bg-completed",
           connection === "connecting" && "bg-queued animate-pulse",
           connection === "offline" && "bg-failed",

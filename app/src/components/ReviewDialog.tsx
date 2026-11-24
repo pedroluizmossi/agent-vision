@@ -23,11 +23,27 @@ import {
 import { toast } from "@ui-sdk/react/toast";
 import { isTerminal, type FileDiff, type Task, type TaskWorktree } from "@/api";
 import { useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
-import { cx } from "@/lib/cx";
+import { FilePatch } from "./FilePatch";
 
-export function ReviewDialog({ task, worktree }: { task: Task; worktree: TaskWorktree }) {
+/**
+ * Revisão da worktree de uma tarefa. Sem `open`, tem o próprio botão; com `open` e
+ * `onOpenChange`, quem abre é o chamador (o menu de um cartão do quadro).
+ */
+export function ReviewDialog({
+  task,
+  worktree,
+  open: controlled,
+  onOpenChange,
+}: {
+  task: Task;
+  worktree: TaskWorktree;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [uncontrolled, setUncontrolled] = useState(false);
+  const open = controlled ?? uncontrolled;
+  const setOpen = onOpenChange ?? setUncontrolled;
   const review = useTaskReview(task.id, open && worktree.state !== "discarded");
   const merge = useMergeWorktree();
   const discard = useDiscardWorktree();
@@ -38,10 +54,12 @@ export function ReviewDialog({ task, worktree }: { task: Task; worktree: TaskWor
   const target = data?.target_branch;
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger disabled={worktree.state === "discarded"}>
-        <GitBranchIcon aria-hidden /> {t("review.open")}
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={(next) => setOpen(next)}>
+      {controlled === undefined && (
+        <DialogTrigger disabled={worktree.state === "discarded"}>
+          <GitBranchIcon aria-hidden /> {t("review.open")}
+        </DialogTrigger>
+      )}
       <DialogBackdrop />
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(64rem,calc(100vw-2rem))] flex-col gap-4">
         <div className="flex flex-col gap-1 pe-8">
@@ -140,36 +158,11 @@ function FileCard({ file, defaultOpen }: { file: FileDiff; defaultOpen: boolean 
         {file.binary ? (
           <p className="text-muted-fg p-3 text-sm">{t("review.binary")}</p>
         ) : (
-          <Patch text={file.patch} />
+          <FilePatch text={file.patch} />
         )}
         {file.truncated && <p className="text-muted-fg border-line border-t p-3 text-sm">{t("review.truncated")}</p>}
       </CollapsiblePanel>
     </Collapsible>
-  );
-}
-
-// Pula o cabeçalho do git (`diff --git`, `index`, `---`, `+++`): o caminho já está no título.
-function Patch({ text }: { text: string }) {
-  const lines = text.split("\n");
-  const start = Math.max(0, lines.findIndex((line) => line.startsWith("@@")));
-  if (lines.at(-1) === "") lines.pop();
-  return (
-    <pre className="overflow-x-auto py-2 font-mono text-xs leading-5">
-      {lines.slice(start).map((line, i) => (
-        <span
-          // As linhas de um patch não têm identidade além da posição.
-          key={i}
-          className={cx(
-            "block min-w-max px-3",
-            line.startsWith("+") && "bg-completed/15",
-            line.startsWith("-") && "bg-failed/15",
-            line.startsWith("@@") && "text-muted-fg",
-          )}
-        >
-          {line || " "}
-        </span>
-      ))}
-    </pre>
   );
 }
 

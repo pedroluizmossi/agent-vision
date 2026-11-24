@@ -12,9 +12,90 @@ export interface TaskSpec {
   cwd: string;
   role?: string | null;
   model?: string | null;
+  /** Esforço de raciocínio (`low`, `high`...). Vazio usa o padrão da CLI. */
+  effort?: string | null;
   autonomy: Autonomy;
   /** Roda numa worktree e branch próprias, sem tocar na pasta do projeto. */
   isolated?: boolean;
+  /** Issue ou work item de onde a tarefa saiu. */
+  source?: WorkItemRef | null;
+  /** Preset de onde a tarefa sai; o daemon copia dele a função, as instruções e os limites. */
+  preset_id?: string | null;
+  instructions?: string | null;
+  /** Presets para os quais a tarefa pode delegar. Ausente: livre; vazio: não delega. */
+  delegates_to?: string[] | null;
+  max_cost_usd?: number | null;
+}
+
+export type IntegrationProvider = "github" | "azure_devops";
+
+/** Espelha `WorkItemRef` (crates/core/src/model.rs). */
+export interface WorkItemRef {
+  provider: IntegrationProvider;
+  id: string;
+  title: string;
+  url: string;
+}
+
+/** Espelha `WorkItem` (crates/core/src/integrations.rs). */
+export interface WorkItem {
+  provider: IntegrationProvider;
+  id: string;
+  title: string;
+  /** Tipo no Azure DevOps (`Bug`, `User Story`); `null` no GitHub. */
+  kind: string | null;
+  state: string | null;
+  url: string;
+  labels: string[];
+  assignees: string[];
+  updated_at: string | null;
+  /** Coluna do board (Azure Boards). */
+  column?: string | null;
+  /** Só vem ao buscar um item; a lista não traz. */
+  body: string | null;
+}
+
+/** Nível do backlog do Azure Boards (categoria de work item). */
+export type BacklogLevel = "all" | "requirements" | "features" | "epics";
+
+/** Espelha `IntegrationSettings` (crates/core/src/integrations.rs). */
+export interface IntegrationSettings {
+  github: { enabled: boolean; assigned_to_me: boolean };
+  azure_devops: {
+    enabled: boolean;
+    /** URL da organização; vazio usa o remote do git, se for do Azure DevOps. */
+    organization: string;
+    project: string;
+    /** Time cujo board vale; vazio = o projeto inteiro. */
+    team: string;
+    backlog: BacklogLevel;
+    assigned_to_me: boolean;
+    current_sprint: boolean;
+  };
+}
+
+export interface CliStatus {
+  provider: IntegrationProvider;
+  binary: string;
+  path: string | null;
+}
+
+export interface ConnectionTest {
+  /** Conta logada (GitHub). */
+  account: string | null;
+  /** Itens encontrados com a configuração (Azure DevOps). */
+  items: number | null;
+}
+
+/** Uma fonte de itens que vale para um projeto. */
+export interface IntegrationInfo {
+  provider: IntegrationProvider;
+  /** `dono/repo` ou `org/projeto/time`. */
+  label: string;
+  url: string;
+  binary: string;
+  /** A CLI (`gh`, `az`) foi encontrada pelo daemon. */
+  available: boolean;
 }
 
 export type WorktreeState = "active" | "merged" | "discarded";
@@ -53,6 +134,16 @@ export interface TaskReview {
   target_branch: string | null;
 }
 
+export interface TaskFileListing {
+  entries: { name: string; directory: boolean }[];
+  truncated: boolean;
+}
+
+export interface TaskFile {
+  text: string;
+  revision: string;
+}
+
 export interface Task extends TaskSpec {
   id: string;
   status: TaskStatus;
@@ -66,6 +157,10 @@ export interface Task extends TaskSpec {
   retry_of: string | null;
   turns: number;
   worktree?: TaskWorktree | null;
+  /** Tarefa que delegou esta pelas ferramentas de orquestração. */
+  parent_id?: string | null;
+  /** Tarefa do usuário no topo da árvore; vazio quando esta é a raiz. */
+  root_id?: string | null;
 }
 
 export type EventKind =
@@ -94,6 +189,7 @@ export type BusMessage =
   | { kind: "task_event"; data: TaskEvent }
   | { kind: "task_deleted"; data: string }
   | { kind: "projects_changed" }
+  | { kind: "presets_changed" }
   | { kind: "resync" };
 
 export interface Project {
@@ -103,7 +199,30 @@ export interface Project {
   created_at: string;
 }
 
-export type TaskCounts = Record<TaskStatus, number>;
+export type TaskCounts = Record<TaskStatus, number> & {
+  /** Concluídas com a worktree aberta, à espera de merge. Já entram em `completed`. */
+  review: number;
+};
+
+/** Recorte de `GET /tasks` e `GET /tasks/counts` (`status` e `review` só valem na lista). */
+export interface TaskFilter {
+  /** Id do projeto, ou `"none"` para as tarefas fora de todos os projetos. */
+  project?: string;
+  agent?: AgentKind;
+  status?: TaskStatus;
+  /** `true`: só as que aguardam revisão; `false`: sem elas. */
+  review?: boolean;
+  q?: string;
+  /** ISO 8601: esconde as tarefas paradas que terminaram antes. */
+  since?: string;
+}
+
+function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
+  for (const [key, value] of Object.entries(filter)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return params;
+}
 
 export interface ModelInfo {
   /** Valor passado para `--model`. */
@@ -112,6 +231,9 @@ export interface ModelInfo {
   description: string | null;
   provider: string | null;
   default: boolean;
+  /** Níveis de esforço aceitos, do menor ao maior. Vazio: a CLI não informou. */
+  efforts: string[];
+  default_effort: string | null;
 }
 
 export interface GitCommit {
@@ -133,6 +255,44 @@ export interface GitInfo {
   unstaged: number;
   untracked: number;
   conflicted: number;
+}
+
+/** O que se edita num preset de agent. Espelha `PresetInput` do daemon. */
+export interface PresetInput {
+  /** Único, sem diferenciar maiúsculas; não pode ser o nome de um agent. */
+  name: string;
+  /** Quando usar: é o que um agent orquestrador lê para escolher. */
+  description: string;
+  agent: AgentKind;
+  model: string | null;
+  effort: string | null;
+  autonomy: Autonomy;
+  isolated: boolean;
+  instructions: string;
+  /** Ids dos presets que este pode chamar. Vazio: não delega. */
+  delegates_to: string[];
+  max_cost_usd: number | null;
+}
+
+export interface Preset extends PresetInput {
+  id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Como o daemon está rodando (`GET /system`). */
+export interface SystemInfo {
+  version: string;
+  addr: string;
+  pid: number;
+  /** `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido. */
+  executable: string | null;
+  started_at: string;
+  db_path: string;
+  worktrees: string;
+  /** Endpoint MCP de orquestração, sem o id da tarefa. */
+  mcp_url: string | null;
+  limits: { max_depth: number; max_active: number; max_cost: number | null };
 }
 
 export interface AgentInfo {
@@ -178,21 +338,48 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<{ ok: boolean; version: string }>("/health"),
+  system: () => request<SystemInfo>("/system"),
+  presets: () => request<Preset[]>("/presets"),
+  createPreset: (input: PresetInput) =>
+    request<Preset>("/presets", { method: "POST", body: JSON.stringify(input) }),
+  updatePreset: (id: string, input: PresetInput) =>
+    request<Preset>(`/presets/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  deletePreset: (id: string) => request<void>(`/presets/${id}`, { method: "DELETE" }),
   agents: () => request<AgentInfo[]>("/agents"),
   models: (kind: AgentKind, signal?: AbortSignal) =>
     request<ModelInfo[]>(`/agents/${kind}/models`, { signal }),
-  tasks: (limit = 200, before?: string) =>
-    request<Task[]>(`/tasks?limit=${limit}${before ? `&before=${before}` : ""}`),
+  tasks: (limit = 200, before?: string, filter: TaskFilter = {}) => {
+    const params = filterParams(filter, new URLSearchParams({ limit: String(limit) }));
+    if (before) params.set("before", before);
+    return request<Task[]>(`/tasks?${params}`);
+  },
   task: (id: string) => request<Task>(`/tasks/${id}`),
-  taskCounts: () => request<TaskCounts>("/tasks/counts"),
+  /** A tarefa raiz e todas as subtarefas delegadas a partir dela, da mais antiga à mais nova. */
+  taskTree: (id: string) => request<Task[]>(`/tasks/${id}/tree`),
+  taskCounts: (filter: TaskFilter = {}) => {
+    const params = filterParams(filter).toString();
+    return request<TaskCounts>(`/tasks/counts${params ? `?${params}` : ""}`);
+  },
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
+  projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
+  workItems: (projectId: string, provider: IntegrationProvider, q: string, signal?: AbortSignal) =>
+    request<WorkItem[]>(`/projects/${projectId}/work-items?${new URLSearchParams({ provider, q })}`, { signal }),
+  workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
+    request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${provider}`),
+  integrationSettings: () => request<{ settings: IntegrationSettings; clis: CliStatus[] }>("/integrations"),
+  saveIntegrationSettings: (settings: IntegrationSettings) =>
+    request<IntegrationSettings>("/integrations", { method: "POST", body: JSON.stringify(settings) }),
+  testIntegration: (provider: IntegrationProvider, settings: IntegrationSettings) =>
+    request<ConnectionTest>("/integrations/test", { method: "POST", body: JSON.stringify({ provider, settings }) }),
   events: (id: string, after?: number) =>
     request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),
+  /** Os últimos `n` eventos, em ordem. */
+  recentEvents: (id: string, n: number) => request<TaskEvent[]>(`/tasks/${id}/events?tail=${n}`),
   submit: (spec: TaskSpec) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),
@@ -201,6 +388,32 @@ export const api = {
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
   wsUrl: () => `ws://${DAEMON_ADDR}/api/ws`,
   taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),
+  taskFiles: (id: string, path: string) =>
+    request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
+  taskFile: (id: string, path: string) =>
+    request<TaskFile>(`/tasks/${id}/file?path=${encodeURIComponent(path)}`),
+  saveTaskFile: (id: string, path: string, file: TaskFile) =>
+    request<TaskFile>(`/tasks/${id}/file?path=${encodeURIComponent(path)}`, {
+      method: "PUT",
+      body: JSON.stringify(file),
+    }),
+  /** O que mudou na pasta do projeto desde o HEAD; `null` fora de um repositório git. */
+  projectChanges: (id: string) => request<TaskReview | null>(`/projects/${id}/changes`),
+  /** Conteúdo do arquivo no HEAD do projeto (`null` se não existia), para o diff do editor. */
+  projectFileBase: (id: string, path: string) =>
+    request<string | null>(`/projects/${id}/base?path=${encodeURIComponent(path)}`),
+  /** Conteúdo do arquivo no commit de onde a worktree da tarefa partiu. */
+  taskFileBase: (id: string, path: string) =>
+    request<string | null>(`/tasks/${id}/base?path=${encodeURIComponent(path)}`),
+  projectFiles: (id: string, path: string) =>
+    request<TaskFileListing>(`/projects/${id}/files?path=${encodeURIComponent(path)}`),
+  projectFile: (id: string, path: string) =>
+    request<TaskFile>(`/projects/${id}/file?path=${encodeURIComponent(path)}`),
+  saveProjectFile: (id: string, path: string, file: TaskFile) =>
+    request<TaskFile>(`/projects/${id}/file?path=${encodeURIComponent(path)}`, {
+      method: "PUT",
+      body: JSON.stringify(file),
+    }),
   mergeWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/merge`, { method: "POST" }),
   discardWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/discard`, { method: "POST" }),
   terminals: () => request<TerminalInfo[]>("/terminals"),
@@ -214,6 +427,13 @@ export const AGENT_LABEL: Record<AgentKind, string> = {
   claude_code: "Claude Code",
   codex: "Codex",
   omp: "Oh My Pi",
+};
+
+/** Nome curto para espaços estreitos (filtro de sessões da barra lateral). */
+export const AGENT_SHORT_LABEL: Record<AgentKind, string> = {
+  claude_code: "Claude",
+  codex: "Codex",
+  omp: "OMP",
 };
 
 export function isAgentKind(value: unknown): value is AgentKind {

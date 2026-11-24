@@ -8,6 +8,7 @@ type LocaleFormatters = {
   seconds: Intl.NumberFormat;
   time: Intl.DateTimeFormat;
   date: Intl.DateTimeFormat;
+  dateTime: Intl.DateTimeFormat;
   relative: Intl.RelativeTimeFormat;
   usd: Intl.NumberFormat;
   fractionalUsd: Intl.NumberFormat;
@@ -27,6 +28,7 @@ function createFormatters(locale: string): LocaleFormatters {
     seconds: unit("second"),
     time: new Intl.DateTimeFormat(locale, { timeStyle: "medium" }),
     date: new Intl.DateTimeFormat(locale),
+    dateTime: new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }),
     relative: new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" }),
     usd: usd(2),
     fractionalUsd: usd(4),
@@ -56,6 +58,11 @@ export function duration(task: Task, now: number): string {
 export function timeOfDay(iso: string): string {
   const timestamp = Date.parse(iso);
   return Number.isFinite(timestamp) ? getFormatters().time.format(timestamp) : "—";
+}
+
+export function dateTime(iso: string): string {
+  const timestamp = Date.parse(iso);
+  return Number.isFinite(timestamp) ? getFormatters().dateTime.format(timestamp) : "—";
 }
 
 export function relative(iso: string, now: number): string {

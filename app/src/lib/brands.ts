@@ -1,4 +1,4 @@
-import type { AgentKind } from "@/api";
+import type { AgentKind, IntegrationProvider } from "@/api";
 
 /**
  * Marcas de IA com cor própria. A cor de cada uma fica em `--brand-<marca>` (`index.css`) e é
@@ -17,12 +17,19 @@ export const BRANDS = [
   "cerebras",
   "github",
   "amazon",
+  "azure",
   "opencode",
   "omp",
   "other",
 ] as const;
 
 export type Brand = (typeof BRANDS)[number];
+
+/** Cor das integrações (GitHub, Azure DevOps). */
+export const INTEGRATION_BRAND: Record<IntegrationProvider, Brand> = {
+  github: "github",
+  azure_devops: "azure",
+};
 
 export const AGENT_BRAND: Record<AgentKind, Brand> = {
   claude_code: "anthropic",

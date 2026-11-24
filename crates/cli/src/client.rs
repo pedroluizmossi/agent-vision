@@ -110,6 +110,10 @@ impl Client {
         self.get(&format!("/agents/{}/models?cached={cached}&refresh={refresh}", kind.as_str())).await
     }
 
+    pub async fn presets(&self) -> anyhow::Result<Vec<av_core::Preset>> {
+        self.get("/presets").await
+    }
+
     pub async fn tasks(&self, limit: usize) -> anyhow::Result<Vec<Task>> {
         self.get(&format!("/tasks?limit={limit}")).await
     }

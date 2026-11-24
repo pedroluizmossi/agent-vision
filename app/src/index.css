@@ -34,6 +34,8 @@
   --brand-cerebras: light-dark(oklch(0.58 0.2 38), oklch(0.75 0.15 42));
   --brand-github: light-dark(oklch(0.5 0.24 300), oklch(0.73 0.16 300));
   --brand-amazon: light-dark(oklch(0.6 0.15 65), oklch(0.8 0.15 72));
+  /* Azure DevOps (integração, não provedor de IA). */
+  --brand-azure: light-dark(oklch(0.5 0.16 250), oklch(0.74 0.13 245));
   --brand-opencode: var(--ui-foreground);
   --brand-omp: light-dark(oklch(0.55 0.2 350), oklch(0.76 0.14 350));
   --brand-other: var(--ui-muted-foreground);
@@ -196,6 +198,20 @@
   --color-claude: var(--claude);
   --color-codex: var(--codex);
   --color-brand: var(--brand);
+
+  /* As classes rounded-* do Tailwind seguem a configuração de cantos (--ui-radius), nas
+     mesmas proporções do web.css. rounded-pill é o equivalente de rounded-full: pílula ou
+     círculo quando há raio, quadrado quando os cantos são retos. */
+  --radius: calc(var(--ui-radius) / 2);
+  --radius-xs: calc(var(--ui-radius) / 2);
+  --radius-sm: calc(var(--ui-radius) / 2);
+  --radius-md: var(--ui-radius);
+  --radius-lg: var(--ui-radius);
+  --radius-xl: calc(var(--ui-radius) * 1.5);
+  --radius-2xl: calc(var(--ui-radius) * 1.5);
+  --radius-3xl: calc(var(--ui-radius) * 1.5);
+  --radius-4xl: calc(var(--ui-radius) * 1.5);
+  --radius-pill: calc(var(--ui-radius) * 999);
 }
 
 [data-brand="anthropic"] { --brand: var(--brand-anthropic); }
@@ -210,6 +226,7 @@
 [data-brand="cerebras"] { --brand: var(--brand-cerebras); }
 [data-brand="github"] { --brand: var(--brand-github); }
 [data-brand="amazon"] { --brand: var(--brand-amazon); }
+[data-brand="azure"] { --brand: var(--brand-azure); }
 [data-brand="opencode"] { --brand: var(--brand-opencode); }
 [data-brand="omp"] { --brand: var(--brand-omp); }
 [data-brand="other"] { --brand: var(--brand-other); }

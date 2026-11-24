@@ -10,7 +10,21 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 import { notifyTaskFinished } from "@/lib/notify";
-import { ApiError, api, isTerminal, type AgentKind, type BusMessage, type Task, type TaskEvent, type TaskSpec } from "@/api";
+import {
+  ApiError,
+  api,
+  isTerminal,
+  type AgentKind,
+  type BusMessage,
+  type IntegrationProvider,
+  type IntegrationSettings,
+  type PresetInput,
+  type Project,
+  type Task,
+  type TaskEvent,
+  type TaskSpec,
+} from "@/api";
+import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,6 +34,10 @@ export const queryClient = new QueryClient({
 });
 
 export const TASK_PAGE = 50;
+/** Cartões por página em cada coluna do quadro. */
+export const BOARD_PAGE = 30;
+/** Eventos recentes lidos para mostrar a atividade de uma tarefa rodando. */
+const ACTIVITY_TAIL = 20;
 
 export const keys = {
   agents: ["agents"] as const,
@@ -30,6 +48,19 @@ export const keys = {
   events: (id: string) => ["events", id] as const,
   review: (id: string) => ["review", id] as const,
   git: (projectId: string) => ["git", projectId] as const,
+  changes: (projectId: string) => ["project-changes", projectId] as const,
+  board: (filter: BoardFilter, column: Column, pageSize: number) => ["board", filter, column, pageSize] as const,
+  boardCounts: (filter: BoardFilter) => ["board-counts", filter] as const,
+  activity: (id: string) => ["activity", id] as const,
+  integrationSettings: ["integration-settings"] as const,
+  integrations: (projectId: string) => ["integrations", projectId] as const,
+  workItems: (projectId: string, provider: IntegrationProvider, q: string) =>
+    ["work-items", projectId, provider, q] as const,
+  workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
+    ["work-item", projectId, provider, id] as const,
+  presets: ["presets"] as const,
+  /** Árvore de delegação, pela tarefa raiz. */
+  tree: (root: string) => ["tree", root] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -89,7 +120,41 @@ export function useTask(id: string) {
 }
 
 export function useTaskCounts() {
-  return useQuery({ queryKey: keys.counts, queryFn: api.taskCounts });
+  return useQuery({ queryKey: keys.counts, queryFn: () => api.taskCounts() });
+}
+
+/** Uma coluna do quadro, paginada e filtrada pelo daemon. */
+export function useBoardColumn(filter: BoardFilter, column: Column, pageSize = BOARD_PAGE) {
+  return useInfiniteQuery({
+    queryKey: keys.board(filter, column, pageSize),
+    queryFn: async ({ pageParam }): Promise<TaskPage> => {
+      const tasks = await api.tasks(pageSize, pageParam, { ...toTaskFilter(filter), ...columnQuery(column) });
+      return { tasks, more: tasks.length === pageSize };
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last, pages) =>
+      last.more ? pages.findLast((p) => p.tasks.length > 0)?.tasks.at(-1)?.id : undefined,
+    select: flatten,
+  });
+}
+
+/** Totais por coluna com o mesmo recorte do quadro. */
+export function useBoardCounts(filter: BoardFilter, enabled = true) {
+  return useQuery({
+    queryKey: keys.boardCounts(filter),
+    queryFn: () => api.taskCounts(toTaskFilter(filter)),
+    enabled,
+  });
+}
+
+/** Os eventos mais recentes da tarefa; o WebSocket acrescenta os novos. */
+export function useTaskActivity(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.activity(id),
+    queryFn: () => api.recentEvents(id, ACTIVITY_TAIL),
+    enabled,
+    retry: false,
+  });
 }
 
 export function useProjects() {
@@ -110,12 +175,72 @@ export function useProjectGit(projectId: string | undefined, live = true) {
   });
 }
 
+/** Fontes de itens do projeto: GitHub pelo remote, Azure DevOps pela configuração ou pelo remote. */
+export function useProjectIntegrations(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.integrations(projectId ?? ""),
+    queryFn: () => api.projectIntegrations(projectId!),
+    enabled: !!projectId,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/** Issues ou work items abertos. O daemon guarda cada busca por um minuto. */
+export function useWorkItems(projectId: string, provider: IntegrationProvider, q: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.workItems(projectId, provider, q),
+    queryFn: ({ signal }) => api.workItems(projectId, provider, q, signal),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export const workItemQuery = (projectId: string, provider: IntegrationProvider, id: string) =>
+  queryOptions({
+    queryKey: keys.workItem(projectId, provider, id),
+    queryFn: () => api.workItem(projectId, provider, id),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+/** Configuração das integrações (tela de configurações) e onde estão `gh` e `az`. */
+export function useIntegrationSettings(enabled: boolean) {
+  return useQuery({ queryKey: keys.integrationSettings, queryFn: api.integrationSettings, enabled, retry: false });
+}
+
+export function useSaveIntegrationSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (settings: IntegrationSettings) => api.saveIntegrationSettings(settings),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.integrationSettings });
+      // As fontes e as listas dos projetos dependem da configuração.
+      void qc.invalidateQueries({ queryKey: ["integrations"] });
+      qc.removeQueries({ queryKey: ["work-items"] });
+    },
+  });
+}
+
 export function useTaskEvents(id: string) {
   return useQuery(eventsQuery(id));
 }
 
 export function useAgents() {
   return useQuery(agentsQuery);
+}
+
+/** Estado do daemon para a aba Sistema; relê enquanto ela estiver aberta. */
+export function useSystem(enabled: boolean) {
+  return useQuery({
+    queryKey: ["system"],
+    queryFn: () => api.system(),
+    enabled,
+    retry: false,
+    refetchInterval: 5000,
+  });
 }
 
 /** Nome amigável de um modelo, se o catálogo da CLI já estiver em cache (não dispara a consulta). */
@@ -136,6 +261,7 @@ export function useModels(kind: AgentKind, enabled: boolean) {
 }
 
 function upsertTask(qc: QueryClient, task: Task) {
+  const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
   qc.setQueryData<TaskPages>(keys.tasks, (old) => {
     if (!old) return old;
     let found = false;
@@ -151,6 +277,9 @@ function upsertTask(qc: QueryClient, task: Task) {
     return { ...old, pages };
   });
   qc.setQueryData(keys.task(task.id), task);
+  // Subtarefa nova ou que mudou: quem mostra a árvore relê.
+  if (task.root_id) void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
+  syncBoard(qc, task, !before || columnOf(before) !== columnOf(task));
   void qc.invalidateQueries({ queryKey: keys.counts });
   // Uma tarefa que terminou provavelmente mexeu nos arquivos.
   if (isTerminal(task.status)) void qc.invalidateQueries({ queryKey: ["git"] });
@@ -164,12 +293,53 @@ function removeTask(qc: QueryClient, id: string) {
     },
   );
   qc.setQueryData(keys.task(id), null);
+  for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
+    if (data) qc.setQueryData(key, withoutTask(data, id));
+  }
+  void qc.invalidateQueries({ queryKey: ["board-counts"] });
+  qc.removeQueries({ queryKey: keys.activity(id) });
   qc.removeQueries({ queryKey: keys.events(id) });
   qc.removeQueries({ queryKey: keys.review(id) });
+  void qc.invalidateQueries({ queryKey: ["tree"] });
   void qc.invalidateQueries({ queryKey: keys.counts });
 }
 
+function withoutTask(data: TaskPages, id: string): TaskPages {
+  return { ...data, pages: data.pages.map((page) => ({ ...page, tasks: page.tasks.filter((t) => t.id !== id) })) };
+}
+
+/**
+ * Leva a tarefa atualizada às colunas do quadro em cache: troca no lugar se ela continua na
+ * mesma coluna, tira de onde não cabe mais e recarrega a coluna em que ela deve aparecer.
+ */
+function syncBoard(qc: QueryClient, task: Task, moved: boolean) {
+  const projects = qc.getQueryData<Project[]>(keys.projects) ?? [];
+  const target = columnOf(task);
+  for (const query of qc.getQueryCache().findAll({ queryKey: ["board"] })) {
+    const data = query.state.data as TaskPages | undefined;
+    if (!data) continue;
+    const [, filter, column] = query.queryKey as ReturnType<typeof keys.board>;
+    const fits = column === target && matchesBoard(task, filter, projects);
+    const has = data.pages.some((page) => page.tasks.some((t) => t.id === task.id));
+    if (has && fits) {
+      qc.setQueryData<TaskPages>(query.queryKey, {
+        ...data,
+        pages: data.pages.map((page) => ({ ...page, tasks: page.tasks.map((t) => (t.id === task.id ? task : t)) })),
+      });
+    } else if (has) {
+      qc.setQueryData(query.queryKey, withoutTask(data, task.id));
+    } else if (fits) {
+      void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    }
+  }
+  if (moved) void qc.invalidateQueries({ queryKey: ["board-counts"] });
+}
+
 function appendEvent(qc: QueryClient, event: TaskEvent) {
+  const recent = qc.getQueryData<TaskEvent[]>(keys.activity(event.task_id));
+  if (recent && event.seq > (recent.at(-1)?.seq ?? 0)) {
+    qc.setQueryData(keys.activity(event.task_id), [...recent, event].slice(-ACTIVITY_TAIL));
+  }
   const key = keys.events(event.task_id);
   const old = qc.getQueryData<TaskEvent[]>(key);
   if (!old) return;
@@ -209,6 +379,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "task_event") appendEvent(qc, bus.data);
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
         else if (bus.kind === "projects_changed") void qc.invalidateQueries({ queryKey: keys.projects });
+        else if (bus.kind === "presets_changed") void qc.invalidateQueries({ queryKey: keys.presets });
         else void qc.invalidateQueries();
       };
       ws.onclose = () => {
@@ -233,6 +404,28 @@ function addTask(qc: QueryClient, task: Task) {
   if (!cachedTask(qc, task.id)) upsertTask(qc, task);
 }
 
+export function usePresets() {
+  return useQuery({ queryKey: keys.presets, queryFn: () => api.presets() });
+}
+
+/** Cria (sem `id`) ou atualiza um preset. */
+export function useSavePreset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string | null; input: PresetInput }) =>
+      id ? api.updatePreset(id, input) : api.createPreset(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.presets }),
+  });
+}
+
+export function useDeletePreset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deletePreset(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.presets }),
+  });
+}
+
 export function useSubmitTask() {
   const qc = useQueryClient();
   return useMutation({
@@ -249,17 +442,37 @@ export function useRetryTask() {
   });
 }
 
+/** A árvore de delegação a que a tarefa pertence (só ela mesma, se ninguém delegou nada). */
+export function useTaskTree(task: Task) {
+  return useQuery({
+    queryKey: keys.tree(task.root_id ?? task.id),
+    queryFn: () => api.taskTree(task.id),
+  });
+}
+
 export function useCancelTask() {
   return useMutation({ mutationFn: (id: string) => api.cancel(id) });
 }
 
 // A worktree muda por fora do daemon (o agent, um terminal): relê sempre que a revisão abre.
-export function useTaskReview(id: string, enabled: boolean) {
+export function useTaskReview(id: string, enabled: boolean, staleTime = 0, refetchInterval?: number | false) {
   return useQuery({
     queryKey: keys.review(id),
     queryFn: () => api.taskReview(id),
     enabled,
-    staleTime: 0,
+    staleTime,
+    refetchInterval,
+    retry: false,
+  });
+}
+
+// A pasta do projeto muda por fora (agents, editor, terminal): relê enquanto o painel está aberto.
+export function useProjectChanges(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.changes(id),
+    queryFn: () => api.projectChanges(id),
+    enabled,
+    refetchInterval: enabled ? 4000 : false,
     retry: false,
   });
 }

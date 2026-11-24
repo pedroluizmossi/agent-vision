@@ -19,7 +19,12 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
-import { AGENT_LABEL, isAgentKind } from "@/api";
+import { AGENT_LABEL, DAEMON_ADDR, isAgentKind, type IntegrationSettings } from "@/api";
+import { useAgents, useIntegrationSettings, useSaveIntegrationSettings, useSystem } from "@/lib/daemon";
+import { IntegrationsSettings } from "./IntegrationsSettings";
+import { cost, dateTime } from "@/lib/format";
+import { cx } from "@/lib/cx";
+import { AgentChip } from "./StatusBadge";
 import {
   ACCENTS,
   ACTIVITY_INDICATORS,
@@ -36,7 +41,7 @@ import {
   type UserSettings,
 } from "@/lib/user-settings";
 
-const TABS = ["general", "appearance", "sidebar", "tasks"] as const;
+const TABS = ["general", "appearance", "sidebar", "tasks", "integrations", "system"] as const;
 type SettingsTab = (typeof TABS)[number];
 
 export function SettingsDialog({
@@ -53,6 +58,13 @@ export function SettingsDialog({
   const [draft, setDraft] = useState(settings);
   const [saveFailed, setSaveFailed] = useState(false);
   const [tab, setTab] = useState<SettingsTab>("general");
+  // As integrações ficam no daemon: o rascunho começa do que ele guarda e só é gravado ao salvar.
+  const integrations = useIntegrationSettings(open);
+  const saveIntegrations = useSaveIntegrationSettings();
+  const [integrationsDraft, setIntegrationsDraft] = useState<IntegrationSettings | null>(null);
+  const [integrationsError, setIntegrationsError] = useState<string | null>(null);
+  const savedIntegrations = integrations.data?.settings;
+  const integrationsValue = integrationsDraft ?? savedIntegrations;
 
   useEffect(() => onPreview(open ? draft : null), [open, draft, onPreview]);
 
@@ -64,6 +76,8 @@ export function SettingsDialog({
       if (next) {
         setDraft(settings);
         setSaveFailed(false);
+        setIntegrationsDraft(null);
+        setIntegrationsError(null);
       }
       setOpen(next);
     }}>
@@ -72,8 +86,18 @@ export function SettingsDialog({
       </DialogTrigger>
       <DialogBackdrop />
       <DialogContent className="flex h-[min(53rem,calc(100dvh-2rem))] w-[min(44rem,calc(100vw-2rem))] flex-col overflow-hidden">
-        <form className="flex min-h-0 flex-1 flex-col gap-5" onSubmit={(event) => {
+        <form className="flex min-h-0 flex-1 flex-col gap-5" onSubmit={async (event) => {
           event.preventDefault();
+          setIntegrationsError(null);
+          if (integrationsDraft && JSON.stringify(integrationsDraft) !== JSON.stringify(savedIntegrations)) {
+            try {
+              await saveIntegrations.mutateAsync(integrationsDraft);
+            } catch (e) {
+              setIntegrationsError(e instanceof Error ? e.message : "");
+              setTab("integrations");
+              return;
+            }
+          }
           try {
             onSave(draft);
             setOpen(false);
@@ -138,7 +162,7 @@ export function SettingsDialog({
                       <Radio value={accent}>
                         <RadioIndicator />
                       </Radio>
-                      <span aria-hidden="true" data-av-swatch={accent} className="size-3 shrink-0 rounded-full" />
+                      <span aria-hidden="true" data-av-swatch={accent} className="size-3 shrink-0 rounded-pill" />
                       {t(`settings.accent.${accent}`)}
                     </label>
                   ))}
@@ -216,14 +240,53 @@ export function SettingsDialog({
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("notifications", v === "on")}
               />
+              <Choice
+                label={t("settings.openFiles")}
+                description={t("settings.openFilesDescription")}
+                value={draft.openFiles ? "open" : "closed"}
+                options={[["open", t("settings.openFilesOpen")], ["closed", t("settings.openFilesClosed")]]}
+                onChange={(v) => v && set("openFiles", v === "open")}
+              />
+              <Choice
+                label={t("settings.editorSplit")}
+                description={t("settings.editorSplitDescription")}
+                value={draft.editorSplit}
+                options={[["vertical", t("settings.editorSplitVertical")], ["horizontal", t("settings.editorSplitHorizontal")]]}
+                onChange={(v) => (v === "vertical" || v === "horizontal") && set("editorSplit", v)}
+              />
+            </TabsPanel>
+
+            <TabsPanel value="integrations" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+              {integrationsValue ? (
+                <IntegrationsSettings
+                  value={integrationsValue}
+                  clis={integrations.data?.clis ?? []}
+                  onChange={setIntegrationsDraft}
+                />
+              ) : (
+                <p role="status" className={cx("text-sm", integrations.isError ? "text-failed" : "text-muted-fg")}>
+                  {integrations.isError ? integrations.error.message : t("integrations.loading")}
+                </p>
+              )}
+            </TabsPanel>
+
+            <TabsPanel value="system" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+              <SystemPanel active={open && tab === "system"} />
             </TabsPanel>
           </Tabs>
 
           {saveFailed && <p role="alert" className="text-failed text-sm">{t("settings.saveError")}</p>}
+          {integrationsError !== null && (
+            <p role="alert" className="text-failed text-sm">
+              {integrationsError
+                ? t("projects.errorWithDetail", { message: t("integrations.saveError"), detail: integrationsError })
+                : t("integrations.saveError")}
+            </p>
+          )}
           <div className="border-line flex shrink-0 flex-wrap justify-end gap-2 border-t pt-4">
             <Button onClick={() => setDraft(DEFAULT_SETTINGS)}>{t("settings.restoreDefaults")}</Button>
             <DialogClose>{t("settings.cancel")}</DialogClose>
-            <Button type="submit" className="bg-primary text-primary-fg border-primary">
+            <Button type="submit" disabled={saveIntegrations.isPending} className="bg-primary text-primary-fg border-primary">
               {t("settings.save")}
             </Button>
           </div>
@@ -257,5 +320,93 @@ function Choice({
       </SegmentedControl>
       {description && <FieldDescription>{description}</FieldDescription>}
     </Field>
+  );
+}
+
+/** Somente leitura: como o daemon está rodando e quais CLIs ele encontra. */
+function SystemPanel({ active }: { active: boolean }) {
+  const { t } = useTranslation();
+  const system = useSystem(active);
+  const agents = useAgents().data ?? [];
+  const info = system.data;
+  const offline = system.isError;
+  const limits = info?.limits;
+
+  return (
+    <>
+      <p className="text-muted-fg text-sm">{t("settings.system.description")}</p>
+      <section aria-labelledby="settings-system-daemon" className="flex flex-col gap-2">
+        <h3 id="settings-system-daemon" className="text-sm font-medium">{t("settings.system.daemon")}</h3>
+        <dl className="border-line grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
+          <Row label={t("settings.system.status")}>
+            <span className={cx("inline-flex items-center gap-1.5", offline ? "text-failed" : !info && "text-muted-fg")}>
+              <span
+                aria-hidden
+                className={cx(
+                  "size-2 rounded-pill",
+                  offline ? "bg-failed" : info ? "bg-completed" : "bg-queued animate-pulse",
+                )}
+              />
+              {t(offline ? "router.offline" : info ? "router.online" : "router.connecting")}
+            </span>
+          </Row>
+          <Row label={t("settings.system.address")} mono>{info?.addr ?? DAEMON_ADDR}</Row>
+          {info && (
+            <>
+              <Row label={t("settings.system.version")} mono>{info.version}</Row>
+              <Row label={t("settings.system.process")} mono>
+                {info.executable ?? "—"} · PID {info.pid}
+              </Row>
+              <Row label={t("settings.system.startedAt")}>{dateTime(info.started_at)}</Row>
+              <Row label={t("settings.system.database")} mono>{info.db_path}</Row>
+              <Row label={t("settings.system.worktrees")} mono>{info.worktrees}</Row>
+            </>
+          )}
+        </dl>
+      </section>
+
+      {info && limits && (
+        <section aria-labelledby="settings-system-orchestration" className="flex flex-col gap-2">
+          <h3 id="settings-system-orchestration" className="text-sm font-medium">
+            {t("settings.system.orchestration")}
+          </h3>
+          <dl className="border-line grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
+            <Row label={t("settings.system.mcp")} mono>{info.mcp_url ?? t("settings.system.mcpOff")}</Row>
+            <Row label={t("settings.system.maxDepth")}>{limits.max_depth}</Row>
+            <Row label={t("settings.system.maxActive")}>{limits.max_active}</Row>
+            <Row label={t("settings.system.maxCost")}>
+              {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
+            </Row>
+          </dl>
+        </section>
+      )}
+
+      {agents.length > 0 && (
+        <section aria-labelledby="settings-system-agents" className="flex flex-col gap-2">
+          <h3 id="settings-system-agents" className="text-sm font-medium">{t("settings.system.agents")}</h3>
+          <ul aria-labelledby="settings-system-agents" className="border-line flex flex-col gap-2 rounded-lg border p-3 text-sm">
+            {agents.map((agent) => (
+              <li key={agent.kind} className="flex min-w-0 items-center gap-3">
+                <AgentChip agent={agent.kind} />
+                {agent.available ? (
+                  <code className="min-w-0 truncate font-mono text-xs" title={agent.path ?? undefined}>{agent.path}</code>
+                ) : (
+                  <span className="text-failed">{t("settings.system.agentMissing", { binary: agent.binary })}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+function Row({ label, mono, children }: { label: string; mono?: boolean; children: React.ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-fg">{label}</dt>
+      <dd className={cx("min-w-0 break-all", mono && "font-mono text-xs leading-5")}>{children}</dd>
+    </>
   );
 }

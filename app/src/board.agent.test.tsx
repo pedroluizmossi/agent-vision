@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type AgentInfo, type Project, type Task } from "@/api";
+import { api, type AgentInfo, type Project, type Task, type TaskCounts, type TaskFilter, type TaskWorktree } from "@/api";
+import { inReview } from "@/lib/board";
+import { projectOf } from "@/lib/projects";
 import { createAppRouter } from "@/router";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
@@ -39,7 +41,56 @@ const completed = makeTask("revisor", "completed", { summary: "tudo certo", cost
 const retriedFailure = makeTask("antiga", "failed");
 const retry = makeTask("refeita", "completed", { retry_of: retriedFailure.id, cost_usd: 0.25 });
 const outside = makeTask("avulsa", "completed", { cwd: "/outra-pasta" });
-const tasks = [running, failed, completed, retriedFailure, retry, outside];
+const worktree: TaskWorktree = {
+  repo: project.path,
+  name: "av-12345678",
+  path: "/dados/wt/av-12345678",
+  dir: "/dados/wt/av-12345678",
+  branch: "av/12345678",
+  base: "abc",
+  commit: null,
+  state: "active",
+};
+const isolated = makeTask("isolada", "completed", {
+  agent: "codex",
+  model: "gpt-6",
+  effort: "high",
+  isolated: true,
+  worktree,
+  summary: "troquei o título",
+  turns: 3,
+});
+const initialTasks = [running, failed, completed, retriedFailure, retry, outside, isolated];
+let tasks = initialTasks;
+
+// O daemon de mentira aplica os mesmos filtros que o de verdade.
+function matches(task: Task, filter: TaskFilter) {
+  if (filter.status && task.status !== filter.status) return false;
+  if (filter.review !== undefined && inReview(task) !== filter.review) return false;
+  if (filter.agent && task.agent !== filter.agent) return false;
+  if (filter.project) {
+    const owner = projectOf(task.cwd, [project]);
+    if (filter.project === "none" ? owner : owner?.id !== filter.project) return false;
+  }
+  if (filter.q && !`${task.prompt} ${task.role}`.toLowerCase().includes(filter.q.toLowerCase())) return false;
+  return true;
+}
+
+// Sem filtro (cabeçalho e visão geral) responde números fixos, com tarefas além das carregadas.
+const fixedCounts: TaskCounts = { queued: 2, running: 1, completed: 9, failed: 2, cancelled: 0, review: 1 };
+function counts(filter?: TaskFilter): Promise<TaskCounts> {
+  if (!filter) return Promise.resolve(fixedCounts);
+  const shown = tasks.filter((task) => matches(task, filter));
+  const n = (status: Task["status"]) => shown.filter((task) => task.status === status).length;
+  return Promise.resolve({
+    queued: n("queued"),
+    running: n("running"),
+    completed: n("completed") + (filter.project ? 0 : 6),
+    failed: n("failed"),
+    cancelled: n("cancelled"),
+    review: shown.filter(inReview).length,
+  });
+}
 
 const agents: AgentInfo[] = [
   { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
@@ -51,21 +102,35 @@ class FakeSocket {
   onmessage: ((m: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
   constructor() {
+    socket = this;
     queueMicrotask(() => this.onopen?.());
   }
   close() {}
 }
 
+let socket: FakeSocket;
 let approve = false;
 const agent = createAgent({ allow: (step) => !step.confirm || approve });
 
 beforeEach(() => {
+  localStorage.clear();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   approve = false;
+  tasks = initialTasks;
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
-  vi.spyOn(api, "tasks").mockResolvedValue(tasks);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 2, running: 1, completed: 9, failed: 2, cancelled: 0 });
+  vi.spyOn(api, "tasks").mockImplementation((_limit, _before, filter = {}) =>
+    Promise.resolve(tasks.filter((task) => matches(task, filter))),
+  );
+  vi.spyOn(api, "taskCounts").mockImplementation(counts);
+  vi.spyOn(api, "recentEvents").mockResolvedValue([]);
+  vi.spyOn(api, "taskReview").mockResolvedValue({
+    files: [],
+    omitted: 2,
+    additions: 12,
+    deletions: 4,
+    target_branch: "main",
+  });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "agents").mockResolvedValue(agents);
@@ -97,7 +162,7 @@ test("a tela inicial resume o dia e separa o que está rodando do que precisa de
   const stat = (label: string) => within(stats.getByText(label).parentElement!);
   expect(stat("Rodando agora").getByText("1")).toBeTruthy();
   expect(stat("Rodando agora").getByText("2 na fila")).toBeTruthy();
-  expect(stat("Concluídas hoje").getByText("3")).toBeTruthy();
+  expect(stat("Concluídas hoje").getByText("4")).toBeTruthy();
   expect(stat("Concluídas hoje").getByText("9 no total")).toBeTruthy();
   expect(stat("Falhas hoje").getByText("2")).toBeTruthy();
   expect(stat("Custo hoje").getByText("em 2 tarefas")).toBeTruthy();
@@ -113,7 +178,7 @@ test("a tela inicial resume o dia e separa o que está rodando do que precisa de
   expect(attention.queryByText("antiga")).toBeNull();
 
   const recent = within(screen.getByRole("region", { name: "Concluídas recentemente" }));
-  expect(recent.getAllByRole("listitem")).toHaveLength(3);
+  expect(recent.getAllByRole("listitem")).toHaveLength(4);
 
   const cli = within(screen.getByRole("region", { name: "Agents" }));
   expect(cli.getByText("instalado")).toBeTruthy();
@@ -155,25 +220,44 @@ test("um agent reenvia uma falha pela tela inicial e só cancela com aprovação
   await waitFor(() => expect(cancelled).toHaveBeenCalledWith(running.id));
 });
 
-test("o quadro distribui as tarefas por estado e filtra por projeto", async () => {
-  const router = renderApp("/board");
+const board = () => within(screen.getByRole("group", { name: "Tarefas por estado" }));
+const column = (name: string) => within(board().getByRole("list", { name }));
+const lastFilter = () => vi.mocked(api.tasks).mock.calls.at(-1)?.[2] ?? {};
+
+async function openBoard(path = "/board") {
+  const router = renderApp(path);
   await screen.findByRole("heading", { name: "Quadro" });
-  await screen.findByRole("group", { name: "Tarefas por estado" });
-  const column = (name: string) =>
-    within(within(screen.getByRole("group", { name: "Tarefas por estado" })).getByRole("list", { name }));
+  await screen.findByText("conectado");
   await waitFor(() => expect(column("Rodando").getAllByRole("listitem")).toHaveLength(1));
+  return router;
+}
+
+test("o quadro separa Em revisão e pede cada coluna filtrada ao daemon", async () => {
+  const router = await openBoard();
   expect(column("Rodando").getByRole("link", { name: "migrador" })).toBeTruthy();
+  expect(column("Em revisão").getAllByRole("listitem")).toHaveLength(1);
+  expect(column("Em revisão").getByRole("link", { name: "isolada" })).toBeTruthy();
   expect(column("Falhou").getAllByRole("listitem")).toHaveLength(2);
   expect(column("Concluída").getAllByRole("listitem")).toHaveLength(3);
+  expect(column("Concluída").queryByRole("link", { name: "isolada" })).toBeNull();
   expect(column("Na fila").queryAllByRole("listitem")).toHaveLength(0);
   expect(column("Cancelada").queryAllByRole("listitem")).toHaveLength(0);
+  // As concluídas antigas ficam no daemon até pedir mais.
   expect(within(screen.getByRole("region", { name: "Concluída" })).getByText("3 de 9")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Quadro" }).getAttribute("aria-current")).toBe("page");
+
+  // Só as consultas do quadro; a barra lateral lista sem filtro.
+  const calls = vi.mocked(api.tasks).mock.calls.map(([, , filter]) => filter).filter((filter) => filter?.status);
+  expect(calls).toContainEqual(expect.objectContaining({ status: "completed", review: true }));
+  expect(calls).toContainEqual(expect.objectContaining({ status: "completed", review: false }));
+  // O padrão é a última semana.
+  expect(calls.every((filter) => typeof filter?.since === "string")).toBe(true);
 
   const filtered = await agent.act({ steps: [{ ref: "Mostrar tarefas de", action: "setValue", args: ["p1"] }] });
   expect(filtered.ok, filtered.error?.message).toBe(true);
   await waitFor(() => expect(router.state.location.pathname).toBe("/board/p1"));
   await waitFor(() => expect(column("Concluída").getAllByRole("listitem")).toHaveLength(2));
+  expect(lastFilter()).toMatchObject({ project: "p1" });
   expect(column("Concluída").queryByRole("link", { name: "avulsa" })).toBeNull();
   expect(within(screen.getByRole("region", { name: "Concluída" })).getByText("2")).toBeTruthy();
 
@@ -181,11 +265,82 @@ test("o quadro distribui as tarefas por estado e filtra por projeto", async () =
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${completed.id}`));
 });
 
-test("o menu do cartão reenvia tarefas paradas e cancela as ativas só com aprovação", async () => {
-  renderApp("/board");
-  await screen.findByRole("heading", { name: "Quadro" });
-  await screen.findByRole("link", { name: "migrador" });
-  await screen.findByText("conectado");
+test("busca, agent e período vão para o daemon", async () => {
+  await openBoard();
+
+  fireEvent.input(screen.getByRole("textbox", { name: "Buscar tarefas" }), { target: { value: "REVISOR" } });
+  await waitFor(() => expect(column("Concluída").getAllByRole("listitem")).toHaveLength(1));
+  expect(lastFilter()).toMatchObject({ q: "REVISOR" });
+  fireEvent.click(screen.getByRole("button", { name: "Limpar busca" }));
+  await waitFor(() => expect(column("Concluída").getAllByRole("listitem")).toHaveLength(3));
+
+  const byAgent = await agent.act({ steps: [{ ref: "Agent", action: "setValue", args: ["codex"] }] });
+  expect(byAgent.ok, byAgent.error?.message).toBe(true);
+  await waitFor(() => expect(column("Rodando").queryAllByRole("listitem")).toHaveLength(0));
+  expect(column("Em revisão").getAllByRole("listitem")).toHaveLength(1);
+  expect(lastFilter()).toMatchObject({ agent: "codex" });
+
+  const period = await agent.act({ steps: [{ ref: "Período", action: "setValue", args: ["all"] }] });
+  expect(period.ok, period.error?.message).toBe(true);
+  await waitFor(() => expect(lastFilter().since).toBeUndefined());
+  expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ agent: "codex", period: "all" });
+});
+
+test("o cartão mostra modelo, worktree, diff, turnos e a atividade de quem está rodando", async () => {
+  vi.mocked(api.recentEvents).mockImplementation((id) =>
+    Promise.resolve(
+      id === running.id
+        ? [
+            { task_id: id, seq: 1, ts: now, type: "user_message", text: "migre" },
+            { task_id: id, seq: 2, ts: now, type: "tool_call", id: "a", name: "Bash", input: { command: "pnpm test" } },
+          ]
+        : [],
+    ),
+  );
+  await openBoard();
+  const live = column("Rodando");
+  await live.findByText("Bash · pnpm test");
+  expect(api.recentEvents).toHaveBeenCalledTimes(1);
+
+  // O WebSocket atualiza a atividade sem nova consulta.
+  act(() =>
+    socket.onmessage?.({
+      data: JSON.stringify({
+        kind: "task_event",
+        data: { task_id: running.id, seq: 3, ts: now, type: "message", text: "Migração pronta.\nDetalhes" },
+      }),
+    }),
+  );
+  await live.findByText("Migração pronta.");
+
+  const review = within(column("Em revisão").getByRole("listitem"));
+  expect(review.getByText("gpt-6 · high")).toBeTruthy();
+  expect(review.getByText("av/12345678")).toBeTruthy();
+  expect(review.getByText("troquei o título")).toBeTruthy();
+  expect(review.getByText("3 mensagens enviadas")).toBeTruthy();
+  expect(await review.findByText("2 arquivos")).toBeTruthy();
+  expect(review.getByText("+12")).toBeTruthy();
+  expect(within(column("Falhou").getAllByRole("listitem")[0]!).getByText("os testes quebraram")).toBeTruthy();
+});
+
+test("uma tarefa que termina muda de coluna pelo WebSocket", async () => {
+  await openBoard();
+  const done = { ...running, status: "completed" as const, finished_at: new Date().toISOString() };
+  tasks = tasks.map((task) => (task.id === running.id ? done : task));
+  act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: done }) }));
+  await waitFor(() => expect(column("Rodando").queryAllByRole("listitem")).toHaveLength(0));
+  await waitFor(() => expect(column("Concluída").getByRole("link", { name: "migrador" })).toBeTruthy());
+
+  // Mesclar tira o cartão de Em revisão.
+  const merged = { ...isolated, worktree: { ...worktree, state: "merged" as const } };
+  tasks = tasks.map((task) => (task.id === isolated.id ? merged : task));
+  act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: merged }) }));
+  await waitFor(() => expect(column("Em revisão").queryAllByRole("listitem")).toHaveLength(0));
+  await waitFor(() => expect(column("Concluída").getByRole("link", { name: "isolada" })).toBeTruthy());
+});
+
+test("o menu do cartão reenvia, mescla com aprovação e cancela as ativas só com aprovação", async () => {
+  await openBoard();
 
   for (const entry of visible()) {
     expect(entry.label, `${entry.component} ${entry.ref} sem nome`).toBeTruthy();
@@ -197,6 +352,11 @@ test("o menu do cartão reenvia tarefas paradas e cancela as ativas só com apro
   fireEvent.click(await screen.findByRole("menuitem", { name: "Reenviar como nova" }));
   await waitFor(() => expect(retried).toHaveBeenCalledWith(failed.id));
 
+  const merged = vi.spyOn(api, "mergeWorktree").mockResolvedValue({ ...isolated, worktree: { ...worktree, state: "merged" } });
+  const merge = { steps: [{ ref: "Ações de isolada", action: "press", args: ["Mesclar"] }] };
+  expect((await agent.act(merge)).ok).toBe(false);
+  expect(merged).not.toHaveBeenCalled();
+
   const cancelled = vi.spyOn(api, "cancel").mockResolvedValue();
   const cancel = { steps: [{ ref: "Ações de migrador", action: "press", args: ["Cancelar"] }] };
   expect((await agent.act(cancel)).ok).toBe(false);
@@ -205,4 +365,39 @@ test("o menu do cartão reenvia tarefas paradas e cancela as ativas só com apro
   const result = await agent.act(cancel);
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(cancelled).toHaveBeenCalledWith(running.id));
+  const mergeResult = await agent.act(merge);
+  expect(mergeResult.ok, mergeResult.error?.message).toBe(true);
+  await waitFor(() => expect(merged).toHaveBeenCalledWith(isolated.id));
+});
+
+test("o menu abre a revisão da worktree pelo quadro", async () => {
+  await openBoard();
+  fireEvent.click(screen.getByRole("button", { name: "Ações de isolada" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Revisar mudanças" }));
+  const dialog = await screen.findByRole("dialog", { name: "Mudanças desta tarefa" });
+  expect(within(dialog).getByText(/av\/12345678/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Fechar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mudanças desta tarefa" })).toBeNull());
+});
+
+test("colunas recolhem e o quadro agrupa por projeto", async () => {
+  await openBoard();
+  fireEvent.click(screen.getByRole("button", { name: "Recolher Concluída" }));
+  await waitFor(() => expect(column("Concluída").queryAllByRole("listitem")).toHaveLength(0));
+  expect(screen.getByRole("button", { name: "Expandir Concluída" }).getAttribute("aria-expanded")).toBe("false");
+  expect(JSON.parse(localStorage.getItem("av.board")!).collapsed).toEqual(["completed"]);
+  fireEvent.click(screen.getByRole("button", { name: "Expandir Concluída" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Agrupar por projeto" }));
+  const lane = await screen.findByRole("button", { name: /^projeto/ });
+  expect(lane.getAttribute("aria-expanded")).toBe("true");
+  const loose = await screen.findByRole("button", { name: /Fora de projetos/ });
+  const boards = await screen.findAllByRole("group", { name: "Tarefas por estado" });
+  expect(boards).toHaveLength(2);
+  await waitFor(() => expect(within(boards[1]!).getByRole("link", { name: "avulsa" })).toBeTruthy());
+  expect(within(boards[0]!).queryByRole("link", { name: "avulsa" })).toBeNull();
+
+  fireEvent.click(loose);
+  await waitFor(() => expect(screen.getAllByRole("group", { name: "Tarefas por estado" })).toHaveLength(1));
+  expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ grouped: true, closedLanes: ["none"] });
 });
