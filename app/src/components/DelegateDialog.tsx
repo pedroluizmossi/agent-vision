@@ -37,8 +37,8 @@ import {
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import type { AgentKind, Autonomy } from "@/api";
-import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAgents, useSubmitTask } from "@/lib/daemon";
+import type { UserSettings } from "@/lib/user-settings";
 
 const ROLES = ["implementador", "revisor", "testador", "documentador", "pesquisador", "arquiteto"];
 
@@ -48,14 +48,14 @@ const AUTONOMY: { id: Autonomy; label: string; hint: string }[] = [
   { id: "full", label: "Total", hint: "Sem sandbox nem aprovações. Use com cuidado." },
 ];
 
-export function DelegateDialog({ disabled }: { disabled: boolean }) {
+export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defaults: UserSettings }) {
   const navigate = useNavigate();
   const { data: agents = [] } = useAgents();
   const submitTask = useSubmitTask();
   const [open, setOpen] = useState(false);
-  const [agent, setAgent] = usePersistentState<AgentKind>("av.agent", "claude_code");
-  const [cwd, setCwd] = usePersistentState("av.cwd", "~");
-  const [autonomy, setAutonomy] = usePersistentState<Autonomy>("av.autonomy", "edit");
+  const [agent, setAgent] = useState(defaults.agent);
+  const [cwd, setCwd] = useState(defaults.cwd);
+  const [autonomy, setAutonomy] = useState<Autonomy>(defaults.autonomy);
   const [role, setRole] = useState("");
   const [model, setModel] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -88,7 +88,14 @@ export function DelegateDialog({ disabled }: { disabled: boolean }) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => {
+      if (next) {
+        setAgent(defaults.agent);
+        setCwd(defaults.cwd);
+        setAutonomy(defaults.autonomy);
+      }
+      setOpen(next);
+    }}>
       <DialogTrigger shortcut="n" disabled={disabled} className="bg-primary text-primary-fg border-primary">
         <PlusIcon /> Delegar tarefa <DialogShortcut className="opacity-70" />
       </DialogTrigger>

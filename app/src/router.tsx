@@ -1,3 +1,4 @@
+import { useLayoutEffect, useState } from "react";
 import {
   Navigate,
   Link,
@@ -14,12 +15,20 @@ import { DAEMON_ADDR } from "@/api";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { SessionsPage } from "@/components/SessionsPage";
 import { applyFilter, TaskList } from "@/components/TaskList";
+import { SettingsDialog } from "@/components/SettingsDialog";
 import { TaskView } from "@/components/TaskView";
 import { useDaemonSync, useTask, useTaskEvents, useTasks, type Connection } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
+import { loadUserSettings, saveUserSettings } from "@/lib/user-settings";
 import { validateRootSearch } from "@/router-search";
 
 function AppShell() {
+  const [settings, setSettings] = useState(loadUserSettings);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.avTheme = settings.theme;
+    return () => { delete root.dataset.avTheme; };
+  }, [settings.theme]);
   const connection = useDaemonSync();
   const { data: tasks = [] } = useTasks();
   const count = (status: string) => tasks.filter((t) => t.status === status).length;
@@ -59,7 +68,11 @@ function AppShell() {
         </div>
         <div className="ml-auto flex items-center gap-3">
           <ConnectionIndicator connection={connection} />
-          <DelegateDialog disabled={connection !== "online"} />
+          <SettingsDialog settings={settings} onSave={(next) => {
+            saveUserSettings(next);
+            setSettings(next);
+          }} />
+          <DelegateDialog disabled={connection !== "online"} defaults={settings} />
         </div>
       </header>
 

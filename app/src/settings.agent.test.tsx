@@ -1,0 +1,96 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAgent } from "@ui-sdk/react/agent";
+import { afterEach, expect, test, vi } from "vitest";
+import { api } from "@/api";
+import { createAppRouter } from "@/router";
+
+const agent = createAgent();
+
+function renderApp() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory());
+  return render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+}
+
+function setupDaemon() {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+  ]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+}
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+test("preferências são editáveis pelo agent e viram padrões de delegação após reabrir o app", async () => {
+  setupDaemon();
+  const app = renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  await screen.findByRole("dialog", { name: "Configurações" });
+  const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
+  const option = (ref: string, label: string) => {
+    const item = controls.find((entry) => entry.label === ref)?.items?.find((item) => item.label === label);
+    expect(item, `${ref}: ${label}`).toBeDefined();
+    return { ref, action: "setValue" as const, args: [item!.label] };
+  };
+  const steps = [
+    option("Tema", "Escuro"),
+    option("Agent padrão", "Codex"),
+    { ref: "Diretório padrão", action: "setValue", args: [" /projetos/meu app "] },
+    option("Autonomia padrão", "Somente leitura"),
+    { ref: "Salvar configurações", action: "press" },
+  ] satisfies Parameters<typeof agent.act>[0]["steps"];
+  for (const step of steps) {
+    await act(async () => {
+      const result = await agent.act({ steps: [step] });
+      expect(result.ok, result.error?.message).toBe(true);
+    });
+  }
+  expect(document.documentElement.dataset.avTheme).toBe("dark");
+  app.unmount();
+
+  renderApp();
+  const delegate = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  await waitFor(() => expect(delegate).toHaveProperty("disabled", false));
+  expect(document.documentElement.dataset.avTheme).toBe("dark");
+  fireEvent.click(delegate);
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  expect(dialog.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.getByRole("textbox", { name: "Diretório de trabalho" })).toHaveProperty("value", "/projetos/meu app");
+});
+
+test("autonomia total legada não vira padrão e cancelar restauração mantém as preferências", async () => {
+  setupDaemon();
+  localStorage.setItem("av.agent", '"codex"');
+  localStorage.setItem("av.cwd", '"/projeto"');
+  localStorage.setItem("av.autonomy", '"full"');
+  renderApp();
+  const trigger = await screen.findByRole("button", { name: "Configurações" });
+  fireEvent.click(trigger);
+  let dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  expect(dialog.getByRole("radio", { name: "Pode editar" }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.queryByRole("radio", { name: "Total" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Restaurar padrões" }));
+  expect(dialog.getByRole("textbox", { name: "Diretório padrão" })).toHaveProperty("value", "~");
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  fireEvent.click(trigger);
+  dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.getByRole("textbox", { name: "Diretório padrão" })).toHaveProperty("value", "/projeto");
+});

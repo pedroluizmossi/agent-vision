@@ -115,6 +115,14 @@ O daemon dispara processos com acesso ao seu disco. Por isso:
 
 ## Configuração
 
+No app, abra **Configurações** (engrenagem no cabeçalho) para escolher o tema e os
+padrões de agent, diretório de trabalho e autonomia para novas delegações. As
+preferências só são aplicadas ao salvar e ficam no armazenamento local do app
+ou navegador. Alterações feitas ao delegar uma tarefa não mudam esses padrões.
+Autonomia total só pode ser escolhida por tarefa.
+
+### Ambiente
+
 | Variável              | Padrão                                       |
 | --------------------- | -------------------------------------------- |
 | `AV_ADDR`             | `127.0.0.1:7317`                             |
