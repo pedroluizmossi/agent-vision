@@ -9,9 +9,11 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::UNIX_EPOCH;
+use std::io::Read;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use crate::model::AgentKind as Agent;
+use crate::store::{MARK_END, MARK_START};
 
 #[derive(Serialize)]
 pub struct Session {
@@ -46,6 +48,14 @@ pub enum ConversationKind {
     Thinking { text: String },
     ToolCall { id: String, name: String, input: Value },
     ToolResult { id: String, output: String, is_error: bool },
+}
+
+/// Sessão que casou com uma busca, com até [`MAX_SNIPPETS`] trechos marcados entre
+/// [`MARK_START`] e [`MARK_END`].
+#[derive(Serialize)]
+pub struct SessionHit {
+    session: Session,
+    snippets: Vec<String>,
 }
 
 #[derive(Default)]
@@ -338,8 +348,12 @@ fn collect_sessions(claude: &Path, codex: &Path, omp: &Path, roots: &Roots) -> (
 }
 
 fn conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
+    parse_conversation(BufReader::new(File::open(path)?), agent, id)
+}
+
+fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
     let mut events = Vec::new();
-    for line in BufReader::new(File::open(path)?).lines() {
+    for line in reader.lines() {
         let Ok(row) = serde_json::from_str::<Value>(&line?) else {
             continue;
         };
@@ -484,6 +498,142 @@ fn tool_result(row: &Value, id: &str, output: &str, error: &str) -> Option<Conve
     })
 }
 
+/// Limites da busca nas sessões: só as mais recentes, só o começo de arquivos enormes e um
+/// tempo máximo, para não travar em históricos grandes.
+const SEARCH_MAX_SESSIONS: usize = 400;
+const SEARCH_MAX_BYTES: u64 = 16 * 1024 * 1024;
+const SEARCH_TIME_LIMIT: Duration = Duration::from_secs(4);
+const MAX_SNIPPETS: usize = 3;
+const SNIPPET_BEFORE: usize = 50;
+const SNIPPET_AFTER: usize = 110;
+
+/// Minúscula e sem acento, sempre um caractere por caractere (as posições continuam valendo
+/// no texto original).
+fn fold(c: char) -> char {
+    let c = c.to_lowercase().next().unwrap_or(c);
+    match c {
+        'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+        'ď' | 'đ' => 'd',
+        'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+        'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => 'i',
+        'ł' | 'ľ' | 'ĺ' | 'ļ' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+        'ò'..='ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => 'o',
+        'ŕ' | 'ř' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' => 's',
+        'ţ' | 'ť' => 't',
+        'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+        'ý' | 'ÿ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        c => c,
+    }
+}
+
+/// Palavras da busca já normalizadas; vazio se não sobrar nenhuma.
+fn search_terms(query: &str) -> Vec<Vec<char>> {
+    query
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty())
+        .take(12)
+        .map(|w| w.chars().map(fold).collect())
+        .collect()
+}
+
+/// Intervalos (em caracteres) onde alguma palavra aparece, ordenados e sem sobreposição.
+fn matches(folded: &[char], terms: &[Vec<char>]) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    for term in terms {
+        if term.is_empty() || term.len() > folded.len() {
+            continue;
+        }
+        let mut i = 0;
+        while i + term.len() <= folded.len() {
+            if folded[i..i + term.len()] == term[..] {
+                ranges.push((i, i + term.len()));
+                i += term.len();
+            } else {
+                i += 1;
+            }
+        }
+    }
+    ranges.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+    for (start, end) in ranges {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    merged
+}
+
+/// Trecho em volta do primeiro resultado, com cada ocorrência marcada.
+fn snippet(text: &[char], ranges: &[(usize, usize)]) -> String {
+    let first = ranges[0].0;
+    let start = first.saturating_sub(SNIPPET_BEFORE);
+    let end = (first + SNIPPET_AFTER).min(text.len());
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    let mut at = start;
+    for &(from, to) in ranges.iter().filter(|(from, _)| *from >= start && *from < end) {
+        out.extend(&text[at..from]);
+        out.push(MARK_START);
+        out.extend(&text[from..to]);
+        out.push(MARK_END);
+        at = to;
+    }
+    if at < end {
+        out.extend(&text[at..end]);
+    }
+    if end < text.len() {
+        out.push('…');
+    }
+    out
+}
+
+/// Textos de uma conversa que entram na busca: o que a pessoa e o agent escreveram e os nomes
+/// das ferramentas usadas.
+fn searchable_texts(events: Vec<ConversationEvent>) -> impl Iterator<Item = String> {
+    events.into_iter().filter_map(|event| match event.kind {
+        ConversationKind::UserMessage { text } | ConversationKind::Message { text } => Some(text),
+        ConversationKind::ToolCall { name, .. } => Some(name),
+        _ => None,
+    })
+}
+
+fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Result<Option<Vec<String>>> {
+    let reader = BufReader::new(File::open(path)?.take(SEARCH_MAX_BYTES));
+    let events = parse_conversation(reader, session.agent, &session.id)?;
+    let mut found = vec![false; terms.len()];
+    let mut snippets = Vec::new();
+    for text in session.title.clone().into_iter().chain(searchable_texts(events)) {
+        let original: Vec<char> = text.chars().collect();
+        let folded: Vec<char> = original.iter().copied().map(fold).collect();
+        let ranges = matches(&folded, terms);
+        if ranges.is_empty() {
+            continue;
+        }
+        for (term, found) in terms.iter().zip(found.iter_mut()) {
+            *found = *found || folded.windows(term.len()).any(|w| w == &term[..]);
+        }
+        if snippets.len() < MAX_SNIPPETS {
+            // O título costuma repetir o primeiro prompt: trecho igual só aparece uma vez.
+            let text = snippet(&original, &ranges);
+            if !snippets.contains(&text) {
+                snippets.push(text);
+            }
+        }
+        if snippets.len() == MAX_SNIPPETS && found.iter().all(|f| *f) {
+            break;
+        }
+    }
+    Ok(found.iter().all(|f| *f).then_some(snippets))
+}
+
 /// Pastas de histórico das CLIs: `~/.claude` (ou `CLAUDE_CONFIG_DIR`), `~/.codex` (ou
 /// `CODEX_HOME`) e `~/.omp/agent`.
 #[derive(Debug, Clone)]
@@ -536,6 +686,29 @@ impl SessionReader {
             .into_iter()
             .find(|s| s.agent == agent && s.id == id)
             .and_then(|s| s.cwd)
+    }
+
+    /// Sessões (as [`SEARCH_MAX_SESSIONS`] mais recentes) cujo título ou conversa têm todas as
+    /// palavras de `query`, sem diferenciar maiúsculas nem acentos. Mais recentes primeiro.
+    pub fn search(&self, projects: Vec<String>, query: &str, limit: usize) -> Vec<SessionHit> {
+        let terms = search_terms(query);
+        let Some(homes) = self.homes.as_ref().filter(|_| !terms.is_empty() && limit > 0) else {
+            return Vec::new();
+        };
+        let (list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
+        let deadline = Instant::now() + SEARCH_TIME_LIMIT;
+        let mut hits = Vec::new();
+        for session in list.sessions.into_iter().take(SEARCH_MAX_SESSIONS) {
+            if hits.len() >= limit || Instant::now() > deadline {
+                break;
+            }
+            let Some(path) = paths.get(&(session.agent, session.id.clone())) else { continue };
+            if let Ok(Some(snippets)) = search_session(&session, path, &terms) {
+                hits.push(SessionHit { session, snippets });
+            }
+        }
+        *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = paths;
+        hits
     }
 
     /// Conversa de uma sessão; `None` se ela não estiver (mais) num projeto cadastrado.
@@ -680,5 +853,75 @@ mod tests {
             {"ts":null,"type":"tool_result","id":"call-3","output":"b.txt","is_error":false},
             {"ts":"2026-11-24T00:00:01Z","type":"message","text":"Resposta OMP"}
         ]));
+    }
+    #[test]
+    fn busca_ignora_acentos_exige_todas_as_palavras_e_marca_os_trechos() {
+        let root = std::env::temp_dir().join(format!("agent-vision-session-search-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let write = |name: &str, text: &str| {
+            let path = root.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        write(
+            "claude/projects/-projeto/claude-id.jsonl",
+            r#"{"type":"user","sessionId":"claude-id","cwd":"/projeto","message":{"content":"Corrigir a Migração do banco"}}
+{"type":"assistant","sessionId":"claude-id","isSidechain":true,"message":{"content":"migracao escondida"}}
+{"type":"assistant","sessionId":"claude-id","message":{"content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","sessionId":"claude-id","message":{"content":[{"type":"tool_result","tool_use_id":"c1","content":"saida com migracao"}]}}
+{"type":"assistant","sessionId":"claude-id","message":{"content":"Pronto: a migracao do banco rodou."}}"#,
+        );
+        write(
+            "codex/sessions/2026/11/24/rollout-2026-11-24T00-00-00-codex-id.jsonl",
+            r#"{"type":"session_meta","payload":{"id":"codex-id","cwd":"/projeto"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Ajustar o login"}]}}
+{"type":"response_item","payload":{"type":"function_call","call_id":"c2","name":"apply_patch","arguments":"{}"}}"#,
+        );
+        write(
+            "omp/sessions/-outro/2026-11-24T00-00-00-000Z_omp-id.jsonl",
+            r#"{"type":"session","id":"omp-id","cwd":"/outro"}
+{"type":"message","message":{"role":"user","content":"migração fora do projeto"}}"#,
+        );
+        let reader = SessionReader::new(Some(Homes {
+            claude: root.join("claude"),
+            codex: root.join("codex"),
+            omp: root.join("omp"),
+        }));
+        let search = |query: &str, limit| {
+            serde_json::to_value(reader.search(vec!["/projeto".into(), "/outro2".into()], query, limit)).unwrap()
+        };
+        let migracao = search("MIGRACAO banco", 10);
+        let patch = search("apply_patch", 10);
+        let none = search("migração login", 10);
+        let empty = search("  ...  ", 10);
+        let limited = search("a", 1);
+        let opened = reader.conversation(vec!["/projeto".into()], Agent::Codex, "codex-id").unwrap();
+        fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(migracao.as_array().unwrap().len(), 1);
+        assert_eq!(migracao[0]["session"]["id"], "claude-id");
+        assert_eq!(migracao[0]["session"]["agent"], "claude_code");
+        assert_eq!(migracao[0]["snippets"], serde_json::json!([
+            "Corrigir a \u{2}Migração\u{3} do \u{2}banco\u{3}",
+            "Pronto: a \u{2}migracao\u{3} do \u{2}banco\u{3} rodou.",
+        ]));
+        assert_eq!(patch[0]["session"]["id"], "codex-id");
+        assert_eq!(patch[0]["snippets"], serde_json::json!(["\u{2}apply_patch\u{3}"]));
+        assert_eq!(none, serde_json::json!([]));
+        assert_eq!(empty, serde_json::json!([]));
+        assert_eq!(limited.as_array().unwrap().len(), 1);
+        assert!(opened.is_some());
+        assert!(SessionReader::new(None).search(vec!["/projeto".into()], "x", 10).is_empty());
+    }
+
+    #[test]
+    fn trecho_longo_e_cortado_em_volta_do_resultado() {
+        let text: Vec<char> = format!("{}alvo{}", "x".repeat(80), "y".repeat(200)).chars().collect();
+        let folded: Vec<char> = text.iter().copied().map(fold).collect();
+        let ranges = matches(&folded, &search_terms("ALVO"));
+        let out = snippet(&text, &ranges);
+        assert!(out.starts_with('…') && out.ends_with('…'));
+        assert!(out.contains("\u{2}alvo\u{3}"));
+        assert_eq!(out.chars().count(), 1 + SNIPPET_BEFORE + SNIPPET_AFTER + 2 + 1);
     }
 }

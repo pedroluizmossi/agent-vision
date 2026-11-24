@@ -21,6 +21,12 @@ export type ConversationEvent = Extract<EventKind, {
   type: "user_message" | "message" | "thinking" | "tool_call" | "tool_result";
 }> & { ts: string | null };
 
+/** Sessão que casou com a busca; os trechos marcam o termo entre `\u0002` e `\u0003`. */
+export interface SessionSearchHit {
+  session: LocalSession;
+  snippets: string[];
+}
+
 function* timestampEvents(events: ConversationEvent[], fallback: string) {
   for (const [seq, event] of events.entries()) {
     yield { ...event, seq, ts: event.ts ?? fallback };
@@ -54,6 +60,19 @@ export function useProjectSessions() {
     queryKey: ["local-sessions", projects.map((p) => p.path).sort()],
     queryFn: api.sessions,
     enabled: projects.length > 0,
+    staleTime: 15_000,
+  });
+}
+
+// Busca nas sessões locais; como a lista, só faz sentido com projetos cadastrados.
+export function useSessionSearch(q: string) {
+  const text = q.trim();
+  const { data: projects = [] } = useProjects();
+  return useQuery({
+    queryKey: ["local-session-search", text, projects.map((p) => p.path).sort()],
+    queryFn: ({ signal }) => api.searchSessions(text, 30, signal),
+    enabled: text.length > 0 && projects.length > 0,
+    placeholderData: (previous) => previous,
     staleTime: 15_000,
   });
 }
