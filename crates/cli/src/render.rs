@@ -572,6 +572,7 @@ mod tests {
             root_id: parent.map(|_| Uuid::from_u128(1)),
             pinned: false,
             notes: String::new(),
+            labels: Vec::new(),
         }
     }
 

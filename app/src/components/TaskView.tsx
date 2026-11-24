@@ -62,6 +62,7 @@ import { OpenTerminalButton } from "./TerminalView";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
 import { PinButton, TaskNotes } from "./TaskNotes";
+import { TaskLabels } from "./TaskLabels";
 import { Transcript } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
 
@@ -267,6 +268,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         </dl>
 
         <TaskTree task={task} tasks={tree} />
+
+        <TaskLabels task={task} />
 
         <TaskNotes task={task} />
 

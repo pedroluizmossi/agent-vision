@@ -15,6 +15,7 @@ import {
   api,
   isTerminal,
   type AgentKind,
+  type AnnotateBody,
   type Autonomy,
   type BusMessage,
   type IntegrationProvider,
@@ -63,6 +64,7 @@ export const keys = {
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     ["work-item", projectId, provider, id] as const,
   presets: ["presets"] as const,
+  labels: ["labels"] as const,
   /** Árvore de delegação, pela tarefa raiz. */
   tree: (root: string) => ["tree", root] as const,
 };
@@ -299,7 +301,10 @@ function upsertTask(qc: QueryClient, task: Task) {
   qc.setQueryData(keys.task(task.id), task);
   // Subtarefa nova ou que mudou: quem mostra a árvore relê.
   if (task.root_id) void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
-  syncBoard(qc, task, !before || columnOf(before) !== columnOf(task));
+  // Etiquetas mudaram: a contagem das colunas filtradas por etiqueta e a lista de etiquetas mudam junto.
+  const relabeled = !!before && (before.labels ?? []).join("\n") !== (task.labels ?? []).join("\n");
+  if (relabeled) void qc.invalidateQueries({ queryKey: keys.labels });
+  syncBoard(qc, task, !before || columnOf(before) !== columnOf(task) || relabeled);
   void qc.invalidateQueries({ queryKey: keys.counts });
   // Uma tarefa que terminou provavelmente mexeu nos arquivos.
   if (isTerminal(task.status)) {
@@ -513,9 +518,17 @@ export function useContinueSession() {
 export function useAnnotateTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; pinned?: boolean; notes?: string }) => api.annotateTask(id, body),
-    onSuccess: (task) => upsertTask(qc, task),
+    mutationFn: ({ id, ...body }: { id: string } & AnnotateBody) => api.annotateTask(id, body),
+    onSuccess: (task, body) => {
+      upsertTask(qc, task);
+      if (body.labels) void qc.invalidateQueries({ queryKey: keys.labels });
+    },
   });
+}
+
+/** Etiquetas em uso, com contagem; atualizadas quando o app muda as etiquetas de uma tarefa. */
+export function useLabels() {
+  return useQuery({ queryKey: keys.labels, queryFn: () => api.labels(), staleTime: 30_000 });
 }
 
 export function useSubmitTask() {
