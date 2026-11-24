@@ -50,6 +50,8 @@ test("o Delegar mostra o custo e a duração típicos e atualiza ao trocar de ag
   const line = await dialog.findByText(/Normalmente custa/);
   expect(line.textContent).toMatch(/^Normalmente custa US\$\s0,40 \(até US\$\s1,20\) e leva 3\s?min.* — 18 tarefas parecidas, 94% concluídas$/);
   expect(estimateSpy).toHaveBeenLastCalledWith({ agent: "claude_code", model: null, preset_id: null, project: "p1" });
+  // 600 s no p90: com tempo máximo de 15 min não avisa; com o padrão "sem limite" também não.
+  expect(dialog.queryByText(/O tempo máximo pode cortar/)).toBeNull();
 
   fireEvent.click(dialog.getByRole("radio", { name: /Codex/ }));
   await waitFor(() => expect(estimateSpy).toHaveBeenLastCalledWith({ agent: "codex", model: null, preset_id: null, project: "p1" }));
