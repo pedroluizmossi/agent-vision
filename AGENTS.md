@@ -63,7 +63,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   checagem a cada 2 s) antes da fila; se ela falhar, a tarefa é cancelada sem abrir a CLI.
 - Fila por projeto: com `Limits.max_running` (`AV_MAX_RUNNING`), `Runner::run` espera uma vaga
   (`slot_for`: um `Semaphore` por projeto, FIFO) antes de abrir a CLI; cancelar quem espera não roda
-  nada. Subtarefas não entram na fila (o pai ocupa a vaga e as espera).
+  nada. Subtarefas não entram na fila (o pai ocupa a vaga e as espera). `Manager::start_now`
+  (`POST /api/tasks/{id}/start-now`, `av start`) marca a tarefa em `forced` e acorda o `Runner`
+  (`force_wake`), que pula horário, dependência, pausa e vaga.
 - `orchestration.rs`: ferramentas que um agent usa para delegar a outros (`delegate`, `wait`,
   `result`, `send`, `cancel`, `merge`, `discard`, `list_agents`). A tabela `TOOLS` é a fonte
   única: dela saem o JSON Schema do MCP e a extensão do Oh My Pi (`omp_extension.ts`, embutida

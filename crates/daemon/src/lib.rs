@@ -207,6 +207,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/{id}/export", get(export_task))
         .route("/api/tasks/{id}/tree", get(task_tree))
         .route("/api/tasks/{id}/cancel", post(cancel_task))
+        .route("/api/tasks/{id}/start-now", post(start_now))
         .route("/api/tasks/{id}/retry", post(retry_task))
         .route("/api/tasks/{id}/messages", post(send_message))
         .route("/api/tasks/{id}/review", get(task_review))
@@ -543,6 +544,13 @@ async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(bod
 /// Etiquetas em uso, com quantas tarefas têm cada uma.
 async fn labels(State(s): State<AppState>) -> Response {
     respond(s.manager.labels())
+}
+
+async fn start_now(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.start_now(id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
 }
 
 async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

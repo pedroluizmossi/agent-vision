@@ -66,7 +66,7 @@ import { TaskTree } from "./TaskTree";
 import { PinButton, TaskNotes } from "./TaskNotes";
 import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskCriteria } from "./TaskCriteria";
-import { WaitReason } from "./WaitReason";
+import { StartNowButton, WaitReason } from "./WaitReason";
 import { TaskLabels } from "./TaskLabels";
 import { Transcript } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
@@ -127,6 +127,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <StatusBadge status={task.status} className="text-sm" />
               <PinButton task={task} />
               <WaitReason task={task} className="text-sm" />
+              <StartNowButton task={task} />
             </div>
             <div className="text-muted-fg mt-2 flex flex-wrap items-center gap-2 text-sm">
               <AgentChip agent={task.agent} />

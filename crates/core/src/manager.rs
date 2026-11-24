@@ -71,6 +71,9 @@ struct Inner {
     store: Store,
     bus: broadcast::Sender<BusMessage>,
     running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
+    /// Tarefas na fila que o usuário mandou começar já, furando as esperas.
+    forced: Mutex<std::collections::HashSet<Uuid>>,
+    force_wake: tokio::sync::Notify,
     /// Caminhos explícitos das CLIs (env `AV_CLAUDE_BIN` / `AV_CODEX_BIN` ou testes).
     binaries: HashMap<AgentKind, PathBuf>,
     /// Onde ficam as worktrees das tarefas.
@@ -212,6 +215,8 @@ impl Manager {
                 store,
                 bus,
                 running: Mutex::new(HashMap::new()),
+                forced: Mutex::new(Default::default()),
+                force_wake: tokio::sync::Notify::new(),
                 binaries,
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
@@ -1411,6 +1416,18 @@ impl Manager {
         Ok(cancelled)
     }
 
+    /// Faz uma tarefa na fila começar já: ignora o horário, a tarefa anterior, a pausa do projeto e a
+    /// vaga da fila.
+    pub fn start_now(&self, id: Uuid) -> Result<()> {
+        let task = self.get_task(id)?;
+        if task.status != TaskStatus::Queued || !self.inner.running.lock().unwrap().contains_key(&id) {
+            return Err(ManagerError::NotRunning(id));
+        }
+        self.inner.forced.lock().unwrap().insert(id);
+        self.inner.force_wake.notify_waiters();
+        Ok(())
+    }
+
     /// Cancela a tarefa e, junto, todas as subtarefas que ainda rodam abaixo dela.
     pub fn cancel(&self, id: Uuid) -> Result<()> {
         let task = self.get_task(id)?;
@@ -1770,11 +1787,12 @@ impl Runner {
             self.set_waiting(Some(WaitReason::Schedule));
             loop {
                 let left = (at - Utc::now()).to_std().unwrap_or_default();
-                if left.is_zero() {
+                if left.is_zero() || self.forced() {
                     break;
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(left.min(Duration::from_secs(60))) => {}
+                    _ = self.mgr.inner.force_wake.notified() => {}
                     _ = &mut cancel => {
                         self.mgr.inner.running.lock().unwrap().remove(&id);
                         self.task.finished_at = Some(Utc::now());
@@ -1802,12 +1820,13 @@ impl Runner {
             return;
         }
         // Projeto pausado: espera retomar (ou o cancelamento) antes de disputar a vaga.
-        if self.mgr.paused_for(&self.task) {
+        if self.mgr.paused_for(&self.task) && !self.forced() {
             self.set_waiting(Some(WaitReason::Paused));
             let mut bus = self.mgr.subscribe();
-            while self.mgr.paused_for(&self.task) {
+            while self.mgr.paused_for(&self.task) && !self.forced() {
                 tokio::select! {
                     _ = bus.recv() => {}
+                    _ = self.mgr.inner.force_wake.notified() => {}
                     _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                     _ = &mut cancel => {
                         self.mgr.inner.running.lock().unwrap().remove(&id);
@@ -1821,18 +1840,26 @@ impl Runner {
             self.set_waiting(None);
         }
         // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
-        let _permit = match self.mgr.slot_for(&self.task) {
+        let _permit = match self.mgr.slot_for(&self.task).filter(|_| !self.forced()) {
             Some(slot) if slot.available_permits() == 0 => {
                 self.set_waiting(Some(WaitReason::Slot));
-                tokio::select! {
-                    permit = slot.acquire_owned() => permit.ok(),
-                    _ = &mut cancel => {
-                        self.mgr.inner.running.lock().unwrap().remove(&id);
-                        self.task.waiting = None;
-                        self.task.finished_at = Some(Utc::now());
-                        self.task.summary = Some("cancelada enquanto esperava na fila".into());
-                        self.set_status(TaskStatus::Cancelled);
-                        return;
+                loop {
+                    tokio::select! {
+                        permit = slot.clone().acquire_owned() => break permit.ok(),
+                        // Mandada começar já: roda fora da fila, sem vaga.
+                        _ = self.mgr.inner.force_wake.notified() => {
+                            if self.forced() {
+                                break None;
+                            }
+                        }
+                        _ = &mut cancel => {
+                            self.mgr.inner.running.lock().unwrap().remove(&id);
+                            self.task.waiting = None;
+                            self.task.finished_at = Some(Utc::now());
+                            self.task.summary = Some("cancelada enquanto esperava na fila".into());
+                            self.set_status(TaskStatus::Cancelled);
+                            return;
+                        }
                     }
                 }
             }
@@ -1848,6 +1875,7 @@ impl Runner {
             },
             None => None,
         };
+        self.mgr.inner.forced.lock().unwrap().remove(&id);
         let outcome = self.execute(program, &mut cancel).await;
         self.mgr.inner.running.lock().unwrap().remove(&id);
 
@@ -1886,6 +1914,9 @@ impl Runner {
         let mut bus = self.mgr.subscribe();
         let short = &dep.simple().to_string()[..8];
         loop {
+            if self.forced() {
+                return Ok(());
+            }
             match self.mgr.inner.store.get_task(dep) {
                 Ok(Some(task)) => match task.status {
                     TaskStatus::Completed => return Ok(()),
@@ -1899,6 +1930,7 @@ impl Runner {
             }
             tokio::select! {
                 _ = bus.recv() => {}
+                _ = self.mgr.inner.force_wake.notified() => {}
                 _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                 _ = &mut *cancel => return Err("cancelada enquanto esperava a tarefa anterior".into()),
             }
@@ -2033,6 +2065,10 @@ impl Runner {
         if changed {
             self.save();
         }
+    }
+
+    fn forced(&self) -> bool {
+        self.mgr.inner.forced.lock().unwrap().contains(&self.task.id)
     }
 
     fn set_waiting(&mut self, reason: Option<WaitReason>) {
