@@ -156,6 +156,10 @@ pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conve
 **Exportar**, na tela da tarefa, copia a conversa em Markdown (com as ferramentas ou só as
 mensagens) ou baixa o arquivo `.md`, com agent, modelo, custo, branch e resultado no topo.
 
+**Continuar como tarefa**, numa sessão local de um projeto cadastrado, cria uma tarefa do daemon
+que retoma aquela sessão (`--resume`) com uma nova instrução, na pasta da sessão e sem worktree.
+Daí em diante ela é uma tarefa como as outras: ao vivo, com custo, mensagens e notificações.
+
 **Abrir no terminal** (numa tarefa encerrada ou numa sessão local) abre a TUI interativa do
 agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex resume <id>`).
 O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
@@ -384,6 +388,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
 | GET    | `/tasks/{id}/export?tools=&thinking=` | a conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não) |
+| POST   | `/sessions/{agent}/{id}/continue` | continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?}`, retomando a sessão no primeiro turno |
 | GET    | `/tasks/{id}/tree`         | a tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`) |
 | GET    | `/tasks/{id}/events?after=`| eventos normalizados; `?tail=N` traz só os últimos N |
 | POST   | `/tasks/{id}/cancel`       | cancela a tarefa e as subtarefas (SIGTERM no grupo, SIGKILL após 5s) |

@@ -5,6 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import type { Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { OpenTerminalButton } from "@/components/TerminalView";
+import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
 import { useProjects } from "@/lib/daemon";
@@ -74,6 +75,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
               >
                 <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
               </Button>
+            )}
+            {session.cwd && project && (
+              <ContinueSessionDialog agent={session.agent} sessionId={session.id} cwd={session.cwd} />
             )}
             {session.cwd && (
               <OpenTerminalButton target={{ agent: session.agent, cwd: session.cwd, session_id: session.id }} />

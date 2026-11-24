@@ -179,6 +179,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions/{agent}/{id}", get(session_conversation))
+        .route("/api/sessions/{agent}/{id}/continue", post(continue_session))
         .route("/api/projects/{id}/base", get(project_file_base))
         .route("/api/tasks/{id}/base", get(task_file_base))
         .route("/api/projects/{id}/integrations", get(integrations::project_sources))
@@ -550,6 +551,57 @@ async fn session_conversation(
     }
 }
 
+#[derive(Deserialize)]
+struct ContinueBody {
+    prompt: String,
+    #[serde(default)]
+    autonomy: av_core::Autonomy,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
+    #[serde(default)]
+    role: Option<String>,
+}
+
+/// Continua uma sessão local da CLI como tarefa do daemon, na pasta da sessão.
+async fn continue_session(
+    State(s): State<AppState>,
+    Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
+    Json(body): Json<ContinueBody>,
+) -> Response {
+    let projects = match project_paths(&s) {
+        Ok(projects) => projects,
+        Err(err) => return manager_error(err),
+    };
+    let reader = s.sessions.clone();
+    let session = id.clone();
+    let cwd = match tokio::task::spawn_blocking(move || reader.session_cwd(projects, agent, &session)).await {
+        Ok(Some(cwd)) => cwd,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "sessão não encontrada nos projetos cadastrados"),
+        Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    };
+    let spec = TaskSpec {
+        agent,
+        prompt: body.prompt,
+        cwd,
+        role: body.role.filter(|r| !r.trim().is_empty()),
+        model: body.model.filter(|m| !m.trim().is_empty()),
+        effort: body.effort,
+        autonomy: body.autonomy,
+        isolated: false,
+        source: None,
+        preset_id: None,
+        instructions: None,
+        delegates_to: None,
+        max_cost_usd: None,
+    };
+    match s.manager.continue_session(spec, id) {
+        Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
 async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.project_changes(id).await)
 }
@@ -883,6 +935,8 @@ mod tests {
         assert_eq!((status, report["tasks"].clone()), (StatusCode::OK, json!(0)));
         let unknown = format!("/api/tasks/{}/export", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &unknown, None).await.0, StatusCode::NOT_FOUND);
+        let (status, _) = call(&app, Method::POST, "/api/sessions/codex/nao-existe/continue", Some(json!({ "prompt": "oi" }))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
         let run = format!("/api/templates/{}/run", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &run, None).await.0, StatusCode::NOT_FOUND);
     }

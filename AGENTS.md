@@ -61,7 +61,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `sessions.rs`: sessões locais das CLIs (`SessionReader`, exposto em `GET /api/sessions` e
   `GET /api/sessions/{agent}/{id}`). Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`),
   `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`, **só dentro dos projetos cadastrados**. É
-  somente leitura: nunca escreva nesses diretórios.
+  somente leitura: nunca escreva nesses diretórios. `session_cwd` acha a pasta de uma sessão para
+  `Manager::continue_session` (`POST /api/sessions/{agent}/{id}/continue`, `ContinueSessionDialog`).
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents

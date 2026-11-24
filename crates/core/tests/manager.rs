@@ -880,3 +880,20 @@ async fn limpeza_apaga_tarefas_antigas_com_subtarefas_e_poupa_revisao() {
     assert_eq!(mgr.prune(30, true, true).unwrap().tasks, 1);
     assert!(matches!(mgr.prune(0, false, true), Err(av_core::ManagerError::Invalid(_))));
 }
+
+#[tokio::test]
+async fn continuar_sessao_local_retoma_no_primeiro_turno() {
+    let bin = fake_claude(
+        r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $*\"}""#,
+    );
+    let mgr = manager(bin);
+    let task = mgr
+        .continue_session(TaskSpec { isolated: true, ..spec() }, "sess-local".into())
+        .unwrap();
+    assert_eq!(task.session_id.as_deref(), Some("sess-local"));
+    assert!(!task.spec.isolated);
+    let done = wait_terminal(&mgr, task.id).await;
+    assert!(done.summary.unwrap().contains("--resume sess-local"));
+    assert!(matches!(mgr.continue_session(spec(), " ".into()), Err(av_core::ManagerError::Invalid(_))));
+}
