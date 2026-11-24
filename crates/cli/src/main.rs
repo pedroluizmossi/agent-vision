@@ -86,6 +86,18 @@ enum Command {
         #[arg(short, long)]
         follow: bool,
     },
+    /// Apaga as tarefas encerradas há mais de N dias, com subtarefas, eventos e worktrees.
+    Prune {
+        /// Idade mínima, em dias, contada do fim da tarefa.
+        #[arg(short, long, default_value_t = 30)]
+        days: u32,
+        /// Inclui as tarefas que ainda aguardam revisão (a worktree é descartada).
+        #[arg(long)]
+        include_review: bool,
+        /// Só conta o que seria apagado.
+        #[arg(short = 'n', long)]
+        dry_run: bool,
+    },
     /// Busca texto nos prompts, resultados e conversas das tarefas.
     Search {
         #[arg(required = true, num_args = 1..)]
@@ -207,6 +219,14 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             render::created(&task);
             if follow {
                 return follow_task(&client, task.id).await;
+            }
+        }
+        Command::Prune { days, include_review, dry_run } => {
+            let report = client.prune(days, include_review, dry_run).await?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                println!("{}", render::prune_text(&report, days));
             }
         }
         Command::Search { query, limit } => {
@@ -403,6 +423,14 @@ mod tests {
         let cli = parse(&["--json", "diff", "1f81"]).unwrap();
         assert!(cli.json);
         assert!(matches!(cli.command, Command::Diff { stat: false, .. }));
+    }
+
+    #[test]
+    fn prune_tem_padroes_seguros() {
+        let cli = parse(&["prune"]).unwrap();
+        assert!(matches!(cli.command, Command::Prune { days: 30, include_review: false, dry_run: false }));
+        let cli = parse(&["prune", "-d", "7", "-n", "--include-review"]).unwrap();
+        assert!(matches!(cli.command, Command::Prune { days: 7, include_review: true, dry_run: true }));
     }
 
     #[test]

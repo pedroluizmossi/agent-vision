@@ -62,6 +62,7 @@ av diff 1f81                             # diff colorido da worktree contra o co
 av diff 1f81 --stat                      # só o resumo por arquivo
 av merge 1f81                            # mescla na branch atual do projeto e remove a worktree
 av discard 1f81                          # joga fora a worktree e a branch av/<id>
+av prune -d 30 -n                        # conta tarefas encerradas há mais de 30 dias (sem -n, apaga)
 av search login quebrado                 # busca em prompts, resultados e conversas
 av tree 1f81                             # árvore de delegação com status, custo e custo total
 av ps -a --json                          # --json em ps, show, tree, diff e logs (logs -f sai em JSONL)
@@ -169,6 +170,11 @@ Com `AV_MAX_RUNNING=N`, cada projeto (ou pasta fora de projetos) roda no máximo
 usuário ao mesmo tempo; as outras ficam em **Na fila** até uma vaga abrir, na ordem de envio, e
 podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entram na fila (elas
 seguem os limites de orquestração). O valor em uso aparece em **Configurações → Sistema**.
+
+Em **Configurações → Manutenção**, escolha a idade (7, 30, 90 ou 180 dias desde o fim) e
+**Contar tarefas antigas**; o botão **Apagar** aparece com o total e remove as tarefas do usuário,
+as subtarefas, o histórico e as worktrees. Tarefas rodando nunca são tocadas, e as que aguardam
+revisão só entram se você marcar. Na CLI: `av prune -d 30` (`-n` só conta).
 
 O app avisa quando uma tarefa termina ou falha: notificação do sistema se a janela estiver fora
 de foco, ou um aviso dentro do app se você estiver em outra tela. Em **Configurações →
@@ -358,6 +364,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
+| POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |
 | GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |
 | PUT/DELETE | `/templates/{id}`      | substitui ou apaga um modelo                |
 | POST   | `/templates/{id}/run`      | envia uma tarefa a partir do modelo `{project_id?}` (sem projeto, usa o do modelo) |

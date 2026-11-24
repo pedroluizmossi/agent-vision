@@ -355,6 +355,22 @@ impl Store {
         Ok(counts)
     }
 
+    /// Tarefas do usuário (sem pai) encerradas antes de `before`. As que aguardam revisão só
+    /// entram com `include_review`.
+    pub fn prune_candidates(&self, before: DateTime<Utc>, include_review: bool) -> anyhow::Result<Vec<Task>> {
+        let conn = self.conn();
+        let review = if include_review { String::new() } else { format!(" AND NOT {IN_REVIEW}") };
+        let mut stmt = conn.prepare(&format!(
+            "SELECT data FROM tasks
+             WHERE status IN ('completed', 'failed', 'cancelled')
+               AND json_extract(data, '$.parent_id') IS NULL
+               AND julianday(ifnull(json_extract(data, '$.finished_at'), created_at)) < julianday(?1){review}
+             ORDER BY created_at"
+        ))?;
+        let rows = stmt.query_map([before.to_rfc3339()], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
     /// Apaga a tarefa e seus eventos. Retorna `false` se ela não existia.
     pub fn delete_task(&self, id: Uuid) -> anyhow::Result<bool> {
         let mut conn = self.conn();

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use av_core::{
-    AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, SearchResult, Task, TaskEvent, TaskReview, TaskSpec, TaskStatus,
+    AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, PruneReport, SearchResult, Task, TaskEvent, TaskReview, TaskSpec, TaskStatus,
 };
 use futures_util::StreamExt;
 use reqwest::{Response, StatusCode};
@@ -185,6 +185,12 @@ impl Client {
     /// Joga fora a worktree e a branch da tarefa.
     pub async fn discard_worktree(&self, id: Uuid) -> anyhow::Result<Task> {
         self.post(&format!("/tasks/{id}/worktree/discard"), None::<&()>).await
+    }
+
+    /// Apaga (ou, com `dry_run`, conta) as tarefas encerradas há mais de `days` dias.
+    pub async fn prune(&self, days: u32, include_review: bool, dry_run: bool) -> anyhow::Result<PruneReport> {
+        let body = serde_json::json!({ "days": days, "include_review": include_review, "dry_run": dry_run });
+        self.post("/tasks/prune", Some(&body)).await
     }
 
     /// Busca de texto em tarefas e conversas.

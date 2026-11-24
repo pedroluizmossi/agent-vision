@@ -125,6 +125,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `src/test/code-editor-stub.tsx`), `Transcript`, `DelegateDialog`, `WorkItems` (seletor e link
   de issue/work item), `SettingsDialog` (com `IntegrationsSettings`),
   `AddProjectDialog`, `CommandPalette` (paleta `Ctrl+K` e ajuda de atalhos; diálogos com gatilho próprio abrem por `useCommand`/`runCommand` de `lib/commands.ts`), `Dashboard` (tela inicial), `TemplatesDialog` (modelos de tarefa, aberto pela paleta; `DelegateDialog` salva e aplica modelos), `SearchView` (tela `#/search?q=`, `GET /api/search`), `UsageView` (tela `#/usage`: custo e tarefas por dia, agregados em `lib/usage.ts` a partir de `GET /api/stats/usage`) e `Board` (quadro kanban; colunas, filtros e regras de soltar em `src/lib/board.ts`).
+  A aba Manutenção (`MaintenancePanel`) limpa tarefas antigas por `POST /api/tasks/prune`.
   A aba Sistema do `SettingsDialog` é só leitura e vem de `GET /api/system`; não entra em
   `av.settings`.
   `PresetsDialog` (botão no cabeçalho) cria e edita presets pela API; no `DelegateDialog`, o
