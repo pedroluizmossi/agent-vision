@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
+import { toast } from "@ui-sdk/react/toast";
 import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
 import { createAppRouter } from "@/router";
@@ -221,4 +222,41 @@ test("a aba Sistema avisa quando o daemon não responde", async () => {
     expect(within(dialog).getByText("Estado", { selector: "dt" }).nextElementSibling?.textContent).toBe("daemon offline"),
   );
   expect(within(dialog).queryByText("Versão")).toBeNull();
+});
+
+test("a aba Notificações salva quais eventos avisam, onde, o som e testa o aviso com o rascunho", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", notifications: true }));
+  const success = vi.spyOn(toast, "success");
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Notificações" }));
+
+  const box = (name: string) => dialog.getByRole("checkbox", { name });
+  const subtasks = "Avisar também de subtarefas delegadas por outros agents";
+  expect(box("Termina").getAttribute("aria-checked")).toBe("true");
+  expect(box("É cancelada").getAttribute("aria-checked")).toBe("false");
+  expect(box(subtasks).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(box("É cancelada"));
+  fireEvent.click(box("Termina"));
+  fireEvent.click(box(subtasks));
+  fireEvent.click(box("Tocar um som curto"));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Onde avisar" })).getByRole("radio", { name: "Só no app" }));
+
+  fireEvent.click(dialog.getByRole("button", { name: "Testar notificação" }));
+  expect(success).toHaveBeenCalledWith("Notificação de teste", expect.anything());
+
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
+  expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({
+    notifications: true,
+    notifyCompleted: false,
+    notifyFailed: true,
+    notifyCancelled: true,
+    notifyReview: true,
+    notifySubtasks: true,
+    notifyChannel: "app",
+    notifySound: true,
+  });
 });
