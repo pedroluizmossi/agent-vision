@@ -52,6 +52,7 @@ import { Markdown } from "./Content";
 import { ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./TerminalView";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
+import { TaskTree } from "./TaskTree";
 import { Transcript } from "./Transcript";
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
@@ -84,7 +85,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const worktreeClosed = worktree != null && worktree.state !== "active";
   const chatErrorKey = taskChatErrorKey(chat.error);
   const tree = useTaskTree(task).data ?? [];
-  const subtasks = tree.filter((other) => other.parent_id === task.id);
   const below = descendants(tree, task.id);
   // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
   const treeCost = below.reduce((sum, other) => sum + (other.cost_usd ?? 0), task.cost_usd ?? 0);
@@ -222,34 +222,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           )}
         </dl>
 
-        {subtasks.length > 0 && (
-          <Collapsible defaultOpen>
-            <CollapsibleTrigger className="h-auto border-0 bg-transparent px-0 text-sm font-medium">
-              {t("task.subtasks", { count: subtasks.length })}
-            </CollapsibleTrigger>
-            <CollapsiblePanel className="mt-2">
-              <ul aria-label={t("task.subtasks.label")} className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
-                {subtasks.map((sub) => (
-                  <li key={sub.id}>
-                    <Link
-                      to="/tasks/$taskId"
-                      params={{ taskId: sub.id }}
-                      search={(s) => s}
-                      className="border-line hover:bg-muted flex items-center gap-3 rounded-lg border px-3 py-2 text-sm"
-                    >
-                      <AgentChip agent={sub.agent} />
-                      <span className="min-w-0 flex-1 truncate">
-                        {sub.role && <span className="font-medium capitalize">{sub.role}: </span>}
-                        <span className="text-muted-fg">{sub.prompt}</span>
-                      </span>
-                      <StatusBadge status={sub.status} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </CollapsiblePanel>
-          </Collapsible>
-        )}
+        <TaskTree task={task} tasks={tree} />
 
         {isTerminal(task.status) && task.summary && (
           <Collapsible defaultOpen>

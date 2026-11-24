@@ -385,7 +385,7 @@ test("presets são criados e editados no diálogo próprio", async () => {
   );
 });
 
-test("a tarefa mostra as subtarefas que delegou e o custo somado", async () => {
+test("a tarefa mostra a árvore que delegou e o custo somado", async () => {
   const child: Task = {
     ...task, id: "filha", role: "implementador", prompt: "crie o arquivo", agent: "codex",
     status: "running", finished_at: null, cost_usd: 0.2, parent_id: task.id, root_id: task.id,
@@ -395,13 +395,14 @@ test("a tarefa mostra as subtarefas que delegou e o custo somado", async () => {
   vi.spyOn(api, "taskTree").mockResolvedValue([task, child, grandchild]);
   renderApp();
 
-  // Só as diretas entram na lista; o custo soma a árvore inteira abaixo da tarefa.
-  const list = await screen.findByRole("list", { name: "Subtarefas delegadas por esta tarefa" });
-  const links = within(list).getAllByRole("link");
-  expect(links).toHaveLength(1);
+  // A árvore mostra filhos e netos; o custo soma a árvore inteira abaixo da tarefa.
+  const tree = await screen.findByRole("tree", { name: "Árvore de delegação" });
+  await waitFor(() => expect(within(tree).getAllByRole("link")).toHaveLength(2));
+  const links = within(tree).getAllByRole("link");
   expect(links[0].textContent).toContain("implementador");
   expect(links[0].textContent).toContain("crie o arquivo");
   expect(links[0].getAttribute("href")).toContain("/tasks/filha");
+  expect(links[1].getAttribute("href")).toContain("/tasks/neta");
   expect(screen.getByText("Custo com subtarefas").nextElementSibling?.textContent).toContain("0,50");
   // Na barra lateral a subtarefa vem marcada.
   expect(await screen.findByText("subtarefa")).toBeTruthy();
