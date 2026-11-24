@@ -195,7 +195,7 @@ custo dos últimos 30 dias, as tarefas ativas e as terminadas há pouco, as sess
 de tarefa ligados ao projeto, com atalhos para o quadro e para delegar ali. **Commits recentes** mostra o histórico da branch atual e marca os commits que vieram de tarefas mescladas, com link para cada tarefa.
 
 **Todas as tarefas** (`#/tasks`, pela paleta de comandos) é uma tabela com data, estado, agent, tempo e
-custo, ordenável por coluna (a escolha fica em `av.taskTable`), com as subtarefas opcionais e
+custo, ordenável por coluna, com busca por prompt, função ou id e período (as escolhas ficam em `av.taskTable`), com as subtarefas opcionais e
 "carregar mais" para as antigas.
 
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, um cartão por
