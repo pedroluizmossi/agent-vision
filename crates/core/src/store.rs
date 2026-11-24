@@ -9,7 +9,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult};
+use crate::model::{AgentKind, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
@@ -199,6 +199,11 @@ impl Store {
                  data TEXT NOT NULL
              );
              CREATE TABLE IF NOT EXISTS presets (
+                 id   TEXT PRIMARY KEY,
+                 name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                 data TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS templates (
                  id   TEXT PRIMARY KEY,
                  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
                  data TEXT NOT NULL
@@ -421,6 +426,33 @@ impl Store {
 
     pub fn delete_preset(&self, id: Uuid) -> anyhow::Result<bool> {
         Ok(self.conn().execute("DELETE FROM presets WHERE id = ?1", [id.to_string()])? > 0)
+    }
+
+    pub fn list_templates(&self) -> anyhow::Result<Vec<TaskTemplate>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT data FROM templates ORDER BY name COLLATE NOCASE")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
+    /// Grava o modelo. Retorna `false` se outro modelo já usa o nome.
+    pub fn save_template(&self, template: &TaskTemplate) -> anyhow::Result<bool> {
+        let saved = self.conn().execute(
+            "INSERT INTO templates (id, name, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, data = excluded.data",
+            params![template.id.to_string(), template.input.name, serde_json::to_string(template)?],
+        );
+        match saved {
+            Ok(_) => Ok(true),
+            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
+                Ok(false)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn delete_template(&self, id: Uuid) -> anyhow::Result<bool> {
+        Ok(self.conn().execute("DELETE FROM templates WHERE id = ?1", [id.to_string()])? > 0)
     }
 
     /// Marca feita uma única vez por banco; `true` só na primeira chamada com a chave.

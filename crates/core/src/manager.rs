@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use crate::model::{SearchResult, UsageRow};
+use crate::model::{SearchResult, TaskTemplate, TemplateInput, UsageRow};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot};
@@ -41,6 +41,8 @@ pub enum ManagerError {
     ProjectNotFound(Uuid),
     #[error("preset não encontrado: {0}")]
     PresetNotFound(Uuid),
+    #[error("modelo de tarefa não encontrado: {0}")]
+    TemplateNotFound(Uuid),
     #[error("{0}")]
     Conflict(String),
     #[error(transparent)]
@@ -671,6 +673,96 @@ impl Manager {
         }
         self.publish(BusMessage::PresetsChanged);
         Ok(())
+    }
+
+    pub fn templates(&self) -> Result<Vec<TaskTemplate>> {
+        Ok(self.inner.store.list_templates()?)
+    }
+
+    /// Cria o modelo ou, com `id`, substitui o que existe.
+    pub fn save_template(&self, id: Option<Uuid>, input: TemplateInput) -> Result<TaskTemplate> {
+        let existing = match id {
+            Some(id) => Some(
+                self.templates()?
+                    .into_iter()
+                    .find(|t| t.id == id)
+                    .ok_or(ManagerError::TemplateNotFound(id))?,
+            ),
+            None => None,
+        };
+        let name = input.name.trim().to_owned();
+        if name.is_empty() || name.chars().count() > 60 {
+            return Err(ManagerError::Invalid("o nome do modelo precisa ter de 1 a 60 caracteres".into()));
+        }
+        if input.prompt.trim().is_empty() {
+            return Err(ManagerError::Invalid("o modelo precisa de instruções".into()));
+        }
+        let text = |value: Option<String>| value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let effort = text(input.effort);
+        if effort.as_deref().is_some_and(|e| !crate::model::valid_effort(e)) {
+            return Err(ManagerError::Invalid("esforço inválido".into()));
+        }
+        let now = Utc::now();
+        let template = TaskTemplate {
+            id: id.unwrap_or_else(Uuid::new_v4),
+            input: TemplateInput {
+                name,
+                role: text(input.role),
+                model: text(input.model),
+                effort,
+                ..input
+            },
+            created_at: existing.map_or(now, |t| t.created_at),
+            updated_at: now,
+        };
+        if !self.inner.store.save_template(&template)? {
+            return Err(ManagerError::Conflict(format!("já existe um modelo chamado {}", template.input.name)));
+        }
+        self.publish(BusMessage::TemplatesChanged);
+        Ok(template)
+    }
+
+    pub fn delete_template(&self, id: Uuid) -> Result<()> {
+        if !self.inner.store.delete_template(id)? {
+            return Err(ManagerError::TemplateNotFound(id));
+        }
+        self.publish(BusMessage::TemplatesChanged);
+        Ok(())
+    }
+
+    /// Envia uma tarefa a partir do modelo, no projeto dele ou em `project`.
+    pub fn run_template(&self, id: Uuid, project: Option<Uuid>) -> Result<Task> {
+        let template = self
+            .templates()?
+            .into_iter()
+            .find(|t| t.id == id)
+            .ok_or(ManagerError::TemplateNotFound(id))?;
+        let input = template.input;
+        let project_id = project
+            .or(input.project_id)
+            .ok_or_else(|| ManagerError::Invalid("escolha um projeto para rodar o modelo".into()))?;
+        let project = self
+            .projects()?
+            .into_iter()
+            .find(|p| p.id == project_id)
+            .ok_or(ManagerError::ProjectNotFound(project_id))?;
+        // Preset apagado depois de salvar o modelo: segue sem ele, com a função livre.
+        let preset_id = input.preset_id.filter(|id| self.presets().is_ok_and(|all| all.iter().any(|p| p.id == *id)));
+        self.submit(TaskSpec {
+            agent: input.agent,
+            prompt: input.prompt,
+            cwd: project.path,
+            role: if preset_id.is_some() { None } else { input.role },
+            model: input.model,
+            effort: input.effort,
+            autonomy: input.autonomy,
+            isolated: input.isolated,
+            source: None,
+            preset_id,
+            instructions: None,
+            delegates_to: None,
+            max_cost_usd: None,
+        })
     }
 
     /// Presets para os quais a tarefa pode delegar: todos, se ela for livre.

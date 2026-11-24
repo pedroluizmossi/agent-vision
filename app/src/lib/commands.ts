@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 // Ações que a paleta e os atalhos disparam em componentes que guardam o próprio estado
 // (diálogos com gatilho próprio). Só sinaliza: nada aqui guarda dado do daemon.
-export type AppCommand = "delegate" | "presets" | "settings" | "toggle-sidebar" | "shortcuts";
+export type AppCommand = "delegate" | "presets" | "settings" | "toggle-sidebar" | "shortcuts" | "templates";
 
 const EVENT = "av:command";
 

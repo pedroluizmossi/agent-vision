@@ -266,6 +266,16 @@ Como funciona:
 - O nome é único, sem diferenciar maiúsculas, e não pode ser o de um agent (`claude`, `codex`,
   `omp`).
 
+## Modelos de tarefa
+
+Um modelo guarda um envio que se repete (rodar os testes, revisar o último commit): prompt, agent
+ou preset, modelo, esforço, autonomia, worktree e projeto. Em **Delegar tarefa**, **Salvar como
+modelo** grava o formulário com um nome (o mesmo nome substitui o modelo), e **Usar modelo**
+preenche o formulário a partir de um modelo para ajustar antes de enviar. Na paleta de comandos
+(`Ctrl+K`), **Rodar "…"** envia o modelo com um clique, no projeto dele ou, se ele não fixar um,
+no último projeto usado; **Modelos de tarefa** lista, roda e exclui. Os modelos ficam no banco do
+daemon (tabela `templates`). Um preset apagado depois de salvar o modelo deixa de ser usado.
+
 ## Orquestração entre agents
 
 Uma tarefa pode delegar subtarefas a outros agents. Toda tarefa com autonomia `edit` ou `full`
@@ -343,6 +353,9 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
+| GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |
+| PUT/DELETE | `/templates/{id}`      | substitui ou apaga um modelo                |
+| POST   | `/templates/{id}/run`      | envia uma tarefa a partir do modelo `{project_id?}` (sem projeto, usa o do modelo) |
 | GET    | `/search?q=&limit=&project=` | busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003` |
 | GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?}`; com `preset_id`, a função, as instruções e os limites vêm do preset |

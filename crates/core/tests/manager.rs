@@ -743,3 +743,60 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","tot
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn modelo_de_tarefa_salva_e_roda_no_projeto() {
+    let bin = fake_claude(
+        r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"feito: $prompt\"}""#,
+    );
+    let mgr = manager(bin);
+    let dir = std::env::temp_dir().join(format!("av-tpl-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    let input = av_core::TemplateInput {
+        name: "  Rodar testes ".into(),
+        agent: AgentKind::ClaudeCode,
+        prompt: "rode os testes".into(),
+        project_id: None,
+        preset_id: Some(Uuid::new_v4()),
+        role: Some(" testador ".into()),
+        model: Some("".into()),
+        effort: None,
+        autonomy: Autonomy::ReadOnly,
+        isolated: false,
+    };
+    let mut rx = mgr.subscribe();
+    let template = mgr.save_template(None, input.clone()).unwrap();
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::TemplatesChanged));
+    assert_eq!(template.input.name, "Rodar testes");
+    assert_eq!(template.input.role.as_deref(), Some("testador"));
+    assert_eq!(template.input.model, None);
+    assert!(matches!(
+        mgr.save_template(None, av_core::TemplateInput { name: "rodar TESTES".into(), ..input.clone() }),
+        Err(av_core::ManagerError::Conflict(_))
+    ));
+    assert!(matches!(
+        mgr.save_template(None, av_core::TemplateInput { prompt: " ".into(), name: "x".into(), ..input.clone() }),
+        Err(av_core::ManagerError::Invalid(_))
+    ));
+
+    // Sem projeto no modelo nem no pedido, não roda.
+    assert!(matches!(mgr.run_template(template.id, None), Err(av_core::ManagerError::Invalid(_))));
+    let task = mgr.run_template(template.id, Some(project.id)).unwrap();
+    assert_eq!(task.spec.cwd, project.path);
+    // O preset sumiu: a tarefa segue com a função livre.
+    assert_eq!(task.spec.preset_id, None);
+    assert_eq!(task.spec.role.as_deref(), Some("testador"));
+    assert_eq!(wait_terminal(&mgr, task.id).await.summary.as_deref(), Some("feito: rode os testes"));
+
+    let updated = mgr
+        .save_template(Some(template.id), av_core::TemplateInput { project_id: Some(project.id), ..input })
+        .unwrap();
+    assert_eq!(updated.created_at, template.created_at);
+    assert_eq!(mgr.run_template(template.id, None).unwrap().spec.cwd, project.path);
+    mgr.delete_template(template.id).unwrap();
+    assert!(mgr.templates().unwrap().is_empty());
+    assert!(matches!(mgr.run_template(template.id, None), Err(av_core::ManagerError::TemplateNotFound(_))));
+    std::fs::remove_dir_all(dir).ok();
+}

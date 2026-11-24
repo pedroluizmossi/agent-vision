@@ -178,6 +178,42 @@ pub struct PresetInput {
     pub max_cost_usd: Option<f64>,
 }
 
+/// Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo
+/// para rodar de novo com um clique.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskTemplate {
+    pub id: Uuid,
+    /// Inclui o nome, único sem diferenciar maiúsculas.
+    #[serde(flatten)]
+    pub input: TemplateInput,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// O que o usuário edita num modelo de tarefa.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TemplateInput {
+    #[serde(default)]
+    pub name: String,
+    pub agent: AgentKind,
+    pub prompt: String,
+    /// Projeto padrão; rodar o modelo pode escolher outro.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
+    #[serde(default)]
+    pub preset_id: Option<Uuid>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub autonomy: Autonomy,
+    #[serde(default)]
+    pub isolated: bool,
+}
+
 /// Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkItemRef {
@@ -380,6 +416,7 @@ pub enum BusMessage {
     TaskDeleted(Uuid),
     ProjectsChanged,
     PresetsChanged,
+    TemplatesChanged,
 }
 
 /// Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.

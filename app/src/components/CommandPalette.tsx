@@ -29,6 +29,8 @@ import {
   HistoryIcon,
   HouseIcon,
   KeyboardIcon,
+  LayoutTemplateIcon,
+  PlayIcon,
   PanelLeftIcon,
   PlusIcon,
   SearchIcon,
@@ -38,7 +40,8 @@ import {
 } from "lucide-react";
 import { AGENT_LABEL } from "@/api";
 import { StatusBadge } from "@/components/StatusBadge";
-import { useProjects, useTasks } from "@/lib/daemon";
+import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
+import { TemplatesDialog, useLaunchTemplate } from "@/components/TemplatesDialog";
 import {
   SHORTCUTS,
   createSequenceMatcher,
@@ -64,6 +67,8 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
   const [query, setQuery] = useState("");
   const projects = useProjects().data ?? [];
   const tasks = useTasks().data ?? [];
+  const templates = useTemplates().data ?? [];
+  const { launch } = useLaunchTemplate();
   const recent = useMemo(() => tasks.filter((task) => !task.parent_id).slice(0, RECENT_TASKS), [tasks]);
 
   useCommand("shortcuts", () => setHelpOpen(true));
@@ -84,6 +89,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
   ];
   const actions: Action[] = [
     { value: "cmd:delegate", label: t("palette.delegate"), icon: PlusIcon, keywords: ["new", "nova", "task"], keys: keysOf("delegate") },
+    { value: "cmd:templates", label: t("templates.title"), icon: LayoutTemplateIcon, keywords: ["template", "modelo"] },
     { value: "cmd:presets", label: t("presets.title"), icon: BotIcon, keywords: ["preset"] },
     { value: "cmd:settings", label: t("settings.title"), icon: SettingsIcon, keywords: ["preferences", "preferências"] },
     { value: "cmd:toggle-sidebar", label: t("palette.toggleSidebar"), icon: PanelLeftIcon, keys: keysOf("toggleSidebar") },
@@ -99,7 +105,10 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
       setTimeout(() => (id === "shortcuts" ? setHelpOpen(true) : runCommand(id as AppCommand)), 0);
     } else if (kind === "project") void navigate({ to: "/board/$projectId", params: { projectId: id } });
     else if (kind === "task") void navigate({ to: "/tasks/$taskId", params: { taskId: id } });
-    else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
+    else if (kind === "template") {
+      const template = templates.find((tpl) => tpl.id === id);
+      if (template) void launch(template);
+    } else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
   };
 
   const apple = isApple();
@@ -151,6 +160,19 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
                 <CommandGroupLabel>{t("palette.group.actions")}</CommandGroupLabel>
                 {actions.map(item)}
               </CommandGroup>
+              {templates.length > 0 && <CommandSeparator />}
+              {templates.length > 0 && (
+                <CommandGroup>
+                  <CommandGroupLabel>{t("templates.group")}</CommandGroupLabel>
+                  {templates.map((template) => (
+                    <CommandItem key={template.id} value={`template:${template.id}`} label={template.name}
+                      keywords={[template.prompt.slice(0, 200)]}>
+                      <CommandItemIcon><PlayIcon aria-hidden /></CommandItemIcon>
+                      <span className="min-w-0 flex-1 truncate">{t("templates.runItem", { name: template.name })}</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
               {projects.length > 0 && <CommandSeparator />}
               {projects.length > 0 && (
                 <CommandGroup>
@@ -182,6 +204,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
           </Command>
         </DialogContent>
       </Dialog>
+      <TemplatesDialog />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} enabled={keyboardShortcuts} />
     </>
   );

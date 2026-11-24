@@ -191,6 +191,7 @@ export type BusMessage =
   | { kind: "task_deleted"; data: string }
   | { kind: "projects_changed" }
   | { kind: "presets_changed" }
+  | { kind: "templates_changed" }
   | { kind: "resync" };
 
 export interface Project {
@@ -327,6 +328,27 @@ export interface UsageRow {
   duration_s: number;
 }
 
+/** Modelo de tarefa: um envio que se repete, rodado com um clique. Espelha `TemplateInput`. */
+export interface TemplateInput {
+  name: string;
+  agent: AgentKind;
+  prompt: string;
+  project_id: string | null;
+  preset_id: string | null;
+  role: string | null;
+  model: string | null;
+  effort: string | null;
+  autonomy: Autonomy;
+  isolated: boolean;
+}
+
+/** Espelha `TaskTemplate` (os campos de `TemplateInput` vêm achatados). */
+export interface TaskTemplate extends TemplateInput {
+  id: string;
+  created_at: string;
+  updated_at: string;
+}
+
 /** Trecho de uma tarefa encontrada pela busca; o que casou fica entre `\u0002` e `\u0003`. */
 export interface SearchHit {
   seq: number;
@@ -390,6 +412,15 @@ export const api = {
     request<UsageRow[]>(`/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}`),
   search: (q: string, limit = 50, signal?: AbortSignal) =>
     request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
+  templates: () => request<TaskTemplate[]>("/templates"),
+  createTemplate: (input: TemplateInput) =>
+    request<TaskTemplate>("/templates", { method: "POST", body: JSON.stringify(input) }),
+  updateTemplate: (id: string, input: TemplateInput) =>
+    request<TaskTemplate>(`/templates/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  deleteTemplate: (id: string) => request<void>(`/templates/${id}`, { method: "DELETE" }),
+  /** Roda o modelo no projeto dele ou em `projectId`. */
+  runTemplate: (id: string, projectId?: string | null) =>
+    request<Task>(`/templates/${id}/run`, { method: "POST", body: JSON.stringify({ project_id: projectId ?? null }) }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
