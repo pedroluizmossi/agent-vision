@@ -29,6 +29,7 @@ import {
   SearchIcon,
   SquareIcon,
   TagIcon,
+  TimerIcon,
   Trash2Icon,
   WrenchIcon,
   XIcon,
@@ -606,6 +607,7 @@ function TaskCard({
   const review = useTaskReview(task.id, column === "review", 30_000).data;
   const worktree = task.worktree;
   const price = cost(task.cost_usd);
+  const ran = duration(task, now);
   const open = () => navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
   const ActivityIcon = activity?.kind === "tool" ? WrenchIcon : activity?.kind === "thinking" ? BrainIcon : MessageSquareIcon;
 
@@ -762,8 +764,15 @@ function TaskCard({
           </span>
         )}
         {price && <span className="shrink-0 tabular-nums">{price}</span>}
+        {stopped && task.started_at && (
+          <span className="inline-flex shrink-0 items-center gap-1 tabular-nums" title={t("board.ranFor", { duration: ran })}>
+            <TimerIcon aria-hidden className="size-3" />
+            <span className="sr-only">{t("board.ranFor", { duration: ran })}</span>
+            <span aria-hidden>{ran}</span>
+          </span>
+        )}
         <span className="ml-auto shrink-0 tabular-nums">
-          {stopped ? relative(task.finished_at ?? task.created_at, now) : duration(task, now)}
+          {stopped ? relative(task.finished_at ?? task.created_at, now) : ran}
         </span>
       </p>
     </BoardCard>
