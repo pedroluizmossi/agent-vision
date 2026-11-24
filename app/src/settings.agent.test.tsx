@@ -62,6 +62,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
     });
   const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
 
+  await run(option("Contagem no título da janela", "Desligado"));
   openTab("Aparência");
   for (const [ref, label] of [
     ["Modo", "Escuro"],
@@ -86,6 +87,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   expect(JSON.parse(localStorage.getItem("av.settings")!).openFiles).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
   expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).titleCounts).toBe(false);
   const appearance = {
     "data-av-theme": "dark",
     "data-av-preset": "contrast",
@@ -272,4 +274,19 @@ test("a aba Notificações salva quais eventos avisam, onde, o som e testa o avi
     notifySound: true,
     costAlertUsd: 2.5,
   });
+});
+
+test("contagem no título da janela segue a preferência", async () => {
+  setupDaemon();
+  vi.mocked(api.taskCounts).mockResolvedValue({ queued: 0, running: 2, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", titleCounts: false }));
+  const app = renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  await waitFor(() => expect(api.taskCounts).toHaveBeenCalled());
+  expect(document.title).toBe("agent-vision");
+  app.unmount();
+
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  await waitFor(() => expect(document.title).toBe("(2 ▶) agent-vision"));
 });

@@ -11,12 +11,16 @@ export type SidebarState = {
   collapsed: Record<string, boolean>;
   /** Filtro de agent das sessões locais. */
   agent: string;
+  /** Mostra só as tarefas fixadas (combina com o filtro de estado da URL). */
+  pinnedOnly: boolean;
+  /** Etiqueta escolhida no filtro das tarefas; `null` mostra todas. */
+  label: string | null;
   /** Última tela aberta (caminho + busca do router), para reabrir onde parou. */
   last: string | null;
 };
 
 const KEY = "av.sidebar";
-const DEFAULT: SidebarState = { open: {}, collapsed: {}, agent: "all", last: null };
+const DEFAULT: SidebarState = { open: {}, collapsed: {}, agent: "all", pinnedOnly: false, label: null, last: null };
 
 function record(value: unknown): Record<string, boolean> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -31,6 +35,8 @@ function load(): SidebarState {
       open: record(saved.open),
       collapsed: record(saved.collapsed),
       agent: typeof saved.agent === "string" ? saved.agent : DEFAULT.agent,
+      pinnedOnly: saved.pinnedOnly === true,
+      label: typeof saved.label === "string" && saved.label.trim() ? saved.label : null,
       last: typeof saved.last === "string" && saved.last.startsWith("/") ? saved.last : null,
     };
   } catch {
@@ -91,6 +97,14 @@ export function setSectionCollapsed(key: string, collapsed: boolean) {
 
 export function setSessionAgent(agent: string) {
   updateSidebarState((s) => (s.agent === agent ? s : { ...s, agent }));
+}
+
+export function setTaskPinnedOnly(pinnedOnly: boolean) {
+  updateSidebarState((s) => (s.pinnedOnly === pinnedOnly ? s : { ...s, pinnedOnly }));
+}
+
+export function setTaskLabel(label: string | null) {
+  updateSidebarState((s) => (s.label === label ? s : { ...s, label }));
 }
 
 export function setLastLocation(last: string) {
