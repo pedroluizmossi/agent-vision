@@ -328,6 +328,14 @@ export interface UsageRow {
   duration_s: number;
 }
 
+/** Espelha `PruneReport`. */
+export interface PruneReport {
+  tasks: number;
+  subtasks: number;
+  skipped: number;
+  dry_run: boolean;
+}
+
 /** Modelo de tarefa: um envio que se repete, rodado com um clique. Espelha `TemplateInput`. */
 export interface TemplateInput {
   name: string;
@@ -421,6 +429,12 @@ export const api = {
   /** Roda o modelo no projeto dele ou em `projectId`. */
   runTemplate: (id: string, projectId?: string | null) =>
     request<Task>(`/templates/${id}/run`, { method: "POST", body: JSON.stringify({ project_id: projectId ?? null }) }),
+  /** Apaga (ou, com `dryRun`, conta) tarefas encerradas há mais de `days` dias. */
+  prune: (days: number, includeReview: boolean, dryRun: boolean) =>
+    request<PruneReport>("/tasks/prune", {
+      method: "POST",
+      body: JSON.stringify({ days, include_review: includeReview, dry_run: dryRun }),
+    }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>

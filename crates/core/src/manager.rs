@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use crate::model::{SearchResult, TaskTemplate, TemplateInput, UsageRow};
+use crate::model::{PruneReport, SearchResult, TaskTemplate, TemplateInput, UsageRow};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot};
@@ -391,6 +391,33 @@ impl Manager {
             self.publish(BusMessage::TaskDeleted(task.id));
         }
         Ok(())
+    }
+
+    /// Apaga as tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e
+    /// worktrees. Com `dry_run`, só conta.
+    pub fn prune(&self, days: u32, include_review: bool, dry_run: bool) -> Result<PruneReport> {
+        if days == 0 {
+            return Err(ManagerError::Invalid("informe pelo menos 1 dia".into()));
+        }
+        let before = Utc::now() - chrono::Duration::days(i64::from(days));
+        let mut report = PruneReport { dry_run, ..PruneReport::default() };
+        for task in self.inner.store.prune_candidates(before, include_review)? {
+            let below = self.descendants(&task)?;
+            if dry_run {
+                report.tasks += 1;
+                report.subtasks += below.len();
+                continue;
+            }
+            match self.delete_task(task.id) {
+                Ok(()) => {
+                    report.tasks += 1;
+                    report.subtasks += below.len();
+                }
+                Err(ManagerError::Busy(_)) => report.skipped += 1,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(report)
     }
 
     /// A árvore de delegação da tarefa: a raiz e tudo o que saiu dela, da mais antiga à mais nova.

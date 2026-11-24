@@ -842,3 +842,41 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     std::fs::remove_dir_all(dir).ok();
     std::fs::remove_dir_all(other).ok();
 }
+
+fn stored(id: Uuid, finished: &str, parent: Option<Uuid>, worktree: Option<serde_json::Value>) -> av_core::Task {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "agent": "claude_code", "prompt": "antiga", "cwd": "/tmp", "status": "completed",
+        "created_at": finished, "started_at": finished, "finished_at": finished, "exit_code": 0,
+        "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+        "parent_id": parent, "root_id": parent, "worktree": worktree,
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn limpeza_apaga_tarefas_antigas_com_subtarefas_e_poupa_revisao() {
+    let store = Store::in_memory().unwrap();
+    let (old, child, review, recent) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    store.save_task(&stored(old, "2026-01-01T00:00:00Z", None, None)).unwrap();
+    store.save_task(&stored(child, "2026-01-01T00:00:00Z", Some(old), None)).unwrap();
+    let wt = serde_json::json!({
+        "repo": "/nao/existe", "name": "x", "path": "/nao/existe/wt", "dir": "/nao/existe/wt",
+        "branch": "av/x", "base": "abc", "state": "active"
+    });
+    store.save_task(&stored(review, "2026-01-01T00:00:00Z", None, Some(wt))).unwrap();
+    store.save_task(&stored(recent, &chrono::Utc::now().to_rfc3339(), None, None)).unwrap();
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+
+    let dry = mgr.prune(30, false, true).unwrap();
+    assert_eq!((dry.tasks, dry.subtasks, dry.dry_run), (1, 1, true));
+    assert!(mgr.get_task(old).is_ok());
+
+    let done = mgr.prune(30, false, false).unwrap();
+    assert_eq!((done.tasks, done.subtasks, done.skipped), (1, 1, 0));
+    assert!(mgr.get_task(old).is_err());
+    assert!(mgr.get_task(child).is_err());
+    assert!(mgr.get_task(review).is_ok());
+    assert!(mgr.get_task(recent).is_ok());
+    assert_eq!(mgr.prune(30, true, true).unwrap().tasks, 1);
+    assert!(matches!(mgr.prune(0, false, true), Err(av_core::ManagerError::Invalid(_))));
+}

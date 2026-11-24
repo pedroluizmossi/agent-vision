@@ -155,6 +155,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/agents/{kind}/models", get(agent_models))
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/counts", get(task_counts))
+        .route("/api/tasks/prune", post(prune_tasks))
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
@@ -363,6 +364,22 @@ struct SearchQuery {
 async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> Response {
     match s.manager.search(&q.q, q.limit.unwrap_or(50), q.project) {
         Ok(results) => Json(results).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct PruneBody {
+    days: u32,
+    #[serde(default)]
+    include_review: bool,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+async fn prune_tasks(State(s): State<AppState>, Json(body): Json<PruneBody>) -> Response {
+    match s.manager.prune(body.days, body.include_review, body.dry_run) {
+        Ok(report) => Json(report).into_response(),
         Err(e) => manager_error(e),
     }
 }

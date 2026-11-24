@@ -457,6 +457,18 @@ pub struct UsageRow {
     pub duration_s: f64,
 }
 
+/// Resultado da limpeza de tarefas antigas (`POST /api/tasks/prune`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct PruneReport {
+    /// Tarefas do usuário apagadas (ou que seriam, num ensaio).
+    pub tasks: usize,
+    /// Subtarefas que foram junto.
+    pub subtasks: usize,
+    /// Pularam por ainda ter subtarefa rodando.
+    pub skipped: usize,
+    pub dry_run: bool,
+}
+
 /// Uma tarefa encontrada pela busca (`GET /api/search`), com os trechos que casaram.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchResult {

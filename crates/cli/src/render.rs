@@ -695,6 +695,19 @@ mod tests {
     }
 }
 
+/// Resumo de `av prune`.
+pub fn prune_text(report: &av_core::PruneReport, days: u32) -> String {
+    let verb = if report.dry_run { "seriam apagadas" } else { "apagadas" };
+    let mut out = format!(
+        "{} tarefa(s) com mais de {days} dia(s) {verb}, mais {} subtarefa(s)",
+        report.tasks, report.subtasks
+    );
+    if report.skipped > 0 {
+        out.push_str(&format!("; {} pulada(s) por ter subtarefa rodando", report.skipped));
+    }
+    out
+}
+
 /// Resultado de `av search`: uma linha por tarefa e os trechos encontrados, com o termo destacado.
 pub fn search_text(results: &[av_core::SearchResult], color: bool) -> String {
     use std::fmt::Write;
@@ -741,5 +754,14 @@ mod search_tests {
         assert!(text.contains("message     o login quebrou"));
         assert!(search_text(&results, true).contains("\x1b[1;33mlogin\x1b[0m"));
         assert_eq!(search_text(&[], false), "nada encontrado\n");
+    }
+
+    #[test]
+    fn limpeza_diz_o_que_foi_ou_seria_apagado() {
+        let report = av_core::PruneReport { tasks: 3, subtasks: 2, skipped: 1, dry_run: true };
+        assert_eq!(
+            prune_text(&report, 30),
+            "3 tarefa(s) com mais de 30 dia(s) seriam apagadas, mais 2 subtarefa(s); 1 pulada(s) por ter subtarefa rodando"
+        );
     }
 }

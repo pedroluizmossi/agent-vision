@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useCommand } from "@/lib/commands";
+import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon, SettingsIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -45,7 +46,7 @@ import {
   type UserSettings,
 } from "@/lib/user-settings";
 
-const TABS = ["general", "appearance", "sidebar", "tasks", "notifications", "integrations", "system"] as const;
+const TABS = ["general", "appearance", "sidebar", "tasks", "notifications", "integrations", "maintenance", "system"] as const;
 type SettingsTab = (typeof TABS)[number];
 
 export function SettingsDialog({
@@ -316,6 +317,10 @@ export function SettingsDialog({
                   {integrations.isError ? integrations.error.message : t("integrations.loading")}
                 </p>
               )}
+            </TabsPanel>
+
+            <TabsPanel value="maintenance" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+              <MaintenancePanel />
             </TabsPanel>
 
             <TabsPanel value="system" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
