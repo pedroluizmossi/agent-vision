@@ -1,4 +1,10 @@
 export const en = {
+  "projectInstructions.title": "Project instructions",
+  "projectInstructions.placeholder": "e.g. Use pnpm, never npm. Run `cargo test` before finishing. Comments in Portuguese.",
+  "projectInstructions.hint": "Goes as a system instruction to every new task of this project (copied when sent: editing does not change existing tasks).",
+  "projectInstructions.save": "Save instructions",
+  "projectInstructions.saved": "Instructions saved.",
+  "projectInstructions.error": "Could not save the instructions.",
   "sidebar.projectOverview": "Project overview",
   "delegate.autoRetry": "If it fails, try again",
   "delegate.autoRetryNo": "No",
@@ -289,6 +295,12 @@ export const en = {
 };
 
 export const pt = {
+  "projectInstructions.title": "Instruções do projeto",
+  "projectInstructions.placeholder": "ex.: Use pnpm, nunca npm. Rode `cargo test` antes de terminar. Comentários em português.",
+  "projectInstructions.hint": "Vão como instrução de sistema para toda tarefa nova deste projeto (copiadas no envio: editar não muda as tarefas existentes).",
+  "projectInstructions.save": "Salvar instruções",
+  "projectInstructions.saved": "Instruções salvas.",
+  "projectInstructions.error": "Não deu para salvar as instruções.",
   "sidebar.projectOverview": "Visão do projeto",
   "delegate.autoRetry": "Se falhar, tentar de novo",
   "delegate.autoRetryNo": "Não",

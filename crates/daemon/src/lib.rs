@@ -196,7 +196,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/templates/{id}", put(update_template).delete(delete_template))
         .route("/api/templates/{id}/run", post(run_template))
         .route("/api/projects", get(list_projects).post(create_project))
-        .route("/api/projects/{id}", delete(delete_project))
+        .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/file-index", get(project_file_index))
@@ -557,6 +557,16 @@ async fn list_projects(State(s): State<AppState>) -> Response {
 struct ProjectBody {
     path: String,
     name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ProjectUpdate {
+    name: Option<String>,
+    instructions: Option<String>,
+}
+
+async fn update_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<ProjectUpdate>) -> Response {
+    respond(s.manager.update_project(id, body.name, body.instructions))
 }
 
 async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> Response {

@@ -153,6 +153,11 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
   **Restaurar padrão** volta ao original.
 
+Na visão do projeto, **Instruções do projeto** guarda um contexto fixo (como um `AGENTS.md` do
+app: ferramentas, comandos de teste, convenções) que o daemon acrescenta às instruções de sistema de
+toda tarefa nova daquele projeto, junto com as do preset. Como as do preset, elas são copiadas no
+envio: editar não muda as tarefas que já existem.
+
 **Resumo**, na visão geral, monta em Markdown o que os agents fizeram hoje, ontem ou nos últimos 7
 dias: totais (tarefas, concluídas, falhas, custo) e, por projeto, uma lista de tarefas com o agent e a
 primeira linha do resultado, pronta para copiar num status ou na daily.
@@ -547,6 +552,7 @@ Base: `http://127.0.0.1:7317/api`
 | DELETE | `/presets/{id}`            | apaga o preset e o tira de quem delegava para ele |
 | GET    | `/projects`                | projetos cadastrados                        |
 | POST   | `/projects`                | cadastra `{path, name?}` (409 se já existe) |
+| PUT    | `/projects/{id}`           | muda `{name?, instructions?}`; as instruções vão para toda tarefa nova do projeto |
 | DELETE | `/projects/{id}`           | remove o projeto da lista                   |
 | GET    | `/projects/{id}/git`       | branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório) |
 | GET    | `/projects/{id}/base?path=` | texto do arquivo no HEAD do projeto (`null` se não existia) |

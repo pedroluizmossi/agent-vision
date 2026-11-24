@@ -1017,6 +1017,30 @@ impl Manager {
         Ok(self.inner.store.list_projects()?)
     }
 
+    /// Muda o nome e as instruções do projeto. As tarefas já criadas não mudam.
+    pub fn update_project(&self, id: Uuid, name: Option<String>, instructions: Option<String>) -> Result<Project> {
+        let mut project = self
+            .projects()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or(ManagerError::ProjectNotFound(id))?;
+        if let Some(name) = name.map(|n| n.trim().to_owned()) {
+            if name.is_empty() {
+                return Err(ManagerError::Invalid("o nome do projeto não pode ser vazio".into()));
+            }
+            project.name = name;
+        }
+        if let Some(text) = instructions {
+            if text.chars().count() > 20_000 {
+                return Err(ManagerError::Invalid("as instruções passam de 20 000 caracteres".into()));
+            }
+            project.instructions = text.trim().to_owned();
+        }
+        self.inner.store.update_project(&project)?;
+        self.publish(BusMessage::ProjectsChanged);
+        Ok(project)
+    }
+
     /// Cadastra um diretório existente. O nome padrão é o da pasta.
     pub fn add_project(&self, path: &str, name: Option<String>) -> Result<Project> {
         let dir = expand_home(path);
@@ -1034,6 +1058,7 @@ impl Manager {
             name,
             path: dir.display().to_string(),
             created_at: Utc::now(),
+            instructions: String::new(),
         };
         if !self.inner.store.insert_project(&project)? {
             return Err(ManagerError::Conflict(format!(
@@ -1249,6 +1274,24 @@ impl Manager {
             .map_err(anyhow::Error::from)?
             .display()
             .to_string();
+        // Instruções do projeto (o mais específico que contém a pasta) vão junto, copiadas no envio.
+        if let Some(project) = self
+            .projects()?
+            .into_iter()
+            .filter(|p| {
+                let root = p.path.trim_end_matches('/');
+                spec.cwd == root || spec.cwd.starts_with(&format!("{root}/"))
+            })
+            .max_by_key(|p| p.path.len())
+            .filter(|p| !p.instructions.is_empty())
+        {
+            let block = format!("Instruções do projeto {}:\n{}", project.name, project.instructions);
+            spec.instructions = Some(match spec.instructions.take().filter(|i| !i.trim().is_empty()) {
+                Some(own) if own.contains(&block) => own,
+                Some(own) => format!("{own}\n\n{block}"),
+                None => block,
+            });
+        }
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
         if parent.is_none()
             && let Some(max) = self.inner.limits.max_daily_cost

@@ -420,6 +420,14 @@ impl Store {
         Ok(inserted > 0)
     }
 
+    pub fn update_project(&self, project: &Project) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE projects SET data = ?2 WHERE id = ?1",
+            params![project.id.to_string(), serde_json::to_string(project)?],
+        )?;
+        Ok(())
+    }
+
     /// Configuração guardada em JSON sob `key`; `None` se nunca foi salva.
     pub fn setting(&self, key: &str) -> anyhow::Result<Option<String>> {
         Ok(self

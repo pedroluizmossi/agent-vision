@@ -226,6 +226,8 @@ export interface Project {
   name: string;
   path: string;
   created_at: string;
+  /** Contexto fixo que vai como instrução para toda tarefa nova do projeto. */
+  instructions?: string;
 }
 
 export type TaskCounts = Record<TaskStatus, number> & {
@@ -550,6 +552,8 @@ export const api = {
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
+  updateProject: (id: string, body: { name?: string; instructions?: string }) =>
+    request<Project>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),

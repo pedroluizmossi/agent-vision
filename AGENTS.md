@@ -67,7 +67,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   instruções, para quem delega, teto de custo). O CRUD e a validação ficam no `Manager`
   (`create_preset`, `update_preset`, `delete_preset`); `presets.rs` só traz os exemplos gravados
   uma vez num banco novo. **A tarefa copia o preset no envio** (`submit_inner` preenche `role`,
-  `instructions`, `delegates_to` e `max_cost_usd` a partir de `TaskSpec.preset_id`), então
+  `instructions`, `delegates_to` e `max_cost_usd` a partir de `TaskSpec.preset_id`, e acrescenta
+  `Project.instructions` do projeto mais específico que contém a pasta), então
   editar um preset nunca muda tarefas existentes. `adapters.rs` leva as instruções (`persona`)
   e o teto (`Turn.budget_usd`) para cada CLI.
 - `bundle.rs`: exporta/importa presets e modelos (`/api/config/export` e `/import`, `ConfigBundlePanel`),

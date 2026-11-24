@@ -1244,3 +1244,30 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"deu certo
     assert!(matches!(mgr.submit(TaskSpec { auto_retry: 4, ..spec() }), Err(av_core::ManagerError::Invalid(_))));
     std::fs::remove_file(counter).ok();
 }
+
+#[tokio::test]
+async fn instrucoes_do_projeto_vao_para_as_tarefas_novas() {
+    let bin = fake_claude(
+        r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $*\"}""#,
+    );
+    let mgr = manager(bin);
+    let dir = std::env::temp_dir().join(format!("av-instr-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    let updated = mgr
+        .update_project(project.id, Some(" app ".into()), Some("  Use pnpm, nunca npm.  ".into()))
+        .unwrap();
+    assert_eq!((updated.name.as_str(), updated.instructions.as_str()), ("app", "Use pnpm, nunca npm."));
+    assert_eq!(mgr.projects().unwrap()[0].instructions, "Use pnpm, nunca npm.");
+
+    let task = mgr.submit(TaskSpec { cwd: dir.join("sub").display().to_string(), ..spec() }).unwrap();
+    assert_eq!(task.spec.instructions.as_deref(), Some("Instruções do projeto app:\nUse pnpm, nunca npm."));
+    // A instrução tem quebra de linha e vai inteira para a CLI (`--append-system-prompt`), como
+    // as de preset; o adapter já é testado com elas.
+    wait_terminal(&mgr, task.id).await;
+    // Fora do projeto, nada muda.
+    assert_eq!(mgr.submit(spec()).unwrap().spec.instructions, None);
+    assert!(matches!(mgr.update_project(project.id, Some(" ".into()), None), Err(av_core::ManagerError::Invalid(_))));
+    std::fs::remove_dir_all(dir).ok();
+}
