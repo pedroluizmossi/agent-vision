@@ -60,6 +60,8 @@ const review: TaskReview = {
   target_branch: "main",
 };
 
+const reviewer = createAgent();
+
 let socket: FakeSocket;
 class FakeSocket {
   onopen: (() => void) | null = null;
@@ -125,6 +127,29 @@ test("revisa o diff da worktree e mescla só depois de confirmar", async () => {
   await screen.findByText("av/av-11111111 (mesclada)");
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" }).disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Abrir no terminal" })).toBeNull();
+});
+
+test("comentários por linha no diff viram uma mensagem para o agent", async () => {
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...task, status: "queued" });
+  renderApp();
+  await screen.findByRole("heading", { name: "implementador" });
+  fireEvent.click(screen.getByRole("button", { name: "Revisar mudanças" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" }));
+  // A linha 1 aparece duas vezes: removida (arquivo antigo) e adicionada (arquivo novo).
+  fireEvent.click((await dialog.findAllByRole("button", { name: "Comentar a linha 1" }))[1]);
+  await act(async () => {
+    const result = await reviewer.act({ steps: [{ ref: "Comentário em src/titulo.ts:1", action: "setValue", args: ["use um título mais curto"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Adicionar comentário" }));
+  expect(dialog.getByText("use um título mais curto")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Enviar 1 comentário ao agent" }));
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  const [id, text] = send.mock.calls[0];
+  expect(id).toBe(task.id);
+  expect(text).toContain("- `src/titulo.ts:1`\n  > `export const titulo = \"novo\";`\n  use um título mais curto");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mudanças desta tarefa" })).toBeNull());
 });
 
 test("descartar pede confirmação e não oferece merge sem arquivos alterados", async () => {

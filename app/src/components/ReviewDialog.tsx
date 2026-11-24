@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { GitBranchIcon, GitMergeIcon, Trash2Icon, XIcon } from "lucide-react";
+import { GitBranchIcon, GitMergeIcon, SendIcon, Trash2Icon, XIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -21,9 +22,10 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
-import { isTerminal, type FileDiff, type Task, type TaskWorktree } from "@/api";
+import { api, isTerminal, type FileDiff, type Task, type TaskWorktree } from "@/api";
 import { useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
-import { FilePatch } from "./FilePatch";
+import { FilePatch, type PatchComments } from "./FilePatch";
+import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
 
 /**
  * Revisão da worktree de uma tarefa. Sem `open`, tem o próprio botão; com `open` e
@@ -52,6 +54,23 @@ export function ReviewDialog({
   const idle = isTerminal(task.status);
   const busy = merge.isPending || discard.isPending;
   const target = data?.target_branch;
+  // Comentários por linha: ficam só na memória até virarem uma mensagem para o agent.
+  const [comments, setComments] = useState<ReviewComment[]>([]);
+  const [sending, setSending] = useState(false);
+  const canComment = active && task.session_id != null;
+  const sendComments = async () => {
+    setSending(true);
+    try {
+      await api.sendMessage(task.id, reviewMessage(comments, t("review.commentsIntro"), t("review.removedLine")));
+      setComments([]);
+      setOpen(false);
+      toast.success(t("review.commentsSent", { count: comments.length }));
+    } catch (e) {
+      toast.error(t("review.commentsError"), { description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={(next) => setOpen(next)}>
@@ -81,7 +100,11 @@ export function ReviewDialog({
             <ul aria-label={t("review.files")} className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-y-contain">
               {data.files.map((file) => (
                 <li key={file.path}>
-                  <FileCard file={file} defaultOpen={data.files.length <= 3} />
+                  <FileCard
+                    file={file}
+                    defaultOpen={data.files.length <= 3}
+                    commenting={canComment ? { path: file.path, comments, onChange: setComments } : undefined}
+                  />
                 </li>
               ))}
               {data.omitted > 0 && (
@@ -94,6 +117,15 @@ export function ReviewDialog({
         {active && (
           <div className="flex flex-wrap items-center justify-end gap-2">
             {!idle && <p className="text-muted-fg me-auto text-sm">{t("review.running")}</p>}
+            {canComment && comments.length > 0 && (
+              <Button
+                disabled={!idle || sending}
+                title={idle ? undefined : t("review.running")}
+                onClick={() => void sendComments()}
+              >
+                <SendIcon aria-hidden /> {t("review.sendComments", { count: comments.length })}
+              </Button>
+            )}
             {idle && data && target == null && (
               <p className="text-cancelled me-auto text-sm">{t("review.detachedHead")}</p>
             )}
@@ -140,7 +172,7 @@ export function ReviewDialog({
   );
 }
 
-function FileCard({ file, defaultOpen }: { file: FileDiff; defaultOpen: boolean }) {
+function FileCard({ file, defaultOpen, commenting }: { file: FileDiff; defaultOpen: boolean; commenting?: PatchComments }) {
   const { t } = useTranslation();
   return (
     <Collapsible defaultOpen={defaultOpen} className="border-line rounded-lg border">
@@ -158,7 +190,7 @@ function FileCard({ file, defaultOpen }: { file: FileDiff; defaultOpen: boolean 
         {file.binary ? (
           <p className="text-muted-fg p-3 text-sm">{t("review.binary")}</p>
         ) : (
-          <FilePatch text={file.patch} />
+          <FilePatch text={file.patch} commenting={commenting} />
         )}
         {file.truncated && <p className="text-muted-fg border-line border-t p-3 text-sm">{t("review.truncated")}</p>}
       </CollapsiblePanel>
