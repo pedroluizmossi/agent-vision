@@ -1,0 +1,56 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@ui-sdk/react/button";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@ui-sdk/react/dialog";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { toast } from "@ui-sdk/react/toast";
+import { ClipboardCopyIcon, NotebookTextIcon } from "lucide-react";
+import { useProjects, useTasks } from "@/lib/daemon";
+import { SUMMARY_PERIODS, dailySummary, type SummaryPeriod } from "@/lib/daily-summary";
+
+/** Resumo do que os agents fizeram no período, em Markdown, para colar num status ou daily. */
+export function DailySummaryDialog() {
+  const { t } = useTranslation();
+  const [period, setPeriod] = useState<SummaryPeriod>("today");
+  const tasks = useTasks().data ?? [];
+  const projects = useProjects().data ?? [];
+  const text = dailySummary(tasks, projects, period, new Date(), t);
+  const copy = () =>
+    navigator.clipboard.writeText(text).then(
+      () => toast.success(t("summary.copied")),
+      (e: Error) => toast.error(t("summary.copyError"), { description: e.message }),
+    );
+  return (
+    <Dialog>
+      <DialogTrigger>
+        <NotebookTextIcon aria-hidden /> {t("summary.open")}
+      </DialogTrigger>
+      <DialogBackdrop />
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(44rem,calc(100vw-2rem))] flex-col gap-4">
+        <div className="space-y-1">
+          <DialogTitle className="text-lg font-semibold">{t("summary.title")}</DialogTitle>
+          <DialogDescription className="text-muted-fg text-sm">{t("summary.description")}</DialogDescription>
+        </div>
+        <SegmentedControl aria-label={t("summary.period")} value={period} onValueChange={(v) => v && setPeriod(v as SummaryPeriod)}>
+          <SegmentedControlIndicator />
+          {SUMMARY_PERIODS.map((p) => <SegmentedControlItem key={p} value={p}>{t(`summary.period.${p}`)}</SegmentedControlItem>)}
+        </SegmentedControl>
+        <pre aria-label={t("summary.preview")} className="border-line bg-muted min-h-0 flex-1 overflow-auto rounded-lg border p-3 text-xs whitespace-pre-wrap">{text}</pre>
+        <div className="flex justify-end gap-2">
+          <DialogClose>{t("shortcuts.close")}</DialogClose>
+          <Button className="bg-primary text-primary-fg border-primary" onClick={() => void copy()}>
+            <ClipboardCopyIcon aria-hidden /> {t("summary.copy")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
