@@ -52,6 +52,7 @@ av run claude -m opus -e high "planeje a migração"   # modelo e esforço de ra
 av run omp -C ~/projeto -a read-only "explique a arquitetura deste repo" -f
 av ps                               # tarefas ativas (-a para todas)
 av logs 1f81 -f                     # IDs aceitam prefixo
+av logs 1f81 --since 10m --only tool,error   # só ferramentas e erros dos últimos 10 min
 av show 1f81
 av kill 1f81
 av run claude "..." --timeout 30m      # encerra a CLI se o turno passar de 30 min
