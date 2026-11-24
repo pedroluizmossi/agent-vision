@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon, FolderPlusIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -21,6 +22,9 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   const { t } = useTranslation();
   const addProject = useAddProject();
   const [open, setOpen] = useState(false);
+  useCommand("add-project", () => {
+    if (!disabled) setOpen(true);
+  });
   const [path, setPath] = useState("");
   const [error, setError] = useState<{ key: "projects.addError" | "projects.browseError"; detail: string } | null>(null);
 
