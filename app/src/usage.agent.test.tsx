@@ -49,6 +49,10 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   await waitFor(() => expect(totals.getByText("US$ 5,00")).toBeTruthy());
   expect(totals.getByText("25%")).toBeTruthy();
   expect(totals.getByText("12.000 / 800")).toBeTruthy();
+  const calendar = screen.getByRole("img", { name: /^Calendário de atividade; dia mais cheio / });
+  const cells = calendar.querySelectorAll("[data-level]");
+  expect(cells.length).toBeGreaterThanOrEqual(7);
+  expect(calendar.querySelector('[data-level="4"]')).toBeTruthy();
   expect(usage).toHaveBeenCalledWith(30);
 
   const table = within(screen.getByRole("table"));
