@@ -55,6 +55,7 @@ av logs 1f81 -f                     # IDs aceitam prefixo
 av show 1f81
 av kill 1f81
 av run claude "..." --timeout 30m      # encerra a CLI se o turno passar de 30 min
+av wait 1f81 9c2e --timeout 30m      # espera terminar: sai 0 se concluíram, 1 se alguma falhou, 2 no tempo
 av start 1f81                         # tarefa na fila começa já (pula horário, anterior, pausa e vaga)
 av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão)
 av retry 1f81 -f                         # reenvia como tarefa nova
@@ -631,6 +632,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/config/export`           | presets, modelos e configurações dos projetos num JSON portátil `{version, presets, templates, projects}` |
 | POST   | `/config/import`           | importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}` |
 | GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
+| POST   | `/tasks/wait`              | `{ids, timeout_secs}` (até 300 s): segura a resposta até as tarefas pararem e devolve o estado delas |
 | POST   | `/tasks/preview`           | mesmo corpo de `POST /tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin}` |
 | POST   | `/tasks/cancel-all`        | cancela as tarefas ativas do usuário `{project?}` (com subtarefas) → `{cancelled}` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |

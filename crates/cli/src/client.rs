@@ -176,6 +176,19 @@ impl Client {
         self.post("/tasks", Some(spec)).await
     }
 
+    /// Segura até `timeout_secs` esperando as tarefas pararem; devolve o estado delas.
+    pub async fn wait(&self, ids: &[Uuid], timeout_secs: u64) -> anyhow::Result<Vec<Task>> {
+        let resp = self
+            .http
+            .post(format!("{}/tasks/wait", self.base))
+            .timeout(std::time::Duration::from_secs(timeout_secs + 30))
+            .json(&serde_json::json!({ "ids": ids, "timeout_secs": timeout_secs }))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        Ok(check(resp).await?.json().await?)
+    }
+
     pub async fn start_now(&self, id: Uuid) -> anyhow::Result<()> {
         let resp = self
             .http

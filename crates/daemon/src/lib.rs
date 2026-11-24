@@ -192,6 +192,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/prune", post(prune_tasks))
         .route("/api/tasks/cancel-all", post(cancel_all))
         .route("/api/tasks/preview", post(preview_task))
+        .route("/api/tasks/wait", post(wait_tasks))
         .route("/api/worktrees", get(worktrees))
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/stats/tools", get(tool_stats))
@@ -544,6 +545,27 @@ async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(bod
 /// Etiquetas em uso, com quantas tarefas têm cada uma.
 async fn labels(State(s): State<AppState>) -> Response {
     respond(s.manager.labels())
+}
+
+#[derive(Deserialize)]
+struct WaitBody {
+    ids: Vec<Uuid>,
+    /// Quanto segurar a resposta, em segundos (até 300).
+    #[serde(default = "default_wait")]
+    timeout_secs: u64,
+}
+
+fn default_wait() -> u64 {
+    30
+}
+
+/// Espera as tarefas pararem (ou o prazo) e devolve o estado delas: o `av wait` repete até acabar.
+async fn wait_tasks(State(s): State<AppState>, Json(body): Json<WaitBody>) -> Response {
+    if body.ids.is_empty() || body.ids.len() > 100 {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": "informe de 1 a 100 tarefas"}))).into_response();
+    }
+    let timeout = std::time::Duration::from_secs(body.timeout_secs.min(300));
+    respond(s.manager.wait_tasks(&body.ids, timeout).await)
 }
 
 async fn start_now(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -1254,6 +1276,11 @@ mod tests {
         assert_eq!(call(&app, Method::GET, &unknown, None).await.0, StatusCode::NOT_FOUND);
         let (status, _) = call(&app, Method::POST, "/api/sessions/codex/nao-existe/continue", Some(json!({ "prompt": "oi" }))).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(call(&app, Method::POST, "/api/tasks/wait", Some(json!({ "ids": [] }))).await.0, StatusCode::BAD_REQUEST);
+        let wait = json!({ "ids": [Uuid::new_v4()], "timeout_secs": 1 });
+        assert_eq!(call(&app, Method::POST, "/api/tasks/wait", Some(wait)).await.0, StatusCode::NOT_FOUND);
+        let start = format!("/api/tasks/{}/start-now", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &start, None).await.0, StatusCode::NOT_FOUND);
         let index = format!("/api/projects/{}/file-index", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &index, None).await.0, StatusCode::NOT_FOUND);
         let annotate = format!("/api/tasks/{}/annotate", Uuid::new_v4());
