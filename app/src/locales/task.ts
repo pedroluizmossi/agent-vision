@@ -1,4 +1,7 @@
 export const en = {
+  "task.timeout": "Time limit",
+  "failure.timeout.title": "Time limit reached.",
+  "failure.timeout.hint": "The CLI was closed. Resend, or edit and resend with a longer limit.",
   "followUp.button": "Continue in a new task",
   "followUp.intro": "Continue the work of a previous task.",
   "followUp.request": "Previous request:",
@@ -335,6 +338,9 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "task.timeout": "Tempo máximo",
+  "failure.timeout.title": "Tempo máximo atingido.",
+  "failure.timeout.hint": "A CLI foi encerrada. Reenvie, ou edite e reenvie com um limite maior.",
   "followUp.button": "Continuar em tarefa nova",
   "followUp.intro": "Continue o trabalho de uma tarefa anterior.",
   "followUp.request": "Pedido anterior:",

@@ -1,4 +1,6 @@
 export const en = {
+  "delegate.timeout": "Time limit",
+  "delegate.timeoutHint": "Past this time in a turn, the CLI is closed and the task fails. Avoids a stuck agent running forever.",
   "preview.title": "What the agent will receive",
   "preview.instructions": "System instructions (preset, acceptance criteria and project)",
   "preview.none": "None.",
@@ -373,6 +375,8 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.timeout": "Tempo máximo",
+  "delegate.timeoutHint": "Passado esse tempo num turno, a CLI é encerrada e a tarefa falha. Evita um agent travado rodando para sempre.",
   "preview.title": "O que o agent vai receber",
   "preview.instructions": "Instruções de sistema (preset, critérios de aceite e projeto)",
   "preview.none": "Nenhuma.",

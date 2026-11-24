@@ -69,6 +69,7 @@ import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
 import { FollowUpButton } from "./FollowUpButton";
+import { timeoutLabel } from "@/lib/timeout";
 import { TaskLabels } from "./TaskLabels";
 import { Transcript } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
@@ -244,6 +245,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           {task.tokens && (
             <Meta label={t("task.tokens")} value={t("task.tokensValue", { input: count(task.tokens.input), output: count(task.tokens.output) })} />
           )}
+          {task.timeout_secs ? (
+            <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : `${task.timeout_secs} s`} />
+          ) : null}
           {(task.auto_retry ?? 0) > 0 && (
             <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />
           )}

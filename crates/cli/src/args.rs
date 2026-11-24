@@ -83,6 +83,26 @@ pub fn also_specs(base: &TaskSpec, also: &[AgentKind]) -> Vec<TaskSpec> {
     out
 }
 
+/// Duração em segundos: "90s", "30m", "2h" ou só o número (minutos).
+pub fn parse_duration(text: &str) -> Result<u32, String> {
+    let text = text.trim();
+    let (number, unit) = match text.char_indices().find(|(_, c)| !c.is_ascii_digit()) {
+        Some((i, _)) => text.split_at(i),
+        None => (text, "m"),
+    };
+    let n: u32 = number.parse().map_err(|_| format!("tempo inválido: {text}"))?;
+    let secs = match unit.trim() {
+        "s" => n,
+        "m" | "min" => n.saturating_mul(60),
+        "h" => n.saturating_mul(3600),
+        _ => return Err(format!("tempo inválido: {text} (use 90s, 30m ou 2h)")),
+    };
+    if secs == 0 || secs > 86_400 {
+        return Err("o tempo máximo precisa ficar entre 1 segundo e 24 horas".into());
+    }
+    Ok(secs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +162,17 @@ mod tests {
     }
 
     #[test]
+    fn duracao_aceita_segundos_minutos_e_horas() {
+        assert_eq!(parse_duration("90s"), Ok(90));
+        assert_eq!(parse_duration("30m"), Ok(1800));
+        assert_eq!(parse_duration("2h"), Ok(7200));
+        assert_eq!(parse_duration("15"), Ok(900));
+        assert!(parse_duration("0m").is_err());
+        assert!(parse_duration("2d").is_err());
+        assert!(parse_duration("25h").is_err());
+    }
+
+    #[test]
     fn also_copia_o_pedido_para_as_outras_clis_em_worktree() {
         let base = TaskSpec {
             agent: AgentKind::ClaudeCode,
@@ -163,6 +194,7 @@ mod tests {
             auto_retry: 0,
             review_with: None,
             criteria: Vec::new(),
+            timeout_secs: None,
         };
         let specs = also_specs(&base, &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp, AgentKind::Codex]);
         let agents: Vec<AgentKind> = specs.iter().map(|s| s.agent).collect();

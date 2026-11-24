@@ -1,4 +1,11 @@
 export const en = {
+  "timeout.none": "No limit",
+  "timeout.minutes_one": "{{count, number}} min",
+  "timeout.minutes_other": "{{count, number}} min",
+  "timeout.hours_one": "{{count, number}} h",
+  "timeout.hours_other": "{{count, number}} h",
+  "settings.taskTimeout": "Default time limit",
+  "settings.taskTimeoutDescription": "Each turn of a new task stops after this time (the CLI is closed and the task fails). Can be changed when delegating.",
   "settings.sessionMaxAge": "Local sessions in the sidebar",
   "settings.sessionMaxAgeDescription": "Hides sessions not used for longer than this (the open one stays). Search still finds them.",
   "settings.sessionMaxAge.all": "All",
@@ -273,6 +280,15 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "timeout.none": "Sem limite",
+  "timeout.minutes_one": "{{count, number}} min",
+  "timeout.minutes_many": "{{count, number}} min",
+  "timeout.minutes_other": "{{count, number}} min",
+  "timeout.hours_one": "{{count, number}} h",
+  "timeout.hours_many": "{{count, number}} h",
+  "timeout.hours_other": "{{count, number}} h",
+  "settings.taskTimeout": "Tempo máximo padrão",
+  "settings.taskTimeoutDescription": "Cada turno de uma tarefa nova para depois desse tempo (a CLI é encerrada e a tarefa falha). Dá para mudar ao delegar.",
   "settings.sessionMaxAge": "Sessões locais na lateral",
   "settings.sessionMaxAgeDescription": "Esconde as sessões sem uso há mais tempo que isso (a aberta continua). A busca ainda as encontra.",
   "settings.sessionMaxAge.all": "Todas",

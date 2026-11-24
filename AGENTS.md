@@ -53,6 +53,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   e limpo quando a CLI abre ou o estado muda; o app mostra com `components/WaitReason.tsx`.
 - `Task.failure` (`FailureKind::classify`, `model.rs`): no fim de um turno com falha, `Runner::failure_kind`
   lê stderr, erros e o resultado; o app mostra a ação sugerida em `components/FailureHint.tsx`.
+- Tempo máximo: `TaskSpec.timeout_secs`; `Runner::execute` encerra a CLI no prazo (mensagem com
+  `TIMEOUT_MARK`, que vira `FailureKind::Timeout`).
 - Tarefa agendada: `TaskSpec.start_at`/`repeat_daily`; `Runner::run` espera o horário (relendo o
   relógio a cada minuto) antes de tudo, e `schedule_next` cria a repetição. Ao subir, `build` não
   marca como interrompidas as agendadas que não começaram e `serve` chama `resume_scheduled`.

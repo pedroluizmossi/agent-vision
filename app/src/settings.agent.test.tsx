@@ -82,12 +82,14 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   openTab("Tarefas");
   await run(option("Agent padrão", "Oh My Pi"));
   await run(option("Autonomia padrão", "Somente leitura"));
+  await run(option("Tempo máximo padrão", "2 h"));
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
   await run(option("Atalhos de uma tecla", "Desligado"));
   await run({ ref: "Salvar configurações", action: "press" });
   expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
   expect(JSON.parse(localStorage.getItem("av.settings")!).sessionMaxAge).toBe("30");
+  expect(JSON.parse(localStorage.getItem("av.settings")!).taskTimeout).toBe("120");
   expect(JSON.parse(localStorage.getItem("av.settings")!).openFiles).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
   expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
