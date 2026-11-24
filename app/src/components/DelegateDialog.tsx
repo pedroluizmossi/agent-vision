@@ -1,10 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { timeoutLabel } from "@/lib/timeout";
 import { TASK_TIMEOUTS } from "@/lib/user-settings";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
-import { BookmarkPlusIcon, CheckIcon, HistoryIcon, StarIcon, LayoutTemplateIcon, PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
+import { BookmarkPlusIcon, CheckIcon, CopyIcon, HistoryIcon, StarIcon, LayoutTemplateIcon, PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Input } from "@ui-sdk/react/input";
@@ -54,7 +54,8 @@ import { isFavorite, recentPrompts, stepHistory, toggleFavorite } from "@/lib/pr
 import { insertReference, typedMention } from "@/lib/file-match";
 import { FileReferencePicker } from "./FileReferencePicker";
 import { SpecPreview } from "./SpecPreview";
-import { shortId } from "@/lib/format";
+import { relative, shortId } from "@/lib/format";
+import { findDuplicate } from "@/lib/duplicate-prompt";
 import { projectOf } from "@/lib/projects";
 import { isPrefill, type DelegatePrefill } from "@/lib/ask-agent";
 import type { UserSettings } from "@/lib/user-settings";
@@ -142,6 +143,15 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const waitable = project
     ? allTasks.filter((task) => !task.parent_id && !isTerminal(task.status) && projectOf(task.cwd, projects)?.id === project.id)
     : [];
+  // Pedido repetido: compara o prompt (com debounce) às tarefas que o app já tem.
+  const [typed, setTyped] = useState(prompt);
+  useEffect(() => {
+    const id = setTimeout(() => setTyped(prompt), 300);
+    return () => clearTimeout(id);
+  }, [prompt]);
+  const duplicate = open && defaults.warnDuplicatePrompt && project
+    ? findDuplicate(typed, allTasks, (dir) => projectOf(dir, projects)?.id === project.id, Date.now())
+    : null;
   // `null` = a pasta não é um repositório; sem commits não há de onde criar a branch.
   const git = useProjectGit(open ? project?.id : undefined).data;
   const canIsolate = git === undefined || git?.head != null;
@@ -809,6 +819,20 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           />
 
           <SpecPreview spec={currentSpec} disabled={!prompt.trim() || !project} />
+
+          {duplicate && (
+            <p role="status" className="text-muted-fg flex items-center justify-end gap-1.5 text-xs">
+              <CopyIcon aria-hidden className="text-queued size-3.5 shrink-0" />
+              <span>
+                {duplicate.status === "completed"
+                  ? t("delegate.duplicate.completed", { when: relative(duplicate.finished_at ?? duplicate.created_at, Date.now()) })
+                  : t(`delegate.duplicate.${duplicate.status}`)}
+              </span>
+              <a href={`#/tasks/${duplicate.id}`} onClick={() => setOpen(false)} className="text-primary underline-offset-2 hover:underline">
+                {t("delegate.duplicate.open", { id: shortId(duplicate.id) })}
+              </a>
+            </p>
+          )}
 
           <div className="flex justify-end gap-2">
             <Popover open={saveOpen} onOpenChange={(next) => {
