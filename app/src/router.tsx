@@ -13,7 +13,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, FolderPlusIcon, HouseIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon } from "lucide-react";
+import { BotIcon, ChartColumnIcon, FolderPlusIcon, HouseIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon } from "lucide-react";
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable";
 import { DAEMON_ADDR } from "@/api";
 import { Board } from "@/components/Board";
@@ -25,6 +25,7 @@ import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { TaskView } from "@/components/TaskView";
+import { UsageView } from "@/components/UsageView";
 import { TerminalPage } from "@/components/TerminalView";
 import {
   useDaemonSync,
@@ -104,6 +105,9 @@ function AppShell() {
           </Button>
           <Button render={<Link to="/board" search={(s) => s} />} className={NAV_LINK}>
             <SquareKanbanIcon aria-hidden /> {t("nav.board")}
+          </Button>
+          <Button render={<Link to="/usage" search={(s) => s} />} className={NAV_LINK}>
+            <ChartColumnIcon aria-hidden /> {t("nav.usage")}
           </Button>
         </nav>
         <div className="text-muted-fg hidden items-center gap-4 text-sm sm:flex">
@@ -293,6 +297,8 @@ const projectBoardRoute = createRoute({
   },
 });
 
+const usageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/usage", component: () => <UsageView /> });
+
 const sessionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sessions",
@@ -325,6 +331,7 @@ const routeTree = rootRoute.addChildren([
   taskRoute,
   boardRoute,
   projectBoardRoute,
+  usageRoute,
   sessionsRoute,
   sessionRoute,
   terminalRoute,

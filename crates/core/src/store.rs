@@ -9,7 +9,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus};
+use crate::model::{AgentKind, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
@@ -194,6 +194,59 @@ impl Store {
     }
 
     /// Contagem por status do que o filtro deixa passar; `status` e `review` do filtro são ignorados.
+    /// Uso por dia (no fuso `tz_offset_minutes` em relação ao UTC), agent, modelo e pasta, das
+    /// tarefas criadas a partir de `since`.
+    pub fn usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<UsageRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT date(created_at, ?1) AS day,
+                    json_extract(data, '$.agent') AS agent,
+                    json_extract(data, '$.model') AS model,
+                    json_extract(data, '$.cwd') AS cwd,
+                    COUNT(*),
+                    SUM(status = 'failed'),
+                    TOTAL(json_extract(data, '$.cost_usd')),
+                    TOTAL(MAX(0, (julianday(json_extract(data, '$.finished_at'))
+                                - julianday(json_extract(data, '$.started_at'))) * 86400))
+             FROM tasks
+             WHERE julianday(created_at) >= julianday(?2)
+             GROUP BY day, agent, model, cwd
+             ORDER BY day, agent, model, cwd",
+        )?;
+        let modifier = format!("{tz_offset_minutes:+} minutes");
+        let rows = stmt.query_map(params![modifier, since.to_rfc3339()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, f64>(6)?,
+                r.get::<_, f64>(7)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s) = row?;
+            // Agent desconhecido (banco de uma versão mais nova): fica de fora.
+            let Ok(agent) = serde_json::from_value::<AgentKind>(serde_json::Value::String(agent)) else {
+                continue;
+            };
+            out.push(UsageRow {
+                day,
+                agent,
+                model: model.filter(|m| !m.is_empty()),
+                cwd,
+                tasks: tasks as u64,
+                failed: failed as u64,
+                cost_usd,
+                duration_s,
+            });
+        }
+        Ok(out)
+    }
+
     pub fn task_counts(&self, filter: &StoreFilter) -> anyhow::Result<TaskCounts> {
         let conn = self.conn();
         let mut sql = format!("SELECT status, COUNT(*), TOTAL({IN_REVIEW}) FROM tasks WHERE 1");
@@ -366,5 +419,56 @@ impl Store {
             r.get::<_, String>(0)
         })?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task(created: &str, agent: &str, model: Option<&str>, status: &str, cost: f64) -> Task {
+        let started: DateTime<Utc> = created.parse().unwrap();
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(),
+            "agent": agent,
+            "prompt": "p",
+            "cwd": "/proj",
+            "model": model,
+            "status": status,
+            "created_at": created,
+            "started_at": created,
+            "finished_at": (started + chrono::Duration::seconds(30)).to_rfc3339(),
+            "exit_code": 0,
+            "session_id": null,
+            "cost_usd": cost,
+            "summary": null,
+            "retry_of": null,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn uso_agrupa_por_dia_local_agent_e_modelo() {
+        let store = Store::in_memory().unwrap();
+        // 02:30 UTC é 23:30 do dia anterior em UTC-3.
+        store.save_task(&task("2026-11-24T02:30:00Z", "claude_code", Some("opus"), "completed", 1.0)).unwrap();
+        store.save_task(&task("2026-11-24T01:00:00Z", "claude_code", Some("opus"), "failed", 0.5)).unwrap();
+        store.save_task(&task("2026-11-24T15:00:00Z", "codex", None, "completed", 0.25)).unwrap();
+        store.save_task(&task("2026-10-01T15:00:00Z", "codex", None, "completed", 9.0)).unwrap();
+
+        let since: DateTime<Utc> = "2026-11-20T00:00:00Z".parse().unwrap();
+        let rows = store.usage(since, -180).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].day, "2026-11-23");
+        assert_eq!(rows[0].agent, AgentKind::ClaudeCode);
+        assert_eq!(rows[0].model.as_deref(), Some("opus"));
+        assert_eq!((rows[0].tasks, rows[0].failed), (2, 1));
+        assert!((rows[0].cost_usd - 1.5).abs() < 1e-9);
+        assert!((rows[0].duration_s - 60.0).abs() < 0.01);
+        assert_eq!(rows[1].day, "2026-11-24");
+        assert_eq!(rows[1].model, None);
+
+        let utc = store.usage(since, 0).unwrap();
+        assert_eq!(utc[0].day, "2026-11-24");
     }
 }

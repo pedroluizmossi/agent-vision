@@ -44,6 +44,7 @@ export const keys = {
   tasks: ["tasks"] as const,
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
+  usage: (days: number) => ["usage", days] as const,
   projects: ["projects"] as const,
   events: (id: string) => ["events", id] as const,
   review: (id: string) => ["review", id] as const,
@@ -155,6 +156,10 @@ export function useTaskActivity(id: string, enabled: boolean) {
     enabled,
     retry: false,
   });
+}
+
+export function useUsage(days: number) {
+  return useQuery({ queryKey: keys.usage(days), queryFn: () => api.usage(days), placeholderData: (previous) => previous });
 }
 
 export function useProjects() {
@@ -282,7 +287,10 @@ function upsertTask(qc: QueryClient, task: Task) {
   syncBoard(qc, task, !before || columnOf(before) !== columnOf(task));
   void qc.invalidateQueries({ queryKey: keys.counts });
   // Uma tarefa que terminou provavelmente mexeu nos arquivos.
-  if (isTerminal(task.status)) void qc.invalidateQueries({ queryKey: ["git"] });
+  if (isTerminal(task.status)) {
+    void qc.invalidateQueries({ queryKey: ["git"] });
+    void qc.invalidateQueries({ queryKey: ["usage"] });
+  }
 }
 
 function removeTask(qc: QueryClient, id: string) {
