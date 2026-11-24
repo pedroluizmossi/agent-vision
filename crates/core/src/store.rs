@@ -498,6 +498,16 @@ impl Store {
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
+    /// Tarefas cuja worktree ainda existe, das mais antigas às mais novas.
+    pub fn tasks_with_open_worktree(&self) -> anyhow::Result<Vec<Task>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT data FROM tasks WHERE json_extract(data, '$.worktree.state') = 'active' ORDER BY created_at",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
     /// Busca de texto em tarefas e eventos. Devolve as tarefas na ordem de relevância, cada uma
     /// com até 3 trechos.
     pub fn search(&self, text: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {

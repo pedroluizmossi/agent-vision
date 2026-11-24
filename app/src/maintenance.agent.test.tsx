@@ -43,3 +43,55 @@ test("manutenção conta antes de apagar tarefas antigas", async () => {
   expect(await dialog.findByText(/3 tarefas apagadas, mais 2 subtarefas\. 1 pulada porque/)).toBeTruthy();
   expect(dialog.queryByRole("button", { name: /Apagar \d/ })).toBeNull();
 });
+
+test("worktrees abertas mostram tamanho e descartam só depois de confirmar", async () => {
+  const task = {
+    id: "aaaaaaaa-2222-3333-4444-555555555555",
+    agent: "codex" as const,
+    prompt: "refatorar o login",
+    cwd: "/projetos/app",
+    role: null,
+    model: null,
+    autonomy: "edit" as const,
+    status: "completed" as const,
+    created_at: "2026-11-20T00:00:00Z",
+    started_at: null,
+    finished_at: null,
+    exit_code: 0,
+    session_id: null,
+    cost_usd: null,
+    summary: null,
+    retry_of: null,
+    turns: 1,
+    worktree: { repo: "/projetos/app", name: "av-aaaa", path: "/wt/av-aaaa", dir: "/wt/av-aaaa", branch: "av/aaaaaaaa", base: "abc", commit: null, state: "active" as const },
+  };
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
+  const report = vi.spyOn(api, "worktrees")
+    .mockResolvedValueOnce({ open: [{ task, size_bytes: 2_500_000, size_partial: false }], orphans: ["/wt/av-velha"] })
+    .mockResolvedValue({ open: [], orphans: [] });
+  const discard = vi.spyOn(api, "discardWorktree").mockResolvedValue({ ...task, worktree: { ...task.worktree, state: "discarded" } });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Manutenção" }));
+  expect(await dialog.findByText("1 worktree aberta ocupando 2,5 MB.")).toBeTruthy();
+  expect(dialog.getByText("/wt/av-velha")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Descartar a worktree av/aaaaaaaa" }));
+  expect(discard).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Descartar av/aaaaaaaa" }));
+  await waitFor(() => expect(discard).toHaveBeenCalledWith(task.id));
+  expect(await dialog.findByText("Nenhuma tarefa tem worktree aberta.")).toBeTruthy();
+  expect(report).toHaveBeenCalledTimes(2);
+});

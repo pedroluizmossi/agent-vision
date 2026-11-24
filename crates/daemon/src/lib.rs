@@ -157,6 +157,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/counts", get(task_counts))
         .route("/api/tasks/prune", post(prune_tasks))
+        .route("/api/worktrees", get(worktrees))
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
@@ -388,6 +389,10 @@ async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> Resp
         Ok(results) => Json(results).into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+async fn worktrees(State(s): State<AppState>) -> Response {
+    respond(s.manager.worktree_report().await)
 }
 
 #[derive(Deserialize)]
@@ -979,6 +984,8 @@ mod tests {
         assert_eq!(call(&app, Method::GET, &index, None).await.0, StatusCode::NOT_FOUND);
         let annotate = format!("/api/tasks/{}/annotate", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &annotate, Some(json!({ "pinned": true }))).await.0, StatusCode::NOT_FOUND);
+        let (status, report) = call(&app, Method::GET, "/api/worktrees", None).await;
+        assert_eq!((status, report["open"].clone()), (StatusCode::OK, json!([])));
         let run = format!("/api/templates/{}/run", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &run, None).await.0, StatusCode::NOT_FOUND);
     }

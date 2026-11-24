@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use crate::model::{PruneReport, SearchResult, TaskTemplate, TemplateInput, UsageRow};
+use crate::model::{OpenWorktree, PruneReport, WorktreeReport, SearchResult, TaskTemplate, TemplateInput, UsageRow};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot};
@@ -464,6 +464,44 @@ impl Manager {
                 Err(e) => return Err(e),
             }
         }
+        Ok(report)
+    }
+
+    /// Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon.
+    pub async fn worktree_report(&self) -> Result<WorktreeReport> {
+        let tasks = self.inner.store.tasks_with_open_worktree()?;
+        let root = self.inner.worktrees.clone();
+        let report = tokio::task::spawn_blocking(move || {
+            let used: std::collections::HashSet<PathBuf> =
+                tasks.iter().filter_map(|t| t.worktree.as_ref()).map(|w| PathBuf::from(&w.path)).collect();
+            let open = tasks
+                .into_iter()
+                .map(|task| {
+                    let path = task.worktree.as_ref().map(|w| PathBuf::from(&w.path));
+                    let (size_bytes, size_partial) = match path.filter(|p| p.is_dir()) {
+                        Some(p) => {
+                            let (size, partial) = dir_size(&p, 200_000);
+                            (Some(size), partial)
+                        }
+                        None => (None, false),
+                    };
+                    OpenWorktree { task, size_bytes, size_partial }
+                })
+                .collect();
+            let mut orphans: Vec<String> = std::fs::read_dir(&root)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir() && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("av-")))
+                .filter(|p| !used.contains(p))
+                .map(|p| p.display().to_string())
+                .collect();
+            orphans.sort();
+            WorktreeReport { open, orphans }
+        })
+        .await
+        .map_err(anyhow::Error::from)?;
         Ok(report)
     }
 
@@ -1525,4 +1563,27 @@ fn expand_home(path: &str) -> PathBuf {
         return PathBuf::from(home).join(rest.trim_start_matches('/'));
     }
     PathBuf::from(path)
+}
+
+/// Soma o tamanho dos arquivos sob `dir` sem seguir links; para depois de `limit` entradas.
+fn dir_size(dir: &Path, limit: usize) -> (u64, bool) {
+    let mut total = 0u64;
+    let mut seen = 0usize;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else { continue };
+        for entry in entries.flatten() {
+            seen += 1;
+            if seen > limit {
+                return (total, true);
+            }
+            let Ok(meta) = entry.path().symlink_metadata() else { continue };
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else if meta.is_file() {
+                total += meta.len();
+            }
+        }
+    }
+    (total, false)
 }

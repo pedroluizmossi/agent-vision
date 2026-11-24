@@ -995,3 +995,28 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     assert_eq!(unpinned.notes, "decidir o nome");
     assert!(matches!(mgr.annotate(Uuid::new_v4(), Some(true), None), Err(av_core::ManagerError::NotFound(_))));
 }
+
+#[tokio::test]
+async fn relatorio_de_worktrees_mostra_abertas_com_tamanho_e_orfas() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let task = mgr
+        .submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() })
+        .unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let orphan = mgr.worktrees_dir().join(format!("av-orfa-{}", Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&orphan).unwrap();
+
+    let report = mgr.worktree_report().await.unwrap();
+    let open = report.open.iter().find(|w| w.task.id == task.id).expect("a worktree da tarefa está aberta");
+    assert!(open.size_bytes.unwrap() > 0);
+    assert!(!open.size_partial);
+    let wt_path = task.worktree.as_ref().unwrap().path.clone();
+    assert!(!report.orphans.contains(&wt_path));
+    assert!(report.orphans.contains(&orphan.display().to_string()));
+
+    mgr.discard_worktree(task.id).await.unwrap();
+    let after = mgr.worktree_report().await.unwrap();
+    assert!(after.open.iter().all(|w| w.task.id != task.id));
+    std::fs::remove_dir_all(orphan).ok();
+}

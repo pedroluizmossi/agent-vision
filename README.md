@@ -236,6 +236,10 @@ Em **Configurações → Manutenção**, escolha a idade (7, 30, 90 ou 180 dias 
 as subtarefas, o histórico e as worktrees. Tarefas rodando nunca são tocadas, e as que aguardam
 revisão só entram se você marcar. Na CLI: `av prune -d 30` (`-n` só conta).
 
+Na mesma aba, **Worktrees abertas** lista as worktrees que ainda existem (tarefa, branch, idade e
+espaço em disco) com um botão para descartar cada uma (pede confirmação), e mostra as pastas da pasta
+de worktrees que não pertencem mais a nenhuma tarefa, para você apagar à mão.
+
 O app avisa quando uma tarefa termina ou falha: notificação do sistema se a janela estiver fora
 de foco, ou um aviso dentro do app se você estiver em outra tela. Em **Configurações →
 Notificações** você liga ou desliga tudo e escolhe quais eventos avisam (concluída, falhou,
@@ -425,6 +429,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/agents/{kind}/version?refresh=` | primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
+| GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |
 | GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |
 | PUT/DELETE | `/templates/{id}`      | substitui ou apaga um modelo                |
