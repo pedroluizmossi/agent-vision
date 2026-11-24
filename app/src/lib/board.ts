@@ -149,6 +149,16 @@ export function groupByLabel(columns: Record<Column, readonly Task[]>): LabelLan
     .sort((a, b) => (a.label === null ? 1 : b.label === null ? -1 : a.label.localeCompare(b.label)));
 }
 
+/**
+ * Raízes que têm subtarefas entre as tarefas carregadas no quadro: as subtarefas também viram
+ * cartões e trazem `root_id`, então dá para saber quem delegou sem buscar nenhuma árvore.
+ */
+export function rootsWithSubtasks(tasks: Iterable<Task>): Set<string> {
+  const roots = new Set<string>();
+  for (const task of tasks) if (task.root_id && task.root_id !== task.id) roots.add(task.root_id);
+  return roots;
+}
+
 /** Para onde as teclas de navegação do quadro levam o foco. */
 export type CursorMove = "up" | "down" | "left" | "right";
 

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Project, Task, TaskEvent } from "@/api";
-import { columnOf, columnQuery, currentActivity, dropAction, groupByLabel, matchesBoard, moveCursor, periodStart } from "@/lib/board";
+import { columnOf, columnQuery, currentActivity, dropAction, groupByLabel, matchesBoard, moveCursor, periodStart, rootsWithSubtasks } from "@/lib/board";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 const nested: Project = { id: "p2", name: "sub", path: "/home/dev/projeto/sub", created_at: "2026-11-24T00:00:00Z" };
@@ -120,4 +120,15 @@ test("o cursor do quadro anda pelas colunas, pula as vazias e para nas bordas", 
   expect(moveCursor(grid, "f", "left")).toBe("d");
   expect(moveCursor(grid, "a", "left")).toBe("a");
   expect(moveCursor([[], []], null, "down")).toBeNull();
+});
+
+test("rootsWithSubtasks acha as raízes pelas subtarefas carregadas", () => {
+  const roots = rootsWithSubtasks([
+    task({ id: "raiz" }),
+    task({ id: "filha", root_id: "raiz", parent_id: "raiz" }),
+    task({ id: "neta", root_id: "raiz", parent_id: "filha" }),
+    task({ id: "sozinha", root_id: null }),
+    task({ id: "orfa", root_id: "outra" }),
+  ]);
+  expect([...roots].sort()).toEqual(["outra", "raiz"]);
 });

@@ -64,6 +64,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
 
   await run(option("Contagem no título da janela", "Desligado"));
   await run(option("Gasto de hoje no cabeçalho", "Desligado"));
+  await run(option("Mostrar custo da árvore nos cartões", "Desligado"));
   openTab("Aparência");
   for (const [ref, label] of [
     ["Modo", "Escuro"],
@@ -92,6 +93,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).titleCounts).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).showCostToday).toBe(false);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).boardTreeCost).toBe(false);
   const appearance = {
     "data-av-theme": "dark",
     "data-av-preset": "contrast",

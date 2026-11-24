@@ -324,6 +324,48 @@ test("o cartão mostra modelo, worktree, diff, turnos e a atividade de quem est�
   expect(within(column("Falhou").getAllByRole("listitem")[0]!).getByText("os testes quebraram")).toBeTruthy();
 });
 
+test("o cartão de quem delegou mostra o custo e o progresso da árvore, e a sozinha só busca ao passar o mouse", async () => {
+  const planner = makeTask("planejador", "completed", { cost_usd: 0.4 });
+  const sub = (id: string, status: Task["status"], cost_usd: number | null) =>
+    makeTask(id, status, { root_id: planner.id, parent_id: planner.id, cost_usd });
+  const subtasks = [sub("parte-a", "completed", 0.1), sub("parte-b", "completed", 0.2), sub("parte-c", "failed", null)];
+  const alone = makeTask("sozinha", "completed");
+  tasks = [...initialTasks, planner, ...subtasks, alone];
+  const tree = vi
+    .spyOn(api, "taskTree")
+    .mockImplementation((id) => Promise.resolve(id === planner.id ? [planner, ...subtasks] : [alone]));
+  await openBoard();
+
+  const card = () => column("Concluída").getByRole("link", { name: "planejador" }).closest<HTMLElement>("[data-task-card]")!;
+  const line = await within(card()).findByRole("button", { name: /2\/3 subtarefas concluídas/ });
+  expect(line.textContent).toMatch(/Árvore US\$\s?0,7/);
+  const bar = within(card()).getByRole("progressbar", { name: "Subtarefas concluídas" });
+  expect(bar.getAttribute("aria-valuenow")).toBe("2");
+  expect(bar.getAttribute("aria-valuemax")).toBe("3");
+  expect(
+    within(card()).getByText("Rodando 0 · Concluídas 2 · Falhas 1 · Canceladas 0", { ignore: false }),
+  ).toBeTruthy();
+  // Subtarefas não mostram a linha, e a raiz sem subtarefas carregadas ainda não buscou nada.
+  expect(tree.mock.calls.map(([id]) => id)).toEqual([planner.id]);
+
+  const lone = column("Concluída").getByRole("link", { name: "sozinha" }).closest<HTMLElement>("[data-task-card]")!;
+  fireEvent.pointerEnter(lone);
+  await waitFor(() => expect(tree).toHaveBeenCalledWith(alone.id));
+  expect(within(lone).queryByRole("progressbar")).toBeNull();
+});
+
+test("com a preferência desligada, o quadro não busca a árvore", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", boardTreeCost: false }));
+  const planner = makeTask("planejador", "completed", { cost_usd: 0.4 });
+  tasks = [...initialTasks, planner, makeTask("parte-a", "completed", { root_id: planner.id, parent_id: planner.id })];
+  const tree = vi.spyOn(api, "taskTree").mockResolvedValue([]);
+  await openBoard();
+  const card = column("Concluída").getByRole("link", { name: "planejador" }).closest<HTMLElement>("[data-task-card]")!;
+  fireEvent.pointerEnter(card);
+  expect(within(card).queryByRole("progressbar")).toBeNull();
+  expect(tree).not.toHaveBeenCalled();
+});
+
 test("uma tarefa que termina muda de coluna pelo WebSocket", async () => {
   await openBoard();
   const done = { ...running, status: "completed" as const, finished_at: new Date().toISOString() };
