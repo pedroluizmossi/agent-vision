@@ -9,6 +9,9 @@ export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
 export const SESSION_ACTIVITY = ["recent", "terminal"] as const;
+/** Idade máxima, em dias, das sessões locais na lateral; 0 mostra todas. */
+export const SESSION_AGES = ["0", "7", "30", "90"] as const;
+export type SessionAge = (typeof SESSION_AGES)[number];
 export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
 /** Como o editor divide a área com a conversa: `vertical` empilha (editor em cima), `horizontal` põe lado a lado. */
 export const EDITOR_SPLITS = ["vertical", "horizontal"] as const;
@@ -41,6 +44,7 @@ export type UserSettings = {
   reduceMotion: ReduceMotion;
   codeFontSize: CodeFontSize;
   activityIndicator: ActivityIndicator;
+  sessionMaxAge: SessionAge;
   sessionActivity: SessionActivity;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
@@ -83,6 +87,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reduceMotion: "system",
   codeFontSize: "13",
   activityIndicator: "count",
+  sessionMaxAge: "0",
   sessionActivity: "recent",
   notifications: true,
   notifyCompleted: true,
@@ -144,6 +149,7 @@ export function loadUserSettings(): UserSettings {
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
+    sessionMaxAge: oneOf(SESSION_AGES, values.sessionMaxAge, d.sessionMaxAge),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),

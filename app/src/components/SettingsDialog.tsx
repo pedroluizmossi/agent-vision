@@ -35,6 +35,7 @@ import { AgentChip } from "./StatusBadge";
 import {
   ACCENTS,
   ACTIVITY_INDICATORS,
+  SESSION_AGES,
   SESSION_ACTIVITY,
   CODE_FONT_SIZES,
   DEFAULT_SETTINGS,
@@ -233,6 +234,13 @@ export function SettingsDialog({
                 value={draft.activityIndicator}
                 options={[["count", t("settings.activityCount")], ["dot", t("settings.activityDot")]]}
                 onChange={(v) => isOneOf(ACTIVITY_INDICATORS, v) && set("activityIndicator", v)}
+              />
+              <Choice
+                label={t("settings.sessionMaxAge")}
+                description={t("settings.sessionMaxAgeDescription")}
+                value={draft.sessionMaxAge}
+                options={SESSION_AGES.map((age) => [age, age === "0" ? t("settings.sessionMaxAge.all") : t("settings.sessionMaxAge.days", { count: Number(age) })])}
+                onChange={(v) => isOneOf(SESSION_AGES, v) && set("sessionMaxAge", v)}
               />
               <Choice
                 label={t("settings.sessionActivity")}

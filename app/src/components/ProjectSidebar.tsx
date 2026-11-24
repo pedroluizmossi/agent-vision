@@ -30,6 +30,8 @@ import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { basename, duration, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useProjectSessions, type LocalSession } from "@/lib/sessions";
+import { recentSessions } from "@/lib/sidebar-sessions";
+import { useUserSettings } from "@/lib/settings-context";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
@@ -629,11 +631,14 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
   );
 }
 
-function SessionItems({ sessions, label, stateKey }: { sessions: LocalSession[]; label: string; stateKey: string }) {
+function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSession[]; label: string; stateKey: string }) {
   const { t: translate } = useTranslation();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const now = useNow();
+  const maxAge = Number(useUserSettings().sessionMaxAge);
+  const keep = params.agent && params.sessionId ? { agent: params.agent, id: params.sessionId } : undefined;
+  const { visible: sessions, hidden } = recentSessions(all, maxAge, now, keep);
   const selected = sessions.findIndex((s) => s.id === params.sessionId && s.agent === params.agent);
   const page = useLimited(sessions, selected);
 
@@ -676,6 +681,7 @@ function SessionItems({ sessions, label, stateKey }: { sessions: LocalSession[];
               </Listbox>
             )}
             <ShowMore {...page} />
+        {hidden > 0 && <p className="text-muted-fg px-1 text-xs">{translate("sidebar.oldSessionsHidden", { count: hidden, days: maxAge })}</p>}
     </Section>
   );
 }

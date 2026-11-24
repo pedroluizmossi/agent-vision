@@ -1,4 +1,9 @@
 export const en = {
+  "settings.sessionMaxAge": "Local sessions in the sidebar",
+  "settings.sessionMaxAgeDescription": "Hides sessions not used for longer than this (the open one stays). Search still finds them.",
+  "settings.sessionMaxAge.all": "All",
+  "settings.sessionMaxAge.days_one": "{{count, number}} day",
+  "settings.sessionMaxAge.days_other": "{{count, number}} days",
   "settings.title": "Settings",
   "settings.description": "Preferences are saved locally in this app.",
   "settings.theme": "Theme",
@@ -266,6 +271,12 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "settings.sessionMaxAge": "Sessões locais na lateral",
+  "settings.sessionMaxAgeDescription": "Esconde as sessões sem uso há mais tempo que isso (a aberta continua). A busca ainda as encontra.",
+  "settings.sessionMaxAge.all": "Todas",
+  "settings.sessionMaxAge.days_one": "{{count, number}} dia",
+  "settings.sessionMaxAge.days_many": "{{count, number}} dias",
+  "settings.sessionMaxAge.days_other": "{{count, number}} dias",
   "settings.title": "Configurações",
   "settings.description": "Preferências salvas localmente neste app.",
   "settings.theme": "Tema",
