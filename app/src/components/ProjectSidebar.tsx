@@ -13,16 +13,18 @@ import {
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
-import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, PinIcon, RotateCwIcon } from "lucide-react";
+import { Toggle } from "@ui-sdk/react/toggle";
+import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
-import { useAddProject, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
+import { useAddProject, useLabels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
-import { setGroupOpen, setSectionCollapsed, setSessionAgent, useSidebarState } from "@/lib/sidebar-state";
+import { setGroupOpen, setSectionCollapsed, setSessionAgent, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
 import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { basename, duration, relative } from "@/lib/format";
@@ -33,10 +35,19 @@ import { AddProjectDialog } from "./AddProjectDialog";
 import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
 import { LabelList } from "./TaskLabels";
 
-export function applyFilter(tasks: Task[], filter: Filter): Task[] {
-  if (filter === "active") return tasks.filter((t) => !isTerminal(t.status));
-  if (filter === "failed") return tasks.filter((t) => t.status === "failed");
-  return tasks;
+/** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
+export type TaskListFilter = { pinnedOnly?: boolean; label?: string | null };
+
+export function applyFilter(tasks: Task[], filter: Filter, { pinnedOnly, label }: TaskListFilter = {}): Task[] {
+  return tasks.filter((t) =>
+    (filter === "active" ? !isTerminal(t.status) : filter !== "failed" || t.status === "failed") &&
+    (!pinnedOnly || !!t.pinned) &&
+    (!label || !!t.labels?.includes(label)),
+  );
+}
+
+export function isFiltered(filter: Filter, { pinnedOnly, label }: TaskListFilter = {}): boolean {
+  return filter !== "all" || !!pinnedOnly || !!label;
 }
 
 export function filterCount(counts: TaskCounts | undefined, filter: Filter): number | undefined {
@@ -63,6 +74,7 @@ function groups(
   projects: Project[],
   tasks: Task[],
   filter: Filter,
+  extra: TaskListFilter,
   sessions: LocalSession[],
   isSessionActive: (session: LocalSession) => boolean,
   locale: string | undefined,
@@ -73,7 +85,7 @@ function groups(
     projects.map((p) => [p.id, group(p.id, p.path, p)]),
   );
   const outside = new Map<string, Group>();
-  const shown = new Set(applyFilter(tasks, filter));
+  const shown = new Set(applyFilter(tasks, filter, extra));
   for (const task of tasks) {
     const project = projectOf(task.cwd, projects);
     let target = project && registered.get(project.id);
@@ -99,6 +111,8 @@ function groups(
 }
 
 const SESSION_FILTERS = ["all", "claude_code", "codex", "omp"] as const;
+// Etiquetas nunca têm espaço (`normalizeLabel`), então este valor não colide com nenhuma.
+const ALL_LABELS = "all labels";
 
 export function ProjectSidebar({
   disabled,
@@ -118,6 +132,14 @@ export function ProjectSidebar({
   const navigate = useNavigate();
   const sessions = useProjectSessions();
   const agent = useSidebarState((s) => s.agent);
+  const pinnedOnly = useSidebarState((s) => s.pinnedOnly);
+  const label = useSidebarState((s) => s.label);
+  const extra = useMemo(() => ({ pinnedOnly, label }), [pinnedOnly, label]);
+  const labelsInUse = useLabels().data ?? [];
+  // A etiqueta escolhida continua na lista mesmo depois de sair de uso, para dar para voltar a "Todas".
+  const labelOptions = label && !labelsInUse.some((l) => l.label === label)
+    ? [label, ...labelsInUse.map((l) => l.label)]
+    : labelsInUse.map((l) => l.label);
   const local = (sessions.data?.sessions ?? []).filter((s) => agent === "all" || s.agent === agent);
   const terminals = useQuery(terminalsQuery);
   const now = useNow(30_000);
@@ -127,7 +149,7 @@ export function ProjectSidebar({
   const isSessionActive = (s: LocalSession) =>
     live.has(`${s.agent}:${s.id}`) ||
     (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
-  const list = groups(projects.data ?? [], tasks.data ?? [], filter, local, isSessionActive, i18n.resolvedLanguage);
+  const list = groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage);
   const selected = list.find((group) =>
     group.tasks.some((task) => task.id === params.taskId) ||
     group.sessions.some((session) => session.id === params.sessionId && session.agent === params.agent),
@@ -168,11 +190,41 @@ export function ProjectSidebar({
             <SegmentedControlItem key={f} value={f} className="flex-1 gap-1.5">
               {t(`sidebar.taskFilter.${f}`)}
               <span aria-hidden className="text-muted-fg tabular-nums">
-                {filterCount(counts.data, f) ?? applyFilter(tasks.data ?? [], f).length}
+                {/* As contagens do daemon não conhecem fixadas e etiquetas: com eles, conta o que já veio. */}
+                {(pinnedOnly || label ? undefined : filterCount(counts.data, f)) ?? applyFilter(tasks.data ?? [], f, extra).length}
               </span>
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
+        <div className="flex items-center gap-2">
+          <Toggle
+            pressed={pinnedOnly}
+            onPressedChange={setTaskPinnedOnly}
+            title={t("sidebar.pinnedOnly")}
+            className="shrink-0 gap-1.5 text-xs"
+          >
+            <PinIcon aria-hidden className="size-3.5" />
+            {t("sidebar.pinnedOnly")}
+          </Toggle>
+          {labelOptions.length > 0 && (
+            <Select
+              value={label ?? ALL_LABELS}
+              onValueChange={(value) => setTaskLabel(typeof value === "string" && value !== ALL_LABELS ? value : null)}
+              items={[{ value: ALL_LABELS, label: t("sidebar.allLabels") }, ...labelOptions.map((l) => ({ value: l, label: l }))]}
+            >
+              <SelectTrigger aria-label={t("sidebar.labelFilter")} title={t("sidebar.labelFilter")} className="min-w-0 flex-1 justify-between text-xs">
+                <TagIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+                <SelectValue className="min-w-0 truncate" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_LABELS}>{t("sidebar.allLabels")}</SelectItem>
+                {labelOptions.map((l) => (
+                  <SelectItem key={l} value={l}>{l}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
         {!noProjects && (
           <>
             <p className="text-muted-fg text-xs">{t("sidebar.sessions")}</p>
@@ -227,6 +279,7 @@ export function ProjectSidebar({
           <ProjectGroup
             key={group.key}
             group={group}
+            filtered={isFiltered(filter, extra)}
             indicator={indicator}
             initiallyOpen={group === (selected ?? list[0])}
             selection={group === selected ? (params.taskId ?? `${params.agent}:${params.sessionId}`) : undefined}
@@ -248,11 +301,13 @@ export function ProjectSidebar({
 
 function ProjectGroup({
   group,
+  filtered,
   indicator,
   initiallyOpen,
   selection,
 }: {
   group: Group;
+  filtered: boolean;
   indicator: ActivityIndicator;
   initiallyOpen: boolean;
   /** Item selecionado dentro deste projeto; ao mudar, o projeto se expande para mostrá-lo. */
@@ -340,7 +395,7 @@ function ProjectGroup({
       </Menu>
       {project && <RemoveProjectDialog project={project} open={confirmRemove} onOpenChange={setConfirmRemove} />}
       <CollapsiblePanel className="space-y-2 px-2 pb-2">
-        <GroupItems group={group} label={project ? name : cwd} />
+        <GroupItems group={group} filtered={filtered} label={project ? name : cwd} />
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -490,17 +545,17 @@ function ShowMore({ remaining, more, less }: { remaining: number; more: () => vo
   );
 }
 
-function GroupItems({ group, label }: { group: Group; label: string }) {
+function GroupItems({ group, filtered, label }: { group: Group; filtered: boolean; label: string }) {
   const { project } = group;
   return (
     <>
-      <TaskItems tasks={group.tasks} label={label} stateKey={`${group.key}:tasks`} />
+      <TaskItems tasks={group.tasks} filtered={filtered} label={label} stateKey={`${group.key}:tasks`} />
       {project && <SessionItems sessions={group.sessions} label={label} stateKey={`${group.key}:sessions`} />}
     </>
   );
 }
 
-function TaskItems({ tasks, label, stateKey }: { tasks: Task[]; label: string; stateKey: string }) {
+function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filtered: boolean; label: string; stateKey: string }) {
   const { t: translate } = useTranslation();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
@@ -512,7 +567,7 @@ function TaskItems({ tasks, label, stateKey }: { tasks: Task[]; label: string; s
 
   return (
     <Section title={translate("sidebar.taskCount", { count: tasks.length })} stateKey={stateKey} reveal={selected >= 0}>
-        {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noTasks")}</p> : (
+        {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate(filtered ? "sidebar.noMatchingTasks" : "sidebar.noTasks")}</p> : (
           <Listbox
             aria-label={translate("sidebar.projectTasks", { name: label })}
             className="task-list"

@@ -46,6 +46,7 @@ import { UserSettingsContext } from "@/lib/settings-context";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { validateRootSearch } from "@/router-search";
+import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { layoutStorage } from "@/lib/layout";
@@ -66,6 +67,7 @@ function AppShell() {
     return () => window.removeEventListener("languagechange", update);
   }, [settings.language]);
   useRestoreLastLocation();
+  useDocumentTitle(settings.titleCounts);
   const connection = useDaemonSync();
   const { data: counts } = useTaskCounts();
   const wide = useMediaQuery("(min-width: 720px)");

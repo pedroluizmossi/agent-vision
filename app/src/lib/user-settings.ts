@@ -60,6 +60,8 @@ export type UserSettings = {
   editorSplit: EditorSplit;
   /** Atalhos de uma tecla (`n`, `?`, `g h`...). O Ctrl+K da paleta vale sempre. */
   keyboardShortcuts: boolean;
+  /** Tarefas rodando e falhas não vistas no título da janela/aba. */
+  titleCounts: boolean;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -90,6 +92,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   openFiles: true,
   editorSplit: "horizontal",
   keyboardShortcuts: true,
+  titleCounts: true,
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -151,6 +154,7 @@ export function loadUserSettings(): UserSettings {
     openFiles: bool(values.openFiles, d.openFiles),
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,
+    titleCounts: bool(values.titleCounts, d.titleCounts),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
   };

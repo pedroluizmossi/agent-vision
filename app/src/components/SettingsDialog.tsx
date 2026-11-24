@@ -145,6 +145,13 @@ export function SettingsDialog({
                 options={[["en", t("settings.english")], ["pt-BR", t("settings.portuguese")], ["system", t("settings.system")]]}
                 onChange={(v) => (v === "en" || v === "pt-BR" || v === "system") && set("language", v)}
               />
+              <Choice
+                label={t("settings.titleCounts")}
+                description={t("settings.titleCountsDescription")}
+                value={draft.titleCounts ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("titleCounts", v === "on")}
+              />
             </TabsPanel>
 
             <TabsPanel value="appearance" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
