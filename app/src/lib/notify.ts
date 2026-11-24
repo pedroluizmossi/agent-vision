@@ -149,3 +149,17 @@ export function notifyTaskFinished(task: Task) {
 export function notifyTest(settings: UserSettings) {
   deliver(planTestNotification(settings), i18next.t("notify.test.title"), i18next.t("notify.test.body"));
 }
+
+/** Resumo do dia no horário escolhido, pelo canal de sempre. Respeita o "não perturbe". */
+export function notifySummary(title: string, body: string) {
+  if (dndUntil()) return;
+  const settings = loadUserSettings();
+  const channel = settings.notifyChannel;
+  const focused = document.hasFocus();
+  deliver({
+    event: "cost",
+    system: channel === "system" || (channel === "both" && !focused),
+    toast: channel === "app" || (channel === "both" && focused),
+    sound: settings.notifySound,
+  }, title, body);
+}
