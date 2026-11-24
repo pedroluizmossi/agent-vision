@@ -444,6 +444,7 @@ fn binary_env_var(kind: AgentKind) -> &'static str {
     match kind {
         AgentKind::ClaudeCode => "AV_CLAUDE_BIN",
         AgentKind::Codex => "AV_CODEX_BIN",
+        AgentKind::Omp => "AV_OMP_BIN",
     }
 }
 

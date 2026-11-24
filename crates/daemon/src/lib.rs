@@ -3,11 +3,13 @@
 //! Ele é o dono dos processos dos agents. A CLI `av` e o app Tauri são só clientes,
 //! então fechar a UI não interrompe nada.
 
+mod terminal;
+
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use av_core::{BusMessage, Manager, ManagerError, TaskSpec};
+use av_core::{AgentKind, BusMessage, Manager, ManagerError, TaskSpec};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -20,6 +22,8 @@ use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
+
+use crate::terminal::{Attach, Chunk, TerminalError, TerminalSpec, Terminals};
 
 pub const DEFAULT_ADDR: &str = "127.0.0.1:7317";
 
@@ -91,6 +95,7 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
 #[derive(Clone)]
 struct AppState {
     manager: Manager,
+    terminals: Terminals,
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
 }
@@ -98,6 +103,7 @@ struct AppState {
 pub fn router(manager: Manager, config: &Config) -> Router {
     let state = AppState {
         manager,
+        terminals: Terminals::default(),
         allowed_origins: std::sync::Arc::new(config.allowed_origins.clone()),
         check_host: config.addr.ip().is_loopback(),
     };
@@ -121,6 +127,9 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/{id}/retry", post(retry_task))
         .route("/api/tasks/{id}/messages", post(send_message))
         .route("/api/ws", get(ws_upgrade))
+        .route("/api/terminals", get(list_terminals).post(create_terminal))
+        .route("/api/terminals/{id}/close", post(close_terminal))
+        .route("/api/terminals/{id}/ws", get(terminal_ws))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .layer(cors)
         .with_state(state)
@@ -252,6 +261,111 @@ async fn stream_bus(mut socket: WebSocket, manager: Manager) {
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                 _ => {} // pings são respondidos pelo axum; o resto é ignorado.
+            },
+        }
+    }
+}
+
+async fn list_terminals(State(s): State<AppState>) -> Response {
+    Json(s.terminals.list()).into_response()
+}
+
+async fn create_terminal(State(s): State<AppState>, Json(spec): Json<TerminalSpec>) -> Response {
+    let Some(program) = agent_program(&s.manager, spec.agent) else {
+        return error(StatusCode::BAD_REQUEST, &format!("{} não encontrado no PATH", spec.agent.binary()));
+    };
+    let terminals = s.terminals.clone();
+    match tokio::task::spawn_blocking(move || terminals.spawn(program, spec)).await {
+        Ok(Ok(info)) => (StatusCode::CREATED, Json(info)).into_response(),
+        Ok(Err(TerminalError::Invalid(msg))) => error(StatusCode::BAD_REQUEST, &msg),
+        Ok(Err(TerminalError::Internal(err))) => {
+            tracing::error!("falha ao abrir terminal: {err:#}");
+            error(StatusCode::INTERNAL_SERVER_ERROR, &format!("falha ao abrir terminal: {err}"))
+        }
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    }
+}
+
+fn agent_program(manager: &Manager, kind: AgentKind) -> Option<PathBuf> {
+    manager
+        .agents()
+        .into_iter()
+        .find(|a| a.kind == kind)
+        .and_then(|a| a.path)
+        .map(PathBuf::from)
+}
+
+async fn close_terminal(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    if s.terminals.close(id) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        error(StatusCode::NOT_FOUND, "terminal não encontrado")
+    }
+}
+
+async fn terminal_ws(State(s): State<AppState>, Path(id): Path<Uuid>, ws: WebSocketUpgrade) -> Response {
+    match s.terminals.get(id) {
+        Some(term) => ws.on_upgrade(move |socket| pipe_terminal(socket, term)),
+        None => error(StatusCode::NOT_FOUND, "terminal não encontrado"),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum TerminalControl {
+    Resize { cols: u16, rows: u16 },
+}
+
+/// Binário nos dois sentidos é o fluxo do PTY. Texto é controle:
+/// o cliente manda `{"type":"resize"}`; o daemon avisa `{"type":"exit","code":N}`.
+/// Se o cliente ficar para trás, o socket fecha e ele reconecta pelo scrollback.
+async fn pipe_terminal(mut socket: WebSocket, term: std::sync::Arc<terminal::Terminal>) {
+    let exit_message = |code: i32| Message::Text(json!({ "type": "exit", "code": code }).to_string().into());
+    let mut rx = match term.attach() {
+        Attach::Exited(scrollback, code) => {
+            let _ = socket.send(Message::Binary(scrollback.into())).await;
+            let _ = socket.send(exit_message(code)).await;
+            return;
+        }
+        Attach::Running(scrollback, rx) => {
+            if !scrollback.is_empty() && socket.send(Message::Binary(scrollback.into())).await.is_err() {
+                return;
+            }
+            rx
+        }
+    };
+    loop {
+        tokio::select! {
+            chunk = rx.recv() => match chunk {
+                Ok(Chunk::Data(bytes)) => {
+                    if socket.send(Message::Binary(bytes)).await.is_err() {
+                        break;
+                    }
+                }
+                Ok(Chunk::Exit(code)) => {
+                    let _ = socket.send(exit_message(code)).await;
+                    break;
+                }
+                Err(RecvError::Lagged(_)) | Err(RecvError::Closed) => break,
+            },
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Binary(data))) => {
+                    let term = term.clone();
+                    let written = tokio::task::spawn_blocking(move || term.write(&data)).await;
+                    if !matches!(written, Ok(Ok(()))) {
+                        break;
+                    }
+                }
+                Some(Ok(Message::Text(text))) => match serde_json::from_str(&text) {
+                    Ok(TerminalControl::Resize { cols, rows }) => {
+                        if let Err(err) = term.resize(cols, rows) {
+                            tracing::warn!("resize do terminal falhou: {err:#}");
+                        }
+                    }
+                    Err(err) => tracing::debug!("controle de terminal inválido: {err}"),
+                },
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                _ => {}
             },
         }
     }

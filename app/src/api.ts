@@ -1,6 +1,6 @@
 // Espelha os tipos de crates/core/src/model.rs.
 
-export type AgentKind = "claude_code" | "codex";
+export type AgentKind = "claude_code" | "codex" | "omp";
 export type Autonomy = "read_only" | "edit" | "full";
 export type TaskStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 
@@ -61,6 +61,17 @@ export interface AgentInfo {
   available: boolean;
 }
 
+export interface TerminalTarget {
+  agent: AgentKind;
+  cwd: string;
+  session_id: string | null;
+}
+
+export interface TerminalInfo extends TerminalTarget {
+  id: string;
+  exit_code: number | null;
+}
+
 export const DAEMON_ADDR: string = import.meta.env.VITE_AV_ADDR ?? "127.0.0.1:7317";
 const BASE = `http://${DAEMON_ADDR}/api`;
 
@@ -90,12 +101,22 @@ export const api = {
   sendMessage: (id: string, text: string) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
   wsUrl: () => `ws://${DAEMON_ADDR}/api/ws`,
+  terminals: () => request<TerminalInfo[]>("/terminals"),
+  openTerminal: (target: TerminalTarget & { cols: number; rows: number }) =>
+    request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
+  closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
+  terminalWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/terminals/${id}/ws`,
 };
 
 export const AGENT_LABEL: Record<AgentKind, string> = {
   claude_code: "Claude Code",
   codex: "Codex",
+  omp: "Oh My Pi",
 };
+
+export function isAgentKind(value: unknown): value is AgentKind {
+  return typeof value === "string" && Object.hasOwn(AGENT_LABEL, value);
+}
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   queued: "Na fila",

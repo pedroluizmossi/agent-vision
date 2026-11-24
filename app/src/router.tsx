@@ -15,6 +15,7 @@ import { applyFilter, ProjectSidebar } from "@/components/ProjectSidebar";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { TaskView } from "@/components/TaskView";
+import { TerminalPage } from "@/components/TerminalView";
 import { useDaemonSync, useTask, useTaskEvents, useTasks, type Connection } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { loadUserSettings, saveUserSettings } from "@/lib/user-settings";
@@ -155,7 +156,22 @@ const sessionRoute = createRoute({
   },
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, taskRoute, sessionsRoute, sessionRoute]);
+const terminalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/terminals/$terminalId",
+  component: () => {
+    const { terminalId } = terminalRoute.useParams();
+    return <TerminalPage key={terminalId} terminalId={terminalId} />;
+  },
+});
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  taskRoute,
+  sessionsRoute,
+  sessionRoute,
+  terminalRoute,
+]);
 
 export function createAppRouter(history: RouterHistory) {
   return createRouter({ routeTree, history });

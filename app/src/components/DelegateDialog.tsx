@@ -62,6 +62,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [error, setError] = useState<string | null>(null);
 
   const selected = agents.find((a) => a.kind === agent);
+  const autonomyOption = AUTONOMY.find((option) => option.id === autonomy)!;
+  const ompEdit = agent === "omp" && autonomy === "edit";
   const canSubmit = prompt.trim() !== "" && !submitTask.isPending && selected?.available !== false;
 
   const submit = async () => {
@@ -189,10 +191,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               ))}
             </SegmentedControl>
             <FieldDescription
-              className={autonomy === "full" ? "text-cancelled flex items-center gap-1.5" : undefined}
+              className={autonomy === "full" || ompEdit ? "text-cancelled flex items-center gap-1.5" : undefined}
             >
-              {autonomy === "full" && <TriangleAlertIcon className="size-3.5" />}
-              {AUTONOMY.find((a) => a.id === autonomy)?.hint}
+              {(autonomy === "full" || ompEdit) && <TriangleAlertIcon className="size-3.5" />}
+              {ompEdit ? "No Oh My Pi, escrita sem sandbox; execução exige aprovação." : autonomyOption.hint}
             </FieldDescription>
           </FieldSet>
 
@@ -221,7 +223,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               type="submit"
               disabled={!canSubmit}
               className="bg-primary text-primary-fg border-primary"
-              data-agent-confirm={`Inicia o ${selected?.label ?? "agent"} em ${cwd} com autonomia "${AUTONOMY.find((a) => a.id === autonomy)?.label}"`}
+              data-agent-confirm={`Inicia o ${selected?.label ?? "agent"} em ${cwd} com autonomia "${autonomyOption.label}"${ompEdit ? " e escrita sem sandbox" : ""}`}
             >
               <SendIcon /> {submitTask.isPending ? "Delegando…" : "Delegar"}
             </Button>

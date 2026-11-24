@@ -1,0 +1,266 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { RotateCcwIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { FitAddon, init, Terminal, type ITheme } from "ghostty-web";
+import { Button } from "@ui-sdk/react/button";
+import { toast } from "@ui-sdk/react/toast";
+import { useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, AGENT_LABEL, type TerminalInfo, type TerminalTarget } from "@/api";
+import { AgentChip } from "@/components/StatusBadge";
+import { terminalsQuery, useCloseTerminal, useOpenTerminal } from "@/lib/terminals";
+
+export function TerminalPage({ terminalId }: { terminalId: string }) {
+  // A lista em cache pode ser anterior ao terminal: só conclui "não encontrado" depois de buscar de novo.
+  const terminal = useQuery({
+    ...terminalsQuery,
+    refetchOnMount: "always",
+    select: (list) => list.find((t) => t.id === terminalId),
+  });
+  if (terminal.isPending || (!terminal.data && terminal.isFetching)) return null;
+  if (!terminal.data) {
+    return (
+      <p role="status" className="text-muted-fg p-8 text-sm">
+        Terminal não encontrado. Ele foi fechado ou o daemon reiniciou.
+      </p>
+    );
+  }
+  return <TerminalView terminal={terminal.data} />;
+}
+
+export function OpenTerminalButton({ target }: { target: TerminalTarget }) {
+  const open = useOpenTerminal();
+  return (
+    <Button
+      disabled={open.isPending}
+      onClick={() =>
+        open
+          .mutateAsync(target)
+          .catch((e: Error) => toast.error("Não foi possível abrir o terminal", { description: e.message }))
+      }
+    >
+      <SquareTerminalIcon /> Abrir no terminal
+    </Button>
+  );
+}
+
+function TerminalView({ terminal }: { terminal: TerminalInfo }) {
+  const navigate = useNavigate();
+  const close = useCloseTerminal();
+  const reopen = useOpenTerminal();
+  const scheme = useSyncExternalStore(subscribeScheme, currentScheme);
+  const [exitCode, setExitCode] = useState(terminal.exit_code);
+  const label = `Terminal do ${AGENT_LABEL[terminal.agent]}`;
+
+  return (
+    <section
+      aria-labelledby="terminal-title"
+      className="grid min-h-0 min-w-0 grid-rows-[max-content_minmax(0,1fr)]"
+    >
+      <header className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 md:px-8">
+        <h1 id="terminal-title" className="sr-only">{label}</h1>
+        <AgentChip agent={terminal.agent} />
+        <code className="text-muted-fg min-w-0 truncate font-mono text-xs" title={terminal.cwd}>
+          {terminal.cwd}
+        </code>
+        <p role="status" className="text-muted-fg text-xs">
+          {exitCode == null ? "Rodando" : `Encerrado (código ${exitCode})`}
+        </p>
+        <div className="ml-auto flex items-center gap-2">
+          {exitCode != null && (
+            <Button
+              disabled={reopen.isPending}
+              onClick={() =>
+                api
+                  .closeTerminal(terminal.id)
+                  .then(() =>
+                    reopen.mutateAsync({ agent: terminal.agent, cwd: terminal.cwd, session_id: terminal.session_id }),
+                  )
+                  .catch((e: Error) => toast.error("Não foi possível reabrir", { description: e.message }))
+              }
+            >
+              <RotateCcwIcon /> Reabrir
+            </Button>
+          )}
+          <Button
+            className={exitCode == null ? "text-failed" : undefined}
+            data-agent-confirm={exitCode == null ? "Encerra o agent que está rodando no terminal" : undefined}
+            disabled={close.isPending}
+            onClick={() =>
+              close
+                .mutateAsync(terminal.id)
+                .then(() => navigate({ to: "/", search: (s) => s }))
+                .catch((e: Error) => toast.error("Não foi possível fechar", { description: e.message }))
+            }
+          >
+            <XIcon /> Fechar terminal
+          </Button>
+        </div>
+      </header>
+      <TerminalScreen key={scheme} id={terminal.id} label={label} onExit={setExitCode} />
+    </section>
+  );
+}
+
+let ready: Promise<void> | undefined;
+
+function TerminalScreen({
+  id,
+  label,
+  onExit,
+}: {
+  id: string;
+  label: string;
+  onExit: (code: number) => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const qc = useQueryClient();
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    const el = host.current!;
+    let disposed = false;
+    let exited = false;
+    let socket: WebSocket | undefined;
+    let retry: number | undefined;
+    let term: Terminal | undefined;
+    const fit = new FitAddon();
+    const encoder = new TextEncoder();
+
+    const send = (data: string | Uint8Array<ArrayBuffer>) => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(data);
+    };
+    const sendSize = () =>
+      term && send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+
+    const connect = () => {
+      const ws = new WebSocket(api.terminalWsUrl(id));
+      ws.binaryType = "arraybuffer";
+      socket = ws;
+      ws.onopen = () => {
+        // O daemon reenvia o scrollback inteiro a cada conexão.
+        term?.reset();
+        sendSize();
+      };
+      ws.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
+        if (typeof event.data !== "string") {
+          term?.write(new Uint8Array(event.data));
+          return;
+        }
+        const message = JSON.parse(event.data) as { type: string; code?: number };
+        if (message.type === "exit") {
+          exited = true;
+          onExit(message.code ?? -1);
+          void qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
+        }
+      };
+      ws.onclose = () => {
+        if (disposed || exited) return;
+        // Se o terminal sumiu do daemon, a página sai desta tela ao revalidar a lista.
+        void qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
+        retry = window.setTimeout(connect, 1000);
+      };
+    };
+
+    ready ??= init();
+    const fontFamily = getComputedStyle(el).getPropertyValue("--ui-font-mono").trim() || "monospace";
+    Promise.all([ready, document.fonts.load(`13px ${fontFamily}`)])
+      .then(() => {
+        if (disposed) return;
+        term = new Terminal({
+          fontFamily,
+          fontSize: 13,
+          cursorBlink: true,
+          scrollback: 10_000,
+          theme: themeFrom(el),
+        });
+        term.loadAddon(fit);
+        term.open(el);
+        fit.fit();
+        fit.observeResize();
+        term.onData((data) => send(encoder.encode(data)));
+        term.onResize(sendSize);
+        term.focus();
+        connect();
+      })
+      .catch((e: Error) => setError(e.message));
+
+    return () => {
+      disposed = true;
+      clearTimeout(retry);
+      socket?.close();
+      fit.dispose();
+      term?.dispose();
+    };
+  }, [id, onExit, qc]);
+
+  if (error) {
+    return (
+      <p role="alert" className="text-failed p-8 text-sm">
+        Não foi possível iniciar o terminal: {error}
+      </p>
+    );
+  }
+  return <div ref={host} aria-label={label} className="min-h-0 min-w-0 overflow-hidden px-3 py-2" />;
+}
+
+const DARK_ANSI: ITheme = {
+  black: "#1d1f21", red: "#cc6666", green: "#b5bd68", yellow: "#f0c674",
+  blue: "#81a2be", magenta: "#b294bb", cyan: "#8abeb7", white: "#c5c8c6",
+  brightBlack: "#666666", brightRed: "#d54e53", brightGreen: "#b9ca4a", brightYellow: "#e7c547",
+  brightBlue: "#7aa6da", brightMagenta: "#c397d8", brightCyan: "#70c0b1", brightWhite: "#eaeaea",
+};
+
+const LIGHT_ANSI: ITheme = {
+  black: "#24292f", red: "#cf222e", green: "#116329", yellow: "#4d2d00",
+  blue: "#0969da", magenta: "#8250df", cyan: "#1b7c83", white: "#6e7781",
+  brightBlack: "#57606a", brightRed: "#a40e26", brightGreen: "#1a7f37", brightYellow: "#633c01",
+  brightBlue: "#218bff", brightMagenta: "#a475f9", brightCyan: "#3192aa", brightWhite: "#8c959f",
+};
+
+// ghostty-web só entende hex e rgb(); as cores do tema são oklch() dentro de light-dark().
+function themeFrom(el: HTMLElement): ITheme {
+  const probe = document.createElement("span");
+  el.append(probe);
+  const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  const resolve = (token: string) => {
+    probe.style.color = `var(${token})`;
+    canvas.clearRect(0, 0, 1, 1);
+    canvas.fillStyle = getComputedStyle(probe).color;
+    canvas.fillRect(0, 0, 1, 1);
+    const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
+    return { css: `rgb(${r}, ${g}, ${b})`, luminance: 0.2126 * r + 0.7152 * g + 0.0722 * b };
+  };
+  const background = resolve("--ui-background");
+  const foreground = resolve("--ui-foreground").css;
+  const accent = resolve("--ui-primary").css;
+  probe.remove();
+  return {
+    ...(background.luminance < 128 ? DARK_ANSI : LIGHT_ANSI),
+    background: background.css,
+    foreground,
+    cursor: accent,
+    cursorAccent: background.css,
+    selectionBackground: accent,
+    selectionForeground: background.css,
+  };
+}
+
+// O tema do ghostty-web não muda depois de open(); a tela é recriada e reconecta.
+const DARK = "(prefers-color-scheme: dark)";
+
+function currentScheme() {
+  const theme = document.documentElement.dataset.avTheme;
+  if (theme === "light" || theme === "dark") return theme;
+  return matchMedia(DARK).matches ? "dark" : "light";
+}
+
+function subscribeScheme(notify: () => void) {
+  const media = matchMedia(DARK);
+  const observer = new MutationObserver(notify);
+  observer.observe(document.documentElement, { attributeFilter: ["data-av-theme"] });
+  media.addEventListener("change", notify);
+  return () => {
+    observer.disconnect();
+    media.removeEventListener("change", notify);
+  };
+}

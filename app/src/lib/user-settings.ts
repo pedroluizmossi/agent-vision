@@ -1,4 +1,4 @@
-import type { AgentKind, Autonomy } from "@/api";
+import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 
 export type Theme = "system" | "light" | "dark";
 export type DefaultAutonomy = Exclude<Autonomy, "full">;
@@ -35,7 +35,7 @@ export function loadUserSettings(): UserSettings {
 
   return {
     theme: values.theme === "light" || values.theme === "dark" ? values.theme : DEFAULT_SETTINGS.theme,
-    agent: values.agent === "codex" ? values.agent : DEFAULT_SETTINGS.agent,
+    agent: isAgentKind(values.agent) ? values.agent : DEFAULT_SETTINGS.agent,
     cwd: typeof values.cwd === "string" && values.cwd.trim() ? values.cwd.trim() : DEFAULT_SETTINGS.cwd,
     autonomy: values.autonomy === "read_only" ? values.autonomy : DEFAULT_SETTINGS.autonomy,
   };

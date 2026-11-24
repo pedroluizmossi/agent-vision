@@ -26,6 +26,7 @@ import { useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { Markdown } from "./Content";
+import { OpenTerminalButton } from "./TerminalView";
 import { Transcript } from "./Transcript";
 
 const AUTONOMY_LABEL = { read_only: "Somente leitura", edit: "Pode editar", full: "Total" };
@@ -83,20 +84,27 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <SquareIcon /> Cancelar
             </Button>
           ) : (
-            <Button
-              onClick={() =>
-                retry
-                  .mutateAsync(task.id)
-                  .then((t) =>
-                    navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }),
-                  )
-                  .catch((e: Error) =>
-                    toast.error("Não foi possível reenviar", { description: e.message }),
-                  )
-              }
-            >
-              <RotateCcwIcon /> Reenviar como nova
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {task.session_id && (
+                <OpenTerminalButton
+                  target={{ agent: task.agent, cwd: task.cwd, session_id: task.session_id }}
+                />
+              )}
+              <Button
+                onClick={() =>
+                  retry
+                    .mutateAsync(task.id)
+                    .then((t) =>
+                      navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }),
+                    )
+                    .catch((e: Error) =>
+                      toast.error("Não foi possível reenviar", { description: e.message }),
+                    )
+                }
+              >
+                <RotateCcwIcon /> Reenviar como nova
+              </Button>
+            </div>
           )}
         </div>
 

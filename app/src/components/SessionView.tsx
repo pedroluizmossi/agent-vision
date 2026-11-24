@@ -1,5 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { AgentChip } from "@/components/StatusBadge";
+import { OpenTerminalButton } from "@/components/TerminalView";
 import { Transcript } from "@/components/Transcript";
 import { hasDesktopSessionApi, useLocalSessions, useSessionConversation } from "@/lib/sessions";
 
@@ -28,6 +29,11 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <AgentChip agent={session.agent} />
           <span className="text-muted-fg">{session.archived ? "Sessão arquivada" : "Sessão local"}</span>
+          {session.cwd && (
+            <span className="ml-auto">
+              <OpenTerminalButton target={{ agent: session.agent, cwd: session.cwd, session_id: session.id }} />
+            </span>
+          )}
         </div>
         <h1 id="session-title" className="text-xl font-semibold wrap-break-word">{session.title || "Sessão sem título"}</h1>
         <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">

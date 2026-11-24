@@ -66,6 +66,12 @@ A lateral agrupa **Tarefas** e **Sessões** pelo diretório de trabalho. Sessõe
 diretório aparecem em **Sem projeto**. No desktop, selecione uma sessão local de
 Claude Code ou Codex para ler a conversa e expandir as chamadas de ferramenta.
 
+**Abrir no terminal** (numa tarefa encerrada ou numa sessão local) abre a TUI interativa do
+agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex resume <id>`).
+O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
+Clicar de novo na mesma sessão reaproveita o terminal aberto. **Fechar terminal** encerra o
+processo. O terminal é renderizado com [ghostty-web](https://github.com/coder/ghostty-web).
+
 > **Wayland/NVIDIA:** o WebKitGTK pode derrubar a janela com
 > `Error 71 (Protocol error) dispatching to Wayland display`. O app define
 > `WEBKIT_DISABLE_DMABUF_RENDERER=1` automaticamente no Linux. Se ainda falhar, tente também

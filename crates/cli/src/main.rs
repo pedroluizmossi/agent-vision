@@ -30,7 +30,7 @@ enum Command {
     Agents,
     /// Delega uma tarefa a um agent.
     Run {
-        /// claude ou codex.
+        /// claude, codex ou omp.
         agent: AgentKind,
         /// Instruções para o agent.
         #[arg(required = true, num_args = 1..)]

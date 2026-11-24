@@ -1,6 +1,12 @@
 import { AGENT_LABEL, STATUS_LABEL, type AgentKind, type TaskStatus } from "@/api";
 import { cx } from "@/lib/cx";
 
+const AGENT_TEXT: Record<AgentKind, string> = {
+  claude_code: "text-claude",
+  codex: "text-codex",
+  omp: "text-completed",
+};
+
 const TEXT: Record<TaskStatus, string> = {
   queued: "text-queued",
   running: "text-running",
@@ -44,7 +50,7 @@ export function AgentChip({ agent }: { agent: AgentKind }) {
     <span
       className={cx(
         "rounded-full border border-current/40 px-2 py-px text-xs font-medium",
-        agent === "claude_code" ? "text-claude" : "text-codex",
+        AGENT_TEXT[agent],
       )}
     >
       {AGENT_LABEL[agent]}

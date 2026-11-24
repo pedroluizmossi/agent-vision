@@ -19,6 +19,7 @@ function setupDaemon() {
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+    { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
   ]);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -50,7 +51,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   };
   const steps = [
     option("Tema", "Escuro"),
-    option("Agent padrão", "Codex"),
+    option("Agent padrão", "Oh My Pi"),
     { ref: "Diretório padrão", action: "setValue", args: [" /projetos/meu app "] },
     option("Autonomia padrão", "Somente leitura"),
     { ref: "Salvar configurações", action: "press" },
@@ -70,7 +71,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   expect(document.documentElement.dataset.avTheme).toBe("dark");
   fireEvent.click(delegate);
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
-  expect(dialog.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.getByRole("radio", { name: /Oh My Pi/ }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByRole("textbox", { name: "Diretório de trabalho" })).toHaveProperty("value", "/projetos/meu app");
 });

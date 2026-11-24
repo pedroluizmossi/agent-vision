@@ -39,6 +39,7 @@ pub fn build_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invoc
     match spec.agent {
         AgentKind::ClaudeCode => claude_invocation(spec, program, turn),
         AgentKind::Codex => codex_invocation(spec, program, turn),
+        AgentKind::Omp => omp_invocation(spec, program, turn),
     }
 }
 
@@ -46,6 +47,7 @@ pub fn build_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invoc
 #[derive(Debug, Default)]
 pub struct ParseState {
     last_message: Option<String>,
+    omp_cost: Option<f64>,
 }
 
 pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<EventKind> {
@@ -61,6 +63,7 @@ pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<E
     match agent {
         AgentKind::ClaudeCode => parse_claude(&value),
         AgentKind::Codex => parse_codex(&value, state),
+        AgentKind::Omp => parse_omp(&value, state),
     }
 }
 
@@ -277,6 +280,106 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
     out
 }
 
+fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
+    let mut args: Vec<String> = ["--print", "--mode", "json", "--allow-home", "--no-title"]
+        .map(String::from)
+        .to_vec();
+    if let Some(id) = &turn.resume {
+        args.push(format!("--resume={id}"));
+    }
+    if let Some(model) = non_empty(&spec.model) {
+        args.push(format!("--model={model}"));
+    }
+    if let Some(role) = non_empty(&spec.role) {
+        args.push(format!("--append-system-prompt={}", role_instruction(role)));
+    }
+    let approval = match spec.autonomy {
+        Autonomy::ReadOnly => {
+            args.extend(["--no-extensions".into(), "--tools=read,grep,glob".into()]);
+            "always-ask"
+        }
+        Autonomy::Edit => "write",
+        Autonomy::Full => "yolo",
+    };
+    args.push(format!("--approval-mode={approval}"));
+    // O modo print também despacha slash commands locais; a mensagem é para o modelo.
+    let stdin = if turn.prompt.trim_start().starts_with('/') {
+        format!("Instrução:\n{}", turn.prompt)
+    } else {
+        turn.prompt.clone()
+    };
+    Invocation { program, args, stdin }
+}
+
+fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
+    let mut out = Vec::new();
+    match v["type"].as_str() {
+        Some("session") => {
+            if let Some(id) = str_field(&v["id"]) {
+                out.push(EventKind::SessionStarted { session_id: id, model: None });
+            }
+        }
+        Some("message_end") if v["message"]["role"] == "assistant" => {
+            let message = &v["message"];
+            if let Some(cost) = message["usage"]["cost"]["total"].as_f64() {
+                *state.omp_cost.get_or_insert(0.0) += cost;
+            }
+            if let Some(parts) = message["content"].as_array() {
+                let mut summary = String::new();
+                for part in parts {
+                    match part["type"].as_str() {
+                        Some("text") => {
+                            if let Some(text) = part["text"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                                if !summary.is_empty() {
+                                    summary.push('\n');
+                                }
+                                summary.push_str(text);
+                                out.push(EventKind::Message { text: text.to_owned() });
+                            }
+                        }
+                        Some("thinking") => push_text(&mut out, part["thinking"].as_str(), true),
+                        _ => {}
+                    }
+                }
+                if !summary.is_empty() {
+                    state.last_message = Some(summary);
+                }
+            }
+        }
+        Some("tool_execution_start") => {
+            if let Some(name) = str_field(&v["toolName"]) {
+                out.push(EventKind::ToolCall {
+                    id: str_field(&v["toolCallId"]),
+                    name,
+                    input: v["args"].clone(),
+                });
+            }
+        }
+        Some("tool_execution_end") => out.push(EventKind::ToolResult {
+            id: str_field(&v["toolCallId"]),
+            output: truncate(&content_to_string(&v["result"])),
+            is_error: v["isError"] == true,
+        }),
+        Some("agent_end") if v["isTerminal"] != false => {
+            let message = v["messages"].as_array().and_then(|messages| {
+                messages.iter().rev().find(|message| message["role"] == "assistant")
+            });
+            let is_error = message.is_some_and(|m| {
+                matches!(m["stopReason"].as_str(), Some("error" | "aborted"))
+            });
+            let error = message.filter(|_| is_error).and_then(|m| str_field(&m["errorMessage"]));
+            out.push(EventKind::Result {
+                text: error.or_else(|| state.last_message.take()),
+                is_error,
+                cost_usd: state.omp_cost.take(),
+                duration_ms: None,
+            });
+        }
+        _ => {}
+    }
+    out
+}
+
 // -------------------------------------------------------------------- helpers
 
 fn str_field(v: &Value) -> Option<String> {
@@ -386,6 +489,54 @@ mod tests {
         assert_eq!(&codex.args[codex.args.len() - 2..], ["sess-9", "-"]);
         // O papel só é anunciado no primeiro turno.
         assert_eq!(codex.stdin, "e agora?");
+
+        let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &turn);
+        assert!(omp.args.iter().any(|arg| arg == "--resume=sess-9"));
+        assert!(omp.args.iter().any(|arg| arg == "--approval-mode=write"));
+        assert_eq!(omp.stdin, "e agora?");
+    }
+
+    #[test]
+    fn omp_read_only_does_not_dispatch_slash_commands_or_enable_writes() {
+        let mut s = spec(AgentKind::Omp);
+        s.autonomy = Autonomy::ReadOnly;
+        s.prompt = "/move /tmp\ncontinue".into();
+        let inv = build_invocation(&s, "omp".into(), &Turn::first(&s));
+        assert!(inv.args.iter().any(|arg| arg == "--approval-mode=always-ask"));
+        assert!(inv.args.iter().any(|arg| arg == "--tools=read,grep,glob"));
+        assert!(inv.args.iter().any(|arg| arg == "--no-extensions"));
+        assert!(!inv.stdin.trim_start().starts_with('/'));
+        assert!(inv.stdin.ends_with(&s.prompt));
+    }
+
+    #[test]
+    fn omp_reports_tool_activity_and_cost_once_even_if_loop_pauses() {
+        let mut state = ParseState::default();
+        let lines = [
+            r#"{"type":"session","id":"omp-1"}"#,
+            r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Análise"},{"type":"toolCall","id":"call-1","name":"read","arguments":{"path":"README.md"}}],"usage":{"cost":{"total":0.125}}}}"#,
+            r#"{"type":"tool_execution_start","toolCallId":"call-1","toolName":"read","args":{"path":"README.md"}}"#,
+            r#"{"type":"tool_execution_end","toolCallId":"call-1","toolName":"read","result":{"content":[{"type":"text","text":"olá"}]},"isError":false}"#,
+            r#"{"type":"agent_end","isTerminal":false,"messages":[]}"#,
+            r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Feito"}}"#,
+            r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Feito"}],"usage":{"cost":{"total":0.25}}}}"#,
+            r#"{"type":"agent_end","isTerminal":true,"messages":[{"role":"assistant","stopReason":"stop"}]}"#,
+        ];
+        let events: Vec<_> = lines.into_iter().flat_map(|line| parse_line(AgentKind::Omp, line, &mut state)).collect();
+        assert_eq!(events, vec![
+            EventKind::SessionStarted { session_id: "omp-1".into(), model: None },
+            EventKind::Thinking { text: "Análise".into() },
+            EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}) },
+            EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false },
+            EventKind::Message { text: "Feito".into() },
+            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None },
+        ]);
+        let error = parse_line(
+            AgentKind::Omp,
+            r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"falha do provedor"}]}"#,
+            &mut ParseState::default(),
+        );
+        assert!(matches!(&error[..], [EventKind::Result { is_error: true, text: Some(text), .. }] if text == "falha do provedor"));
     }
 
     #[test]

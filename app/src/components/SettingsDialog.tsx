@@ -17,6 +17,7 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
+import { AGENT_LABEL, isAgentKind } from "@/api";
 import { DEFAULT_SETTINGS, type UserSettings } from "@/lib/user-settings";
 
 export function SettingsDialog({
@@ -81,13 +82,14 @@ export function SettingsDialog({
             <Field>
               <FieldLabel>Agent padrão</FieldLabel>
               <SegmentedControl value={draft.agent} onValueChange={(agent) => {
-                if (agent === "claude_code" || agent === "codex") {
+                if (isAgentKind(agent)) {
                   setDraft((current) => ({ ...current, agent }));
                 }
               }} className="w-full [&>button]:flex-1">
                 <SegmentedControlIndicator />
-                <SegmentedControlItem value="claude_code">Claude Code</SegmentedControlItem>
-                <SegmentedControlItem value="codex">Codex</SegmentedControlItem>
+                {Object.entries(AGENT_LABEL).map(([value, label]) => (
+                  <SegmentedControlItem key={value} value={value}>{label}</SegmentedControlItem>
+                ))}
               </SegmentedControl>
             </Field>
             <Field>

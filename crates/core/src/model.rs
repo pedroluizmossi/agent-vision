@@ -8,15 +8,17 @@ use uuid::Uuid;
 pub enum AgentKind {
     ClaudeCode,
     Codex,
+    Omp,
 }
 
 impl AgentKind {
-    pub const ALL: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Codex];
+    pub const ALL: [AgentKind; 3] = [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp];
 
     pub fn as_str(self) -> &'static str {
         match self {
             AgentKind::ClaudeCode => "claude_code",
             AgentKind::Codex => "codex",
+            AgentKind::Omp => "omp",
         }
     }
 
@@ -24,6 +26,7 @@ impl AgentKind {
         match self {
             AgentKind::ClaudeCode => "Claude Code",
             AgentKind::Codex => "Codex",
+            AgentKind::Omp => "Oh My Pi",
         }
     }
 
@@ -31,6 +34,7 @@ impl AgentKind {
         match self {
             AgentKind::ClaudeCode => "claude",
             AgentKind::Codex => "codex",
+            AgentKind::Omp => "omp",
         }
     }
 }
@@ -42,7 +46,8 @@ impl std::str::FromStr for AgentKind {
         match s.to_ascii_lowercase().as_str() {
             "claude_code" | "claude-code" | "claude" => Ok(AgentKind::ClaudeCode),
             "codex" => Ok(AgentKind::Codex),
-            other => Err(format!("agent desconhecido: {other} (use claude ou codex)")),
+            "omp" | "oh-my-pi" => Ok(AgentKind::Omp),
+            other => Err(format!("agent desconhecido: {other} (use claude, codex ou omp)")),
         }
     }
 }
