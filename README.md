@@ -408,6 +408,9 @@ projeto: ela fica **Na fila** até a anterior concluir e só então roda; se a a
 cancelada, a nova é cancelada sem rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma
 tarefa encadeada não espera de novo.
 
+O sino do cabeçalho é o **Não perturbe**: cala os avisos de fim de tarefa e de custo por 1 hora ou até
+amanhã às 8h, sem mudar as configurações (fica só neste app, em `av.dnd`).
+
 Em **Configurações → Notificações → Webhook**, o daemon faz um POST numa URL quando uma tarefa
 termina (escolha: concluída, falhou, cancelada, pronta para revisar, e se vale para subtarefas),
 mesmo com o app fechado. O formato JSON traz `text`/`content` (Slack, Discord) e os dados da
