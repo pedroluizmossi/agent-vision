@@ -657,6 +657,7 @@ mod tests {
             root_id: parent.map(|_| Uuid::from_u128(1)),
             tokens: None,
             interrupted: false,
+            failure: None,
             waiting: None,
             pinned: false,
             notes: String::new(),

@@ -353,6 +353,9 @@ pub struct Task {
     /// Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interrupted: bool,
+    /// Causa provável da falha, lida nas mensagens de erro da CLI (para sugerir o que fazer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureKind>,
     /// Por que uma tarefa na fila ainda não começou. Some quando ela começa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<WaitReason>,
@@ -603,6 +606,39 @@ pub struct TaskPreview {
     pub stdin: String,
 }
 
+/// Causa provável de uma falha, reconhecida no texto de erro da CLI.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureKind {
+    /// Limite de uso ou de taxa do provedor, ou serviço sobrecarregado: tentar mais tarde.
+    RateLimit,
+    /// A CLI não está logada ou a chave é inválida.
+    Auth,
+    /// Sem rede ou o provedor não respondeu.
+    Network,
+    /// A conversa passou do contexto do modelo.
+    Context,
+}
+
+impl FailureKind {
+    /// Classifica o texto de erro; `None` quando não reconhece nada.
+    pub fn classify(text: &str) -> Option<Self> {
+        let text = text.to_lowercase();
+        let has = |needles: &[&str]| needles.iter().any(|n| text.contains(n));
+        if has(&["rate limit", "rate_limit", "ratelimit", "too many requests", "usage limit", "quota", "overloaded", "429", "limit reached", "limit will reset"]) {
+            Some(Self::RateLimit)
+        } else if has(&["not logged in", "please log in", "please run /login", "unauthorized", "invalid api key", "invalid_api_key", "authentication", "401", "login required"]) {
+            Some(Self::Auth)
+        } else if has(&["prompt is too long", "context length", "context window", "context_length", "maximum context"]) {
+            Some(Self::Context)
+        } else if has(&["econnrefused", "enotfound", "network", "connection refused", "connection reset", "fetch failed", "timed out", "getaddrinfo", "dns error"]) {
+            Some(Self::Network)
+        } else {
+            None
+        }
+    }
+}
+
 /// Tokens de um turno ou somados na tarefa. A entrada inclui o que veio do cache.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsage {
@@ -745,5 +781,20 @@ mod tests {
         let many: Vec<String> = (0..=MAX_LABELS).map(|i| format!("e{i}")).collect();
         assert!(normalize_labels(&many).is_err());
         assert_eq!(normalize_label("Ação").unwrap().as_deref(), Some("ação"));
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::FailureKind;
+
+    #[test]
+    fn reconhece_as_causas_comuns_de_falha() {
+        assert_eq!(FailureKind::classify("API Error: 429 Too Many Requests"), Some(FailureKind::RateLimit));
+        assert_eq!(FailureKind::classify("Claude AI usage limit reached|1764000000"), Some(FailureKind::RateLimit));
+        assert_eq!(FailureKind::classify("Invalid API key · Please run /login"), Some(FailureKind::Auth));
+        assert_eq!(FailureKind::classify("Prompt is too long"), Some(FailureKind::Context));
+        assert_eq!(FailureKind::classify("stream error: connect ECONNREFUSED 1.2.3.4:443"), Some(FailureKind::Network));
+        assert_eq!(FailureKind::classify("o teste falhou"), None);
     }
 }

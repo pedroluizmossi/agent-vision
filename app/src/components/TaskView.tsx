@@ -67,6 +67,7 @@ import { PinButton, TaskNotes } from "./TaskNotes";
 import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
+import { FailureHint } from "./FailureHint";
 import { TaskLabels } from "./TaskLabels";
 import { Transcript } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
@@ -283,6 +284,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         </dl>
 
         <ResumeInterrupted task={task} />
+        <FailureHint task={task} />
 
         <TaskTree task={task} tasks={tree} />
 
