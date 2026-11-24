@@ -83,6 +83,18 @@ pub fn also_specs(base: &TaskSpec, also: &[AgentKind]) -> Vec<TaskSpec> {
     out
 }
 
+/// Código de saída do `av wait`: 0 todas concluídas, 1 alguma falhou ou foi cancelada, 2 ainda rodando.
+pub fn wait_code(tasks: &[av_core::Task]) -> i32 {
+    use av_core::TaskStatus::*;
+    if tasks.iter().any(|t| !t.status.is_terminal()) {
+        2
+    } else if tasks.iter().all(|t| t.status == Completed) {
+        0
+    } else {
+        1
+    }
+}
+
 /// Duração em segundos: "90s", "30m", "2h" ou só o número (minutos).
 pub fn parse_duration(text: &str) -> Result<u32, String> {
     let text = text.trim();
@@ -159,6 +171,22 @@ mod tests {
         let out = apply_labels(&strings(&["velha"]), &strings(&["Bug", "bug", "sprint-12"])).unwrap();
         assert_eq!(out, strings(&["bug", "sprint-12"]));
         assert!(apply_labels(&[], &strings(&["com/barra"])).is_err());
+    }
+
+    #[test]
+    fn wait_sai_com_codigo_conforme_os_estados() {
+        let task = |status: &str| -> av_core::Task {
+            serde_json::from_value(serde_json::json!({
+                "id": uuid::Uuid::new_v4(), "agent": "codex", "prompt": "x", "cwd": "/p", "status": status,
+                "created_at": "2026-11-24T00:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+                "session_id": null, "cost_usd": null, "summary": null, "retry_of": null
+            }))
+            .unwrap()
+        };
+        assert_eq!(wait_code(&[task("completed"), task("completed")]), 0);
+        assert_eq!(wait_code(&[task("completed"), task("failed")]), 1);
+        assert_eq!(wait_code(&[task("cancelled")]), 1);
+        assert_eq!(wait_code(&[task("completed"), task("running")]), 2);
     }
 
     #[test]

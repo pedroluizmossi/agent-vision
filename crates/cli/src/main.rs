@@ -138,6 +138,15 @@ enum Command {
     /// Mostra detalhes de uma tarefa.
     Show { id: String },
     /// Mostra os eventos de uma tarefa.
+    /// Espera tarefas terminarem; sai com 0 se todas concluíram, 1 se alguma falhou ou foi
+    /// cancelada e 2 se o tempo acabou.
+    Wait {
+        #[arg(required = true, num_args = 1..)]
+        ids: Vec<String>,
+        /// Desiste depois desse tempo ("90s", "30m", "2h").
+        #[arg(long, value_name = "TEMPO", value_parser = args::parse_duration)]
+        timeout: Option<u32>,
+    },
     Logs {
         id: String,
         #[arg(short, long)]
@@ -560,6 +569,31 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 None => None,
             };
             render::task_detail(&task, name.as_deref());
+        }
+        Command::Wait { ids, timeout } => {
+            let mut resolved = Vec::new();
+            for id in &ids {
+                resolved.push(client.resolve(id).await?);
+            }
+            let deadline = timeout.map(|t| std::time::Instant::now() + std::time::Duration::from_secs(t.into()));
+            let tasks = loop {
+                let left = deadline.map(|d| d.saturating_duration_since(std::time::Instant::now()).as_secs());
+                let tasks = client.wait(&resolved, left.unwrap_or(60).clamp(1, 60)).await?;
+                if tasks.iter().all(|t| t.status.is_terminal()) || left.is_some_and(|l| l <= 1) {
+                    break tasks;
+                }
+            };
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&tasks)?);
+            } else {
+                for task in &tasks {
+                    println!("{} {}", render::short(task.id), task.status.as_str());
+                }
+            }
+            let code = args::wait_code(&tasks);
+            if code != 0 {
+                std::process::exit(code);
+            }
         }
         Command::Logs { id, follow } => {
             let id = client.resolve(&id).await?;
