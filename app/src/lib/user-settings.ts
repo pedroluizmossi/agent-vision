@@ -13,6 +13,9 @@ export const SESSION_ACTIVITY = ["recent", "terminal"] as const;
 /** Tempo máximo padrão das tarefas, em minutos; "0" é sem limite. */
 export const TASK_TIMEOUTS = ["0", "15", "30", "60", "120"] as const;
 export type TaskTimeout = (typeof TASK_TIMEOUTS)[number];
+/** Minutos sem evento para uma tarefa rodando contar como parada; "0" desliga o alerta. */
+export const STALL_MINUTES = ["0", "5", "10", "20", "30"] as const;
+export type StallMinutes = (typeof STALL_MINUTES)[number];
 export const SESSION_AGES = ["0", "7", "30", "90"] as const;
 export type SessionAge = (typeof SESSION_AGES)[number];
 export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
@@ -49,6 +52,7 @@ export type UserSettings = {
   activityIndicator: ActivityIndicator;
   sessionMaxAge: SessionAge;
   taskTimeout: TaskTimeout;
+  stallMinutes: StallMinutes;
   sessionActivity: SessionActivity;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
@@ -95,6 +99,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   activityIndicator: "count",
   sessionMaxAge: "0",
   taskTimeout: "0",
+  stallMinutes: "10",
   sessionActivity: "recent",
   notifications: true,
   notifyCompleted: true,
@@ -159,6 +164,7 @@ export function loadUserSettings(): UserSettings {
     activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
     sessionMaxAge: oneOf(SESSION_AGES, values.sessionMaxAge, d.sessionMaxAge),
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),
+    stallMinutes: oneOf(STALL_MINUTES, values.stallMinutes, d.stallMinutes),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),

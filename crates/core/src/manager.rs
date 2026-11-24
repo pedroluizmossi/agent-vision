@@ -76,6 +76,8 @@ struct Inner {
     running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
     /// Tarefas na fila que o usuário mandou começar já, furando as esperas.
     forced: Mutex<std::collections::HashSet<Uuid>>,
+    /// Hora do último evento de cada tarefa com a CLI aberta (para achar agent parado).
+    activity: Mutex<HashMap<Uuid, chrono::DateTime<Utc>>>,
     force_wake: tokio::sync::Notify,
     /// Caminhos explícitos das CLIs (env `AV_CLAUDE_BIN` / `AV_CODEX_BIN` ou testes).
     binaries: HashMap<AgentKind, PathBuf>,
@@ -219,6 +221,7 @@ impl Manager {
                 bus,
                 running: Mutex::new(HashMap::new()),
                 forced: Mutex::new(Default::default()),
+                activity: Mutex::new(HashMap::new()),
                 force_wake: tokio::sync::Notify::new(),
                 binaries,
                 worktrees,
@@ -1468,6 +1471,20 @@ impl Manager {
         Ok(cancelled)
     }
 
+    /// Hora do último evento de cada tarefa com a CLI aberta agora.
+    pub fn activity(&self) -> Vec<crate::model::TaskActivity> {
+        let mut list: Vec<_> = self
+            .inner
+            .activity
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(id, at)| crate::model::TaskActivity { id: *id, last_event_at: *at })
+            .collect();
+        list.sort_by_key(|a| a.last_event_at);
+        list
+    }
+
     /// Faz uma tarefa na fila começar já: ignora o horário, a tarefa anterior, a pausa do projeto e a
     /// vaga da fila.
     pub fn start_now(&self, id: Uuid) -> Result<()> {
@@ -1946,8 +1963,10 @@ impl Runner {
         };
         self.mgr.inner.forced.lock().unwrap().remove(&id);
         self.task.failure = None;
+        self.mgr.inner.activity.lock().unwrap().insert(id, Utc::now());
         let outcome = self.execute(program, &mut cancel).await;
         self.mgr.inner.running.lock().unwrap().remove(&id);
+        self.mgr.inner.activity.lock().unwrap().remove(&id);
 
         let (status, exit_code, failure) = match outcome {
             Ok(o) => o,
@@ -2116,6 +2135,9 @@ impl Runner {
     }
 
     fn emit(&mut self, kind: EventKind) {
+        if let Some(at) = self.mgr.inner.activity.lock().unwrap().get_mut(&self.task.id) {
+            *at = Utc::now();
+        }
         let mut changed = false;
         match &kind {
             EventKind::SessionStarted { session_id, .. } => {

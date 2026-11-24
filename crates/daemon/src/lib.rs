@@ -193,6 +193,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/cancel-all", post(cancel_all))
         .route("/api/tasks/preview", post(preview_task))
         .route("/api/tasks/wait", post(wait_tasks))
+        .route("/api/tasks/activity", get(task_activity))
         .route("/api/worktrees", get(worktrees))
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/stats/tools", get(tool_stats))
@@ -871,6 +872,10 @@ async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Res
     respond(s.manager.project_changes(id).await)
 }
 
+async fn task_activity(State(s): State<AppState>) -> Json<Vec<av_core::TaskActivity>> {
+    Json(s.manager.activity())
+}
+
 async fn favorite_prompts(State(s): State<AppState>) -> Response {
     respond(s.manager.favorite_prompts())
 }
@@ -1288,6 +1293,7 @@ mod tests {
         assert_eq!(call(&app, Method::POST, "/api/tasks/wait", Some(json!({ "ids": [] }))).await.0, StatusCode::BAD_REQUEST);
         let wait = json!({ "ids": [Uuid::new_v4()], "timeout_secs": 1 });
         assert_eq!(call(&app, Method::POST, "/api/tasks/wait", Some(wait)).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(call(&app, Method::GET, "/api/tasks/activity", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/prompts/favorites", None).await, (StatusCode::OK, json!([])));
         let saved = call(&app, Method::PUT, "/api/prompts/favorites", Some(json!([" revise o PR ", "Revise  o pr", "", "rode os testes"]))).await;
         assert_eq!(saved, (StatusCode::OK, json!(["revise o PR", "rode os testes"])));

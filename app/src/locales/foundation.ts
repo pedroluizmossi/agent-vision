@@ -1,4 +1,10 @@
 export const en = {
+  "settings.stallMinutes": "Warn about a stuck task",
+  "settings.stallMinutesDescription": "A running task with no new event for this long gets a warning on the board and on the task.",
+  "settings.stallOff": "Off",
+  "stall.label_one": "no activity for {{count, number}} min",
+  "stall.label_other": "no activity for {{count, number}} min",
+  "stall.hint": "The CLI is open but sent nothing for a while; it may be stuck or waiting.",
   "timeout.none": "No limit",
   "timeout.minutes_one": "{{count, number}} min",
   "timeout.minutes_other": "{{count, number}} min",
@@ -280,6 +286,13 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "settings.stallMinutes": "Avisar de tarefa parada",
+  "settings.stallMinutesDescription": "Uma tarefa rodando sem evento novo por esse tempo ganha um aviso no quadro e na tarefa.",
+  "settings.stallOff": "Desligado",
+  "stall.label_one": "sem atividade há {{count, number}} min",
+  "stall.label_many": "sem atividade há {{count, number}} min",
+  "stall.label_other": "sem atividade há {{count, number}} min",
+  "stall.hint": "A CLI está aberta mas não manda nada há um tempo; pode estar travada ou esperando.",
   "timeout.none": "Sem limite",
   "timeout.minutes_one": "{{count, number}} min",
   "timeout.minutes_many": "{{count, number}} min",

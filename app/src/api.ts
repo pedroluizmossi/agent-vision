@@ -422,6 +422,12 @@ export interface ProjectCommit extends GitCommit {
   task: Task | null;
 }
 
+/** Espelha `TaskActivity`: último evento de uma tarefa com a CLI aberta. */
+export interface TaskActivity {
+  id: string;
+  last_event_at: string;
+}
+
 /** Espelha `FailureKind`. */
 export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeout";
 
@@ -567,6 +573,7 @@ export const api = {
   health: () => request<{ ok: boolean; version: string }>("/health"),
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),
+  activity: () => request<TaskActivity[]>("/tasks/activity"),
   favoritePrompts: () => request<string[]>("/prompts/favorites"),
   setFavoritePrompts: (list: string[]) =>
     request<string[]>("/prompts/favorites", { method: "PUT", body: JSON.stringify(list) }),

@@ -440,6 +440,17 @@ function addTask(qc: QueryClient, task: Task) {
   if (!cachedTask(qc, task.id)) upsertTask(qc, task);
 }
 
+/** Último evento das tarefas rodando; relido a cada 30 s enquanto houver alguma. */
+export function useRunningActivity(enabled: boolean) {
+  return useQuery({
+    queryKey: ["task-activity"],
+    queryFn: () => api.activity(),
+    enabled,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
+}
+
 export function useFavoritePrompts() {
   return useQuery({ queryKey: keys.favorites, queryFn: () => api.favoritePrompts() });
 }

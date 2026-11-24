@@ -423,6 +423,10 @@ usuário ao mesmo tempo; as outras ficam em **Na fila** até uma vaga abrir, na 
 podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entram na fila (elas
 seguem os limites de orquestração). O valor em uso aparece em **Configurações → Sistema**.
 
+**Tarefa parada**: uma tarefa rodando que não manda evento há mais que o limite (Configurações → Tarefas →
+Avisar de tarefa parada; padrão 10 min) ganha o aviso "sem atividade há N min" no quadro e na tela dela.
+O daemon guarda em memória a hora do último evento de cada CLI aberta (`GET /api/tasks/activity`).
+
 **Tempo máximo** (Delegar, `av run --timeout 30m`, `timeout_secs` na API): passado esse tempo num turno,
 a CLI é encerrada e a tarefa falha com o motivo. O padrão do Delegar fica em Configurações → Tarefas.
 
@@ -655,6 +659,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/config/export`           | presets, modelos e configurações dos projetos num JSON portátil `{version, presets, templates, projects}` |
 | POST   | `/config/import`           | importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}` |
 | GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
+| GET    | `/tasks/activity`          | `[{id, last_event_at}]` das tarefas com a CLI aberta agora |
 | POST   | `/tasks/wait`              | `{ids, timeout_secs}` (até 300 s): segura a resposta até as tarefas pararem e devolve o estado delas |
 | GET/PUT | `/prompts/favorites`      | prompts favoritos do Delegar (lista de textos; o PUT troca a lista inteira, sem repetidos, até 50) |
 | POST   | `/tasks/preview`           | mesmo corpo de `POST /tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin}` |
