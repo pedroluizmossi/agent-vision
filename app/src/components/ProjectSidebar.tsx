@@ -609,6 +609,9 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
                 </span>{" "}
                 <span className="text-muted-fg line-clamp-2 text-sm leading-snug">{t.prompt}</span>{" "}
                 <LabelList labels={t.labels} />{" "}
+                {t.status === "failed" && t.failure && (
+                  <span className="text-failed text-xs">{translate(`failure.${t.failure}.title`)} </span>
+                )}
                 <span className="text-muted-fg flex items-center gap-2 text-xs">
                   <AgentChip agent={t.agent} />{" "}
                   {t.parent_id && (
