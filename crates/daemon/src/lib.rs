@@ -260,6 +260,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "worktrees": s.manager.worktrees_dir().display().to_string(),
         "mcp_url": s.manager.orchestration_url(),
         "limits": s.manager.limits(),
+        "spent_last_day": s.manager.spent_last_day().ok(),
     }))
 }
 

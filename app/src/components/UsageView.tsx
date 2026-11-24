@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { ChartColumnIcon } from "lucide-react";
-import { useProjects, useUsage } from "@/lib/daemon";
+import { useProjects, useSystem, useUsage } from "@/lib/daemon";
+import { Meter, MeterIndicator, MeterLabel, MeterTrack } from "@ui-sdk/react/meter";
 import { count, cost, money } from "@/lib/format";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import {
@@ -37,6 +38,9 @@ export function UsageView() {
   const prefs = validPrefs(saved ?? {});
   const set = (patch: Partial<UsagePrefs>) => setSaved({ ...prefs, ...patch });
   const usage = useUsage(prefs.period);
+  const system = useSystem(true).data;
+  const dailyMax = system?.limits.max_daily_cost ?? null;
+  const spent = system?.spent_last_day ?? 0;
   const projects = useProjects().data ?? [];
   const summary = useMemo(
     () => summarizeUsage(usage.data ?? [], projects, prefs.group, prefs.metric, prefs.period, new Date()),
@@ -74,6 +78,20 @@ export function UsageView() {
       </header>
 
       {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
+
+      {dailyMax != null && (
+        <Meter value={Math.min(spent, dailyMax)} max={dailyMax} format={{ style: "currency", currency: "USD" }} className="flex max-w-md flex-col gap-1">
+          <span className="flex justify-between text-sm">
+            <MeterLabel>{t("usage.dailyCap")}</MeterLabel>
+            <span className={cx("tabular-nums", spent >= dailyMax && "text-failed")}>
+              {t("usage.dailyCapValue", { spent: money(spent), max: money(dailyMax) })}
+            </span>
+          </span>
+          <MeterTrack className="bg-muted h-2 overflow-hidden rounded-pill">
+            <MeterIndicator className={cx("h-full", spent >= dailyMax ? "bg-failed" : "bg-primary")} />
+          </MeterTrack>
+        </Meter>
+      )}
 
       <dl aria-label={t("usage.totals")} className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label={t("usage.totalCost")} value={money(totals.cost)} />
