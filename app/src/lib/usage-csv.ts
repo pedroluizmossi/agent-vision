@@ -69,9 +69,10 @@ export function dailyCsv(rows: UsageRow[], options: DailyCsvOptions): string {
 
 /** As linhas do daemon como vieram, com o nome do projeto ao lado da pasta. */
 export function detailedCsv(rows: UsageRow[], projects: Project[], separator: CsvSeparator): string {
-  const header = ["day", "agent", "model", "project", "cwd", "tasks", "failed", "cost_usd", "duration_s"];
+  const header = ["day", "agent", "model", "project", "cwd", "tasks", "failed", "cost_usd", "duration_s", "tokens_in", "tokens_out"];
   const lines = rows.map((r) => [
     r.day, r.agent, r.model ?? "", projectOf(r.cwd, projects)?.name ?? "", r.cwd, r.tasks, r.failed, r.cost_usd, r.duration_s,
+    r.tokens_in ?? 0, r.tokens_out ?? 0,
   ]);
   return toCsv([header, ...lines], separator);
 }
