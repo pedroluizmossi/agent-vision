@@ -39,6 +39,7 @@ import {
   SESSION_AGES,
   TASK_TIMEOUTS,
   STALL_MINUTES,
+  SUMMARY_TIMES,
   SESSION_ACTIVITY,
   CODE_FONT_SIZES,
   DEFAULT_SETTINGS,
@@ -342,6 +343,13 @@ export function SettingsDialog({
                 value={draft.notifications ? "on" : "off"}
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("notifications", v === "on")}
+              />
+              <Choice
+                label={t("settings.summaryTime")}
+                description={t("settings.summaryTimeDescription")}
+                value={draft.summaryTime}
+                options={SUMMARY_TIMES.map((v) => [v, v === "off" ? t("settings.notificationsOff") : v])}
+                onChange={(v) => isOneOf(SUMMARY_TIMES, v) && set("summaryTime", v)}
               />
               <FieldSet disabled={!draft.notifications} className="flex flex-col gap-2">
                 <FieldLegend>{t("settings.notifyEvents")}</FieldLegend>

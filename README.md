@@ -408,6 +408,10 @@ projeto: ela fica **Na fila** até a anterior concluir e só então roda; se a a
 cancelada, a nova é cancelada sem rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma
 tarefa encadeada não espera de novo.
 
+Em **Configurações → Notificações → Resumo do dia como notificação**, escolha um horário (9h, 12h,
+17h, 18h ou 20h): uma vez por dia, com o app aberto, chega um aviso com as tarefas de hoje, quantas
+concluíram, quantas falharam e o custo.
+
 O sino do cabeçalho é o **Não perturbe**: cala os avisos de fim de tarefa e de custo por 1 hora ou até
 amanhã às 8h, sem mudar as configurações (fica só neste app, em `av.dnd`).
 

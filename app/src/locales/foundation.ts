@@ -1,4 +1,7 @@
 export const en = {
+  "settings.summaryTime": "Daily summary notification",
+  "settings.summaryTimeDescription": "At this time, once a day, a notification sums up today's tasks (while the app is open).",
+  "notify.summary": "Today in agent-vision",
   "dnd.label": "Do not disturb",
   "dnd.activeUntil": "Do not disturb until {{time}}",
   "dnd.hour": "Silence for 1 hour",
@@ -296,6 +299,9 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "settings.summaryTime": "Resumo do dia como notificação",
+  "settings.summaryTimeDescription": "Nesse horário, uma vez por dia, uma notificação resume as tarefas de hoje (com o app aberto).",
+  "notify.summary": "Hoje no agent-vision",
   "dnd.label": "Não perturbe",
   "dnd.activeUntil": "Não perturbe até {{time}}",
   "dnd.hour": "Silenciar por 1 hora",

@@ -267,6 +267,7 @@ test("a aba Notificações salva quais eventos avisam, onde, o som e testa o avi
   fireEvent.click(box(subtasks));
   fireEvent.click(box("Tocar um som curto"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Onde avisar" })).getByRole("radio", { name: "Só no app" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Resumo do dia como notificação" })).getByRole("radio", { name: "18:00" }));
 
   fireEvent.click(dialog.getByRole("button", { name: "Testar notificação" }));
   expect(success).toHaveBeenCalledWith("Notificação de teste", expect.anything());
@@ -284,6 +285,7 @@ test("a aba Notificações salva quais eventos avisam, onde, o som e testa o avi
     notifyChannel: "app",
     notifySound: true,
     costAlertUsd: 2.5,
+    summaryTime: "18:00",
   });
 });
 

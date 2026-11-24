@@ -30,6 +30,7 @@ import { ProjectView } from "@/components/ProjectView";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { DndButton } from "@/components/DndButton";
+import { useSummaryReminder } from "@/lib/summary-reminder";
 import { TaskView } from "@/components/TaskView";
 import { UsageView } from "@/components/UsageView";
 import { TerminalPage } from "@/components/TerminalView";
@@ -75,6 +76,7 @@ function AppShell() {
   }, [settings.language]);
   useRestoreLastLocation();
   useDocumentTitle(settings.titleCounts);
+  useSummaryReminder(settings);
   const connection = useDaemonSync();
   const { data: counts } = useTaskCounts();
   const wide = useMediaQuery("(min-width: 720px)");
