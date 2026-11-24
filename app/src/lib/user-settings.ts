@@ -12,6 +12,8 @@ export const SESSION_ACTIVITY = ["recent", "terminal"] as const;
 export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
 /** Como o editor divide a área com a conversa: `vertical` empilha (editor em cima), `horizontal` põe lado a lado. */
 export const EDITOR_SPLITS = ["vertical", "horizontal"] as const;
+/** Onde avisar do fim de uma tarefa: `both` usa o sistema fora de foco e o toast em foco. */
+export const NOTIFY_CHANNELS = ["both", "app", "system"] as const;
 
 export type Theme = (typeof THEMES)[number];
 export type Preset = (typeof PRESETS)[number];
@@ -25,6 +27,7 @@ export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
 export type SessionActivity = (typeof SESSION_ACTIVITY)[number];
 export type CodeFontSize = (typeof CODE_FONT_SIZES)[number];
 export type EditorSplit = (typeof EDITOR_SPLITS)[number];
+export type NotifyChannel = (typeof NOTIFY_CHANNELS)[number];
 export type LanguagePreference = "en" | "pt-BR" | "system";
 export type DefaultAutonomy = Exclude<Autonomy, "full">;
 
@@ -39,7 +42,17 @@ export type UserSettings = {
   codeFontSize: CodeFontSize;
   activityIndicator: ActivityIndicator;
   sessionActivity: SessionActivity;
+  /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
+  notifyCompleted: boolean;
+  notifyFailed: boolean;
+  notifyCancelled: boolean;
+  /** Concluída com a worktree aberta, à espera de revisão. */
+  notifyReview: boolean;
+  /** Subtarefas delegadas por outros agents. */
+  notifySubtasks: boolean;
+  notifyChannel: NotifyChannel;
+  notifySound: boolean;
   /** Painel de arquivos aberto ao entrar numa tarefa ou sessão. */
   openFiles: boolean;
   editorSplit: EditorSplit;
@@ -64,6 +77,13 @@ export const DEFAULT_SETTINGS: UserSettings = {
   activityIndicator: "count",
   sessionActivity: "recent",
   notifications: true,
+  notifyCompleted: true,
+  notifyFailed: true,
+  notifyCancelled: false,
+  notifyReview: true,
+  notifySubtasks: false,
+  notifyChannel: "both",
+  notifySound: false,
   openFiles: true,
   editorSplit: "horizontal",
   keyboardShortcuts: true,
@@ -78,6 +98,10 @@ export function isOneOf<T extends string>(values: readonly T[], value: unknown):
 
 function oneOf<T extends string>(values: readonly T[], value: unknown, fallback: T): T {
   return isOneOf(values, value) ? value : fallback;
+}
+
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
 }
 
 function readValue(key: string): unknown {
@@ -109,8 +133,15 @@ export function loadUserSettings(): UserSettings {
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
-    notifications: typeof values.notifications === "boolean" ? values.notifications : d.notifications,
-    openFiles: typeof values.openFiles === "boolean" ? values.openFiles : d.openFiles,
+    notifications: bool(values.notifications, d.notifications),
+    notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
+    notifyFailed: bool(values.notifyFailed, d.notifyFailed),
+    notifyCancelled: bool(values.notifyCancelled, d.notifyCancelled),
+    notifyReview: bool(values.notifyReview, d.notifyReview),
+    notifySubtasks: bool(values.notifySubtasks, d.notifySubtasks),
+    notifyChannel: oneOf(NOTIFY_CHANNELS, values.notifyChannel, d.notifyChannel),
+    notifySound: bool(values.notifySound, d.notifySound),
+    openFiles: bool(values.openFiles, d.openFiles),
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,
     agent: isAgentKind(values.agent) ? values.agent : d.agent,

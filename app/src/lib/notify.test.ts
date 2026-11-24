@@ -1,0 +1,142 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { toast } from "@ui-sdk/react/toast";
+import type { Task } from "@/api";
+import { beep, notifyTest, planNotification, planTestNotification, taskEvent } from "@/lib/notify";
+import { DEFAULT_SETTINGS, loadUserSettings, type UserSettings } from "@/lib/user-settings";
+
+type Finished = Pick<Task, "status" | "worktree" | "parent_id">;
+
+const completed: Finished = { status: "completed", worktree: null, parent_id: null };
+const away = { focused: false, viewing: false };
+const elsewhere = { focused: true, viewing: false };
+const settings = (patch: Partial<UserSettings> = {}): UserSettings => ({ ...DEFAULT_SETTINGS, ...patch });
+const withWorktree = (state: string): Finished =>
+  ({ ...completed, worktree: { state } as unknown as Task["worktree"] });
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("taskEvent", () => {
+  test("concluída com worktree aberta vira revisão; só estados finais geram evento", () => {
+    expect(taskEvent(completed)).toBe("completed");
+    expect(taskEvent(withWorktree("active"))).toBe("review");
+    expect(taskEvent(withWorktree("merged"))).toBe("completed");
+    expect(taskEvent({ status: "failed", worktree: null })).toBe("failed");
+    expect(taskEvent({ status: "cancelled", worktree: null })).toBe("cancelled");
+    expect(taskEvent({ status: "running", worktree: null })).toBeNull();
+  });
+});
+
+describe("planNotification", () => {
+  test("o liga/desliga geral vence as outras escolhas", () => {
+    expect(planNotification(completed, settings({ notifications: false }), away)).toBeNull();
+  });
+
+  test("cada evento segue a própria escolha; cancelada fica de fora por padrão", () => {
+    expect(planNotification(completed, settings(), away)?.event).toBe("completed");
+    expect(planNotification({ ...completed, status: "failed" }, settings(), away)?.event).toBe("failed");
+    expect(planNotification({ ...completed, status: "cancelled" }, settings(), away)).toBeNull();
+    expect(planNotification({ ...completed, status: "cancelled" }, settings({ notifyCancelled: true }), away)?.event)
+      .toBe("cancelled");
+    expect(planNotification(completed, settings({ notifyCompleted: false }), away)).toBeNull();
+    expect(planNotification({ ...completed, status: "failed" }, settings({ notifyFailed: false }), away)).toBeNull();
+  });
+
+  test("worktree aguardando revisão tem escolha própria, independente de concluída", () => {
+    const review = withWorktree("active");
+    expect(planNotification(review, settings({ notifyCompleted: false }), away)?.event).toBe("review");
+    expect(planNotification(review, settings({ notifyReview: false }), away)).toBeNull();
+  });
+
+  test("subtarefas delegadas só avisam quando pedido", () => {
+    const child = { ...completed, parent_id: "pai" };
+    expect(planNotification(child, settings(), away)).toBeNull();
+    expect(planNotification(child, settings({ notifySubtasks: true }), away)?.event).toBe("completed");
+  });
+
+  test("não avisa de quem já está na tela da tarefa com a janela em foco", () => {
+    for (const notifyChannel of ["both", "app", "system"] as const) {
+      expect(planNotification(completed, settings({ notifyChannel }), { focused: true, viewing: true })).toBeNull();
+    }
+  });
+
+  test("sistema + app: sistema fora de foco, toast em outra tela", () => {
+    expect(planNotification(completed, settings(), away)).toEqual({ event: "completed", system: true, toast: false, sound: false });
+    expect(planNotification(completed, settings(), elsewhere)).toEqual({ event: "completed", system: false, toast: true, sound: false });
+  });
+
+  test("só no app e só do sistema ignoram o foco", () => {
+    const app = settings({ notifyChannel: "app" });
+    const system = settings({ notifyChannel: "system" });
+    expect(planNotification(completed, app, away)).toMatchObject({ system: false, toast: true });
+    expect(planNotification(completed, app, elsewhere)).toMatchObject({ system: false, toast: true });
+    expect(planNotification(completed, system, away)).toMatchObject({ system: true, toast: false });
+    expect(planNotification(completed, system, elsewhere)).toMatchObject({ system: true, toast: false });
+  });
+
+  test("o som acompanha o aviso quando ligado", () => {
+    expect(planNotification(completed, settings({ notifySound: true }), away)?.sound).toBe(true);
+  });
+});
+
+describe("aviso de teste", () => {
+  test("segue canal e som, sem filtros de evento", () => {
+    const s = settings({ notifyCompleted: false, notifySound: true });
+    expect(planTestNotification(s)).toEqual({ event: "completed", system: true, toast: true, sound: true });
+    expect(planTestNotification(settings({ notifyChannel: "app" }))).toMatchObject({ system: false, toast: true });
+    expect(planTestNotification(settings({ notifyChannel: "system" }))).toMatchObject({ system: true, toast: false });
+  });
+
+  test("mostra o toast e toca o bipe com Web Audio", () => {
+    const success = vi.spyOn(toast, "success").mockReturnValue("t");
+    const started = vi.fn();
+    const param = { value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() };
+    const node = { connect: (target: unknown) => target };
+    vi.stubGlobal("AudioContext", class {
+      currentTime = 0;
+      destination = {};
+      createOscillator() {
+        return { ...node, type: "", frequency: { value: 0 }, start: started, stop: vi.fn(), onended: null };
+      }
+      createGain() {
+        return { ...node, gain: param };
+      }
+      close() {
+        return Promise.resolve();
+      }
+    });
+    notifyTest(settings({ notifyChannel: "app", notifySound: true }));
+    expect(success).toHaveBeenCalledOnce();
+    expect(started).toHaveBeenCalledOnce();
+  });
+
+  test("o bipe não quebra sem AudioContext", () => {
+    vi.stubGlobal("AudioContext", undefined);
+    expect(() => beep()).not.toThrow();
+  });
+});
+
+describe("migração das configurações", () => {
+  test("o booleano antigo continua valendo e o resto ganha padrões", () => {
+    localStorage.setItem("av.settings", JSON.stringify({ notifications: false }));
+    const loaded = loadUserSettings();
+    expect(loaded.notifications).toBe(false);
+    expect(loaded).toMatchObject({
+      notifyCompleted: true,
+      notifyFailed: true,
+      notifyCancelled: false,
+      notifyReview: true,
+      notifySubtasks: false,
+      notifyChannel: "both",
+      notifySound: false,
+    });
+  });
+
+  test("valores inválidos voltam ao padrão", () => {
+    localStorage.setItem("av.settings", JSON.stringify({ notifyChannel: "pombo", notifySound: "sim", notifyFailed: 0 }));
+    expect(loadUserSettings()).toMatchObject({ notifyChannel: "both", notifySound: false, notifyFailed: true });
+  });
+});
