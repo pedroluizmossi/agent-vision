@@ -176,6 +176,16 @@ impl Client {
         self.post("/tasks", Some(spec)).await
     }
 
+    pub async fn start_now(&self, id: Uuid) -> anyhow::Result<()> {
+        let resp = self
+            .http
+            .post(format!("{}/tasks/{id}/start-now", self.base))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        check(resp).await.map(|_| ())
+    }
+
     pub async fn cancel(&self, id: Uuid) -> anyhow::Result<()> {
         let resp = self
             .http

@@ -54,6 +54,7 @@ av ps                               # tarefas ativas (-a para todas)
 av logs 1f81 -f                     # IDs aceitam prefixo
 av show 1f81
 av kill 1f81
+av start 1f81                         # tarefa na fila começa já (pula horário, anterior, pausa e vaga)
 av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão)
 av retry 1f81 -f                         # reenvia como tarefa nova
 av rm 1f81                               # apaga uma tarefa parada e o histórico dela
@@ -393,6 +394,9 @@ usuário ao mesmo tempo; as outras ficam em **Na fila** até uma vaga abrir, na 
 podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entram na fila (elas
 seguem os limites de orquestração). O valor em uso aparece em **Configurações → Sistema**.
 
+**Começar agora**, na tela de uma tarefa que espera (horário, tarefa anterior, projeto pausado ou vaga
+na fila), abre a CLI já, fora da fila; o mesmo vale para `av start <id>`.
+
 Em **Configurações → Manutenção**, escolha a idade (7, 30, 90 ou 180 dias desde o fim) e
 **Contar tarefas antigas**; o botão **Apagar** aparece com o total e remove as tarefas do usuário,
 as subtarefas, o histórico e as worktrees. Tarefas rodando nunca são tocadas, e as que aguardam
@@ -633,6 +637,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/tasks/{id}/tree`         | a tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`) |
 | GET    | `/tasks/{id}/events?after=`| eventos normalizados; `?tail=N` traz só os últimos N |
 | POST   | `/tasks/{id}/cancel`       | cancela a tarefa e as subtarefas (SIGTERM no grupo, SIGKILL após 5s) |
+| POST   | `/tasks/{id}/start-now`    | tarefa na fila começa já, sem esperar horário, tarefa anterior, pausa ou vaga (204) |
 | POST   | `/tasks/{id}/retry`        | reenvia como nova tarefa                    |
 | POST   | `/tasks/{id}/messages`     | continua a conversa `{text}` (409 se rodando) |
 | GET    | `/tasks/{id}/review`       | diff da worktree da tarefa: arquivos, patch e branch de destino |

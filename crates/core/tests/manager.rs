@@ -1650,3 +1650,28 @@ async fn previa_mostra_instrucoes_finais_e_comando_sem_criar_tarefa() {
     assert!(matches!(mgr.preview(TaskSpec { prompt: " ".into(), ..spec() }), Err(av_core::ManagerError::Invalid(_))));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[tokio::test]
+async fn comecar_agora_fura_horario_e_fila() {
+    let bin = fake_claude(
+        r#"read prompt
+sleep 0.3
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
+    let limits = av_core::Limits { max_running: Some(1), ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+    let first = mgr.submit(spec()).unwrap();
+    let later = mgr
+        .submit(TaskSpec { start_at: Some(chrono::Utc::now() + chrono::Duration::hours(2)), ..spec() })
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(mgr.get_task(later.id).unwrap().waiting, Some(av_core::WaitReason::Schedule));
+    mgr.start_now(later.id).unwrap();
+    let done = wait_terminal(&mgr, later.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    // Rodou junto com a primeira, fora do limite de 1 por projeto.
+    assert!(done.started_at.unwrap() < mgr.get_task(first.id).unwrap().finished_at.unwrap_or_else(chrono::Utc::now));
+    wait_terminal(&mgr, first.id).await;
+    assert!(matches!(mgr.start_now(first.id), Err(av_core::ManagerError::NotRunning(_))));
+}

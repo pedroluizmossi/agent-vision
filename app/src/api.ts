@@ -666,6 +666,7 @@ export const api = {
   submit: (spec: TaskSpec) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),
+  startNow: (id: string) => request<void>(`/tasks/${id}/start-now`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
   sendMessage: (id: string, text: string) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
