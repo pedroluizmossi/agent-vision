@@ -139,6 +139,7 @@ Cada coluna é paginada e filtrada pelo daemon: por projeto, agent, texto do pro
 período (hoje, 7 dias ou tudo; o período não esconde o que está ativo nem o que aguarda revisão).
 Colunas podem ser recolhidas, e em **Todos os projetos** o quadro pode ser agrupado em uma faixa por
 projeto. Essas preferências ficam no navegador (`av.board`).
+Cartões de tarefas paradas mostram quanto a tarefa rodou (ícone de cronômetro); as que rodam mostram o tempo correndo.
 
 O layout é ajustável e fica salvo no navegador (`av.layout.*`):
 
@@ -219,6 +220,8 @@ prompt, id, agent ou função) e roda ações: delegar, presets, configurações
 lateral. Fora de campos de texto também valem atalhos de uma tecla: `N` delega, `?` mostra a lista
 de atalhos, `G` e depois `H`/`B`/`S` vai para início, quadro ou sessões, e `[` recolhe a lateral.
 Desligue-os em **Configurações → Tarefas → Atalhos de uma tecla** (o `Ctrl+K` continua valendo).
+Digitar um id ou prefixo de id (8+ dígitos hexadecimais, com ou sem hífens) oferece **Abrir tarefa
+…**, que procura nas tarefas carregadas e, com o id completo, no daemon.
 
 O app trabalha por **projetos**: adicione as pastas em **Adicionar**, na lateral (no desktop há
 um seletor de pasta nativo). Só os projetos cadastrados têm as sessões locais do Claude Code, do
@@ -246,6 +249,8 @@ Na lateral, além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas
 de cada projeto (a escolha fica em `av.sidebar`). O título da janela mostra quantas tarefas rodam e
 quantas falharam desde a última vez que você olhou, ex. `(2 ▶ · 1 ✕) agent-vision` (desligue em
 **Configurações → Geral**). **Exportar → Copiar link** copia o endereço da tarefa.
+O cabeçalho soma o custo das tarefas carregadas criadas hoje, ex. `US$ 1,23 hoje` (desligue em
+**Configurações → Geral → Gasto de hoje no cabeçalho**).
 
 **Editar e reenviar**, numa tarefa parada, abre o **Delegar tarefa** preenchido com o prompt,
 agent, preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes
@@ -274,6 +279,7 @@ projetos cadastrados podem ser abertas.
 
 **Exportar**, na tela da tarefa, copia a conversa em Markdown (com as ferramentas ou só as
 mensagens) ou baixa o arquivo `.md`, com agent, modelo, custo, branch e resultado no topo.
+Os botões de copiar ao lado do id e do bloco **Resultado**/**Motivo** copiam o prompt e o resultado.
 
 **Continuar como tarefa**, numa sessão local de um projeto cadastrado, cria uma tarefa do daemon
 que retoma aquela sessão (`--resume`) com uma nova instrução, na pasta da sessão e sem worktree.

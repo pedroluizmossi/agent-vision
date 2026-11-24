@@ -26,6 +26,7 @@ import {
   BotIcon,
   ChartColumnIcon,
   FolderIcon,
+  HashIcon,
   HistoryIcon,
   HouseIcon,
   KeyboardIcon,
@@ -40,7 +41,8 @@ import {
   SquareKanbanIcon,
   type LucideIcon,
 } from "lucide-react";
-import { AGENT_LABEL, isTerminal } from "@/api";
+import { toast } from "@ui-sdk/react/toast";
+import { AGENT_LABEL, api, isTerminal, type Task } from "@/api";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
 import { TemplatesDialog, useLaunchTemplate } from "@/components/TemplatesDialog";
@@ -60,6 +62,30 @@ import { shortId } from "@/lib/format";
 
 const RECENT_TASKS = 30;
 
+/**
+ * O texto digitado como id de tarefa: 8 ou mais dígitos hexadecimais, com ou sem hífens.
+ * Devolve só os dígitos, em minúsculas; `null` quando não parece um id.
+ */
+function taskIdQuery(query: string): string | null {
+  const text = query.trim().toLowerCase();
+  if (!/^[0-9a-f-]+$/.test(text)) return null;
+  const hex = text.replaceAll("-", "");
+  return hex.length >= 8 && hex.length <= 32 ? hex : null;
+}
+
+/** A tarefa carregada mais recente cujo id começa com `hex`; senão, busca no daemon quando o id está completo. */
+async function findTaskById(hex: string, loaded: readonly Task[]): Promise<Task | null> {
+  const match = loaded.find((task) => task.id.replaceAll("-", "").toLowerCase().startsWith(hex));
+  if (match) return match;
+  if (hex.length !== 32) return null;
+  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  try {
+    return await api.task(uuid);
+  } catch {
+    return null;
+  }
+}
+
 type Action = { value: string; label: string; icon: LucideIcon; keywords?: string[]; keys?: readonly string[] };
 
 export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boolean }) {
@@ -72,6 +98,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
   const tasks = useTasks().data ?? [];
   const templates = useTemplates().data ?? [];
   const { launch } = useLaunchTemplate();
+  const idQuery = taskIdQuery(query);
   const recent = useMemo(() => tasks.filter((task) => !task.parent_id).slice(0, RECENT_TASKS), [tasks]);
 
   useCommand("shortcuts", () => setHelpOpen(true));
@@ -114,6 +141,12 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
       const template = templates.find((tpl) => tpl.id === id);
       if (template) void launch(template);
     } else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
+    else if (kind === "open-id") {
+      void findTaskById(id, tasks).then((task) => {
+        if (task) void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } });
+        else toast.error(t("palette.taskNotFound", { id: query.trim() }));
+      });
+    }
   };
 
   const apple = isApple();
@@ -148,6 +181,14 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
             </div>
             <CommandEmpty className="text-muted-fg p-4 text-center text-sm">{t("palette.empty")}</CommandEmpty>
             <CommandList className="min-h-0 overflow-y-auto">
+              {idQuery && (
+                <CommandGroup>
+                  <CommandItem value={`open-id:${idQuery}`} label={query} keywords={[query]}>
+                    <CommandItemIcon><HashIcon aria-hidden /></CommandItemIcon>
+                    <span className="min-w-0 flex-1 truncate">{t("palette.openTaskId", { id: query.trim() })}</span>
+                  </CommandItem>
+                </CommandGroup>
+              )}
               {query.trim() && (
                 <CommandGroup>
                   <CommandItem value="search:" label={query} keywords={[query]}>
