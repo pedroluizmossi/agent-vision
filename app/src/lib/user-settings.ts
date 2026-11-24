@@ -43,6 +43,8 @@ export type UserSettings = {
   /** Painel de arquivos aberto ao entrar numa tarefa ou sessão. */
   openFiles: boolean;
   editorSplit: EditorSplit;
+  /** Atalhos de uma tecla (`n`, `?`, `g h`...). O Ctrl+K da paleta vale sempre. */
+  keyboardShortcuts: boolean;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -64,6 +66,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifications: true,
   openFiles: true,
   editorSplit: "horizontal",
+  keyboardShortcuts: true,
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -109,6 +112,7 @@ export function loadUserSettings(): UserSettings {
     notifications: typeof values.notifications === "boolean" ? values.notifications : d.notifications,
     openFiles: typeof values.openFiles === "boolean" ? values.openFiles : d.openFiles,
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
+    keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
   };

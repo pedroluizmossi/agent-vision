@@ -120,7 +120,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   via `?worker`, tema tirado dos tokens por `lib/appearance.ts`; nos testes vira o campo de
   `src/test/code-editor-stub.tsx`), `Transcript`, `DelegateDialog`, `WorkItems` (seletor e link
   de issue/work item), `SettingsDialog` (com `IntegrationsSettings`),
-  `AddProjectDialog`, `Dashboard` (tela inicial) e `Board` (quadro kanban; colunas, filtros e regras de soltar em `src/lib/board.ts`).
+  `AddProjectDialog`, `CommandPalette` (paleta `Ctrl+K` e ajuda de atalhos; diálogos com gatilho próprio abrem por `useCommand`/`runCommand` de `lib/commands.ts`), `Dashboard` (tela inicial) e `Board` (quadro kanban; colunas, filtros e regras de soltar em `src/lib/board.ts`).
   A aba Sistema do `SettingsDialog` é só leitura e vem de `GET /api/system`; não entra em
   `av.settings`.
   `PresetsDialog` (botão no cabeçalho) cria e edita presets pela API; no `DelegateDialog`, o

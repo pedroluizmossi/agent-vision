@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
+import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
 import { PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import {
@@ -134,21 +135,24 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     }
   };
 
+  const change = (next: boolean) => {
+    if (next) {
+      setAgent(defaults.agent);
+      setProjectId(defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject));
+      setAutonomy(defaults.autonomy);
+      setModel(null);
+      setEffort(null);
+      setSource(null);
+      setRole("");
+      setPresetIsolate(null);
+    }
+    setOpen(next);
+  };
+  useCommand("delegate", () => !disabled && projects.length > 0 && change(true));
+
   return (
-    <Dialog open={open} onOpenChange={(next) => {
-      if (next) {
-        setAgent(defaults.agent);
-        setProjectId(defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject));
-        setAutonomy(defaults.autonomy);
-        setModel(null);
-        setEffort(null);
-        setSource(null);
-        setRole("");
-        setPresetIsolate(null);
-      }
-      setOpen(next);
-    }}>
-      <DialogTrigger shortcut="n" disabled={disabled || projects.length === 0}
+    <Dialog open={open} onOpenChange={change}>
+      <DialogTrigger shortcut={defaults.keyboardShortcuts ? "n" : undefined} disabled={disabled || projects.length === 0}
         title={projects.length === 0 ? t("delegate.noProject") : undefined} className="bg-primary text-primary-fg border-primary">
         <PlusIcon /> {t("delegate.title")} <DialogShortcut className="opacity-70" />
       </DialogTrigger>

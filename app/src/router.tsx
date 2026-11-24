@@ -17,6 +17,7 @@ import { BotIcon, FolderPlusIcon, HouseIcon, PanelLeftCloseIcon, PanelLeftOpenIc
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable";
 import { DAEMON_ADDR } from "@/api";
 import { Board } from "@/components/Board";
+import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
@@ -33,6 +34,7 @@ import {
   useTaskEvents,
   type Connection,
 } from "@/lib/daemon";
+import { useCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
 import i18n, { applyLanguage } from "@/lib/i18n";
 import { UserSettingsContext } from "@/lib/settings-context";
@@ -66,6 +68,12 @@ function AppShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   // O layout salvo só é lido quando o grupo monta; acompanha o estado da lateral depois disso.
   useEffect(() => setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL)), [shell, wide]);
+  const toggleSidebar = () => {
+    if (shell.isCollapsed(SIDEBAR_PANEL)) shell.expand(SIDEBAR_PANEL);
+    else shell.collapse(SIDEBAR_PANEL);
+    setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL));
+  };
+  useCommand("toggle-sidebar", toggleSidebar);
   const completed = counts?.completed ?? 0;
   const failed = counts?.failed ?? 0;
 
@@ -76,11 +84,7 @@ function AppShell() {
           aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
           title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
           aria-pressed={!sidebarCollapsed}
-          onClick={() => {
-            if (shell.isCollapsed(SIDEBAR_PANEL)) shell.expand(SIDEBAR_PANEL);
-            else shell.collapse(SIDEBAR_PANEL);
-            setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL));
-          }}
+          onClick={toggleSidebar}
           className="text-muted-fg -ml-1 border-transparent bg-transparent px-1.5 shadow-none"
         >
           {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
@@ -109,6 +113,7 @@ function AppShell() {
         </div>
         <div className="ml-auto flex items-center gap-3">
           <ConnectionIndicator connection={connection} />
+          <CommandPalette keyboardShortcuts={settings.keyboardShortcuts} />
           <SettingsDialog settings={settings} onPreview={setPreview} onSave={(next) => {
             saveUserSettings(next);
             setSettings(next);

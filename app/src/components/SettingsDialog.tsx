@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
 import { SettingsIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -71,16 +72,19 @@ export function SettingsDialog({
   const set = <K extends keyof UserSettings>(key: K, value: UserSettings[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
 
+  const change = (next: boolean) => {
+    if (next) {
+      setDraft(settings);
+      setSaveFailed(false);
+      setIntegrationsDraft(null);
+      setIntegrationsError(null);
+    }
+    setOpen(next);
+  };
+  useCommand("settings", () => change(true));
+
   return (
-    <Dialog open={open} onOpenChange={(next) => {
-      if (next) {
-        setDraft(settings);
-        setSaveFailed(false);
-        setIntegrationsDraft(null);
-        setIntegrationsError(null);
-      }
-      setOpen(next);
-    }}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogTrigger aria-label={t("settings.title")} title={t("settings.title")}>
         <SettingsIcon aria-hidden="true" />
       </DialogTrigger>
@@ -253,6 +257,13 @@ export function SettingsDialog({
                 value={draft.editorSplit}
                 options={[["vertical", t("settings.editorSplitVertical")], ["horizontal", t("settings.editorSplitHorizontal")]]}
                 onChange={(v) => (v === "vertical" || v === "horizontal") && set("editorSplit", v)}
+              />
+              <Choice
+                label={t("settings.keyboardShortcuts")}
+                description={t("settings.keyboardShortcutsDescription")}
+                value={draft.keyboardShortcuts ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("keyboardShortcuts", v === "on")}
               />
             </TabsPanel>
 
