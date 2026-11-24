@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
+import { DailySummaryDialog } from "./DailySummaryDialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
@@ -270,6 +271,7 @@ export function Dashboard() {
               {editing ? <CheckIcon aria-hidden /> : <LayoutDashboardIcon aria-hidden />}
               {t(editing ? "home.layout.done" : "home.layout.edit")}
             </Button>
+            {!editing && <DailySummaryDialog />}
             {!editing && (
               <Button render={<Link to="/board" search={(s) => s} />}>
                 {t("home.seeAll")} <ArrowRightIcon aria-hidden />

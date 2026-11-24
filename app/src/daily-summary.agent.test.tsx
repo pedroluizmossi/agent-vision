@@ -1,0 +1,63 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import { api, type Task } from "@/api";
+import { periodRange } from "@/lib/daily-summary";
+import { createAppRouter } from "@/router";
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+test("períodos do resumo usam o dia local", () => {
+  const now = new Date(2026, 10, 24, 15, 0);
+  expect(periodRange("yesterday", now).map((d) => d.getDate())).toEqual([23, 24]);
+  expect(periodRange("week", now)[0].getDate()).toBe(18);
+});
+
+test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
+  const now = new Date().toISOString();
+  const base: Task = {
+    id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar o banco", cwd: "/projetos/meu app", role: null, model: null,
+    autonomy: "edit", status: "completed", created_at: now, started_at: null, finished_at: null, exit_code: 0, session_id: null,
+    cost_usd: 1.5, summary: "Migração aplicada.\nDetalhes...", retry_of: null, turns: 1,
+  };
+  const tasks: Task[] = [
+    base,
+    { ...base, id: "bbbbbbbb-2222-3333-4444-555555555555", prompt: "corrigir o login", status: "failed", cost_usd: 0.5, summary: null, cwd: "/outro" },
+    { ...base, id: "cccccccc-2222-3333-4444-555555555555", prompt: "subtarefa", parent_id: base.id },
+    { ...base, id: "dddddddd-2222-3333-4444-555555555555", prompt: "antiga", created_at: "2020-01-01T00:00:00Z" },
+  ];
+  vi.spyOn(api, "tasks").mockResolvedValue(tasks);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 2, failed: 1, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Resumo" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "O que os agents fizeram" }));
+  const preview = dialog.getByLabelText("Prévia do resumo");
+  await waitFor(() => expect(preview.textContent).toContain("### meu app"));
+  const text = preview.textContent!.replace(/ /g, " ");
+  expect(text).toContain("2 tarefas, 1 concluídas, 1 com falha, US$ 2,00.");
+  expect(text).toContain("- [x] migrar o banco — Codex: Migração aplicada.");
+  expect(text).toContain("### Fora de projetos\n\n- [ ] corrigir o login — Codex _(Falhou)_");
+  expect(text).not.toContain("subtarefa");
+  expect(text).not.toContain("antiga");
+  fireEvent.click(dialog.getByRole("button", { name: "Copiar Markdown" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(preview.textContent));
+  fireEvent.click(dialog.getByRole("radio", { name: "Ontem" }));
+  await waitFor(() => expect(preview.textContent).toContain("Nenhuma tarefa neste período."));
+});

@@ -141,6 +141,10 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
   **Restaurar padrão** volta ao original.
 
+**Resumo**, na visão geral, monta em Markdown o que os agents fizeram hoje, ontem ou nos últimos 7
+dias: totais (tarefas, concluídas, falhas, custo) e, por projeto, uma lista de tarefas com o agent e a
+primeira linha do resultado, pronta para copiar num status ou na daily.
+
 A **visão do projeto** (`#/projects/<id>`, pelo menu `…` do projeto na lateral ou pela paleta de
 comandos) junta num lugar o estado do git, quantas tarefas rodam, aguardam revisão e falharam, o
 custo dos últimos 30 dias, as tarefas ativas e as terminadas há pouco, as sessões locais e os modelos
