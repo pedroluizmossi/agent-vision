@@ -1,4 +1,10 @@
 export const en = {
+  "export.menu": "Export",
+  "export.copy": "Copy as Markdown",
+  "export.copyChat": "Copy conversation only (no tools)",
+  "export.download": "Download .md file",
+  "export.copied": "Conversation copied as Markdown",
+  "export.error": "Could not export the conversation",
   "task.noRole": "No role",
   "task.retryOf": "Retry of {{id}}",
   "task.delegatedBy": "Delegated by {{id}}",
@@ -235,6 +241,12 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "export.menu": "Exportar",
+  "export.copy": "Copiar como Markdown",
+  "export.copyChat": "Copiar só a conversa (sem ferramentas)",
+  "export.download": "Baixar arquivo .md",
+  "export.copied": "Conversa copiada em Markdown",
+  "export.error": "Não deu para exportar a conversa",
   "task.noRole": "Sem função",
   "task.retryOf": "reenvio de {{id}}",
   "task.delegatedBy": "delegada por {{id}}",

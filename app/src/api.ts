@@ -391,7 +391,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/** A conversa da tarefa em Markdown (`GET /tasks/{id}/export`). */
+async function exportTask(id: string, tools: boolean): Promise<string> {
+  const resp = await fetch(`${BASE}/tasks/${id}/export?tools=${tools}`);
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => ({}));
+    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+  }
+  return resp.text();
+}
+
 export const api = {
+  exportTask,
   health: () => request<{ ok: boolean; version: string }>("/health"),
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),

@@ -187,6 +187,17 @@ impl Client {
         self.post(&format!("/tasks/{id}/worktree/discard"), None::<&()>).await
     }
 
+    /// A conversa da tarefa em Markdown.
+    pub async fn export(&self, id: Uuid, tools: bool, thinking: bool) -> anyhow::Result<String> {
+        let resp = self
+            .http
+            .get(format!("{}/tasks/{id}/export?tools={tools}&thinking={thinking}", self.base))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        Ok(check(resp).await?.text().await?)
+    }
+
     /// Apaga (ou, com `dry_run`, conta) as tarefas encerradas há mais de `days` dias.
     pub async fn prune(&self, days: u32, include_review: bool, dry_run: bool) -> anyhow::Result<PruneReport> {
         let body = serde_json::json!({ "days": days, "include_review": include_review, "dry_run": dry_run });

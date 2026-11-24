@@ -55,6 +55,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `instructions`, `delegates_to` e `max_cost_usd` a partir de `TaskSpec.preset_id`), então
   editar um preset nunca muda tarefas existentes. `adapters.rs` leva as instruções (`persona`)
   e o teto (`Turn.budget_usd`) para cada CLI.
+- `export.rs`: conversa de uma tarefa em Markdown (`GET /api/tasks/{id}/export`, `av export`,
+  menu Exportar da `TaskView` em `components/TaskExport.tsx`).
 - `store.rs`: SQLite (ver **Armazenamento**).
 - `sessions.rs`: sessões locais das CLIs (`SessionReader`, exposto em `GET /api/sessions` e
   `GET /api/sessions/{agent}/{id}`). Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`),
