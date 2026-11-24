@@ -68,5 +68,9 @@ test("a prévia mostra as instruções finais e o comando antes de enviar", asyn
   expect((await dialog.findByLabelText("Instruções de sistema (preset, critérios de aceite e projeto)")).textContent).toContain("os testes passam");
   expect(dialog.getByLabelText("Comando da CLI").textContent).toBe('/bin/claude -p --permission-mode acceptEdits --append-system-prompt "Critérios de aceite"');
   expect(dialog.getByLabelText("Etiquetas automáticas:").textContent).toBe("noturno, testes");
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  fireEvent.click(dialog.getByRole("button", { name: "Copiar" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(dialog.getByLabelText("Comando da CLI").textContent));
   expect(submit).not.toHaveBeenCalled();
 });

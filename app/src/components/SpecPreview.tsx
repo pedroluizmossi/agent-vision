@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { Button } from "@ui-sdk/react/button";
+import { toast } from "@ui-sdk/react/toast";
+import { CopyIcon } from "lucide-react";
 import { api, type TaskPreview, type TaskSpec } from "@/api";
+
+const commandLine = (preview: TaskPreview) =>
+  [preview.program, ...preview.args.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a))].join(" ");
 
 /** Mostra o que o agent vai receber (instruções finais e comando da CLI), pedido ao daemon ao abrir. */
 export function SpecPreview({ spec, disabled }: { spec: () => TaskSpec; disabled: boolean }) {
@@ -39,9 +45,17 @@ export function SpecPreview({ spec, disabled }: { spec: () => TaskSpec; disabled
               </p>
             )}
             <div>
-              <p className="text-muted-fg mb-1">{t("preview.command", { cwd: preview.cwd })}</p>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <p className="text-muted-fg">{t("preview.command", { cwd: preview.cwd })}</p>
+                <Button
+                  className="h-6 px-2 text-xs"
+                  onClick={() => void navigator.clipboard.writeText(commandLine(preview)).then(() => toast.success(t("preview.copied")))}
+                >
+                  <CopyIcon aria-hidden className="size-3" /> {t("preview.copy")}
+                </Button>
+              </div>
               <pre aria-label={t("preview.commandLabel")} className="border-line bg-muted max-h-32 overflow-auto rounded-md border p-2 whitespace-pre-wrap">
-                {[preview.program, ...preview.args.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a))].join(" ")}
+                {commandLine(preview)}
               </pre>
             </div>
           </>
