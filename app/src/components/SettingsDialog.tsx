@@ -11,7 +11,6 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
-import { Input } from "@ui-sdk/react/input";
 import {
   SegmentedControl,
   SegmentedControlIndicator,
@@ -46,10 +45,8 @@ export function SettingsDialog({
       <DialogContent className="max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto">
         <form className="flex flex-col gap-5" onSubmit={(event) => {
           event.preventDefault();
-          const cwd = draft.cwd.trim();
-          if (!cwd) return;
           try {
-            onSave({ ...draft, cwd });
+            onSave(draft);
             setOpen(false);
           } catch {
             setSaveFailed(true);
@@ -93,12 +90,6 @@ export function SettingsDialog({
               </SegmentedControl>
             </Field>
             <Field>
-              <FieldLabel>Diretório padrão</FieldLabel>
-              <Input value={draft.cwd} onValueChange={(cwd) => setDraft((current) => ({ ...current, cwd }))}
-                required spellCheck={false} className="w-full font-mono" />
-              <FieldDescription>Use ~ para seu diretório pessoal.</FieldDescription>
-            </Field>
-            <Field>
               <FieldLabel>Autonomia padrão</FieldLabel>
               <SegmentedControl value={draft.autonomy} onValueChange={(autonomy) => {
                 if (autonomy === "read_only" || autonomy === "edit") {
@@ -117,7 +108,7 @@ export function SettingsDialog({
           <div className="flex flex-wrap justify-end gap-2">
             <Button onClick={() => setDraft(DEFAULT_SETTINGS)}>Restaurar padrões</Button>
             <DialogClose>Cancelar</DialogClose>
-            <Button type="submit" disabled={!draft.cwd.trim()} className="bg-primary text-primary-fg border-primary">
+            <Button type="submit" className="bg-primary text-primary-fg border-primary">
               Salvar configurações
             </Button>
           </div>

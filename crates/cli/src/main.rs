@@ -68,6 +68,8 @@ enum Command {
     },
     /// Cancela uma tarefa em execução.
     Kill { id: String },
+    /// Apaga uma tarefa parada e todo o histórico dela.
+    Rm { id: String },
     /// Continua a conversa de uma tarefa parada (retoma a sessão do agent).
     Send {
         id: String,
@@ -170,6 +172,11 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let id = client.resolve(&id).await?;
             client.cancel(id).await?;
             println!("cancelamento solicitado para {}", render::short(id));
+        }
+        Command::Rm { id } => {
+            let id = client.resolve(&id).await?;
+            client.delete(id).await?;
+            println!("tarefa {} apagada", render::short(id));
         }
         Command::Send {
             id,

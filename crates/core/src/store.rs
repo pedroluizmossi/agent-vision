@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
-use crate::model::{Task, TaskEvent, TaskStatus};
+use crate::model::{Project, Task, TaskCounts, TaskEvent, TaskStatus};
 
 pub struct Store {
     conn: Mutex<Connection>,
@@ -41,6 +41,11 @@ impl Store {
                  seq     INTEGER NOT NULL,
                  data    TEXT NOT NULL,
                  PRIMARY KEY (task_id, seq)
+             );
+             CREATE TABLE IF NOT EXISTS projects (
+                 id   TEXT PRIMARY KEY,
+                 path TEXT NOT NULL UNIQUE,
+                 data TEXT NOT NULL
              );",
         )?;
         Ok(Self {
@@ -78,13 +83,69 @@ impl Store {
         Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
     }
 
-    /// Mais recentes primeiro.
-    pub fn list_tasks(&self, limit: usize) -> anyhow::Result<Vec<Task>> {
+    /// Mais recentes primeiro. Com `before`, só as criadas antes dessa tarefa.
+    pub fn list_tasks(&self, limit: usize, before: Option<&Task>) -> anyhow::Result<Vec<Task>> {
         let conn = self.conn();
-        let mut stmt =
-            conn.prepare("SELECT data FROM tasks ORDER BY created_at DESC LIMIT ?1")?;
-        let rows = stmt.query_map([limit as i64], |r| r.get::<_, String>(0))?;
+        let (created, id) = match before {
+            Some(t) => (t.created_at.to_rfc3339(), t.id.to_string()),
+            // Maior que qualquer data RFC 3339.
+            None => ("~".to_owned(), String::new()),
+        };
+        let mut stmt = conn.prepare(
+            "SELECT data FROM tasks WHERE (created_at, id) < (?1, ?2)
+             ORDER BY created_at DESC, id DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![created, id, limit as i64], |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
+    pub fn task_counts(&self) -> anyhow::Result<TaskCounts> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT status, COUNT(*) FROM tasks GROUP BY status")?;
+        let mut counts = TaskCounts::default();
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+            let (status, n) = row?;
+            let n = n as u64;
+            match status.parse::<TaskStatus>() {
+                Ok(TaskStatus::Queued) => counts.queued = n,
+                Ok(TaskStatus::Running) => counts.running = n,
+                Ok(TaskStatus::Completed) => counts.completed = n,
+                Ok(TaskStatus::Failed) => counts.failed = n,
+                Ok(TaskStatus::Cancelled) => counts.cancelled = n,
+                Err(_) => {}
+            }
+        }
+        Ok(counts)
+    }
+
+    /// Apaga a tarefa e seus eventos. Retorna `false` se ela não existia.
+    pub fn delete_task(&self, id: Uuid) -> anyhow::Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM events WHERE task_id = ?1", [id.to_string()])?;
+        let removed = tx.execute("DELETE FROM tasks WHERE id = ?1", [id.to_string()])?;
+        tx.commit()?;
+        Ok(removed > 0)
+    }
+
+    /// Retorna `false` se já havia um projeto com o mesmo caminho.
+    pub fn insert_project(&self, project: &Project) -> anyhow::Result<bool> {
+        let inserted = self.conn().execute(
+            "INSERT INTO projects (id, path, data) VALUES (?1, ?2, ?3) ON CONFLICT(path) DO NOTHING",
+            params![project.id.to_string(), project.path, serde_json::to_string(project)?],
+        )?;
+        Ok(inserted > 0)
+    }
+
+    pub fn list_projects(&self) -> anyhow::Result<Vec<Project>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT data FROM projects ORDER BY path")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
+    pub fn delete_project(&self, id: Uuid) -> anyhow::Result<bool> {
+        Ok(self.conn().execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])? > 0)
     }
 
     pub fn tasks_with_status(&self, status: TaskStatus) -> anyhow::Result<Vec<Task>> {

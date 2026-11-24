@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import {
   Autocomplete,
@@ -29,6 +29,7 @@ import {
   FieldSet,
 } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import {
   SegmentedControl,
   SegmentedControlIndicator,
@@ -36,8 +37,10 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import type { AgentKind, Autonomy } from "@/api";
-import { useAgents, useSubmitTask } from "@/lib/daemon";
+import type { AgentKind, Autonomy, Project } from "@/api";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useAgents, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { projectOf } from "@/lib/projects";
 import type { UserSettings } from "@/lib/user-settings";
 
 const ROLES = ["implementador", "revisor", "testador", "documentador", "pesquisador", "arquiteto"];
@@ -54,7 +57,11 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const submitTask = useSubmitTask();
   const [open, setOpen] = useState(false);
   const [agent, setAgent] = useState(defaults.agent);
-  const [cwd, setCwd] = useState(defaults.cwd);
+  const { data: projects = [] } = useProjects();
+  const params = useParams({ strict: false });
+  const current = useTask(params.taskId ?? "").data;
+  const [lastProject, setLastProject] = usePersistentState<string | null>("av.lastProject", null);
+  const [projectId, setProjectId] = useState<string | null>(null);
   const [autonomy, setAutonomy] = useState<Autonomy>(defaults.autonomy);
   const [role, setRole] = useState("");
   const [model, setModel] = useState("");
@@ -62,9 +69,12 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [error, setError] = useState<string | null>(null);
 
   const selected = agents.find((a) => a.kind === agent);
+  const project = projects.find((p) => p.id === projectId);
+  const cwd = project?.path ?? "";
   const autonomyOption = AUTONOMY.find((option) => option.id === autonomy)!;
   const ompEdit = agent === "omp" && autonomy === "edit";
-  const canSubmit = prompt.trim() !== "" && !submitTask.isPending && selected?.available !== false;
+  const canSubmit =
+    prompt.trim() !== "" && project != null && !submitTask.isPending && selected?.available !== false;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -78,6 +88,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         model: model.trim() || null,
         autonomy,
       });
+      setLastProject(project!.id);
       setPrompt("");
       setRole("");
       setModel("");
@@ -93,12 +104,13 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     <Dialog open={open} onOpenChange={(next) => {
       if (next) {
         setAgent(defaults.agent);
-        setCwd(defaults.cwd);
+        setProjectId(defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject));
         setAutonomy(defaults.autonomy);
       }
       setOpen(next);
     }}>
-      <DialogTrigger shortcut="n" disabled={disabled} className="bg-primary text-primary-fg border-primary">
+      <DialogTrigger shortcut="n" disabled={disabled || projects.length === 0}
+        title={projects.length === 0 ? "Adicione um projeto antes de delegar" : undefined} className="bg-primary text-primary-fg border-primary">
         <PlusIcon /> Delegar tarefa <DialogShortcut className="opacity-70" />
       </DialogTrigger>
       <DialogBackdrop />
@@ -171,8 +183,27 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           </div>
 
           <Field>
-            <FieldLabel>Diretório de trabalho</FieldLabel>
-            <Input value={cwd} onValueChange={setCwd} spellCheck={false} className="font-mono text-xs" />
+            <FieldLabel>Projeto</FieldLabel>
+            <Select
+              value={projectId}
+              onValueChange={(value) => setProjectId(typeof value === "string" ? value : null)}
+              items={projects.map((p) => ({ value: p.id, label: p.name }))}
+              placeholder="Escolha um projeto"
+              required
+            >
+              <SelectTrigger className="w-full justify-between">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {projects.map((p) => (
+                  <SelectItem key={p.id} value={p.id} className="flex flex-col items-start gap-0">
+                    <span>{p.name}</span>
+                    <span className="text-muted-fg font-mono text-xs">{p.path}</span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription className="font-mono text-xs">{cwd || "O agent trabalha na pasta do projeto."}</FieldDescription>
           </Field>
 
           <FieldSet>
@@ -231,5 +262,14 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function defaultProject(projects: Project[], taskCwd: string | null, last: string | null): string | null {
+  return (
+    projectOf(taskCwd, projects)?.id ??
+    projects.find((p) => p.id === last)?.id ??
+    projects[0]?.id ??
+    null
   );
 }

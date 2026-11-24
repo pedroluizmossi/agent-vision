@@ -16,6 +16,10 @@ function renderApp() {
 
 function setupDaemon() {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([
+    { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
+  ]);
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
@@ -52,7 +56,6 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   const steps = [
     option("Tema", "Escuro"),
     option("Agent padrão", "Oh My Pi"),
-    { ref: "Diretório padrão", action: "setValue", args: [" /projetos/meu app "] },
     option("Autonomia padrão", "Somente leitura"),
     { ref: "Salvar configurações", action: "press" },
   ] satisfies Parameters<typeof agent.act>[0]["steps"];
@@ -73,7 +76,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   expect(dialog.getByRole("radio", { name: /Oh My Pi/ }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
-  expect(dialog.getByRole("textbox", { name: "Diretório de trabalho" })).toHaveProperty("value", "/projetos/meu app");
+  expect(dialog.getByText("/projetos/meu app", { selector: "[data-slot=field-description]" })).toBeTruthy();
 });
 
 test("autonomia total legada não vira padrão e cancelar restauração mantém as preferências", async () => {
@@ -88,10 +91,9 @@ test("autonomia total legada não vira padrão e cancelar restauração mantém 
   expect(dialog.getByRole("radio", { name: "Pode editar" }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.queryByRole("radio", { name: "Total" })).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Restaurar padrões" }));
-  expect(dialog.getByRole("textbox", { name: "Diretório padrão" })).toHaveProperty("value", "~");
   fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
   fireEvent.click(trigger);
   dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
-  expect(dialog.getByRole("textbox", { name: "Diretório padrão" })).toHaveProperty("value", "/projeto");
+  expect(dialog.queryByRole("textbox", { name: "Diretório padrão" })).toBeNull();
 });

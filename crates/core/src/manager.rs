@@ -15,7 +15,8 @@ use uuid::Uuid;
 
 use crate::adapters::{self, ParseState, Turn};
 use crate::model::{
-    AgentInfo, AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskSpec, TaskStatus,
+    AgentInfo, AgentKind, BusMessage, EventKind, Project, Task, TaskCounts, TaskEvent, TaskSpec,
+    TaskStatus,
 };
 use crate::store::Store;
 
@@ -29,6 +30,10 @@ pub enum ManagerError {
     NotRunning(Uuid),
     #[error("a tarefa {0} ainda está em execução")]
     Busy(Uuid),
+    #[error("projeto não encontrado: {0}")]
+    ProjectNotFound(Uuid),
+    #[error("{0}")]
+    Conflict(String),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -106,8 +111,68 @@ impl Manager {
             .collect()
     }
 
-    pub fn list_tasks(&self, limit: usize) -> Result<Vec<Task>> {
-        Ok(self.inner.store.list_tasks(limit)?)
+    /// Mais recentes primeiro. `before` é o id da última tarefa da página anterior.
+    pub fn list_tasks(&self, limit: usize, before: Option<Uuid>) -> Result<Vec<Task>> {
+        let cursor = before.map(|id| self.get_task(id)).transpose()?;
+        Ok(self.inner.store.list_tasks(limit, cursor.as_ref())?)
+    }
+
+    pub fn task_counts(&self) -> Result<TaskCounts> {
+        Ok(self.inner.store.task_counts()?)
+    }
+
+    /// Apaga uma tarefa parada e todo o seu histórico.
+    pub fn delete_task(&self, id: Uuid) -> Result<()> {
+        let task = self.get_task(id)?;
+        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
+            return Err(ManagerError::Busy(id));
+        }
+        if !self.inner.store.delete_task(id)? {
+            return Err(ManagerError::NotFound(id));
+        }
+        self.publish(BusMessage::TaskDeleted(id));
+        Ok(())
+    }
+
+    pub fn projects(&self) -> Result<Vec<Project>> {
+        Ok(self.inner.store.list_projects()?)
+    }
+
+    /// Cadastra um diretório existente. O nome padrão é o da pasta.
+    pub fn add_project(&self, path: &str, name: Option<String>) -> Result<Project> {
+        let dir = expand_home(path);
+        if path.trim().is_empty() || !dir.is_dir() {
+            return Err(ManagerError::Invalid(format!("diretório não existe: {}", dir.display())));
+        }
+        let dir = dir.canonicalize().map_err(anyhow::Error::from)?;
+        let name = name
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty())
+            .or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| dir.display().to_string());
+        let project = Project {
+            id: Uuid::new_v4(),
+            name,
+            path: dir.display().to_string(),
+            created_at: Utc::now(),
+        };
+        if !self.inner.store.insert_project(&project)? {
+            return Err(ManagerError::Conflict(format!(
+                "o projeto {} já foi adicionado",
+                project.path
+            )));
+        }
+        self.publish(BusMessage::ProjectsChanged);
+        Ok(project)
+    }
+
+    /// Só tira o diretório da lista; as tarefas dele continuam guardadas.
+    pub fn remove_project(&self, id: Uuid) -> Result<()> {
+        if !self.inner.store.delete_project(id)? {
+            return Err(ManagerError::ProjectNotFound(id));
+        }
+        self.publish(BusMessage::ProjectsChanged);
+        Ok(())
     }
 
     pub fn get_task(&self, id: Uuid) -> Result<Task> {

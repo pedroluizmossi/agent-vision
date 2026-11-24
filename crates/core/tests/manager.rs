@@ -115,7 +115,7 @@ async fn retry_creates_linked_task() {
     assert_eq!(second.retry_of, Some(first.id));
     assert_eq!(second.spec.prompt, first.spec.prompt);
     wait_terminal(&mgr, second.id).await;
-    assert_eq!(mgr.list_tasks(10).unwrap().len(), 2);
+    assert_eq!(mgr.list_tasks(10, None).unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -197,4 +197,71 @@ async fn send_message_requires_idle_task_with_session() {
         no_session.send_message(t.id, "oi".into()),
         Err(av_core::ManagerError::Invalid(_))
     ));
+}
+
+#[tokio::test]
+async fn pages_tasks_from_newest_to_oldest() {
+    let mgr = manager(fake_claude("true"));
+    let mut ids = Vec::new();
+    for _ in 0..5 {
+        let task = mgr.submit(spec()).unwrap();
+        wait_terminal(&mgr, task.id).await;
+        ids.push(task.id);
+    }
+    ids.reverse();
+    let first = mgr.list_tasks(2, None).unwrap();
+    let second = mgr.list_tasks(2, Some(first[1].id)).unwrap();
+    let last = mgr.list_tasks(2, Some(second[1].id)).unwrap();
+    let seen: Vec<Uuid> = first.iter().chain(&second).chain(&last).map(|t| t.id).collect();
+    assert_eq!(seen, ids);
+    assert!(mgr.list_tasks(2, Some(last[0].id)).unwrap().is_empty());
+    assert_eq!(mgr.task_counts().unwrap().completed, 5);
+    assert!(matches!(
+        mgr.list_tasks(2, Some(Uuid::new_v4())),
+        Err(av_core::ManagerError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn deletes_only_stopped_tasks_with_their_events() {
+    let mgr = manager(fake_claude("sleep 30"));
+    let task = mgr.submit(spec()).unwrap();
+    assert!(matches!(mgr.delete_task(task.id), Err(av_core::ManagerError::Busy(_))));
+
+    mgr.cancel(task.id).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    assert!(!mgr.events(task.id, None).unwrap().is_empty());
+    let mut rx = mgr.subscribe();
+    mgr.delete_task(task.id).unwrap();
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::TaskDeleted(id) if id == task.id));
+    assert!(matches!(mgr.get_task(task.id), Err(av_core::ManagerError::NotFound(_))));
+    assert!(matches!(mgr.events(task.id, None), Err(av_core::ManagerError::NotFound(_))));
+    assert!(matches!(mgr.delete_task(task.id), Err(av_core::ManagerError::NotFound(_))));
+}
+
+#[tokio::test]
+async fn registers_projects_once_by_canonical_path() {
+    let mgr = manager(fake_claude("true"));
+    let dir = std::env::temp_dir().join(format!("av-proj-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let mut rx = mgr.subscribe();
+
+    let project = mgr.add_project(&dir.join("sub/..").display().to_string(), None).unwrap();
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::ProjectsChanged));
+    assert_eq!(project.path, dir.canonicalize().unwrap().display().to_string());
+    assert_eq!(project.name, dir.file_name().unwrap().to_string_lossy());
+    assert!(matches!(
+        mgr.add_project(&project.path, Some("outro".into())),
+        Err(av_core::ManagerError::Conflict(_))
+    ));
+    assert!(mgr.add_project("/nao/existe/mesmo", None).is_err());
+    assert_eq!(mgr.projects().unwrap(), vec![project.clone()]);
+
+    mgr.remove_project(project.id).unwrap();
+    assert!(mgr.projects().unwrap().is_empty());
+    assert!(matches!(
+        mgr.remove_project(project.id),
+        Err(av_core::ManagerError::ProjectNotFound(_))
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowDownIcon, RotateCcwIcon, SendIcon, SquareIcon } from "lucide-react";
+import { ArrowDownIcon, RotateCcwIcon, SendIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
@@ -17,10 +26,10 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { isTerminal, type Task, type TaskEvent } from "@/api";
+import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useRetryTask } from "@/lib/daemon";
+import { useCancelTask, useDeleteTask, useRetryTask } from "@/lib/daemon";
 import { cost, duration, shortId } from "@/lib/format";
 import { useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
@@ -104,6 +113,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               >
                 <RotateCcwIcon /> Reenviar como nova
               </Button>
+              <DeleteTaskButton task={task} />
             </div>
           )}
         </div>
@@ -230,6 +240,36 @@ function Composer({
         </Button>
       </div>
     </form>
+  );
+}
+
+function DeleteTaskButton({ task }: { task: Task }) {
+  const navigate = useNavigate();
+  const remove = useDeleteTask();
+  return (
+    <AlertDialog onOpenChange={(open, details) => {
+      if (open || details.returnValue !== "confirm") return;
+      remove
+        .mutateAsync(task.id)
+        .then(() => navigate({ to: "/", search: (s) => s }))
+        .catch((e: Error) => toast.error("Não foi possível excluir", { description: e.message }));
+    }}>
+      <AlertDialogTrigger className="text-failed">
+        <Trash2Icon /> Excluir
+      </AlertDialogTrigger>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+        <AlertDialogTitle className="text-lg font-semibold">Excluir esta tarefa?</AlertDialogTitle>
+        <AlertDialogDescription className="text-muted-fg text-sm">
+          A tarefa e a conversa dela são apagadas do agent-vision. Os arquivos do projeto e a sessão
+          no {AGENT_LABEL[task.agent]} não mudam.
+        </AlertDialogDescription>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>Cancelar</AlertDialogClose>
+          <AlertDialogClose value="confirm" className="text-failed">Excluir tarefa</AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

@@ -15,7 +15,7 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -114,18 +114,21 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .collect();
     let cors = CorsLayer::new()
         .allow_origin(origins)
-        .allow_methods([Method::GET, Method::POST])
+        .allow_methods([Method::GET, Method::POST, Method::DELETE])
         .allow_headers([header::CONTENT_TYPE]);
 
     Router::new()
         .route("/api/health", get(health))
         .route("/api/agents", get(agents))
         .route("/api/tasks", get(list_tasks).post(create_task))
-        .route("/api/tasks/{id}", get(get_task))
+        .route("/api/tasks/counts", get(task_counts))
+        .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/cancel", post(cancel_task))
         .route("/api/tasks/{id}/retry", post(retry_task))
         .route("/api/tasks/{id}/messages", post(send_message))
+        .route("/api/projects", get(list_projects).post(create_project))
+        .route("/api/projects/{id}", delete(delete_project))
         .route("/api/ws", get(ws_upgrade))
         .route("/api/terminals", get(list_terminals).post(create_terminal))
         .route("/api/terminals/{id}/close", post(close_terminal))
@@ -178,10 +181,47 @@ async fn agents(State(s): State<AppState>) -> impl IntoResponse {
 #[derive(Deserialize)]
 struct ListQuery {
     limit: Option<usize>,
+    /// Id da última tarefa da página anterior.
+    before: Option<Uuid>,
 }
 
 async fn list_tasks(State(s): State<AppState>, Query(q): Query<ListQuery>) -> Response {
-    respond(s.manager.list_tasks(q.limit.unwrap_or(200).min(1000)))
+    respond(s.manager.list_tasks(q.limit.unwrap_or(200).min(1000), q.before))
+}
+
+async fn task_counts(State(s): State<AppState>) -> Response {
+    respond(s.manager.task_counts())
+}
+
+async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.delete_task(id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn list_projects(State(s): State<AppState>) -> Response {
+    respond(s.manager.projects())
+}
+
+#[derive(Deserialize)]
+struct ProjectBody {
+    path: String,
+    name: Option<String>,
+}
+
+async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> Response {
+    match s.manager.add_project(&body.path, body.name) {
+        Ok(project) => (StatusCode::CREATED, Json(project)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn delete_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.remove_project(id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
 }
 
 async fn create_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> Response {
@@ -382,9 +422,11 @@ fn respond<T: serde::Serialize>(r: Result<T, ManagerError>) -> Response {
 
 fn manager_error(e: ManagerError) -> Response {
     let status = match &e {
-        ManagerError::NotFound(_) => StatusCode::NOT_FOUND,
+        ManagerError::NotFound(_) | ManagerError::ProjectNotFound(_) => StatusCode::NOT_FOUND,
         ManagerError::Invalid(_) => StatusCode::BAD_REQUEST,
-        ManagerError::NotRunning(_) | ManagerError::Busy(_) => StatusCode::CONFLICT,
+        ManagerError::NotRunning(_) | ManagerError::Busy(_) | ManagerError::Conflict(_) => {
+            StatusCode::CONFLICT
+        }
         ManagerError::Internal(err) => {
             tracing::error!("erro interno: {err:#}");
             StatusCode::INTERNAL_SERVER_ERROR
@@ -414,5 +456,51 @@ mod tests {
         assert!(check("localhost"));
         assert!(!check("evil.example:7317"));
         assert!(!check("localhost.evil.example"));
+    }
+
+    async fn call(app: &Router, method: Method, uri: &str, body: Option<serde_json::Value>) -> (StatusCode, serde_json::Value) {
+        use tower::ServiceExt;
+        let req = axum::http::Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::HOST, "127.0.0.1:7317")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+    }
+
+    #[tokio::test]
+    async fn projects_and_task_routes() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+        };
+        let app = router(manager, &config);
+        let dir = std::env::temp_dir().canonicalize().unwrap().display().to_string();
+
+        let (status, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": dir }))).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(project["path"], dir);
+        let (status, _) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": dir }))).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let (_, list) = call(&app, Method::GET, "/api/projects", None).await;
+        assert_eq!(list.as_array().unwrap().len(), 1);
+        let uri = format!("/api/projects/{}", project["id"].as_str().unwrap());
+        assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NOT_FOUND);
+
+        let (status, counts) = call(&app, Method::GET, "/api/tasks/counts", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(counts["completed"], 0);
+        let missing = format!("/api/tasks/{}", Uuid::new_v4());
+        assert_eq!(call(&app, Method::DELETE, &missing, None).await.0, StatusCode::NOT_FOUND);
+        let page = format!("/api/tasks?before={}", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &page, None).await.0, StatusCode::NOT_FOUND);
     }
 }

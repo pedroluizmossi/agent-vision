@@ -49,6 +49,7 @@ av show 1f81
 av kill 1f81
 av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão)
 av retry 1f81 -f                         # reenvia como tarefa nova
+av rm 1f81                               # apaga uma tarefa parada e o histórico dela
 ```
 
 ### App desktop
@@ -62,9 +63,15 @@ pnpm tauri dev
 O app usa um daemon que já esteja rodando ou sobe um embutido. O daemon embutido termina
 quando o app fecha. Para que os agents sobrevivam ao app, rode `av daemon` separadamente.
 
-A lateral agrupa **Tarefas** e **Sessões** pelo diretório de trabalho. Sessões sem
-diretório aparecem em **Sem projeto**. No desktop, selecione uma sessão local de
-Claude Code ou Codex para ler a conversa e expandir as chamadas de ferramenta.
+O app trabalha por **projetos**: adicione as pastas em **Adicionar**, na lateral (no desktop há
+um seletor de pasta nativo). Só os projetos cadastrados têm as sessões locais do Claude Code e do
+Codex lidas, e delegar uma tarefa exige escolher um projeto. Tarefas criadas pela CLI em outros
+diretórios aparecem à parte, com um botão para adicionar o diretório como projeto. Remover um
+projeto só para a leitura das sessões; tarefas e arquivos continuam onde estão.
+
+A lista carrega 50 tarefas por vez (**Carregar tarefas mais antigas**). Uma tarefa parada pode
+ser excluída com a conversa dela. No desktop, selecione uma sessão local para ler a conversa e
+expandir as chamadas de ferramenta.
 
 **Abrir no terminal** (numa tarefa encerrada ou numa sessão local) abre a TUI interativa do
 agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex resume <id>`).
@@ -108,14 +115,19 @@ Base: `http://127.0.0.1:7317/api`
 | ------ | -------------------------- | ------------------------------------------- |
 | GET    | `/health`                  | status do daemon                            |
 | GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
-| GET    | `/tasks?limit=`            | tarefas (mais recentes primeiro)            |
+| GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior |
+| GET    | `/tasks/counts`            | quantidade de tarefas por status            |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, autonomy?}` |
 | GET    | `/tasks/{id}`              | detalhes                                    |
+| DELETE | `/tasks/{id}`              | apaga a tarefa e os eventos (409 se rodando) |
 | GET    | `/tasks/{id}/events?after=`| eventos normalizados                        |
 | POST   | `/tasks/{id}/cancel`       | cancela (SIGTERM no grupo, SIGKILL após 5s) |
 | POST   | `/tasks/{id}/retry`        | reenvia como nova tarefa                    |
 | POST   | `/tasks/{id}/messages`     | continua a conversa `{text}` (409 se rodando) |
-| GET    | `/ws`                      | WebSocket com `task_updated` / `task_event` |
+| GET    | `/projects`                | projetos cadastrados                        |
+| POST   | `/projects`                | cadastra `{path, name?}` (409 se já existe) |
+| DELETE | `/projects/{id}`           | remove o projeto da lista                   |
+| GET    | `/ws`                      | WebSocket com `task_updated`, `task_event`, `task_deleted` e `projects_changed` |
 
 ### Segurança
 

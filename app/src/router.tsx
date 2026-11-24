@@ -8,15 +8,23 @@ import {
   createRouter,
   type RouterHistory,
 } from "@tanstack/react-router";
-import { BotIcon } from "lucide-react";
+import { BotIcon, FolderPlusIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { DelegateDialog } from "@/components/DelegateDialog";
-import { applyFilter, ProjectSidebar } from "@/components/ProjectSidebar";
+import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { TaskView } from "@/components/TaskView";
 import { TerminalPage } from "@/components/TerminalView";
-import { useDaemonSync, useTask, useTaskEvents, useTasks, type Connection } from "@/lib/daemon";
+import {
+  useDaemonSync,
+  useProjects,
+  useTask,
+  useTaskCounts,
+  useTaskEvents,
+  useTasks,
+  type Connection,
+} from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { loadUserSettings, saveUserSettings } from "@/lib/user-settings";
 import { validateRootSearch } from "@/router-search";
@@ -29,8 +37,7 @@ function AppShell() {
     return () => { delete root.dataset.avTheme; };
   }, [settings.theme]);
   const connection = useDaemonSync();
-  const { data: tasks = [] } = useTasks();
-  const count = (status: string) => tasks.filter((t) => t.status === status).length;
+  const { data: counts } = useTaskCounts();
 
   return (
     <div className="flex h-dvh flex-col overflow-clip">
@@ -42,9 +49,9 @@ function AppShell() {
           agent-vision
         </div>
         <div className="text-muted-fg hidden items-center gap-4 text-sm sm:flex">
-          <Stat value={count("running")} label="rodando" className="text-running" />
-          <Stat value={count("completed")} label="concluídas" className="text-completed" />
-          <Stat value={applyFilter(tasks, "failed").length} label="falhas" className="text-failed" />
+          <Stat value={counts?.running ?? 0} label="rodando" className="text-running" />
+          <Stat value={counts?.completed ?? 0} label="concluídas" className="text-completed" />
+          <Stat value={counts?.failed ?? 0} label="falhas" className="text-failed" />
         </div>
         <div className="ml-auto flex items-center gap-3">
           <ConnectionIndicator connection={connection} />
@@ -65,7 +72,7 @@ function AppShell() {
       )}
 
       <main className="grid min-h-0 flex-1 grid-rows-[minmax(0,40%)_minmax(0,1fr)] min-[720px]:grid-cols-[minmax(250px,300px)_minmax(0,1fr)] min-[720px]:grid-rows-[minmax(0,1fr)]">
-        <ProjectSidebar />
+        <ProjectSidebar disabled={connection !== "online"} />
         <Outlet />
       </main>
     </div>
@@ -102,7 +109,20 @@ function ConnectionIndicator({ connection }: { connection: Connection }) {
 
 function Home() {
   const { data: tasks, isPending } = useTasks();
-  if (isPending) return null;
+  const projects = useProjects();
+  if (isPending || projects.isPending) return null;
+  if (projects.data?.length === 0) {
+    return (
+      <section className="text-muted-fg flex flex-col items-center justify-center gap-2 p-8 text-center">
+        <FolderPlusIcon className="size-8" />
+        <h1 className="text-fg text-lg font-semibold">Adicione seu primeiro projeto</h1>
+        <p className="max-w-sm text-sm">
+          Use <strong>Adicionar</strong> na lateral para escolher uma pasta. O app só lê tarefas e
+          sessões dos projetos que você adicionar.
+        </p>
+      </section>
+    );
+  }
   const latest = tasks?.[0];
   if (latest) {
     return <Navigate to="/tasks/$taskId" params={{ taskId: latest.id }} search={(s) => s} replace />;
@@ -120,7 +140,7 @@ function TaskPage() {
   const { taskId } = taskRoute.useParams();
   const task = useTask(taskId);
   const events = useTaskEvents(taskId);
-  if (task.isPending || events.isPending) return null;
+  if (task.isPending || (task.data && events.isPending)) return null;
   if (!task.data) {
     return (
       <section className="text-muted-fg p-8 text-center text-sm">Tarefa não encontrada.</section>

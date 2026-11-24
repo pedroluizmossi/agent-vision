@@ -2,19 +2,19 @@ import { Button } from "@ui-sdk/react/button";
 import { AgentChip } from "@/components/StatusBadge";
 import { OpenTerminalButton } from "@/components/TerminalView";
 import { Transcript } from "@/components/Transcript";
-import { hasDesktopSessionApi, useLocalSessions, useSessionConversation } from "@/lib/sessions";
+import { hasDesktopSessionApi, useProjectSessions, useSessionConversation } from "@/lib/sessions";
 
 const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 export function SessionView({ agent, sessionId }: { agent: string; sessionId: string }) {
-  const list = useLocalSessions();
+  const list = useProjectSessions();
   const session = list.data?.sessions.find((item) => item.id === sessionId && item.agent === agent);
   const conversation = useSessionConversation(session);
 
   if (!session) {
     const message = !hasDesktopSessionApi()
       ? "Abra o app desktop para consultar a conversa local."
-      : list.isPending
+      : list.isLoading
         ? "Carregando sessões…"
         : list.isError
           ? "Não foi possível acessar o histórico local."

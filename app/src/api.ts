@@ -51,7 +51,18 @@ export type TaskEvent = EventKind & { task_id: string; seq: number; ts: string }
 export type BusMessage =
   | { kind: "task_updated"; data: Task }
   | { kind: "task_event"; data: TaskEvent }
+  | { kind: "task_deleted"; data: string }
+  | { kind: "projects_changed" }
   | { kind: "resync" };
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  created_at: string;
+}
+
+export type TaskCounts = Record<TaskStatus, number>;
 
 export interface AgentInfo {
   kind: AgentKind;
@@ -75,6 +86,12 @@ export interface TerminalInfo extends TerminalTarget {
 export const DAEMON_ADDR: string = import.meta.env.VITE_AV_ADDR ?? "127.0.0.1:7317";
 const BASE = `http://${DAEMON_ADDR}/api`;
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(`${BASE}${path}`, {
     ...init,
@@ -82,7 +99,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({}));
-    throw new Error(body.error ?? `daemon respondeu ${resp.status}`);
+    throw new ApiError(body.error ?? `daemon respondeu ${resp.status}`, resp.status);
   }
   const text = await resp.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -91,7 +108,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ ok: boolean; version: string }>("/health"),
   agents: () => request<AgentInfo[]>("/agents"),
-  tasks: (limit = 200) => request<Task[]>(`/tasks?limit=${limit}`),
+  tasks: (limit = 200, before?: string) =>
+    request<Task[]>(`/tasks?limit=${limit}${before ? `&before=${before}` : ""}`),
+  task: (id: string) => request<Task>(`/tasks/${id}`),
+  taskCounts: () => request<TaskCounts>("/tasks/counts"),
+  deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
+  projects: () => request<Project[]>("/projects"),
+  addProject: (path: string) =>
+    request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
+  removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   events: (id: string, after?: number) =>
     request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),
   submit: (spec: TaskSpec) =>

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { AgentKind, EventKind } from "@/api";
+import { useProjects } from "@/lib/daemon";
 import { transcriptMessages } from "@/lib/transcript";
 
 export interface LocalSession {
@@ -30,7 +31,7 @@ export function useSessionConversation(session: LocalSession | undefined) {
   return useQuery({
     queryKey: ["local-session-conversation", session?.agent, session?.id, session?.updated_at_ms],
     queryFn: async () => {
-      const api = desktopSessionApi();
+      const api = tauriCore();
       if (!api || !session) throw new Error("Sessão não encontrada.");
       const events = await api.invoke<ConversationEvent[]>("read_session_conversation", {
         agent: session.agent,
@@ -44,25 +45,32 @@ export function useSessionConversation(session: LocalSession | undefined) {
   });
 }
 
-function desktopSessionApi() {
+export function tauriCore() {
   return (window as Window & {
     __TAURI__?: { core: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> } };
   }).__TAURI__?.core;
 }
 
-export const hasDesktopSessionApi = () => Boolean(desktopSessionApi());
+export const hasDesktopSessionApi = () => Boolean(tauriCore());
 
-export function useLocalSessions() {
+// Só lê o histórico dos projetos cadastrados; sem projetos, não lê nada.
+export function useLocalSessions(projects: string[]) {
+  const paths = [...projects].sort();
   return useQuery({
-    queryKey: ["local-sessions"],
-    queryFn: listSessions,
-    enabled: hasDesktopSessionApi(),
+    queryKey: ["local-sessions", paths],
+    queryFn: () => listSessions(paths),
+    enabled: hasDesktopSessionApi() && paths.length > 0,
     staleTime: 15_000,
   });
 }
 
-async function listSessions(): Promise<SessionList> {
-  const api = desktopSessionApi();
+export function useProjectSessions() {
+  const { data: projects = [] } = useProjects();
+  return useLocalSessions(projects.map((p) => p.path));
+}
+
+async function listSessions(projects: string[]): Promise<SessionList> {
+  const api = tauriCore();
   if (!api) throw new Error("O histórico local está disponível no app desktop.");
-  return api.invoke<SessionList>("list_sessions");
+  return api.invoke<SessionList>("list_sessions", { projects });
 }

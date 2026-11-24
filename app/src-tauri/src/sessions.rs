@@ -66,7 +66,35 @@ fn records(path: &Path) -> io::Result<impl Iterator<Item = Value>> {
         .filter_map(|line| serde_json::from_str(&line).ok()))
 }
 
-fn read_index(path: &Path, agent: Agent, unreadable: &mut usize) -> HashMap<String, Labels> {
+/// Projetos cadastrados no daemon. Só sessões cujo `cwd` está dentro de um deles são lidas.
+struct Roots(Vec<String>);
+
+impl Roots {
+    fn new(paths: Vec<String>) -> Self {
+        Self(paths.into_iter()
+            .map(|p| p.trim_end_matches('/').to_owned())
+            .filter(|p| !p.is_empty())
+            .collect())
+    }
+
+    fn contains(&self, cwd: &str) -> bool {
+        let cwd = cwd.trim_end_matches('/');
+        self.0.iter().any(|root| {
+            cwd == root || cwd.strip_prefix(root.as_str()).is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
+
+    /// O Claude Code guarda cada diretório em `projects/<caminho com não alfanuméricos trocados por ->`.
+    /// Subpastas viram o mesmo prefixo seguido de `-`; colisões são descartadas depois pelo `cwd`.
+    fn has_claude_dir(&self, name: &str) -> bool {
+        self.0.iter().any(|root| {
+            let encoded: String = root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+            name == encoded || name.strip_prefix(encoded.as_str()).is_some_and(|rest| rest.starts_with('-'))
+        })
+    }
+}
+
+fn read_index(path: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) -> HashMap<String, Labels> {
     let rows = match records(path) {
         Ok(rows) => rows,
         Err(error) => {
@@ -83,6 +111,9 @@ fn read_index(path: &Path, agent: Agent, unreadable: &mut usize) -> HashMap<Stri
             Agent::Codex => ("id", "thread_name"),
         };
         let Some(id) = row[id].as_str() else { continue };
+        if agent == Agent::ClaudeCode && !row["project"].as_str().is_some_and(|p| roots.contains(p)) {
+            continue;
+        }
         let entry = index.entry(id.to_owned()).or_default();
         let title = row[title].as_str().and_then(preview);
         match agent {
@@ -126,10 +157,15 @@ fn directories(path: &Path, unreadable: &mut usize) -> Vec<(PathBuf, fs::FileTyp
     paths
 }
 
-fn session_files(root: &Path, agent: Agent, unreadable: &mut usize) -> Vec<PathBuf> {
+fn session_files(root: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) -> Vec<PathBuf> {
     let mut pending = vec![(root.to_owned(), 0)];
     let mut files = Vec::new();
     while let Some((path, depth)) = pending.pop() {
+        if agent == Agent::ClaudeCode && depth == 1
+            && !path.file_name().and_then(|n| n.to_str()).is_some_and(|n| roots.has_claude_dir(n))
+        {
+            continue;
+        }
         for (path, file_type) in directories(&path, unreadable) {
             if file_type.is_dir() && (agent == Agent::Codex || depth == 0) {
                 pending.push((path, depth + 1));
@@ -146,6 +182,7 @@ fn read_session(
     agent: Agent,
     archived: bool,
     index: &HashMap<String, Labels>,
+    roots: &Roots,
 ) -> io::Result<Option<Session>> {
     let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
         return Ok(None);
@@ -204,6 +241,9 @@ fn read_session(
                         session.id = id.to_owned();
                     }
                     session.cwd = payload["cwd"].as_str().map(str::to_owned);
+                    if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
+                        return Ok(None);
+                    }
                     session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
                 } else if session.title.is_none() && row["type"] == "event_msg" && payload["type"] == "user_message" {
                     session.title = payload["message"].as_str().and_then(preview);
@@ -214,16 +254,22 @@ fn read_session(
             break;
         }
     }
+    if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
+        return Ok(None);
+    }
     if session.title.is_none() {
         session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
     }
     Ok(Some(session))
 }
 
-fn collect_sessions(claude: &Path, codex: &Path) -> (SessionList, SessionPaths) {
+fn collect_sessions(claude: &Path, codex: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
     let mut list = SessionList::default();
-    let claude_index = read_index(&claude.join("history.jsonl"), Agent::ClaudeCode, &mut list.unreadable);
-    let codex_index = read_index(&codex.join("session_index.jsonl"), Agent::Codex, &mut list.unreadable);
+    if roots.0.is_empty() {
+        return (list, HashMap::new());
+    }
+    let claude_index = read_index(&claude.join("history.jsonl"), Agent::ClaudeCode, roots, &mut list.unreadable);
+    let codex_index = read_index(&codex.join("session_index.jsonl"), Agent::Codex, roots, &mut list.unreadable);
     let mut sessions = HashMap::<_, (Session, PathBuf)>::new();
 
     for (root, agent, archived, index) in [
@@ -231,8 +277,8 @@ fn collect_sessions(claude: &Path, codex: &Path) -> (SessionList, SessionPaths) 
         (codex.join("archived_sessions"), Agent::Codex, true, &codex_index),
         (codex.join("sessions"), Agent::Codex, false, &codex_index),
     ] {
-        for path in session_files(&root, agent, &mut list.unreadable) {
-            match read_session(&path, agent, archived, index) {
+        for path in session_files(&root, agent, roots, &mut list.unreadable) {
+            match read_session(&path, agent, archived, index, roots) {
                 Ok(Some(session)) => {
                     let key = (agent, session.id.clone());
                     let replace = sessions.get(&key).is_none_or(|(previous, _)| {
@@ -379,7 +425,7 @@ fn tool_result(row: &Value, id: &str, output: &str) -> Option<ConversationKind> 
 }
 
 #[tauri::command]
-pub(crate) async fn list_sessions(app: tauri::AppHandle) -> Result<SessionList, String> {
+pub(crate) async fn list_sessions(app: tauri::AppHandle, projects: Vec<String>) -> Result<SessionList, String> {
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
     let claude = std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
@@ -388,7 +434,7 @@ pub(crate) async fn list_sessions(app: tauri::AppHandle) -> Result<SessionList, 
         .filter(|dir| !dir.is_empty())
         .map_or_else(|| home.join(".codex"), PathBuf::from);
     tauri::async_runtime::spawn_blocking(move || {
-        let (list, paths) = collect_sessions(&claude, &codex);
+        let (list, paths) = collect_sessions(&claude, &codex, &Roots::new(projects));
         *app.state::<SessionFiles>().0.lock().map_err(|error| error.to_string())? = paths;
         Ok(list)
     })
@@ -425,7 +471,7 @@ mod tests {
             fs::write(path, text).unwrap();
         };
         write(
-            "claude/projects/project/claude-id.jsonl",
+            "claude/projects/-projeto/claude-id.jsonl",
             r#"incomplete row
 {"type":"user","sessionId":"claude-id","cwd":"/projeto","message":{"content":[{"type":"text","text":"Prompt Claude"}]}}
 {"type":"user","sessionId":"claude-id","isMeta":true,"message":{"content":"Contexto interno"}}
@@ -434,7 +480,19 @@ mod tests {
 {"type":"user","sessionId":"claude-id","message":{"content":[{"type":"tool_result","tool_use_id":"call-1","content":[{"type":"text","text":"a.txt"}],"is_error":true}]}}
 {"type":"assistant","sessionId":"claude-id","message":{"content":"Resposta Claude"}}"#,
         );
-        write("claude/projects/project/claude-id/subagents/agent-1.jsonl", "{}");
+        write("claude/projects/-projeto/claude-id/subagents/agent-1.jsonl", "{}");
+        write(
+            "claude/projects/-outro/outside-claude.jsonl",
+            r#"{"type":"user","sessionId":"outside-claude","cwd":"/outro","message":{"content":"Fora"}}"#,
+        );
+        write(
+            "claude/projects/-projeto-velho/collision.jsonl",
+            r#"{"type":"user","sessionId":"collision","cwd":"/projeto-velho","message":{"content":"Prefixo parecido"}}"#,
+        );
+        write(
+            "codex/sessions/2026/11/24/rollout-2026-11-24T00-00-00-outside-codex.jsonl",
+            r#"{"type":"session_meta","payload":{"id":"outside-codex","cwd":"/outro"}}"#,
+        );
         write(
             "codex/session_index.jsonl",
             r#"{"id":"codex-id","thread_name":"Título Codex"}"#,
@@ -458,7 +516,9 @@ mod tests {
             r#"{"type":"session_meta","payload":{"id":"archived-id","cwd":"/projeto"}}"#,
         );
 
-        let (output, paths) = collect_sessions(&root.join("claude"), &root.join("codex"));
+        let (none, _) = collect_sessions(&root.join("claude"), &root.join("codex"), &Roots::new(Vec::new()));
+        assert!(none.sessions.is_empty());
+        let (output, paths) = collect_sessions(&root.join("claude"), &root.join("codex"), &Roots::new(vec!["/projeto/".into()]));
         let read = |agent, id: &str| {
             let path = &paths[&(agent, id.to_owned())];
             serde_json::to_value(conversation(path, agent, id).unwrap()).unwrap()

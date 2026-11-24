@@ -232,6 +232,27 @@ pub struct TaskEvent {
 pub enum BusMessage {
     TaskUpdated(Task),
     TaskEvent(TaskEvent),
+    TaskDeleted(Uuid),
+    ProjectsChanged,
+}
+
+/// Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Project {
+    pub id: Uuid,
+    pub name: String,
+    /// Caminho absoluto e canônico.
+    pub path: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct TaskCounts {
+    pub queued: u64,
+    pub running: u64,
+    pub completed: u64,
+    pub failed: u64,
+    pub cancelled: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

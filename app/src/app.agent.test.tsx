@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type AgentInfo, type Task, type TaskEvent } from "@/api";
+import { ApiError, api, type AgentInfo, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
 
 const task: Task = {
@@ -24,6 +24,13 @@ const task: Task = {
   summary: "Há um arquivo.",
   retry_of: null,
   turns: 1,
+};
+
+const project: Project = {
+  id: "p1",
+  name: "projeto",
+  path: "/home/dev/projeto",
+  created_at: "2026-11-24T00:00:00Z",
 };
 
 const events: TaskEvent[] = [
@@ -58,6 +65,12 @@ beforeEach(() => {
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "tasks").mockResolvedValue([task]);
+  vi.spyOn(api, "task").mockImplementation(async (id) => {
+    if (id === task.id) return task;
+    throw new ApiError("tarefa não encontrada", 404);
+  });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "events").mockResolvedValue(events);
   vi.spyOn(api, "agents").mockResolvedValue(agents);
 });
@@ -77,14 +90,16 @@ function renderApp() {
 const visible = () =>
   agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
 
-test("agrupa por diretório e lê somente a conversa selecionada, sem perder a tarefa", async () => {
-  const invoke = vi.fn(async (command: string) => {
+test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório", async () => {
+  const outside: Task = { ...task, id: "fora", cwd: "/outra-pasta/app", role: "avulsa" };
+  vi.spyOn(api, "tasks").mockResolvedValue([task, outside]);
+  const added = vi.spyOn(api, "addProject").mockResolvedValue({ ...project, id: "p2", path: outside.cwd });
+  const invoke = vi.fn(async (command: string, _args?: unknown) => {
     if (command === "list_sessions") return {
       sessions: [
-        { agent: "claude_code", id: "shared", title: "Revisar a interface", cwd: `${task.cwd}/`, updated_at_ms: 2, archived: false },
+        { agent: "claude_code", id: "shared", title: "Revisar a interface", cwd: `${task.cwd}/sub`, updated_at_ms: 2, archived: false },
         { agent: "codex", id: "shared", title: "Ajustar os testes", cwd: task.cwd, updated_at_ms: 1, archived: true },
         { agent: "codex", id: "other", title: "Sessão avulsa", cwd: null, updated_at_ms: 3, archived: false },
-        { agent: "codex", id: "repo", title: "Outro repositório", cwd: "/outra-pasta/projeto", updated_at_ms: 4, archived: false },
       ],
       unreadable: 0,
     };
@@ -99,15 +114,20 @@ test("agrupa por diretório e lê somente a conversa selecionada, sem perder a t
   vi.stubGlobal("__TAURI__", { core: { invoke } });
   renderApp();
   await screen.findByRole("heading", { name: "revisor" });
-  const tasks = screen.getByRole("listbox", { name: `Tarefas — ${task.cwd}` });
-  const history = await screen.findByRole("listbox", { name: `Sessões — ${task.cwd}` });
+  const tasks = screen.getByRole("listbox", { name: "Tarefas — projeto" });
+  const history = await screen.findByRole("listbox", { name: "Sessões — projeto" });
   expect(within(history).getAllByRole("option")).toHaveLength(2);
-  expect(screen.getByRole("button", { name: "Projeto /outra-pasta/projeto" }).getAttribute("aria-expanded")).toBe("false");
-  const opened = await agent.act({ steps: [{ ref: "Projeto Sem projeto", action: "toggle" }] });
+  expect(screen.queryByText("Sessão avulsa")).toBeNull();
+  expect(invoke.mock.calls).toEqual([["list_sessions", { projects: [project.path] }]]);
+
+  expect(screen.getByRole("button", { name: "Projeto app" }).getAttribute("aria-expanded")).toBe("false");
+  const opened = await agent.act({ steps: [{ ref: "Projeto app", action: "toggle" }] });
   expect(opened.ok, opened.error?.message).toBe(true);
-  const unassigned = await screen.findByRole("listbox", { name: "Sessões — Sem projeto" });
-  expect(within(unassigned).getByText("Sessão avulsa")).toBeTruthy();
-  expect(invoke.mock.calls).toEqual([["list_sessions"]]);
+  expect(within(await screen.findByRole("listbox", { name: `Tarefas — ${outside.cwd}` })).getByText("avulsa")).toBeTruthy();
+  expect(screen.queryByRole("listbox", { name: `Sessões — ${outside.cwd}` })).toBeNull();
+  const promote = await agent.act({ steps: [{ ref: `Adicionar ${outside.cwd} como projeto`, action: "press" }] });
+  expect(promote.ok, promote.error?.message).toBe(true);
+  await waitFor(() => expect(added).toHaveBeenCalledWith(outside.cwd));
 
   fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
   expect(within(history).queryByText("Revisar a interface")).toBeNull();
@@ -125,7 +145,7 @@ test("agrupa por diretório e lê somente a conversa selecionada, sem perder a t
   await screen.findByRole("heading", { name: "revisor" });
   const refreshed = await agent.act({ steps: [{ ref: "Atualizar sessões", action: "press" }] });
   expect(refreshed.ok, refreshed.error?.message).toBe(true);
-  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(invoke.mock.calls.filter(([c]) => c === "list_sessions").length).toBeGreaterThan(1));
 });
 
 test("um agent encontra cada controle da tarefa e continua a conversa só com aprovação", async () => {
@@ -140,9 +160,10 @@ test("um agent encontra cada controle da tarefa e continua a conversa só com ap
   const labels = components.map((entry) => entry.label);
   for (const label of [
     "Filtrar tarefas",
-    `Tarefas — ${task.cwd}`,
+    "Tarefas — projeto",
     "Delegar tarefa",
     "Reenviar como nova",
+    "Excluir",
     "Detalhes técnicos",
     "Continuar a conversa",
     "Enviar ao agent",
@@ -182,7 +203,7 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   await screen.findByRole("dialog", { name: "Delegar tarefa" });
 
   const dialogLabels = visible().map((entry) => entry.label);
-  for (const label of ["Agent", "Função", "Modelo", "Diretório de trabalho", "Autonomia", "Instruções"]) {
+  for (const label of ["Agent", "Função", "Modelo", "Projeto", "Autonomia", "Instruções"]) {
     expect(dialogLabels, `${label} não aparece para o agent`).toContain(label);
   }
 
@@ -190,7 +211,6 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
     steps: [
       { ref: "Agent", action: "setValue", args: ["codex"] },
       { ref: "Função", action: "setValue", args: ["testador"] },
-      { ref: "Diretório de trabalho", action: "setValue", args: ["/tmp"] },
       { ref: "Autonomia", action: "setValue", args: ["read_only"] },
       { ref: "Instruções", action: "setValue", args: ["rode os testes"] },
     ],
@@ -210,7 +230,7 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
     expect(submit).toHaveBeenCalledWith({
       agent: "codex",
       prompt: "rode os testes",
-      cwd: "/tmp",
+      cwd: project.path,
       role: "testador",
       model: null,
       autonomy: "read_only",

@@ -16,6 +16,8 @@ and read `rendering.md` next to it.
     for indexing/sorting.
   - `events(task_id, seq, data)`: append-only per-task event log (`TaskEvent` as JSON), read
     incrementally with `events(task_id, after)`.
+  - `projects(id, path UNIQUE, data)`: directories the user added. The desktop app only reads
+    local Claude Code/Codex sessions inside them (`app/src-tauri/src/sessions.rs`).
   - Tests use `Store::in_memory()`.
 - **App (`app/`):** `localStorage` only for local UI preferences (`av.*` keys), via
   `app/src/lib/user-settings.ts` and `app/src/hooks/use-persistent-state.ts`. Never store tasks or

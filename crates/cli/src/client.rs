@@ -134,6 +134,16 @@ impl Client {
         check(resp).await.map(|_| ())
     }
 
+    pub async fn delete(&self, id: Uuid) -> anyhow::Result<()> {
+        let resp = self
+            .http
+            .delete(format!("{}/tasks/{id}", self.base))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        check(resp).await.map(|_| ())
+    }
+
     pub async fn send_message(&self, id: Uuid, text: &str) -> anyhow::Result<Task> {
         self.post(
             &format!("/tasks/{id}/messages"),

@@ -23,6 +23,7 @@ fn main() {
         .init();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(sessions::SessionFiles::default())
         .invoke_handler(tauri::generate_handler![sessions::list_sessions, sessions::read_session_conversation])
         .setup(|_app| {
