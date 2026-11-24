@@ -13,7 +13,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use av_core::{AgentKind, BusMessage, Manager, ManagerError, PresetInput, ProjectScope, TaskFilter, TaskSpec};
+use av_core::{AgentKind, BusMessage, Manager, ManagerError, PresetInput, TemplateInput, ProjectScope, TaskFilter, TaskSpec};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -168,6 +168,9 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
         .route("/api/presets", get(list_presets).post(create_preset))
         .route("/api/presets/{id}", put(update_preset).delete(delete_preset))
+        .route("/api/templates", get(list_templates).post(create_template))
+        .route("/api/templates/{id}", put(update_template).delete(delete_template))
+        .route("/api/templates/{id}/run", post(run_template))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/{id}", delete(delete_project))
         .route("/api/projects/{id}/git", get(project_git))
@@ -367,6 +370,52 @@ async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> Resp
 async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     match s.manager.delete_task(id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn list_templates(State(s): State<AppState>) -> Response {
+    respond(s.manager.templates())
+}
+
+async fn create_template(State(s): State<AppState>, Json(input): Json<TemplateInput>) -> Response {
+    match s.manager.save_template(None, input) {
+        Ok(template) => (StatusCode::CREATED, Json(template)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn update_template(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<TemplateInput>,
+) -> Response {
+    match s.manager.save_template(Some(id), input) {
+        Ok(template) => Json(template).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn delete_template(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.delete_template(id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct RunTemplateBody {
+    project_id: Option<Uuid>,
+}
+
+async fn run_template(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    body: Option<Json<RunTemplateBody>>,
+) -> Response {
+    let project = body.and_then(|Json(b)| b.project_id);
+    match s.manager.run_template(id, project) {
+        Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
         Err(e) => manager_error(e),
     }
 }
@@ -700,7 +749,10 @@ fn respond<T: serde::Serialize>(r: Result<T, ManagerError>) -> Response {
 
 fn manager_error(e: ManagerError) -> Response {
     let status = match &e {
-        ManagerError::NotFound(_) | ManagerError::ProjectNotFound(_) | ManagerError::PresetNotFound(_) => {
+        ManagerError::NotFound(_)
+        | ManagerError::ProjectNotFound(_)
+        | ManagerError::PresetNotFound(_)
+        | ManagerError::TemplateNotFound(_) => {
             StatusCode::NOT_FOUND
         }
         ManagerError::Invalid(_) => StatusCode::BAD_REQUEST,

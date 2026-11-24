@@ -1,0 +1,138 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAgent } from "@ui-sdk/react/agent";
+import { afterEach, expect, test, vi } from "vitest";
+import { api, type Task, type TaskTemplate } from "@/api";
+import { createAppRouter } from "@/router";
+
+const agent = createAgent();
+
+const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
+
+const template: TaskTemplate = {
+  id: "tpl1",
+  name: "Rodar testes",
+  agent: "codex",
+  prompt: "rode a suíte inteira e conserte o que quebrar",
+  project_id: "p1",
+  preset_id: null,
+  role: "testador",
+  model: null,
+  effort: null,
+  autonomy: "read_only",
+  isolated: false,
+  created_at: "2026-11-24T00:00:00Z",
+  updated_at: "2026-11-24T00:00:00Z",
+};
+
+const started: Task = {
+  id: "abcdef12-2222-3333-4444-555555555555",
+  agent: "codex",
+  prompt: template.prompt,
+  cwd: project.path,
+  role: "testador",
+  model: null,
+  autonomy: "read_only",
+  status: "queued",
+  created_at: "2026-11-24T00:00:00Z",
+  started_at: null,
+  finished_at: null,
+  exit_code: null,
+  session_id: null,
+  cost_usd: null,
+  summary: null,
+  retry_of: null,
+  turns: 1,
+};
+
+function setup(templates: TaskTemplate[]) {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "task").mockResolvedValue(started);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "taskTree").mockResolvedValue([started]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+    { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
+  ]);
+  vi.spyOn(api, "templates").mockResolvedValue(templates);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory());
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  return router;
+}
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+test("salvar como modelo guarda o formulário do Delegar", async () => {
+  setup([]);
+  const create = vi.spyOn(api, "createTemplate").mockResolvedValue(template);
+  const trigger = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  await act(async () => {
+    const result = await agent.act({
+      steps: [
+        { ref: "Agent", action: "setValue", args: ["codex"] },
+        { ref: "Preset ou função", action: "setValue", args: ["testador"] },
+        { ref: "Autonomia", action: "setValue", args: ["read_only"] },
+        { ref: "Instruções", action: "setValue", args: ["rode os testes"] },
+      ],
+    });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar como modelo" }));
+  const name = await screen.findByRole("textbox", { name: "Nome do modelo" });
+  fireEvent.change(name, { target: { value: "Rodar testes" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar modelo" }));
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0][0]).toMatchObject({
+    name: "Rodar testes",
+    agent: "codex",
+    prompt: "rode os testes",
+    project_id: "p1",
+    role: "testador",
+    autonomy: "read_only",
+    preset_id: null,
+  });
+});
+
+test("usar modelo preenche o Delegar, e a paleta roda o modelo com um clique", async () => {
+  const router = setup([template]);
+  const run = vi.spyOn(api, "runTemplate").mockResolvedValue(started);
+  const trigger = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Usar modelo" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Rodar testes" }));
+  await waitFor(() =>
+    expect(dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" }).value).toBe(template.prompt),
+  );
+  expect(dialog.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  fireEvent.click(await palette.findByRole("option", { name: "Rodar “Rodar testes”" }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("tpl1", "p1"));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${started.id}`));
+});

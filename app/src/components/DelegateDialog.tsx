@@ -2,7 +2,10 @@ import { useState } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
-import { PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
+import { BookmarkPlusIcon, LayoutTemplateIcon, PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
+import { Input } from "@ui-sdk/react/input";
 import {
   Autocomplete,
   AutocompleteContent,
@@ -39,9 +42,9 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { isAgentKind, type Autonomy, type Project, type WorkItemRef } from "@/api";
+import { isAgentKind, type Autonomy, type Project, type TaskTemplate, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useAgents, usePresets, useProjectGit, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { useAgents, usePresets, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTemplates } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
@@ -135,6 +138,46 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     }
   };
 
+  const { data: templates = [] } = useTemplates();
+  const saveTemplate = useSaveTemplate();
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const existingTemplate = templates.find((tpl) => tpl.name.toLowerCase() === templateName.trim().toLowerCase());
+  const applyTemplate = (template: TaskTemplate) => {
+    const templatePreset = presets.find((p) => p.id === template.preset_id);
+    setRole(templatePreset?.name ?? template.role ?? "");
+    setAgent(template.agent);
+    setModel(template.model);
+    setEffort(template.effort);
+    setAutonomy(template.autonomy === "full" ? "edit" : template.autonomy);
+    setPresetIsolate(template.isolated);
+    setPrompt(template.prompt);
+    if (template.project_id && projects.some((p) => p.id === template.project_id)) setProjectId(template.project_id);
+  };
+  const storeTemplate = async () => {
+    try {
+      const saved = await saveTemplate.mutateAsync({
+        id: existingTemplate?.id ?? null,
+        input: {
+          name: templateName.trim(),
+          agent,
+          prompt,
+          project_id: project?.id ?? null,
+          preset_id: preset?.id ?? null,
+          role: preset ? null : role.trim() || null,
+          model: model?.trim() || null,
+          effort,
+          autonomy,
+          isolated,
+        },
+      });
+      setSaveOpen(false);
+      toast.success(t("templates.saved", { name: saved.name }));
+    } catch (e) {
+      toast.error(t("templates.saveError"), { description: e instanceof Error ? e.message : undefined });
+    }
+  };
+
   const change = (next: boolean) => {
     if (next) {
       setAgent(defaults.agent);
@@ -165,11 +208,31 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             void submit();
           }}
         >
-          <div className="flex flex-col gap-1">
-            <DialogTitle className="text-lg font-semibold">{t("delegate.title")}</DialogTitle>
-            <DialogDescription className="text-muted-fg text-sm">
-              {t("delegate.description")}
-            </DialogDescription>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <DialogTitle className="text-lg font-semibold">{t("delegate.title")}</DialogTitle>
+              <DialogDescription className="text-muted-fg text-sm">
+                {t("delegate.description")}
+              </DialogDescription>
+            </div>
+            {templates.length > 0 && (
+              <Menu onAction={(value) => {
+                const template = templates.find((tpl) => tpl.id === value);
+                if (template) applyTemplate(template);
+              }}>
+                <MenuTrigger className="shrink-0">
+                  <LayoutTemplateIcon aria-hidden /> {t("templates.use")}
+                </MenuTrigger>
+                <MenuContent className="min-w-56">
+                  {templates.map((template) => (
+                    <MenuItem key={template.id} value={template.id}>
+                      <BrandDot brand={AGENT_BRAND[template.agent]} />
+                      {template.name}
+                    </MenuItem>
+                  ))}
+                </MenuContent>
+              </Menu>
+            )}
           </div>
 
           {/* A raiz do Autocomplete não renderiza elemento; o div imita o layout do Field. */}
@@ -353,6 +416,29 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           </Field>
 
           <div className="flex justify-end gap-2">
+            <Popover open={saveOpen} onOpenChange={(next) => {
+              if (next) setTemplateName(templates.find((tpl) => tpl.prompt === prompt)?.name ?? "");
+              setSaveOpen(next);
+            }}>
+              <PopoverTrigger disabled={!prompt.trim()} className="me-auto">
+                <BookmarkPlusIcon aria-hidden /> {t("templates.save")}
+              </PopoverTrigger>
+              <PopoverContent className="flex w-72 flex-col gap-3">
+                <PopoverTitle className="font-medium">{t("templates.save")}</PopoverTitle>
+                <Field>
+                  <FieldLabel>{t("templates.name")}</FieldLabel>
+                  <Input value={templateName} onChange={(e) => setTemplateName(e.currentTarget.value)}
+                    placeholder={t("templates.namePlaceholder")} />
+                  <FieldDescription>
+                    {existingTemplate ? t("templates.overwrite") : t("templates.saveHint")}
+                  </FieldDescription>
+                </Field>
+                <Button type="button" disabled={!templateName.trim() || saveTemplate.isPending}
+                  className="bg-primary text-primary-fg border-primary" onClick={() => void storeTemplate()}>
+                  {t(existingTemplate ? "templates.update" : "templates.saveConfirm")}
+                </Button>
+              </PopoverContent>
+            </Popover>
             <DialogClose>{t("projects.cancel")}</DialogClose>
             <Button
               type="submit"

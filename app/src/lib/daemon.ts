@@ -19,6 +19,7 @@ import {
   type IntegrationProvider,
   type IntegrationSettings,
   type PresetInput,
+  type TemplateInput,
   type Project,
   type Task,
   type TaskEvent,
@@ -44,6 +45,7 @@ export const keys = {
   tasks: ["tasks"] as const,
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
+  templates: ["templates"] as const,
   usage: (days: number) => ["usage", days] as const,
   projects: ["projects"] as const,
   events: (id: string) => ["events", id] as const,
@@ -400,6 +402,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
         else if (bus.kind === "projects_changed") void qc.invalidateQueries({ queryKey: keys.projects });
         else if (bus.kind === "presets_changed") void qc.invalidateQueries({ queryKey: keys.presets });
+        else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });
         else void qc.invalidateQueries();
       };
       ws.onclose = () => {
@@ -443,6 +446,36 @@ export function useDeletePreset() {
   return useMutation({
     mutationFn: (id: string) => api.deletePreset(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.presets }),
+  });
+}
+
+export function useTemplates() {
+  return useQuery({ queryKey: keys.templates, queryFn: () => api.templates() });
+}
+
+/** Cria (sem `id`) ou atualiza um modelo de tarefa. */
+export function useSaveTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string | null; input: TemplateInput }) =>
+      id ? api.updateTemplate(id, input) : api.createTemplate(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.templates }),
+  });
+}
+
+export function useDeleteTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteTemplate(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.templates }),
+  });
+}
+
+export function useRunTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, projectId }: { id: string; projectId?: string | null }) => api.runTemplate(id, projectId),
+    onSuccess: (task) => addTask(qc, task),
   });
 }
 
