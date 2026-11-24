@@ -97,6 +97,9 @@ av ps -a --label bug                     # só as tarefas com a etiqueta (o ps m
 av comment 1f81                          # comenta na issue/work item de origem (sem texto: resultado, branch e custo)
 av config export > av-config.json        # presets e modelos de tarefa em JSON
 av config import av-config.json          # importa em outra máquina e mostra o relatório e os avisos
+av favorites                             # prompts favoritos numerados
+av favorites add "rode os testes"        # acrescenta um favorito
+av favorites rm 2                        # tira o favorito número 2 da listagem
 ```
 
 `--json` também vale em `run`, `pin`, `unpin`, `note`, `label`, `comment` e `config import`.
