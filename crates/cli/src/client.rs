@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use av_core::{
-    AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, PruneReport, SearchResult, Task, TaskEvent, TaskReview, TaskSpec, TaskStatus,
+    AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, Project, PruneReport, SearchResult, Task, TaskEvent, TaskReview, TaskSpec,
+    TaskStatus, TaskTemplate, UsageRow,
 };
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
 use tokio_tungstenite::tungstenite::Message;
@@ -207,6 +208,41 @@ impl Client {
     /// Busca de texto em tarefas e conversas.
     pub async fn search(&self, text: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {
         self.get(&format!("/search?q={}&limit={limit}", encode(text))).await
+    }
+
+    pub async fn projects(&self) -> anyhow::Result<Vec<Project>> {
+        self.get("/projects").await
+    }
+
+    /// Uso agregado por dia, agent, modelo e pasta. `tz_offset`: minutos do fuso local em relação
+    /// ao UTC, para os dias baterem com o relógio do usuário.
+    pub async fn usage(&self, days: u32, tz_offset: i32) -> anyhow::Result<Vec<UsageRow>> {
+        self.get(&format!("/stats/usage?days={days}&tz_offset={tz_offset}")).await
+    }
+
+    pub async fn templates(&self) -> anyhow::Result<Vec<TaskTemplate>> {
+        self.get("/templates").await
+    }
+
+    /// Roda um modelo de tarefa; sem `project`, no projeto salvo no modelo.
+    pub async fn run_template(&self, id: Uuid, project: Option<Uuid>) -> anyhow::Result<Task> {
+        self.post(&format!("/templates/{id}/run"), Some(&serde_json::json!({ "project_id": project }))).await
+    }
+
+    /// Mensagens do barramento do daemon. `None` é um `resync`: o cliente ficou para trás e deve
+    /// recarregar o estado pelo REST.
+    pub async fn subscribe(&self) -> anyhow::Result<impl Stream<Item = anyhow::Result<Option<BusMessage>>> + use<>> {
+        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/ws", self.addr))
+            .await
+            .map_err(|_| anyhow::anyhow!("não foi possível falar com o daemon em {} (rode `av daemon`)", self.addr))?;
+        Ok(ws.filter_map(|msg| async move {
+            match msg {
+                Ok(Message::Text(text)) => Some(Ok(serde_json::from_str::<BusMessage>(&text).ok())),
+                Ok(Message::Close(_)) => None,
+                Ok(_) => None,
+                Err(e) => Some(Err(e.into())),
+            }
+        }))
     }
 
     /// Aceita o UUID completo ou um prefixo único (como no `docker ps`).
