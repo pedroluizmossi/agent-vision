@@ -1317,3 +1317,25 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     mgr.cancel(later.id).unwrap();
     assert_eq!(wait_terminal(&mgr, later.id).await.waiting, None);
 }
+
+#[tokio::test]
+async fn commits_do_projeto_apontam_a_tarefa_que_os_mesclou() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let registered = mgr.add_project(&project.display().to_string(), None).unwrap();
+    let task = mgr
+        .submit(TaskSpec { cwd: project.display().to_string(), isolated: true, prompt: "escreva".into(), ..spec() })
+        .unwrap();
+    wait_terminal(&mgr, task.id).await;
+    mgr.merge_worktree(task.id).await.unwrap();
+    let commits = mgr.project_commits(registered.id, 10).await.unwrap().expect("repositório git");
+    assert!(commits.len() >= 2);
+    assert_eq!(commits[0].task.as_ref().map(|t| t.id), Some(task.id));
+    assert_eq!(commits.last().unwrap().commit.summary, "primeiro");
+    assert!(commits.last().unwrap().task.is_none());
+
+    let plain = std::env::temp_dir().join(format!("av-semgit-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&plain).unwrap();
+    let other = mgr.add_project(&plain.display().to_string(), None).unwrap();
+    assert!(mgr.project_commits(other.id, 10).await.unwrap().is_none());
+}

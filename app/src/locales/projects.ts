@@ -1,4 +1,7 @@
 export const en = {
+  "projectCommits.title": "Recent commits",
+  "projectCommits.none": "No commit yet.",
+  "projectCommits.fromTask": "Merged from the task {{title}}",
   "stopAll.button": "Stop all",
   "stopAll.title": "Stop all tasks",
   "stopAll.titleProject": "Stop all tasks of {{name}}",
@@ -304,6 +307,9 @@ export const en = {
 };
 
 export const pt = {
+  "projectCommits.title": "Commits recentes",
+  "projectCommits.none": "Nenhum commit ainda.",
+  "projectCommits.fromTask": "Mesclado da tarefa {{title}}",
   "stopAll.button": "Parar tudo",
   "stopAll.title": "Parar todas as tarefas",
   "stopAll.titleProject": "Parar todas as tarefas de {{name}}",

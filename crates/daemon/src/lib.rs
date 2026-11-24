@@ -201,6 +201,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/changes", get(project_changes))
+        .route("/api/projects/{id}/commits", get(project_commits))
         .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions/search", get(search_sessions))
@@ -737,6 +738,15 @@ async fn project_file_index(State(s): State<AppState>, Path(id): Path<Uuid>) -> 
         Ok((files, truncated)) => Json(json!({ "files": files, "truncated": truncated })).into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+#[derive(Deserialize)]
+struct CommitsQuery {
+    limit: Option<usize>,
+}
+
+async fn project_commits(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<CommitsQuery>) -> Response {
+    respond(s.manager.project_commits(id, q.limit.unwrap_or(30)).await)
 }
 
 async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

@@ -170,7 +170,7 @@ primeira linha do resultado, pronta para copiar num status ou na daily.
 A **visão do projeto** (`#/projects/<id>`, pelo menu `…` do projeto na lateral ou pela paleta de
 comandos) junta num lugar o estado do git, quantas tarefas rodam, aguardam revisão e falharam, o
 custo dos últimos 30 dias, as tarefas ativas e as terminadas há pouco, as sessões locais e os modelos
-de tarefa ligados ao projeto, com atalhos para o quadro e para delegar ali.
+de tarefa ligados ao projeto, com atalhos para o quadro e para delegar ali. **Commits recentes** mostra o histórico da branch atual e marca os commits que vieram de tarefas mescladas, com link para cada tarefa.
 
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, um cartão por
 tarefa rodando ou na fila com as últimas mensagens, ferramentas e erros do agent, atualizados pelo
@@ -582,6 +582,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/sessions/search?q=&limit=` | busca de texto nas sessões locais dos projetos cadastrados (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200 |
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
 | GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
+| GET    | `/projects/{id}/commits?limit=` | commits recentes da branch atual, cada um com a tarefa que o mesclou (`task`), ou `null` fora do git |
 | GET    | `/projects/{id}/file-index` | caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50 000) |
 | GET    | `/projects/{id}/files?path=` | lista uma pasta do projeto, como `/tasks/{id}/files` |
 | GET/PUT | `/projects/{id}/file?path=` | lê e salva um arquivo do projeto, como `/tasks/{id}/file` |

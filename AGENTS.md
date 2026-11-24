@@ -90,6 +90,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents
   editam essas pastas. Também cuida das worktrees das tarefas isoladas (`TaskSpec.isolated`):
+  `recent_commits` (histórico da branch, ligado às tarefas pelo `worktree.commit` em `GET /api/projects/{id}/commits`),
   `file_index` (arquivos do projeto para o `@arquivo` do Delegar, `GET /api/projects/{id}/file-index`),
   `create_worktree` (branch `av/<id>`), `review` (diff contra o commit de partida), `merge`
   (commit do que estiver solto + fast-forward ou commit de merge, sem sobrescrever mudanças

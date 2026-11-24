@@ -527,6 +527,14 @@ pub struct UsageRow {
     pub duration_s: f64,
 }
 
+/// Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectCommit {
+    #[serde(flatten)]
+    pub commit: crate::git::GitCommit,
+    pub task: Option<Task>,
+}
+
 /// Quantas vezes um agent chamou uma ferramenta (`GET /api/stats/tools`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ToolUsage {

@@ -368,6 +368,32 @@ impl Manager {
             .collect())
     }
 
+    /// Commits recentes do projeto, cada um com a tarefa que o gerou (merge de worktree), se houver.
+    /// `None` fora de um repositório git.
+    pub async fn project_commits(&self, id: Uuid, limit: usize) -> Result<Option<Vec<crate::model::ProjectCommit>>> {
+        let project = self
+            .projects()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or(ManagerError::ProjectNotFound(id))?;
+        let path = PathBuf::from(project.path);
+        let commits = tokio::task::spawn_blocking(move || git::recent_commits(&path, limit))
+            .await
+            .map_err(anyhow::Error::from)??;
+        let Some(commits) = commits else { return Ok(None) };
+        let ids: Vec<String> = commits.iter().map(|c| c.id.clone()).collect();
+        let tasks = self.inner.store.tasks_by_merge_commit(&ids)?;
+        Ok(Some(
+            commits
+                .into_iter()
+                .map(|commit| {
+                    let task = tasks.iter().find(|t| t.worktree.as_ref().and_then(|w| w.commit.as_deref()) == Some(&commit.id)).cloned();
+                    crate::model::ProjectCommit { commit, task }
+                })
+                .collect(),
+        ))
+    }
+
     /// Ferramentas mais chamadas por agent nos últimos `days` dias.
     pub fn tool_usage(&self, days: u32) -> Result<Vec<crate::model::ToolUsage>> {
         let since = Utc::now() - chrono::Duration::days(i64::from(days.clamp(1, 366)));
