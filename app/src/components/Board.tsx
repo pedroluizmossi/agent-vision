@@ -853,6 +853,9 @@ function TaskCard({
 
       <WaitReason task={task} />
       <StallBadge task={task} />
+      {task.status === "failed" && task.failure && (
+        <span className="text-failed text-xs">{t(`failure.${task.failure}.title`)}</span>
+      )}
 
       {task.source && (
         <p className="relative z-1 flex min-w-0 text-xs">
