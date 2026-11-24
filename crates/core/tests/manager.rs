@@ -46,6 +46,7 @@ fn spec() -> TaskSpec {
         repeat_daily: false,
         auto_retry: 0,
         review_with: None,
+        criteria: Vec::new(),
     }
 }
 
@@ -1490,4 +1491,21 @@ async fn padroes_do_projeto_sao_salvos_e_validados() {
     let cleared = mgr.update_project(project.id, None, None, Some(Default::default())).unwrap();
     assert!(cleared.defaults.is_empty());
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn criterios_de_aceite_vao_para_as_instrucoes_sem_repetir_no_reenvio() {
+    let mgr = manager(fake_claude("read prompt\nexit 1"));
+    let task = mgr
+        .submit(TaskSpec { criteria: vec![" testes passam ".into(), "".into(), "sem warnings".into()], ..spec() })
+        .unwrap();
+    assert_eq!(task.spec.criteria, vec!["testes passam", "sem warnings"]);
+    let instructions = task.spec.instructions.clone().unwrap();
+    assert!(instructions.contains("Critérios de aceite"));
+    assert!(instructions.contains("- testes passam\n- sem warnings"));
+    wait_terminal(&mgr, task.id).await;
+    let again = mgr.retry(task.id).unwrap();
+    assert_eq!(again.spec.instructions.unwrap().matches("Critérios de aceite").count(), 1);
+    let many = TaskSpec { criteria: (0..21).map(|i| format!("c{i}")).collect(), ..spec() };
+    assert!(matches!(mgr.submit(many), Err(av_core::ManagerError::Invalid(_))));
 }

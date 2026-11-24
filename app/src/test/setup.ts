@@ -1,7 +1,10 @@
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { api } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
+
+// Com a suíte inteira em paralelo, montar o app às vezes passa de 1 s; `findBy*`/`waitFor` esperam até 5 s.
+configure({ asyncUtilTimeout: 5000 });
 
 vi.mock("@/components/CodeEditor", () => import("./code-editor-stub"));
 

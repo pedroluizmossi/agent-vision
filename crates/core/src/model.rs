@@ -138,6 +138,9 @@ pub struct TaskSpec {
     /// Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_with: Option<Uuid>,
+    /// Critérios de aceite: vão para as instruções do agent e para a revisão automática.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub criteria: Vec<String>,
 }
 
 fn is_zero(n: &u8) -> bool {

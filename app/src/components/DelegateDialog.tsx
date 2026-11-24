@@ -117,6 +117,9 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [autoRetry, setAutoRetry] = useState(0);
   // Preset que revisa o diff ao concluir (só com worktree).
   const [reviewWith, setReviewWith] = useState<string | null>(null);
+  // Critérios de aceite, um por linha.
+  const [criteria, setCriteria] = useState("");
+  const criteriaList = criteria.split("\n").map((c) => c.trim()).filter(Boolean);
   // Agendar: horário local (`datetime-local`) e se repete todo dia.
   const [schedule, setSchedule] = useState<{ at: string; daily: boolean } | null>(null);
   const scheduledAt = schedule && schedule.at ? new Date(schedule.at) : null;
@@ -174,6 +177,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         ...(after && waitable.some((w) => w.id === after) ? { after } : {}),
         ...(schedule && scheduledAt ? { start_at: scheduledAt.toISOString(), repeat_daily: schedule.daily } : {}),
         ...(autoRetry > 0 ? { auto_retry: autoRetry } : {}),
+        ...(criteriaList.length > 0 ? { criteria: criteriaList } : {}),
         ...(isolated && reviewWith && presets.some((p) => p.id === reviewWith) ? { review_with: reviewWith } : {}),
       });
       // Os outros agents recebem o mesmo pedido, sem o modelo e o esforço (são de outra CLI).
@@ -287,6 +291,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setAlsoTo([]);
       setAutoRetry(0);
       setReviewWith(null);
+      setCriteria("");
       applyProjectDefaults(initialProject);
     }
     setOpen(next);
@@ -563,6 +568,12 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 <SwitchThumb />
               </Switch>
             </div>
+          </Field>
+
+          <Field>
+            <FieldLabel>{t("delegate.criteria")}</FieldLabel>
+            <Textarea rows={2} value={criteria} onValueChange={setCriteria} placeholder={t("delegate.criteriaPlaceholder")} />
+            <FieldDescription>{t("delegate.criteriaHint")}</FieldDescription>
           </Field>
 
           {isolated && presets.length > 0 && (

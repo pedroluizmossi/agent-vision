@@ -744,6 +744,7 @@ async fn continue_session(
         repeat_daily: false,
         auto_retry: 0,
         review_with: None,
+        criteria: Vec::new(),
     };
     match s.manager.continue_session(spec, id) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),

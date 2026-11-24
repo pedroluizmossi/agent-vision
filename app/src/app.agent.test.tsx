@@ -240,10 +240,13 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Mostrar modelos" }));
   // As sugestões do Oh My Pi vêm agrupadas por provedor.
   const suggestions = await screen.findByRole("listbox", { name: "Modelo" });
-  expect(within(suggestions).getAllByRole("group").map((g) => g.textContent)).toEqual([
-    expect.stringContaining("anthropic"),
-    expect.stringContaining("openai-codex"),
-  ]);
+  // O catálogo chega depois da lista abrir.
+  await waitFor(() =>
+    expect(within(suggestions).getAllByRole("group").map((g) => g.textContent)).toEqual([
+      expect.stringContaining("anthropic"),
+      expect.stringContaining("openai-codex"),
+    ]),
+  );
   fireEvent.click(await screen.findByRole("option", { name: "GPT-6.2-Sol (openai-codex/gpt-6.2-sol)" }));
   // O campo mostra o nome amigável; o id fica logo abaixo.
   expect(model.value).toBe("GPT-6.2-Sol");

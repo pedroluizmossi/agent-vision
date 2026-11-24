@@ -726,6 +726,7 @@ impl Manager {
             repeat_daily: false,
             auto_retry: 0,
             review_with: None,
+            criteria: Vec::new(),
         };
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
@@ -1036,6 +1037,7 @@ impl Manager {
             repeat_daily: false,
             auto_retry: 0,
             review_with: None,
+            criteria: Vec::new(),
         })
     }
 
@@ -1240,9 +1242,15 @@ impl Manager {
             }
         };
         let diff: String = diff.chars().take(40_000).collect();
+        let criteria = if task.spec.criteria.is_empty() {
+            String::new()
+        } else {
+            let list: Vec<String> = task.spec.criteria.iter().map(|c| format!("- {c}")).collect();
+            format!("\n\nConfira cada critério de aceite (cumprido ou não, e por quê):\n{}", list.join("\n"))
+        };
         let prompt = format!(
-            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; não edite arquivos.",
-            wt.branch, task.spec.prompt, diff
+            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; não edite arquivos.{}",
+            wt.branch, task.spec.prompt, diff, criteria
         );
         let spec = TaskSpec {
             agent: preset.agent,
@@ -1263,6 +1271,7 @@ impl Manager {
             repeat_daily: false,
             auto_retry: 0,
             review_with: None,
+            criteria: Vec::new(),
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
@@ -1387,6 +1396,7 @@ impl Manager {
         if spec.prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
         }
+        spec.criteria = spec.criteria.iter().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()).collect();
         if let Some(id) = spec.preset_id {
             let preset = self
                 .presets()?
@@ -1397,6 +1407,18 @@ impl Manager {
             spec.instructions = Some(preset.instructions).filter(|text| !text.is_empty());
             spec.delegates_to = Some(preset.delegates_to);
             spec.max_cost_usd = preset.max_cost_usd;
+        }
+        if !spec.criteria.is_empty() {
+            let list: Vec<String> = spec.criteria.iter().map(|c| format!("- {c}")).collect();
+            let block = format!(
+                "Critérios de aceite (a tarefa só está pronta quando todos forem cumpridos; termine dizendo como cada um foi atendido):\n{}",
+                list.join("\n")
+            );
+            spec.instructions = Some(match spec.instructions.take().filter(|i| !i.trim().is_empty()) {
+                Some(own) if own.contains(&block) => own,
+                Some(own) => format!("{own}\n\n{block}"),
+                None => block,
+            });
         }
         if spec.max_cost_usd.is_some_and(|max| !max.is_finite() || max <= 0.0) {
             return Err(ManagerError::Invalid("o teto de custo precisa ser maior que zero".into()));
@@ -1450,6 +1472,9 @@ impl Manager {
             && !self.presets()?.iter().any(|p| p.id == id)
         {
             return Err(ManagerError::PresetNotFound(id));
+        }
+        if spec.criteria.len() > 20 {
+            return Err(ManagerError::Invalid("no máximo 20 critérios de aceite".into()));
         }
         if spec.auto_retry > 3 {
             return Err(ManagerError::Invalid("no máximo 3 tentativas automáticas".into()));

@@ -370,6 +370,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 repeat_daily: daily,
                 auto_retry: 0,
                 review_with: None,
+                criteria: Vec::new(),
             };
             let task = client.submit(&spec).await?;
             if also.is_empty() {

@@ -1,4 +1,8 @@
 export const en = {
+  "delegate.criteria": "Acceptance criteria (one per line)",
+  "delegate.criteriaPlaceholder": "e.g. the tests pass\nno new warnings",
+  "delegate.criteriaHint": "Optional. They go to the agent's instructions and to the automatic review.",
+  "task.criteria": "Acceptance criteria",
   "projectDefaults.title": "Defaults when delegating",
   "projectDefaults.hint": "Delegate task fills these in when you choose this project; you can still change them before sending.",
   "projectDefaults.preset": "Preset",
@@ -332,6 +336,10 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.criteria": "Critérios de aceite (um por linha)",
+  "delegate.criteriaPlaceholder": "ex.: os testes passam\nsem warnings novos",
+  "delegate.criteriaHint": "Opcional. Vão para as instruções do agent e para a revisão automática.",
+  "task.criteria": "Critérios de aceite",
   "projectDefaults.title": "Padrões ao delegar",
   "projectDefaults.hint": "O Delegar tarefa preenche isto ao escolher este projeto; ainda dá para mudar antes de enviar.",
   "projectDefaults.preset": "Preset",
