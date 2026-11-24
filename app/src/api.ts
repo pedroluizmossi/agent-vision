@@ -567,6 +567,9 @@ export const api = {
   health: () => request<{ ok: boolean; version: string }>("/health"),
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),
+  favoritePrompts: () => request<string[]>("/prompts/favorites"),
+  setFavoritePrompts: (list: string[]) =>
+    request<string[]>("/prompts/favorites", { method: "PUT", body: JSON.stringify(list) }),
   createPreset: (input: PresetInput) =>
     request<Preset>("/presets", { method: "POST", body: JSON.stringify(input) }),
   updatePreset: (id: string, input: PresetInput) =>

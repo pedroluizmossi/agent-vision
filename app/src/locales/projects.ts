@@ -1,4 +1,8 @@
 export const en = {
+  "delegate.favorites": "Favorites",
+  "delegate.favorite": "Save prompt to favorites",
+  "delegate.unfavorite": "Remove prompt from favorites",
+  "delegate.favoriteError": "Could not save the favorites",
   "projectDefaults.dailyCap": "Daily spending cap (US$)",
   "projectDefaults.noCap": "No cap",
   "projectDefaults.dailyCapHint": "Once the project's tasks spend this in the last 24 h, new tasks you send here are refused (subtasks follow their tree's cap).",
@@ -378,6 +382,10 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.favorites": "Favoritos",
+  "delegate.favorite": "Guardar o prompt nos favoritos",
+  "delegate.unfavorite": "Tirar o prompt dos favoritos",
+  "delegate.favoriteError": "Não deu para salvar os favoritos",
   "projectDefaults.dailyCap": "Teto de gasto diário (US$)",
   "projectDefaults.noCap": "Sem teto",
   "projectDefaults.dailyCapHint": "Quando as tarefas do projeto gastarem isso nas últimas 24 h, as tarefas novas que você enviar aqui são recusadas (subtarefas seguem o teto da árvore).",

@@ -20,3 +20,18 @@ export function recentPrompts(tasks: Task[], limit = 15): string[] {
 export function stepHistory(index: number, step: 1 | -1, size: number): number {
   return Math.max(-1, Math.min(size - 1, index + step));
 }
+
+const promptKey = (prompt: string) => prompt.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Se o prompt já está nos favoritos (ignorando espaços e maiúsculas). */
+export function isFavorite(favorites: string[], prompt: string): boolean {
+  const key = promptKey(prompt);
+  return key !== "" && favorites.some((f) => promptKey(f) === key);
+}
+
+/** Lista nova com o prompt acrescentado no topo ou tirado, conforme já estivesse lá. */
+export function toggleFavorite(favorites: string[], prompt: string): string[] {
+  const key = promptKey(prompt);
+  if (!key) return favorites;
+  return isFavorite(favorites, prompt) ? favorites.filter((f) => promptKey(f) !== key) : [prompt.trim(), ...favorites];
+}

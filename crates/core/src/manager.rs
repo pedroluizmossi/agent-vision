@@ -62,6 +62,9 @@ impl From<GitError> for ManagerError {
 
 pub type Result<T> = std::result::Result<T, ManagerError>;
 
+/// Chave da tabela `settings` com os prompts favoritos.
+const FAVORITES_KEY: &str = "favorite_prompts";
+
 #[derive(Clone)]
 pub struct Manager {
     inner: Arc<Inner>,
@@ -867,6 +870,32 @@ impl Manager {
             Some(data) => serde_json::from_str(&data).unwrap_or_default(),
             None => T::default(),
         })
+    }
+
+    /// Prompts favoritos do usuário (Delegar), na ordem em que foram guardados.
+    pub fn favorite_prompts(&self) -> Result<Vec<String>> {
+        self.load_setting(FAVORITES_KEY)
+    }
+
+    /// Troca a lista de favoritos: sem vazios nem repetidos (ignorando espaços), até 50.
+    pub fn set_favorite_prompts(&self, prompts: Vec<String>) -> Result<Vec<String>> {
+        let mut seen = std::collections::HashSet::new();
+        let mut list = Vec::new();
+        for prompt in prompts {
+            let prompt = prompt.trim().to_owned();
+            if prompt.chars().count() > 20_000 {
+                return Err(ManagerError::Invalid("um favorito passa de 20 000 caracteres".into()));
+            }
+            let key = prompt.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+            if !prompt.is_empty() && seen.insert(key) {
+                list.push(prompt);
+            }
+        }
+        if list.len() > 50 {
+            return Err(ManagerError::Invalid("no máximo 50 prompts favoritos".into()));
+        }
+        self.save_setting(FAVORITES_KEY, &list)?;
+        Ok(list)
     }
 
     pub fn save_setting<T: serde::Serialize>(&self, key: &str, value: &T) -> Result<()> {

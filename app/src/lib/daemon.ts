@@ -65,6 +65,7 @@ export const keys = {
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     ["work-item", projectId, provider, id] as const,
   presets: ["presets"] as const,
+  favorites: ["favorite-prompts"] as const,
   labels: ["labels"] as const,
   /** Árvore de delegação, pela tarefa raiz. */
   tree: (root: string) => ["tree", root] as const,
@@ -437,6 +438,19 @@ export function useDaemonSync(): Connection {
 // A resposta de criar uma tarefa pode chegar depois de o WebSocket já ter trazido estados mais novos dela.
 function addTask(qc: QueryClient, task: Task) {
   if (!cachedTask(qc, task.id)) upsertTask(qc, task);
+}
+
+export function useFavoritePrompts() {
+  return useQuery({ queryKey: keys.favorites, queryFn: () => api.favoritePrompts() });
+}
+
+/** Troca a lista inteira de prompts favoritos (o daemon normaliza e devolve). */
+export function useSetFavoritePrompts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (list: string[]) => api.setFavoritePrompts(list),
+    onSuccess: (list) => qc.setQueryData(keys.favorites, list),
+  });
 }
 
 export function usePresets() {

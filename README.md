@@ -375,6 +375,9 @@ das tarefas recentes (sem repetir e sem subtarefas), e **Prompts recentes** list
 escolher. O que você digitou e não enviou fica como rascunho, mesmo fechando o diálogo ou o app
 (`av.delegateDraft` no navegador), até ser enviado.
 
+A estrela ao lado do prompt guarda o texto nos **Favoritos** (ficam no daemon, tabela `settings`, até 50,
+`GET`/`PUT /api/prompts/favorites`); o menu Favoritos do Delegar devolve o prompt ao campo.
+
 Para citar arquivos no prompt, digite `@` (no começo ou depois de um espaço) ou use **Arquivo**
 acima das **Instruções**: o seletor busca nos arquivos do projeto (no git, os rastreados e os novos
 que o `.gitignore` não esconde; fora dele, uma varredura que pula pastas ocultas e de
@@ -644,6 +647,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/config/import`           | importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}` |
 | GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
 | POST   | `/tasks/wait`              | `{ids, timeout_secs}` (até 300 s): segura a resposta até as tarefas pararem e devolve o estado delas |
+| GET/PUT | `/prompts/favorites`      | prompts favoritos do Delegar (lista de textos; o PUT troca a lista inteira, sem repetidos, até 50) |
 | POST   | `/tasks/preview`           | mesmo corpo de `POST /tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin}` |
 | POST   | `/tasks/cancel-all`        | cancela as tarefas ativas do usuário `{project?}` (com subtarefas) → `{cancelled}` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |

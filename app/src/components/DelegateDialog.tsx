@@ -4,7 +4,7 @@ import { TASK_TIMEOUTS } from "@/lib/user-settings";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
-import { BookmarkPlusIcon, CheckIcon, HistoryIcon, LayoutTemplateIcon, PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
+import { BookmarkPlusIcon, CheckIcon, HistoryIcon, StarIcon, LayoutTemplateIcon, PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Input } from "@ui-sdk/react/input";
@@ -47,9 +47,10 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, isAgentKind, isTerminal, type AgentKind, type TaskSpec, type Autonomy, type Project, type Task, type TaskTemplate, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useAgents, usePresets, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTasks, useTemplates } from "@/lib/daemon";
+import { useAgents, useFavoritePrompts, usePresets, useSetFavoritePrompts, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTasks, useTemplates } from "@/lib/daemon";
+import { cx } from "@/lib/cx";
 import { taskTitle } from "@/lib/task-actions";
-import { recentPrompts, stepHistory } from "@/lib/prompt-history";
+import { isFavorite, recentPrompts, stepHistory, toggleFavorite } from "@/lib/prompt-history";
 import { insertReference, typedMention } from "@/lib/file-match";
 import { FileReferencePicker } from "./FileReferencePicker";
 import { SpecPreview } from "./SpecPreview";
@@ -135,6 +136,9 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const cwd = project?.path ?? "";
   const { data: allTasks = [] } = useTasks();
   const history = recentPrompts(allTasks);
+  const favorites = useFavoritePrompts().data ?? [];
+  const setFavorites = useSetFavoritePrompts();
+  const favorite = isFavorite(favorites, prompt);
   const waitable = project
     ? allTasks.filter((task) => !task.parent_id && !isTerminal(task.status) && projectOf(task.cwd, projects)?.id === project.id)
     : [];
@@ -703,6 +707,37 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                   });
                 }}
               />
+              {prompt.trim() && (
+                <Button
+                  aria-pressed={favorite}
+                  aria-label={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
+                  title={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
+                  disabled={setFavorites.isPending}
+                  onClick={() => setFavorites.mutate(toggleFavorite(favorites, prompt), {
+                    onError: (e) => toast.error(t("delegate.favoriteError"), { description: e.message }),
+                  })}
+                  className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none"
+                >
+                  <StarIcon aria-hidden className={cx("size-3.5", favorite && "fill-current text-primary")} />
+                </Button>
+              )}
+              {favorites.length > 0 && (
+                <Menu onAction={(value) => {
+                  const chosen = favorites[Number(value)];
+                  if (chosen != null) setPrompt(chosen);
+                }}>
+                  <MenuTrigger className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none">
+                    <StarIcon aria-hidden className="size-3.5" /> {t("delegate.favorites")}
+                  </MenuTrigger>
+                  <MenuContent className="max-w-[min(32rem,90vw)]">
+                    {favorites.map((text, i) => (
+                      <MenuItem key={text} value={String(i)} className="block max-w-full truncate">
+                        {text.split("\n", 1)[0]}
+                      </MenuItem>
+                    ))}
+                  </MenuContent>
+                </Menu>
+              )}
               {history.length > 0 && (
                 <Menu onAction={(value) => {
                   const chosen = history[Number(value)];
