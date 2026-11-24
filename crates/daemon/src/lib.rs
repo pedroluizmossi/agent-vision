@@ -8,6 +8,7 @@ mod files;
 mod mcp;
 mod integrations;
 mod terminal;
+mod webhook;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -87,6 +88,7 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
     let listener = tokio::net::TcpListener::bind(config.addr).await?;
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
+    webhook::spawn(manager.clone());
     tracing::info!(
         addr = %config.addr,
         db = %config.db_path.display(),
@@ -189,6 +191,8 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/projects/{id}/integrations", get(integrations::project_sources))
         .route("/api/integrations", get(integrations::get_settings).post(integrations::save_settings))
         .route("/api/integrations/test", post(integrations::test_connection))
+        .route("/api/webhook", get(webhook::get_settings).post(webhook::save_settings))
+        .route("/api/webhook/test", post(webhook::test))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
         .route("/api/ws", get(ws_upgrade))

@@ -728,6 +728,19 @@ impl Manager {
         Ok(task)
     }
 
+    /// Configuração genérica guardada em JSON na tabela `settings`; o padrão se nunca foi salva.
+    pub fn load_setting<T: serde::de::DeserializeOwned + Default>(&self, key: &str) -> Result<T> {
+        Ok(match self.inner.store.setting(key)? {
+            Some(data) => serde_json::from_str(&data).unwrap_or_default(),
+            None => T::default(),
+        })
+    }
+
+    pub fn save_setting<T: serde::Serialize>(&self, key: &str, value: &T) -> Result<()> {
+        let data = serde_json::to_string(value).map_err(anyhow::Error::from)?;
+        Ok(self.inner.store.set_setting(key, &data)?)
+    }
+
     /// Configuração das integrações; a padrão se nunca foi salva.
     pub fn integration_settings(&self) -> Result<crate::integrations::IntegrationSettings> {
         Ok(match self.inner.store.setting(INTEGRATIONS_KEY)? {

@@ -334,6 +334,18 @@ export interface UsageRow {
   duration_s: number;
 }
 
+/** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */
+export interface WebhookSettings {
+  enabled: boolean;
+  url: string;
+  format: "json" | "text";
+  completed: boolean;
+  failed: boolean;
+  cancelled: boolean;
+  review: boolean;
+  subtasks: boolean;
+}
+
 /** Espelha `OpenWorktree` e `WorktreeReport`. */
 export interface OpenWorktree {
   task: Task;
@@ -478,6 +490,12 @@ export const api = {
     request<Task>(`/tasks/${id}/annotate`, { method: "POST", body: JSON.stringify(body) }),
   /** Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon. */
   worktrees: () => request<WorktreeReport>("/worktrees"),
+  webhook: () => request<WebhookSettings>("/webhook"),
+  saveWebhook: (settings: WebhookSettings) =>
+    request<WebhookSettings>("/webhook", { method: "POST", body: JSON.stringify(settings) }),
+  /** Manda um aviso de exemplo com a configuração da tela, sem salvar. */
+  testWebhook: (settings: WebhookSettings) =>
+    request<{ ok: boolean }>("/webhook/test", { method: "POST", body: JSON.stringify(settings) }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>

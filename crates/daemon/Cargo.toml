@@ -12,6 +12,8 @@ chrono = "0.4"
 dirs = "7"
 futures-util = "0.3"
 portable-pty = "0.9"
+# Já usado pela CLI: o webhook de fim de tarefa (`webhook.rs`) é a única saída de rede do daemon.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

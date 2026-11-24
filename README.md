@@ -231,6 +231,12 @@ projeto: ela fica **Na fila** até a anterior concluir e só então roda; se a a
 cancelada, a nova é cancelada sem rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma
 tarefa encadeada não espera de novo.
 
+Em **Configurações → Notificações → Webhook**, o daemon faz um POST numa URL quando uma tarefa
+termina (escolha: concluída, falhou, cancelada, pronta para revisar, e se vale para subtarefas),
+mesmo com o app fechado. O formato JSON traz `text`/`content` (Slack, Discord) e os dados da
+tarefa; o texto simples serve ao ntfy. **Enviar teste** manda um aviso de exemplo com o que está na
+tela, antes de salvar. A configuração fica no banco do daemon; é a única saída de rede dele.
+
 Com `AV_MAX_RUNNING=N`, cada projeto (ou pasta fora de projetos) roda no máximo N tarefas do
 usuário ao mesmo tempo; as outras ficam em **Na fila** até uma vaga abrir, na ordem de envio, e
 podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entram na fila (elas
@@ -434,6 +440,8 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/agents/{kind}/version?refresh=` | primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu |
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
+| GET/POST | `/webhook`               | webhook de fim de tarefa `{enabled, url, format: json\|text, completed, failed, cancelled, review, subtasks}` |
+| POST   | `/webhook/test`            | manda um aviso de exemplo com a configuração enviada, sem salvar |
 | GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |
 | GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |

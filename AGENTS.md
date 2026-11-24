@@ -96,6 +96,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `Manager::enable_orchestration`, e `adapters.rs` injeta o endpoint em cada CLI
   (`Turn.orchestration`): `--mcp-config` no Claude, `-c mcp_servers.agent_vision.*` no Codex e
   `--extension` + `AV_MCP_URL` no Oh My Pi, que não aceita servidor MCP por execução.
+- `webhook.rs`: webhook de fim de tarefa. `serve` chama `webhook::spawn`, que segue o barramento e,
+  na transição para um estado final, faz o POST (reqwest). Configuração na tabela `settings`
+  (`Manager::load_setting`/`save_setting`, chave `webhook`); o core continua sem rede.
 - `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
   `/api/projects/{id}/integrations` e `/work-items`.
 - `terminal.rs`: PTY (`portable-pty`) com a TUI interativa do agent, retomando a sessão
