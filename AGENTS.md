@@ -38,6 +38,20 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
 - `manager.rs`: ciclo de vida das tarefas (submit, cancel via SIGTERM no grupo e depois SIGKILL,
   retry, `send_message` que retoma a sessão num processo novo por turno), projetos e o
   `broadcast` de `BusMessage`.
+- `orchestration.rs`: ferramentas que um agent usa para delegar a outros (`delegate`, `wait`,
+  `result`, `send`, `cancel`, `merge`, `discard`, `list_agents`). A tabela `TOOLS` é a fonte
+  única: dela saem o JSON Schema do MCP e a extensão do Oh My Pi (`omp_extension.ts`, embutida
+  com `include_str!`). `call` executa em nome da tarefa que chamou, e uma tarefa só alcança as
+  próprias subtarefas. As regras ficam no `Manager`: `delegate` (limites de `Limits`, autonomia
+  nunca maior que a do pai, worktree por padrão para quem escreve), `wait_tasks`, e `cancel` /
+  `delete_task` em cascata. `Task.parent_id` e `Task.root_id` formam a árvore.
+- `presets.rs` + `Preset` em `model.rs`: agents pré-configurados (CLI, modelo, autonomia,
+  instruções, para quem delega, teto de custo). O CRUD e a validação ficam no `Manager`
+  (`create_preset`, `update_preset`, `delete_preset`); `presets.rs` só traz os exemplos gravados
+  uma vez num banco novo. **A tarefa copia o preset no envio** (`submit_inner` preenche `role`,
+  `instructions`, `delegates_to` e `max_cost_usd` a partir de `TaskSpec.preset_id`), então
+  editar um preset nunca muda tarefas existentes. `adapters.rs` leva as instruções (`persona`)
+  e o teto (`Turn.budget_usd`) para cada CLI.
 - `store.rs`: SQLite (ver **Armazenamento**).
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
@@ -46,6 +60,13 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
   `create_worktree` (branch `av/<id>`), `review` (diff contra o commit de partida), `merge`
   (commit do que estiver solto + fast-forward ou commit de merge, sem sobrescrever mudanças
   locais do projeto) e `remove_worktree`. O agent roda em `Task::run_dir()`, não em `spec.cwd`.
+- `integrations.rs`: integrações embutidas (GitHub, Azure DevOps) atrás da trait `Integration`.
+  A configuração (`IntegrationSettings`, tela Configurações → Integrações) fica na tabela
+  `settings` do SQLite; `sources` decide quais valem para um projeto (GitHub pelo remote, Azure
+  DevOps pelo board configurado ou pelo remote). Chamam as CLIs `gh`/`az`, que já têm o login do
+  usuário; o daemon não guarda tokens. Por ora só leem issues/work items (`TaskSpec.source` guarda
+  a origem). Um serviço novo é uma variante em `Provider`/`Source` e uma implementação de
+  `Integration`.
 - `tests/manager.rs`: testes de integração com uma CLI falsa (script shell) via
   `Manager::with_binaries` e `Store::in_memory()`.
 
@@ -55,6 +76,13 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
   `AV_ALLOWED_ORIGINS`) e a segurança: só `127.0.0.1`, `Host` local (contra DNS rebinding) e
   `Origin` numa lista permitida (Vite dev em `:1420` e Tauri). Não afrouxe essas checagens: o
   daemon executa processos com acesso ao disco.
+- `mcp.rs`: servidor MCP (Streamable HTTP sem sessão) em `/mcp/{id da tarefa}`, só JSON-RPC por
+  POST. O id no caminho identifica quem delega. `serve` liga a orquestração com
+  `Manager::enable_orchestration`, e `adapters.rs` injeta o endpoint em cada CLI
+  (`Turn.orchestration`): `--mcp-config` no Claude, `-c mcp_servers.agent_vision.*` no Codex e
+  `--extension` + `AV_MCP_URL` no Oh My Pi, que não aceita servidor MCP por execução.
+- `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
+  `/api/projects/{id}/integrations` e `/work-items`.
 - `terminal.rs`: PTY (`portable-pty`) com a TUI interativa do agent, retomando a sessão
   (`claude --resume`, `codex resume`, `omp --resume`). Mantém scrollback para reconectar.
   Rotas `/api/terminals*`.
@@ -79,8 +107,24 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
   comandos Tauri.
 - `src/lib/terminals.ts` + `components/TerminalView.tsx`: terminal com `xterm.js` (addon WebGL).
 - `src/components/`: `ProjectSidebar` (projetos → tarefas e sessões, menu de contexto do
-  projeto), `TaskView`, `SessionView`, `Transcript`, `DelegateDialog`, `SettingsDialog`,
-  `AddProjectDialog`, `Dashboard` (tela inicial) e `Board` (quadro kanban).
+  projeto), `TaskView`, `SessionView`, `TaskFiles` (arquivos de uma tarefa ou do projeto de uma
+  sessão: `useTaskFiles`/`useProjectFiles` montam o contexto, `FilesPanel` é a lista e a árvore,
+  `EditorSplit` divide as abas abertas e a conversa, empilhadas ou lado a lado conforme
+  `editorSplit` (lido com `useUserSettings`, de `lib/settings-context.tsx`, que o shell preenche com
+  as configurações em vigor) e `FilesSplit` o painel ao lado; abas e
+  rascunhos ficam no `task-workspace`), `CodeEditor` (Monaco, carregado com `lazy`; workers locais
+  via `?worker`, tema tirado dos tokens por `lib/appearance.ts`; nos testes vira o campo de
+  `src/test/code-editor-stub.tsx`), `Transcript`, `DelegateDialog`, `WorkItems` (seletor e link
+  de issue/work item), `SettingsDialog` (com `IntegrationsSettings`),
+  `AddProjectDialog`, `Dashboard` (tela inicial) e `Board` (quadro kanban; colunas, filtros e regras de soltar em `src/lib/board.ts`).
+  A aba Sistema do `SettingsDialog` é só leitura e vem de `GET /api/system`; não entra em
+  `av.settings`.
+  `PresetsDialog` (botão no cabeçalho) cria e edita presets pela API; no `DelegateDialog`, o
+  campo "Preset ou função" casa o texto com o nome de um preset e, se casar, envia `preset_id`.
+  Os dois diálogos escolhem modelo e esforço com o mesmo `ModelFields`, que lê o catálogo da CLI.
+- Layout ajustável: o shell (`router.tsx`) usa `Resizable` do ui-sdk com `layoutStorage`; a visão
+  geral monta os blocos pelo `HomeLayout` e edita com o primitivo `blocks`
+  (`components/board/blocks.ts`), que reordena dentro e entre zonas, inclusive pelo teclado.
 - `src/components/board/`: primitivo `board` feito com `createTransfer` do `@ui-sdk/core`
   (arrastar cartões entre colunas). As colunas são o estado das tarefas, que é do daemon: soltar
   um cartão só pede a ação por `onMove` (cancelar ou reenviar) e o cartão muda de coluna quando
@@ -92,6 +136,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
 - `main.rs`: usa um daemon já rodando ou sobe um embutido, registra `tauri-plugin-dialog`
   (seletor de pasta) e `tauri-plugin-notification` (que substitui `window.Notification`, usado
   por `app/src/lib/notify.ts`) e define `WEBKIT_DISABLE_DMABUF_RENDERER=1` no Linux.
+- `links.rs`: comando `open_url`, que abre links `https://` no navegador do sistema
+  (`app/src/lib/links.ts`).
 - `sessions.rs`: comandos `list_sessions` e `read_session_conversation`. Lê o histórico local
   de `~/.claude` (ou `CLAUDE_CONFIG_DIR`), `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`,
   **só dentro dos projetos cadastrados**. É somente leitura: nunca escreva nesses diretórios.
@@ -103,7 +149,9 @@ Um agent novo passa por todas as camadas:
 1. `AgentKind` em `crates/core/src/model.rs` (`as_str`, `label`, `binary`) e a variável
    `AV_<NOME>_BIN` no manager.
 2. `build_invocation` e `parse_line` em `adapters.rs`, com testes de parsing.
-3. `catalog.rs` (modelos) e `resume_args` em `crates/daemon/src/terminal.rs`.
+3. `catalog.rs` (modelos) e `resume_args` em `crates/daemon/src/terminal.rs`. Em
+   `build_invocation`, entregue também as ferramentas de orquestração (`Turn.orchestration`)
+   de um jeito que a CLI aceite sem pedir aprovação.
 4. `AgentKind` e `AGENT_LABEL` em `app/src/api.ts`, filtros em `ProjectSidebar.tsx`.
 5. Leitura de sessões em `app/src-tauri/src/sessions.rs`, se a CLI guardar histórico local.
 6. Tabela de autonomia e requisitos no `README.md`.
@@ -115,16 +163,36 @@ Um agent novo passa por todas as camadas:
   `AV_DB` sobrescreve.
   - `tasks(id, status, created_at, data)`: `data` é o `Task` inteiro em JSON; as outras colunas
     existem só para índice e ordenação. Paginação por cursor (`before` = id da última tarefa).
+    O índice `tasks_root` (sobre `$.root_id`) atende a consulta da árvore de delegação.
   - `events(task_id, seq, data)`: log de eventos por tarefa, só de inserção (`TaskEvent` em
     JSON), lido de forma incremental com `events(task_id, after)`.
   - `projects(id, path UNIQUE, data)`: diretórios que o usuário adicionou.
+  - `presets(id, name UNIQUE NOCASE, data)`: presets de agent (`Preset` em JSON).
+  - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps).
   - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. Bancos existentes precisam
     continuar abrindo.
 - **App:** `localStorage` só para preferências de UI (chaves `av.*`), via
-  `app/src/lib/user-settings.ts` (`av.settings`), `app/src/lib/sidebar-state.ts` (`av.sidebar`:
+  `app/src/lib/user-settings.ts` (`av.settings`), `app/src/lib/layout.ts` (`av.layout.*`: tamanhos dos
+  painéis, detalhes da tarefa e blocos da visão geral), `app/src/lib/sidebar-state.ts` (`av.sidebar`:
   projetos expandidos, seções recolhidas, filtro de sessões e última tela) e
   `app/src/hooks/use-persistent-state.ts`.
   Nunca guarde tarefas, projetos ou histórico ali; eles vêm da API do daemon.
+
+## Configurações
+
+Ao criar ou mudar uma funcionalidade, veja se ela tem alguma escolha que o usuário pode querer
+diferente: um padrão, um limite, um comportamento opcional, um detalhe visual. **Sempre que for
+útil, crie a configuração junto com a funcionalidade**, em vez de deixar o valor fixo no código.
+Não crie configuração para o que só tem uma resposta certa.
+
+- **Preferência do app** (aparência, padrões de delegação, o que a barra lateral mostra):
+  campo em `UserSettings` e `DEFAULT_SETTINGS` (`app/src/lib/user-settings.ts`, com validação
+  na leitura), controle na aba certa do `SettingsDialog`, textos em `en` e `pt` e teste em
+  `app/src/settings.agent.test.tsx`. Se nenhuma aba servir, crie uma.
+- **Comportamento do daemon** (caminhos, limites, binários): variável `AV_*` lida na subida,
+  com um padrão que funcione sem configurar nada, documentada na tabela **Ambiente** do
+  `README.md`. Mostre o valor em uso na aba Sistema, acrescentando o campo em `GET /api/system`
+  (`crates/daemon/src/lib.rs`), em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel`.
 
 ## UI SDK (`app/`)
 
@@ -136,6 +204,9 @@ Um agent novo passa por todas as camadas:
 - Estilo: `@ui-sdk/core/web.css` na camada `components` (`app/src/index.css`) + Tailwind v4 para
   layout. Use os tokens de cor do tema (`text-muted-fg`, `border-line`, `bg-muted`,
   `text-failed`, `primary`...), não cores fixas: temas e cor de destaque são configuráveis.
+  Os cantos também são configuráveis: as classes `rounded-*` do Tailwind seguem `--ui-radius`
+  (`index.css`). Use `rounded-pill` para pílulas e pontos, nunca `rounded-full`, que fica
+  redondo mesmo com cantos retos.
 - Cores de marca dos provedores de IA: `app/src/lib/brands.ts` (`AGENT_BRAND`, `providerBrand`,
   `modelBrand`) + tokens `--brand-*` em `index.css`. Use `data-brand` com `text-brand`/`bg-brand`
   (ou `AgentChip`/`BrandDot`) em vez de cores fixas por agent.

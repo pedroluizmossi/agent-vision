@@ -11,6 +11,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, AGENT_LABEL, type TerminalInfo, type TerminalTarget } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
+import { colorResolver, currentAppearance, subscribeAppearance } from "@/lib/appearance";
 import { terminalsQuery, useCloseTerminal, useOpenTerminal } from "@/lib/terminals";
 
 export function TerminalPage({ terminalId }: { terminalId: string }) {
@@ -256,23 +257,12 @@ const LIGHT_ANSI: ITheme = {
   brightBlue: "#218bff", brightMagenta: "#a475f9", brightCyan: "#3192aa", brightWhite: "#8c959f",
 };
 
-// As cores do tema são oklch() dentro de light-dark(); o terminal recebe rgb() já resolvido.
 function themeFrom(el: HTMLElement): ITheme {
-  const probe = document.createElement("span");
-  el.append(probe);
-  const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-  const resolve = (token: string) => {
-    probe.style.color = `var(${token})`;
-    canvas.clearRect(0, 0, 1, 1);
-    canvas.fillStyle = getComputedStyle(probe).color;
-    canvas.fillRect(0, 0, 1, 1);
-    const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
-    return { css: `rgb(${r}, ${g}, ${b})`, luminance: 0.2126 * r + 0.7152 * g + 0.0722 * b };
-  };
-  const background = resolve("--ui-background");
-  const foreground = resolve("--ui-foreground").css;
-  const accent = resolve("--ui-primary").css;
-  probe.remove();
+  const colors = colorResolver(el);
+  const background = colors.resolve("--ui-background");
+  const foreground = colors.resolve("--ui-foreground").css;
+  const accent = colors.resolve("--ui-primary").css;
+  colors.done();
   return {
     ...(background.luminance < 128 ? DARK_ANSI : LIGHT_ANSI),
     background: background.css,
@@ -281,27 +271,5 @@ function themeFrom(el: HTMLElement): ITheme {
     cursorAccent: background.css,
     selectionBackground: accent,
     selectionForeground: background.css,
-  };
-}
-
-// Tema, cor de destaque e tamanho da fonte vêm do CSS; quando mudam, a tela é recriada e reconecta.
-const DARK = "(prefers-color-scheme: dark)";
-const TERMINAL_ATTRIBUTES = ["data-av-preset", "data-av-accent", "data-av-code-size"];
-
-function currentAppearance() {
-  const root = document.documentElement;
-  const theme = root.dataset.avTheme;
-  const scheme = theme === "light" || theme === "dark" ? theme : matchMedia(DARK).matches ? "dark" : "light";
-  return [scheme, ...TERMINAL_ATTRIBUTES.map((name) => root.getAttribute(name))].join("|");
-}
-
-function subscribeAppearance(notify: () => void) {
-  const media = matchMedia(DARK);
-  const observer = new MutationObserver(notify);
-  observer.observe(document.documentElement, { attributeFilter: ["data-av-theme", ...TERMINAL_ATTRIBUTES] });
-  media.addEventListener("change", notify);
-  return () => {
-    observer.disconnect();
-    media.removeEventListener("change", notify);
   };
 }

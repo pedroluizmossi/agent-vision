@@ -1,0 +1,369 @@
+//! Ferramentas que deixam um agent orquestrar outros: delegar subtarefas, esperar, ler o
+//! resultado e mesclar. O daemon as publica por MCP e o Oh My Pi as recebe por uma extensão;
+//! as duas formas saem da mesma tabela ([`TOOLS`]) e caem em [`call`].
+
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::manager::{Delegation, Manager, ManagerError};
+use crate::model::{Task, WorktreeState};
+
+/// Variável com o endpoint MCP da tarefa, lida pela extensão do Oh My Pi.
+pub const OMP_URL_ENV: &str = "AV_MCP_URL";
+
+/// Orientação que o servidor MCP entrega à CLI junto com as ferramentas.
+pub const INSTRUCTIONS: &str = "Ferramentas do agent-vision para dividir o trabalho com outros agents. \
+Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar \
+uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, \
+`result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de \
+uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent ou com paralelismo; \
+cada subtarefa começa sem o seu contexto, então escreva um prompt completo.";
+
+const WAIT_DEFAULT_SECS: u64 = 120;
+const WAIT_MAX_SECS: u64 = 300;
+/// Limite de caracteres de diff devolvido por `result`.
+const MAX_DIFF: usize = 30_000;
+const MAX_SUMMARY: usize = 600;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamKind {
+    Text,
+    Flag,
+    Number,
+    TextList,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Param {
+    pub name: &'static str,
+    pub kind: ParamKind,
+    pub required: bool,
+    pub doc: &'static str,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Tool {
+    pub name: &'static str,
+    pub doc: &'static str,
+    pub params: &'static [Param],
+}
+
+const fn param(name: &'static str, kind: ParamKind, required: bool, doc: &'static str) -> Param {
+    Param { name, kind, required, doc }
+}
+
+const ID: Param = param("id", ParamKind::Text, true, "Id da subtarefa (ou o começo dele).");
+
+pub const TOOLS: &[Tool] = &[
+    Tool {
+        name: "list_agents",
+        doc: "Lista para quem dá para delegar: os presets (agents já configurados para um papel, com \
+              a descrição de quando usar) e os agents instalados, com modelos e níveis de esforço.",
+        params: &[],
+    },
+    Tool {
+        name: "delegate",
+        doc: "Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo. \
+              A subtarefa trabalha na mesma pasta que você, não recebe o seu contexto e nunca tem \
+              mais autonomia que a sua. As que podem escrever rodam numa worktree git própria \
+              (isolada) para não atrapalhar umas às outras: use `merge` para trazer o resultado.",
+        params: &[
+            param(
+                "preset",
+                ParamKind::Text,
+                false,
+                "Nome de um preset de `list_agents`. Prefira um preset quando houver um para o papel: \
+                 ele já traz agent, modelo, autonomia e instruções.",
+            ),
+            param("agent", ParamKind::Text, false, "claude, codex ou omp. Obrigatório sem `preset`."),
+            param("prompt", ParamKind::Text, true, "Instruções completas para a subtarefa."),
+            param("role", ParamKind::Text, false, "Função do agent, quando não há preset (revisor, implementador...)."),
+            param("model", ParamKind::Text, false, "Modelo. Vazio usa o padrão da CLI."),
+            param("effort", ParamKind::Text, false, "Esforço de raciocínio (low, medium, high...)."),
+            param("autonomy", ParamKind::Text, false, "read-only, edit ou full. Padrão: a do preset ou a sua."),
+            param(
+                "isolated",
+                ParamKind::Flag,
+                false,
+                "Rodar numa worktree própria. Padrão: sim quando a subtarefa pode escrever e a pasta \
+                 é um repositório git.",
+            ),
+        ],
+    },
+    Tool {
+        name: "wait",
+        doc: "Espera subtarefas terminarem e devolve o estado de cada uma. Se o tempo acabar antes, \
+              devolve o estado do momento: chame de novo para continuar esperando.",
+        params: &[
+            param("ids", ParamKind::TextList, false, "Subtarefas a esperar. Vazio: todas as suas."),
+            param("timeout_seconds", ParamKind::Number, false, "Tempo máximo de espera (padrão 120, máximo 300)."),
+        ],
+    },
+    Tool {
+        name: "result",
+        doc: "Resposta final de uma subtarefa e, se ela rodou isolada, o diff do que mudou.",
+        params: &[ID],
+    },
+    Tool {
+        name: "send",
+        doc: "Manda uma nova instrução para uma subtarefa parada, que continua a mesma conversa.",
+        params: &[ID, param("message", ParamKind::Text, true, "A instrução.")],
+    },
+    Tool { name: "cancel", doc: "Cancela uma subtarefa em execução (e as que ela delegou).", params: &[ID] },
+    Tool {
+        name: "merge",
+        doc: "Leva o trabalho de uma subtarefa isolada e parada para a sua pasta e encerra a \
+              worktree dela. Recusa se houver conflito com mudanças locais.",
+        params: &[ID],
+    },
+    Tool {
+        name: "discard",
+        doc: "Joga fora a worktree e a branch de uma subtarefa isolada e parada.",
+        params: &[ID],
+    },
+];
+
+/// JSON Schema dos argumentos, no formato do `tools/list` do MCP.
+pub fn input_schema(tool: &Tool) -> Value {
+    let properties: serde_json::Map<String, Value> = tool
+        .params
+        .iter()
+        .map(|p| {
+            let mut schema = match p.kind {
+                ParamKind::Text => json!({ "type": "string" }),
+                ParamKind::Flag => json!({ "type": "boolean" }),
+                ParamKind::Number => json!({ "type": "number" }),
+                ParamKind::TextList => json!({ "type": "array", "items": { "type": "string" } }),
+            };
+            schema["description"] = p.doc.into();
+            (p.name.to_owned(), schema)
+        })
+        .collect();
+    let required: Vec<&str> = tool.params.iter().filter(|p| p.required).map(|p| p.name).collect();
+    json!({ "type": "object", "properties": properties, "required": required })
+}
+
+/// Fonte da extensão do Oh My Pi: registra as ferramentas de [`TOOLS`] (com prefixo `av_`) e
+/// repassa cada chamada ao endpoint MCP que vem em [`OMP_URL_ENV`].
+pub fn omp_extension_source() -> String {
+    let tools: Vec<Value> = TOOLS
+        .iter()
+        .map(|t| {
+            let params: Vec<Value> = t
+                .params
+                .iter()
+                .map(|p| {
+                    let kind = match p.kind {
+                        ParamKind::Text => "text",
+                        ParamKind::Flag => "flag",
+                        ParamKind::Number => "number",
+                        ParamKind::TextList => "list",
+                    };
+                    json!({ "name": p.name, "kind": kind, "required": p.required, "doc": p.doc })
+                })
+                .collect();
+            json!({ "name": t.name, "doc": t.doc, "params": params })
+        })
+        .collect();
+    include_str!("omp_extension.ts")
+        .replace("__TOOLS__", &Value::from(tools).to_string())
+        .replace("__URL_ENV__", OMP_URL_ENV)
+}
+
+/// Executa uma ferramenta em nome da tarefa `caller`. O texto devolvido vai para o agent;
+/// `Err` vira um resultado de ferramenta com erro, que o agent também lê.
+pub async fn call(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<String, String> {
+    run(mgr, caller, name, args).await.map_err(|e| e.to_string())
+}
+
+async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<String, ManagerError> {
+    let text = |field: &str| args[field].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let required = |field: &str| {
+        text(field).ok_or_else(|| ManagerError::Invalid(format!("o argumento `{field}` é obrigatório")))
+    };
+    let child = || required("id").and_then(|id| resolve(mgr, caller, id));
+
+    Ok(match name {
+        "list_agents" => {
+            let agents: Vec<Value> = mgr
+                .agents()
+                .into_iter()
+                .filter(|a| a.available)
+                .map(|a| {
+                    let models: Vec<Value> = mgr
+                        .cached_models(a.kind)
+                        .into_iter()
+                        .map(|m| {
+                            json!({ "id": m.id, "name": m.name, "default": m.default, "efforts": m.efforts })
+                        })
+                        .collect();
+                    json!({ "agent": a.kind.as_str(), "label": a.label, "models": models })
+                })
+                .collect();
+            let presets: Vec<Value> = mgr
+                .delegable_presets(&mgr.get_task(caller)?)?
+                .into_iter()
+                .map(|p| {
+                    json!({
+                        "preset": p.name,
+                        "when_to_use": p.description,
+                        "agent": p.agent.as_str(),
+                        "autonomy": p.autonomy,
+                        "isolated": p.isolated,
+                    })
+                })
+                .collect();
+            pretty(&json!({
+                "presets": presets,
+                "agents": agents,
+                "note": "Sem `model`, a CLI usa o modelo padrão dela. Lista de modelos vazia só quer \
+                         dizer que o catálogo ainda não foi consultado.",
+            }))
+        }
+        "delegate" => {
+            fn parse<T: std::str::FromStr<Err = String>>(value: Option<&str>) -> Result<Option<T>, ManagerError> {
+                value.map(str::parse).transpose().map_err(ManagerError::Invalid)
+            }
+            let task = mgr.delegate(
+                caller,
+                Delegation {
+                    preset: text("preset").map(str::to_owned),
+                    agent: parse(text("agent"))?,
+                    prompt: required("prompt")?.to_owned(),
+                    role: text("role").map(str::to_owned),
+                    model: text("model").map(str::to_owned),
+                    effort: text("effort").map(str::to_owned),
+                    autonomy: parse(text("autonomy"))?,
+                    isolated: args["isolated"].as_bool(),
+                },
+            )?;
+            pretty(&brief(&task, MAX_SUMMARY))
+        }
+        "wait" => {
+            let ids = match args["ids"].as_array().filter(|l| !l.is_empty()) {
+                Some(list) => list
+                    .iter()
+                    .map(|v| resolve(mgr, caller, v.as_str().unwrap_or_default()).map(|t| t.id))
+                    .collect::<Result<Vec<_>, _>>()?,
+                None => mgr.children(caller)?.into_iter().map(|t| t.id).collect(),
+            };
+            if ids.is_empty() {
+                return Err(ManagerError::Invalid("esta tarefa não delegou nenhuma subtarefa".into()));
+            }
+            let secs = args["timeout_seconds"].as_f64().map_or(WAIT_DEFAULT_SECS, |s| s.max(0.0) as u64);
+            // Futuro: em vez de segurar o turno do pai aqui, ele poderia encerrar o turno e o
+            // daemon acordá-lo com `send_message` quando as subtarefas terminassem. Gasta menos
+            // tempo de processo parado, mas pede fila de avisos e retomada no `Manager`.
+            let tasks = mgr.wait_tasks(&ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
+            let pending = tasks.iter().filter(|t| !t.status.is_terminal()).count();
+            pretty(&json!({
+                "done": pending == 0,
+                "pending": pending,
+                "tasks": tasks.iter().map(|t| brief(t, MAX_SUMMARY)).collect::<Vec<_>>(),
+            }))
+        }
+        "result" => {
+            let task = child()?;
+            let mut out = pretty(&brief(&task, usize::MAX));
+            if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
+                let review = mgr.task_review(task.id).await?;
+                out.push_str(&format!(
+                    "\n\nMudanças na worktree ({} arquivos, +{} -{}):\n",
+                    review.files.len() + review.omitted,
+                    review.additions,
+                    review.deletions
+                ));
+                let mut budget = MAX_DIFF;
+                for file in &review.files {
+                    out.push_str(&format!("\n--- {} (+{} -{})\n", file.path, file.additions, file.deletions));
+                    let patch: String = file.patch.chars().take(budget).collect();
+                    budget -= patch.chars().count();
+                    out.push_str(&patch);
+                    if budget == 0 {
+                        out.push_str("\n[diff cortado: leia os arquivos na worktree para ver o resto]");
+                        break;
+                    }
+                }
+            }
+            out
+        }
+        "send" => {
+            let task = mgr.send_message(child()?.id, required("message")?.to_owned())?;
+            pretty(&brief(&task, MAX_SUMMARY))
+        }
+        "cancel" => {
+            let task = child()?;
+            mgr.cancel(task.id)?;
+            format!("cancelamento pedido para {}", task.id)
+        }
+        "merge" => pretty(&brief(&mgr.merge_worktree(child()?.id).await?, MAX_SUMMARY)),
+        "discard" => pretty(&brief(&mgr.discard_worktree(child()?.id).await?, MAX_SUMMARY)),
+        other => return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
+    })
+}
+
+/// Uma tarefa só enxerga as subtarefas que ela mesma delegou. Aceita prefixo do id.
+fn resolve(mgr: &Manager, caller: Uuid, id: &str) -> Result<Task, ManagerError> {
+    let id = id.trim().to_ascii_lowercase();
+    let mut matches: Vec<Task> = mgr
+        .children(caller)?
+        .into_iter()
+        .filter(|t| !id.is_empty() && t.id.to_string().starts_with(&id))
+        .collect();
+    match matches.len() {
+        1 => Ok(matches.remove(0)),
+        0 => Err(ManagerError::Invalid(format!("nenhuma subtarefa sua com id `{id}`"))),
+        n => Err(ManagerError::Invalid(format!("o id `{id}` é ambíguo ({n} subtarefas)"))),
+    }
+}
+
+fn brief(task: &Task, max_summary: usize) -> Value {
+    let summary = task.summary.as_deref().map(|s| {
+        let cut: String = s.chars().take(max_summary).collect();
+        if cut.len() < s.len() { format!("{cut}…") } else { cut }
+    });
+    json!({
+        "id": task.id,
+        "agent": task.spec.agent.as_str(),
+        "role": task.spec.role,
+        "status": task.status.as_str(),
+        "turns": task.turns,
+        "cost_usd": task.cost_usd,
+        "summary": summary,
+        "worktree": task.worktree.as_ref().map(|w| json!({
+            "branch": w.branch,
+            "path": w.dir,
+            "state": w.state,
+        })),
+    })
+}
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn esquema_marca_os_obrigatorios() {
+        let delegate = TOOLS.iter().find(|t| t.name == "delegate").unwrap();
+        let schema = input_schema(delegate);
+        assert_eq!(schema["required"], json!(["prompt"]));
+        assert_eq!(schema["properties"]["isolated"]["type"], "boolean");
+        assert_eq!(schema["properties"]["prompt"]["type"], "string");
+    }
+
+    #[test]
+    fn extensao_do_omp_leva_todas_as_ferramentas() {
+        let source = omp_extension_source();
+        assert!(!source.contains("__TOOLS__") && !source.contains("__URL_ENV__"));
+        assert!(source.contains(OMP_URL_ENV));
+        for tool in TOOLS {
+            assert!(source.contains(&format!("\"name\":\"{}\"", tool.name)), "{}", tool.name);
+        }
+    }
+}

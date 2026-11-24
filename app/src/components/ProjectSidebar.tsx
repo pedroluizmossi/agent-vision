@@ -16,8 +16,8 @@ import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
-import { ChevronRightIcon, CopyIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, RotateCwIcon } from "lucide-react";
-import { AGENT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
+import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, RotateCwIcon } from "lucide-react";
+import { AGENT_LABEL, AGENT_SHORT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { useAddProject, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
@@ -135,7 +135,7 @@ export function ProjectSidebar({
   const noProjects = projects.isSuccess && projects.data.length === 0;
 
   return (
-    <aside aria-label={t("sidebar.projects")} className="flex min-h-0 min-w-0 flex-col border-b border-line min-[720px]:border-r min-[720px]:border-b-0">
+    <aside aria-label={t("sidebar.projects")} className="flex min-h-0 min-w-0 flex-col">
       <div className="space-y-2 border-b border-line p-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">{t("sidebar.projects")}</h2>
@@ -176,24 +176,34 @@ export function ProjectSidebar({
         {desktop && !noProjects && (
           <>
             <p className="text-muted-fg text-xs">{t("sidebar.sessions")}</p>
-            <SegmentedControl
-              aria-label={t("sidebar.filterSessions")}
-              value={agent}
-              onValueChange={(value) => value && setSessionAgent(value)}
-              className="w-full"
-            >
-              <SegmentedControlIndicator />
-              {SESSION_FILTERS.map((value) => (
-                <SegmentedControlItem key={value} value={value} className="flex-1 px-1">
-                  {value === "all" ? t("sidebar.allSessions") : (
-                    <span className="inline-flex items-center gap-1.5">
-                      <BrandDot brand={AGENT_BRAND[value]} className="size-1.5" />
-                      {AGENT_LABEL[value]}
-                    </span>
-                  )}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
+            {/* Nomes completos só quando cabem; numa barra estreita, os curtos. */}
+            <div className="@container w-full">
+              <SegmentedControl
+                aria-label={t("sidebar.filterSessions")}
+                value={agent}
+                onValueChange={(value) => value && setSessionAgent(value)}
+                className="w-full"
+              >
+                <SegmentedControlIndicator />
+                {SESSION_FILTERS.map((value) => (
+                  <SegmentedControlItem
+                    key={value}
+                    value={value}
+                    title={value === "all" ? undefined : AGENT_LABEL[value]}
+                    aria-label={value === "all" ? undefined : AGENT_LABEL[value]}
+                    className="min-w-0 flex-1 px-1"
+                  >
+                    {value === "all" ? t("sidebar.allSessions") : (
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <BrandDot brand={AGENT_BRAND[value]} className="size-1.5" />
+                        <span className="truncate @sm:hidden">{AGENT_SHORT_LABEL[value]}</span>
+                        <span className="hidden truncate @sm:inline">{AGENT_LABEL[value]}</span>
+                      </span>
+                    )}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            </div>
           </>
         )}
       </div>
@@ -384,10 +394,10 @@ function Activity({ group, indicator }: { group: Group; indicator: ActivityIndic
           <span
             key={item.key}
             aria-hidden
-            className={cx("size-2 rounded-full", item.dot, item.key === "tasks" && "animate-pulse motion-reduce:animate-none")}
+            className={cx("size-2 rounded-pill", item.dot, item.key === "tasks" && "animate-pulse motion-reduce:animate-none")}
           />
         ) : (
-          <span key={item.key} aria-hidden className={cx("min-w-5 rounded-full px-1.5 text-center text-xs font-medium tabular-nums", item.badge)}>
+          <span key={item.key} aria-hidden className={cx("min-w-5 rounded-pill px-1.5 text-center text-xs font-medium tabular-nums", item.badge)}>
             {item.count.toLocaleString(i18n.resolvedLanguage)}
           </span>
         ),
@@ -527,6 +537,12 @@ function TaskItems({ tasks, label, stateKey }: { tasks: Task[]; label: string; s
                 <span className="text-muted-fg line-clamp-2 text-sm leading-snug">{t.prompt}</span>{" "}
                 <span className="text-muted-fg flex items-center gap-2 text-xs">
                   <AgentChip agent={t.agent} />{" "}
+                  {t.parent_id && (
+                    <span className="inline-flex items-center gap-1">
+                      <CornerDownRightIcon aria-hidden className="size-3" />
+                      {translate("sidebar.subtask")}
+                    </span>
+                  )}{" "}
                   {t.turns > 1 && <span className="tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
                   <span className="ml-auto shrink-0 tabular-nums">
                     {isTerminal(t.status) ? relative(t.created_at, now) : duration(t, now)}

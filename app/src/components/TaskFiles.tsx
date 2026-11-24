@@ -1,0 +1,537 @@
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { ChevronRightIcon, FileIcon, FolderIcon, XIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
+import { api, ApiError, type Project, type Task, type TaskFile, type TaskFileListing, type TaskReview } from "@/api";
+import { useElementWidth } from "@/hooks/use-element-width";
+import { cx } from "@/lib/cx";
+import { keys, useProjectChanges, useTaskReview } from "@/lib/daemon";
+import { layoutStorage } from "@/lib/layout";
+import { useUserSettings } from "@/lib/settings-context";
+import {
+  closeFile, openFile, useProjectWorkspace, useTaskWorkspace,
+  type FileTab, type Workspace, type WorkspaceUpdate,
+} from "@/lib/task-workspace";
+import type { CodeEditorHandle } from "./CodeEditor";
+import { FilePatch } from "./FilePatch";
+
+// O Monaco só é baixado quando o primeiro arquivo abre.
+const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
+const CodeDiff = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeDiff })));
+
+/** De onde vêm os arquivos: a pasta (ou worktree) de uma tarefa ou a pasta de um projeto. */
+export type FileScope = { kind: "task" | "project"; id: string };
+
+const fileApi = {
+  list: (scope: FileScope, path: string) =>
+    scope.kind === "task" ? api.taskFiles(scope.id, path) : api.projectFiles(scope.id, path),
+  read: (scope: FileScope, path: string) =>
+    scope.kind === "task" ? api.taskFile(scope.id, path) : api.projectFile(scope.id, path),
+  save: (scope: FileScope, path: string, file: TaskFile) =>
+    scope.kind === "task" ? api.saveTaskFile(scope.id, path, file) : api.saveProjectFile(scope.id, path, file),
+  base: (scope: FileScope, path: string) =>
+    scope.kind === "task" ? api.taskFileBase(scope.id, path) : api.projectFileBase(scope.id, path),
+};
+
+/** Largura a partir da qual os arquivos ficam ao lado da conversa, e não embaixo. */
+const SIDE_BY_SIDE = 672;
+const PANEL = "grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0";
+
+/**
+ * Conteúdo (conversa e editor) e painel de arquivos lado a lado (ou um sobre o outro, se faltar
+ * largura), com a divisão ajustável e guardada em `av.layout.files*`. Fechado, o conteúdo ocupa tudo.
+ */
+export function FilesSplit({ open, main, files }: { open: boolean; main: ReactNode; files: ReactNode }) {
+  const { t } = useTranslation();
+  const [ref, width] = useElementWidth<HTMLDivElement>(SIDE_BY_SIDE);
+  const wide = width >= SIDE_BY_SIDE;
+  return (
+    <div ref={ref} className={cx(PANEL, "h-full")}>
+      {open ? (
+        <Resizable
+          key={wide ? "wide" : "narrow"}
+          orientation={wide ? "horizontal" : "vertical"}
+          autoSaveId={wide ? "files" : "files-narrow"}
+          storage={layoutStorage}
+          className="h-full min-h-0 rounded-none border-0"
+        >
+          <ResizablePanel id="conversation" minSize={wide ? "320px" : 20} className={PANEL}>
+            {main}
+          </ResizablePanel>
+          <ResizableHandle aria-label={t("taskFiles.resize")} />
+          <ResizablePanel id="files" defaultSize={wide ? 28 : 40} minSize={wide ? "200px" : 15} className={PANEL}>
+            {files}
+          </ResizablePanel>
+        </Resizable>
+      ) : (
+        <>
+          {main}
+          {files}
+        </>
+      )}
+    </div>
+  );
+}
+
+type Changes =
+  | { unavailable: string }
+  | { query: UseQueryResult<TaskReview | null, Error>; empty: string };
+
+/** Tudo o que o painel de arquivos e o editor precisam saber de uma tarefa ou de um projeto. */
+export interface FilesContext {
+  scope: FileScope;
+  subtitle: string;
+  subtitleTitle: string;
+  changedLabel: string;
+  changes: Changes;
+  editable: boolean;
+  workspace: Workspace;
+  update: WorkspaceUpdate;
+  /** Sem ele (sessões locais, que não têm composer) o botão de referenciar some. */
+  onReference?: (text: string) => void;
+}
+
+export function useTaskFiles(task: Task, onReference: (text: string) => void): FilesContext {
+  const { t } = useTranslation();
+  const worktree = task.worktree;
+  const { workspace, update } = useTaskWorkspace(task);
+  const used = workspace.filesOpen || workspace.files.length > 0;
+  const review = useTaskReview(
+    task.id, used && worktree != null && worktree.state !== "discarded", 0, worktree?.state === "active" ? 4000 : false,
+  );
+  return {
+    scope: { kind: "task", id: task.id },
+    subtitle: worktree?.branch ?? task.cwd,
+    subtitleTitle: worktree?.path ?? task.cwd,
+    changedLabel: t("taskFiles.changed"),
+    changes: (!worktree || worktree.state === "discarded")
+      ? { unavailable: t(worktree ? "taskFiles.closed" : "taskFiles.shared") }
+      : { query: review, empty: t("taskFiles.none") },
+    editable: worktree == null || worktree.state === "active",
+    workspace,
+    update,
+    onReference: (path) => onReference(worktree && worktree.dir !== worktree.path ? `${worktree.path}/${path}` : path),
+  };
+}
+
+/** Arquivos do projeto de uma sessão local: mudanças desde o HEAD e a pasta inteira. */
+export function useProjectFiles(project: Project | undefined): FilesContext {
+  const { t } = useTranslation();
+  const { workspace, update } = useProjectWorkspace(project?.id ?? "");
+  const used = !!project && (workspace.filesOpen || workspace.files.length > 0);
+  const changes = useProjectChanges(project?.id ?? "", used);
+  return {
+    scope: { kind: "project", id: project?.id ?? "" },
+    subtitle: project?.path ?? "",
+    subtitleTitle: project?.path ?? "",
+    changedLabel: t("projectFiles.changed"),
+    changes: changes.data === null
+      ? { unavailable: t("projectFiles.noGit") }
+      : { query: changes, empty: t("projectFiles.none") },
+    editable: true,
+    workspace,
+    update,
+  };
+}
+
+/** Painel lateral: o que mudou e a árvore da pasta. Escolher um arquivo abre uma aba no editor. */
+export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: () => void }) {
+  const { t } = useTranslation();
+  const { scope, changes, workspace: { filesOpen, tab, active }, update } = files;
+  const review = "query" in changes ? changes.query : null;
+  const open = (path: string, mode: FileTab["mode"]) => update((state) => openFile(state, path, mode));
+
+  if (!filesOpen) return <aside id="task-files" hidden />;
+
+  return (
+    <aside
+      id="task-files"
+      aria-label={t("taskFiles.title")}
+      className="bg-bg flex h-full min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain"
+    >
+      <header className="border-line flex items-center justify-between gap-2 border-b px-3 py-2">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold">{t("taskFiles.title")}</h2>
+          <p title={files.subtitleTitle} className="text-muted-fg truncate font-mono text-xs">{files.subtitle}</p>
+        </div>
+        <Button aria-label={t("taskFiles.close")} onClick={onClose}><XIcon aria-hidden /></Button>
+      </header>
+      <Tabs
+        value={tab}
+        onValueChange={(value) => { if (value) update((state) => ({ ...state, tab: value })); }}
+        className="flex min-h-0 flex-1 flex-col px-3 py-2"
+      >
+        <TabsList aria-label={t("taskFiles.scope")} className="mb-2 shrink-0">
+          <TabsTab value="changed">{files.changedLabel}</TabsTab>
+          <TabsTab value="all">{t("taskFiles.all")}</TabsTab>
+        </TabsList>
+        <TabsPanel value="changed" className="min-h-0 flex-1 overflow-auto">
+          {!review ? (
+            <p className="text-muted-fg text-sm">{"unavailable" in changes && changes.unavailable}</p>
+          ) : (
+            <>
+              {review.isPending && <p role="status">{t("review.loading")}</p>}
+              {review.isError && <p role="alert" className="text-failed text-sm">{review.error.message}</p>}
+              {review.data?.files.length === 0 && <p className="text-muted-fg text-sm">{"empty" in changes && changes.empty}</p>}
+              <ul>
+                {review.data?.files.map((file) => (
+                  <li key={file.path}>
+                    <Button
+                      aria-pressed={active === file.path}
+                      // Arquivo novo não tem com o que comparar: abre direto para editar.
+                      onClick={() => open(file.path, file.change === "added" ? "edit" : "diff")}
+                      className="hover:bg-muted data-pressed:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-2 py-1 text-start shadow-none"
+                    >
+                      <span title={file.path} className="min-w-0 truncate font-mono text-xs">{file.path}</span>
+                      <span className="text-muted-fg shrink-0 text-xs">{t(`review.change.${file.change}`)}</span>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              {!!review.data?.omitted && <p className="text-muted-fg text-sm">{t("review.omitted", { count: review.data.omitted })}</p>}
+            </>
+          )}
+        </TabsPanel>
+        <TabsPanel value="all" keepMounted className="min-h-0 flex-1 overflow-auto">
+          {files.editable ? (
+            <FileTree
+              scope={scope}
+              active={filesOpen && tab === "all"}
+              selected={active ?? undefined}
+              onSelect={(path) => open(path, "edit")}
+            />
+          ) : <p className="text-muted-fg text-sm">{t("taskFiles.closed")}</p>}
+        </TabsPanel>
+      </Tabs>
+    </aside>
+  );
+}
+
+/** Largura mínima para o editor ficar ao lado da conversa; abaixo disso, empilha. */
+const EDITOR_SIDE_BY_SIDE = 760;
+
+/**
+ * Divide o conteúdo entre os arquivos abertos e a conversa, empilhados (editor em cima) ou lado a
+ * lado, conforme a configuração. Sem arquivo aberto, só a conversa.
+ */
+export function EditorSplit({ files, children }: { files: FilesContext; children: ReactNode }) {
+  const { t } = useTranslation();
+  const { editorSplit } = useUserSettings();
+  const [ref, width] = useElementWidth<HTMLDivElement>(EDITOR_SIDE_BY_SIDE);
+  const side = editorSplit === "horizontal" && width >= EDITOR_SIDE_BY_SIDE;
+  if (files.workspace.files.length === 0) return children;
+  const editor = (
+    <ResizablePanel id="editor" defaultSize={side ? 55 : 60} minSize={side ? "320px" : 15} className={PANEL}>
+      <OpenFiles files={files} />
+    </ResizablePanel>
+  );
+  const conversation = (
+    <ResizablePanel id="conversation" minSize={side ? "280px" : 10} className={PANEL}>
+      {children}
+    </ResizablePanel>
+  );
+  return (
+    <div ref={ref} className={cx(PANEL, "h-full")}>
+      <Resizable
+        key={side ? "side" : "stacked"}
+        orientation={side ? "horizontal" : "vertical"}
+        autoSaveId={side ? "editor-side" : "editor"}
+        storage={layoutStorage}
+        className="h-full min-h-0 min-w-0 rounded-none border-0"
+      >
+        {/* Lado a lado, o editor fica junto da árvore de arquivos, à direita da conversa. */}
+        {side ? conversation : editor}
+        <ResizableHandle aria-label={t("editor.resize")} />
+        {side ? editor : conversation}
+      </Resizable>
+    </div>
+  );
+}
+
+function modelUri(scope: FileScope, path: string) {
+  return `inmemory://${scope.kind}-${scope.id}/${path}`;
+}
+
+function OpenFiles({ files }: { files: FilesContext }) {
+  const { t } = useTranslation();
+  const { scope, workspace: { files: tabs, active, drafts }, update } = files;
+  const current = tabs.find((tab) => tab.path === active) ?? tabs[0];
+  const close = (path: string) => {
+    update((state) => closeFile(state, path));
+    void import("./CodeEditor").then((m) => m.disposeModel(modelUri(scope, path)), () => {});
+  };
+  return (
+    <section aria-label={t("editor.title")} className="bg-bg flex min-h-0 min-w-0 flex-col">
+      <div role="tablist" aria-label={t("editor.tabs")} className="border-line flex shrink-0 overflow-x-auto border-b">
+        {tabs.map((tab) => {
+          const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
+          const selected = tab.path === current?.path;
+          return (
+            <div
+              key={tab.path}
+              className={cx(
+                "border-line flex shrink-0 items-center border-e",
+                selected ? "text-fg shadow-[inset_0_-2px_0_var(--color-primary)]" : "bg-muted/50 text-muted-fg",
+              )}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                title={tab.path}
+                onClick={() => update((state) => ({ ...state, active: tab.path }))}
+                onAuxClick={(event) => { if (event.button === 1) close(tab.path); }}
+                className="flex items-center gap-1.5 py-1.5 ps-3 pe-1 font-mono text-xs"
+              >
+                <FileIcon aria-hidden className="size-3.5" />
+                {name}
+                {tab.mode === "diff" && <span className="text-muted-fg">{t("editor.diffTag")}</span>}
+                {Object.hasOwn(drafts, tab.path) && <span title={t("taskFiles.unsaved")}>●</span>}
+              </button>
+              <button
+                type="button"
+                aria-label={t("editor.close", { name })}
+                title={t("editor.close", { name })}
+                onClick={() => close(tab.path)}
+                className="hover:bg-muted me-1 rounded p-0.5 opacity-60 hover:opacity-100"
+              >
+                <XIcon aria-hidden className="size-3.5" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {current && <OpenFile key={current.path} files={files} tab={current} />}
+    </section>
+  );
+}
+
+function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const { scope, editable, update, workspace: { drafts } } = files;
+  const { path, mode } = tab;
+  const editor = useRef<CodeEditorHandle>(null);
+  const review = "query" in files.changes ? files.changes.query.data : undefined;
+  const change = review?.files.find((file) => file.path === path);
+  const deleted = change?.change === "deleted";
+  const draft = Object.hasOwn(drafts, path) ? drafts[path] : undefined;
+  const queryKey = [`${scope.kind}-file`, scope.id, path];
+  const [disk, setDisk] = useState<TaskFile>();
+  const [compareError, setCompareError] = useState<string>();
+  const query = useQuery({
+    queryKey, queryFn: () => fileApi.read(scope, path), enabled: editable && !deleted, retry: false,
+  });
+  const richDiff = mode === "diff" && editable && !!change && !change.binary;
+  const basePath = change?.old_path ?? path;
+  const base = useQuery({
+    queryKey: [`${scope.kind}-base`, scope.id, basePath],
+    queryFn: () => fileApi.base(scope, basePath),
+    enabled: richDiff && change?.change !== "added",
+    retry: false,
+  });
+  const setDraft = (next?: TaskFile) => update((state) => {
+    const drafts = { ...state.drafts };
+    if (next) return { ...state, drafts: { ...drafts, [path]: next } };
+    delete drafts[path];
+    return { ...state, drafts };
+  });
+  const save = useMutation({
+    mutationFn: (file: TaskFile) => fileApi.save(scope, path, file),
+    onSuccess: (file) => {
+      client.setQueryData(queryKey, file);
+      setDraft();
+      setDisk(undefined);
+      void client.invalidateQueries({ queryKey: scope.kind === "task" ? keys.review(scope.id) : keys.changes(scope.id) });
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void fileApi.read(scope, path).then(setDisk, (err: Error) => setCompareError(err.message));
+      }
+    },
+  });
+  const content = draft ?? query.data;
+  const submit = () => {
+    if (draft && !save.isPending && !disk) {
+      setCompareError(undefined);
+      save.mutate(draft);
+    }
+  };
+  const onChange = (text: string) => {
+    if (!content) return;
+    if (text === query.data?.text && content.revision === query.data.revision) {
+      if (draft) setDraft();
+    } else if (text !== content.text) {
+      setDraft({ revision: content.revision, text });
+    }
+  };
+  const acceptDisk = (keepEdit: boolean) => {
+    if (!disk) return;
+    client.setQueryData(queryKey, disk);
+    setDraft(keepEdit && draft ? { ...draft, revision: disk.revision } : undefined);
+    setDisk(undefined);
+    save.reset();
+  };
+  const onReference = files.onReference;
+  const reference = onReference && (() => {
+    const lines = editor.current?.selectedLines();
+    onReference(path + (!lines ? "" : lines[0] === lines[1] ? `:${lines[0]}` : `:${lines[0]}-${lines[1]}`));
+  });
+  const setMode = (next: FileTab["mode"]) => update((state) => openFile(state, path, next));
+  const label = t("taskFiles.editor", { path });
+  const readOnly = !editable || save.isPending || deleted;
+
+  let body: ReactNode;
+  if (mode === "diff" && !change) {
+    body = <p className="text-muted-fg p-3 text-sm">{t("taskFiles.noDiff")}</p>;
+  } else if (mode === "diff" && change?.binary) {
+    body = <p className="p-3 text-sm">{t("review.binary")}</p>;
+  } else if (mode === "diff" && change && (!richDiff || base.isError)) {
+    // Worktree encerrada (sem arquivo no disco) ou original ilegível: fica o patch do git.
+    body = (
+      <div className="h-full overflow-auto">
+        <FilePatch text={change.patch} />
+        {change.truncated && <p className="p-2 text-sm">{t("review.truncated")}</p>}
+      </div>
+    );
+  } else if (mode === "diff") {
+    const waiting = (change?.change !== "added" && base.isPending) || (!deleted && !content);
+    body = waiting ? <Loading error={query.error} /> : (
+      <CodeDiff
+        ref={editor}
+        uri={modelUri(scope, path)}
+        label={label}
+        original={base.data ?? ""}
+        modified={deleted ? "" : content!.text}
+        readOnly={readOnly}
+        onChange={onChange}
+        onSave={submit}
+      />
+    );
+  } else {
+    body = !content ? <Loading error={query.error} /> : (
+      <CodeEditor
+        ref={editor}
+        uri={modelUri(scope, path)}
+        label={label}
+        value={content.text}
+        readOnly={readOnly}
+        onChange={onChange}
+        onSave={submit}
+      />
+    );
+  }
+
+  return (
+    <div role="tabpanel" aria-label={path} className="flex min-h-0 flex-1 flex-col">
+      <div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
+        <p title={path} className="text-muted-fg min-w-0 flex-1 truncate font-mono text-xs">{path}</p>
+        {save.isSuccess && !draft && <span role="status" className="text-completed text-xs">{t("taskFiles.saved")}</span>}
+        {change && mode === "edit" && <Button onClick={() => setMode("diff")}>{t("taskFiles.diff")}</Button>}
+        {editable && mode === "diff" && change && !deleted && !change.binary && (
+          <Button onClick={() => setMode("edit")}>{t("taskFiles.edit")}</Button>
+        )}
+        {reference && <Button onClick={reference}>{t("taskFiles.reference")}</Button>}
+        {editable && !deleted && (
+          <Button
+            onClick={submit}
+            disabled={!draft || save.isPending || !!disk}
+            data-agent-confirm={t("taskFiles.saveConfirm", { path })}
+          >{t("taskFiles.save")}</Button>
+        )}
+      </div>
+      {save.isError && (
+        <p role="alert" className="text-failed px-3 py-1 text-sm">
+          {save.error instanceof ApiError && save.error.status === 409 ? t("taskFiles.conflict") : save.error.message}
+          {compareError && ` ${compareError}`}
+        </p>
+      )}
+      {disk && (
+        <section aria-label={t("taskFiles.onDisk")} className="border-line mx-3 my-1 rounded border p-2">
+          <h3 className="text-sm font-medium">{t("taskFiles.onDisk")}</h3>
+          <pre className="my-2 max-h-40 overflow-auto font-mono text-xs">{disk.text}</pre>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => acceptDisk(false)}>{t("taskFiles.useDisk")}</Button>
+            <Button onClick={() => acceptDisk(true)}>{t("taskFiles.keepEdit")}</Button>
+          </div>
+        </section>
+      )}
+      <div className="relative min-h-0 flex-1">
+        <Suspense fallback={<Loading />}>{body}</Suspense>
+      </div>
+    </div>
+  );
+}
+
+function Loading({ error }: { error?: Error | null }) {
+  const { t } = useTranslation();
+  if (error) return <p role="alert" className="text-failed p-3 text-sm">{error.message}</p>;
+  return <p role="status" className="text-muted-fg p-3 text-sm">{t("taskFiles.loading")}</p>;
+}
+
+function FileTree({ scope, active, selected, onSelect }: {
+  scope: FileScope;
+  active: boolean;
+  selected?: string;
+  onSelect: (path: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const paths = ["", ...expanded];
+  const dirs = useQueries({
+    queries: paths.map((path) => ({
+      queryKey: [`${scope.kind}-files`, scope.id, path],
+      queryFn: () => fileApi.list(scope, path),
+      enabled: active,
+      retry: false,
+    })),
+  });
+  const listings = new Map(paths.map((path, index) => [path, dirs[index].data]));
+  const error = dirs.find((dir) => dir.isError)?.error;
+  return (
+    <>
+      {active && dirs.some((dir) => dir.isPending) && <p role="status">{t("taskFiles.loading")}</p>}
+      {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
+      {dirs.some((dir) => dir.data?.truncated) && <p className="text-muted-fg text-sm">{t("taskFiles.limited")}</p>}
+      <Tree
+        aria-label={t("taskFiles.all")}
+        value={selected ?? null}
+        onValueChange={(value) => { if (value && !value.endsWith("/")) onSelect(value); }}
+        onAction={(value) => { if (!value.endsWith("/")) onSelect(value); }}
+        activation="manual"
+        expandOnPress
+        expanded={expanded}
+        onExpandedChange={setExpanded}
+      >
+        <FileTreeItems parent="" listings={listings} />
+      </Tree>
+    </>
+  );
+}
+
+function FileTreeItems({ parent, listings }: {
+  parent: string;
+  listings: Map<string, TaskFileListing | undefined>;
+}) {
+  return listings.get(parent)?.entries.map(({ name, directory }) => {
+    const path = parent + name + (directory ? "/" : "");
+    return (
+      <TreeItem key={path} value={path}>
+        <TreeItemLabel title={name} className="min-w-0">
+          {directory ? (
+            <>
+              <TreeItemIndicator><ChevronRightIcon aria-hidden /></TreeItemIndicator>
+              <FolderIcon aria-hidden />
+            </>
+          ) : <FileIcon aria-hidden />}
+          <span className="truncate font-mono text-xs">{name}</span>
+        </TreeItemLabel>
+        {directory && <TreeGroup><FileTreeItems parent={path} listings={listings} /></TreeGroup>}
+      </TreeItem>
+    );
+  });
+}

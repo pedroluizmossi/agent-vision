@@ -30,8 +30,8 @@ enum Command {
     Agents,
     /// Delega uma tarefa a um agent.
     Run {
-        /// claude, codex ou omp.
-        agent: AgentKind,
+        /// claude, codex, omp ou o nome de um preset (veja `av presets`).
+        agent: String,
         /// Instruções para o agent.
         #[arg(required = true, num_args = 1..)]
         prompt: Vec<String>,
@@ -43,9 +43,12 @@ enum Command {
         role: Option<String>,
         #[arg(short, long)]
         model: Option<String>,
-        /// read-only, edit ou full.
-        #[arg(short, long, default_value = "edit")]
-        autonomy: Autonomy,
+        /// Esforço de raciocínio (low, medium, high...; veja `av models`).
+        #[arg(short, long)]
+        effort: Option<String>,
+        /// read-only, edit ou full. Padrão: a do preset, ou edit.
+        #[arg(short, long)]
+        autonomy: Option<Autonomy>,
         /// Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto.
         #[arg(short, long)]
         worktree: bool,
@@ -53,6 +56,8 @@ enum Command {
         #[arg(short, long)]
         follow: bool,
     },
+    /// Lista os presets (agents pré-configurados) que dá para usar em `av run`.
+    Presets,
     /// Lista tarefas.
     Ps {
         /// Inclui tarefas finalizadas.
@@ -136,26 +141,53 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             cwd,
             role,
             model,
+            effort,
             autonomy,
             worktree,
             follow,
         } => {
             client.ensure_daemon().await?;
             let cwd = std::path::absolute(&cwd)?.display().to_string();
+            // Um agent pelo nome, ou um preset; as opções da linha de comando ganham do preset.
+            let preset = match agent.parse::<AgentKind>() {
+                Ok(_) => None,
+                Err(_) => Some(
+                    client
+                        .presets()
+                        .await?
+                        .into_iter()
+                        .find(|p| p.name.eq_ignore_ascii_case(&agent))
+                        .with_context(|| format!("`{agent}` não é um agent (claude, codex, omp) nem um preset"))?,
+                ),
+            };
             let task = client
                 .submit(&TaskSpec {
-                    agent,
+                    agent: match &preset {
+                        Some(p) => p.agent,
+                        None => agent.parse().map_err(anyhow::Error::msg)?,
+                    },
                     prompt: prompt.join(" "),
                     cwd,
                     role,
-                    model,
-                    autonomy,
-                    isolated: worktree,
+                    model: model.or_else(|| preset.as_ref().and_then(|p| p.model.clone())),
+                    effort: effort.or_else(|| preset.as_ref().and_then(|p| p.effort.clone())),
+                    autonomy: autonomy.or(preset.as_ref().map(|p| p.autonomy)).unwrap_or_default(),
+                    isolated: worktree || preset.as_ref().is_some_and(|p| p.isolated),
+                    source: None,
+                    preset_id: preset.as_ref().map(|p| p.id),
+                    instructions: None,
+                    delegates_to: None,
+                    max_cost_usd: None,
                 })
                 .await?;
             render::created(&task);
             if follow {
                 return follow_task(&client, task.id).await;
+            }
+        }
+        Command::Presets => {
+            for preset in client.presets().await? {
+                render::preset(&preset);
             }
         }
         Command::Ps { all, limit } => {

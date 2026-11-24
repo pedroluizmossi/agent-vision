@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, api, type AgentInfo, type ModelInfo, type Project, type Task, type TaskEvent } from "@/api";
+import { ApiError, api, type AgentInfo, type ModelInfo, type Preset, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
 
 const task: Task = {
@@ -24,6 +24,22 @@ const task: Task = {
   summary: "Há um arquivo.",
   retry_of: null,
   turns: 1,
+};
+
+const reviewer: Preset = {
+  id: "preset-revisor",
+  name: "Revisor",
+  description: "Revisa um diff em busca de bugs",
+  agent: "codex",
+  model: "gpt-6.2-sol",
+  effort: "high",
+  autonomy: "read_only",
+  isolated: false,
+  instructions: "Comece com APROVADO ou MUDANÇAS NECESSÁRIAS.",
+  delegates_to: [],
+  max_cost_usd: null,
+  created_at: "2026-11-24T00:00:00Z",
+  updated_at: "2026-11-24T00:00:00Z",
 };
 
 const project: Project = {
@@ -71,15 +87,17 @@ beforeEach(() => {
     if (id === task.id) return task;
     throw new ApiError("tarefa não encontrada", 404);
   });
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskTree").mockResolvedValue([task]);
+  vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "events").mockResolvedValue(events);
   vi.spyOn(api, "agents").mockResolvedValue(agents);
   const model = (id: string, name: string, extra: Partial<ModelInfo> = {}): ModelInfo =>
-    ({ id, name, description: null, provider: null, default: false, ...extra });
+    ({ id, name, description: null, provider: null, default: false, efforts: [], default_effort: null, ...extra });
   vi.spyOn(api, "models").mockImplementation(async (kind) => ({
     claude_code: [model("sonnet", "Sonnet 5.5", { default: true, description: "Rápido" })],
-    codex: [model("gpt-6.2-sol", "GPT-6.2-Sol")],
+    codex: [model("gpt-6.2-sol", "GPT-6.2-Sol", { efforts: ["low", "high"], default_effort: "low" })],
     omp: [
       model("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", { provider: "anthropic" }),
       model("openai-codex/gpt-6.2-sol", "GPT-6.2-Sol", { provider: "openai-codex" }),
@@ -216,13 +234,13 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   await screen.findByRole("radio", { name: /Oh My Pi/ });
 
   const dialogLabels = visible().map((entry) => entry.label);
-  for (const label of ["Agent", "Função", "Modelo", "Projeto", "Autonomia", "Instruções"]) {
+  for (const label of ["Agent", "Preset ou função", "Modelo", "Esforço", "Projeto", "Autonomia", "Instruções"]) {
     expect(dialogLabels, `${label} não aparece para o agent`).toContain(label);
   }
 
   await agent.act({ steps: [{ ref: "Agent", action: "setValue", args: ["omp"] }] });
   let model = screen.getByRole<HTMLInputElement>("combobox", { name: "Modelo" });
-  act(() => model.focus());
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar modelos" }));
   // As sugestões do Oh My Pi vêm agrupadas por provedor.
   const suggestions = await screen.findByRole("listbox", { name: "Modelo" });
   expect(within(suggestions).getAllByRole("group").map((g) => g.textContent)).toEqual([
@@ -230,13 +248,14 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
     expect.stringContaining("openai-codex"),
   ]);
   fireEvent.click(await screen.findByRole("option", { name: "GPT-6.2-Sol (openai-codex/gpt-6.2-sol)" }));
-  expect(model.value).toBe("openai-codex/gpt-6.2-sol");
-  expect(screen.getByText("GPT-6.2-Sol", { selector: "p" })).toBeTruthy();
+  // O campo mostra o nome amigável; o id fica logo abaixo.
+  expect(model.value).toBe("GPT-6.2-Sol");
+  expect(screen.getByText("openai-codex/gpt-6.2-sol", { selector: "p" })).toBeTruthy();
 
   const fill = await agent.act({
     steps: [
       { ref: "Agent", action: "setValue", args: ["codex"] },
-      { ref: "Função", action: "setValue", args: ["testador"] },
+      { ref: "Preset ou função", action: "setValue", args: ["testador"] },
       { ref: "Autonomia", action: "setValue", args: ["read_only"] },
       { ref: "Instruções", action: "setValue", args: ["rode os testes"] },
     ],
@@ -244,9 +263,11 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   expect(fill.ok, fill.error?.message).toBe(true);
   model = screen.getByRole<HTMLInputElement>("combobox", { name: "Modelo" });
   expect(model.value).toBe("");
-  act(() => model.focus());
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar modelos" }));
   fireEvent.click(await screen.findByRole("option", { name: "GPT-6.2-Sol (gpt-6.2-sol)" }));
-  expect(model.value).toBe("gpt-6.2-sol");
+  expect(model.value).toBe("GPT-6.2-Sol");
+  const effort = await agent.act({ steps: [{ ref: "Esforço", action: "setValue", args: ["high"] }] });
+  expect(effort.ok, effort.error?.message).toBe(true);
   expect(screen.queryByRole("option", { name: "GPT-6.2-Sol (openai-codex/gpt-6.2-sol)" })).toBeNull();
 
   const press = { steps: [{ ref: "Delegar tarefa", action: "press", args: ["Delegar"] }] };
@@ -264,11 +285,129 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
       prompt: "rode os testes",
       cwd: project.path,
       role: "testador",
+      preset_id: null,
       model: "gpt-6.2-sol",
+      effort: "high",
       autonomy: "read_only",
       isolated: false,
+      source: null,
     }),
   );
+});
+
+test("escolher um preset preenche a delegação e vai com a tarefa", async () => {
+  renderApp();
+  await screen.findByText("Há um arquivo.");
+  const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...task, id: "novo", status: "queued", role: "Revisor" });
+  approve = true;
+  await act(async () => {
+    const opened = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press" }] });
+    expect(opened.ok, opened.error?.message).toBe(true);
+  });
+  await screen.findByRole("dialog", { name: "Delegar tarefa" });
+  await screen.findByRole("radio", { name: /Codex/ });
+
+  // O nome do preset, em qualquer caixa, traz a configuração dele para o formulário.
+  await act(async () => {
+    const fill = await agent.act({
+      steps: [
+        { ref: "Preset ou função", action: "setValue", args: ["revisor"] },
+        { ref: "Instruções", action: "setValue", args: ["revise o diff"] },
+      ],
+    });
+    expect(fill.ok, fill.error?.message).toBe(true);
+  });
+  expect(screen.getByText(/Preset Revisor: as instruções e os limites dele vão com a tarefa/)).toBeTruthy();
+  expect(screen.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe("true");
+  // O nome amigável aparece quando o catálogo do agent do preset carrega.
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Modelo" }).value).toBe("GPT-6.2-Sol"),
+  );
+
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press", args: ["Delegar"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      agent: "codex",
+      role: null,
+      preset_id: "preset-revisor",
+      model: "gpt-6.2-sol",
+      effort: "high",
+      autonomy: "read_only",
+    })),
+  );
+});
+
+test("presets são criados e editados no diálogo próprio", async () => {
+  const created = vi.spyOn(api, "createPreset").mockImplementation(async (input) => ({
+    ...input, id: "novo", created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
+  }));
+  const updated = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...reviewer, ...input, id }));
+  renderApp();
+  // O botão só libera com o daemon conectado.
+  const trigger = await screen.findByRole<HTMLButtonElement>("button", { name: "Presets de agent" });
+  await waitFor(() => expect(trigger.disabled).toBe(false));
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole("dialog", { name: "Presets de agent" });
+
+  // Abre no primeiro preset, já com os valores dele.
+  const name = await within(dialog).findByRole<HTMLInputElement>("textbox", { name: "Nome" });
+  await waitFor(() => expect(name.value).toBe("Revisor"));
+  // Modelo e esforço usam o catálogo da CLI, como no diálogo de delegar.
+  await waitFor(() =>
+    expect(within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Modelo" }).value).toBe("GPT-6.2-Sol"),
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "Mostrar modelos" }));
+  expect(await screen.findByRole("option", { name: "GPT-6.2-Sol (gpt-6.2-sol)" })).toBeTruthy();
+  fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Modelo" }), { key: "Escape" });
+  fireEvent.input(within(dialog).getByRole("textbox", { name: "Teto de custo (US$)" }), { target: { value: "2,5" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Salvar preset" }));
+  await waitFor(() =>
+    expect(updated).toHaveBeenCalledWith(
+      "preset-revisor",
+      expect.objectContaining({ name: "Revisor", model: "gpt-6.2-sol", effort: "high", max_cost_usd: 2.5 }),
+    ),
+  );
+
+  // Um preset novo pode delegar para os que já existem.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Novo preset" }));
+  await waitFor(() => expect(within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Nome" }).value).toBe(""));
+  fireEvent.input(within(dialog).getByRole("textbox", { name: "Nome" }), { target: { value: "Chefe" } });
+  fireEvent.input(within(dialog).getByRole("textbox", { name: "Instruções" }), { target: { value: "Divida o trabalho." } });
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: "Revisor" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Criar preset" }));
+  await waitFor(() =>
+    expect(created).toHaveBeenCalledWith(expect.objectContaining({
+      name: "Chefe",
+      instructions: "Divida o trabalho.",
+      delegates_to: ["preset-revisor"],
+      max_cost_usd: null,
+    })),
+  );
+});
+
+test("a tarefa mostra as subtarefas que delegou e o custo somado", async () => {
+  const child: Task = {
+    ...task, id: "filha", role: "implementador", prompt: "crie o arquivo", agent: "codex",
+    status: "running", finished_at: null, cost_usd: 0.2, parent_id: task.id, root_id: task.id,
+  };
+  const grandchild: Task = { ...child, id: "neta", role: "testador", cost_usd: 0.25, parent_id: child.id };
+  vi.spyOn(api, "tasks").mockResolvedValue([task, child]);
+  vi.spyOn(api, "taskTree").mockResolvedValue([task, child, grandchild]);
+  renderApp();
+
+  // Só as diretas entram na lista; o custo soma a árvore inteira abaixo da tarefa.
+  const list = await screen.findByRole("list", { name: "Subtarefas delegadas por esta tarefa" });
+  const links = within(list).getAllByRole("link");
+  expect(links).toHaveLength(1);
+  expect(links[0].textContent).toContain("implementador");
+  expect(links[0].textContent).toContain("crie o arquivo");
+  expect(links[0].getAttribute("href")).toContain("/tasks/filha");
+  expect(screen.getByText("Custo com subtarefas").nextElementSibling?.textContent).toContain("0,50");
+  // Na barra lateral a subtarefa vem marcada.
+  expect(await screen.findByText("subtarefa")).toBeTruthy();
 });
 
 test("o que conta como sessão ativa segue a configuração", async () => {

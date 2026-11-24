@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createAgent } from "@ui-sdk/react/agent";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
+import { api, ApiError, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
 import { createAppRouter } from "@/router";
 
 const worktree: TaskWorktree = {
@@ -72,12 +73,13 @@ class FakeSocket {
 }
 
 beforeEach(() => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  // Os testes abrem o painel de arquivos pelo botão; o padrão (aberto) tem teste próprio.
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "tasks").mockResolvedValue([task]);
   vi.spyOn(api, "task").mockResolvedValue(task);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "events").mockResolvedValue([]);
@@ -205,4 +207,139 @@ test("isolamento fica indisponível fora de um repositório git", async () => {
   const dialog = await openDelegate();
   await within(dialog).findByText("Precisa de um repositório git com pelo menos um commit.");
   expect(within(dialog).getByRole<HTMLButtonElement>("switch", { name: "Isolar numa worktree" }).disabled).toBe(true);
+});
+
+test("abre o diff no editor ao lado da conversa, referencia linhas e resolve conflito antes de salvar", async () => {
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  const base = vi.spyOn(api, "taskFileBase").mockResolvedValue("export const titulo = \"antigo\";\n");
+  const read = vi.spyOn(api, "taskFile")
+    .mockResolvedValueOnce({ text: "primeira\nsegunda\n", revision: "rev1" })
+    .mockResolvedValue({ text: "mudança do agent\nsegunda\n", revision: "rev2" });
+  const save = vi.spyOn(api, "saveTaskFile")
+    .mockRejectedValueOnce(new ApiError("mudou", 409))
+    .mockResolvedValue({ text: "minha edição\nsegunda\n", revision: "rev3" });
+  const agent = createAgent();
+  renderApp();
+
+  const trigger = await screen.findByRole("button", { name: "Arquivos" });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => {
+    await agent.act({ steps: [{ action: "press", ref: "Arquivos" }] });
+  });
+  const files = screen.getByRole("complementary", { name: "Arquivos" });
+  fireEvent.click(await within(files).findByRole("button", { name: /src\/titulo.ts/ }));
+  // O arquivo abre numa aba do editor, que divide a tela com a conversa.
+  const panel = screen.getByRole("region", { name: "Arquivos abertos" });
+  expect(within(panel).getByRole("tab", { name: /titulo.ts/ }).getAttribute("aria-selected")).toBe("true");
+  expect(await within(panel).findByText('export const titulo = "antigo";')).toBeTruthy();
+  expect(base).toHaveBeenCalledWith(task.id, "src/titulo.ts");
+  expect(screen.getByRole("heading", { name: "Conversa" })).toBeTruthy();
+  fireEvent.click(within(panel).getByRole("button", { name: "Editar" }));
+  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  await waitFor(() => expect(editor.value).toBe("primeira\nsegunda\n"));
+  editor.setSelectionRange(9, 16);
+  fireEvent.click(within(panel).getByRole("button", { name: "Referenciar no chat" }));
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" }).value).toContain("src/titulo.ts:2");
+
+  fireEvent.input(editor, { target: { value: "minha edição\nsegunda\n" } });
+  fireEvent.keyDown(editor, { key: "s", ctrlKey: true });
+  expect(await within(panel).findByText("mudança do agent", { exact: false })).toBeTruthy();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(editor.value).toBe("minha edição\nsegunda\n");
+  fireEvent.click(within(panel).getByRole("button", { name: "Manter minha edição" }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Salvar arquivo" }));
+  await within(panel).findByText("Arquivo salvo");
+  expect(save.mock.calls).toEqual([
+    [task.id, "src/titulo.ts", { text: "minha edição\nsegunda\n", revision: "rev1" }],
+    [task.id, "src/titulo.ts", { text: "minha edição\nsegunda\n", revision: "rev2" }],
+  ]);
+});
+
+test("o painel de arquivos já vem aberto e a lista ocupa o painel até escolher um arquivo", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  renderApp();
+  const trigger = await screen.findByRole("button", { name: "Arquivos" });
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  const panel = screen.getByRole("complementary", { name: "Arquivos" });
+  expect(screen.getByRole("separator", { name: "Redimensionar painel de arquivos" })).toBeTruthy();
+  const list = within(panel).getByRole("tabpanel");
+  expect(list.className).toContain("flex-1");
+  expect(list.className).not.toContain("max-h");
+
+  fireEvent.click(trigger);
+  expect(screen.queryByRole("complementary", { name: "Arquivos" })).toBeNull();
+  expect(screen.queryByRole("separator", { name: "Redimensionar painel de arquivos" })).toBeNull();
+});
+
+test("carrega uma pasta da árvore ao expandir e abre o arquivo escolhido", async () => {
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  const list = vi.spyOn(api, "taskFiles").mockImplementation(async (_id, path) => ({
+    entries: path ? [{ name: "titulo.ts", directory: false }] : [{ name: "src", directory: true }],
+    truncated: false,
+  }));
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "texto do arquivo", revision: "rev1" });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
+  const panel = screen.getByRole("complementary", { name: "Arquivos" });
+  fireEvent.click(within(panel).getByRole("tab", { name: "Todos" }));
+  const folder = await within(panel).findByRole("treeitem", { name: "src" });
+  expect(list.mock.calls).toEqual([[task.id, ""]]);
+  fireEvent.click(within(folder).getByText("src"));
+  const file = await within(panel).findByRole("treeitem", { name: "titulo.ts" });
+  expect(list).toHaveBeenCalledWith(task.id, "src/");
+  fireEvent.click(within(file).getByText("titulo.ts"));
+  const opened = screen.getByRole("region", { name: "Arquivos abertos" });
+  const editor = await within(opened).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  expect(editor.value).toBe("texto do arquivo");
+
+  // Fechar a aba descarta o editor e devolve a tela toda à conversa.
+  fireEvent.click(within(opened).getByRole("button", { name: "Fechar titulo.ts" }));
+  expect(screen.queryByRole("region", { name: "Arquivos abertos" })).toBeNull();
+});
+
+test("mantém o painel, o arquivo em edição e a referência ao estreitar a janela", async () => {
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "original", revision: "rev1" });
+  const media = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal("matchMedia", () => media);
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
+  vi.spyOn(api, "taskFileBase").mockResolvedValue("antigo");
+  const panel = screen.getByRole("complementary", { name: "Arquivos" });
+  fireEvent.click(await within(panel).findByRole("button", { name: /src\/titulo.ts/ }));
+  const opened = screen.getByRole("region", { name: "Arquivos abertos" });
+  fireEvent.click(within(opened).getByRole("button", { name: "Editar" }));
+  const editor = await within(opened).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  fireEvent.input(editor, { target: { value: "edição pendente" } });
+  fireEvent.click(within(opened).getByRole("button", { name: "Referenciar no chat" }));
+
+  act(() => {
+    media.matches = false;
+    media.dispatchEvent(new Event("change"));
+  });
+  const narrowPanel = await screen.findByRole("complementary", { name: "Arquivos" });
+  expect(narrowPanel).not.toBe(panel);
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" }).value)
+    .toBe("edição pendente");
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" }).value).toContain("src/titulo.ts");
+});
+
+test.each([
+  ["vertical", "o editor fica acima da conversa", Node.DOCUMENT_POSITION_FOLLOWING],
+  ["horizontal", "o editor fica à direita da conversa", Node.DOCUMENT_POSITION_PRECEDING],
+  [undefined, "por padrão, lado a lado", Node.DOCUMENT_POSITION_PRECEDING],
+] as const)("divisão %s: %s", async (editorSplit, _desc, conversationPosition) => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: true, editorSplit }));
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  vi.spyOn(api, "taskFileBase").mockResolvedValue("antigo");
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "novo", revision: "rev1" });
+  renderApp();
+  const files = await screen.findByRole("complementary", { name: "Arquivos" });
+  fireEvent.click(await within(files).findByRole("button", { name: /src\/titulo.ts/ }));
+  const editor = screen.getByRole("region", { name: "Arquivos abertos" });
+  const handle = screen.getByRole("separator", { name: "Redimensionar editor" });
+  expect(handle.getAttribute("aria-orientation")).toBe(editorSplit === "vertical" ? "horizontal" : "vertical");
+  const conversation = screen.getByRole("heading", { name: "Conversa" });
+  expect(editor.compareDocumentPosition(conversation) & conversationPosition).toBeTruthy();
 });

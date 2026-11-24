@@ -1,0 +1,166 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api, type Project, type Task } from "@/api";
+import { readHomeLayout } from "@/lib/layout";
+import { createAppRouter } from "@/router";
+
+const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
+const task: Task = {
+  id: "11111111-2222-3333-4444-555555555555",
+  agent: "claude_code",
+  prompt: "faça algo",
+  cwd: project.path,
+  role: "implementador",
+  model: null,
+  autonomy: "edit",
+  status: "completed",
+  created_at: "2026-11-24T00:00:00Z",
+  started_at: "2026-11-24T00:00:00Z",
+  finished_at: "2026-11-24T00:00:05Z",
+  exit_code: 0,
+  session_id: null,
+  cost_usd: null,
+  summary: "Feito.",
+  retry_of: null,
+  turns: 1,
+};
+
+class FakeSocket {
+  onopen: (() => void) | null = null;
+  onmessage: ((m: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor() {
+    queueMicrotask(() => this.onopen?.());
+  }
+  close() {}
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.restoreAllMocks();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.spyOn(api, "tasks").mockResolvedValue([task]);
+  vi.spyOn(api, "task").mockResolvedValue(task);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "terminals").mockResolvedValue([]);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function renderApp(path = "/") {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+const savedHome = () => readHomeLayout(JSON.parse(localStorage.getItem("av.layout.home") ?? "null"));
+
+/** O jsdom não mede nada; o Resizable precisa de um tamanho para calcular o layout. */
+function measureLayout() {
+  const rect = { x: 0, y: 0, top: 0, left: 0, right: 1200, bottom: 800, width: 1200, height: 800, toJSON() {} };
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect as DOMRect);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        const size = [{ inlineSize: 1200, blockSize: 800 }];
+        const entry = { target, contentRect: rect, borderBoxSize: size, contentBoxSize: size };
+        this.callback([entry as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+}
+
+test("a lateral recolhe e volta pelo botão do cabeçalho, e tem alça para redimensionar", async () => {
+  measureLayout();
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  expect(screen.getByRole("separator", { name: "Redimensionar lateral" })).toBeTruthy();
+  const hide = screen.getByRole("button", { name: "Esconder lateral" });
+  expect(hide.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(hide);
+  const show = await screen.findByRole("button", { name: "Mostrar lateral" });
+  expect(show.getAttribute("aria-pressed")).toBe("false");
+  // O painel recolhido fica inerte (fora do foco e da árvore de acessibilidade), e o layout é salvo.
+  const panel = screen.getByRole("complementary", { name: "Projetos" }).closest("[data-slot=resizable-panel]")!;
+  await waitFor(() => expect(panel.hasAttribute("data-collapsed")).toBe(true));
+  expect(panel.hasAttribute("inert") || panel.getAttribute("aria-hidden") === "true").toBe(true);
+  expect(Object.keys(localStorage)).toContain("av.layout.shell");
+  fireEvent.click(show);
+  expect(await screen.findByRole("button", { name: "Esconder lateral" })).toBeTruthy();
+  await waitFor(() => expect(panel.hasAttribute("data-collapsed")).toBe(false));
+});
+
+test("os detalhes da tarefa recolhem e a escolha vale para as próximas", async () => {
+  renderApp(`/tasks/${task.id}`);
+  await screen.findByRole("heading", { name: "implementador" });
+  const details = document.getElementById("task-details")!;
+  expect(within(details).getByText("Diretório")).toBeTruthy();
+  const toggle = screen.getByRole("button", { name: "Ocultar detalhes" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(toggle);
+  expect(details.className).toBe("hidden");
+  expect(screen.getByRole("button", { name: "Mostrar detalhes" }).getAttribute("aria-expanded")).toBe("false");
+  expect(localStorage.getItem("av.layout.taskDetails")).toBe("false");
+});
+
+test("personalizar a visão geral esconde, move pelo teclado e restaura os blocos", async () => {
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  expect(screen.getByRole("region", { name: "Projetos" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
+  const editor = within(await screen.findByRole("group", { name: "Layout da visão geral" }));
+  const zone = (name: string) => within(editor.getByRole("list", { name }));
+  expect(zone("Topo").getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Resumo"]);
+  expect(zone("Coluna lateral").getAllByRole("listitem")).toHaveLength(2);
+
+  // Esconder Projetos.
+  fireEvent.click(editor.getByRole("button", { name: "Mostrar Projetos" }));
+  expect(editor.getByRole("button", { name: "Mostrar Projetos" }).getAttribute("aria-pressed")).toBe("false");
+  expect(savedHome().hidden).toEqual(["projects"]);
+
+  // Agents para a coluna principal: Espaço pega, seta para a esquerda muda de área, Espaço solta.
+  const agents = zone("Coluna lateral").getByText("Agents").closest<HTMLElement>("[role=listitem]")!;
+  agents.focus();
+  fireEvent.keyDown(agents, { key: " " });
+  fireEvent.keyDown(agents, { key: "ArrowLeft" });
+  // O bloco muda de lista e é remontado; o foco volta para ele logo depois.
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Agents"));
+  fireEvent.keyDown(document.activeElement!, { key: " " });
+  await waitFor(() => expect(savedHome().zones.main).toContain("agents"));
+  expect(savedHome().zones.side).toEqual(["projects"]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+  await screen.findByRole("region", { name: "Agents" });
+  expect(screen.queryByRole("region", { name: "Projetos" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Restaurar padrão" }));
+  fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+  expect(await screen.findByRole("region", { name: "Projetos" })).toBeTruthy();
+  expect(localStorage.getItem("av.layout.home")).toBe("null");
+});
+
+test("o layout salvo é conferido: ignora o que não conhece e repõe blocos que faltam", () => {
+  const layout = readHomeLayout({ zones: { top: ["agents", "x", "agents"], side: [] }, hidden: ["stats", "y"] });
+  expect(layout.zones.top).toEqual(["agents", "stats"]);
+  expect(layout.zones.main).toEqual(["active", "attention", "recent"]);
+  expect(layout.zones.side).toEqual(["projects"]);
+  expect(layout.hidden).toEqual(["stats"]);
+  expect(readHomeLayout("lixo").zones.top).toEqual(["stats"]);
+});

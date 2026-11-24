@@ -32,7 +32,7 @@ export function StatusBadge({ status, className }: { status: TaskStatus; classNa
       <span
         aria-hidden
         className={cx(
-          "size-2 rounded-full",
+          "size-2 rounded-pill",
           STATUS_BG[status],
           status === "running" && "animate-pulse motion-reduce:animate-none",
         )}
@@ -46,9 +46,9 @@ export function AgentChip({ agent }: { agent: AgentKind }) {
   return (
     <span
       data-brand={AGENT_BRAND[agent]}
-      className="text-brand border-brand/40 bg-brand/10 inline-flex items-center gap-1.5 rounded-full border px-2 py-px text-xs font-medium whitespace-nowrap"
+      className="text-brand border-brand/40 bg-brand/10 inline-flex items-center gap-1.5 rounded-pill border px-2 py-px text-xs font-medium whitespace-nowrap"
     >
-      <span aria-hidden className="bg-brand size-1.5 rounded-full" />
+      <span aria-hidden className="bg-brand size-1.5 rounded-pill" />
       {AGENT_LABEL[agent]}
     </span>
   );
@@ -56,5 +56,5 @@ export function AgentChip({ agent }: { agent: AgentKind }) {
 
 /** Bolinha com a cor da marca; decorativa, o texto ao lado dá o nome. */
 export function BrandDot({ brand, className }: { brand: Brand; className?: string }) {
-  return <span aria-hidden data-brand={brand} className={cx("bg-brand inline-block size-2 shrink-0 rounded-full", className)} />;
+  return <span aria-hidden data-brand={brand} className={cx("bg-brand inline-block size-2 shrink-0 rounded-pill", className)} />;
 }

@@ -5,11 +5,14 @@ pub mod adapters;
 mod cache;
 mod catalog;
 pub mod git;
+pub mod integrations;
 pub mod manager;
 pub mod model;
+pub mod orchestration;
+mod presets;
 pub mod store;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
-pub use manager::{Manager, ManagerError};
+pub use manager::{Delegation, Limits, Manager, ManagerError};
 pub use model::*;
 pub use store::Store;

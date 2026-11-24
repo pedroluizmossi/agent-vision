@@ -10,6 +10,8 @@ export const MOTIONS = ["system", "always", "never"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
 export const SESSION_ACTIVITY = ["recent", "terminal"] as const;
 export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
+/** Como o editor divide a área com a conversa: `vertical` empilha (editor em cima), `horizontal` põe lado a lado. */
+export const EDITOR_SPLITS = ["vertical", "horizontal"] as const;
 
 export type Theme = (typeof THEMES)[number];
 export type Preset = (typeof PRESETS)[number];
@@ -22,6 +24,7 @@ export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
 /** O que conta como sessão ativa: terminal aberto, ou também uso recente do histórico. */
 export type SessionActivity = (typeof SESSION_ACTIVITY)[number];
 export type CodeFontSize = (typeof CODE_FONT_SIZES)[number];
+export type EditorSplit = (typeof EDITOR_SPLITS)[number];
 export type LanguagePreference = "en" | "pt-BR" | "system";
 export type DefaultAutonomy = Exclude<Autonomy, "full">;
 
@@ -37,6 +40,9 @@ export type UserSettings = {
   activityIndicator: ActivityIndicator;
   sessionActivity: SessionActivity;
   notifications: boolean;
+  /** Painel de arquivos aberto ao entrar numa tarefa ou sessão. */
+  openFiles: boolean;
+  editorSplit: EditorSplit;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -56,6 +62,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   activityIndicator: "count",
   sessionActivity: "recent",
   notifications: true,
+  openFiles: true,
+  editorSplit: "horizontal",
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -99,6 +107,8 @@ export function loadUserSettings(): UserSettings {
     activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
     notifications: typeof values.notifications === "boolean" ? values.notifications : d.notifications,
+    openFiles: typeof values.openFiles === "boolean" ? values.openFiles : d.openFiles,
+    editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
   };

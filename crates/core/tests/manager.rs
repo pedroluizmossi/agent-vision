@@ -5,7 +5,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use av_core::{AgentKind, Autonomy, BusMessage, EventKind, Manager, Store, TaskSpec, TaskStatus};
+use av_core::{
+    AgentKind, Autonomy, BusMessage, EventKind, Manager, ProjectScope, Store, TaskFilter, TaskSpec,
+    TaskStatus,
+};
 use uuid::Uuid;
 
 /// Cria um executável que imita `claude -p --output-format stream-json`.
@@ -30,9 +33,19 @@ fn spec() -> TaskSpec {
         cwd: std::env::temp_dir().display().to_string(),
         role: Some("tester".into()),
         model: None,
+        effort: None,
         autonomy: Autonomy::ReadOnly,
         isolated: false,
+        source: None,
+        preset_id: None,
+        instructions: None,
+        delegates_to: None,
+        max_cost_usd: None,
     }
+}
+
+fn all() -> TaskFilter {
+    TaskFilter::default()
 }
 
 async fn wait_terminal(mgr: &Manager, id: Uuid) -> av_core::Task {
@@ -116,7 +129,7 @@ async fn retry_creates_linked_task() {
     assert_eq!(second.retry_of, Some(first.id));
     assert_eq!(second.spec.prompt, first.spec.prompt);
     wait_terminal(&mgr, second.id).await;
-    assert_eq!(mgr.list_tasks(10, None).unwrap().len(), 2);
+    assert_eq!(mgr.list_tasks(10, None, &all()).unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -128,6 +141,9 @@ async fn rejects_invalid_specs() {
     let mut empty = spec();
     empty.prompt = "  ".into();
     assert!(mgr.submit(empty).is_err());
+    let mut effort = spec();
+    effort.effort = Some("high\" -x".into());
+    assert!(mgr.submit(effort).is_err());
 }
 
 #[tokio::test]
@@ -210,15 +226,15 @@ async fn pages_tasks_from_newest_to_oldest() {
         ids.push(task.id);
     }
     ids.reverse();
-    let first = mgr.list_tasks(2, None).unwrap();
-    let second = mgr.list_tasks(2, Some(first[1].id)).unwrap();
-    let last = mgr.list_tasks(2, Some(second[1].id)).unwrap();
+    let first = mgr.list_tasks(2, None, &all()).unwrap();
+    let second = mgr.list_tasks(2, Some(first[1].id), &all()).unwrap();
+    let last = mgr.list_tasks(2, Some(second[1].id), &all()).unwrap();
     let seen: Vec<Uuid> = first.iter().chain(&second).chain(&last).map(|t| t.id).collect();
     assert_eq!(seen, ids);
-    assert!(mgr.list_tasks(2, Some(last[0].id)).unwrap().is_empty());
-    assert_eq!(mgr.task_counts().unwrap().completed, 5);
+    assert!(mgr.list_tasks(2, Some(last[0].id), &all()).unwrap().is_empty());
+    assert_eq!(mgr.task_counts(&all()).unwrap().completed, 5);
     assert!(matches!(
-        mgr.list_tasks(2, Some(Uuid::new_v4())),
+        mgr.list_tasks(2, Some(Uuid::new_v4()), &all()),
         Err(av_core::ManagerError::NotFound(_))
     ));
 }
@@ -353,5 +369,377 @@ async fn tarefa_isolada_fora_de_repositorio_e_recusada() {
     let mgr = manager(fake_claude(WRITES_FILE));
     let err = mgr.submit(TaskSpec { cwd: dir.display().to_string(), isolated: true, ..spec() });
     assert!(matches!(err, Err(av_core::ManagerError::Invalid(_))));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn filtra_tarefas_por_projeto_coluna_agent_e_texto() {
+    let project = git_project();
+    let nested = project.join("sub");
+    std::fs::create_dir_all(&nested).unwrap();
+    let outside = std::env::temp_dir().join(format!("av-fora-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&outside).unwrap();
+    let outside = outside.canonicalize().unwrap();
+
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let root = mgr.add_project(&project.display().to_string(), None).unwrap();
+    let sub = mgr.add_project(&nested.display().to_string(), None).unwrap();
+    let at = |dir: &std::path::Path, prompt: &str, isolated: bool| TaskSpec {
+        cwd: dir.display().to_string(),
+        prompt: prompt.into(),
+        isolated,
+        ..spec()
+    };
+    let mut ids = Vec::new();
+    for spec in [
+        at(&project, "corrigir o LOGIN", false),
+        at(&project, "isolada", true),
+        at(&nested, "no subprojeto", false),
+        at(&outside, "avulsa", false),
+    ] {
+        let task = mgr.submit(spec).unwrap();
+        wait_terminal(&mgr, task.id).await;
+        ids.push(task.id);
+    }
+    let [login, isolated, in_sub, loose] = ids[..] else { unreachable!() };
+    let list = |filter: TaskFilter| {
+        let mut ids: Vec<Uuid> = mgr.list_tasks(50, None, &filter).unwrap().iter().map(|t| t.id).collect();
+        ids.sort();
+        ids
+    };
+    let sorted = |mut v: Vec<Uuid>| {
+        v.sort();
+        v
+    };
+    let in_root = || TaskFilter { project: Some(ProjectScope::Project(root.id)), ..all() };
+
+    // O projeto pai não leva as tarefas do projeto cadastrado dentro dele.
+    assert_eq!(list(in_root()), sorted(vec![login, isolated]));
+    assert_eq!(list(TaskFilter { project: Some(ProjectScope::Project(sub.id)), ..all() }), vec![in_sub]);
+    assert!(list(TaskFilter { project: Some(ProjectScope::Outside), ..all() }).contains(&loose));
+    assert!(!list(TaskFilter { project: Some(ProjectScope::Outside), ..all() }).contains(&login));
+
+    // A coluna Em revisão é a concluída com a worktree ainda aberta.
+    assert_eq!(list(TaskFilter { review: Some(true), ..in_root() }), vec![isolated]);
+    let done = TaskFilter { status: Some(TaskStatus::Completed), review: Some(false), ..in_root() };
+    assert_eq!(list(done), vec![login]);
+    let counts = mgr.task_counts(&in_root()).unwrap();
+    assert_eq!((counts.completed, counts.review), (2, 1));
+
+    assert_eq!(list(TaskFilter { text: Some("login".into()), ..in_root() }), vec![login]);
+    assert!(list(TaskFilter { agent: Some(AgentKind::Codex), ..all() }).is_empty());
+    // Um período que já passou esconde o que terminou, menos o que aguarda revisão.
+    let future = chrono::Utc::now() + chrono::Duration::hours(1);
+    assert_eq!(list(TaskFilter { since: Some(future), ..in_root() }), vec![isolated]);
+
+    let missing = TaskFilter { project: Some(ProjectScope::Project(Uuid::new_v4())), ..all() };
+    assert!(matches!(mgr.list_tasks(10, None, &missing), Err(av_core::ManagerError::ProjectNotFound(_))));
+
+    // Mesclar tira a tarefa da revisão. A tarefa sem worktree escreveu o mesmo arquivo no projeto.
+    std::fs::remove_file(project.join("feito.txt")).unwrap();
+    mgr.merge_worktree(isolated).await.unwrap();
+    assert!(list(TaskFilter { review: Some(true), ..in_root() }).is_empty());
+
+    let events = mgr.events(login, None).unwrap();
+    let tail = mgr.tail_events(login, 2).unwrap();
+    assert_eq!(tail.iter().map(|e| e.seq).collect::<Vec<_>>(), events[events.len() - 2..].iter().map(|e| e.seq).collect::<Vec<_>>());
+
+    std::fs::remove_dir_all(project).unwrap();
+    std::fs::remove_dir_all(outside).unwrap();
+}
+
+// ------------------------------------------------------------- orquestração
+
+/// Com "espera" no prompt fica rodando; senão grava o prompt num arquivo e termina.
+const ORCHESTRATED: &str = r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"sess-o","model":"fake"}'
+case "$prompt" in
+  *espera*) sleep 30 ;;
+  *) echo "$prompt" > feito.txt ;;
+esac
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.25}'"#;
+
+fn delegation(prompt: &str) -> av_core::Delegation {
+    av_core::Delegation {
+        preset: None,
+        agent: Some(AgentKind::ClaudeCode),
+        prompt: prompt.into(),
+        role: None,
+        model: None,
+        effort: None,
+        autonomy: None,
+        isolated: None,
+    }
+}
+
+fn plain_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("av-plain-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+#[tokio::test]
+async fn subtarefa_entra_na_arvore_sem_passar_da_autonomia_do_pai() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    let edit = TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() };
+    let parent = mgr.submit(edit.clone()).unwrap();
+    assert_eq!((parent.parent_id, parent.root_id), (None, None));
+
+    let child = mgr
+        .delegate(parent.id, av_core::Delegation { autonomy: Some(Autonomy::Full), ..delegation("espera") })
+        .unwrap();
+    assert_eq!(child.parent_id, Some(parent.id));
+    assert_eq!(child.root_id, Some(parent.id));
+    assert_eq!(child.spec.autonomy, Autonomy::Edit, "não passa da autonomia do pai");
+    assert_eq!(child.spec.cwd, dir.display().to_string());
+    assert!(child.worktree.is_none(), "fora de um repositório roda na própria pasta");
+
+    // Segundo nível ainda pode; o terceiro não.
+    let grandchild = mgr.delegate(child.id, delegation("espera")).unwrap();
+    assert_eq!(grandchild.root_id, Some(parent.id));
+    assert!(matches!(mgr.delegate(grandchild.id, delegation("x")), Err(av_core::ManagerError::Invalid(_))));
+
+    let ids = |tasks: Vec<av_core::Task>| tasks.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(ids(mgr.tree(grandchild.id).unwrap()), [parent.id, child.id, grandchild.id]);
+    assert_eq!(ids(mgr.children(parent.id).unwrap()), [child.id]);
+
+    // Apagar com subtarefa rodando é recusado; cancelar o pai derruba a árvore inteira.
+    assert!(matches!(mgr.delete_task(parent.id), Err(av_core::ManagerError::Busy(_))));
+    mgr.cancel(parent.id).unwrap();
+    for id in [parent.id, child.id, grandchild.id] {
+        assert_eq!(wait_terminal(&mgr, id).await.status, TaskStatus::Cancelled);
+    }
+    // Parada, a tarefa não delega mais.
+    assert!(matches!(mgr.delegate(parent.id, delegation("x")), Err(av_core::ManagerError::Invalid(_))));
+
+    mgr.delete_task(parent.id).unwrap();
+    assert!(mgr.list_tasks(10, None, &all()).unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn limite_de_subtarefas_simultaneas() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    let limit = mgr.limits().max_active;
+    let children: Vec<_> = (0..limit).map(|_| mgr.delegate(parent.id, delegation("espera")).unwrap()).collect();
+    assert!(matches!(mgr.delegate(parent.id, delegation("espera")), Err(av_core::ManagerError::Invalid(_))));
+
+    // Quando uma termina, abre vaga.
+    mgr.cancel(children[0].id).unwrap();
+    wait_terminal(&mgr, children[0].id).await;
+    mgr.delegate(parent.id, delegation("espera")).unwrap();
+
+    // `wait_tasks` devolve o estado do momento quando o tempo acaba.
+    let waited = mgr.wait_tasks(&[children[0].id, children[1].id], Duration::from_millis(50)).await.unwrap();
+    assert_eq!(waited[0].status, TaskStatus::Cancelled);
+    assert!(!waited[1].status.is_terminal());
+
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn ferramentas_delegam_esperam_e_mesclam_na_worktree_do_pai() {
+    use av_core::orchestration::call;
+    use serde_json::json;
+
+    let project = git_project();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    // O pai também está isolado: a subtarefa parte da worktree dele e volta para ela.
+    let parent = mgr
+        .submit(TaskSpec {
+            prompt: "espera".into(),
+            cwd: project.display().to_string(),
+            autonomy: Autonomy::Edit,
+            isolated: true,
+            ..spec()
+        })
+        .unwrap();
+    let parent_dir = PathBuf::from(parent.worktree.clone().unwrap().dir);
+
+    let created = call(&mgr, parent.id, "delegate", &json!({ "agent": "claude", "prompt": "da subtarefa" }))
+        .await
+        .unwrap();
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+    let id = created["id"].as_str().unwrap().to_owned();
+    let child = mgr.get_task(id.parse().unwrap()).unwrap();
+    let child_wt = child.worktree.clone().expect("quem escreve roda isolado por padrão");
+    assert_eq!(child.spec.cwd, parent_dir.display().to_string());
+
+    let waited = call(&mgr, parent.id, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap();
+    let waited: serde_json::Value = serde_json::from_str(&waited).unwrap();
+    assert_eq!(waited["done"], true);
+    assert_eq!(waited["tasks"][0]["status"], "completed");
+
+    // Aceita o começo do id; o resultado traz o diff da worktree.
+    let result = call(&mgr, parent.id, "result", &json!({ "id": &id[..8] })).await.unwrap();
+    assert!(result.contains("feito.txt") && result.contains("+da subtarefa"), "{result}");
+
+    assert!(!parent_dir.join("feito.txt").exists());
+    call(&mgr, parent.id, "merge", &json!({ "id": id })).await.unwrap();
+    assert_eq!(std::fs::read_to_string(parent_dir.join("feito.txt")).unwrap(), "da subtarefa\n");
+    assert!(!project.join("feito.txt").exists(), "o projeto só muda quando o pai for mesclado");
+    assert!(!std::path::Path::new(&child_wt.path).exists());
+
+    // Uma tarefa não mexe em subtarefa que não é dela.
+    let other = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    assert!(call(&mgr, other.id, "result", &json!({ "id": id })).await.is_err());
+    assert!(call(&mgr, other.id, "wait", &json!({})).await.is_err());
+    assert!(call(&mgr, parent.id, "nao_existe", &json!({})).await.is_err());
+
+    for id in [parent.id, other.id] {
+        mgr.cancel(id).unwrap();
+        wait_terminal(&mgr, id).await;
+    }
+    mgr.delete_task(parent.id).unwrap();
+    std::fs::remove_dir_all(project).unwrap();
+}
+
+#[tokio::test]
+async fn so_quem_pode_escrever_recebe_as_ferramentas_de_orquestracao() {
+    // A CLI falsa devolve os próprios argumentos como resposta.
+    let bin = fake_claude(
+        r#"read prompt
+printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' "$(echo "$@" | tr -d '"\\')""#,
+    );
+    let mgr = manager(bin);
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
+
+    let edit = mgr.submit(TaskSpec { autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let args = wait_terminal(&mgr, edit.id).await.summary.unwrap();
+    assert!(args.contains(&format!("http://127.0.0.1:7317/mcp/{}", edit.id)), "{args}");
+    assert!(args.contains("--allowedTools mcp__agent_vision"), "{args}");
+
+    let read_only = mgr.submit(spec()).unwrap();
+    let args = wait_terminal(&mgr, read_only.id).await.summary.unwrap();
+    assert!(!args.contains("mcp"), "{args}");
+}
+
+// ------------------------------------------------------------------ presets
+
+fn preset_input(name: &str) -> av_core::PresetInput {
+    av_core::PresetInput {
+        name: name.into(),
+        description: "para testes".into(),
+        agent: AgentKind::ClaudeCode,
+        model: Some("  haiku ".into()),
+        effort: None,
+        autonomy: Autonomy::Edit,
+        isolated: false,
+        instructions: "Responda sempre em versos.".into(),
+        delegates_to: Vec::new(),
+        max_cost_usd: None,
+    }
+}
+
+#[tokio::test]
+async fn presets_vem_prontos_e_sao_validados() {
+    let mgr = manager(fake_claude("true"));
+    let starter = mgr.presets().unwrap();
+    let lead = starter.iter().find(|p| p.name == "Tech lead").expect("presets iniciais");
+    assert_eq!(lead.delegates_to.len(), 3);
+
+    let created = mgr.create_preset(preset_input("Poeta")).unwrap();
+    assert_eq!(created.model.as_deref(), Some("haiku"));
+    // Nome único sem diferenciar maiúsculas, e nunca igual ao de um agent.
+    assert!(matches!(mgr.create_preset(preset_input("poeta")), Err(av_core::ManagerError::Conflict(_))));
+    for bad in ["", "claude", "omp"] {
+        assert!(matches!(mgr.create_preset(preset_input(bad)), Err(av_core::ManagerError::Invalid(_))), "{bad}");
+    }
+    let to_self = av_core::PresetInput { delegates_to: vec![created.id], ..preset_input("Poeta") };
+    assert!(matches!(mgr.update_preset(created.id, to_self), Err(av_core::ManagerError::Invalid(_))));
+    let no_budget = av_core::PresetInput { max_cost_usd: Some(0.0), ..preset_input("Outro") };
+    assert!(matches!(mgr.create_preset(no_budget), Err(av_core::ManagerError::Invalid(_))));
+
+    // Apagar tira o preset da lista de quem delegava para ele.
+    let boss = mgr
+        .create_preset(av_core::PresetInput { delegates_to: vec![created.id], ..preset_input("Chefe") })
+        .unwrap();
+    mgr.delete_preset(created.id).unwrap();
+    let boss = mgr.presets().unwrap().into_iter().find(|p| p.id == boss.id).unwrap();
+    assert!(boss.delegates_to.is_empty());
+    assert!(matches!(mgr.delete_preset(created.id), Err(av_core::ManagerError::PresetNotFound(_))));
+}
+
+#[tokio::test]
+async fn tarefa_copia_o_preset_e_so_delega_para_quem_ele_libera() {
+    let dir = plain_dir();
+    // Devolve os argumentos como resposta e fica rodando se o prompt pedir.
+    let bin = fake_claude(
+        r#"read prompt
+case "$prompt" in *espera*) sleep 30 ;; esac
+printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","total_cost_usd":0.4}\n' "$(echo "$@" | tr -d '"\\' | tr '\n' ' ')""#,
+    );
+    let mgr = manager(bin);
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp");
+    let worker = mgr
+        .create_preset(av_core::PresetInput { max_cost_usd: Some(1.0), ..preset_input("Poeta") })
+        .unwrap();
+    let other = mgr.create_preset(preset_input("Crítico")).unwrap();
+    let boss = mgr
+        .create_preset(av_core::PresetInput { delegates_to: vec![worker.id], ..preset_input("Chefe") })
+        .unwrap();
+    let from = |preset: &av_core::Preset, prompt: &str| TaskSpec {
+        prompt: prompt.into(),
+        cwd: dir.display().to_string(),
+        autonomy: preset.autonomy,
+        role: Some("ignorada".into()),
+        preset_id: Some(preset.id),
+        ..spec()
+    };
+
+    // A função vira o nome do preset; instruções e teto vão para a CLI.
+    let solo = mgr.submit(from(&worker, "oi")).unwrap();
+    assert_eq!(solo.spec.role.as_deref(), Some("Poeta"));
+    assert_eq!(solo.spec.delegates_to.as_deref(), Some(&[][..]));
+    let args = wait_terminal(&mgr, solo.id).await.summary.unwrap();
+    assert!(args.contains("Responda sempre em versos."), "{args}");
+    assert!(args.contains("--max-budget-usd 1.0000"), "{args}");
+    assert!(!args.contains("mcp"), "preset sem ninguém para delegar não recebe as ferramentas: {args}");
+
+    // Editar o preset não muda a tarefa; no turno seguinte o teto já desconta o gasto.
+    mgr.update_preset(worker.id, av_core::PresetInput { instructions: "Outra coisa.".into(), max_cost_usd: Some(0.5), ..preset_input("Poeta") }).unwrap();
+    assert_eq!(mgr.get_task(solo.id).unwrap().spec.max_cost_usd, Some(1.0));
+
+    // O chefe só delega para o preset liberado, e a subtarefa sai com a configuração dele.
+    let parent = mgr.submit(from(&boss, "espera")).unwrap();
+    let by_name = |name: &str| av_core::Delegation { preset: Some(name.into()), agent: None, ..delegation("oi") };
+    let child = mgr.delegate(parent.id, by_name("poeta")).unwrap();
+    assert_eq!(child.spec.preset_id, Some(worker.id));
+    assert_eq!(child.spec.role.as_deref(), Some("Poeta"));
+    assert_eq!(child.spec.model.as_deref(), Some("haiku"));
+    assert_eq!(child.spec.instructions.as_deref(), Some("Outra coisa."));
+    assert!(child.worktree.is_none());
+    assert!(matches!(mgr.delegate(parent.id, by_name("Crítico")), Err(av_core::ManagerError::Invalid(_))));
+    assert!(matches!(mgr.delegate(parent.id, delegation("oi")), Err(av_core::ManagerError::Invalid(_))));
+    assert_eq!(mgr.delegable_presets(&parent).unwrap().len(), 1);
+
+    // Tarefa livre delega para qualquer preset ou agent; preset desconhecido é recusado.
+    let free = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    assert_eq!(mgr.delegate(free.id, by_name("Crítico")).unwrap().spec.preset_id, Some(other.id));
+    mgr.delegate(free.id, delegation("oi")).unwrap();
+    assert!(matches!(mgr.delegate(free.id, by_name("ninguém")), Err(av_core::ManagerError::Invalid(_))));
+    assert!(matches!(mgr.submit(TaskSpec { preset_id: Some(Uuid::new_v4()), ..spec() }), Err(av_core::ManagerError::PresetNotFound(_))));
+
+    // Apagado o preset, o reenvio usa o que a tarefa tinha copiado.
+    mgr.delete_preset(worker.id).unwrap();
+    let again = mgr.retry(solo.id).unwrap();
+    assert_eq!((again.spec.preset_id, again.spec.role.as_deref()), (None, Some("Poeta")));
+    assert_eq!(again.spec.instructions.as_deref(), Some("Responda sempre em versos."));
+
+    for id in [parent.id, free.id] {
+        mgr.cancel(id).unwrap();
+        wait_terminal(&mgr, id).await;
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

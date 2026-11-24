@@ -1,6 +1,8 @@
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 import { resetSidebarState } from "@/lib/sidebar-state";
+
+vi.mock("@/components/CodeEditor", () => import("./code-editor-stub"));
 
 // Lacunas do jsdom que os componentes do ui-sdk usam (ver skill ui-sdk, testing.md).
 HTMLElement.prototype.showPopover = function () {};

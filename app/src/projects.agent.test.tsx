@@ -37,7 +37,8 @@ let approve = false;
 const agent = createAgent({ allow: (step) => !step.confirm || approve });
 
 beforeEach(() => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  // Os testes abrem o painel de arquivos pelo botão; o padrão (aberto) tem teste próprio.
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
   approve = false;
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -48,7 +49,7 @@ beforeEach(() => {
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
   ]);
   vi.spyOn(api, "events").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
 });
 
 afterEach(() => {
@@ -273,4 +274,74 @@ test("a lateral lembra projetos, seções e a última tarefa ao reabrir o app", 
   fireEvent.click(screen.getByRole("button", { name: "Tarefas · 1" }));
   await waitFor(() => expect(screen.queryByRole("listbox", { name: "Tarefas — app" })).toBeNull());
   expect(JSON.parse(localStorage.getItem("av.sidebar")!).collapsed).toEqual({ "p1:tasks": true });
+});
+
+test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD e edição", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "projects").mockResolvedValue([
+    { ...project, id: "p0", name: "raiz", path: "/home/dev" },
+    project,
+  ]);
+  const session = {
+    id: "s1", agent: "claude_code", title: "sessão local", cwd: `${project.path}/src`, updated_at_ms: 0, archived: false,
+  };
+  vi.stubGlobal("__TAURI__", {
+    core: {
+      invoke: vi.fn(async (command: string) =>
+        command === "list_sessions" ? { sessions: [session], unreadable: 0 } : []),
+    },
+  });
+  const changes = vi.spyOn(api, "projectChanges").mockResolvedValue({
+    files: [{
+      path: "src/main.ts", old_path: null, change: "modified", additions: 1, deletions: 1,
+      binary: false, truncated: false, patch: "@@ -1 +1 @@\n-antes\n+depois\n",
+    }],
+    omitted: 0, additions: 1, deletions: 1, target_branch: "main",
+  });
+  vi.spyOn(api, "projectFile").mockResolvedValue({ text: "depois\n", revision: "r1" });
+  const base = vi.spyOn(api, "projectFileBase").mockResolvedValue("antes\n");
+  const save = vi.spyOn(api, "saveProjectFile").mockResolvedValue({ text: "editado\n", revision: "r2" });
+  renderApp("/sessions/claude_code/s1");
+
+  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
+  const files = screen.getByRole("complementary", { name: "Arquivos" });
+  expect(within(files).getByText(project.path)).toBeTruthy();
+  fireEvent.click(await within(files).findByRole("button", { name: /src\/main.ts/ }));
+  expect(changes).toHaveBeenCalledWith("p1");
+  const panel = screen.getByRole("region", { name: "Arquivos abertos" });
+  expect(await within(panel).findByText("antes", { exact: false })).toBeTruthy();
+  expect(base).toHaveBeenCalledWith("p1", "src/main.ts");
+  // Sessão local não tem composer: não há onde referenciar o arquivo.
+  expect(within(panel).queryByRole("button", { name: "Referenciar no chat" })).toBeNull();
+
+  fireEvent.click(within(panel).getByRole("button", { name: "Editar" }));
+  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/main.ts" });
+  fireEvent.input(editor, { target: { value: "editado\n" } });
+  fireEvent.click(within(panel).getByRole("button", { name: "Salvar arquivo" }));
+  await within(panel).findByText("Arquivo salvo");
+  expect(save).toHaveBeenCalledWith("p1", "src/main.ts", { text: "editado\n", revision: "r1" });
+});
+
+test("sem repositório git, a sessão mostra o aviso e deixa navegar por Todos", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  const session = { id: "s1", agent: "claude_code", title: null, cwd: project.path, updated_at_ms: 0, archived: false };
+  vi.stubGlobal("__TAURI__", {
+    core: {
+      invoke: vi.fn(async (command: string) =>
+        command === "list_sessions" ? { sessions: [session], unreadable: 0 } : []),
+    },
+  });
+  vi.spyOn(api, "projectChanges").mockResolvedValue(null);
+  const list = vi.spyOn(api, "projectFiles").mockResolvedValue({
+    entries: [{ name: "README.md", directory: false }], truncated: false,
+  });
+  renderApp("/sessions/claude_code/s1");
+
+  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
+  const panel = screen.getByRole("complementary", { name: "Arquivos" });
+  expect(await within(panel).findByText(/não está num repositório git/)).toBeTruthy();
+  fireEvent.click(within(panel).getByRole("tab", { name: "Todos" }));
+  expect(await within(panel).findByRole("treeitem", { name: "README.md" })).toBeTruthy();
+  expect(list).toHaveBeenCalledWith("p1", "");
 });

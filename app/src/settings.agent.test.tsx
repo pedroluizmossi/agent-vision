@@ -16,7 +16,7 @@ function renderApp() {
 
 function setupDaemon() {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
   vi.spyOn(api, "projects").mockResolvedValue([
     { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
   ]);
@@ -77,8 +77,12 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   openTab("Tarefas");
   await run(option("Agent padrão", "Oh My Pi"));
   await run(option("Autonomia padrão", "Somente leitura"));
+  await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
+  await run(option("Editor e conversa", "Empilhados"));
   await run({ ref: "Salvar configurações", action: "press" });
   expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
+  expect(JSON.parse(localStorage.getItem("av.settings")!).openFiles).toBe(false);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
   const appearance = {
     "data-av-theme": "dark",
     "data-av-preset": "contrast",
@@ -163,4 +167,58 @@ test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo
   fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("graphite"));
   expect(localStorage.getItem("av.settings")).toBeNull();
+});
+
+test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "codex", label: "Codex", binary: "codex", path: null, available: false },
+  ]);
+  const system = vi.spyOn(api, "system").mockResolvedValue({
+    version: "0.1.0",
+    addr: "127.0.0.1:7317",
+    pid: 4242,
+    executable: "/usr/bin/av",
+    started_at: "2026-11-24T05:00:00Z",
+    db_path: "/dados/agent-vision.db",
+    worktrees: "/dados/worktrees",
+    mcp_url: "http://127.0.0.1:7317/mcp",
+    limits: { max_depth: 2, max_active: 4, max_cost: null },
+  });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = await screen.findByRole("dialog", { name: "Configurações" });
+  // Só consulta o daemon quando a aba abre.
+  expect(system).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
+
+  const value = async (label: string) =>
+    (await within(dialog).findByText(label, { selector: "dt" })).nextElementSibling?.textContent;
+  expect(await value("Versão")).toBe("0.1.0");
+  expect(await value("Estado")).toBe("conectado");
+  expect(await value("Processo")).toBe("/usr/bin/av · PID 4242");
+  expect(await value("Banco de dados")).toBe("/dados/agent-vision.db");
+  expect(await value("Servidor MCP")).toBe("http://127.0.0.1:7317/mcp");
+  expect(await value("Subtarefas simultâneas")).toBe("4");
+  expect(await value("Teto de custo por árvore")).toBe("sem limite");
+
+  const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
+  expect(clis.textContent).toContain("/bin/claude");
+  expect(clis.textContent).toContain("codex não encontrado no PATH do daemon");
+});
+
+test("a aba Sistema avisa quando o daemon não responde", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "system").mockRejectedValue(new Error("sem conexão"));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = await screen.findByRole("dialog", { name: "Configurações" });
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
+  await waitFor(() =>
+    expect(within(dialog).getByText("Estado", { selector: "dt" }).nextElementSibling?.textContent).toBe("daemon offline"),
+  );
+  expect(within(dialog).queryByText("Versão")).toBeNull();
 });
