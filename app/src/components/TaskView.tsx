@@ -45,7 +45,7 @@ import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
-import { compareCandidates } from "@/lib/compare";
+import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import { cost, count, dateTime, duration, shortId } from "@/lib/format";
 import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
@@ -109,7 +109,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const worktreeClosed = worktree != null && worktree.state !== "active";
   const chatErrorKey = taskChatErrorKey(chat.error);
   const tree = useTaskTree(task).data ?? [];
-  const compareWith = compareCandidates(task, useTasks().data ?? [])[0];
+  const compareWith = compareCandidates(task, useTasks().data ?? []);
   const below = descendants(tree, task.id);
   // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
   const treeCost = below.reduce((sum, other) => sum + (other.cost_usd ?? 0), task.cost_usd ?? 0);
@@ -220,8 +220,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <PencilLineIcon aria-hidden /> {t("task.editRetry")}
               </Button>
               <FollowUpButton task={task} />
-              {compareWith && (
-                <Button render={<Link to="/compare" search={{ a: task.id, b: compareWith.id }} />}>
+              {compareWith.length > 0 && (
+                <Button render={<Link to="/compare" search={{ ids: [task.id, ...compareWith.map((c) => c.id)].slice(0, MAX_COMPARE).join(",") }} />}>
                   <ColumnsIcon aria-hidden /> {t("compare.open")}
                 </Button>
               )}

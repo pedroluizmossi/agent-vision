@@ -161,14 +161,13 @@ pub fn waiting(t: &Task) -> Option<String> {
     (!parts.is_empty()).then(|| format!("  {}", parts.join("; ")))
 }
 
-/// Depois de `av run --also`: os ids e o link do app que compara a primeira com cada outra.
+/// Depois de `av run --also`: o link do app que compara todas lado a lado (até quatro).
 pub fn compare_hint(tasks: &[Task]) -> String {
-    let Some((first, rest)) = tasks.split_first() else { return String::new() };
-    let mut out = String::new();
-    for other in rest {
-        out.push_str(&format!("compare no app: #/compare?a={}&b={}\n", first.id, other.id));
+    if tasks.len() < 2 {
+        return String::new();
     }
-    out
+    let ids: Vec<String> = tasks.iter().take(4).map(|t| t.id.to_string()).collect();
+    format!("compare no app: #/compare?ids={}\n", ids.join(","))
 }
 
 /// Etiquetas de uma tarefa numa linha (`av label <id>` sem argumentos).
@@ -823,8 +822,7 @@ mod tests {
 
         let tasks = [t, task(2, None, TaskStatus::Queued, None, "p"), task(3, None, TaskStatus::Queued, None, "p")];
         let hint = compare_hint(&tasks);
-        assert_eq!(hint.lines().count(), 2);
-        assert!(hint.starts_with(&format!("compare no app: #/compare?a={}&b={}\n", tasks[0].id, tasks[1].id)));
+        assert_eq!(hint, format!("compare no app: #/compare?ids={},{},{}\n", tasks[0].id, tasks[1].id, tasks[2].id));
         assert_eq!(compare_hint(&tasks[..1]), "");
     }
 
