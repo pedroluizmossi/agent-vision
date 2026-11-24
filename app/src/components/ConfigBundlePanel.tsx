@@ -70,6 +70,9 @@ export function ConfigBundlePanel() {
           templates: report.templates_created + report.templates_updated,
           projects: report.projects_updated ?? 0,
         })}
+        {report && (report.label_rules_added !== undefined || report.favorites_added !== undefined) && (
+          <> {t("bundle.doneExtras", { rules: report.label_rules_added ?? 0, favorites: report.favorites_added ?? 0 })}</>
+        )}
       </div>
       {report && report.warnings.length > 0 && (
         <ul className="text-muted-fg list-disc ps-5 text-xs">

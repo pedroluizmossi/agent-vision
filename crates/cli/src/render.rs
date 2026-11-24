@@ -875,6 +875,7 @@ mod tests {
             templates_updated: 3,
             projects_updated: 0,
             warnings: vec!["projeto /x não existe aqui".into()],
+            ..Default::default()
         };
         assert_eq!(
             import_text(&report),
