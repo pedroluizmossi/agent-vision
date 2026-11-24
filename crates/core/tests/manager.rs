@@ -1257,7 +1257,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
     let updated = mgr
-        .update_project(project.id, Some(" app ".into()), Some("  Use pnpm, nunca npm.  ".into()))
+        .update_project(project.id, Some(" app ".into()), Some("  Use pnpm, nunca npm.  ".into()), None)
         .unwrap();
     assert_eq!((updated.name.as_str(), updated.instructions.as_str()), ("app", "Use pnpm, nunca npm."));
     assert_eq!(mgr.projects().unwrap()[0].instructions, "Use pnpm, nunca npm.");
@@ -1269,7 +1269,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     wait_terminal(&mgr, task.id).await;
     // Fora do projeto, nada muda.
     assert_eq!(mgr.submit(spec()).unwrap().spec.instructions, None);
-    assert!(matches!(mgr.update_project(project.id, Some(" ".into()), None), Err(av_core::ManagerError::Invalid(_))));
+    assert!(matches!(mgr.update_project(project.id, Some(" ".into()), None, None), Err(av_core::ManagerError::Invalid(_))));
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -1465,4 +1465,29 @@ async fn revisao_automatica_cria_subtarefa_com_o_diff() {
         mgr.submit(TaskSpec { review_with: Some(Uuid::new_v4()), ..spec() }),
         Err(av_core::ManagerError::PresetNotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn padroes_do_projeto_sao_salvos_e_validados() {
+    let mgr = manager(fake_claude("true"));
+    let dir = std::env::temp_dir().join(format!("av-padroes-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    let preset = mgr.create_preset(preset_input("Padrão do projeto")).unwrap();
+    let defaults = av_core::ProjectDefaults {
+        agent: Some(AgentKind::Codex),
+        preset_id: Some(preset.id),
+        autonomy: Some(Autonomy::ReadOnly),
+        isolated: Some(true),
+    };
+    let saved = mgr.update_project(project.id, None, None, Some(defaults.clone())).unwrap();
+    assert_eq!(saved.defaults, defaults);
+    assert_eq!(mgr.projects().unwrap()[0].defaults, defaults);
+    let bad = av_core::ProjectDefaults { preset_id: Some(Uuid::new_v4()), ..Default::default() };
+    assert!(matches!(mgr.update_project(project.id, None, None, Some(bad)), Err(av_core::ManagerError::PresetNotFound(_))));
+    let full = av_core::ProjectDefaults { autonomy: Some(Autonomy::Full), ..Default::default() };
+    assert!(matches!(mgr.update_project(project.id, None, None, Some(full)), Err(av_core::ManagerError::Invalid(_))));
+    let cleared = mgr.update_project(project.id, None, None, Some(Default::default())).unwrap();
+    assert!(cleared.defaults.is_empty());
+    std::fs::remove_dir_all(dir).ok();
 }

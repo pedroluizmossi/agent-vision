@@ -21,6 +21,7 @@ import {
   type IntegrationProvider,
   type IntegrationSettings,
   type PresetInput,
+  type ProjectDefaults,
   type TemplateInput,
   type Project,
   type Task,
@@ -622,7 +623,8 @@ export function useAddProject() {
 export function useUpdateProject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string }) => api.updateProject(id, body),
+    mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string; defaults?: ProjectDefaults }) =>
+      api.updateProject(id, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.projects }),
   });
 }

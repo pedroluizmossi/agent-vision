@@ -232,6 +232,15 @@ export interface Project {
   created_at: string;
   /** Contexto fixo que vai como instrução para toda tarefa nova do projeto. */
   instructions?: string;
+  /** O que o Delegar escolhe sozinho ao selecionar o projeto (espelha `ProjectDefaults`). */
+  defaults?: ProjectDefaults;
+}
+
+export interface ProjectDefaults {
+  agent?: AgentKind | null;
+  preset_id?: string | null;
+  autonomy?: Autonomy | null;
+  isolated?: boolean | null;
 }
 
 export type TaskCounts = Record<TaskStatus, number> & {
@@ -600,7 +609,7 @@ export const api = {
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
-  updateProject: (id: string, body: { name?: string; instructions?: string }) =>
+  updateProject: (id: string, body: { name?: string; instructions?: string; defaults?: ProjectDefaults }) =>
     request<Project>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),

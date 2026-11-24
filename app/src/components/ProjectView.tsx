@@ -14,6 +14,7 @@ import { AgentChip, StatusBadge } from "./StatusBadge";
 import { OpenInEditor } from "./OpenInEditor";
 import { StopAllButton } from "./StopAllButton";
 import { ProjectInstructions } from "./ProjectInstructions";
+import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectCommits } from "./ProjectCommits";
 
 /** Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. */
@@ -83,6 +84,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
       )}
 
       <ProjectInstructions project={project} />
+
+      <ProjectDefaultsForm project={project} />
 
       <ProjectCommits projectId={projectId} />
 

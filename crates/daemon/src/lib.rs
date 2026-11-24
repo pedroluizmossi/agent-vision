@@ -599,10 +599,11 @@ struct ProjectBody {
 struct ProjectUpdate {
     name: Option<String>,
     instructions: Option<String>,
+    defaults: Option<av_core::ProjectDefaults>,
 }
 
 async fn update_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<ProjectUpdate>) -> Response {
-    respond(s.manager.update_project(id, body.name, body.instructions))
+    respond(s.manager.update_project(id, body.name, body.instructions, body.defaults))
 }
 
 async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> Response {
