@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useCommand } from "@/lib/commands";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
+import { WebhookSettings } from "@/components/WebhookSettings";
 import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon, RefreshCwIcon, SettingsIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -304,6 +305,7 @@ export function SettingsDialog({
                   {t("settings.notifyTest")}
                 </Button>
               </div>
+              <WebhookSettings />
             </TabsPanel>
 
             <TabsPanel value="integrations"className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
