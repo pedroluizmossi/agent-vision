@@ -1,0 +1,96 @@
+import { useState } from "react";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { Button } from "@ui-sdk/react/button";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@ui-sdk/react/dialog";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { toast } from "@ui-sdk/react/toast";
+import { MessageSquareReplyIcon, SendIcon } from "lucide-react";
+import { AGENT_LABEL, api, type Task } from "@/api";
+import { money } from "@/lib/format";
+
+/** Texto inicial do comentário: o resultado da tarefa, para o usuário revisar antes de enviar. */
+export function defaultComment(task: Task, t: TFunction): string {
+  const lines = [
+    t("sourceComment.header", { agent: AGENT_LABEL[task.agent], status: t(`task.status.${task.status}`) }),
+    "",
+    task.summary?.trim() || t("sourceComment.noSummary"),
+  ];
+  const extra = [
+    task.worktree ? t("sourceComment.branch", { branch: task.worktree.branch }) : null,
+    task.cost_usd != null ? t("sourceComment.cost", { cost: money(task.cost_usd) }) : null,
+  ].filter(Boolean);
+  if (extra.length) lines.push("", extra.join(" · "));
+  return lines.join("\n");
+}
+
+export function SourceCommentDialog({ task }: { task: Task }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [body, setBody] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const source = task.source!;
+  const send = async () => {
+    setSending(true);
+    setError(null);
+    try {
+      await api.commentOnSource(task.id, body);
+      setOpen(false);
+      toast.success(t("sourceComment.sent", { title: source.title }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "");
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(next) => {
+      if (next) {
+        setBody(defaultComment(task, t));
+        setError(null);
+      }
+      setOpen(next);
+    }}>
+      <DialogTrigger>
+        <MessageSquareReplyIcon aria-hidden /> {t(`sourceComment.open.${source.provider}`)}
+      </DialogTrigger>
+      <DialogBackdrop />
+      <DialogContent className="flex w-[min(36rem,calc(100vw-2rem))] flex-col gap-4">
+        <form className="flex flex-col gap-4" onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}>
+          <div className="space-y-1">
+            <DialogTitle className="text-lg font-semibold">{t(`sourceComment.open.${source.provider}`)}</DialogTitle>
+            <DialogDescription className="text-muted-fg text-sm">
+              {t("sourceComment.description", { title: source.title })}
+            </DialogDescription>
+          </div>
+          <Field invalid={error != null}>
+            <FieldLabel>{t("sourceComment.body")}</FieldLabel>
+            <Textarea rows={8} value={body} onValueChange={setBody} submitShortcut="mod+enter" required />
+            {error !== null
+              ? <FieldError match>{error || t("sourceComment.error")}</FieldError>
+              : <FieldDescription>{t("sourceComment.hint")}</FieldDescription>}
+          </Field>
+          <div className="flex justify-end gap-2">
+            <DialogClose>{t("projects.cancel")}</DialogClose>
+            <Button type="submit" disabled={sending || !body.trim()} className="bg-primary text-primary-fg border-primary">
+              <SendIcon aria-hidden /> {t("sourceComment.send")}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

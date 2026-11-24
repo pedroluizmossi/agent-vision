@@ -131,3 +131,33 @@ pub(crate) async fn work_item(
         Err(e) => integration_error(e),
     }
 }
+
+#[derive(Deserialize)]
+pub(crate) struct CommentBody {
+    body: String,
+}
+
+/// Comenta na issue ou work item de onde a tarefa saiu (o resultado, editado pelo usuário).
+pub(crate) async fn comment_on_source(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<CommentBody>,
+) -> Response {
+    let task = match s.manager.get_task(id) {
+        Ok(task) => task,
+        Err(e) => return manager_error(e),
+    };
+    let Some(source) = task.spec.source.clone() else {
+        return error(StatusCode::BAD_REQUEST, "a tarefa não saiu de uma issue nem de um work item");
+    };
+    let settings = match s.manager.integration_settings() {
+        Ok(settings) => settings,
+        Err(e) => return manager_error(e),
+    };
+    // A fonte vale para a pasta do projeto: a mesma regra de quando o item foi escolhido.
+    let path = PathBuf::from(&task.spec.cwd);
+    match s.integrations.comment(path, source.provider, &settings, &source.id, &body.body).await {
+        Ok(()) => Json(json!({ "ok": true, "url": source.url })).into_response(),
+        Err(e) => integration_error(e),
+    }
+}

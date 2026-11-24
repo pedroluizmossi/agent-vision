@@ -164,6 +164,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
+        .route("/api/tasks/{id}/source/comment", post(integrations::comment_on_source))
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/export", get(export_task))
         .route("/api/tasks/{id}/tree", get(task_tree))
@@ -990,6 +991,8 @@ mod tests {
         assert_eq!(call(&app, Method::POST, &annotate, Some(json!({ "pinned": true }))).await.0, StatusCode::NOT_FOUND);
         let (status, report) = call(&app, Method::GET, "/api/worktrees", None).await;
         assert_eq!((status, report["open"].clone()), (StatusCode::OK, json!([])));
+        let comment = format!("/api/tasks/{}/source/comment", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &comment, Some(json!({ "body": "oi" }))).await.0, StatusCode::NOT_FOUND);
         let run = format!("/api/templates/{}/run", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &run, None).await.0, StatusCode::NOT_FOUND);
     }

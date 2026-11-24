@@ -79,8 +79,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   A configuração (`IntegrationSettings`, tela Configurações → Integrações) fica na tabela
   `settings` do SQLite; `sources` decide quais valem para um projeto (GitHub pelo remote, Azure
   DevOps pelo board configurado ou pelo remote). Chamam as CLIs `gh`/`az`, que já têm o login do
-  usuário; o daemon não guarda tokens. Por ora só leem issues/work items (`TaskSpec.source` guarda
-  a origem). Um serviço novo é uma variante em `Provider`/`Source` e uma implementação de
+  usuário; o daemon não guarda tokens. Leem issues/work items (`TaskSpec.source` guarda a origem) e
+  comentam neles (`Integration::comment`, `POST /api/tasks/{id}/source/comment`, `SourceCommentDialog`). Um serviço novo é uma variante em `Provider`/`Source` e uma implementação de
   `Integration`.
 - `tests/manager.rs`: testes de integração com uma CLI falsa (script shell) via
   `Manager::with_binaries` e `Store::in_memory()`.
