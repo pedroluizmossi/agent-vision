@@ -64,7 +64,7 @@ test("filtra por agent e estado, mostra a contagem, guarda na URL, limpa e expor
   fireEvent.click(statuses.getByRole("button", { name: "Falhou" }));
   await waitFor(() => expect(visible()).toEqual(["codex falhou"]));
   expect(screen.getByText("1 de 3 tarefas")).toBeTruthy();
-  expect(screen.getByText("A CLI não está logada.")).toBeTruthy();
+  expect(within(screen.getByRole("table")).getByText("A CLI não está logada.")).toBeTruthy();
   expect(router.state.location.search).toMatchObject({ agent: "codex", status: "failed" });
 
   fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
