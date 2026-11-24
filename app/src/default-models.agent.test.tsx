@@ -1,0 +1,57 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import { api } from "@/api";
+import { loadUserSettings } from "@/lib/user-settings";
+import { createAppRouter } from "@/router";
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+test("modelos padrão por agent são validados ao ler", () => {
+  localStorage.setItem("av.settings", JSON.stringify({ defaultModels: { codex: " gpt-6.2-sol ", outro: "x", omp: 3, claude_code: "" } }));
+  expect(loadUserSettings().defaultModels).toEqual({ codex: "gpt-6.2-sol" });
+});
+
+test("modelo padrão do agent é salvo e preenchido no Delegar", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "templates").mockResolvedValue([]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+    { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
+  ]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", agent: "claude_code" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const settings = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(settings.getByRole("tab", { name: "Tarefas" }));
+  fireEvent.change(settings.getByRole("textbox", { name: "Codex" }), { target: { value: "gpt-6.2-sol" } });
+  fireEvent.click(settings.getByRole("button", { name: "Salvar configurações" }));
+  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.settings")!).defaultModels).toEqual({ codex: "gpt-6.2-sol" }));
+
+  const trigger = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  fireEvent.click(await dialog.findByRole("radio", { name: /Codex/ }));
+  await waitFor(() => expect(dialog.getByRole<HTMLInputElement>("combobox", { name: "Modelo" }).value).toBe("gpt-6.2-sol"));
+});

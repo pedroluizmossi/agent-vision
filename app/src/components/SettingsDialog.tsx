@@ -251,6 +251,28 @@ export function SettingsDialog({
                 options={Object.entries(AGENT_LABEL)}
                 onChange={(v) => isAgentKind(v) && set("agent", v)}
               />
+              <fieldset className="flex flex-col gap-2">
+                <legend className="mb-1 text-sm">{t("settings.defaultModels")}</legend>
+                {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => (
+                  <Field key={agent}>
+                    <FieldLabel>{t("settings.defaultModelFor", { agent: AGENT_LABEL[agent] })}</FieldLabel>
+                    <Input
+                      value={draft.defaultModels[agent] ?? ""}
+                      placeholder={t("settings.defaultModelCli")}
+                      onChange={(e) => {
+                        const value = e.currentTarget.value;
+                        setDraft((d) => {
+                          const models = { ...d.defaultModels };
+                          if (value.trim()) models[agent] = value.trim();
+                          else delete models[agent];
+                          return { ...d, defaultModels: models };
+                        });
+                      }}
+                    />
+                  </Field>
+                ))}
+                <p className="text-muted-fg text-xs">{t("settings.defaultModelsHint")}</p>
+              </fieldset>
               <Choice
                 label={t("settings.defaultAutonomy")}
                 description={t("settings.autonomyDescription")}
