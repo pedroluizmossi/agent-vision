@@ -60,7 +60,7 @@ import { OpenInEditor } from "./OpenInEditor";
 import { SourceCommentDialog } from "./SourceCommentDialog";
 import { runCommand } from "@/lib/commands";
 import { ReviewDialog } from "./ReviewDialog";
-import { OpenTerminalButton } from "./TerminalView";
+import { OpenTerminalButton } from "./OpenTerminalButton";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
 import { PinButton, TaskNotes } from "./TaskNotes";

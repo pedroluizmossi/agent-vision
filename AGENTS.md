@@ -173,6 +173,11 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
 - `src/lib/daemon.ts`: hooks TanStack Query (`useTasks` paginado com `TASK_PAGE`,
   `useProjects`, mutations). O WebSocket do daemon **só atualiza o cache** do Query; não crie
   estado paralelo.
+- Bundle: as telas secundárias (quadro, busca, comparar, ao vivo, tarefas, projeto, sessão, uso,
+  terminal) entram no `router.tsx` por `lazyScreen` (carregadas sob demanda); `OpenTerminalButton` fica
+  em arquivo próprio para não puxar o xterm. `vite.config.ts` separa as bibliotecas da abertura em
+  pedaços (`codeSplitting.groups`: react, tanstack, ui-sdk, i18n, markdown, html-parser); não ponha ali
+  o que só carrega sob demanda (Monaco, xterm, linguagens do Shiki), senão vira carga da abertura.
 - `src/router.tsx` + `router-search.ts`: TanStack Router com hash history (`#/` visão geral,
   `#/board` e `#/board/<projeto>` quadro, `#/tasks/<id>`, `#/sessions/<agent>/<id>`, `#/usage`, `#/live`, `#/tasks`, `#/projects/<id>`, `#/search?q=`, `#/compare?ids=` (`a`/`b` antigos ainda valem), `?filter=`).
 - `src/lib/task-chat.ts` + `transcript.ts`: cada tarefa é um chat do TanStack AI (`useChat`). O

@@ -4,7 +4,7 @@ import { FolderOpenIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import type { Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
-import { OpenTerminalButton } from "@/components/TerminalView";
+import { OpenTerminalButton } from "@/components/OpenTerminalButton";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { SessionExport } from "@/components/SessionExport";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";

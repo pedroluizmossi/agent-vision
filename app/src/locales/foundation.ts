@@ -1,4 +1,5 @@
 export const en = {
+  "router.loadingScreen": "Loading…",
   "settings.summaryTime": "Daily summary notification",
   "settings.summaryTimeDescription": "At this time, once a day, a notification sums up today's tasks (while the app is open).",
   "notify.summary": "Today in agent-vision",
@@ -302,6 +303,7 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "router.loadingScreen": "Carregando…",
   "settings.summaryTime": "Resumo do dia como notificação",
   "settings.summaryTimeDescription": "Nesse horário, uma vez por dia, uma notificação resume as tarefas de hoje (com o app aberto).",
   "notify.summary": "Hoje no agent-vision",

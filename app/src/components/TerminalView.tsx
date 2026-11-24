@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { RotateCcwIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { RotateCcwIcon, XIcon } from "lucide-react";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -9,7 +9,7 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, AGENT_LABEL, type TerminalInfo, type TerminalTarget } from "@/api";
+import { api, AGENT_LABEL, type TerminalInfo } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { colorResolver, currentAppearance, subscribeAppearance } from "@/lib/appearance";
 import { terminalsQuery, useCloseTerminal, useOpenTerminal } from "@/lib/terminals";
@@ -31,23 +31,6 @@ export function TerminalPage({ terminalId }: { terminalId: string }) {
     );
   }
   return <TerminalView terminal={terminal.data} />;
-}
-
-export function OpenTerminalButton({ target }: { target: TerminalTarget }) {
-  const { t } = useTranslation();
-  const open = useOpenTerminal();
-  return (
-    <Button
-      disabled={open.isPending}
-      onClick={() =>
-        open
-          .mutateAsync(target)
-          .catch((e: Error) => toast.error(t("terminal.openError"), { description: e.message }))
-      }
-    >
-      <SquareTerminalIcon /> {t("terminal.open")}
-    </Button>
-  );
 }
 
 function TerminalView({ terminal }: { terminal: TerminalInfo }) {
