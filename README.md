@@ -56,6 +56,9 @@ av show 1f81
 av kill 1f81
 av run claude "..." --timeout 30m      # encerra a CLI se o turno passar de 30 min
 av wait 1f81 9c2e --timeout 30m      # espera terminar: sai 0 se concluíram, 1 se alguma falhou, 2 no tempo
+av projects                              # projetos, com pausa e teto diário
+av pause .                               # pausa o projeto da pasta atual (ou nome, pasta, prefixo do id)
+av resume meu-app                        # retoma
 av start 1f81                         # tarefa na fila começa já (pula horário, anterior, pausa e vaga)
 av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão)
 av retry 1f81 -f                         # reenvia como tarefa nova

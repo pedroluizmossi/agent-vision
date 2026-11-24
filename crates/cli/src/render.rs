@@ -263,6 +263,23 @@ pub fn model(m: &av_core::ModelInfo) {
 }
 
 /// `model_name`: nome amigável do modelo, se o catálogo já for conhecido.
+/// Uma linha por projeto: nome, pasta e o que muda o envio (pausa, teto diário).
+pub fn project_line(p: &av_core::Project, color: bool) -> String {
+    let mut marks = Vec::new();
+    if p.paused {
+        marks.push("pausado".to_owned());
+    }
+    if let Some(max) = p.defaults.max_daily_cost {
+        marks.push(format!("teto US$ {max:.2}/dia"));
+    }
+    let marks = if marks.is_empty() { String::new() } else { format!("  [{}]", marks.join(", ")) };
+    if color {
+        format!("{}  {}{}", p.name.bold(), p.path.dimmed(), marks.yellow())
+    } else {
+        format!("{}  {}{marks}", p.name, p.path)
+    }
+}
+
 pub fn preset(p: &av_core::Preset) {
     let autonomy = match p.autonomy {
         av_core::Autonomy::ReadOnly => "read-only",
@@ -1510,5 +1527,17 @@ mod cli_tests {
         assert_eq!(lines[1], "testes  Codex · gpt-5  mono       000000ab  rode os testes");
         assert_eq!(lines[2], "x       Codex          (apagado)  000000cd  rode os testes");
         assert!(templates_text(&[], &[], &[], false).starts_with("nenhum modelo"));
+    }
+
+    #[test]
+    fn linha_do_projeto_mostra_pausa_e_teto() {
+        let mut project: av_core::Project = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::new_v4(), "name": "app", "path": "/w/app", "created_at": "2026-11-24T00:00:00Z"
+        }))
+        .unwrap();
+        assert_eq!(project_line(&project, false), "app  /w/app");
+        project.paused = true;
+        project.defaults.max_daily_cost = Some(5.0);
+        assert_eq!(project_line(&project, false), "app  /w/app  [pausado, teto US$ 5.00/dia]");
     }
 }
