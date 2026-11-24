@@ -173,6 +173,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/cancel-all", post(cancel_all))
         .route("/api/worktrees", get(worktrees))
         .route("/api/stats/usage", get(usage_stats))
+        .route("/api/stats/tools", get(tool_stats))
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
@@ -398,6 +399,10 @@ struct UsageQuery {
     /// Minutos do fuso do cliente em relação ao UTC (UTC-3 = -180).
     #[serde(default)]
     tz_offset: i32,
+}
+
+async fn tool_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
+    respond(s.manager.tool_usage(q.days.unwrap_or(30)))
 }
 
 async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
@@ -1080,6 +1085,7 @@ mod tests {
         assert_eq!(call(&app, Method::GET, "/api/search?q=login", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?days=7&tz_offset=-180", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
         let (status, body) = call(&app, Method::POST, "/api/templates", Some(json!({ "name": "", "agent": "codex", "prompt": "x" }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         let (status, report) = call(&app, Method::POST, "/api/tasks/prune", Some(json!({ "days": 30, "dry_run": true }))).await;

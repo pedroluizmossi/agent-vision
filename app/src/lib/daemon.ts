@@ -175,6 +175,10 @@ export function useSearch(q: string) {
   });
 }
 
+export function useToolUsage(days: number) {
+  return useQuery({ queryKey: ["tool-usage", days], queryFn: () => api.toolUsage(days), placeholderData: (previous) => previous });
+}
+
 export function useUsage(days: number) {
   return useQuery({ queryKey: keys.usage(days), queryFn: () => api.usage(days), placeholderData: (previous) => previous });
 }
