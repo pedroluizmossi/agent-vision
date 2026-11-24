@@ -9,7 +9,7 @@ import {
   RotateCcwIcon,
   SendIcon,
   SquareIcon,
-  Trash2Icon, PencilLineIcon } from "lucide-react";
+  Trash2Icon, PencilLineIcon, ColumnsIcon } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -43,7 +43,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree } from "@/lib/daemon";
+import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
+import { compareCandidates } from "@/lib/compare";
 import { cost, duration, shortId } from "@/lib/format";
 import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
@@ -98,6 +99,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const worktreeClosed = worktree != null && worktree.state !== "active";
   const chatErrorKey = taskChatErrorKey(chat.error);
   const tree = useTaskTree(task).data ?? [];
+  const compareWith = compareCandidates(task, useTasks().data ?? [])[0];
   const below = descendants(tree, task.id);
   // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
   const treeCost = below.reduce((sum, other) => sum + (other.cost_usd ?? 0), task.cost_usd ?? 0);
@@ -203,6 +205,11 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <Button onClick={() => runCommand("delegate", task)}>
                 <PencilLineIcon aria-hidden /> {t("task.editRetry")}
               </Button>
+              {compareWith && (
+                <Button render={<Link to="/compare" search={{ a: task.id, b: compareWith.id }} />}>
+                  <ColumnsIcon aria-hidden /> {t("compare.open")}
+                </Button>
+              )}
               {task.source && <SourceCommentDialog task={task} />}
               <ExportMenu task={task} />
               <DeleteTaskButton task={task} subtasks={below.length} />
