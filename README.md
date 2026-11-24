@@ -58,6 +58,13 @@ av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão
 av retry 1f81 -f                         # reenvia como tarefa nova
 av rm 1f81                               # apaga uma tarefa parada e o histórico dela
 av run claude -C ~/projeto -w "refatore o módulo X"   # isolada numa worktree (branch av/<id>)
+av diff 1f81                             # diff colorido da worktree contra o commit de partida
+av diff 1f81 --stat                      # só o resumo por arquivo
+av merge 1f81                            # mescla na branch atual do projeto e remove a worktree
+av discard 1f81                          # joga fora a worktree e a branch av/<id>
+av tree 1f81                             # árvore de delegação com status, custo e custo total
+av ps -a --json                          # --json em ps, show, tree, diff e logs (logs -f sai em JSONL)
+av logs 1f81 -f --json | jq .kind
 av presets                               # presets de agent disponíveis
 av run revisor -C ~/projeto "revise o último commit" -f   # usa um preset pelo nome
 ```

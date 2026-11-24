@@ -4,7 +4,9 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use av_core::{AgentInfo, AgentKind, BusMessage, ModelInfo, EventKind, Task, TaskEvent, TaskSpec, TaskStatus};
+use av_core::{
+    AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, Task, TaskEvent, TaskReview, TaskSpec, TaskStatus,
+};
 use futures_util::StreamExt;
 use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
@@ -163,6 +165,26 @@ impl Client {
 
     pub async fn retry(&self, id: Uuid) -> anyhow::Result<Task> {
         self.post(&format!("/tasks/{id}/retry"), None::<&()>).await
+    }
+
+    /// Árvore de delegação inteira a que a tarefa pertence (da raiz para baixo).
+    pub async fn tree(&self, id: Uuid) -> anyhow::Result<Vec<Task>> {
+        self.get(&format!("/tasks/{id}/tree")).await
+    }
+
+    /// O que a tarefa mudou na worktree em relação ao commit de onde partiu.
+    pub async fn review(&self, id: Uuid) -> anyhow::Result<TaskReview> {
+        self.get(&format!("/tasks/{id}/review")).await
+    }
+
+    /// Mescla o trabalho da worktree na branch atual do projeto e remove a worktree.
+    pub async fn merge_worktree(&self, id: Uuid) -> anyhow::Result<Task> {
+        self.post(&format!("/tasks/{id}/worktree/merge"), None::<&()>).await
+    }
+
+    /// Joga fora a worktree e a branch da tarefa.
+    pub async fn discard_worktree(&self, id: Uuid) -> anyhow::Result<Task> {
+        self.post(&format!("/tasks/{id}/worktree/discard"), None::<&()>).await
     }
 
     /// Aceita o UUID completo ou um prefixo único (como no `docker ps`).
