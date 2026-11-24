@@ -1004,13 +1004,21 @@ impl Manager {
     }
 
     /// Envia uma tarefa a partir do modelo, no projeto dele ou em `project`.
-    pub fn run_template(&self, id: Uuid, project: Option<Uuid>) -> Result<Task> {
+    pub fn run_template(
+        &self,
+        id: Uuid,
+        project: Option<Uuid>,
+        vars: &std::collections::HashMap<String, String>,
+    ) -> Result<Task> {
         let template = self
             .templates()?
             .into_iter()
             .find(|t| t.id == id)
             .ok_or(ManagerError::TemplateNotFound(id))?;
-        let input = template.input;
+        let mut input = template.input;
+        input.prompt = crate::template_vars::fill(&input.prompt, vars).map_err(|missing| {
+            ManagerError::Invalid(format!("faltam valores para: {}", missing.join(", ")))
+        })?;
         let project_id = project
             .or(input.project_id)
             .ok_or_else(|| ManagerError::Invalid("escolha um projeto para rodar o modelo".into()))?;

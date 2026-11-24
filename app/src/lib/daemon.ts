@@ -507,7 +507,8 @@ export function useDeleteTemplate() {
 export function useRunTemplate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, projectId }: { id: string; projectId?: string | null }) => api.runTemplate(id, projectId),
+    mutationFn: ({ id, projectId, vars }: { id: string; projectId?: string | null; vars?: Record<string, string> }) =>
+      api.runTemplate(id, projectId, vars),
     onSuccess: (task) => addTask(qc, task),
   });
 }

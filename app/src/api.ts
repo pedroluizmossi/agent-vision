@@ -561,8 +561,8 @@ export const api = {
     request<TaskTemplate>(`/templates/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteTemplate: (id: string) => request<void>(`/templates/${id}`, { method: "DELETE" }),
   /** Roda o modelo no projeto dele ou em `projectId`. */
-  runTemplate: (id: string, projectId?: string | null) =>
-    request<Task>(`/templates/${id}/run`, { method: "POST", body: JSON.stringify({ project_id: projectId ?? null }) }),
+  runTemplate: (id: string, projectId?: string | null, vars: Record<string, string> = {}) =>
+    request<Task>(`/templates/${id}/run`, { method: "POST", body: JSON.stringify({ project_id: projectId ?? null, vars }) }),
   /** Apaga (ou, com `dryRun`, conta) tarefas encerradas há mais de `days` dias. */
   prune: (days: number, includeReview: boolean, dryRun: boolean) =>
     request<PruneReport>("/tasks/prune", {

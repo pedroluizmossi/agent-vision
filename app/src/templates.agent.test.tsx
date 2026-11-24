@@ -133,6 +133,22 @@ test("usar modelo preenche o Delegar, e a paleta roda o modelo com um clique", a
   fireEvent.click(screen.getByRole("button", { name: "Paleta de comandos" }));
   const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
   fireEvent.click(await palette.findByRole("option", { name: "Rodar “Rodar testes”" }));
-  await waitFor(() => expect(run).toHaveBeenCalledWith("tpl1", "p1"));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("tpl1", "p1", undefined));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${started.id}`));
+});
+
+test("modelo com variáveis pede os valores antes de rodar", async () => {
+  setup([{ ...template, prompt: "revise {{arquivo}} com foco em {{foco}}" }]);
+  const run = vi.spyOn(api, "runTemplate").mockResolvedValue(started);
+  fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  fireEvent.click(await palette.findByRole("option", { name: "Rodar “Rodar testes”" }));
+  const vars = within(await screen.findByRole("dialog", { name: "Rodar “Rodar testes”" }));
+  expect(run).not.toHaveBeenCalled();
+  const runButton = vars.getByRole("button", { name: "Rodar" });
+  expect(runButton).toHaveProperty("disabled", true);
+  fireEvent.change(vars.getByRole("textbox", { name: "arquivo" }), { target: { value: "src/a.ts" } });
+  fireEvent.change(vars.getByRole("textbox", { name: "foco" }), { target: { value: "erros" } });
+  fireEvent.click(runButton);
+  await waitFor(() => expect(run).toHaveBeenCalledWith("tpl1", "p1", { arquivo: "src/a.ts", foco: "erros" }));
 });

@@ -788,8 +788,8 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     ));
 
     // Sem projeto no modelo nem no pedido, não roda.
-    assert!(matches!(mgr.run_template(template.id, None), Err(av_core::ManagerError::Invalid(_))));
-    let task = mgr.run_template(template.id, Some(project.id)).unwrap();
+    assert!(matches!(mgr.run_template(template.id, None, &HashMap::new()), Err(av_core::ManagerError::Invalid(_))));
+    let task = mgr.run_template(template.id, Some(project.id), &HashMap::new()).unwrap();
     assert_eq!(task.spec.cwd, project.path);
     // O preset sumiu: a tarefa segue com a função livre.
     assert_eq!(task.spec.preset_id, None);
@@ -800,10 +800,10 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
         .save_template(Some(template.id), av_core::TemplateInput { project_id: Some(project.id), ..input })
         .unwrap();
     assert_eq!(updated.created_at, template.created_at);
-    assert_eq!(mgr.run_template(template.id, None).unwrap().spec.cwd, project.path);
+    assert_eq!(mgr.run_template(template.id, None, &HashMap::new()).unwrap().spec.cwd, project.path);
     mgr.delete_template(template.id).unwrap();
     assert!(mgr.templates().unwrap().is_empty());
-    assert!(matches!(mgr.run_template(template.id, None), Err(av_core::ManagerError::TemplateNotFound(_))));
+    assert!(matches!(mgr.run_template(template.id, None, &HashMap::new()), Err(av_core::ManagerError::TemplateNotFound(_))));
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -1532,5 +1532,33 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     let done = wait_terminal(&mgr, held.id).await;
     assert_eq!(done.status, TaskStatus::Completed);
     assert_eq!(done.waiting, None);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn modelo_com_variaveis_pede_os_valores_ao_rodar() {
+    let mgr = manager(fake_claude("read prompt\ntrue"));
+    let dir = std::env::temp_dir().join(format!("av-vars-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    let template = mgr
+        .save_template(None, av_core::TemplateInput {
+            name: "Revisar arquivo".into(),
+            agent: AgentKind::ClaudeCode,
+            prompt: "Revise {{arquivo}} com foco em {{foco}}".into(),
+            project_id: Some(project.id),
+            preset_id: None,
+            role: None,
+            model: None,
+            effort: None,
+            autonomy: Autonomy::ReadOnly,
+            isolated: false,
+        })
+        .unwrap();
+    let err = mgr.run_template(template.id, None, &HashMap::new()).unwrap_err().to_string();
+    assert!(err.contains("arquivo, foco"), "{err}");
+    let vars = HashMap::from([("arquivo".to_owned(), "src/a.rs".to_owned()), ("foco".to_owned(), "erros".to_owned())]);
+    let task = mgr.run_template(template.id, None, &vars).unwrap();
+    assert_eq!(task.spec.prompt, "Revise src/a.rs com foco em erros");
     std::fs::remove_dir_all(dir).ok();
 }

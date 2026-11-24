@@ -558,6 +558,9 @@ async fn delete_template(State(s): State<AppState>, Path(id): Path<Uuid>) -> Res
 #[derive(Deserialize, Default)]
 struct RunTemplateBody {
     project_id: Option<Uuid>,
+    /// Valores das variáveis `{{nome}}` do prompt.
+    #[serde(default)]
+    vars: std::collections::HashMap<String, String>,
 }
 
 async fn run_template(
@@ -566,14 +569,14 @@ async fn run_template(
     body: axum::body::Bytes,
 ) -> Response {
     // Corpo opcional: vazio roda no projeto do modelo.
-    let project = match body.is_empty() {
-        true => None,
+    let body = match body.is_empty() {
+        true => RunTemplateBody::default(),
         false => match serde_json::from_slice::<RunTemplateBody>(&body) {
-            Ok(b) => b.project_id,
+            Ok(b) => b,
             Err(e) => return error(StatusCode::BAD_REQUEST, &format!("corpo inválido: {e}")),
         },
     };
-    match s.manager.run_template(id, project) {
+    match s.manager.run_template(id, body.project_id, &body.vars) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
         Err(e) => manager_error(e),
     }

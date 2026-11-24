@@ -1,4 +1,7 @@
 export const en = {
+  "templates.varsTitle": "Run “{{name}}”",
+  "templates.varsDescription": "This template has variables. Fill them in to send the task.",
+  "templates.varsRun": "Run",
   "quickAsk.title": "Quick question about the project",
   "quickAsk.placeholder": "e.g. Where is the login validated?",
   "quickAsk.hint": "{{agent}} answers read-only, without changing files. The answer shows here when it is ready.",
@@ -360,6 +363,9 @@ export const en = {
 };
 
 export const pt = {
+  "templates.varsTitle": "Rodar “{{name}}”",
+  "templates.varsDescription": "Este modelo tem variáveis. Preencha para enviar a tarefa.",
+  "templates.varsRun": "Rodar",
   "quickAsk.title": "Pergunta rápida sobre o projeto",
   "quickAsk.placeholder": "ex.: Onde o login é validado?",
   "quickAsk.hint": "O {{agent}} responde só lendo, sem mudar arquivos. A resposta aparece aqui quando ficar pronta.",

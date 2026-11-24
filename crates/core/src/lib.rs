@@ -15,6 +15,7 @@ pub mod orchestration;
 pub mod sessions;
 mod presets;
 pub mod store;
+pub mod template_vars;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
 pub use manager::{Delegation, Limits, Manager, ManagerError};
