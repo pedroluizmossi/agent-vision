@@ -1,0 +1,58 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import { api, type Preset } from "@/api";
+import { createAppRouter } from "@/router";
+
+const reviewer: Preset = {
+  id: "rev", name: "Revisor", description: "revisa diffs", agent: "codex", model: "gpt-6.2-sol", effort: "high", autonomy: "read_only",
+  isolated: false, instructions: "Seja direto.", delegates_to: [], max_cost_usd: 2, created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
+};
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+test("duplicar cria uma cópia editável e usar agora abre o Delegar com o preset", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
+  vi.spyOn(api, "templates").mockResolvedValue([]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+    { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
+  ]);
+  const create = vi.spyOn(api, "createPreset").mockImplementation(async (input) => ({ ...reviewer, ...input, id: "copia" }));
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+
+  const open = await screen.findByRole("button", { name: "Presets de agent" });
+  await waitFor(() => expect(open).toHaveProperty("disabled", false));
+  fireEvent.click(open);
+  const dialog = within(await screen.findByRole("dialog", { name: "Presets de agent" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Duplicar" }));
+  expect(dialog.getByRole<HTMLInputElement>("textbox", { name: "Nome" }).value).toBe("Revisor (cópia)");
+  fireEvent.click(dialog.getByRole("button", { name: "Criar preset" }));
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0][0]).toMatchObject({ name: "Revisor (cópia)", agent: "codex", instructions: "Seja direto.", max_cost_usd: 2 });
+
+  fireEvent.click((await dialog.findAllByRole("option", { name: /Revisor/ }))[0]);
+  fireEvent.click(await dialog.findByRole("button", { name: "Usar agora" }));
+  const delegate = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  await waitFor(() => expect(delegate.getByRole<HTMLInputElement>("combobox", { name: "Preset ou função" }).value).toBe("Revisor"));
+  expect(delegate.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe("true");
+});

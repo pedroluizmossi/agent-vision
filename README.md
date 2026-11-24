@@ -429,7 +429,7 @@ Um preset é um agent já configurado para um papel: nome, descrição de quando
 esforço, autonomia, se roda em worktree própria, instruções, para quais presets pode delegar e
 um teto de custo. Ficam no banco do daemon e são editados no app, no botão **Presets de agent**
 do cabeçalho. Um banco novo já vem com quatro exemplos editáveis: Tech lead, Implementador,
-Revisor e Investigador.
+Revisor e Investigador. No diálogo, **Duplicar** cria uma cópia editável do preset aberto e **Usar agora** abre o Delegar com ele escolhido.
 
 Onde usar:
 

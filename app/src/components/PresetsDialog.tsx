@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { useCommand } from "@/lib/commands";
+import { runCommand, useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
-import { BotIcon, CheckIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { BotIcon, CheckIcon, PlusIcon, Trash2Icon, CopyIcon, SendIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
@@ -323,6 +323,29 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
                 >
                   <Trash2Icon aria-hidden /> {t("presets.delete")}
                 </Button>
+              )}
+              {current && (
+                <>
+                  <Button
+                    onClick={() => {
+                      setSelected(NEW);
+                      setDraft({ ...inputOf(current), name: t("presets.copyName", { name: current.name }), delegates_to: current.delegates_to });
+                      setCost(current.max_cost_usd != null ? String(current.max_cost_usd) : "");
+                      setError(null);
+                    }}
+                  >
+                    <CopyIcon aria-hidden /> {t("presets.duplicate")}
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setOpen(false);
+                      // Depois de fechar: dois diálogos modais não abrem juntos.
+                      setTimeout(() => runCommand("delegate", { kind: "prefill", prompt: "", cwd: "", role: current.name }), 0);
+                    }}
+                  >
+                    <SendIcon aria-hidden /> {t("presets.useNow")}
+                  </Button>
+                </>
               )}
               <DialogClose>{t("presets.close")}</DialogClose>
               <Button type="submit" disabled={!canSave} className="bg-primary text-primary-fg border-primary">

@@ -1,4 +1,7 @@
 export const en = {
+  "presets.duplicate": "Duplicate",
+  "presets.copyName": "{{name}} (copy)",
+  "presets.useNow": "Use now",
   "delegate.criteria": "Acceptance criteria (one per line)",
   "delegate.criteriaPlaceholder": "e.g. the tests pass\nno new warnings",
   "delegate.criteriaHint": "Optional. They go to the agent's instructions and to the automatic review.",
@@ -336,6 +339,9 @@ export const en = {
 };
 
 export const pt = {
+  "presets.duplicate": "Duplicar",
+  "presets.copyName": "{{name}} (cópia)",
+  "presets.useNow": "Usar agora",
   "delegate.criteria": "Critérios de aceite (um por linha)",
   "delegate.criteriaPlaceholder": "ex.: os testes passam\nsem warnings novos",
   "delegate.criteriaHint": "Opcional. Vão para as instruções do agent e para a revisão automática.",

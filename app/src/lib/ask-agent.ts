@@ -22,8 +22,10 @@ export interface AskLabels {
 export interface DelegatePrefill {
   kind: "prefill";
   prompt: string;
-  /** Pasta da tarefa ou do projeto; o Delegar escolhe o projeto que a contém. */
+  /** Pasta da tarefa ou do projeto; o Delegar escolhe o projeto que a contém. Vazia: mantém o projeto. */
   cwd: string;
+  /** Nome de um preset (ou função livre) para o campo "Preset ou função". */
+  role?: string;
 }
 
 export const isPrefill = (value: unknown): value is DelegatePrefill =>
