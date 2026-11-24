@@ -175,7 +175,7 @@ test("a tela inicial resume o dia e separa o que está rodando do que precisa de
 
   const attention = within(screen.getByRole("region", { name: "Precisa de atenção" }));
   expect(attention.getAllByRole("listitem")).toHaveLength(1);
-  expect(attention.getByText("os testes quebraram")).toBeTruthy();
+  expect(attention.getByText("Limite de uso atingido. os testes quebraram")).toBeTruthy();
   expect(attention.queryByText("antiga")).toBeNull();
 
   const recent = within(screen.getByRole("region", { name: "Concluídas recentemente" }));
