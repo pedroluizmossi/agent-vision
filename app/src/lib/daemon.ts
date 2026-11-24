@@ -461,6 +461,16 @@ export function useAgentVersion(kind: AgentKind, enabled: boolean) {
   });
 }
 
+/** Índice de arquivos do projeto para o `@arquivo` do prompt; só carrega quando `enabled`. */
+export function useProjectFileIndex(projectId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["file-index", projectId ?? ""],
+    queryFn: () => api.projectFileIndex(projectId!),
+    enabled: enabled && !!projectId,
+    staleTime: 30_000,
+  });
+}
+
 export function useTemplates() {
   return useQuery({ queryKey: keys.templates, queryFn: () => api.templates() });
 }

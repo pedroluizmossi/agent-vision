@@ -69,6 +69,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents
   editam essas pastas. Também cuida das worktrees das tarefas isoladas (`TaskSpec.isolated`):
+  `file_index` (arquivos do projeto para o `@arquivo` do Delegar, `GET /api/projects/{id}/file-index`),
   `create_worktree` (branch `av/<id>`), `review` (diff contra o commit de partida), `merge`
   (commit do que estiver solto + fast-forward ou commit de merge, sem sobrescrever mudanças
   locais do projeto) e `remove_worktree`. O agent roda em `Task::run_dir()`, não em `spec.cwd`.
@@ -101,8 +102,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 
 ### `crates/cli`
 
-`main.rs` (clap), `client.rs` (HTTP + WebSocket para o daemon; sobe o daemon se preciso) e
-`render.rs` (saída colorida dos eventos). IDs aceitam prefixo.
+`main.rs` (clap), `client.rs` (HTTP + WebSocket para o daemon; sobe o daemon se preciso),
+`render.rs` (saída colorida dos eventos, funções puras que devolvem `String`) e `watch.rs` (`av watch`,
+tabela ao vivo pelo WebSocket). IDs aceitam prefixo.
 
 ### `app/` (frontend)
 

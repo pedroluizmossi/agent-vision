@@ -1,4 +1,12 @@
 export const en = {
+  "delegate.file": "File",
+  "delegate.referenceFile": "Reference a project file",
+  "delegate.searchFile": "Search project files",
+  "delegate.searchFilePlaceholder": "Type part of the name or path…",
+  "delegate.filesLoading": "Loading files…",
+  "delegate.filesError": "Could not list the project files.",
+  "delegate.noFile": "No file matches.",
+  "delegate.filesTruncated": "Large project: only part of the files was listed.",
   "delegate.recentPrompts": "Recent prompts",
   "delegate.after": "Start after",
   "delegate.afterNow": "Now",
@@ -244,6 +252,14 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.file": "Arquivo",
+  "delegate.referenceFile": "Referenciar um arquivo do projeto",
+  "delegate.searchFile": "Buscar arquivos do projeto",
+  "delegate.searchFilePlaceholder": "Digite parte do nome ou do caminho…",
+  "delegate.filesLoading": "Carregando arquivos…",
+  "delegate.filesError": "Não deu para listar os arquivos do projeto.",
+  "delegate.noFile": "Nenhum arquivo combina.",
+  "delegate.filesTruncated": "Projeto grande: só parte dos arquivos foi listada.",
   "delegate.recentPrompts": "Prompts recentes",
   "delegate.after": "Começar depois de",
   "delegate.afterNow": "Agora",

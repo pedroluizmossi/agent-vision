@@ -502,6 +502,8 @@ export const api = {
   /** Conteúdo do arquivo no commit de onde a worktree da tarefa partiu. */
   taskFileBase: (id: string, path: string) =>
     request<string | null>(`/tasks/${id}/base?path=${encodeURIComponent(path)}`),
+  /** Arquivos do projeto (relativos à pasta) para referenciar no prompt com `@`. */
+  projectFileIndex: (id: string) => request<{ files: string[]; truncated: boolean }>(`/projects/${id}/file-index`),
   projectFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/projects/${id}/files?path=${encodeURIComponent(path)}`),
   projectFile: (id: string, path: string) =>
