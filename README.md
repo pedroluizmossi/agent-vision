@@ -209,7 +209,7 @@ CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` do período escolhido: **Por dia** 
 com tarefas, falhas, custo em dólares e horas) ou **Detalhado** (as linhas do daemon, com o projeto
 ao lado da pasta). O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em
 inglês) e pode ser trocado no próprio menu. Período, agrupamento, métrica e separador ficam no
-navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas.
+navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas. Quando a CLI informa (Claude Code e Codex), os tokens de entrada (incluindo cache) e de saída são somados por tarefa, aparecem na tela da tarefa e no total do Uso.
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
 e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,

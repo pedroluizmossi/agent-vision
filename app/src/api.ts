@@ -174,6 +174,8 @@ export interface Task extends TaskSpec {
   parent_id?: string | null;
   /** Tarefa do usuário no topo da árvore; vazio quando esta é a raiz. */
   root_id?: string | null;
+  /** Tokens somados dos turnos, quando a CLI informa. */
+  tokens?: { input: number; output: number } | null;
   /** Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão. */
   interrupted?: boolean;
   /** Por que a tarefa na fila ainda não começou (espelha `WaitReason`). */
@@ -380,6 +382,8 @@ export interface UsageRow {
   failed: number;
   cost_usd: number;
   duration_s: number;
+  tokens_in?: number;
+  tokens_out?: number;
 }
 
 /** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */

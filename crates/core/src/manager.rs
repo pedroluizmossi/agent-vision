@@ -1569,6 +1569,7 @@ impl Manager {
             worktree,
             parent_id: parent.map(|p| p.id),
             root_id: parent.map(Task::root),
+            tokens: None,
             interrupted: false,
             waiting: None,
             pinned: false,
@@ -1977,9 +1978,13 @@ impl Runner {
                 self.task.session_id = Some(session_id.clone());
                 changed = true;
             }
-            EventKind::Result { text, cost_usd, .. } => {
+            EventKind::Result { text, cost_usd, tokens, .. } => {
                 if let Some(t) = text {
                     self.task.summary = Some(t.clone());
+                }
+                if let Some(turn) = tokens {
+                    let sum = self.task.tokens.unwrap_or_default();
+                    self.task.tokens = Some(crate::model::TokenUsage { input: sum.input + turn.input, output: sum.output + turn.output });
                 }
                 // Cada turno é um processo novo e reporta o próprio custo.
                 if let Some(c) = cost_usd {

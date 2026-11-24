@@ -1,4 +1,6 @@
 export const en = {
+  "usage.tokens": "Tokens (in / out)",
+  "usage.tokensValue": "{{input}} / {{output}}",
   "nav.main": "Main navigation",
   "nav.home": "Home",
   "nav.board": "Board",
@@ -320,6 +322,8 @@ export const en = {
 };
 
 export const pt = {
+  "usage.tokens": "Tokens (entrada / saída)",
+  "usage.tokensValue": "{{input}} / {{output}}",
   "nav.main": "Navegação principal",
   "nav.home": "Início",
   "nav.board": "Quadro",
