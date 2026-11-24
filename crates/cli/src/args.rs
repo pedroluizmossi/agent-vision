@@ -83,6 +83,29 @@ pub fn also_specs(base: &TaskSpec, also: &[AgentKind]) -> Vec<TaskSpec> {
     out
 }
 
+/// Acha o projeto por `.` (o que contém `cwd`), pasta, nome (sem maiúsculas) ou prefixo do id.
+pub fn find_project<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str) -> anyhow::Result<&'a av_core::Project> {
+    let query = query.trim();
+    let inside = |root: &str, path: &str| {
+        let root = root.trim_end_matches('/');
+        path == root || path.starts_with(&format!("{root}/"))
+    };
+    let found: Vec<&av_core::Project> = if query == "." {
+        projects.iter().filter(|p| inside(&p.path, cwd)).max_by_key(|p| p.path.len()).into_iter().collect()
+    } else if let Some(p) = projects.iter().find(|p| p.path.trim_end_matches('/') == query.trim_end_matches('/')) {
+        vec![p]
+    } else if let Some(p) = projects.iter().find(|p| p.name.eq_ignore_ascii_case(query)) {
+        vec![p]
+    } else {
+        projects.iter().filter(|p| !query.is_empty() && p.id.simple().to_string().starts_with(&query.to_lowercase())).collect()
+    };
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => anyhow::bail!("nenhum projeto casa com `{query}` (veja `av projects`)"),
+        _ => anyhow::bail!("`{query}` casa com mais de um projeto; use mais letras do id"),
+    }
+}
+
 /// Código de saída do `av wait`: 0 todas concluídas, 1 alguma falhou ou foi cancelada, 2 ainda rodando.
 pub fn wait_code(tasks: &[av_core::Task]) -> i32 {
     use av_core::TaskStatus::*;
@@ -171,6 +194,25 @@ mod tests {
         let out = apply_labels(&strings(&["velha"]), &strings(&["Bug", "bug", "sprint-12"])).unwrap();
         assert_eq!(out, strings(&["bug", "sprint-12"]));
         assert!(apply_labels(&[], &strings(&["com/barra"])).is_err());
+    }
+
+    #[test]
+    fn projeto_por_ponto_pasta_nome_ou_id() {
+        let project = |name: &str, path: &str| -> av_core::Project {
+            serde_json::from_value(serde_json::json!({
+                "id": uuid::Uuid::new_v4(), "name": name, "path": path, "created_at": "2026-11-24T00:00:00Z"
+            }))
+            .unwrap()
+        };
+        let list = [project("app", "/w/app"), project("Site", "/w/app/site"), project("api", "/w/api")];
+        assert_eq!(find_project(&list, ".", "/w/app/site/src").unwrap().name, "Site");
+        assert_eq!(find_project(&list, ".", "/w/app/lib").unwrap().name, "app");
+        assert!(find_project(&list, ".", "/outro").is_err());
+        assert_eq!(find_project(&list, "/w/api/", "/").unwrap().name, "api");
+        assert_eq!(find_project(&list, "site", "/").unwrap().name, "Site");
+        let prefix = &list[2].id.simple().to_string()[..8];
+        assert_eq!(find_project(&list, prefix, "/").unwrap().name, "api");
+        assert!(find_project(&list, "nada", "/").is_err());
     }
 
     #[test]

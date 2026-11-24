@@ -252,6 +252,10 @@ impl Client {
     }
 
     /// Mescla o trabalho da worktree na branch atual do projeto e remove a worktree.
+    pub async fn set_project_paused(&self, id: Uuid, paused: bool) -> anyhow::Result<Project> {
+        self.post(&format!("/projects/{id}/pause"), Some(&serde_json::json!({ "paused": paused }))).await
+    }
+
     pub async fn merge_worktree(&self, id: Uuid) -> anyhow::Result<Task> {
         self.post(&format!("/tasks/{id}/worktree/merge"), None::<&()>).await
     }

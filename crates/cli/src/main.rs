@@ -80,6 +80,13 @@ enum Command {
     },
     /// Lista os presets (agents pré-configurados) que dá para usar em `av run`.
     Presets,
+    /// Lista os projetos cadastrados, com pausa e teto diário.
+    Projects,
+    /// Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id
+    /// ou `.` (o projeto da pasta atual).
+    Pause { project: String },
+    /// Retoma um projeto pausado.
+    Resume { project: String },
     /// Lista tarefas.
     Ps {
         /// Inclui tarefas finalizadas.
@@ -522,6 +529,34 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 if follow {
                     return follow_task(&client, task.id).await;
                 }
+            }
+        }
+        Command::Projects => {
+            let projects = client.projects().await?;
+            if cli.json {
+                print_json(&projects)?;
+            } else if projects.is_empty() {
+                println!("nenhum projeto cadastrado");
+            } else {
+                for project in &projects {
+                    println!("{}", render::project_line(project, color()));
+                }
+            }
+        }
+        command @ (Command::Pause { .. } | Command::Resume { .. }) => {
+            let (paused, project) = match command {
+                Command::Pause { project } => (true, project),
+                Command::Resume { project } => (false, project),
+                _ => unreachable!(),
+            };
+            let projects = client.projects().await?;
+            let cwd = std::env::current_dir()?.display().to_string();
+            let target = args::find_project(&projects, &project, &cwd)?;
+            let updated: av_core::Project = client.set_project_paused(target.id, paused).await?;
+            if cli.json {
+                print_json(&updated)?;
+            } else {
+                println!("{} {}", updated.name, if paused { "pausado: tarefas novas esperam na fila" } else { "retomado" });
             }
         }
         Command::Presets => {
