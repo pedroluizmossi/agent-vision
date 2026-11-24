@@ -99,6 +99,11 @@ própria CLI; ele vai para `--effort` no Claude Code, `-c model_reasoning_effort
 
 O app abre na **Visão geral** (`Início`): o que está rodando, as falhas que ainda não foram
 reenviadas, o que terminou há pouco, o custo do dia, os projetos e quais CLIs estão instaladas.
+O bloco **Delegar rápido** envia um pedido direto da visão geral (`Ctrl+Enter`), com o agent e a
+autonomia padrão das Configurações, no último projeto usado; **Mais opções** abre o diálogo
+completo. **Desempenho dos agents** mostra, nos últimos 30 dias, a taxa de sucesso, o custo médio e
+o tempo médio por tarefa de cada agent e dos cinco modelos mais usados. **Personalizar** move ou
+esconde qualquer bloco.
 O **Quadro** mostra as tarefas em colunas por estado. As tarefas isoladas que terminaram e ainda
 não foram mescladas ficam em **Em revisão**, com o resumo do diff. Arrastar um cartão para
 **Cancelada** interrompe a tarefa, para **Na fila** a reenvia como tarefa nova, e de **Em revisão**

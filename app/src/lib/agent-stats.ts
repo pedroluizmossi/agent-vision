@@ -1,0 +1,80 @@
+import type { AgentKind, UsageRow } from "@/api";
+
+/** Desempenho de um agent (ou de um modelo dele) no período do uso. */
+export interface AgentStat {
+  /** `agent` ou `agent:modelo`; o modelo padrão da CLI fica com `null`. */
+  key: string;
+  agent: AgentKind;
+  model: string | null;
+  tasks: number;
+  failed: number;
+  /** Fração de 0 a 1 das tarefas que não falharam. */
+  successRate: number;
+  costUsd: number;
+  avgCostUsd: number;
+  /** Duração média por tarefa, em segundos. */
+  avgDurationS: number;
+}
+
+export interface AgentStats {
+  agents: AgentStat[];
+  /** Os modelos mais usados, até `limit`. */
+  models: AgentStat[];
+}
+
+export const TOP_MODELS = 5;
+
+interface Totals {
+  tasks: number;
+  failed: number;
+  cost: number;
+  duration: number;
+}
+
+function finish(key: string, agent: AgentKind, model: string | null, sum: Totals): AgentStat {
+  const { tasks, failed, cost, duration } = sum;
+  return {
+    key,
+    agent,
+    model,
+    tasks,
+    failed,
+    successRate: tasks ? (tasks - failed) / tasks : 0,
+    costUsd: cost,
+    avgCostUsd: tasks ? cost / tasks : 0,
+    avgDurationS: tasks ? duration / tasks : 0,
+  };
+}
+
+// Mais tarefas primeiro; no empate, quem falhou menos e depois o nome, para a ordem não pular.
+const byVolume = (a: AgentStat, b: AgentStat) =>
+  b.tasks - a.tasks || a.failed - b.failed || a.key.localeCompare(b.key);
+
+/** Soma as linhas de `GET /stats/usage` por agent e por agent + modelo. */
+export function agentStats(rows: UsageRow[], limit = TOP_MODELS): AgentStats {
+  const agents = new Map<AgentKind, Totals>();
+  const models = new Map<string, { agent: AgentKind; model: string | null; totals: Totals }>();
+  const add = (into: Totals, row: UsageRow) => {
+    into.tasks += row.tasks;
+    into.failed += row.failed;
+    into.cost += row.cost_usd;
+    into.duration += row.duration_s;
+  };
+  for (const row of rows) {
+    if (row.tasks <= 0) continue;
+    let agent = agents.get(row.agent);
+    if (!agent) agents.set(row.agent, (agent = { tasks: 0, failed: 0, cost: 0, duration: 0 }));
+    add(agent, row);
+    const key = `${row.agent}:${row.model ?? ""}`;
+    let model = models.get(key);
+    if (!model) models.set(key, (model = { agent: row.agent, model: row.model, totals: { tasks: 0, failed: 0, cost: 0, duration: 0 } }));
+    add(model.totals, row);
+  }
+  return {
+    agents: [...agents].map(([agent, totals]) => finish(agent, agent, null, totals)).sort(byVolume),
+    models: [...models]
+      .map(([key, m]) => finish(key, m.agent, m.model, m.totals))
+      .sort(byVolume)
+      .slice(0, Math.max(0, limit)),
+  };
+}

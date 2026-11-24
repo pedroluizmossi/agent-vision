@@ -1,0 +1,42 @@
+import { expect, test } from "vitest";
+import type { UsageRow } from "@/api";
+import { agentStats } from "@/lib/agent-stats";
+
+const row = (extra: Partial<UsageRow>): UsageRow => ({
+  day: "2026-11-24", agent: "claude_code", model: "opus", cwd: "/p", tasks: 1, failed: 0, cost_usd: 0, duration_s: 0, ...extra,
+});
+
+test("soma por agent: taxa de sucesso, custo médio e duração média", () => {
+  const { agents } = agentStats([
+    row({ tasks: 3, failed: 1, cost_usd: 3, duration_s: 300 }),
+    row({ day: "2026-11-23", model: "sonnet", tasks: 1, failed: 0, cost_usd: 1, duration_s: 100 }),
+    row({ agent: "codex", model: null, tasks: 2, failed: 2, cost_usd: 0, duration_s: 60 }),
+  ]);
+  expect(agents.map((a) => a.agent)).toEqual(["claude_code", "codex"]);
+  const [claude, codex] = agents;
+  expect(claude).toMatchObject({ tasks: 4, failed: 1, successRate: 0.75, costUsd: 4, avgCostUsd: 1, avgDurationS: 100 });
+  expect(codex).toMatchObject({ tasks: 2, failed: 2, successRate: 0, avgCostUsd: 0, avgDurationS: 30 });
+});
+
+test("por modelo separa o padrão da CLI, junta os dias e fica com os mais usados", () => {
+  const { models } = agentStats(
+    [
+      row({ model: "opus", tasks: 2 }),
+      row({ day: "2026-11-20", model: "opus", tasks: 3 }),
+      row({ model: null, tasks: 4 }),
+      row({ agent: "codex", model: null, tasks: 4, failed: 1 }),
+      row({ agent: "omp", model: "x/y", tasks: 1 }),
+    ],
+    3,
+  );
+  expect(models.map((m) => [m.agent, m.model, m.tasks])).toEqual([
+    ["claude_code", "opus", 5],
+    ["claude_code", null, 4],
+    ["codex", null, 4],
+  ]);
+});
+
+test("sem uso não há linhas, e linhas sem tarefas não contam", () => {
+  expect(agentStats([])).toEqual({ agents: [], models: [] });
+  expect(agentStats([row({ tasks: 0 })]).agents).toEqual([]);
+});

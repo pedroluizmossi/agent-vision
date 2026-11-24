@@ -1,7 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { toast } from "@ui-sdk/react/toast";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -12,19 +16,26 @@ import {
   GripVerticalIcon,
   LayoutDashboardIcon,
   RotateCcwIcon,
+  SendIcon,
+  SlidersHorizontalIcon,
   SquareIcon,
 } from "lucide-react";
 import { AGENT_LABEL, isTerminal, type Project, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
-import { useAgents, useProjects, useTaskCounts, useTasks } from "@/lib/daemon";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { agentStats, type AgentStat } from "@/lib/agent-stats";
+import { modelBrand } from "@/lib/brands";
+import { runCommand } from "@/lib/commands";
+import { useAgents, useModelName, useProjects, useSubmitTask, useTaskCounts, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { HOME_ZONES, readHomeLayout, useHomeLayout, type HomeBlock, type HomeLayout, type HomeZone } from "@/lib/layout";
-import { cost, count, duration, money, relative } from "@/lib/format";
+import { cost, count, duration, elapsed, money, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
+import { useUserSettings } from "@/lib/settings-context";
 import { taskTitle, useTaskActions } from "@/lib/task-actions";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { GitSummary } from "./ProjectSidebar";
-import { AgentChip, STATUS_BG } from "./StatusBadge";
+import { AgentChip, BrandDot, STATUS_BG } from "./StatusBadge";
 
 const ROWS = 5;
 
@@ -32,7 +43,8 @@ export function Dashboard() {
   const { t } = useTranslation();
   const tasks = useTasks();
   const counts = useTaskCounts().data;
-  const projects = useProjects().data ?? [];
+  const projectsQuery = useProjects();
+  const projects = projectsQuery.data ?? [];
   const agents = useAgents().data ?? [];
   const now = useNow();
   const actions = useTaskActions();
@@ -95,6 +107,8 @@ export function Dashboard() {
         </dl>
       </section>
     ),
+    quickDelegate: <QuickDelegate projects={projects} offline={projectsQuery.isError} />,
+    agentStats: <AgentPerformance />,
     active: (
       <Panel title={t("home.active")} total={active.length} empty={t("home.activeEmpty")}>
         {active.slice(0, ROWS).map((task) => (
@@ -218,6 +232,8 @@ export function Dashboard() {
   };
   const titles: Record<HomeBlock, string> = {
     stats: t("home.stats"),
+    quickDelegate: t("home.quick"),
+    agentStats: t("home.perf"),
     active: t("home.active"),
     attention: t("home.attention"),
     recent: t("home.recent"),
@@ -374,6 +390,202 @@ function LayoutEditor({
         ))
       }
     </BlocksRoot>
+  );
+}
+
+/** Delegar sem abrir o diálogo: projeto, prompt e o agent e a autonomia padrão das preferências. */
+function QuickDelegate({ projects, offline }: { projects: Project[]; offline: boolean }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const settings = useUserSettings();
+  const agents = useAgents().data ?? [];
+  const submitTask = useSubmitTask();
+  const [lastProject, setLastProject] = usePersistentState<string | null>("av.lastProject", null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const known = (id: string | null) => (id && projects.some((p) => p.id === id) ? id : null);
+  const projectId = known(chosen) ?? known(lastProject) ?? projects[0]?.id ?? null;
+  const project = projects.find((p) => p.id === projectId);
+  const missing = agents.find((a) => a.kind === settings.agent)?.available === false;
+  const disabled = offline || projects.length === 0;
+  const canSubmit = !disabled && !missing && !!project && prompt.trim() !== "" && !submitTask.isPending;
+
+  const submit = async () => {
+    if (!canSubmit || !project) return;
+    setError(null);
+    try {
+      const task = await submitTask.mutateAsync({
+        agent: settings.agent,
+        prompt,
+        cwd: project.path,
+        autonomy: settings.autonomy,
+      });
+      setLastProject(project.id);
+      setPrompt("");
+      toast.success(t("delegate.submitted"), { description: task.prompt.slice(0, 80) });
+      void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : t("home.quick.error"));
+    }
+  };
+
+  const hint = offline
+    ? t("home.quick.offline")
+    : projects.length === 0
+      ? t("delegate.noProject")
+      : missing
+        ? t("home.quick.missing", { agent: AGENT_LABEL[settings.agent] })
+        : t("home.quick.hint");
+
+  return (
+    <section aria-label={t("home.quick")} className="border-line flex min-w-0 flex-col gap-3 rounded-xl border p-4">
+      <h2 className="text-sm font-semibold">{t("home.quick")}</h2>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <Field disabled={disabled}>
+          <FieldLabel className="sr-only">{t("home.quick.prompt")}</FieldLabel>
+          <Textarea
+            rows={3}
+            value={prompt}
+            disabled={disabled}
+            placeholder={t("home.quick.placeholder")}
+            onValueChange={setPrompt}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+          />
+          <FieldDescription>{hint}</FieldDescription>
+          {error && <FieldError match>{error}</FieldError>}
+        </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={projectId}
+            disabled={disabled}
+            onValueChange={(value) => setChosen(typeof value === "string" ? value : null)}
+            items={projects.map((p) => ({ value: p.id, label: p.name }))}
+            placeholder={t("delegate.chooseProject")}
+          >
+            <SelectTrigger aria-label={t("delegate.project")} className="max-w-56 min-w-0 justify-between">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-muted-fg flex items-center gap-1.5 text-xs">
+            <AgentChip agent={settings.agent} />
+            {t(`delegate.autonomy.${settings.autonomy}`)}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            <Button type="button" disabled={disabled} onClick={() => runCommand("delegate")}>
+              <SlidersHorizontalIcon aria-hidden /> {t("home.quick.more")}
+            </Button>
+            <Button type="submit" disabled={!canSubmit} className="bg-primary text-primary-fg border-primary">
+              <SendIcon aria-hidden /> {t("home.quick.send")}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+const PERF_DAYS = 30;
+
+/** Taxa de sucesso, custo e duração médios por agent e pelos modelos mais usados no último mês. */
+function AgentPerformance() {
+  const { t } = useTranslation();
+  const usage = useUsage(PERF_DAYS);
+  const stats = agentStats(usage.data ?? []);
+  return (
+    <section aria-label={t("home.perf")} className="min-w-0">
+      <h2 className="text-sm font-semibold">{t("home.perf")}</h2>
+      <p className="text-muted-fg mt-0.5 text-xs">{t("home.perf.hint", { count: PERF_DAYS })}</p>
+      {usage.isError ? (
+        <p role="alert" className="text-failed mt-2 text-sm">
+          {t("usage.error")}
+        </p>
+      ) : stats.agents.length === 0 ? (
+        <p className="text-muted-fg border-line mt-2 rounded-lg border border-dashed px-3 py-4 text-sm">
+          {usage.isPending ? t("home.perf.loading") : t("home.perf.empty")}
+        </p>
+      ) : (
+        <>
+          <ul aria-label={t("home.perf.byAgent")} className="mt-2 flex flex-col gap-1.5">
+            {stats.agents.map((stat) => (
+              <PerfRow key={stat.key} stat={stat} label={AGENT_LABEL[stat.agent]} />
+            ))}
+          </ul>
+          {stats.models.length > 0 && (
+            <>
+              <h3 className="text-muted-fg mt-3 text-xs font-medium">{t("home.perf.byModel")}</h3>
+              <ul aria-label={t("home.perf.byModel")} className="mt-1.5 flex flex-col gap-1.5">
+                {stats.models.map((stat) => (
+                  <ModelPerfRow key={stat.key} stat={stat} />
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function ModelPerfRow({ stat }: { stat: AgentStat }) {
+  const { t } = useTranslation();
+  const name = useModelName(stat.agent, stat.model);
+  return <PerfRow stat={stat} label={stat.model ? (name ?? stat.model) : t("usage.defaultModel")} agent />;
+}
+
+function PerfRow({ stat, label, agent }: { stat: AgentStat; label: string; agent?: boolean }) {
+  const { t } = useTranslation();
+  const brand = modelBrand(stat.agent, stat.model);
+  return (
+    <li aria-label={label} className="border-line flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-sm">
+      <div className="flex min-w-0 items-center gap-2">
+        <BrandDot brand={brand} />
+        <span className="min-w-0 truncate font-medium">{label}</span>
+        {agent && <span className="text-muted-fg shrink-0 text-xs">{AGENT_LABEL[stat.agent]}</span>}
+        <span className="text-muted-fg ml-auto shrink-0 text-xs tabular-nums">
+          {t("home.perf.tasks", { count: stat.tasks })}
+        </span>
+      </div>
+      <div aria-hidden className="bg-muted h-1.5 overflow-hidden rounded-pill">
+        <div
+          data-brand={brand}
+          className="bg-brand h-full rounded-pill"
+          style={{ width: `${Math.round(stat.successRate * 100)}%` }}
+        />
+      </div>
+      <dl className="text-muted-fg grid grid-cols-3 gap-2 text-xs">
+        <PerfFigure label={t("home.perf.success")} value={t("home.perf.rate", { rate: stat.successRate })} />
+        <PerfFigure label={t("home.perf.avgCost")} value={cost(stat.avgCostUsd) ?? "—"} />
+        <PerfFigure label={t("home.perf.avgDuration")} value={elapsed(stat.avgDurationS * 1000)} />
+      </dl>
+    </li>
+  );
+}
+
+function PerfFigure({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="truncate">{label}</dt>
+      <dd className="text-fg font-medium tabular-nums">{value}</dd>
+    </div>
   );
 }
 
