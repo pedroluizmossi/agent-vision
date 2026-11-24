@@ -1758,3 +1758,70 @@ async fn atividade_lista_so_quem_esta_com_a_cli_aberta() {
     wait_terminal(&mgr, task.id).await;
     assert!(mgr.activity().is_empty());
 }
+
+// ------------------------------------------------------------------ duplicar
+
+#[tokio::test]
+async fn duplicar_preset_copia_tudo_com_nome_livre() {
+    let mgr = manager(fake_claude("true"));
+    let target = mgr.create_preset(preset_input("Ajudante")).unwrap();
+    let original = mgr
+        .create_preset(av_core::PresetInput {
+            delegates_to: vec![target.id],
+            max_cost_usd: Some(2.5),
+            ..preset_input("Poeta")
+        })
+        .unwrap();
+
+    let first = mgr.duplicate_preset(original.id).unwrap();
+    assert_ne!(first.id, original.id);
+    assert_eq!(first.name, "Poeta (cópia)");
+    assert_eq!(first.instructions, original.instructions);
+    assert_eq!(first.model, original.model);
+    assert_eq!(first.delegates_to, vec![target.id]);
+    assert_eq!(first.max_cost_usd, Some(2.5));
+
+    // O nome é único sem diferenciar maiúsculas: as próximas cópias ganham um número.
+    mgr.create_preset(preset_input("POETA (CÓPIA 2)")).unwrap();
+    assert_eq!(mgr.duplicate_preset(original.id).unwrap().name, "Poeta (cópia 3)");
+
+    // Nome comprido é encurtado para caber nos 40 caracteres.
+    let long = mgr.create_preset(preset_input(&"x".repeat(40))).unwrap();
+    let copy = mgr.duplicate_preset(long.id).unwrap();
+    assert_eq!(copy.name.chars().count(), 40);
+    assert!(copy.name.ends_with(" (cópia)"));
+
+    assert!(matches!(mgr.duplicate_preset(Uuid::new_v4()), Err(av_core::ManagerError::PresetNotFound(_))));
+}
+
+#[tokio::test]
+async fn duplicar_modelo_de_tarefa_copia_tudo_com_nome_livre() {
+    let mgr = manager(fake_claude("true"));
+    let input = av_core::TemplateInput {
+        name: "Rodar testes".into(),
+        agent: AgentKind::Codex,
+        prompt: "rode os testes de {{pasta}}".into(),
+        project_id: None,
+        preset_id: None,
+        role: Some("testador".into()),
+        model: Some("gpt-5".into()),
+        effort: Some("high".into()),
+        autonomy: Autonomy::Edit,
+        isolated: true,
+    };
+    let original = mgr.save_template(None, input).unwrap();
+    let mut rx = mgr.subscribe();
+    let first = mgr.duplicate_template(original.id).unwrap();
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::TemplatesChanged));
+    assert_ne!(first.id, original.id);
+    assert_eq!(first.input.name, "Rodar testes (cópia)");
+    assert_eq!(
+        av_core::TemplateInput { name: original.input.name.clone(), ..first.input.clone() },
+        original.input
+    );
+    assert_eq!(mgr.duplicate_template(original.id).unwrap().input.name, "Rodar testes (cópia 2)");
+    // Duplicar a cópia parte do nome dela.
+    assert_eq!(mgr.duplicate_template(first.id).unwrap().input.name, "Rodar testes (cópia) (cópia)");
+    assert_eq!(mgr.templates().unwrap().len(), 4);
+    assert!(matches!(mgr.duplicate_template(Uuid::new_v4()), Err(av_core::ManagerError::TemplateNotFound(_))));
+}
