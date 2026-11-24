@@ -19,6 +19,7 @@ import { ProjectInstructions } from "./ProjectInstructions";
 import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectCommits } from "./ProjectCommits";
+import { ProjectHealth } from "./ProjectHealth";
 
 /** Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. */
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -88,6 +89,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
           )}
         </section>
       )}
+
+      <ProjectHealth project={project} projects={projects} tasks={mine} />
 
       <QuickAsk project={project} />
 
