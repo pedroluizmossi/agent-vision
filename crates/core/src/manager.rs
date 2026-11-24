@@ -520,11 +520,11 @@ impl Manager {
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
         match isolated {
-            Some(isolated) => self.submit_inner(spec(isolated), None, Some(&parent)),
-            None if autonomy == Autonomy::ReadOnly => self.submit_inner(spec(false), None, Some(&parent)),
+            Some(isolated) => self.submit_inner(spec(isolated), None, Some(&parent), None),
+            None if autonomy == Autonomy::ReadOnly => self.submit_inner(spec(false), None, Some(&parent), None),
             // Fora de um repositório git não há worktree; a subtarefa roda na própria pasta.
-            None => match self.submit_inner(spec(true), None, Some(&parent)) {
-                Err(ManagerError::Invalid(_)) => self.submit_inner(spec(false), None, Some(&parent)),
+            None => match self.submit_inner(spec(true), None, Some(&parent), None) {
+                Err(ManagerError::Invalid(_)) => self.submit_inner(spec(false), None, Some(&parent), None),
                 other => other,
             },
         }
@@ -910,7 +910,17 @@ impl Manager {
 
     /// Delega uma nova tarefa e começa a executá-la imediatamente.
     pub fn submit(&self, spec: TaskSpec) -> Result<Task> {
-        self.submit_inner(spec, None, None)
+        self.submit_inner(spec, None, None, None)
+    }
+
+    /// Nova tarefa que retoma uma sessão local da CLI (feita fora do daemon): o primeiro turno
+    /// já roda com `--resume`/`resume`. Fica na pasta da sessão, sem worktree.
+    pub fn continue_session(&self, mut spec: TaskSpec, session_id: String) -> Result<Task> {
+        if session_id.trim().is_empty() {
+            return Err(ManagerError::Invalid("sessão sem id".into()));
+        }
+        spec.isolated = false;
+        self.submit_inner(spec, None, None, Some(session_id))
     }
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
@@ -922,7 +932,7 @@ impl Manager {
         }
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
         let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
-        self.submit_inner(original.spec, Some(id), parent.as_ref())
+        self.submit_inner(original.spec, Some(id), parent.as_ref(), None)
     }
 
     /// Continua a conversa de uma tarefa parada, retomando a sessão da CLI.
@@ -980,7 +990,13 @@ impl Manager {
         Ok(())
     }
 
-    fn submit_inner(&self, mut spec: TaskSpec, retry_of: Option<Uuid>, parent: Option<&Task>) -> Result<Task> {
+    fn submit_inner(
+        &self,
+        mut spec: TaskSpec,
+        retry_of: Option<Uuid>,
+        parent: Option<&Task>,
+        resume: Option<String>,
+    ) -> Result<Task> {
         if spec.prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
         }
@@ -1015,7 +1031,8 @@ impl Manager {
             .display()
             .to_string();
         let program = self.program_for(spec.agent)?;
-        let turn = Turn::first(&spec);
+        let mut turn = Turn::first(&spec);
+        turn.resume = resume.clone();
 
         let id = Uuid::new_v4();
         let worktree = if spec.isolated {
@@ -1037,7 +1054,7 @@ impl Manager {
             started_at: None,
             finished_at: None,
             exit_code: None,
-            session_id: None,
+            session_id: resume,
             cost_usd: None,
             summary: None,
             retry_of,

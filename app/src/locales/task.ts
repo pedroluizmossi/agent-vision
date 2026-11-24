@@ -1,4 +1,11 @@
 export const en = {
+  "session.continue": "Continue as task",
+  "session.continueTitle": "Continue this session as a task",
+  "session.continueDescription": "The daemon resumes the session in {{cwd}} with a new instruction. You can follow it live, send more messages and see its cost like any task.",
+  "session.continuePrompt": "Next instruction",
+  "session.continueHint": "Ctrl+Enter sends. Runs in the session's folder, without a worktree.",
+  "session.continueSubmit": "Continue",
+  "session.continueError": "Could not continue the session",
   "export.menu": "Export",
   "export.copy": "Copy as Markdown",
   "export.copyChat": "Copy conversation only (no tools)",
@@ -241,6 +248,13 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "session.continue": "Continuar como tarefa",
+  "session.continueTitle": "Continuar esta sessão como tarefa",
+  "session.continueDescription": "O daemon retoma a sessão em {{cwd}} com uma nova instrução. Dá para acompanhar ao vivo, mandar mais mensagens e ver o custo como em qualquer tarefa.",
+  "session.continuePrompt": "Próxima instrução",
+  "session.continueHint": "Ctrl+Enter envia. Roda na pasta da sessão, sem worktree.",
+  "session.continueSubmit": "Continuar",
+  "session.continueError": "Não deu para continuar a sessão",
   "export.menu": "Exportar",
   "export.copy": "Copiar como Markdown",
   "export.copyChat": "Copiar só a conversa (sem ferramentas)",

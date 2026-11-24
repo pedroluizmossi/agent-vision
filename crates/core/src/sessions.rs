@@ -529,6 +529,15 @@ impl SessionReader {
         list
     }
 
+    /// Pasta de uma sessão que está num projeto cadastrado (para continuá-la como tarefa).
+    pub fn session_cwd(&self, projects: Vec<String>, agent: Agent, id: &str) -> Option<String> {
+        self.list(projects)
+            .sessions
+            .into_iter()
+            .find(|s| s.agent == agent && s.id == id)
+            .and_then(|s| s.cwd)
+    }
+
     /// Conversa de uma sessão; `None` se ela não estiver (mais) num projeto cadastrado.
     pub fn conversation(&self, projects: Vec<String>, agent: Agent, id: &str) -> io::Result<Option<Vec<ConversationEvent>>> {
         let key = (agent, id.to_owned());

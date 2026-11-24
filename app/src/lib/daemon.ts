@@ -15,6 +15,7 @@ import {
   api,
   isTerminal,
   type AgentKind,
+  type Autonomy,
   type BusMessage,
   type IntegrationProvider,
   type IntegrationSettings,
@@ -475,6 +476,15 @@ export function useRunTemplate() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, projectId }: { id: string; projectId?: string | null }) => api.runTemplate(id, projectId),
+    onSuccess: (task) => addTask(qc, task),
+  });
+}
+
+export function useContinueSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ agent, sessionId, prompt, autonomy }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy }) =>
+      api.continueSession(agent, sessionId, { prompt, autonomy }),
     onSuccess: (task) => addTask(qc, task),
   });
 }

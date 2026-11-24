@@ -446,6 +446,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ days, include_review: includeReview, dry_run: dryRun }),
     }),
+  /** Continua uma sessão local da CLI como tarefa do daemon, na pasta da sessão. */
+  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy }) =>
+    request<Task>(`/sessions/${agent}/${encodeURIComponent(sessionId)}/continue`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
