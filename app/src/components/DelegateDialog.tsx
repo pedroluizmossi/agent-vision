@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
@@ -47,6 +47,8 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAgents, usePresets, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTasks, useTemplates } from "@/lib/daemon";
 import { taskTitle } from "@/lib/task-actions";
 import { recentPrompts, stepHistory } from "@/lib/prompt-history";
+import { insertReference, typedMention } from "@/lib/file-match";
+import { FileReferencePicker } from "./FileReferencePicker";
 import { shortId } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import type { UserSettings } from "@/lib/user-settings";
@@ -88,6 +90,11 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [prompt, setPrompt] = usePersistentState("av.delegateDraft", "");
   // Posição no histórico de prompts (↑/↓ com o campo vazio ou já navegando); -1 = rascunho.
   const [historyIndex, setHistoryIndex] = useState(-1);
+  // `@arquivo`: o seletor abre pelo botão ou ao digitar `@`; `mention` é a posição desse `@`.
+  const [filePicker, setFilePicker] = useState(false);
+  const [mention, setMention] = useState<number | null>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const caret = useRef(0);
   // Issue ou work item de onde a tarefa sai; vale só para o projeto em que foi escolhido.
   const [source, setSource] = useState<WorkItemRef | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -462,6 +469,25 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           <Field invalid={error != null}>
             <span className="flex items-center justify-between gap-2">
               <FieldLabel>{t("delegate.instructions")}</FieldLabel>
+              <span className="flex items-center gap-1">
+              <FileReferencePicker
+                projectId={project?.id}
+                open={filePicker}
+                onOpenChange={(next) => {
+                  setFilePicker(next);
+                  if (!next) setMention(null);
+                }}
+                onPick={(path) => {
+                  const result = insertReference(prompt, path, mention != null ? { mention } : { caret: caret.current });
+                  setPrompt(result.text);
+                  setMention(null);
+                  setFilePicker(false);
+                  requestAnimationFrame(() => {
+                    promptRef.current?.focus();
+                    promptRef.current?.setSelectionRange(result.caret, result.caret);
+                  });
+                }}
+              />
               {history.length > 0 && (
                 <Menu onAction={(value) => {
                   const chosen = history[Number(value)];
@@ -482,14 +508,25 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                   </MenuContent>
                 </Menu>
               )}
+              </span>
             </span>
             <Textarea
               autoFocus
               rows={6}
               value={prompt}
+              ref={promptRef}
               onValueChange={(value) => {
+                const at = project ? typedMention(prompt, value) : null;
                 setPrompt(value);
                 setHistoryIndex(-1);
+                if (at != null) {
+                  setMention(at);
+                  setFilePicker(true);
+                }
+              }}
+              // Guarda o cursor ao sair do campo: o botão de arquivo insere ali.
+              onBlur={(event: React.FocusEvent<HTMLTextAreaElement>) => {
+                caret.current = event.currentTarget.selectionStart;
               }}
               onKeyDown={(event) => {
                 // ↑/↓ percorrem os prompts recentes só com o campo vazio ou já navegando no histórico.

@@ -178,6 +178,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/projects/{id}", delete(delete_project))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/changes", get(project_changes))
+        .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions/{agent}/{id}", get(session_conversation))
         .route("/api/sessions/{agent}/{id}/continue", post(continue_session))
@@ -621,6 +622,13 @@ async fn continue_session(
     }
 }
 
+async fn project_file_index(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.project_file_index(id).await {
+        Ok((files, truncated)) => Json(json!({ "files": files, "truncated": truncated })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
 async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.project_changes(id).await)
 }
@@ -956,6 +964,8 @@ mod tests {
         assert_eq!(call(&app, Method::GET, &unknown, None).await.0, StatusCode::NOT_FOUND);
         let (status, _) = call(&app, Method::POST, "/api/sessions/codex/nao-existe/continue", Some(json!({ "prompt": "oi" }))).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        let index = format!("/api/projects/{}/file-index", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &index, None).await.0, StatusCode::NOT_FOUND);
         let run = format!("/api/templates/{}/run", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &run, None).await.0, StatusCode::NOT_FOUND);
     }

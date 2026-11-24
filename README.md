@@ -212,6 +212,11 @@ das tarefas recentes (sem repetir e sem subtarefas), e **Prompts recentes** list
 escolher. O que você digitou e não enviou fica como rascunho, mesmo fechando o diálogo ou o app
 (`av.delegateDraft` no navegador), até ser enviado.
 
+Para citar arquivos no prompt, digite `@` (no começo ou depois de um espaço) ou use **Arquivo**
+acima das **Instruções**: o seletor busca nos arquivos do projeto (no git, os rastreados e os novos
+que o `.gitignore` não esconde; fora dele, uma varredura que pula pastas ocultas e de
+dependências) e insere `@caminho/do/arquivo`, que as CLIs entendem como referência.
+
 Em **Delegar tarefa**, **Começar depois de** encadeia a nova tarefa numa tarefa ativa do mesmo
 projeto: ela fica **Na fila** até a anterior concluir e só então roda; se a anterior falhar ou for
 cancelada, a nova é cancelada sem rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma
@@ -451,6 +456,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}` |
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
 | GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
+| GET    | `/projects/{id}/file-index` | caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50 000) |
 | GET    | `/projects/{id}/files?path=` | lista uma pasta do projeto, como `/tasks/{id}/files` |
 | GET/PUT | `/projects/{id}/file?path=` | lê e salva um arquivo do projeto, como `/tasks/{id}/file` |
 | GET    | `/projects/{id}/integrations` | fontes de itens do projeto: `[{provider, label, url, binary, available}]` |

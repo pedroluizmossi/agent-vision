@@ -560,6 +560,92 @@ pub fn remove_worktree(wt: &TaskWorktree) -> Result<(), GitError> {
     Ok(())
 }
 
+/// Limite de caminhos no índice de arquivos de um projeto.
+pub const FILE_INDEX_LIMIT: usize = 50_000;
+
+/// Arquivos de `path` relativos a ele, para referenciar no prompt (`@arquivo`). Num repositório,
+/// os rastreados e os novos que o `.gitignore` não esconde; fora dele, uma varredura limitada que
+/// pula pastas ocultas e de dependências. A segunda parte diz se a lista foi cortada.
+pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
+    let path = path.canonicalize()?;
+    let repo = match Repository::discover(&path) {
+        Ok(repo) => Some(repo),
+        Err(e) if e.code() == ErrorCode::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let Some(repo) = repo.filter(|r| r.workdir().is_some()) else {
+        return Ok(walk_files(&path));
+    };
+    let workdir = repo.workdir().expect("filtrado acima").canonicalize()?;
+    let prefix = path
+        .strip_prefix(&workdir)
+        .map(|rel| rel.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let prefix = if prefix.is_empty() { String::new() } else { format!("{prefix}/") };
+    let mut files = std::collections::BTreeSet::new();
+    let index = repo.index()?;
+    for entry in index.iter() {
+        if let Ok(p) = std::str::from_utf8(&entry.path)
+            && let Some(rel) = p.strip_prefix(&prefix)
+        {
+            files.insert(rel.to_owned());
+        }
+    }
+    let mut options = StatusOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(false)
+        .exclude_submodules(true);
+    if !prefix.is_empty() {
+        options.pathspec(&prefix);
+    }
+    for status in repo.statuses(Some(&mut options))?.iter() {
+        if status.status().contains(git2::Status::WT_NEW)
+            && let Some(rel) = status.path().and_then(|p| p.strip_prefix(&prefix))
+        {
+            files.insert(rel.to_owned());
+        }
+        if status.status().contains(git2::Status::WT_DELETED)
+            && let Some(rel) = status.path().and_then(|p| p.strip_prefix(&prefix))
+        {
+            files.remove(rel);
+        }
+    }
+    let truncated = files.len() > FILE_INDEX_LIMIT;
+    Ok((files.into_iter().take(FILE_INDEX_LIMIT).collect(), truncated))
+}
+
+fn walk_files(root: &Path) -> (Vec<String>, bool) {
+    const SKIP: [&str; 6] = ["node_modules", "target", "dist", "build", "__pycache__", "vendor"];
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || SKIP.contains(&name.as_ref()) {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() && depth < 12 {
+                stack.push((entry.path(), depth + 1));
+            } else if kind.is_file()
+                && let Ok(rel) = entry.path().strip_prefix(root)
+            {
+                if out.len() == FILE_INDEX_LIMIT {
+                    out.sort();
+                    return (out, true);
+                }
+                out.push(rel.to_string_lossy().into_owned());
+            }
+        }
+    }
+    out.sort();
+    (out, false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -800,3 +886,4 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+

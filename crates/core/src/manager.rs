@@ -320,6 +320,20 @@ impl Manager {
         Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
     }
 
+    /// Arquivos do projeto para referenciar no prompt (`@arquivo`): caminhos relativos à pasta.
+    pub async fn project_file_index(&self, id: Uuid) -> Result<(Vec<String>, bool)> {
+        let project = self
+            .projects()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or(ManagerError::ProjectNotFound(id))?;
+        let path = PathBuf::from(project.path);
+        tokio::task::spawn_blocking(move || git::file_index(&path))
+            .await
+            .map_err(anyhow::Error::from)?
+            .map_err(ManagerError::Internal)
+    }
+
     /// Busca de texto em tarefas e conversas; com `project`, só as tarefas daquela pasta.
     pub fn search(&self, text: &str, limit: usize, project: Option<Uuid>) -> Result<Vec<SearchResult>> {
         let limit = limit.clamp(1, 200);

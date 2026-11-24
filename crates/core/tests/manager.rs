@@ -945,3 +945,31 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     // Reenviar não espera de novo.
     assert_eq!(mgr.retry(chained.id).unwrap().spec.after, None);
 }
+
+#[tokio::test]
+async fn indice_de_arquivos_respeita_o_gitignore_e_inclui_novos() {
+    let dir = git_project();
+    std::fs::write(dir.join(".gitignore"), "segredo.txt\nbuild/\n").unwrap();
+    std::fs::write(dir.join("segredo.txt"), "x").unwrap();
+    std::fs::create_dir_all(dir.join("build")).unwrap();
+    std::fs::write(dir.join("build/saida.js"), "x").unwrap();
+    std::fs::create_dir_all(dir.join("src/ui")).unwrap();
+    std::fs::write(dir.join("src/ui/botao.tsx"), "x").unwrap();
+    let mgr = manager(fake_claude("true"));
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    let (files, truncated) = mgr.project_file_index(project.id).await.unwrap();
+    assert!(!truncated);
+    assert_eq!(files, vec![".gitignore", "a.txt", "src/ui/botao.tsx"]);
+
+    // Fora de um repositório: varredura que pula pastas ocultas e de dependências.
+    let plain = std::env::temp_dir().join(format!("av-plain-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(plain.join("node_modules/x")).unwrap();
+    std::fs::create_dir_all(plain.join(".cache")).unwrap();
+    std::fs::write(plain.join("node_modules/x/i.js"), "x").unwrap();
+    std::fs::write(plain.join(".cache/c"), "x").unwrap();
+    std::fs::write(plain.join("leia.md"), "x").unwrap();
+    let other = mgr.add_project(&plain.display().to_string(), None).unwrap();
+    assert_eq!(mgr.project_file_index(other.id).await.unwrap().0, vec!["leia.md"]);
+    std::fs::remove_dir_all(dir).ok();
+    std::fs::remove_dir_all(plain).ok();
+}
