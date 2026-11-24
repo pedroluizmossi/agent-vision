@@ -77,7 +77,19 @@ av usage                                 # custo, tarefas, falhas e tempo dos ú
 av usage -d 7 --by model                 # agrupa por agent ou modelo (--json para scripts)
 av templates                             # modelos de tarefa salvos no app
 av templates run revisão -C ~/projeto -f # roda um modelo (nome ou prefixo do id); --project <nome> escolhe o projeto
+av run claude "rode os testes" --after 1f81            # começa quando 1f81 terminar bem
+av run claude "revise o dia" --at 22:00 --daily       # agenda (hora local; "2026-11-25 22:00" também vale) e repete todo dia
+av run claude "corrija o login" --also codex,omp      # o mesmo pedido em várias CLIs, cada uma numa worktree; imprime o link #/compare
+av pin 1f81                              # fixa (av unpin desfaz)
+av note 1f81 "falta revisar a migração"  # anotação da tarefa; sem texto mostra, --clear apaga
+av label 1f81 +bug -refactor sprint-12   # +/- adiciona e remove; sem sinal substitui; sem nada mostra
+av ps -a --label bug                     # só as tarefas com a etiqueta (o ps mostra 📌 e #etiquetas)
+av comment 1f81                          # comenta na issue/work item de origem (sem texto: resultado, branch e custo)
+av config export > av-config.json        # presets e modelos de tarefa em JSON
+av config import av-config.json          # importa em outra máquina e mostra o relatório e os avisos
 ```
+
+`--json` também vale em `run`, `pin`, `unpin`, `note`, `label`, `comment` e `config import`.
 
 ### App desktop
 
