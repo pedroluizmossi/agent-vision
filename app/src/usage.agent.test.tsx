@@ -148,3 +148,29 @@ test("baixar CSV da tela de uso respeita o agrupamento e o separador escolhido",
   ]);
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ csvSeparator: "comma" });
 });
+
+test("a tela de uso lista as ferramentas mais usadas por agent", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue([]);
+  const tools = vi.spyOn(api, "toolUsage").mockResolvedValue([
+    { agent: "claude_code", tool: "Bash", calls: 12, tasks: 4 },
+    { agent: "claude_code", tool: "Read", calls: 3, tasks: 2 },
+    { agent: "codex", tool: "shell", calls: 1, tasks: 1 },
+  ]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }))} /></QueryClientProvider>);
+  const claude = within(await screen.findByRole("region", { name: "Ferramentas do Claude Code" }));
+  expect(claude.getByText("Bash")).toBeTruthy();
+  expect(claude.getByText("12 chamadas em 4 tarefas")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Ferramentas do Codex" })).getByText("1 chamada em 1 tarefas")).toBeTruthy();
+  expect(tools).toHaveBeenCalledWith(30);
+});

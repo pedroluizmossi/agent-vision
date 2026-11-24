@@ -389,6 +389,14 @@ export interface ImportReport {
   warnings: string[];
 }
 
+/** Espelha `ToolUsage`: chamadas de uma ferramenta por agent no período. */
+export interface ToolUsage {
+  agent: AgentKind;
+  tool: string;
+  calls: number;
+  tasks: number;
+}
+
 /** Espelha `OpenWorktree` e `WorktreeReport`. */
 export interface OpenWorktree {
   task: Task;
@@ -553,6 +561,7 @@ export const api = {
   /** Cancela as tarefas ativas do usuário (com subtarefas), de um projeto ou de todos. */
   cancelAll: (project?: string | null) =>
     request<{ cancelled: number }>("/tasks/cancel-all", { method: "POST", body: JSON.stringify({ project: project ?? null }) }),
+  toolUsage: (days: number) => request<ToolUsage[]>(`/stats/tools?days=${days}`),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>

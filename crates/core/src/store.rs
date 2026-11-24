@@ -9,7 +9,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
-use crate::model::{AgentKind, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate};
+use crate::model::{AgentKind, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate, ToolUsage};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
@@ -281,6 +281,31 @@ impl Store {
     }
 
     /// Contagem por status do que o filtro deixa passar; `status` e `review` do filtro são ignorados.
+    /// Chamadas de ferramenta por agent nas tarefas criadas a partir de `since`, das mais usadas.
+    pub fn tool_usage(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<ToolUsage>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT json_extract(t.data, '$.agent'), json_extract(e.data, '$.name'), COUNT(*), COUNT(DISTINCT e.task_id)
+             FROM events e JOIN tasks t ON t.id = e.task_id
+             WHERE json_extract(e.data, '$.type') = 'tool_call' AND julianday(t.created_at) >= julianday(?1)
+             GROUP BY 1, 2
+             ORDER BY 3 DESC, 2
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since.to_rfc3339(), limit as i64], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (agent, tool, calls, tasks) = row?;
+            let (Ok(agent), Some(tool)) = (serde_json::from_value::<AgentKind>(serde_json::Value::String(agent)), tool) else {
+                continue;
+            };
+            out.push(ToolUsage { agent, tool, calls: calls as u64, tasks: tasks as u64 });
+        }
+        Ok(out)
+    }
+
     /// Custo somado das tarefas criadas a partir de `since`.
     pub fn cost_since(&self, since: DateTime<Utc>) -> anyhow::Result<f64> {
         Ok(self.conn().query_row(
@@ -780,5 +805,28 @@ mod tests {
             labels.iter().map(|l| (l.label.as_str(), l.count)).collect::<Vec<_>>(),
             vec![("bug", 2), ("sprint-12", 1)]
         );
+    }
+
+    #[test]
+    fn ferramentas_mais_usadas_por_agent() {
+        let store = Store::in_memory().unwrap();
+        let a = task("2026-11-24T10:00:00Z", "claude_code", None, "completed", 0.0);
+        let b = task("2026-11-24T11:00:00Z", "codex", None, "completed", 0.0);
+        let old = task("2020-01-01T00:00:00Z", "codex", None, "completed", 0.0);
+        for t in [&a, &b, &old] {
+            store.save_task(t).unwrap();
+        }
+        let call = |t: &Task, seq, name: &str| event(t, seq, serde_json::json!({"type": "tool_call", "id": null, "name": name, "input": {}}));
+        for (t, seq, name) in [(&a, 1, "Bash"), (&a, 2, "Bash"), (&a, 3, "Read"), (&b, 1, "shell"), (&old, 1, "shell")] {
+            store.append_event(&call(t, seq, name)).unwrap();
+        }
+        let since: DateTime<Utc> = "2026-11-01T00:00:00Z".parse().unwrap();
+        let tools = store.tool_usage(since, 10).unwrap();
+        let pairs: Vec<_> = tools.iter().map(|t| (t.agent, t.tool.as_str(), t.calls, t.tasks)).collect();
+        assert_eq!(pairs, vec![
+            (AgentKind::ClaudeCode, "Bash", 2, 1),
+            (AgentKind::ClaudeCode, "Read", 1, 1),
+            (AgentKind::Codex, "shell", 1, 1),
+        ]);
     }
 }

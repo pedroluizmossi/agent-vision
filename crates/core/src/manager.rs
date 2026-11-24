@@ -368,6 +368,12 @@ impl Manager {
             .collect())
     }
 
+    /// Ferramentas mais chamadas por agent nos últimos `days` dias.
+    pub fn tool_usage(&self, days: u32) -> Result<Vec<crate::model::ToolUsage>> {
+        let since = Utc::now() - chrono::Duration::days(i64::from(days.clamp(1, 366)));
+        Ok(self.inner.store.tool_usage(since, 200)?)
+    }
+
     /// Gasto somado das tarefas criadas nas últimas 24 horas.
     pub fn spent_last_day(&self) -> Result<f64> {
         Ok(self.inner.store.cost_since(Utc::now() - chrono::Duration::hours(24))?)

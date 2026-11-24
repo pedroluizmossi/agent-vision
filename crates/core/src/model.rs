@@ -527,6 +527,16 @@ pub struct UsageRow {
     pub duration_s: f64,
 }
 
+/// Quantas vezes um agent chamou uma ferramenta (`GET /api/stats/tools`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolUsage {
+    pub agent: AgentKind,
+    pub tool: String,
+    pub calls: u64,
+    /// Tarefas diferentes em que a ferramenta apareceu.
+    pub tasks: u64,
+}
+
 /// Motivo da espera de uma tarefa na fila.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

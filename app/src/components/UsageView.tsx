@@ -31,6 +31,7 @@ import {
   type CsvSeparator,
 } from "@/lib/usage-csv";
 import { cx } from "@/lib/cx";
+import { ToolUsagePanel } from "./ToolUsagePanel";
 import i18n from "@/lib/i18n";
 
 type UsagePrefs = { period: UsagePeriod; group: UsageGroup; metric: UsageMetric; csvSeparator?: CsvSeparator };
@@ -184,6 +185,7 @@ export function UsageView() {
           </tbody>
         </table>
       )}
+      <ToolUsagePanel days={prefs.period} />
     </section>
   );
 }
