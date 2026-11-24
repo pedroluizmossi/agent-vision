@@ -23,6 +23,7 @@ import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SearchView } from "@/components/SearchView";
+import { CompareView } from "@/components/CompareView";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { TaskView } from "@/components/TaskView";
@@ -309,6 +310,19 @@ const searchRoute = createRoute({
   },
 });
 
+const compareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/compare",
+  validateSearch: (search: Record<string, unknown>): { a?: string; b?: string } => ({
+    ...(typeof search.a === "string" && search.a ? { a: search.a } : {}),
+    ...(typeof search.b === "string" && search.b ? { b: search.b } : {}),
+  }),
+  component: function ComparePage() {
+    const { a, b } = compareRoute.useSearch();
+    return <CompareView a={a} b={b} />;
+  },
+});
+
 const usageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/usage", component: () => <UsageView /> });
 
 const sessionsRoute = createRoute({
@@ -345,6 +359,7 @@ const routeTree = rootRoute.addChildren([
   projectBoardRoute,
   usageRoute,
   searchRoute,
+  compareRoute,
   sessionsRoute,
   sessionRoute,
   terminalRoute,
