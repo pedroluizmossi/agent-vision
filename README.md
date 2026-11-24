@@ -106,6 +106,13 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
   **Restaurar padrão** volta ao original.
 
+A **paleta de comandos** (`Ctrl+K`, `⌘K` no macOS, ou o botão de busca no cabeçalho) navega
+para a visão geral, o quadro, as sessões, o quadro de um projeto ou uma tarefa recente (busca pelo
+prompt, id, agent ou função) e roda ações: delegar, presets, configurações, mostrar/ocultar a
+lateral. Fora de campos de texto também valem atalhos de uma tecla: `N` delega, `?` mostra a lista
+de atalhos, `G` e depois `H`/`B`/`S` vai para início, quadro ou sessões, e `[` recolhe a lateral.
+Desligue-os em **Configurações → Tarefas → Atalhos de uma tecla** (o `Ctrl+K` continua valendo).
+
 O app trabalha por **projetos**: adicione as pastas em **Adicionar**, na lateral (no desktop há
 um seletor de pasta nativo). Só os projetos cadastrados têm as sessões locais do Claude Code, do
 Codex e do Oh My Pi lidas (pelo daemon, então aparecem no desktop e no navegador), e delegar uma tarefa exige escolher um projeto. Tarefas criadas pela CLI em outros

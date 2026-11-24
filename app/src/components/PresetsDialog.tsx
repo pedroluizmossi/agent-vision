@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
 import { BotIcon, CheckIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -108,11 +109,14 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
     }
   };
 
+  const change = (next: boolean) => {
+    if (next) setSelected(null);
+    setOpen(next);
+  };
+  useCommand("presets", () => !disabled && change(true));
+
   return (
-    <Dialog open={open} onOpenChange={(next) => {
-      if (next) setSelected(null);
-      setOpen(next);
-    }}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogTrigger disabled={disabled} aria-label={t("presets.title")} title={t("presets.title")}>
         <BotIcon aria-hidden="true" />
       </DialogTrigger>

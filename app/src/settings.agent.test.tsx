@@ -79,10 +79,12 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   await run(option("Autonomia padrão", "Somente leitura"));
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
+  await run(option("Atalhos de uma tecla", "Desligado"));
   await run({ ref: "Salvar configurações", action: "press" });
   expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
   expect(JSON.parse(localStorage.getItem("av.settings")!).openFiles).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
+  expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
   const appearance = {
     "data-av-theme": "dark",
     "data-av-preset": "contrast",
