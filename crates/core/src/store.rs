@@ -330,6 +330,17 @@ impl Store {
         )?)
     }
 
+    /// Custo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas).
+    pub fn cost_since_in(&self, since: DateTime<Utc>, root: &str) -> anyhow::Result<f64> {
+        let root = root.trim_end_matches('/');
+        Ok(self.conn().query_row(
+            "SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)
+             AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?2) + 1) = ?2 || '/')",
+            rusqlite::params![since.to_rfc3339(), root],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Tarefas concluídas ou com falha que terminaram a partir de `since`, das mais recentes, para
     /// a estimativa de custo e duração. `filter` restringe pasta e agent (o resto é ignorado);
     /// `model` e `preset_id`, quando vierem, também precisam bater.

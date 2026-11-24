@@ -34,6 +34,8 @@ pub struct BundleProject {
     pub autonomy: Option<Autonomy>,
     #[serde(default)]
     pub isolated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_daily_cost: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,6 +131,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                 preset: p.defaults.preset_id.as_ref().and_then(name_of),
                 autonomy: p.defaults.autonomy,
                 isolated: p.defaults.isolated,
+                max_daily_cost: p.defaults.max_daily_cost,
             })
             .collect(),
     })
@@ -246,6 +249,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             preset_id,
             autonomy: item.autonomy.filter(|a| *a != Autonomy::Full),
             isolated: item.isolated,
+            max_daily_cost: item.max_daily_cost.filter(|m| m.is_finite() && *m > 0.0),
         };
         mgr.update_project(project.id, None, Some(item.instructions), Some(defaults))?;
         report.projects_updated += 1;

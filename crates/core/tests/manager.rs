@@ -1481,6 +1481,7 @@ async fn padroes_do_projeto_sao_salvos_e_validados() {
         preset_id: Some(preset.id),
         autonomy: Some(Autonomy::ReadOnly),
         isolated: Some(true),
+        max_daily_cost: Some(5.0),
     };
     let saved = mgr.update_project(project.id, None, None, Some(defaults.clone())).unwrap();
     assert_eq!(saved.defaults, defaults);
@@ -1710,4 +1711,38 @@ async fn tempo_maximo_encerra_a_cli_e_marca_a_falha() {
     assert_eq!(done.failure, Some(av_core::FailureKind::Timeout));
     assert!(done.summary.unwrap().contains("1 s"));
     assert!(matches!(mgr.submit(TaskSpec { timeout_secs: Some(0), ..spec() }), Err(av_core::ManagerError::Invalid(_))));
+}
+
+#[tokio::test]
+async fn teto_diario_do_projeto_so_conta_as_tarefas_dele() {
+    let root = std::env::temp_dir().join(format!("av-teto-{}", Uuid::new_v4()));
+    let (app, other) = (root.join("app"), root.join("outro"));
+    std::fs::create_dir_all(app.join("sub")).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let app = app.canonicalize().unwrap().display().to_string();
+    let other = other.canonicalize().unwrap().display().to_string();
+    let store = Store::in_memory().unwrap();
+    for (cwd, cost) in [(format!("{app}/sub"), 2.0), (other.clone(), 50.0), (format!("{app}-irmao"), 50.0)] {
+        let task: av_core::Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "x", "cwd": cwd, "status": "completed",
+            "created_at": chrono::Utc::now().to_rfc3339(), "started_at": null, "finished_at": null, "exit_code": 0,
+            "session_id": null, "cost_usd": cost, "summary": null, "retry_of": null
+        }))
+        .unwrap();
+        store.save_task(&task).unwrap();
+    }
+    let mgr = manager_with_store(store, fake_claude("true"));
+    let project = mgr.add_project(&app, None).unwrap();
+    mgr.add_project(&other, None).unwrap();
+    assert!((mgr.project_spent_last_day(&project).unwrap() - 2.0).abs() < 1e-9);
+    let cap = |max: f64| av_core::ProjectDefaults { max_daily_cost: Some(max), ..Default::default() };
+    assert!(mgr.update_project(project.id, None, None, Some(cap(0.0))).is_err());
+    mgr.update_project(project.id, None, None, Some(cap(3.0))).unwrap();
+    assert!(mgr.submit(TaskSpec { cwd: app.clone(), ..spec() }).is_ok());
+    mgr.update_project(project.id, None, None, Some(cap(2.0))).unwrap();
+    let err = mgr.submit(TaskSpec { cwd: format!("{app}/sub"), ..spec() }).unwrap_err().to_string();
+    assert!(err.contains("teto diário do projeto"), "{err}");
+    // Outro projeto, sem teto, continua aceitando.
+    assert!(mgr.submit(TaskSpec { cwd: other, ..spec() }).is_ok());
+    std::fs::remove_dir_all(root).ok();
 }

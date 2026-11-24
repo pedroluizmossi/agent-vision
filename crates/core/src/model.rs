@@ -537,6 +537,9 @@ pub struct ProjectDefaults {
     pub autonomy: Option<Autonomy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolated: Option<bool>,
+    /// Teto de gasto das tarefas do projeto nas últimas 24 h, em dólares; passou, novas são recusadas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_daily_cost: Option<f64>,
 }
 
 impl ProjectDefaults {

@@ -191,6 +191,10 @@ Na visão do projeto, **Padrões ao delegar** guarda o preset, o agent, a autono
 worktree para aquele projeto: o **Delegar tarefa** preenche isso ao escolher o projeto (por cima das
 preferências do app), e ainda dá para mudar antes de enviar.
 
+O mesmo formulário tem o **Teto de gasto diário (US$)** do projeto: quando as tarefas dentro da pasta dele
+gastarem isso nas últimas 24 h, os envios novos do usuário para o projeto são recusados (vale junto com o
+teto global `AV_MAX_DAILY_COST`; subtarefas seguem o teto da árvore). Vai junto na exportação de configuração.
+
 Na visão do projeto, **Instruções do projeto** guarda um contexto fixo (como um `AGENTS.md` do
 app: ferramentas, comandos de teste, convenções) que o daemon acrescenta às instruções de sistema de
 toda tarefa nova daquele projeto, junto com as do preset. Como as do preset, elas são copiadas no

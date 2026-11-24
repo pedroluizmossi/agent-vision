@@ -253,6 +253,8 @@ export interface ProjectDefaults {
   preset_id?: string | null;
   autonomy?: Autonomy | null;
   isolated?: boolean | null;
+  /** Teto de gasto do projeto nas últimas 24 h, em dólares. */
+  max_daily_cost?: number | null;
 }
 
 export type TaskCounts = Record<TaskStatus, number> & {
