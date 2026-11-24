@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useCommand } from "@/lib/commands";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { WebhookSettings } from "@/components/WebhookSettings";
+import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon, RefreshCwIcon, SettingsIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -333,6 +334,7 @@ export function SettingsDialog({
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("keyboardShortcuts", v === "on")}
               />
+              <LabelRulesSettings />
             </TabsPanel>
 
             <TabsPanel value="notifications" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
