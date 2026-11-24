@@ -1,4 +1,5 @@
 export const en = {
+  "sidebar.projectOverview": "Project overview",
   "delegate.autoRetry": "If it fails, try again",
   "delegate.autoRetryNo": "No",
   "delegate.autoRetryTimes_one": "{{count, number}}×",
@@ -288,6 +289,7 @@ export const en = {
 };
 
 export const pt = {
+  "sidebar.projectOverview": "Visão do projeto",
   "delegate.autoRetry": "Se falhar, tentar de novo",
   "delegate.autoRetryNo": "Não",
   "delegate.autoRetryTimes_one": "{{count, number}}×",

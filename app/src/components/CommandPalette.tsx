@@ -105,7 +105,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
     else if (kind === "cmd") {
       // O diálogo da paleta precisa fechar antes que outro diálogo modal abra.
       setTimeout(() => (id === "shortcuts" ? setHelpOpen(true) : runCommand(id as AppCommand)), 0);
-    } else if (kind === "project") void navigate({ to: "/board/$projectId", params: { projectId: id } });
+    } else if (kind === "project") void navigate({ to: "/projects/$projectId", params: { projectId: id } });
     else if (kind === "task") void navigate({ to: "/tasks/$taskId", params: { taskId: id } });
     else if (kind === "template") {
       const template = templates.find((tpl) => tpl.id === id);
@@ -178,7 +178,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
               {projects.length > 0 && <CommandSeparator />}
               {projects.length > 0 && (
                 <CommandGroup>
-                  <CommandGroupLabel>{t("palette.group.projects")}</CommandGroupLabel>
+                  <CommandGroupLabel>{t("palette.group.projectPages")}</CommandGroupLabel>
                   {projects.map((project) => (
                     <CommandItem key={project.id} value={`project:${project.id}`} label={project.name} keywords={[project.path]}>
                       <CommandItemIcon><FolderIcon aria-hidden /></CommandItemIcon>

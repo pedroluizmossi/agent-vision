@@ -70,7 +70,7 @@ test("sequências de teclas: tecla solta, prefixo g e prazo do prefixo", () => {
   expect(formatKeys(["mod+k"], false)).toEqual(["Ctrl+K"]);
 });
 
-test("paleta de comandos abre quadros de projetos e tarefas recentes", async () => {
+test("paleta de comandos abre as páginas dos projetos e tarefas recentes", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const router = renderApp();
@@ -83,7 +83,7 @@ test("paleta de comandos abre quadros de projetos e tarefas recentes", async () 
   const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
   await palette.findByRole("option", { name: /corrigir o login/ });
   fireEvent.click(palette.getByRole("option", { name: /meu app/ }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/board/p1"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/projects/p1"));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).toBeNull());
 
   fireEvent.click(screen.getByRole("button", { name: "Paleta de comandos" }));

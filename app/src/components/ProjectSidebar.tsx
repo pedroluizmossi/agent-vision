@@ -16,7 +16,7 @@ import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
-import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, PinIcon, RotateCwIcon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, PinIcon, RotateCwIcon } from "lucide-react";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { useAddProject, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
@@ -269,9 +269,12 @@ function ProjectGroup({
   }, [selection, group.key]);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const addProject = useAddProject();
+  const navigate = useNavigate();
 
   const onAction = (value: unknown) => {
-    if (value === "copy-path") {
+    if (value === "overview" && project) {
+      void navigate({ to: "/projects/$projectId", params: { projectId: project.id } });
+    } else if (value === "copy-path") {
       navigator.clipboard.writeText(cwd).then(
         () => toast.success(t("sidebar.pathCopied")),
         (e: Error) => toast.error(t("sidebar.copyError"), { description: e.message }),
@@ -309,6 +312,12 @@ function ProjectGroup({
           </MenuTrigger>
         </MenuContextTrigger>
         <MenuContent className="min-w-44">
+          {project && (
+            <MenuItem value="overview">
+              <LayoutDashboardIcon aria-hidden className="size-3.5" />
+              {t("sidebar.projectOverview")}
+            </MenuItem>
+          )}
           <MenuItem value="copy-path">
             <CopyIcon aria-hidden className="size-3.5" />
             {t("sidebar.copyPath")}

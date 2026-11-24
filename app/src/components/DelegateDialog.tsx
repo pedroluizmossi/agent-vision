@@ -274,8 +274,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     // "Pedir ao agent" no editor: só o prompt e o projeto; o resto fica nos padrões.
     else if (isPrefill(payload)) applyPrefill(payload);
   });
-  const applyPrefill = ({ prompt: text, cwd: dir }: DelegatePrefill) => {
-    setPrompt(text);
+  const applyPrefill = ({ prompt: given, cwd: dir }: DelegatePrefill) => {
+    // Sem texto (ex.: "Delegar neste projeto"), só escolhe o projeto e mantém o rascunho.
+    const text = given || prompt;
+    if (given) setPrompt(given);
     setHistoryIndex(-1);
     const origin = projectOf(dir, projects);
     if (origin) setProjectId(origin.id);
