@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ChevronRightIcon, FileIcon, FolderIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
@@ -9,7 +9,10 @@ import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui
 import { api, ApiError, type Project, type Task, type TaskFile, type TaskFileListing, type TaskReview } from "@/api";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { cx } from "@/lib/cx";
-import { keys, useProjectChanges, useTaskReview } from "@/lib/daemon";
+import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
+import { isApple, runCommand } from "@/lib/commands";
+import { keys, useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
+import { projectOf } from "@/lib/projects";
 import { layoutStorage } from "@/lib/layout";
 import { useUserSettings } from "@/lib/settings-context";
 import {
@@ -93,12 +96,16 @@ export interface FilesContext {
   update: WorkspaceUpdate;
   /** Sem ele (sessões locais, que não têm composer) o botão de referenciar some. */
   onReference?: (text: string) => void;
+  /** "Pedir ao agent": pasta que escolhe o projeto no Delegar e o caminho relativo a ele. */
+  ask?: { cwd: string; path: (path: string) => string };
 }
 
 export function useTaskFiles(task: Task, onReference: (text: string) => void): FilesContext {
   const { t } = useTranslation();
   const worktree = task.worktree;
   const { workspace, update } = useTaskWorkspace(task);
+  const { data: projects = [] } = useProjects();
+  const projectPath = projectOf(task.cwd, projects)?.path;
   const used = workspace.filesOpen || workspace.files.length > 0;
   const review = useTaskReview(
     task.id, used && worktree != null && worktree.state !== "discarded", 0, worktree?.state === "active" ? 4000 : false,
@@ -115,6 +122,8 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void): F
     workspace,
     update,
     onReference: (path) => onReference(worktree && worktree.dir !== worktree.path ? `${worktree.path}/${path}` : path),
+    // Com worktree os caminhos partem da raiz dela, que corresponde ao repositório do projeto.
+    ask: { cwd: task.cwd, path: (path) => projectRelative(path, worktree?.repo ?? task.cwd, projectPath) },
   };
 }
 
@@ -135,6 +144,7 @@ export function useProjectFiles(project: Project | undefined): FilesContext {
     editable: true,
     workspace,
     update,
+    ask: project && { cwd: project.path, path: (path) => path },
   };
 }
 
@@ -381,6 +391,15 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
     const lines = editor.current?.selectedLines();
     onReference(path + (!lines ? "" : lines[0] === lines[1] ? `:${lines[0]}` : `:${lines[0]}-${lines[1]}`));
   });
+  const target = files.ask;
+  const askAgent = target && (() => {
+    const prompt = askPrompt(target.path(path), editor.current?.snippet() ?? null, {
+      header: (reference) => t("taskFiles.askHeader", { reference }),
+      truncated: (shown, total) => t("taskFiles.askTruncated", { shown, total }),
+    });
+    runCommand("delegate", { kind: "prefill", prompt, cwd: target.cwd } satisfies DelegatePrefill);
+  });
+  const ask = askAgent && { label: t("taskFiles.ask"), run: askAgent };
   const setMode = (next: FileTab["mode"]) => update((state) => openFile(state, path, next));
   const label = t("taskFiles.editor", { path });
   const readOnly = !editable || save.isPending || deleted;
@@ -410,6 +429,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         readOnly={readOnly}
         onChange={onChange}
         onSave={submit}
+        ask={ask}
       />
     );
   } else {
@@ -422,6 +442,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         readOnly={readOnly}
         onChange={onChange}
         onSave={submit}
+        ask={ask}
       />
     );
   }
@@ -436,6 +457,11 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
           <Button onClick={() => setMode("edit")}>{t("taskFiles.edit")}</Button>
         )}
         {reference && <Button onClick={reference}>{t("taskFiles.reference")}</Button>}
+        {askAgent && (
+          <Button onClick={askAgent} title={t("taskFiles.askHint", { keys: isApple() ? "⌘⇧A" : "Ctrl+Shift+A" })}>
+            <SparklesIcon aria-hidden /> {t("taskFiles.ask")}
+          </Button>
+        )}
         {editable && !deleted && (
           <Button
             onClick={submit}

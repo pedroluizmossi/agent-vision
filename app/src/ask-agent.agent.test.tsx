@@ -1,0 +1,157 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createAgent } from "@ui-sdk/react/agent";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
+import { createAppRouter } from "@/router";
+
+const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
+const other: Project = { id: "p2", name: "outro", path: "/home/dev/outro", created_at: "2026-11-24T00:00:00Z" };
+
+const worktree: TaskWorktree = {
+  repo: project.path,
+  name: "av-11111111",
+  path: "/dados/worktrees/av-11111111",
+  dir: "/dados/worktrees/av-11111111",
+  branch: "av/av-11111111",
+  base: "abc",
+  commit: null,
+  state: "active",
+};
+
+const task: Task = {
+  id: "11111111-2222-3333-4444-555555555555",
+  agent: "claude_code",
+  prompt: "troque o título",
+  cwd: project.path,
+  role: "implementador",
+  model: null,
+  autonomy: "edit",
+  isolated: true,
+  status: "completed",
+  created_at: "2026-11-24T00:00:00Z",
+  started_at: "2026-11-24T00:00:00Z",
+  finished_at: "2026-11-24T00:00:05Z",
+  exit_code: 0,
+  session_id: "s1",
+  cost_usd: null,
+  summary: "Feito.",
+  retry_of: null,
+  turns: 1,
+  worktree,
+};
+
+const review: TaskReview = {
+  files: [{
+    path: "src/titulo.ts",
+    old_path: null,
+    change: "modified",
+    additions: 1,
+    deletions: 1,
+    binary: false,
+    truncated: false,
+    patch: "@@ -1 +1 @@\n-antigo\n+primeira\n",
+  }],
+  omitted: 0,
+  additions: 1,
+  deletions: 1,
+  target_branch: "main",
+};
+
+const claude = { kind: "claude_code" as const, label: "Claude Code", binary: "claude", path: "/bin/claude", available: true };
+
+class FakeSocket {
+  onopen: (() => void) | null = null;
+  onmessage: ((m: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor() {
+    queueMicrotask(() => this.onopen?.());
+  }
+  close() {}
+}
+
+beforeEach(() => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  localStorage.removeItem("av.delegateDraft");
+  // O último projeto usado não decide: quem escolhe é a tarefa do arquivo.
+  localStorage.setItem("av.lastProject", JSON.stringify(other.id));
+  vi.restoreAllMocks();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.spyOn(api, "tasks").mockResolvedValue([task]);
+  vi.spyOn(api, "task").mockResolvedValue(task);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([other, project]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([claude]);
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  vi.spyOn(api, "terminals").mockResolvedValue([]);
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  vi.spyOn(api, "taskFileBase").mockResolvedValue("antigo\n");
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\nsegunda\nterceira\n", revision: "rev1" });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function renderApp() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${task.id}`] }));
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+async function openEditor() {
+  renderApp();
+  await screen.findByText("conectado");
+  await act(async () => {
+    const result = await createAgent().act({ steps: [{ action: "press", ref: "Arquivos" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  const files = screen.getByRole("complementary", { name: "Arquivos" });
+  fireEvent.click(await within(files).findByRole("button", { name: /src\/titulo.ts/ }));
+  const panel = screen.getByRole("region", { name: "Arquivos abertos" });
+  fireEvent.click(await within(panel).findByRole("button", { name: "Editar" }));
+  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  await waitFor(() => expect(editor.value).toBe("primeira\nsegunda\nterceira\n"));
+  return { panel, editor };
+}
+
+test("pedir ao agent abre o Delegar com o trecho selecionado, o projeto da tarefa e o cursor no fim", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...task, id: "nova", status: "queued" });
+  const { panel, editor } = await openEditor();
+  // Da "segunda" até o meio da "terceira": vão as duas linhas inteiras.
+  editor.setSelectionRange(9, 20);
+  fireEvent.click(within(panel).getByRole("button", { name: "Pedir ao agent" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Delegar tarefa" });
+  const prompt = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" });
+  const expected = "Em `src/titulo.ts:L2-L3`:\n\n```ts\nsegunda\nterceira\n```\n\n";
+  await waitFor(() => expect(prompt.value).toBe(expected));
+  expect(within(dialog).getByText(project.path)).toBeTruthy();
+  await waitFor(() => {
+    expect(document.activeElement).toBe(prompt);
+    expect(prompt.selectionStart).toBe(expected.length);
+  });
+
+  fireEvent.input(prompt, { target: { value: `${expected}use um nome mais claro` } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delegar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    cwd: project.path,
+    prompt: `${expected}use um nome mais claro`,
+    agent: "claude_code",
+    preset_id: null,
+  })));
+});
+
+test("sem seleção, o atalho Ctrl+Shift+A usa a linha do cursor", async () => {
+  const { editor } = await openEditor();
+  editor.setSelectionRange(0, 0);
+  fireEvent.keyDown(editor, { key: "A", ctrlKey: true, shiftKey: true });
+  const dialog = await screen.findByRole("dialog", { name: "Delegar tarefa" });
+  const prompt = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" });
+  await waitFor(() => expect(prompt.value).toBe("Em `src/titulo.ts:L1`:\n\n```ts\nprimeira\n```\n\n"));
+});

@@ -9,10 +9,11 @@ interface Common {
   readOnly: boolean;
   onChange: (text: string) => void;
   onSave: () => void;
+  ask?: { label: string; run: () => void };
   ref?: Ref<CodeEditorHandle>;
 }
 
-function Field({ label, value, readOnly, onChange, onSave, ref }: Omit<Common, "uri"> & { value: string }) {
+function Field({ label, value, readOnly, onChange, onSave, ask, ref }: Omit<Common, "uri"> & { value: string }) {
   const area = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({
     selectedLines() {
@@ -20,6 +21,14 @@ function Field({ label, value, readOnly, onChange, onSave, ref }: Omit<Common, "
       if (!el || el.selectionStart === el.selectionEnd) return null;
       const line = (index: number) => el.value.slice(0, index).split("\n").length;
       return [line(el.selectionStart), line(el.selectionEnd - 1)];
+    },
+    snippet() {
+      const el = area.current;
+      if (!el) return null;
+      const line = (index: number) => el.value.slice(0, index).split("\n").length;
+      const start = line(el.selectionStart);
+      const end = el.selectionStart === el.selectionEnd ? start : line(el.selectionEnd - 1);
+      return { start, end, text: el.value.split("\n").slice(start - 1, end).join("\n") };
     },
   }), []);
   return (
@@ -30,9 +39,14 @@ function Field({ label, value, readOnly, onChange, onSave, ref }: Omit<Common, "
       readOnly={readOnly}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "s") {
           event.preventDefault();
           onSave();
+        }
+        // Mesmo atalho da ação do Monaco.
+        if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a" && ask) {
+          event.preventDefault();
+          ask.run();
         }
       }}
     />
