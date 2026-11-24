@@ -741,6 +741,10 @@ export const api = {
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
   terminalWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/terminals/${id}/ws`,
+  labelRules: () => request<LabelRule[]>("/label-rules"),
+  /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
+  setLabelRules: (rules: LabelRule[]) =>
+    request<LabelRule[]>("/label-rules", { method: "PUT", body: JSON.stringify(rules) }),
 };
 
 export const AGENT_LABEL: Record<AgentKind, string> = {
@@ -762,3 +766,12 @@ export function isAgentKind(value: unknown): value is AgentKind {
 
 export const isTerminal = (s: TaskStatus) =>
   s === "completed" || s === "failed" || s === "cancelled";
+
+/** Regra de etiqueta automática (`LabelRule` no core): a tarefa enviada pelo usuário ganha
+ * `label` quando todas as condições presentes casam. `project` é a pasta de um projeto. */
+export interface LabelRule {
+  label: string;
+  prompt_contains?: string | null;
+  project?: string | null;
+  agent?: AgentKind | null;
+}

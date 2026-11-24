@@ -291,6 +291,12 @@ minúsculas, sem repetir, até 10 por tarefa e 32 caracteres cada, só com letra
 `.`. Aparecem nos cartões do quadro e na lateral; clicar numa etiqueta do cartão filtra o quadro por
 ela, e o filtro **Etiqueta** volta a mostrar tudo. Reenviar uma tarefa leva as etiquetas junto.
 
+**Etiquetas automáticas** (**Configurações → Tarefas**) etiquetam as tarefas já no envio: cada regra
+tem uma etiqueta e uma ou mais condições (o prompt contém um texto, a pasta é de um projeto, o agent
+é tal CLI), e todas as preenchidas precisam casar. O texto é comparado sem maiúsculas nem acentos.
+Valem só para as tarefas enviadas pelo usuário (inclusive reenvios), não para subtarefas; ficam no
+daemon (`GET`/`PUT /api/label-rules`), até 50 regras.
+
 Em **Configurações → Lateral → Sessões locais na lateral**, dá para esconder as sessões sem uso há
 mais de 7, 30 ou 90 dias (a sessão aberta continua visível e a busca ainda encontra as escondidas).
 
@@ -668,6 +674,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/tasks/activity`          | `[{id, last_event_at}]` das tarefas com a CLI aberta agora |
 | POST   | `/tasks/wait`              | `{ids, timeout_secs}` (até 300 s): segura a resposta até as tarefas pararem e devolve o estado delas |
 | GET/PUT | `/prompts/favorites`      | prompts favoritos do Delegar (lista de textos; o PUT troca a lista inteira, sem repetidos, até 50) |
+| GET/PUT | `/label-rules`            | regras de etiqueta automática `[{label, prompt_contains?, project?, agent?}]` (o PUT troca a lista inteira, até 50, cada uma com pelo menos uma condição) |
 | POST   | `/tasks/preview`           | mesmo corpo de `POST /tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin}` |
 | POST   | `/tasks/cancel-all`        | cancela as tarefas ativas do usuário `{project?}` (com subtarefas) → `{cancelled}` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |

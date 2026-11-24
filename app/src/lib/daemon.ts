@@ -29,6 +29,7 @@ import {
   type TaskSpec,
 } from "@/api";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
+import type { LabelRule } from "@/api";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -688,3 +689,17 @@ export function useRemoveProject() {
 }
 
 export { upsertTask };
+
+/** Regras de etiqueta automática, guardadas no daemon. */
+export function useLabelRules() {
+  return useQuery({ queryKey: ["label-rules"], queryFn: () => api.labelRules() });
+}
+
+/** Troca a lista inteira de regras (o daemon valida e devolve normalizada). */
+export function useSetLabelRules() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rules: LabelRule[]) => api.setLabelRules(rules),
+    onSuccess: (rules) => qc.setQueryData(["label-rules"], rules),
+  });
+}
