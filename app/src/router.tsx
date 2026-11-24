@@ -30,12 +30,14 @@ import { ProjectView } from "@/components/ProjectView";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { DndButton } from "@/components/DndButton";
+import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
 import { TaskView } from "@/components/TaskView";
 import { UsageView } from "@/components/UsageView";
 import { TerminalPage } from "@/components/TerminalView";
 import {
   useDaemonSync,
+  useAgents,
   useProjects,
   useTask,
   useTaskCounts,
@@ -255,6 +257,7 @@ function ConnectionIndicator({ connection }: { connection: Connection }) {
 function Home() {
   const { t } = useTranslation();
   const projects = useProjects();
+  const agents = useAgents().data ?? [];
   if (projects.isPending) return null;
   if (projects.data?.length === 0) {
     return (
@@ -268,6 +271,9 @@ function Home() {
             components={{ addAction: <strong /> }}
           />
         </p>
+        <div className="mt-4 w-full max-w-lg text-left">
+          <Onboarding agents={agents} projects={[]} tasks={[]} />
+        </div>
       </section>
     );
   }

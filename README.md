@@ -425,6 +425,9 @@ Em **Configurações → Notificações → Resumo do dia como notificação**, 
 17h, 18h ou 20h): uma vez por dia, com o app aberto, chega um aviso com as tarefas de hoje, quantas
 concluíram, quantas falharam e o custo.
 
+Na primeira abertura, o guia **Primeiros passos** (visão geral) mostra as CLIs encontradas e leva a
+cadastrar um projeto e a delegar a primeira tarefa; some quando tudo foi feito ou ao fechá-lo.
+
 O sino do cabeçalho é o **Não perturbe**: cala os avisos de fim de tarefa e de custo por 1 hora ou até
 amanhã às 8h, sem mudar as configurações (fica só neste app, em `av.dnd`).
 

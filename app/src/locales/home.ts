@@ -1,4 +1,15 @@
 export const en = {
+  "onboarding.title": "Getting started",
+  "onboarding.subtitle": "Three steps to delegate your first task.",
+  "onboarding.cli": "Install at least one CLI: Claude Code (claude), Codex (codex) or Oh My Pi (omp), logged in.",
+  "onboarding.cliDone": "CLIs found: {{list}}.",
+  "onboarding.project": "Add a project: the folder where the agents will work.",
+  "onboarding.addProject": "Register a folder",
+  "onboarding.task": "Delegate the first task and follow it live.",
+  "onboarding.delegate": "Delegate",
+  "onboarding.hide": "Hide the guide",
+  "onboarding.done": "Done:",
+  "onboarding.pending": "To do:",
   "usage.calendar": "Activity by day",
   "usage.calendarSummary": "Activity calendar; busiest day {{day}} ({{value}})",
   "usage.tokens": "Tokens (in / out)",
@@ -377,6 +388,17 @@ export const en = {
 };
 
 export const pt = {
+  "onboarding.title": "Primeiros passos",
+  "onboarding.subtitle": "Três passos para delegar a primeira tarefa.",
+  "onboarding.cli": "Instale pelo menos uma CLI: Claude Code (claude), Codex (codex) ou Oh My Pi (omp), com login feito.",
+  "onboarding.cliDone": "CLIs encontradas: {{list}}.",
+  "onboarding.project": "Adicione um projeto: a pasta onde os agents vão trabalhar.",
+  "onboarding.addProject": "Cadastrar a pasta",
+  "onboarding.task": "Delegue a primeira tarefa e acompanhe ao vivo.",
+  "onboarding.delegate": "Delegar",
+  "onboarding.hide": "Esconder o guia",
+  "onboarding.done": "Feito:",
+  "onboarding.pending": "A fazer:",
   "usage.calendar": "Atividade por dia",
   "usage.calendarSummary": "Calendário de atividade; dia mais cheio {{day}} ({{value}})",
   "usage.tokens": "Tokens (entrada / saída)",

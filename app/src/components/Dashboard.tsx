@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { DailySummaryDialog } from "./DailySummaryDialog";
+import { Onboarding } from "./Onboarding";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
@@ -279,6 +280,7 @@ export function Dashboard() {
             )}
           </div>
         </header>
+        {projectsQuery.isSuccess && tasks.isSuccess && <Onboarding agents={agents} projects={projects} tasks={list} />}
 
         {editing ? (
           <LayoutEditor layout={layout} titles={titles} onChange={setLayout} />
