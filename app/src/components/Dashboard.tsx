@@ -147,7 +147,7 @@ export function Dashboard() {
             key={task.id}
             task={task}
             projects={projects}
-            line={task.summary ?? (task.role ? task.prompt : null)}
+            line={task.failure ? `${t(`failure.${task.failure}.title`)} ${task.summary ?? ""}`.trim() : task.summary ?? (task.role ? task.prompt : null)}
             time={relative(task.finished_at ?? task.created_at, now)}
             action={
               <Button
