@@ -476,7 +476,7 @@ modelo** grava o formulário com um nome (o mesmo nome substitui o modelo), e **
 preenche o formulário a partir de um modelo para ajustar antes de enviar. Na paleta de comandos
 (`Ctrl+K`), **Rodar "…"** envia o modelo com um clique, no projeto dele ou, se ele não fixar um,
 no último projeto usado; **Modelos de tarefa** lista, roda e exclui. Os modelos ficam no banco do
-daemon (tabela `templates`). Um preset apagado depois de salvar o modelo deixa de ser usado.
+daemon (tabela `templates`). Um preset apagado depois de salvar o modelo deixa de ser usado. O prompt de um modelo pode ter variáveis `{{nome}}` (ex.: `Revise {{arquivo}}`): ao rodar, o app pede os valores antes de enviar.
 
 ## Orquestração entre agents
 
@@ -570,7 +570,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |
 | GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |
 | PUT/DELETE | `/templates/{id}`      | substitui ou apaga um modelo                |
-| POST   | `/templates/{id}/run`      | envia uma tarefa a partir do modelo `{project_id?}` (sem projeto, usa o do modelo) |
+| POST   | `/templates/{id}/run`      | envia uma tarefa a partir do modelo `{project_id?, vars?}` (`vars` preenche os `{{nome}}` do prompt) (sem projeto, usa o do modelo) |
 | GET    | `/search?q=&limit=&project=` | busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003` |
 | GET    | `/stats/tools?days=`       | ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` |
 | GET    | `/stats/estimate?agent=&model=&preset_id=&project=` | custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, duration_p50_s, duration_p90_s, success_rate}`. Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id` |
