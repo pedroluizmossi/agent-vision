@@ -1,15 +1,16 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 use tauri::Manager;
 
-#[derive(Clone, Copy, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Copy, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Agent {
+pub(crate) enum Agent {
     ClaudeCode,
     Codex,
 }
@@ -28,6 +29,28 @@ struct Session {
 pub(crate) struct SessionList {
     sessions: Vec<Session>,
     unreadable: usize,
+}
+
+type SessionPaths = HashMap<(Agent, String), PathBuf>;
+
+#[derive(Default)]
+pub(crate) struct SessionFiles(Mutex<SessionPaths>);
+
+#[derive(Serialize)]
+pub(crate) struct ConversationEvent {
+    ts: Option<String>,
+    #[serde(flatten)]
+    kind: ConversationKind,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ConversationKind {
+    UserMessage { text: String },
+    Message { text: String },
+    Thinking { text: String },
+    ToolCall { id: String, name: String, input: Value },
+    ToolResult { id: String, output: String, is_error: bool },
 }
 
 #[derive(Default)]
@@ -197,11 +220,11 @@ fn read_session(
     Ok(Some(session))
 }
 
-fn collect_sessions(claude: &Path, codex: &Path) -> SessionList {
+fn collect_sessions(claude: &Path, codex: &Path) -> (SessionList, SessionPaths) {
     let mut list = SessionList::default();
     let claude_index = read_index(&claude.join("history.jsonl"), Agent::ClaudeCode, &mut list.unreadable);
     let codex_index = read_index(&codex.join("session_index.jsonl"), Agent::Codex, &mut list.unreadable);
-    let mut sessions = HashMap::<_, Session>::new();
+    let mut sessions = HashMap::<_, (Session, PathBuf)>::new();
 
     for (root, agent, archived, index) in [
         (claude.join("projects"), Agent::ClaudeCode, false, &claude_index),
@@ -212,13 +235,13 @@ fn collect_sessions(claude: &Path, codex: &Path) -> SessionList {
             match read_session(&path, agent, archived, index) {
                 Ok(Some(session)) => {
                     let key = (agent, session.id.clone());
-                    let replace = sessions.get(&key).is_none_or(|previous| {
+                    let replace = sessions.get(&key).is_none_or(|(previous, _)| {
                         (previous.archived && !session.archived)
                             || (previous.archived == session.archived
                                 && previous.updated_at_ms < session.updated_at_ms)
                     });
                     if replace {
-                        sessions.insert(key, session);
+                        sessions.insert(key, (session, path));
                     }
                 }
                 Ok(None) => {}
@@ -226,11 +249,133 @@ fn collect_sessions(claude: &Path, codex: &Path) -> SessionList {
             }
         }
     }
-    list.sessions = sessions.into_values().collect();
+    let mut paths = HashMap::with_capacity(sessions.len());
+    list.sessions.reserve(sessions.len());
+    for (key, (session, path)) in sessions {
+        paths.insert(key, path);
+        list.sessions.push(session);
+    }
     list.sessions.sort_unstable_by(|a, b| {
         b.updated_at_ms.cmp(&a.updated_at_ms).then_with(|| a.id.cmp(&b.id))
     });
-    list
+    (list, paths)
+}
+
+fn conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
+    let mut events = Vec::new();
+    for line in BufReader::new(File::open(path)?).lines() {
+        let Ok(row) = serde_json::from_str::<Value>(&line?) else {
+            continue;
+        };
+        let ts = row["timestamp"].as_str();
+        let timestamp = |kind| ConversationEvent { ts: ts.map(str::to_owned), kind };
+        match agent {
+            Agent::ClaudeCode => {
+                if row["sessionId"] != id || row["isSidechain"] == true || row["isMeta"] == true {
+                    continue;
+                }
+                let role = row["type"].as_str();
+                let content = &row["message"]["content"];
+                if !matches!(role, Some("user" | "assistant")) {
+                    continue;
+                }
+                if let Some(text) = content.as_str().and_then(|text| message_text(text, role == Some("user"))) {
+                    events.push(timestamp(text));
+                }
+                if let Some(parts) = content.as_array() {
+                    for part in parts {
+                        let kind = match part["type"].as_str() {
+                            Some("text") => part["text"].as_str().and_then(|text| message_text(text, role == Some("user"))),
+                            Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
+                            Some("tool_use") => tool_call(part, "id", "input"),
+                            Some("tool_result") => tool_result(part, "tool_use_id", "content"),
+                            _ => None,
+                        };
+                        if let Some(kind) = kind {
+                            events.push(timestamp(kind));
+                        }
+                    }
+                }
+            }
+            Agent::Codex if row["type"] == "response_item" => {
+                let payload = &row["payload"];
+                let kind = match payload["type"].as_str() {
+                    Some("message") => {
+                        let user = payload["role"] == "user";
+                        if !user && payload["role"] != "assistant" {
+                            continue;
+                        }
+                        if let Some(parts) = payload["content"].as_array() {
+                            for part in parts {
+                                let Some(text) = part["text"].as_str() else { continue };
+                                if user && ["<environment_context>", "<recommended_plugins>", "<user_memory>"]
+                                    .iter().any(|prefix| text.trim_start().starts_with(prefix))
+                                {
+                                    continue;
+                                }
+                                if let Some(kind) = message_text(text, user) {
+                                    events.push(timestamp(kind));
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    Some("function_call") => tool_call(payload, "call_id", "arguments"),
+                    Some("custom_tool_call") => tool_call(payload, "call_id", "input"),
+                    Some("function_call_output" | "custom_tool_call_output") => tool_result(payload, "call_id", "output"),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    events.push(timestamp(kind));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(events)
+}
+
+fn message_text(text: &str, user: bool) -> Option<ConversationKind> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    let text = text.to_owned();
+    Some(if user { ConversationKind::UserMessage { text } } else { ConversationKind::Message { text } })
+}
+
+fn tool_call(row: &Value, id: &str, input: &str) -> Option<ConversationKind> {
+    let input = &row[input];
+    Some(ConversationKind::ToolCall {
+        id: row[id].as_str()?.to_owned(),
+        name: row["name"].as_str()?.to_owned(),
+        input: if let Some(text) = input.as_str() {
+            serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()))
+        } else {
+            input.clone()
+        },
+    })
+}
+
+fn tool_result(row: &Value, id: &str, output: &str) -> Option<ConversationKind> {
+    let result = &row[output];
+    let output = match result {
+        Value::String(text) => text.clone(),
+        Value::Null => String::new(),
+        Value::Array(parts) if parts.iter().all(|part| part["text"].is_string()) => {
+            let mut text = String::new();
+            for (i, part) in parts.iter().enumerate() {
+                if i > 0 { text.push('\n'); }
+                text.push_str(part["text"].as_str().unwrap_or_default());
+            }
+            text
+        }
+        value => value.to_string(),
+    };
+    Some(ConversationKind::ToolResult {
+        id: row[id].as_str()?.to_owned(),
+        output,
+        is_error: row["is_error"] == true,
+    })
 }
 
 #[tauri::command]
@@ -242,8 +387,27 @@ pub(crate) async fn list_sessions(app: tauri::AppHandle) -> Result<SessionList, 
     let codex = std::env::var_os("CODEX_HOME")
         .filter(|dir| !dir.is_empty())
         .map_or_else(|| home.join(".codex"), PathBuf::from);
-    tauri::async_runtime::spawn_blocking(move || collect_sessions(&claude, &codex))
+    tauri::async_runtime::spawn_blocking(move || {
+        let (list, paths) = collect_sessions(&claude, &codex);
+        *app.state::<SessionFiles>().0.lock().map_err(|error| error.to_string())? = paths;
+        Ok(list)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn read_session_conversation(
+    files: tauri::State<'_, SessionFiles>,
+    agent: Agent,
+    id: String,
+) -> Result<Vec<ConversationEvent>, String> {
+    let key = (agent, id);
+    let path = files.0.lock().map_err(|error| error.to_string())?.get(&key)
+        .cloned().ok_or_else(|| "Sessão não encontrada no histórico local.".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || conversation(&path, key.0, &key.1))
         .await
+        .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
 }
 
@@ -252,7 +416,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn collects_sessions_without_counting_claude_subagent_logs_or_duplicate_codex_archives() {
+    fn reads_only_the_selected_session_and_preserves_conversation_order() {
         let root = std::env::temp_dir().join(format!("agent-vision-session-test-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         let write = |name: &str, text: &str| {
@@ -263,25 +427,44 @@ mod tests {
         write(
             "claude/projects/project/claude-id.jsonl",
             r#"incomplete row
-{"type":"user","sessionId":"claude-id","cwd":"/projeto","message":{"content":[{"type":"text","text":"Prompt Claude"}]}}"#,
+{"type":"user","sessionId":"claude-id","cwd":"/projeto","message":{"content":[{"type":"text","text":"Prompt Claude"}]}}
+{"type":"user","sessionId":"claude-id","isMeta":true,"message":{"content":"Contexto interno"}}
+{"type":"assistant","sessionId":"claude-id","isSidechain":true,"message":{"content":"Outro agente"}}
+{"type":"assistant","sessionId":"claude-id","message":{"content":[{"type":"tool_use","id":"call-1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","sessionId":"claude-id","message":{"content":[{"type":"tool_result","tool_use_id":"call-1","content":[{"type":"text","text":"a.txt"}],"is_error":true}]}}
+{"type":"assistant","sessionId":"claude-id","message":{"content":"Resposta Claude"}}"#,
         );
         write("claude/projects/project/claude-id/subagents/agent-1.jsonl", "{}");
         write(
             "codex/session_index.jsonl",
             r#"{"id":"codex-id","thread_name":"Título Codex"}"#,
         );
-        for folder in ["sessions/2026/11/24", "archived_sessions"] {
-            write(
-                &format!("codex/{folder}/rollout-2026-11-24T00-00-00-codex-id.jsonl"),
-                r#"{"type":"session_meta","payload":{"id":"codex-id","cwd":"/projeto"}}"#,
-            );
-        }
+        write(
+            "codex/archived_sessions/rollout-2026-11-24T00-00-00-codex-id.jsonl",
+            r#"{"type":"session_meta","payload":{"id":"codex-id","cwd":"/projeto"}}"#,
+        );
+        write(
+            "codex/sessions/2026/11/24/rollout-2026-11-24T00-00-00-codex-id.jsonl",
+            r#"{"type":"session_meta","payload":{"id":"codex-id","cwd":"/projeto"}}
+{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"Instruções internas"}]}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>cwd</environment_context>"},{"type":"input_text","text":"Prompt Codex"}]}}
+{"type":"event_msg","payload":{"type":"user_message","message":"Prompt Codex"}}
+{"type":"response_item","payload":{"type":"function_call","call_id":"call-2","name":"shell","arguments":"{\"command\":\"pwd\"}"}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"call-2","output":"/projeto"}}
+{"type":"response_item","timestamp":"2026-11-24T00:00:00Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Resposta Codex"}]}}"#,
+        );
         write(
             "codex/archived_sessions/rollout-2026-11-23T00-00-00-archived-id.jsonl",
             r#"{"type":"session_meta","payload":{"id":"archived-id","cwd":"/projeto"}}"#,
         );
 
-        let output = collect_sessions(&root.join("claude"), &root.join("codex"));
+        let (output, paths) = collect_sessions(&root.join("claude"), &root.join("codex"));
+        let read = |agent, id: &str| {
+            let path = &paths[&(agent, id.to_owned())];
+            serde_json::to_value(conversation(path, agent, id).unwrap()).unwrap()
+        };
+        let claude = read(Agent::ClaudeCode, "claude-id");
+        let codex = read(Agent::Codex, "codex-id");
         fs::remove_dir_all(root).unwrap();
         assert_eq!(output.unreadable, 0);
         assert_eq!(output.sessions.len(), 3);
@@ -291,5 +474,17 @@ mod tests {
         assert_eq!(find("codex-id").cwd.as_deref(), Some("/projeto"));
         assert!(!find("codex-id").archived);
         assert!(find("archived-id").archived);
+        assert_eq!(claude, serde_json::json!([
+            {"ts":null,"type":"user_message","text":"Prompt Claude"},
+            {"ts":null,"type":"tool_call","id":"call-1","name":"Bash","input":{"command":"ls"}},
+            {"ts":null,"type":"tool_result","id":"call-1","output":"a.txt","is_error":true},
+            {"ts":null,"type":"message","text":"Resposta Claude"}
+        ]));
+        assert_eq!(codex, serde_json::json!([
+            {"ts":null,"type":"user_message","text":"Prompt Codex"},
+            {"ts":null,"type":"tool_call","id":"call-2","name":"shell","input":{"command":"pwd"}},
+            {"ts":null,"type":"tool_result","id":"call-2","output":"/projeto","is_error":false},
+            {"ts":"2026-11-24T00:00:00Z","type":"message","text":"Resposta Codex"}
+        ]));
     }
 }

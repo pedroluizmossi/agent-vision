@@ -62,6 +62,10 @@ pnpm tauri dev
 O app usa um daemon que já esteja rodando ou sobe um embutido. O daemon embutido termina
 quando o app fecha. Para que os agents sobrevivam ao app, rode `av daemon` separadamente.
 
+A lateral agrupa **Tarefas** e **Sessões** pelo diretório de trabalho. Sessões sem
+diretório aparecem em **Sem projeto**. No desktop, selecione uma sessão local de
+Claude Code ou Codex para ler a conversa e expandir as chamadas de ferramenta.
+
 > **Wayland/NVIDIA:** o WebKitGTK pode derrubar a janela com
 > `Error 71 (Protocol error) dispatching to Wayland display`. O app define
 > `WEBKIT_DISABLE_DMABUF_RENDERER=1` automaticamente no Linux. Se ainda falhar, tente também

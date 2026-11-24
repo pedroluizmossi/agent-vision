@@ -1,5 +1,5 @@
 import type { MessagePart, UIMessage } from "@tanstack/ai";
-import type { Task, TaskEvent } from "@/api";
+import type { EventKind, Task, TaskEvent } from "@/api";
 
 export interface TurnOutcome {
   isError: boolean;
@@ -25,6 +25,7 @@ export type TranscriptMessage = UIMessage & { metadata?: { turn?: TurnMetadata }
 
 type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
+type TranscriptEvent = EventKind & { seq: number; ts: string };
 
 // Tarefas anteriores aos turnos não têm `user_message`: a instrução inicial vem do prompt.
 function withInitialPrompt(task: Task, events: TaskEvent[]): TaskEvent[] {
@@ -34,12 +35,16 @@ function withInitialPrompt(task: Task, events: TaskEvent[]): TaskEvent[] {
 }
 
 export function eventsToMessages(task: Task, events: TaskEvent[]): TranscriptMessage[] {
+  return transcriptMessages(withInitialPrompt(task, events));
+}
+
+export function transcriptMessages(events: Iterable<TranscriptEvent>): TranscriptMessage[] {
   const messages: TranscriptMessage[] = [];
   let assistant: TranscriptMessage | null = null;
   let turn: TurnMetadata | null = null;
   const pendingWithoutId: ToolCallPart[] = [];
 
-  const ensureAssistant = (e: TaskEvent) => {
+  const ensureAssistant = (e: TranscriptEvent) => {
     if (!assistant) {
       turn = { errors: [], technical: [], startedAt: e.ts };
       assistant = {
@@ -54,7 +59,7 @@ export function eventsToMessages(task: Task, events: TaskEvent[]): TranscriptMes
     return { message: assistant, meta: turn! };
   };
 
-  for (const e of withInitialPrompt(task, events)) {
+  for (const e of events) {
     switch (e.type) {
       case "user_message":
         assistant = null;

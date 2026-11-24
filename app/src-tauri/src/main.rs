@@ -23,7 +23,8 @@ fn main() {
         .init();
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![sessions::list_sessions])
+        .manage(sessions::SessionFiles::default())
+        .invoke_handler(tauri::generate_handler![sessions::list_sessions, sessions::read_session_conversation])
         .setup(|_app| {
             let config = av_daemon::Config::from_env()?;
             // Se já há um daemon (ex.: `av daemon`), a UI só se conecta a ele.

@@ -1,20 +1,18 @@
 import { useLayoutEffect, useState } from "react";
 import {
   Navigate,
-  Link,
   Outlet,
   createHashHistory,
   createRootRoute,
   createRoute,
   createRouter,
   type RouterHistory,
-  useLocation,
 } from "@tanstack/react-router";
 import { BotIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { DelegateDialog } from "@/components/DelegateDialog";
-import { SessionsPage } from "@/components/SessionsPage";
-import { applyFilter, TaskList } from "@/components/TaskList";
+import { applyFilter, ProjectSidebar } from "@/components/ProjectSidebar";
+import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { TaskView } from "@/components/TaskView";
 import { useDaemonSync, useTask, useTaskEvents, useTasks, type Connection } from "@/lib/daemon";
@@ -32,7 +30,6 @@ function AppShell() {
   const connection = useDaemonSync();
   const { data: tasks = [] } = useTasks();
   const count = (status: string) => tasks.filter((t) => t.status === status).length;
-  const onTask = useLocation({ select: (location) => location.pathname.startsWith("/tasks/") });
 
   return (
     <div className="flex h-dvh flex-col">
@@ -43,24 +40,6 @@ function AppShell() {
           </span>
           agent-vision
         </div>
-        <nav aria-label="Navegação principal" className="flex items-center gap-1 text-sm">
-          <Link
-            to="/"
-            activeOptions={{ exact: true }}
-            activeProps={{ className: "bg-muted text-fg" }}
-            className={cx("text-muted-fg rounded-md px-2 py-1.5 hover:bg-muted", onTask && "bg-muted text-fg")}
-            aria-current={onTask ? "location" : undefined}
-          >
-            Tarefas
-          </Link>
-          <Link
-            to="/sessions"
-            activeProps={{ className: "bg-muted text-fg" }}
-            className="text-muted-fg rounded-md px-2 py-1.5 hover:bg-muted"
-          >
-            Sessões
-          </Link>
-        </nav>
         <div className="text-muted-fg hidden items-center gap-4 text-sm sm:flex">
           <Stat value={count("running")} label="rodando" className="text-running" />
           <Stat value={count("completed")} label="concluídas" className="text-completed" />
@@ -84,17 +63,11 @@ function AppShell() {
         </p>
       )}
 
-      <Outlet />
+      <main className="grid min-h-0 flex-1 grid-rows-[minmax(0,40%)_minmax(0,1fr)] md:grid-cols-[minmax(250px,300px)_minmax(0,1fr)] md:grid-rows-1">
+        <ProjectSidebar />
+        <Outlet />
+      </main>
     </div>
-  );
-}
-
-function TasksLayout() {
-  return (
-    <main className="grid min-h-0 flex-1 grid-rows-[40%_1fr] md:grid-cols-[minmax(300px,380px)_1fr] md:grid-rows-1">
-      <TaskList />
-      <Outlet />
-    </main>
   );
 }
 
@@ -137,7 +110,7 @@ function Home() {
     <section className="text-muted-fg flex flex-col items-center justify-center gap-2 p-8 text-center">
       <BotIcon className="size-8" />
       <h1 className="text-fg text-lg font-semibold">Nenhuma tarefa ainda</h1>
-      <p className="text-sm">Delegue uma tarefa para um agent (atalho N) e acompanhe tudo por aqui.</p>
+      <p className="text-sm">Selecione uma sessão na lateral ou delegue uma tarefa (atalho N).</p>
     </section>
   );
 }
@@ -157,16 +130,10 @@ function TaskPage() {
 
 const rootRoute = createRootRoute({ component: AppShell, validateSearch: validateRootSearch });
 
-const tasksLayoutRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "tasks",
-  component: TasksLayout,
-});
-
-const indexRoute = createRoute({ getParentRoute: () => tasksLayoutRoute, path: "/", component: Home });
+const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
 
 const taskRoute = createRoute({
-  getParentRoute: () => tasksLayoutRoute,
+  getParentRoute: () => rootRoute,
   path: "/tasks/$taskId",
   component: TaskPage,
 });
@@ -174,10 +141,21 @@ const taskRoute = createRoute({
 const sessionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sessions",
-  component: SessionsPage,
+  component: () => (
+    <p className="text-muted-fg p-8 text-sm">Selecione uma sessão na lateral para abrir a conversa.</p>
+  ),
 });
 
-const routeTree = rootRoute.addChildren([tasksLayoutRoute.addChildren([indexRoute, taskRoute]), sessionsRoute]);
+const sessionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/sessions/$agent/$sessionId",
+  component: () => {
+    const { agent, sessionId } = sessionRoute.useParams();
+    return <SessionView key={`${agent}:${sessionId}`} agent={agent} sessionId={sessionId} />;
+  },
+});
+
+const routeTree = rootRoute.addChildren([indexRoute, taskRoute, sessionsRoute, sessionRoute]);
 
 export function createAppRouter(history: RouterHistory) {
   return createRouter({ routeTree, history });

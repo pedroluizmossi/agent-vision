@@ -77,34 +77,55 @@ function renderApp() {
 const visible = () =>
   agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
 
-test("lista o histórico local, filtra pelo agente e atualiza pelo app", async () => {
-  const invoke = vi.fn().mockResolvedValue({
-    sessions: [
-      { agent: "claude_code", id: "claude-1", title: "Revisar a interface", cwd: "/projetos/app", updated_at_ms: 2, archived: false },
-      { agent: "codex", id: "codex-1", title: "Ajustar os testes", cwd: "/projetos/app", updated_at_ms: 1, archived: true },
-    ],
-    unreadable: 0,
+test("agrupa por diretório e lê somente a conversa selecionada, sem perder a tarefa", async () => {
+  const invoke = vi.fn(async (command: string) => {
+    if (command === "list_sessions") return {
+      sessions: [
+        { agent: "claude_code", id: "shared", title: "Revisar a interface", cwd: `${task.cwd}/`, updated_at_ms: 2, archived: false },
+        { agent: "codex", id: "shared", title: "Ajustar os testes", cwd: task.cwd, updated_at_ms: 1, archived: true },
+        { agent: "codex", id: "other", title: "Sessão avulsa", cwd: null, updated_at_ms: 3, archived: false },
+        { agent: "codex", id: "repo", title: "Outro repositório", cwd: "/outra-pasta/projeto", updated_at_ms: 4, archived: false },
+      ],
+      unreadable: 0,
+    };
+    if (command === "read_session_conversation") return [
+      { type: "user_message", text: "Veja o relatório de cobertura.", ts: null },
+      { type: "tool_call", id: "run", name: "Bash", input: { command: "ls" }, ts: null },
+      { type: "tool_result", id: "run", output: "coverage.txt", is_error: false, ts: null },
+      { type: "message", text: "Relatório encontrado.", ts: null },
+    ];
+    throw new Error(`Comando inesperado: ${command}`);
   });
   vi.stubGlobal("__TAURI__", { core: { invoke } });
   renderApp();
   await screen.findByRole("heading", { name: "revisor" });
-  fireEvent.click(screen.getByRole("link", { name: "Sessões" }));
-  const list = await screen.findByRole("list", { name: "Sessões encontradas" });
-  expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-  expect(within(list).getByText("Arquivada")).toBeTruthy();
-  expect(invoke).toHaveBeenCalledWith("list_sessions");
+  const tasks = screen.getByRole("listbox", { name: `Tarefas — ${task.cwd}` });
+  const history = await screen.findByRole("listbox", { name: `Sessões — ${task.cwd}` });
+  expect(within(history).getAllByRole("option")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Projeto /outra-pasta/projeto" }).getAttribute("aria-expanded")).toBe("false");
+  const opened = await agent.act({ steps: [{ ref: "Projeto Sem projeto", action: "toggle" }] });
+  expect(opened.ok, opened.error?.message).toBe(true);
+  const unassigned = await screen.findByRole("listbox", { name: "Sessões — Sem projeto" });
+  expect(within(unassigned).getByText("Sessão avulsa")).toBeTruthy();
+  expect(invoke.mock.calls).toEqual([["list_sessions"]]);
 
-  const controls = visible();
-  const filter = controls.find((entry) => entry.label === "Filtrar sessões");
-  expect(filter).toBeDefined();
-  expect(controls.some((entry) => entry.label === "Atualizar sessões")).toBe(true);
   fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
-  expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-  expect(within(list).getByText("Ajustar os testes")).toBeTruthy();
+  expect(within(history).queryByText("Revisar a interface")).toBeNull();
+  fireEvent.click(within(history).getByRole("option", { name: /Ajustar os testes/ }));
+  await screen.findByRole("heading", { name: "Ajustar os testes" });
+  expect(screen.getByText("Sessão arquivada")).toBeTruthy();
+  expect(await screen.findByText("Relatório encontrado.")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("read_session_conversation", { agent: "codex", id: "shared" });
+  const tool = screen.getByRole("button", { name: /Bash/ });
+  expect(tool.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(tool);
+  expect(await screen.findByText("coverage.txt")).toBeTruthy();
 
+  fireEvent.click(within(tasks).getByRole("option"));
+  await screen.findByRole("heading", { name: "revisor" });
   const refreshed = await agent.act({ steps: [{ ref: "Atualizar sessões", action: "press" }] });
   expect(refreshed.ok, refreshed.error?.message).toBe(true);
-  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
 });
 
 test("um agent encontra cada controle da tarefa e continua a conversa só com aprovação", async () => {
@@ -119,7 +140,7 @@ test("um agent encontra cada controle da tarefa e continua a conversa só com ap
   const labels = components.map((entry) => entry.label);
   for (const label of [
     "Filtrar tarefas",
-    "Tarefas",
+    `Tarefas — ${task.cwd}`,
     "Delegar tarefa",
     "Reenviar como nova",
     "Detalhes técnicos",
