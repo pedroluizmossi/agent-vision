@@ -175,7 +175,7 @@ export interface Task extends TaskSpec {
   /** Tarefa do usuário no topo da árvore; vazio quando esta é a raiz. */
   root_id?: string | null;
   /** Por que a tarefa na fila ainda não começou (espelha `WaitReason`). */
-  waiting?: "schedule" | "dependency" | "slot" | null;
+  waiting?: "schedule" | "dependency" | "slot" | "paused" | null;
   /** Fixada pelo usuário; aparece primeiro na lateral. */
   pinned?: boolean;
   /** Anotações do usuário (não vão para o agent). */
@@ -236,6 +236,8 @@ export interface Project {
   instructions?: string;
   /** O que o Delegar escolhe sozinho ao selecionar o projeto (espelha `ProjectDefaults`). */
   defaults?: ProjectDefaults;
+  /** Pausado: tarefas novas do usuário esperam na fila até retomar. */
+  paused?: boolean;
 }
 
 export interface ProjectDefaults {
@@ -613,6 +615,8 @@ export const api = {
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
   updateProject: (id: string, body: { name?: string; instructions?: string; defaults?: ProjectDefaults }) =>
     request<Project>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  pauseProject: (id: string, paused: boolean) =>
+    request<Project>(`/projects/${id}/pause`, { method: "POST", body: JSON.stringify({ paused }) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),

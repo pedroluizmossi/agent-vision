@@ -1,4 +1,5 @@
 export const en = {
+  "wait.paused": "the project is paused",
   "wait.schedule": "scheduled for {{when}}",
   "wait.dependency": "waiting for task {{id}} to finish",
   "wait.slot": "waiting for a free slot in the project",
@@ -290,6 +291,7 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "wait.paused": "o projeto está pausado",
   "wait.schedule": "agendada para {{when}}",
   "wait.dependency": "esperando a tarefa {{id}} terminar",
   "wait.slot": "esperando vaga no projeto",

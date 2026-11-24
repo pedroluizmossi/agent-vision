@@ -1,4 +1,11 @@
 export const en = {
+  "pause.pause": "Pause",
+  "pause.resume": "Resume",
+  "pause.hint": "Paused, new tasks of this project wait in the queue; running ones go on.",
+  "pause.banner": "Paused: new tasks wait in the queue until you resume.",
+  "pause.paused": "{{name}} paused",
+  "pause.resumed": "{{name}} resumed",
+  "pause.error": "Could not change the project",
   "presets.duplicate": "Duplicate",
   "presets.copyName": "{{name}} (copy)",
   "presets.useNow": "Use now",
@@ -343,6 +350,13 @@ export const en = {
 };
 
 export const pt = {
+  "pause.pause": "Pausar",
+  "pause.resume": "Retomar",
+  "pause.hint": "Pausado, as tarefas novas deste projeto esperam na fila; as que rodam seguem.",
+  "pause.banner": "Pausado: as tarefas novas esperam na fila até você retomar.",
+  "pause.paused": "{{name}} pausado",
+  "pause.resumed": "{{name}} retomado",
+  "pause.error": "Não deu para mudar o projeto",
   "presets.duplicate": "Duplicar",
   "presets.copyName": "{{name}} (cópia)",
   "presets.useNow": "Usar agora",

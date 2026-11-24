@@ -506,6 +506,9 @@ pub struct Project {
     /// O que o Delegar escolhe sozinho ao selecionar este projeto.
     #[serde(default, skip_serializing_if = "ProjectDefaults::is_empty")]
     pub defaults: ProjectDefaults,
+    /// Pausado: tarefas novas do usuário esperam na fila até retomar; as que rodam seguem.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
@@ -583,6 +586,8 @@ pub enum WaitReason {
     Dependency,
     /// Espera uma vaga no projeto (`AV_MAX_RUNNING`).
     Slot,
+    /// O projeto está pausado.
+    Paused,
 }
 
 /// Worktree aberta de uma tarefa, com o espaço que ocupa (`GET /api/worktrees`).

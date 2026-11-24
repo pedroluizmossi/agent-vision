@@ -1096,6 +1096,33 @@ impl Manager {
         Ok(project)
     }
 
+    /// Pausa ou retoma o projeto. Pausado, as tarefas novas do usuário esperam na fila.
+    pub fn set_project_paused(&self, id: Uuid, paused: bool) -> Result<Project> {
+        let mut project = self
+            .projects()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or(ManagerError::ProjectNotFound(id))?;
+        project.paused = paused;
+        self.inner.store.update_project(&project)?;
+        self.publish(BusMessage::ProjectsChanged);
+        Ok(project)
+    }
+
+    /// O projeto da tarefa (o mais específico) está pausado. Subtarefas não param: o pai as espera.
+    fn paused_for(&self, task: &Task) -> bool {
+        task.parent_id.is_none()
+            && self.projects().ok().and_then(|all| {
+                all.into_iter()
+                    .filter(|p| {
+                        let root = p.path.trim_end_matches('/');
+                        task.spec.cwd == root || task.spec.cwd.starts_with(&format!("{root}/"))
+                    })
+                    .max_by_key(|p| p.path.len())
+            })
+            .is_some_and(|p| p.paused)
+    }
+
     /// Cadastra um diretório existente. O nome padrão é o da pasta.
     pub fn add_project(&self, path: &str, name: Option<String>) -> Result<Project> {
         let dir = expand_home(path);
@@ -1115,6 +1142,7 @@ impl Manager {
             created_at: Utc::now(),
             instructions: String::new(),
             defaults: Default::default(),
+            paused: false,
         };
         if !self.inner.store.insert_project(&project)? {
             return Err(ManagerError::Conflict(format!(
@@ -1733,6 +1761,25 @@ impl Runner {
             self.task.summary = Some(reason);
             self.set_status(TaskStatus::Cancelled);
             return;
+        }
+        // Projeto pausado: espera retomar (ou o cancelamento) antes de disputar a vaga.
+        if self.mgr.paused_for(&self.task) {
+            self.set_waiting(Some(WaitReason::Paused));
+            let mut bus = self.mgr.subscribe();
+            while self.mgr.paused_for(&self.task) {
+                tokio::select! {
+                    _ = bus.recv() => {}
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    _ = &mut cancel => {
+                        self.mgr.inner.running.lock().unwrap().remove(&id);
+                        self.task.finished_at = Some(Utc::now());
+                        self.task.summary = Some("cancelada enquanto o projeto estava pausado".into());
+                        self.set_status(TaskStatus::Cancelled);
+                        return;
+                    }
+                }
+            }
+            self.set_waiting(None);
         }
         // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
         let _permit = match self.mgr.slot_for(&self.task) {
