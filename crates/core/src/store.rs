@@ -9,6 +9,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
+use crate::estimate::EstimateSample;
 use crate::model::{AgentKind, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate, ToolUsage};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
@@ -313,6 +314,55 @@ impl Store {
             [since.to_rfc3339()],
             |r| r.get(0),
         )?)
+    }
+
+    /// Tarefas concluídas ou com falha que terminaram a partir de `since`, das mais recentes, para
+    /// a estimativa de custo e duração. `filter` restringe pasta e agent (o resto é ignorado);
+    /// `model` e `preset_id`, quando vierem, também precisam bater.
+    pub fn estimate_samples(
+        &self,
+        since: DateTime<Utc>,
+        filter: &StoreFilter,
+        model: Option<&str>,
+        preset_id: Option<Uuid>,
+        limit: usize,
+    ) -> anyhow::Result<Vec<EstimateSample>> {
+        let conn = self.conn();
+        let mut sql = String::from(
+            "SELECT status = 'completed',
+                    json_extract(data, '$.cost_usd'),
+                    (julianday(json_extract(data, '$.finished_at')) - julianday(json_extract(data, '$.started_at'))) * 86400
+             FROM tasks
+             WHERE status IN ('completed', 'failed')
+               AND julianday(json_extract(data, '$.finished_at')) >= julianday(?)",
+        );
+        let mut args: Vec<Value> = vec![since.to_rfc3339().into()];
+        let scope = StoreFilter {
+            within: filter.within.clone(),
+            exclude: filter.exclude.clone(),
+            agent: filter.agent,
+            ..StoreFilter::default()
+        };
+        scope.push_where(&mut sql, &mut args, false);
+        if let Some(model) = model {
+            sql.push_str(" AND json_extract(data, '$.model') = ?");
+            args.push(model.to_owned().into());
+        }
+        if let Some(preset) = preset_id {
+            sql.push_str(" AND json_extract(data, '$.preset_id') = ?");
+            args.push(preset.to_string().into());
+        }
+        sql.push_str(" ORDER BY julianday(json_extract(data, '$.finished_at')) DESC LIMIT ?");
+        args.push((limit as i64).into());
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(args), |r| {
+            Ok(EstimateSample {
+                completed: r.get(0)?,
+                cost_usd: r.get(1)?,
+                duration_s: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Uso por dia (no fuso `tz_offset_minutes` em relação ao UTC), agent, modelo e pasta, das
@@ -828,5 +878,35 @@ mod tests {
             (AgentKind::ClaudeCode, "Read", 1, 1),
             (AgentKind::Codex, "shell", 1, 1),
         ]);
+    }
+    #[test]
+    fn amostras_da_estimativa_filtram_modelo_preset_e_periodo() {
+        let store = Store::in_memory().unwrap();
+        let preset = Uuid::new_v4();
+        let mut a = task("2026-11-24T10:00:00Z", "claude_code", Some("opus"), "completed", 0.5);
+        a.spec.preset_id = Some(preset);
+        let b = task("2026-11-24T11:00:00Z", "claude_code", Some("sonnet"), "failed", 0.1);
+        let running = task("2026-11-24T12:00:00Z", "claude_code", Some("opus"), "running", 0.0);
+        let cancelled = task("2026-11-24T12:00:00Z", "claude_code", Some("opus"), "cancelled", 0.0);
+        let old = task("2020-01-01T00:00:00Z", "claude_code", Some("opus"), "completed", 9.0);
+        let codex = task("2026-11-24T13:00:00Z", "codex", None, "completed", 0.2);
+        for t in [&a, &b, &running, &cancelled, &old, &codex] {
+            store.save_task(t).unwrap();
+        }
+        let since: DateTime<Utc> = "2026-11-01T00:00:00Z".parse().unwrap();
+        let claude = StoreFilter { agent: Some(AgentKind::ClaudeCode), ..StoreFilter::default() };
+
+        let all = store.estimate_samples(since, &claude, None, None, 10).unwrap();
+        assert_eq!(all.len(), 2);
+        // Mais recentes primeiro.
+        assert!(!all[0].completed);
+        assert_eq!(all[1].cost_usd, Some(0.5));
+        assert!((all[1].duration_s.unwrap() - 30.0).abs() < 0.01);
+
+        assert_eq!(store.estimate_samples(since, &claude, Some("opus"), None, 10).unwrap().len(), 1);
+        assert_eq!(store.estimate_samples(since, &StoreFilter::default(), None, Some(preset), 10).unwrap().len(), 1);
+        assert_eq!(store.estimate_samples(since, &claude, None, None, 1).unwrap().len(), 1);
+        let elsewhere = StoreFilter { within: Some("/outro".into()), ..claude.clone() };
+        assert!(store.estimate_samples(since, &elsewhere, None, None, 10).unwrap().is_empty());
     }
 }

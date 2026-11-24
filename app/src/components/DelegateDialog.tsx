@@ -56,6 +56,7 @@ import { isPrefill, type DelegatePrefill } from "@/lib/ask-agent";
 import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "./ModelFields";
+import { EstimateHint } from "./EstimateHint";
 import { BrandDot } from "./StatusBadge";
 import { WorkItemPicker, toWorkItemRef, workItemPrompt } from "./WorkItems";
 
@@ -686,6 +687,11 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               <FieldDescription>{t("delegate.submitShortcut")}</FieldDescription>
             )}
           </Field>
+
+          <EstimateHint
+            enabled={open}
+            query={{ agent, model, preset_id: preset?.id ?? null, project: projectId }}
+          />
 
           <div className="flex justify-end gap-2">
             <Popover open={saveOpen} onOpenChange={(next) => {

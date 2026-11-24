@@ -16,6 +16,7 @@ use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use crate::cache::TtlCache;
+use crate::estimate::{self, EstimateBasis, TaskEstimate};
 use crate::adapters::{self, Orchestration, ParseState, Turn};
 use crate::git::{self, GitError, TaskReview};
 use crate::model::{
@@ -1498,6 +1499,64 @@ impl Manager {
     fn publish(&self, msg: BusMessage) {
         // Sem assinantes não é erro.
         let _ = self.inner.bus.send(msg);
+    }
+}
+
+// --------------------------------------------------------------- estimativa
+
+/// O que se quer estimar (`GET /api/stats/estimate`). Campos vazios não filtram.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EstimateQuery {
+    pub agent: Option<AgentKind>,
+    pub model: Option<String>,
+    pub preset_id: Option<Uuid>,
+    pub project: Option<Uuid>,
+}
+
+impl Manager {
+    /// Custo e duração típicos das tarefas parecidas terminadas nos últimos
+    /// [`estimate::WINDOW_DAYS`] dias. Tenta o preset, depois agent + modelo e por fim só o
+    /// agent, ficando com o primeiro critério que tiver [`estimate::MIN_SAMPLES`] tarefas.
+    /// Sem preset, o agent é obrigatório; com preset, o agent e o modelo dele completam o que faltar.
+    pub fn estimate(&self, query: &EstimateQuery) -> Result<TaskEstimate> {
+        let preset = match query.preset_id {
+            Some(id) => Some(self.presets()?.into_iter().find(|p| p.id == id).ok_or(ManagerError::PresetNotFound(id))?),
+            None => None,
+        };
+        let agent = query
+            .agent
+            .or(preset.as_ref().map(|p| p.agent))
+            .ok_or_else(|| ManagerError::Invalid("informe o agent ou o preset".into()))?;
+        let model = query
+            .model
+            .clone()
+            .or_else(|| preset.as_ref().and_then(|p| p.model.clone()))
+            .map(|m| m.trim().to_owned())
+            .filter(|m| !m.is_empty());
+
+        let base = self.store_filter(&TaskFilter {
+            project: query.project.map(ProjectScope::Project),
+            ..TaskFilter::default()
+        })?;
+        let mut levels = Vec::new();
+        if preset.is_some() {
+            levels.push(EstimateBasis::Preset);
+        }
+        if model.is_some() {
+            levels.push(EstimateBasis::Model);
+        }
+        levels.push(EstimateBasis::Agent);
+
+        let since = Utc::now() - chrono::Duration::days(estimate::WINDOW_DAYS);
+        let found = estimate::relax(&levels, |basis| {
+            let (filter, model, preset) = match basis {
+                EstimateBasis::Preset => (base.clone(), None, query.preset_id),
+                EstimateBasis::Model => (StoreFilter { agent: Some(agent), ..base.clone() }, model.as_deref(), None),
+                EstimateBasis::Agent => (StoreFilter { agent: Some(agent), ..base.clone() }, None, None),
+            };
+            self.inner.store.estimate_samples(since, &filter, model, preset, estimate::MAX_SAMPLES)
+        })?;
+        Ok(found.expect("o critério do agent sempre entra"))
     }
 }
 

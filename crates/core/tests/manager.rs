@@ -1317,3 +1317,93 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     mgr.cancel(later.id).unwrap();
     assert_eq!(wait_terminal(&mgr, later.id).await.waiting, None);
 }
+
+/// Tarefa terminada há pouco, gravada direto no banco, para a estimativa.
+fn finished(cwd: &str, model: Option<&str>, preset: Option<Uuid>, status: &str, cost: f64, secs: i64) -> av_core::Task {
+    let end = chrono::Utc::now() - chrono::Duration::hours(1);
+    let start = end - chrono::Duration::seconds(secs);
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::new_v4(),
+        "agent": "claude_code",
+        "prompt": "p",
+        "cwd": cwd,
+        "model": model,
+        "preset_id": preset,
+        "status": status,
+        "created_at": start.to_rfc3339(),
+        "started_at": start.to_rfc3339(),
+        "finished_at": end.to_rfc3339(),
+        "exit_code": 0,
+        "session_id": null,
+        "cost_usd": cost,
+        "summary": null,
+        "retry_of": null,
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn estimativa_relaxa_do_preset_ao_agent() {
+    use av_core::estimate::EstimateBasis;
+    use av_core::manager::EstimateQuery;
+
+    let dir = plain_dir();
+    let cwd = dir.display().to_string();
+    let store = Store::in_memory().unwrap();
+    let preset: av_core::Preset = serde_json::from_value(serde_json::json!({
+        "id": Uuid::new_v4(),
+        "name": "Estimado",
+        "agent": "claude_code",
+        "model": "opus",
+        "created_at": "2026-11-01T00:00:00Z",
+        "updated_at": "2026-11-01T00:00:00Z",
+    }))
+    .unwrap();
+    store.save_preset(&preset).unwrap();
+    let tasks = [
+        finished(&cwd, Some("opus"), Some(preset.id), "completed", 1.0, 60),
+        finished(&cwd, Some("opus"), None, "completed", 2.0, 120),
+        finished(&cwd, Some("opus"), None, "failed", 3.0, 180),
+        finished(&cwd, Some("sonnet"), None, "completed", 0.1, 30),
+        finished("/em/outro/lugar", Some("sonnet"), None, "completed", 0.1, 30),
+        finished(&cwd, Some("opus"), None, "cancelled", 9.0, 30),
+    ];
+    for t in &tasks {
+        store.save_task(t).unwrap();
+    }
+    let bins = HashMap::from([(AgentKind::ClaudeCode, fake_claude("true"))]);
+    let mgr = Manager::with_binaries(store, bins).unwrap();
+    let project = mgr.add_project(&cwd, None).unwrap();
+    let query = |model: Option<&str>| EstimateQuery {
+        agent: Some(AgentKind::ClaudeCode),
+        model: model.map(Into::into),
+        preset_id: None,
+        project: Some(project.id),
+    };
+
+    // Agent + modelo: as três do opus no projeto (a cancelada não conta).
+    let e = mgr.estimate(&query(Some("opus"))).unwrap();
+    assert_eq!((e.basis, e.samples), (EstimateBasis::Model, 3));
+    assert_eq!(e.cost_p50, Some(2.0));
+    assert!((e.duration_p50_s.unwrap() - 120.0).abs() < 0.5);
+    assert!((e.success_rate.unwrap() - 2.0 / 3.0).abs() < 1e-9);
+
+    // Só uma do sonnet no projeto: cai para o agent (as quatro do projeto).
+    let e = mgr.estimate(&query(Some("sonnet"))).unwrap();
+    assert_eq!((e.basis, e.samples), (EstimateBasis::Agent, 4));
+
+    // Sem projeto, entram as cinco.
+    let e = mgr.estimate(&EstimateQuery { project: None, ..query(None) }).unwrap();
+    assert_eq!((e.basis, e.samples), (EstimateBasis::Agent, 5));
+
+    // Só uma tarefa do preset: relaxa para o agent e o modelo dele.
+    let by_preset = EstimateQuery { agent: None, model: None, preset_id: Some(preset.id), project: Some(project.id) };
+    let e = mgr.estimate(&by_preset).unwrap();
+    assert_eq!((e.basis, e.samples), (EstimateBasis::Model, 3));
+
+    // Preset desconhecido, ou nem agent nem preset, é erro.
+    let missing = EstimateQuery { preset_id: Some(Uuid::new_v4()), ..query(None) };
+    assert!(matches!(mgr.estimate(&missing), Err(av_core::ManagerError::PresetNotFound(_))));
+    assert!(matches!(mgr.estimate(&EstimateQuery::default()), Err(av_core::ManagerError::Invalid(_))));
+    std::fs::remove_dir_all(dir).unwrap();
+}

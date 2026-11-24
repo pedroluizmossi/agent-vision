@@ -174,6 +174,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/worktrees", get(worktrees))
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/stats/tools", get(tool_stats))
+        .route("/api/stats/estimate", get(estimate_stats))
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
@@ -408,6 +409,21 @@ async fn tool_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> R
 
 async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
     respond(s.manager.usage(q.days.unwrap_or(30), q.tz_offset))
+}
+
+/// Parâmetros de `GET /api/stats/estimate`; vazios não filtram.
+#[derive(Deserialize)]
+struct EstimateParams {
+    agent: Option<AgentKind>,
+    model: Option<String>,
+    preset_id: Option<Uuid>,
+    project: Option<Uuid>,
+}
+
+/// Custo e duração típicos das tarefas parecidas já terminadas.
+async fn estimate_stats(State(s): State<AppState>, Query(q): Query<EstimateParams>) -> Response {
+    let query = av_core::manager::EstimateQuery { agent: q.agent, model: q.model, preset_id: q.preset_id, project: q.project };
+    respond(s.manager.estimate(&query))
 }
 
 #[derive(Deserialize)]
@@ -1110,6 +1126,9 @@ mod tests {
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?days=7&tz_offset=-180", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
+        let (status, body) = call(&app, Method::GET, "/api/stats/estimate?agent=codex&model=gpt-5", None).await;
+        assert_eq!((status, &body["basis"], &body["samples"]), (StatusCode::OK, &json!("agent"), &json!(0)));
+        assert_eq!(call(&app, Method::GET, "/api/stats/estimate", None).await.0, StatusCode::BAD_REQUEST);
         let (status, body) = call(&app, Method::POST, "/api/templates", Some(json!({ "name": "", "agent": "codex", "prompt": "x" }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         let (status, report) = call(&app, Method::POST, "/api/tasks/prune", Some(json!({ "days": 30, "dry_run": true }))).await;
