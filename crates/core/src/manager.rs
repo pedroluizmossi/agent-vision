@@ -179,6 +179,8 @@ impl Manager {
         for mut task in store.tasks_with_status(TaskStatus::Running)?
             .into_iter()
             .chain(store.tasks_with_status(TaskStatus::Queued)?)
+            // Agendadas que ainda não começaram voltam a esperar (`resume_scheduled`).
+            .filter(|t| t.spec.start_at.is_none() || t.started_at.is_some())
         {
             task.status = TaskStatus::Failed;
             task.finished_at = Some(Utc::now());
@@ -505,6 +507,36 @@ impl Manager {
         Ok(report)
     }
 
+    /// Agenda a próxima ocorrência de uma tarefa que repete todo dia.
+    fn schedule_next(&self, task: &Task) {
+        let mut spec = task.spec.clone();
+        let Some(mut at) = spec.start_at else { return };
+        let now = Utc::now();
+        while at <= now {
+            at += chrono::Duration::days(1);
+        }
+        spec.start_at = Some(at);
+        if let Err(e) = self.submit_inner(spec, None, None, None) {
+            tracing::warn!(task = %task.id, "não deu para agendar a próxima repetição: {e}");
+        }
+    }
+
+    /// Religa as tarefas agendadas que esperavam quando o daemon parou.
+    pub fn resume_scheduled(&self) -> Result<usize> {
+        let mut resumed = 0;
+        for task in self.inner.store.tasks_with_status(TaskStatus::Queued)? {
+            if task.spec.start_at.is_none() || task.started_at.is_some() {
+                continue;
+            }
+            let program = self.program_for(task.spec.agent)?;
+            let seq = self.inner.store.last_seq(task.id)?;
+            let turn = Turn::first(&task.spec);
+            self.start(task, program, turn, seq)?;
+            resumed += 1;
+        }
+        Ok(resumed)
+    }
+
     /// Fixa/desafixa e anota a tarefa. Vale com ela rodando ou parada.
     pub fn annotate(&self, id: Uuid, pinned: Option<bool>, notes: Option<String>) -> Result<Task> {
         let mut task = self.get_task(id)?;
@@ -621,6 +653,8 @@ impl Manager {
             delegates_to: None,
             max_cost_usd: None,
             after: None,
+            start_at: None,
+            repeat_daily: false,
         };
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
@@ -927,6 +961,8 @@ impl Manager {
             delegates_to: None,
             max_cost_usd: None,
             after: None,
+            start_at: None,
+            repeat_daily: false,
         })
     }
 
@@ -1051,8 +1087,10 @@ impl Manager {
         }
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
         let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
-        // A espera já foi cumprida (ou falhou) na tarefa original.
+        // A espera e o horário já foram cumpridos (ou falharam) na tarefa original.
         original.spec.after = None;
+        original.spec.start_at = None;
+        original.spec.repeat_daily = false;
         self.submit_inner(original.spec, Some(id), parent.as_ref(), None)
     }
 
@@ -1151,6 +1189,15 @@ impl Manager {
             .map_err(anyhow::Error::from)?
             .display()
             .to_string();
+        if spec.repeat_daily && spec.start_at.is_none() {
+            return Err(ManagerError::Invalid("repetir todo dia precisa de um horário".into()));
+        }
+        if let Some(at) = spec.start_at {
+            let now = Utc::now();
+            if at < now - chrono::Duration::minutes(1) || at > now + chrono::Duration::days(31) {
+                return Err(ManagerError::Invalid("o horário precisa estar nos próximos 31 dias".into()));
+            }
+        }
         if let Some(dep) = spec.after {
             let before = self.get_task(dep)?;
             if matches!(before.status, TaskStatus::Failed | TaskStatus::Cancelled) {
@@ -1297,6 +1344,28 @@ struct Runner {
 impl Runner {
     async fn run(mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
         let id = self.task.id;
+        // Agendada: espera o horário (relendo o relógio a cada minuto, por causa de suspensões).
+        if let Some(at) = self.task.spec.start_at {
+            loop {
+                let left = (at - Utc::now()).to_std().unwrap_or_default();
+                if left.is_zero() {
+                    break;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(left.min(Duration::from_secs(60))) => {}
+                    _ = &mut cancel => {
+                        self.mgr.inner.running.lock().unwrap().remove(&id);
+                        self.task.finished_at = Some(Utc::now());
+                        self.task.summary = Some("cancelada antes do horário agendado".into());
+                        self.set_status(TaskStatus::Cancelled);
+                        return;
+                    }
+                }
+            }
+            if self.task.spec.repeat_daily {
+                self.mgr.schedule_next(&self.task);
+            }
+        }
         // Encadeada: espera a tarefa anterior terminar bem; se ela falhar, esta nem roda.
         if let Some(dep) = self.task.spec.after
             && let Err(reason) = self.wait_dependency(dep, &mut cancel).await

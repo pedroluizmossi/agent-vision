@@ -89,6 +89,11 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
+    match manager.resume_scheduled() {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("{n} tarefa(s) agendada(s) voltaram a esperar o horário"),
+        Err(e) => tracing::warn!("não deu para religar as tarefas agendadas: {e}"),
+    }
     tracing::info!(
         addr = %config.addr,
         db = %config.db_path.display(),
@@ -636,6 +641,8 @@ async fn continue_session(
         delegates_to: None,
         max_cost_usd: None,
         after: None,
+        start_at: None,
+        repeat_daily: false,
     };
     match s.manager.continue_session(spec, id) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),

@@ -28,6 +28,10 @@ export interface TaskSpec {
   max_cost_usd?: number | null;
   /** Só começa quando esta tarefa terminar com sucesso; se ela falhar, esta é cancelada. */
   after?: string | null;
+  /** Agendada: espera na fila até este horário (RFC 3339). */
+  start_at?: string | null;
+  /** Com `start_at`: ao começar, agenda a próxima para o dia seguinte. */
+  repeat_daily?: boolean;
 }
 
 export type IntegrationProvider = "github" | "azure_devops";

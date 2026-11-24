@@ -231,6 +231,12 @@ acima das **Instruções**: o seletor busca nos arquivos do projeto (no git, os 
 que o `.gitignore` não esconde; fora dele, uma varredura que pula pastas ocultas e de
 dependências) e insere `@caminho/do/arquivo`, que as CLIs entendem como referência.
 
+Em **Delegar tarefa → Quando**, **Agendar** guarda a tarefa na fila até a data e hora escolhidas
+(nos próximos 31 dias), com a opção **Repetir todo dia**: ao começar, a tarefa já agenda a próxima
+para o mesmo horário do dia seguinte. A tela da tarefa mostra para quando ela está agendada, e
+cancelar antes do horário não roda nada. O daemon precisa estar no ar; se ele reiniciar, as
+agendadas que não começaram voltam a esperar (as outras na fila são marcadas como interrompidas).
+
 Em **Delegar tarefa**, **Começar depois de** encadeia a nova tarefa numa tarefa ativa do mesmo
 projeto: ela fica **Na fila** até a anterior concluir e só então roda; se a anterior falhar ou for
 cancelada, a nova é cancelada sem rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma
@@ -463,7 +469,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/templates/{id}/run`      | envia uma tarefa a partir do modelo `{project_id?}` (sem projeto, usa o do modelo) |
 | GET    | `/search?q=&limit=&project=` | busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003` |
 | GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
-| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar) |
+| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | POST   | `/tasks/{id}/source/comment` | comenta `{body}` na issue/work item de onde a tarefa saiu (`gh`/`az`) |
 | POST   | `/tasks/{id}/annotate`     | fixa/desafixa e anota a tarefa `{pinned?, notes?}` (as anotações não vão para o agent) |

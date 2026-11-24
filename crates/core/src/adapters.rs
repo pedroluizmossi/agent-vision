@@ -536,6 +536,8 @@ mod tests {
             delegates_to: None,
             max_cost_usd: None,
             after: None,
+            start_at: None,
+            repeat_daily: false,
         }
     }
 

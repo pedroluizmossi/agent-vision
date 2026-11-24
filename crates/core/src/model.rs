@@ -126,6 +126,12 @@ pub struct TaskSpec {
     /// esta é cancelada sem rodar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Uuid>,
+    /// Agendada: espera na fila até este horário.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_at: Option<DateTime<Utc>>,
+    /// Com `start_at`: ao começar, já agenda a próxima para o mesmo horário do dia seguinte.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repeat_daily: bool,
 }
 
 /// Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar

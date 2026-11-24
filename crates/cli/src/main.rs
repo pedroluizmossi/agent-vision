@@ -271,6 +271,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     delegates_to: None,
                     max_cost_usd: None,
                     after: None,
+                    start_at: None,
+                    repeat_daily: false,
                 })
                 .await?;
             render::created(&task);
