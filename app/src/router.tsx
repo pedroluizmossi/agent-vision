@@ -51,7 +51,7 @@ import i18n, { applyLanguage } from "@/lib/i18n";
 import { UserSettingsContext } from "@/lib/settings-context";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
-import { validateRootSearch } from "@/router-search";
+import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateTaskTableSearch } from "@/router-search";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
@@ -363,7 +363,23 @@ const projectRoute = createRoute({
   },
 });
 
-const tableRoute = createRoute({ getParentRoute: () => rootRoute, path: "/tasks", component: () => <TaskTable /> });
+const tableRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/tasks",
+  validateSearch: validateTaskTableSearch,
+  component: function TaskTablePage() {
+    const search = tableRoute.useSearch();
+    const navigate = tableRoute.useNavigate();
+    return (
+      <TaskTable
+        filters={tableFiltersFromSearch(search)}
+        // Digitar na busca substitui a entrada do histórico; os outros filtros criam uma nova.
+        onFiltersChange={(next, replace) =>
+          void navigate({ search: (s) => ({ ...validateRootSearch(s), ...tableSearchFromFilters(next) }), replace })}
+      />
+    );
+  },
+});
 
 const liveRoute = createRoute({ getParentRoute: () => rootRoute, path: "/live", component: () => <LiveWall /> });
 
