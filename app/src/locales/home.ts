@@ -1,4 +1,6 @@
 export const en = {
+  "usage.calendar": "Activity by day",
+  "usage.calendarSummary": "Activity calendar; busiest day {{day}} ({{value}})",
   "usage.tokens": "Tokens (in / out)",
   "usage.tokensValue": "{{input}} / {{output}}",
   "nav.main": "Main navigation",
@@ -375,6 +377,8 @@ export const en = {
 };
 
 export const pt = {
+  "usage.calendar": "Atividade por dia",
+  "usage.calendarSummary": "Calendário de atividade; dia mais cheio {{day}} ({{value}})",
   "usage.tokens": "Tokens (entrada / saída)",
   "usage.tokensValue": "{{input}} / {{output}}",
   "nav.main": "Navegação principal",

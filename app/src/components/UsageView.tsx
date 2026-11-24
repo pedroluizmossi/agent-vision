@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { calendarWeeks } from "@/lib/usage-calendar";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import {
@@ -158,6 +159,8 @@ export function UsageView() {
         )}
       </figure>
 
+      {max > 0 && <ActivityCalendar days={summary.days} format={metricText} dayLabel={dayLabel} />}
+
       {summary.groups.length > 0 && (
         <table className="w-full text-sm">
           <caption className="sr-only">{t("usage.table", { group: t(`usage.group.${prefs.group}`) })}</caption>
@@ -272,5 +275,41 @@ function Segmented({ label, value, options, onChange }: {
       <SegmentedControlIndicator />
       {options.map(([v, text]) => <SegmentedControlItem key={v} value={v}>{text}</SegmentedControlItem>)}
     </SegmentedControl>
+  );
+}
+
+const LEVEL_CLASS = ["bg-muted", "bg-primary/25", "bg-primary/50", "bg-primary/75", "bg-primary"] as const;
+
+/** Calendário de atividade: uma coluna por semana, uma linha por dia da semana, cor pelo volume do dia. */
+function ActivityCalendar({ days, format, dayLabel }: {
+  days: { day: string; total: number }[];
+  format: (value: number) => string;
+  dayLabel: (day: string) => string;
+}) {
+  const { t } = useTranslation();
+  const weeks = calendarWeeks(days);
+  const busiest = days.reduce((best, d) => (d.total > best.total ? d : best), days[0]);
+  return (
+    <figure className="flex flex-col gap-2">
+      <figcaption className="text-sm font-medium">{t("usage.calendar")}</figcaption>
+      <div
+        role="img"
+        aria-label={t("usage.calendarSummary", { day: dayLabel(busiest.day), value: format(busiest.total) })}
+        className="flex gap-1 overflow-x-auto"
+      >
+        {weeks.map((week, w) => (
+          <div key={week.find(Boolean)?.day ?? w} className="flex flex-col gap-1">
+            {week.map((cell, d) => cell ? (
+              <span
+                key={cell.day}
+                data-level={cell.level}
+                title={`${dayLabel(cell.day)}: ${format(cell.total)}`}
+                className={cx("size-3 rounded-sm", LEVEL_CLASS[cell.level])}
+              />
+            ) : <span key={`vazio-${d}`} className="size-3" />)}
+          </div>
+        ))}
+      </div>
+    </figure>
   );
 }
