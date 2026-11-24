@@ -51,6 +51,7 @@ import { insertReference, typedMention } from "@/lib/file-match";
 import { FileReferencePicker } from "./FileReferencePicker";
 import { shortId } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
+import { isPrefill, type DelegatePrefill } from "@/lib/ask-agent";
 import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "./ModelFields";
@@ -225,7 +226,23 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     change(true);
     // Editar e reenviar: o formulário começa com a tarefa de origem.
     if (isTask(payload)) applyTask(payload);
+    // "Pedir ao agent" no editor: só o prompt e o projeto; o resto fica nos padrões.
+    else if (isPrefill(payload)) applyPrefill(payload);
   });
+  const applyPrefill = ({ prompt: text, cwd: dir }: DelegatePrefill) => {
+    setPrompt(text);
+    setHistoryIndex(-1);
+    const origin = projectOf(dir, projects);
+    if (origin) setProjectId(origin.id);
+    // O pedido vai no fim, depois do trecho: o cursor espera ali.
+    requestAnimationFrame(() => {
+      const field = promptRef.current;
+      if (!field) return;
+      field.focus();
+      field.setSelectionRange(text.length, text.length);
+      field.scrollTop = field.scrollHeight;
+    });
+  };
   const applyTask = (task: Task) => {
     const taskPreset = presets.find((p) => p.id === task.preset_id);
     setRole(taskPreset?.name ?? task.role ?? "");

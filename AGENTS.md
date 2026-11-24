@@ -131,7 +131,8 @@ tabela ao vivo pelo WebSocket). IDs aceitam prefixo.
   `EditorSplit` divide as abas abertas e a conversa, empilhadas ou lado a lado conforme
   `editorSplit` (lido com `useUserSettings`, de `lib/settings-context.tsx`, que o shell preenche com
   as configurações em vigor) e `FilesSplit` o painel ao lado; abas e
-  rascunhos ficam no `task-workspace`), `CodeEditor` (Monaco, carregado com `lazy`; workers locais
+  rascunhos ficam no `task-workspace`; "Pedir ao agent" monta o prompt em `lib/ask-agent.ts` e abre
+  o Delegar com `runCommand("delegate", { kind: "prefill", prompt, cwd })`), `CodeEditor` (Monaco, carregado com `lazy`; workers locais
   via `?worker`, tema tirado dos tokens por `lib/appearance.ts`; nos testes vira o campo de
   `src/test/code-editor-stub.tsx`), `Transcript`, `DelegateDialog`, `ReviewDialog` + `FilePatch` (diff da worktree com comentários por linha; numeração e mensagem
   em `lib/review-comments.ts`), `WorkItems` (seletor e link
