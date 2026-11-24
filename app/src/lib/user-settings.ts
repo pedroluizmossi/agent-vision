@@ -53,6 +53,8 @@ export type UserSettings = {
   notifySubtasks: boolean;
   notifyChannel: NotifyChannel;
   notifySound: boolean;
+  /** Avisa quando uma tarefa rodando passa deste custo, em dólares. `null`: desligado. */
+  costAlertUsd: number | null;
   /** Painel de arquivos aberto ao entrar numa tarefa ou sessão. */
   openFiles: boolean;
   editorSplit: EditorSplit;
@@ -84,6 +86,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifySubtasks: false,
   notifyChannel: "both",
   notifySound: false,
+  costAlertUsd: null,
   openFiles: true,
   editorSplit: "horizontal",
   keyboardShortcuts: true,
@@ -141,6 +144,10 @@ export function loadUserSettings(): UserSettings {
     notifySubtasks: bool(values.notifySubtasks, d.notifySubtasks),
     notifyChannel: oneOf(NOTIFY_CHANNELS, values.notifyChannel, d.notifyChannel),
     notifySound: bool(values.notifySound, d.notifySound),
+    costAlertUsd:
+      typeof values.costAlertUsd === "number" && Number.isFinite(values.costAlertUsd) && values.costAlertUsd > 0
+        ? values.costAlertUsd
+        : d.costAlertUsd,
     openFiles: bool(values.openFiles, d.openFiles),
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,

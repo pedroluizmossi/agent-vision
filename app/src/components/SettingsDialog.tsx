@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon, RefreshCwIcon, SettingsIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
+import { Input } from "@ui-sdk/react/input";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
   Dialog,
@@ -299,6 +300,24 @@ export function SettingsDialog({
                 disabled={!draft.notifications}
                 onChange={(v) => set("notifySound", v)}
               />
+              <Field>
+                <FieldLabel>{t("settings.costAlert")}</FieldLabel>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  inputMode="decimal"
+                  value={draft.costAlertUsd != null ? String(draft.costAlertUsd) : ""}
+                  placeholder={t("settings.costAlertOff")}
+                  disabled={!draft.notifications}
+                  onChange={(e) => {
+                    const value = Number.parseFloat(e.currentTarget.value);
+                    set("costAlertUsd", Number.isFinite(value) && value > 0 ? value : null);
+                  }}
+                  className="w-32"
+                />
+                <FieldDescription>{t("settings.costAlertDescription")}</FieldDescription>
+              </Field>
               <div>
                 <Button onClick={() => notifyTest(draft)}>
                   <BellIcon aria-hidden="true" />

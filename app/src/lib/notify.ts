@@ -1,13 +1,14 @@
 import i18next from "i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, type Task } from "@/api";
+import { money } from "@/lib/format";
 import { loadUserSettings, type UserSettings } from "@/lib/user-settings";
 
 /** Fim de tarefa que pode gerar aviso. `review`: concluída com a worktree aberta, à espera de merge. */
 export type NotifyEvent = "completed" | "failed" | "cancelled" | "review";
 
 /** Como avisar: notificação do sistema, toast no app e/ou bipe. */
-export type Delivery = { event: NotifyEvent; system: boolean; toast: boolean; sound: boolean };
+export type Delivery = { event: NotifyEvent | "cost"; system: boolean; toast: boolean; sound: boolean };
 
 /** Onde o usuário está: janela em foco e se a tela aberta é a da própria tarefa. */
 export type ViewState = { focused: boolean; viewing: boolean };
@@ -93,7 +94,7 @@ function deliver(delivery: Delivery, title: string, body: string) {
   if (delivery.system) void systemNotification(title, body).catch(() => {});
   if (delivery.toast) {
     const show = delivery.event === "failed" ? toast.error
-      : delivery.event === "cancelled" ? toast.info
+      : delivery.event === "cancelled" || delivery.event === "cost" ? toast.info
       : toast.success;
     show(title, { description: body });
   }
@@ -107,6 +108,28 @@ const TITLE_KEY: Record<NotifyEvent, string> = {
   review: "notify.review",
 };
 
+/** O custo da tarefa passou do limite nesta atualização (não avisa de novo depois). */
+export function crossedCost(before: number | null | undefined, after: number | null | undefined, limit: number | null): boolean {
+  if (limit == null || after == null) return false;
+  return (before ?? 0) < limit && after >= limit;
+}
+
+/** Avisa que uma tarefa passou do custo configurado, pelo mesmo canal dos outros avisos. */
+export function notifyCostAlert(task: Task, before: number | null | undefined) {
+  const settings = loadUserSettings();
+  if (!settings.notifications || !crossedCost(before, task.cost_usd, settings.costAlertUsd)) return;
+  const channel = settings.notifyChannel;
+  const focused = document.hasFocus();
+  const delivery: Delivery = {
+    event: "cost",
+    system: channel === "system" || (channel === "both" && !focused),
+    toast: channel === "app" || (channel === "both" && focused),
+    sound: settings.notifySound,
+  };
+  const title = i18next.t("notify.cost", { agent: AGENT_LABEL[task.agent], cost: money(task.cost_usd ?? 0) });
+  deliver(delivery, title, task.role || task.prompt.split("\n", 1)[0].slice(0, 120));
+}
+
 /** Avisa que a tarefa terminou, conforme as escolhas de Configurações → Notificações. */
 export function notifyTaskFinished(task: Task) {
   const delivery = planNotification(task, loadUserSettings(), {
@@ -114,7 +137,7 @@ export function notifyTaskFinished(task: Task) {
     viewing: location.hash.includes(task.id),
   });
   if (!delivery) return;
-  const title = i18next.t(TITLE_KEY[delivery.event], { agent: AGENT_LABEL[task.agent] });
+  const title = i18next.t(TITLE_KEY[delivery.event as NotifyEvent], { agent: AGENT_LABEL[task.agent] });
   const body = task.role || task.prompt.split("\n", 1)[0].slice(0, 120);
   deliver(delivery, title, body);
 }

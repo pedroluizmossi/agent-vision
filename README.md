@@ -341,7 +341,7 @@ de foco, ou um aviso dentro do app se você estiver em outra tela. Em **Configur
 Notificações** você liga ou desliga tudo e escolhe quais eventos avisam (concluída, falhou,
 cancelada, worktree pronta para revisar), se subtarefas delegadas por outros agents também
 avisam (por padrão não), onde avisar (sistema + app, só no app ou só do sistema) e se toca um
-bipe curto. O botão **Testar notificação** mostra um aviso de exemplo com as escolhas atuais.
+bipe curto. O botão **Testar notificação** mostra um aviso de exemplo com as escolhas atuais. Em **Avisar quando uma tarefa passar de (US$)**, o app avisa uma vez, enquanto a tarefa roda, quando o custo dela passa do valor escolhido (vazio desliga).
 
 > **Wayland/NVIDIA:** o WebKitGTK pode derrubar a janela com
 > `Error 71 (Protocol error) dispatching to Wayland display`. O app define
