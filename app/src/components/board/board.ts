@@ -89,8 +89,8 @@ export const board = definePrimitive({
       }),
       on: {
         pointerdown: (event, { api, key }) => {
-          // Os controles do cartão (menu de ações) ficam com os seus próprios cliques.
-          if (event.button !== 0 || (event.target as Element).closest("button, [role='menu']")) return;
+          // Os controles do cartão (menu de ações, caixa de seleção) ficam com os seus próprios cliques.
+          if (event.button !== 0 || (event.target as Element).closest("button, [role='menu'], [role='checkbox']")) return;
           api.transfer.pointerdown(event, key);
         },
       },

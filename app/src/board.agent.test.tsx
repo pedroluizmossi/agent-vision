@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
+import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type AgentInfo, type Project, type Task, type TaskCounts, type TaskFilter, type TaskWorktree } from "@/api";
 import { inReview } from "@/lib/board";
@@ -400,4 +401,73 @@ test("colunas recolhem e o quadro agrupa por projeto", async () => {
   fireEvent.click(loose);
   await waitFor(() => expect(screen.getAllByRole("group", { name: "Tarefas por estado" })).toHaveLength(1));
   expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ grouped: true, closedLanes: ["none"] });
+});
+
+const bulkBar = () => within(screen.getByRole("toolbar", { name: "Ações em massa" }));
+const isDisabled = (el: HTMLElement) =>
+  el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
+
+test("o modo de seleção reenvia várias tarefas com um só aviso e apaga só com aprovação", async () => {
+  await openBoard();
+  expect(screen.queryByRole("checkbox", { name: "Selecionar testador" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Selecionar" }));
+
+  fireEvent.click(await screen.findByRole("button", { name: "Selecionar todas em Falhou" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar revisor" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar migrador" }));
+  expect(screen.getByRole("checkbox", { name: "Selecionar testador" }).getAttribute("aria-checked")).toBe("true");
+  expect(bulkBar().getByText("4 selecionadas")).toBeTruthy();
+  expect(isDisabled(bulkBar().getByRole("button", { name: "Cancelar 1" }))).toBe(false);
+  expect(isDisabled(bulkBar().getByRole("button", { name: "Mesclar 0" }))).toBe(true);
+  expect(bulkBar().getByRole("button", { name: "Apagar 3" })).toBeTruthy();
+
+  const success = vi.spyOn(toast, "success");
+  const error = vi.spyOn(toast, "error");
+  const retried = vi.spyOn(api, "retry").mockImplementation((id) =>
+    id === retriedFailure.id
+      ? Promise.reject(new Error("sem sessão"))
+      : Promise.resolve(makeTask(`novo-${id}`, "queued", { retry_of: id })),
+  );
+  fireEvent.click(bulkBar().getByRole("button", { name: "Reenviar 3" }));
+  await waitFor(() => expect(error).toHaveBeenCalledTimes(1));
+  expect(retried).toHaveBeenCalledTimes(3);
+  expect(retried).not.toHaveBeenCalledWith(running.id);
+  expect(error).toHaveBeenCalledWith("2 reenviadas, 1 falhou", { description: "antiga: sem sessão" });
+  expect(success).not.toHaveBeenCalled();
+  // As que deram certo saem da seleção; a que falhou fica para tentar de novo.
+  await waitFor(() => expect(bulkBar().getByText("2 selecionadas")).toBeTruthy());
+
+  const deleted = vi.spyOn(api, "deleteTask").mockResolvedValue();
+  const remove = { steps: [{ ref: "Ações em massa", action: "press", args: ["Apagar 1"] }] };
+  const refused = await agent.act(remove);
+  expect(refused.ok).toBe(false);
+  expect(refused.error?.message).toMatch(/person/i);
+  expect(deleted).not.toHaveBeenCalled();
+  approve = true;
+  const result = await agent.act(remove);
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(deleted).toHaveBeenCalledWith(retriedFailure.id));
+  expect(success).toHaveBeenCalledWith("1 apagada");
+  // A apagada some do quadro e da seleção, sem que o app mova cartões por conta própria.
+  await waitFor(() => expect(bulkBar().getByText("1 selecionada")).toBeTruthy());
+
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Ações em massa" })).toBeNull());
+  expect(screen.queryByRole("checkbox", { name: "Selecionar migrador" })).toBeNull();
+});
+
+test("Shift+clique seleciona um intervalo da coluna e Concluir sai do modo", async () => {
+  await openBoard();
+  fireEvent.click(screen.getByRole("button", { name: "Selecionar" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Selecionar revisor" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar avulsa" }), { shiftKey: true });
+  expect(bulkBar().getByText("3 selecionadas")).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "Selecionar refeita" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("button", { name: "Desmarcar todas em Concluída" })).toBeTruthy();
+
+  fireEvent.click(bulkBar().getByRole("button", { name: "Limpar seleção" }));
+  await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Ações em massa" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+  expect(screen.queryByRole("checkbox", { name: "Selecionar revisor" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Selecionar" })).toBeTruthy();
 });
