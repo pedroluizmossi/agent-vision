@@ -66,12 +66,21 @@ fn status_label(s: TaskStatus) -> String {
 }
 
 fn elapsed(t: &Task) -> String {
+    elapsed_at(t, Utc::now())
+}
+
+/// Tempo de execução até `now` (ou até o fim, se a tarefa já terminou).
+fn elapsed_at(t: &Task, now: DateTime<Utc>) -> String {
     let Some(start) = t.started_at else {
         return "-".into();
     };
-    let end = t.finished_at.unwrap_or_else(Utc::now);
-    let secs = (end - start).num_seconds().max(0);
-    match secs {
+    let end = t.finished_at.unwrap_or(now);
+    duration_text((end - start).num_seconds())
+}
+
+/// `42s`, `3m07s`, `2h05m`.
+fn duration_text(secs: i64) -> String {
+    match secs.max(0) {
         s if s < 60 => format!("{s}s"),
         s if s < 3600 => format!("{}m{:02}s", s / 60, s % 60),
         s => format!("{}h{:02}m", s / 3600, (s % 3600) / 60),
@@ -763,5 +772,517 @@ mod search_tests {
             prune_text(&report, 30),
             "3 tarefa(s) com mais de 30 dia(s) seriam apagadas, mais 2 subtarefa(s); 1 pulada(s) por ter subtarefa rodando"
         );
+    }
+}
+
+/// Tabela alinhada por colunas; `true` no cabeçalho alinha a coluna à direita. Linhas sem
+/// espaços no fim.
+fn table(header: &[(&str, bool)], rows: &[Vec<String>], color: bool) -> String {
+    let n = header.len();
+    let widths: Vec<usize> = (0..n)
+        .map(|i| rows.iter().map(|r| r[i].chars().count()).chain([header[i].0.chars().count()]).max().unwrap_or(0))
+        .collect();
+    let line = |cells: &[&str]| {
+        let mut out = String::new();
+        for (i, cell) in cells.iter().enumerate() {
+            if i > 0 {
+                out.push_str("  ");
+            }
+            let pad = " ".repeat(widths[i].saturating_sub(cell.chars().count()));
+            match (header[i].1, i + 1 == n) {
+                (true, _) => out.push_str(&format!("{pad}{cell}")),
+                (false, true) => out.push_str(cell),
+                (false, false) => out.push_str(&format!("{cell}{pad}")),
+            }
+        }
+        out
+    };
+    let titles: Vec<&str> = header.iter().map(|(h, _)| *h).collect();
+    let mut out = paint(color, line(&titles).trim_end(), |s| s.bold().to_string());
+    out.push('\n');
+    for row in rows {
+        let cells: Vec<&str> = row.iter().map(String::as_str).collect();
+        out.push_str(line(&cells).trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// av watch
+
+/// Tarefas que o `av watch` mostra: as ativas, ou as `limit` mais recentes com `all`.
+pub fn watch_select<'a>(tasks: impl IntoIterator<Item = &'a Task>, all: bool, limit: usize) -> Vec<&'a Task> {
+    let mut list: Vec<&Task> = tasks.into_iter().filter(|t| all || !t.status.is_terminal()).collect();
+    list.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+    list.truncate(limit);
+    list
+}
+
+/// Põe cada subtarefa logo abaixo de quem a delegou, com a profundidade na árvore. Quem não tem o
+/// pai na lista vira raiz.
+fn family_order<'a>(tasks: &[&'a Task]) -> Vec<(&'a Task, usize)> {
+    fn visit<'a>(out: &mut Vec<(&'a Task, usize)>, tasks: &[&'a Task], task: &'a Task, depth: usize) {
+        out.push((task, depth));
+        for child in tasks.iter().filter(|t| t.parent_id == Some(task.id)) {
+            visit(out, tasks, child, depth + 1);
+        }
+    }
+    let ids: HashSet<Uuid> = tasks.iter().map(|t| t.id).collect();
+    let mut out = Vec::with_capacity(tasks.len());
+    for root in tasks.iter().filter(|t| t.parent_id.is_none_or(|p| !ids.contains(&p))) {
+        visit(&mut out, tasks, root, 0);
+    }
+    out
+}
+
+/// O que um evento diz sobre o que o agent está fazendo agora (ferramenta ou mensagem).
+pub fn activity(kind: &EventKind) -> Option<String> {
+    match kind {
+        EventKind::ToolCall { name, input, .. } => Some(format!("→ {}", tool_summary(name, input))),
+        EventKind::Message { text } if !text.trim().is_empty() => Some(one_line(text, 200)),
+        EventKind::Thinking { .. } => Some("pensando…".into()),
+        EventKind::Error { message } => Some(format!("erro: {}", one_line(message, 200))),
+        _ => None,
+    }
+}
+
+const WATCH_ACTIVITY: usize = 40;
+const WATCH_PROMPT: usize = 60;
+
+/// Um quadro do `av watch`: cabeçalho com totais e uma linha por tarefa, subtarefas com `↳`.
+pub fn watch_frame(
+    tasks: &[&Task],
+    activity: &std::collections::HashMap<Uuid, String>,
+    all: bool,
+    now: DateTime<Utc>,
+    color: bool,
+) -> String {
+    let running = tasks.iter().filter(|t| !t.status.is_terminal()).count();
+    let cost = tasks.iter().filter_map(|t| t.cost_usd).fold(0.0, |a, b| a + b);
+    let clock = now.with_timezone(&Local).format("%H:%M:%S");
+    let head = if all {
+        format!("{} tarefa(s), {running} ativa(s)", tasks.len())
+    } else {
+        format!("{running} tarefa(s) ativa(s)")
+    };
+    let mut out = paint(color, &format!("av watch · {head} · US$ {cost:.4} · {clock} · Ctrl+C sai"), |s| {
+        s.dimmed().to_string()
+    });
+    out.push_str("\n\n");
+    if tasks.is_empty() {
+        let empty = if all { "nenhuma tarefa" } else { "nenhuma tarefa ativa (use -a para ver as recentes)" };
+        out.push_str(&paint(color, empty, |s| s.dimmed().to_string()));
+        out.push('\n');
+        return out;
+    }
+    let header = format!(
+        "{:<8}  {:<10}  {:<11}  {:>7}  {:>10}  {:<WATCH_ACTIVITY$}  PROMPT",
+        "ID", "STATUS", "AGENT", "TEMPO", "CUSTO", "ATIVIDADE"
+    );
+    out.push_str(&paint(color, &header, |s| s.bold().to_string()));
+    out.push('\n');
+    for (t, depth) in family_order(tasks) {
+        let status = format!("{:<10}", status_text(t.status));
+        let status = if color { status_paint(t.status, &status) } else { status };
+        let doing = activity.get(&t.id).map(|a| one_line(a, WATCH_ACTIVITY)).unwrap_or_default();
+        let doing = format!("{doing:<WATCH_ACTIVITY$}");
+        let doing = if doing.starts_with('→') { paint(color, &doing, |s| s.cyan().to_string()) } else { doing };
+        let prompt = match depth {
+            0 => one_line(&t.spec.prompt, WATCH_PROMPT),
+            d => format!("{}↳ {}", "  ".repeat(d - 1), one_line(&t.spec.prompt, WATCH_PROMPT.saturating_sub(2 * d))),
+        };
+        out.push_str(&format!(
+            "{:<8}  {status}  {:<11}  {:>7}  {:>10}  {doing}  {prompt}\n",
+            short(t.id),
+            t.spec.agent.label(),
+            elapsed_at(t, now),
+            cost_text(t.cost_usd),
+        ));
+    }
+    out
+}
+
+/// Prepara um quadro para redesenhar a tela no lugar: volta o cursor ao início, apaga o resto de
+/// cada linha e o que sobrar embaixo (sem limpar a tela inteira, que pisca).
+pub fn screen(frame: &str) -> String {
+    let mut out = String::from("\x1b[H");
+    for line in frame.lines() {
+        out.push_str(line);
+        out.push_str("\x1b[K\n");
+    }
+    out.push_str("\x1b[J");
+    out
+}
+
+/// Uma linha por mudança de status, para quando a saída não é um terminal (logs, `tee`).
+pub fn watch_status_line(t: &Task, now: DateTime<Utc>) -> String {
+    format!(
+        "{} {} {:<10} {:<11} {:>7} {:>10} {}{}",
+        now.with_timezone(&Local).format("%H:%M:%S"),
+        short(t.id),
+        status_text(t.status),
+        t.spec.agent.label(),
+        elapsed_at(t, now),
+        cost_text(t.cost_usd),
+        if t.parent_id.is_some() { "↳ " } else { "" },
+        one_line(&t.spec.prompt, 80),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// av usage
+
+/// Como agrupar o uso em `av usage`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageBy {
+    Project,
+    Agent,
+    Model,
+}
+
+/// Uma linha do `av usage` (ou o total).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct UsageGroup {
+    pub name: String,
+    pub tasks: u64,
+    pub failed: u64,
+    pub cost_usd: f64,
+    pub duration_s: f64,
+}
+
+impl UsageGroup {
+    fn add(&mut self, tasks: u64, failed: u64, cost_usd: f64, duration_s: f64) {
+        self.tasks += tasks;
+        self.failed += failed;
+        self.cost_usd += cost_usd;
+        self.duration_s += duration_s;
+    }
+}
+
+/// O projeto mais específico que contém `path` (projetos podem estar um dentro do outro).
+pub fn project_for<'a>(path: &str, projects: &'a [av_core::Project]) -> Option<&'a av_core::Project> {
+    let path = std::path::Path::new(path);
+    projects
+        .iter()
+        .filter(|p| path.starts_with(&p.path))
+        .max_by_key(|p| std::path::Path::new(&p.path).components().count())
+}
+
+/// Soma as linhas do daemon por projeto, agent ou modelo; o mais caro primeiro.
+pub fn usage_groups(rows: &[av_core::UsageRow], by: UsageBy, projects: &[av_core::Project]) -> Vec<UsageGroup> {
+    let mut groups: Vec<UsageGroup> = Vec::new();
+    for row in rows {
+        let name = match by {
+            UsageBy::Project => {
+                project_for(&row.cwd, projects).map_or_else(|| "(fora de projetos)".to_string(), |p| p.name.clone())
+            }
+            UsageBy::Agent => row.agent.label().to_string(),
+            UsageBy::Model => match &row.model {
+                Some(m) => m.clone(),
+                None => format!("(padrão do {})", row.agent.label()),
+            },
+        };
+        let idx = match groups.iter().position(|g| g.name == name) {
+            Some(i) => i,
+            None => {
+                groups.push(UsageGroup { name, ..Default::default() });
+                groups.len() - 1
+            }
+        };
+        groups[idx].add(row.tasks, row.failed, row.cost_usd, row.duration_s);
+    }
+    groups.sort_by(|a, b| b.cost_usd.total_cmp(&a.cost_usd).then(b.tasks.cmp(&a.tasks)).then(a.name.cmp(&b.name)));
+    groups
+}
+
+pub fn usage_total(groups: &[UsageGroup]) -> UsageGroup {
+    let mut total = UsageGroup { name: "total".into(), ..Default::default() };
+    for g in groups {
+        total.add(g.tasks, g.failed, g.cost_usd, g.duration_s);
+    }
+    total
+}
+
+const USAGE_BAR: usize = 20;
+
+/// Barrinha proporcional a `value / max`; qualquer valor acima de zero ganha ao menos um bloco.
+fn bar(value: f64, max: f64) -> String {
+    if value <= 0.0 || max <= 0.0 {
+        return String::new();
+    }
+    let n = ((value / max) * USAGE_BAR as f64).ceil().clamp(1.0, USAGE_BAR as f64) as usize;
+    "█".repeat(n)
+}
+
+/// Resumo de `av usage`: totais e uma tabela agrupada com barra de custo (ou de tarefas, se
+/// nada teve custo).
+pub fn usage_text(groups: &[UsageGroup], days: u32, by: UsageBy, color: bool) -> String {
+    let total = usage_total(groups);
+    let mut out = format!(
+        "{}: US$ {:.4} · {} tarefa(s) · {} falha(s) · {} de execução\n",
+        if days == 1 { "Hoje".to_string() } else { format!("Últimos {days} dias") },
+        total.cost_usd,
+        total.tasks,
+        total.failed,
+        duration_text(total.duration_s.round() as i64),
+    );
+    if groups.is_empty() {
+        out.push_str(&paint(color, "nenhuma tarefa no período", |s| s.dimmed().to_string()));
+        out.push('\n');
+        return out;
+    }
+    out.push('\n');
+    let by_cost = total.cost_usd > 0.0;
+    let value = |g: &UsageGroup| if by_cost { g.cost_usd } else { g.tasks as f64 };
+    let max = groups.iter().map(value).fold(0.0, f64::max);
+    let rows: Vec<Vec<String>> = groups
+        .iter()
+        .map(|g| {
+            vec![
+                g.name.clone(),
+                format!("US$ {:.4}", g.cost_usd),
+                g.tasks.to_string(),
+                g.failed.to_string(),
+                duration_text(g.duration_s.round() as i64),
+                bar(value(g), max),
+            ]
+        })
+        .collect();
+    let first = match by {
+        UsageBy::Project => "PROJETO",
+        UsageBy::Agent => "AGENT",
+        UsageBy::Model => "MODELO",
+    };
+    let header = [(first, false), ("CUSTO", true), ("TAREFAS", true), ("FALHAS", true), ("TEMPO", true), ("", false)];
+    let text = table(&header, &rows, color);
+    if color {
+        // A barra é a última coluna: dá para colorir depois de alinhar.
+        out.push_str(&text.replace('█', &"█".cyan().to_string()));
+    } else {
+        out.push_str(&text);
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// av templates
+
+/// Lista de modelos de tarefa: nome, agent (com preset ou modelo), projeto padrão, id e prompt.
+pub fn templates_text(
+    templates: &[av_core::TaskTemplate],
+    projects: &[av_core::Project],
+    presets: &[av_core::Preset],
+    color: bool,
+) -> String {
+    if templates.is_empty() {
+        let empty = "nenhum modelo de tarefa (crie um pelo app, no Delegar)";
+        return format!("{}\n", paint(color, empty, |s| s.dimmed().to_string()));
+    }
+    let rows: Vec<Vec<String>> = templates
+        .iter()
+        .map(|t| {
+            let input = &t.input;
+            let preset = input.preset_id.and_then(|id| presets.iter().find(|p| p.id == id));
+            let mut agent = input.agent.label().to_string();
+            if let Some(p) = preset {
+                agent.push_str(&format!(" · {}", p.name));
+            } else if let Some(m) = &input.model {
+                agent.push_str(&format!(" · {m}"));
+            }
+            let project = match input.project_id {
+                Some(id) => projects.iter().find(|p| p.id == id).map_or_else(|| "(apagado)".into(), |p| p.name.clone()),
+                None => "-".into(),
+            };
+            vec![input.name.clone(), agent, project, short(t.id), one_line(&input.prompt, 60)]
+        })
+        .collect();
+    table(
+        &[("NOME", false), ("AGENT", false), ("PROJETO", false), ("ID", false), ("PROMPT", false)],
+        &rows,
+        color,
+    )
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+    use av_core::{AgentKind, Project, TaskTemplate, TemplateInput, UsageRow};
+    use std::collections::HashMap;
+
+    fn task(n: u128, parent: Option<u128>, status: TaskStatus, prompt: &str, minutes_ago: i64) -> Task {
+        let mut t: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(n), "agent": "claude_code", "prompt": prompt, "cwd": "/p",
+            "status": status, "created_at": Utc::now(), "started_at": null, "finished_at": null,
+            "exit_code": null, "session_id": null, "cost_usd": null, "summary": null, "retry_of": null
+        }))
+        .unwrap();
+        t.created_at = Utc::now() - chrono::Duration::minutes(minutes_ago);
+        t.parent_id = parent.map(Uuid::from_u128);
+        t
+    }
+
+    fn project(n: u128, name: &str, path: &str) -> Project {
+        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now() }
+    }
+
+    fn row(agent: AgentKind, model: Option<&str>, cwd: &str, tasks: u64, failed: u64, cost: f64, secs: f64) -> UsageRow {
+        UsageRow {
+            day: "2026-11-24".into(),
+            agent,
+            model: model.map(Into::into),
+            cwd: cwd.into(),
+            tasks,
+            failed,
+            cost_usd: cost,
+            duration_s: secs,
+        }
+    }
+
+    #[test]
+    fn watch_mostra_ativas_ou_recentes() {
+        let tasks = [
+            task(1, None, TaskStatus::Completed, "a", 1),
+            task(2, None, TaskStatus::Running, "b", 2),
+            task(3, None, TaskStatus::Queued, "c", 3),
+        ];
+        let ids = |v: Vec<&Task>| v.iter().map(|t| t.id.as_u128()).collect::<Vec<_>>();
+        assert_eq!(ids(watch_select(&tasks, false, 10)), [2, 3]);
+        assert_eq!(ids(watch_select(&tasks, true, 2)), [1, 2]);
+    }
+
+    #[test]
+    fn quadro_do_watch_poe_subtarefas_sob_o_pai_com_atividade() {
+        let now = Utc::now();
+        let mut pai = task(1, None, TaskStatus::Running, "tarefa pai", 5);
+        pai.started_at = Some(now - chrono::Duration::seconds(65));
+        pai.cost_usd = Some(0.5);
+        let mut filha = task(2, Some(1), TaskStatus::Running, "subtarefa", 1);
+        filha.cost_usd = Some(0.25);
+        let outra = task(3, None, TaskStatus::Queued, "outra", 0);
+        // A mais recente vem primeiro, mas a filha fica embaixo do pai.
+        let list = [&outra, &filha, &pai];
+        let activity = HashMap::from([(pai.id, "→ Bash cargo test".to_string())]);
+        let text = watch_frame(&list, &activity, false, now, false);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].starts_with("av watch · 3 tarefa(s) ativa(s) · US$ 0.7500"), "{}", lines[0]);
+        assert!(lines[2].starts_with("ID        STATUS"), "{}", lines[2]);
+        assert!(lines[3].contains("na fila") && lines[3].ends_with("outra"), "{}", lines[3]);
+        assert!(lines[4].contains("rodando") && lines[4].contains("1m05s"), "{}", lines[4]);
+        assert!(lines[4].contains("US$ 0.5000  → Bash cargo test") && lines[4].ends_with("tarefa pai"), "{}", lines[4]);
+        assert!(lines[5].ends_with("↳ subtarefa"), "{}", lines[5]);
+        assert!(!text.contains('\x1b'));
+        assert_eq!(strip(&watch_frame(&list, &activity, false, now, true)), text);
+    }
+
+    #[test]
+    fn quadro_do_watch_vazio_explica_o_a() {
+        let text = watch_frame(&[], &HashMap::new(), false, Utc::now(), false);
+        assert!(text.ends_with("nenhuma tarefa ativa (use -a para ver as recentes)\n"), "{text}");
+    }
+
+    #[test]
+    fn atividade_vem_de_ferramenta_ou_mensagem() {
+        let tool: EventKind = serde_json::from_value(serde_json::json!({
+            "type": "tool_call", "name": "Read", "input": { "file_path": "src/a.rs" }
+        }))
+        .unwrap();
+        assert_eq!(activity(&tool).as_deref(), Some("→ Read src/a.rs"));
+        assert_eq!(activity(&EventKind::Message { text: "feito\n\nok".into() }).as_deref(), Some("feito ok"));
+        assert_eq!(activity(&EventKind::Status { status: TaskStatus::Running }), None);
+    }
+
+    #[test]
+    fn tela_redesenha_no_lugar() {
+        assert_eq!(screen("a\nb\n"), "\x1b[Ha\x1b[K\nb\x1b[K\n\x1b[J");
+    }
+
+    #[test]
+    fn linha_de_status_sem_terminal() {
+        let mut t = task(0xabcdef12 << 96, Some(1), TaskStatus::Failed, "quebrou\ntudo", 0);
+        t.cost_usd = Some(0.1);
+        let line = watch_status_line(&t, Utc::now());
+        assert!(line.contains(" abcdef12 falhou     Claude Code ") && line.ends_with("US$ 0.1000 ↳ quebrou tudo"), "{line}");
+    }
+
+    #[test]
+    fn projeto_mais_especifico_ganha() {
+        let projects = [project(1, "mono", "/w/mono"), project(2, "web", "/w/mono/web"), project(3, "x", "/w/monolito")];
+        let id = |path| project_for(path, &projects).map(|p| p.id.as_u128());
+        assert_eq!(id("/w/mono/web/src"), Some(2));
+        assert_eq!(id("/w/mono/api"), Some(1));
+        assert_eq!(id("/w/mono"), Some(1));
+        assert_eq!(id("/w/outro"), None);
+    }
+
+    #[test]
+    fn uso_agrupa_por_projeto_agent_e_modelo() {
+        let projects = [project(1, "mono", "/w/mono"), project(2, "web", "/w/mono/web")];
+        let rows = [
+            row(AgentKind::ClaudeCode, Some("opus"), "/w/mono/web", 2, 1, 1.0, 60.0),
+            row(AgentKind::Codex, None, "/w/mono", 1, 0, 0.5, 30.0),
+            row(AgentKind::ClaudeCode, Some("opus"), "/w/mono/web/app", 1, 0, 0.25, 30.0),
+            row(AgentKind::ClaudeCode, None, "/tmp", 3, 0, 0.0, 0.0),
+        ];
+        let names = |by| {
+            usage_groups(&rows, by, &projects).into_iter().map(|g| (g.name, g.tasks)).collect::<Vec<(String, u64)>>()
+        };
+        let pairs = |v: &[(&str, u64)]| v.iter().map(|(n, t)| (n.to_string(), *t)).collect::<Vec<_>>();
+        assert_eq!(names(UsageBy::Project), pairs(&[("web", 3), ("mono", 1), ("(fora de projetos)", 3)]));
+        assert_eq!(names(UsageBy::Agent), pairs(&[("Claude Code", 6), ("Codex", 1)]));
+        assert_eq!(
+            names(UsageBy::Model),
+            pairs(&[("opus", 3), ("(padrão do Codex)", 1), ("(padrão do Claude Code)", 3)])
+        );
+        let total = usage_total(&usage_groups(&rows, UsageBy::Agent, &projects));
+        assert_eq!((total.tasks, total.failed, total.cost_usd, total.duration_s), (7, 1, 1.75, 120.0));
+    }
+
+    #[test]
+    fn texto_de_uso_tem_totais_tabela_e_barras() {
+        let groups = vec![
+            UsageGroup { name: "web".into(), tasks: 3, failed: 1, cost_usd: 1.0, duration_s: 3700.0 },
+            UsageGroup { name: "mono".into(), tasks: 1, failed: 0, cost_usd: 0.25, duration_s: 30.0 },
+            UsageGroup { name: "grátis".into(), tasks: 1, failed: 0, cost_usd: 0.0, duration_s: 0.0 },
+        ];
+        let text = usage_text(&groups, 30, UsageBy::Project, false);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "Últimos 30 dias: US$ 1.2500 · 5 tarefa(s) · 1 falha(s) · 1h02m de execução");
+        assert_eq!(lines[2], "PROJETO       CUSTO  TAREFAS  FALHAS  TEMPO");
+        assert_eq!(lines[3], format!("web      US$ 1.0000        3       1  1h01m  {}", "█".repeat(20)));
+        assert_eq!(lines[4], format!("mono     US$ 0.2500        1       0    30s  {}", "█".repeat(5)));
+        assert_eq!(lines[5], "grátis   US$ 0.0000        1       0     0s");
+        assert_eq!(strip(&usage_text(&groups, 30, UsageBy::Project, true)), text);
+        assert!(usage_text(&[], 1, UsageBy::Agent, false).starts_with("Hoje: US$ 0.0000 · 0 tarefa(s)"));
+    }
+
+    #[test]
+    fn lista_de_modelos_mostra_agent_projeto_e_prompt() {
+        let projects = [project(1, "mono", "/w/mono")];
+        let tpl = |n: u128, name: &str, project_id: Option<u128>, model: Option<&str>| TaskTemplate {
+            id: Uuid::from_u128(n << 96),
+            input: TemplateInput {
+                name: name.into(),
+                agent: AgentKind::Codex,
+                prompt: "rode os\ntestes".into(),
+                project_id: project_id.map(Uuid::from_u128),
+                preset_id: None,
+                role: None,
+                model: model.map(Into::into),
+                effort: None,
+                autonomy: Default::default(),
+                isolated: false,
+            },
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let list = [tpl(0xab, "testes", Some(1), Some("gpt-5")), tpl(0xcd, "x", Some(9), None)];
+        let text = templates_text(&list, &projects, &[], false);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "NOME    AGENT          PROJETO    ID        PROMPT");
+        assert_eq!(lines[1], "testes  Codex · gpt-5  mono       000000ab  rode os testes");
+        assert_eq!(lines[2], "x       Codex          (apagado)  000000cd  rode os testes");
+        assert!(templates_text(&[], &[], &[], false).starts_with("nenhum modelo"));
     }
 }
