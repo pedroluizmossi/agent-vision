@@ -210,7 +210,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setSchedule(null);
       setOpen(false);
       toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
-      if (others.length > 0) void navigate({ to: "/compare", search: { a: task.id, b: others[0].id } });
+      if (others.length > 0) void navigate({ to: "/compare", search: { ids: [task, ...others].map((x) => x.id).join(",") } });
       else void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
