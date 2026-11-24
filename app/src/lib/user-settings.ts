@@ -68,6 +68,8 @@ export type UserSettings = {
   titleCounts: boolean;
   /** Gasto das tarefas criadas hoje no cabeçalho, ao lado das contagens. */
   showCostToday: boolean;
+  /** Custo e progresso da árvore de delegação nos cartões do quadro. */
+  boardTreeCost: boolean;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -103,6 +105,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   keyboardShortcuts: true,
   titleCounts: true,
   showCostToday: true,
+  boardTreeCost: true,
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -168,6 +171,7 @@ export function loadUserSettings(): UserSettings {
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,
     titleCounts: bool(values.titleCounts, d.titleCounts),
     showCostToday: bool(values.showCostToday, d.showCostToday),
+    boardTreeCost: bool(values.boardTreeCost, d.boardTreeCost),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),

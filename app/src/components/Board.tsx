@@ -31,9 +31,10 @@ import {
   TimerIcon,
   Trash2Icon,
   WrenchIcon,
+  NetworkIcon,
   XIcon,
 } from "lucide-react";
-import { AGENT_LABEL, isAgentKind, type AgentKind, type Project, type Task, type TaskCounts } from "@/api";
+import { AGENT_LABEL, api, isAgentKind, type AgentKind, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import {
@@ -45,6 +46,7 @@ import {
   currentActivity,
   dropAction,
   groupByLabel,
+  rootsWithSubtasks,
   moveCursor,
   type BoardFilter,
   type Column,
@@ -63,10 +65,15 @@ import {
   useProjects,
   useTaskActivity,
   useTaskReview,
+  keys,
 } from "@/lib/daemon";
 import { BULK_ACTIONS, bulkTargets, canMessage, pruneSelection, rangeIds, type BulkAction } from "@/lib/bulk";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Textarea } from "@ui-sdk/react/textarea";
+import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import { useQuery } from "@tanstack/react-query";
+import { summarizeTree, type TreeSummary } from "@/lib/task-tree";
 import { cx } from "@/lib/cx";
 import { cost, count, duration, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
@@ -544,6 +551,7 @@ function ColumnsGrid({
 
   // A versão mais nova da tarefa, que o WebSocket mantém na coluna.
   const reviewed = reviewing && (byId.get(reviewing.id) ?? reviewing);
+  const parents = useMemo(() => rootsWithSubtasks(byId.values()), [byId]);
 
   return (
     <>
@@ -661,6 +669,7 @@ function ColumnsGrid({
                             onSelect={(on, range) => selection?.pick(ids, id, on, range)}
                             cursor={cursor === id}
                             onCursor={() => onCursor(id)}
+                            hasSubtasks={parents.has(id)}
                           />
                         )
                       );
@@ -704,6 +713,7 @@ function TaskCard({
   onSelect,
   cursor,
   onCursor,
+  hasSubtasks,
 }: {
   task: Task;
   projects: Project[];
@@ -717,10 +727,13 @@ function TaskCard({
   /** Em foco pelo teclado. */
   cursor: boolean;
   onCursor: () => void;
+  /** Alguma subtarefa dela está carregada no quadro. */
+  hasSubtasks: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const actions = useTaskActions();
+  const tree = useTreeSummary(task, hasSubtasks);
   const title = taskTitle(task);
   const column = columnOf(task);
   const project = showProject ? projectOf(task.cwd, projects) : undefined;
@@ -741,7 +754,11 @@ function TaskCard({
       data-selected={selected ? "" : undefined}
       data-task-card={task.id}
       data-cursor={cursor ? "" : undefined}
-      onFocus={onCursor}
+      onFocus={() => {
+        onCursor();
+        tree.peek();
+      }}
+      onPointerEnter={tree.peek}
       className={cx(
         "border-line bg-bg relative flex shrink-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-lg border py-2.5 pr-2 pl-4 select-none",
         "hover:border-input data-dragging:border-dashed data-dragging:opacity-40",
@@ -868,6 +885,8 @@ function TaskCard({
         </p>
       )}
 
+      {tree.summary && <TreeProgress summary={tree.summary} />}
+
       <p className="text-muted-fg flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <AgentChip agent={task.agent} />
         {(modelName || task.effort) && (
@@ -904,6 +923,66 @@ function TaskCard({
         </span>
       </p>
     </BoardCard>
+  );
+}
+
+/**
+ * Resumo da árvore de delegação de uma tarefa raiz. Busca logo quando alguma subtarefa dela está
+ * carregada no quadro; senão (subtarefas fora do recorte), só depois que o cartão recebe o
+ * mouse ou o foco, para não pedir uma árvore por cartão. Mesma chave da `TaskTree`: o WebSocket
+ * invalida as duas quando uma subtarefa muda.
+ */
+function useTreeSummary(task: Task, hasSubtasks: boolean) {
+  const show = useUserSettings().boardTreeCost;
+  const [peeked, setPeeked] = useState(false);
+  const isRoot = !task.root_id || task.root_id === task.id;
+  const query = useQuery({
+    queryKey: keys.tree(task.id),
+    queryFn: () => api.taskTree(task.id),
+    enabled: show && isRoot && (hasSubtasks || peeked),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const summary = useMemo(
+    () => (show && isRoot && query.data ? summarizeTree(query.data, task) : null),
+    [show, isRoot, query.data, task],
+  );
+  const peek = useCallback(() => setPeeked(true), []);
+  return { summary, peek };
+}
+
+function TreeProgress({ summary }: { summary: TreeSummary }) {
+  const { t } = useTranslation();
+  const total = cost(summary.cost);
+  const { queued, running, completed, failed, cancelled } = summary.counts;
+  const done = t("board.tree.done", { count: summary.total, done: summary.done });
+  return (
+    <div className="flex flex-col gap-1">
+      <Tooltip>
+        <TooltipTrigger
+          render={<button type="button" />}
+          className="text-muted-fg relative z-1 flex min-w-0 cursor-default items-center gap-1.5 self-start text-xs tabular-nums"
+        >
+          <NetworkIcon aria-hidden className="size-3 shrink-0" />
+          {total && <span className="shrink-0">{t("board.tree.cost", { cost: total })}</span>}
+          {total && <span aria-hidden>·</span>}
+          <span className="truncate">{done}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          {[
+            queued > 0 && t("board.tree.queued", { queued }),
+            t("board.tree.counts", { running, completed, failed, cancelled }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </TooltipContent>
+      </Tooltip>
+      <Progress value={summary.done} max={summary.total} aria-label={t("board.tree.progress")}>
+        <ProgressTrack className="bg-muted h-1 overflow-hidden rounded-pill">
+          <ProgressIndicator className="bg-completed h-full rounded-pill" />
+        </ProgressTrack>
+      </Progress>
+    </div>
   );
 }
 
