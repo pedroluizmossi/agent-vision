@@ -655,6 +655,7 @@ mod tests {
             worktree: None,
             parent_id: parent.map(Uuid::from_u128),
             root_id: parent.map(|_| Uuid::from_u128(1)),
+            interrupted: false,
             waiting: None,
             pinned: false,
             notes: String::new(),

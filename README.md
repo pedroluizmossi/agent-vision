@@ -260,6 +260,10 @@ quantas falharam desde a última vez que você olhou, ex. `(2 ▶ · 1 ✕) agen
 O cabeçalho soma o custo das tarefas carregadas criadas hoje, ex. `US$ 1,23 hoje` (desligue em
 **Configurações → Geral → Gasto de hoje no cabeçalho**).
 
+Uma tarefa que rodava quando o daemon parou fica como falha **interrompida** (`Task.interrupted`); se a
+CLI já tinha aberto a sessão, a tela da tarefa oferece **Continuar de onde parou**, que retoma a mesma
+sessão com uma mensagem pedindo para seguir.
+
 **Editar e reenviar**, numa tarefa parada, abre o **Delegar tarefa** preenchido com o prompt,
 agent, preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes
 de enviar como tarefa nova (o **Reenviar** continua mandando igual, sem abrir o diálogo).

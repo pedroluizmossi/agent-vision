@@ -1562,3 +1562,27 @@ async fn modelo_com_variaveis_pede_os_valores_ao_rodar() {
     assert_eq!(task.spec.prompt, "Revise src/a.rs com foco em erros");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[tokio::test]
+async fn tarefa_interrompida_pelo_reinicio_fica_marcada_e_continua() {
+    let store = Store::in_memory().unwrap();
+    let running: av_core::Task = serde_json::from_value(serde_json::json!({
+        "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "longa", "cwd": std::env::temp_dir(), "status": "running",
+        "created_at": chrono::Utc::now().to_rfc3339(), "started_at": chrono::Utc::now().to_rfc3339(), "finished_at": null,
+        "exit_code": null, "session_id": "sess-x", "cost_usd": null, "summary": null, "retry_of": null
+    }))
+    .unwrap();
+    store.save_task(&running).unwrap();
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"retomado"}'"#,
+    );
+    let mgr = manager_with_store(store, bin);
+    let marked = mgr.get_task(running.id).unwrap();
+    assert_eq!(marked.status, TaskStatus::Failed);
+    assert!(marked.interrupted);
+    mgr.send_message(running.id, "Continue de onde parou.".into()).unwrap();
+    let done = wait_terminal(&mgr, running.id).await;
+    assert!(!done.interrupted);
+    assert_eq!(done.summary.as_deref(), Some("retomado"));
+}
