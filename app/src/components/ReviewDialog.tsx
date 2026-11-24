@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { GitBranchIcon, GitMergeIcon, SendIcon, Trash2Icon, XIcon } from "lucide-react";
+import { DownloadIcon, GitBranchIcon, GitMergeIcon, SendIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
   AlertDialog,
@@ -58,6 +58,20 @@ export function ReviewDialog({
   const [comments, setComments] = useState<ReviewComment[]>([]);
   const [sending, setSending] = useState(false);
   const canComment = active && task.session_id != null;
+  const downloadPatch = async () => {
+    try {
+      const text = await api.taskPatch(task.id);
+      const url = URL.createObjectURL(new Blob([text], { type: "text/x-diff" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `tarefa-${task.id.slice(0, 8)}.patch`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      toast.error(t("review.patchError"), { description: e instanceof Error ? e.message : undefined });
+    }
+  };
+
   const sendComments = async () => {
     setSending(true);
     try {
@@ -92,11 +106,18 @@ export function ReviewDialog({
         {review.isError && <p role="alert" className="text-failed text-sm">{review.error.message}</p>}
         {data && (
           <>
-            <p className="text-sm">
-              {t("review.summary", { count: data.files.length + data.omitted })}{" "}
-              <span className="text-completed tabular-nums">+{data.additions}</span>{" "}
-              <span className="text-failed tabular-nums">−{data.deletions}</span>
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="me-auto text-sm">
+                {t("review.summary", { count: data.files.length + data.omitted })}{" "}
+                <span className="text-completed tabular-nums">+{data.additions}</span>{" "}
+                <span className="text-failed tabular-nums">−{data.deletions}</span>
+              </p>
+              {data.files.length > 0 && (
+                <Button onClick={() => void downloadPatch()}>
+                  <DownloadIcon aria-hidden /> {t("review.downloadPatch")}
+                </Button>
+              )}
+            </div>
             <ul aria-label={t("review.files")} className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-y-contain">
               {data.files.map((file) => (
                 <li key={file.path}>

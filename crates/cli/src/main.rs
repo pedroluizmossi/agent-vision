@@ -192,6 +192,9 @@ enum Command {
         /// Só o resumo por arquivo.
         #[arg(long)]
         stat: bool,
+        /// O diff inteiro em formato unificado, para `git apply` (ex.: `av diff 1f81 --patch > x.patch`).
+        #[arg(long, conflicts_with = "stat")]
+        patch: bool,
     },
     /// Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
     Merge { id: String },
@@ -621,8 +624,11 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print!("{}", render::tree_text(&tasks, id, color()));
             }
         }
-        Command::Diff { id, stat } => {
+        Command::Diff { id, stat, patch } => {
             let id = client.resolve(&id).await?;
+            if patch {
+                print!("{}", client.patch(id).await?);
+            } else {
             let review = client.review(id).await?;
             if cli.json {
                 print_json(&review)?;
@@ -630,6 +636,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print!("{}", render::diff_stat(&review, color()));
             } else {
                 print!("{}", render::diff_text(&review, color()));
+            }
             }
         }
         Command::Merge { id } => {
@@ -883,11 +890,14 @@ mod tests {
     fn diff_aceita_stat_e_json_em_qualquer_posicao() {
         let cli = parse(&["diff", "1f81", "--stat", "--json"]).unwrap();
         assert!(cli.json);
-        assert!(matches!(cli.command, Command::Diff { ref id, stat: true } if id == "1f81"));
+        assert!(matches!(cli.command, Command::Diff { ref id, stat: true, .. } if id == "1f81"));
 
         let cli = parse(&["--json", "diff", "1f81"]).unwrap();
         assert!(cli.json);
-        assert!(matches!(cli.command, Command::Diff { stat: false, .. }));
+        assert!(matches!(cli.command, Command::Diff { stat: false, patch: false, .. }));
+        let cli = Cli::try_parse_from(["av", "diff", "1f81", "--patch"]).unwrap();
+        assert!(matches!(cli.command, Command::Diff { patch: true, .. }));
+        assert!(Cli::try_parse_from(["av", "diff", "1f81", "--patch", "--stat"]).is_err());
     }
 
     #[test]

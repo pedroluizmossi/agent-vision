@@ -117,6 +117,14 @@ test("revisa o diff da worktree e mescla só depois de confirmar", async () => {
   expect(within(files).getByText('+export const titulo = "novo";')).toBeTruthy();
   expect(within(files).queryByText(/diff --git/)).toBeNull();
 
+  const patch = vi.spyOn(api, "taskPatch").mockResolvedValue("diff --git a/src/titulo.ts b/src/titulo.ts\n");
+  const blob = vi.fn((_: Blob) => "blob:patch");
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: blob, revokeObjectURL: vi.fn() }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Baixar .patch" }));
+  await waitFor(() => expect(patch).toHaveBeenCalledWith(task.id));
+  await waitFor(() => expect(blob).toHaveBeenCalled());
+  expect(await blob.mock.calls[0][0].text()).toContain("diff --git a/src/titulo.ts");
+
   fireEvent.click(within(dialog).getByRole("button", { name: "Mesclar em main" }));
   const confirm = await screen.findByRole("alertdialog", { name: "Mesclar estas mudanças?" });
   expect(merge).not.toHaveBeenCalled();

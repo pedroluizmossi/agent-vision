@@ -1,4 +1,6 @@
 export const en = {
+  "review.downloadPatch": "Download .patch",
+  "review.patchError": "Could not build the patch",
   "task.timeout": "Time limit",
   "failure.timeout.title": "Time limit reached.",
   "failure.timeout.hint": "The CLI was closed. Resend, or edit and resend with a longer limit.",
@@ -338,6 +340,8 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "review.downloadPatch": "Baixar .patch",
+  "review.patchError": "Não deu para gerar o patch",
   "task.timeout": "Tempo máximo",
   "failure.timeout.title": "Tempo máximo atingido.",
   "failure.timeout.hint": "A CLI foi encerrada. Reenvie, ou edite e reenvie com um limite maior.",
