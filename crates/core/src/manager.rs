@@ -1612,6 +1612,7 @@ impl Manager {
             root_id: parent.map(Task::root),
             tokens: None,
             interrupted: false,
+            failure: None,
             waiting: None,
             pinned: false,
             notes: String::new(),
@@ -1876,6 +1877,7 @@ impl Runner {
             None => None,
         };
         self.mgr.inner.forced.lock().unwrap().remove(&id);
+        self.task.failure = None;
         let outcome = self.execute(program, &mut cancel).await;
         self.mgr.inner.running.lock().unwrap().remove(&id);
 
@@ -1893,6 +1895,9 @@ impl Runner {
         }
         self.task.exit_code = exit_code;
         self.task.finished_at = Some(Utc::now());
+        if status == TaskStatus::Failed {
+            self.task.failure = self.failure_kind();
+        }
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
         self.mgr.inner.git.clear();
         self.set_status(status);
@@ -2065,6 +2070,22 @@ impl Runner {
         if changed {
             self.save();
         }
+    }
+
+    /// Procura a causa da falha nos erros deste turno (stderr, erros e o resultado com erro).
+    fn failure_kind(&self) -> Option<crate::model::FailureKind> {
+        let events = self.mgr.inner.store.events(self.task.id, None).ok()?;
+        let mut text = self.task.summary.clone().unwrap_or_default();
+        for event in events.iter().rev().take(200) {
+            match &event.kind {
+                EventKind::Stderr { line } => text.push_str(&format!("\n{line}")),
+                EventKind::Error { message } => text.push_str(&format!("\n{message}")),
+                EventKind::Result { text: Some(t), is_error: true, .. } => text.push_str(&format!("\n{t}")),
+                EventKind::Raw { line } => text.push_str(&format!("\n{line}")),
+                _ => {}
+            }
+        }
+        crate::model::FailureKind::classify(&text)
     }
 
     fn forced(&self) -> bool {

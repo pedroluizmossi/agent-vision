@@ -174,6 +174,8 @@ export interface Task extends TaskSpec {
   parent_id?: string | null;
   /** Tarefa do usuário no topo da árvore; vazio quando esta é a raiz. */
   root_id?: string | null;
+  /** Causa provável da falha, lida nos erros da CLI. */
+  failure?: FailureKind | null;
   /** Tokens somados dos turnos, quando a CLI informa. */
   tokens?: { input: number; output: number } | null;
   /** Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão. */
@@ -415,6 +417,9 @@ export interface ImportReport {
 export interface ProjectCommit extends GitCommit {
   task: Task | null;
 }
+
+/** Espelha `FailureKind`. */
+export type FailureKind = "rate_limit" | "auth" | "network" | "context";
 
 /** Espelha `TaskPreview`: o que o agent receberia, sem criar a tarefa. */
 export interface TaskPreview {

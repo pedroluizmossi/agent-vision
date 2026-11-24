@@ -397,6 +397,10 @@ seguem os limites de orquestração). O valor em uso aparece em **Configuraçõe
 **Começar agora**, na tela de uma tarefa que espera (horário, tarefa anterior, projeto pausado ou vaga
 na fila), abre a CLI já, fora da fila; o mesmo vale para `av start <id>`.
 
+Quando uma tarefa falha, o daemon lê os erros da CLI e marca a causa provável (`Task.failure`: limite de
+uso, login, rede ou contexto). A tela da tarefa explica e oferece a ação: **Reenviar**, o comando de
+login da CLI para copiar ou **Nova tarefa com resumo** quando o contexto acabou.
+
 Em **Configurações → Manutenção**, escolha a idade (7, 30, 90 ou 180 dias desde o fim) e
 **Contar tarefas antigas**; o botão **Apagar** aparece com o total e remove as tarefas do usuário,
 as subtarefas, o histórico e as worktrees. Tarefas rodando nunca são tocadas, e as que aguardam

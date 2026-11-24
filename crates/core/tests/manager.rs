@@ -1675,3 +1675,16 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     wait_terminal(&mgr, first.id).await;
     assert!(matches!(mgr.start_now(first.id), Err(av_core::ManagerError::NotRunning(_))));
 }
+
+#[tokio::test]
+async fn falha_por_limite_de_uso_fica_marcada_na_tarefa() {
+    let mgr = manager(fake_claude(
+        r#"read prompt
+echo 'API Error: 429 rate_limit_error' >&2
+exit 1"#,
+    ));
+    let task = mgr.submit(spec()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Failed);
+    assert_eq!(done.failure, Some(av_core::FailureKind::RateLimit));
+}
