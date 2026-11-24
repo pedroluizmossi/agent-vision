@@ -106,6 +106,12 @@ enum Command {
         days: u32,
         #[arg(long, value_enum, default_value_t = render::UsageBy::Project)]
         by: render::UsageBy,
+        /// Imprime as linhas detalhadas (dia, agent, modelo, projeto, pasta) em CSV, para planilhas.
+        #[arg(long, conflicts_with = "by")]
+        csv: bool,
+        /// Separador do CSV: `,` (decimal com ponto) ou `;` (decimal com vírgula, Excel em pt-BR).
+        #[arg(long, requires = "csv", default_value_t = ',', value_parser = csv_separator)]
+        sep: char,
     },
     /// Lista os modelos de tarefa salvos (criados no app) ou roda um deles.
     Templates {
@@ -437,7 +443,12 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
         }
         Command::Watch { all, limit } => watch::run(&client, all, limit, cli.json).await?,
-        Command::Usage { days, by } => {
+        Command::Usage { days, csv: true, sep, .. } => {
+            let tz_offset = chrono::Local::now().offset().local_minus_utc() / 60;
+            let rows = client.usage(days, tz_offset).await?;
+            print!("{}", render::usage_csv(&rows, &client.projects().await?, sep));
+        }
+        Command::Usage { days, by, .. } => {
             let tz_offset = chrono::Local::now().offset().local_minus_utc() / 60;
             let rows = client.usage(days, tz_offset).await?;
             let projects = match by {
@@ -786,6 +797,14 @@ fn exit_for(status: TaskStatus) -> ExitCode {
     }
 }
 
+fn csv_separator(value: &str) -> Result<char, String> {
+    match value {
+        "," => Ok(','),
+        ";" => Ok(';'),
+        _ => Err("use `,` ou `;`".into()),
+    }
+}
+
 fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
@@ -862,14 +881,25 @@ mod tests {
     #[test]
     fn usage_tem_padroes_e_valida_dias_e_agrupamento() {
         let cli = parse(&["usage"]).unwrap();
-        assert!(matches!(cli.command, Command::Usage { days: 30, by: render::UsageBy::Project }));
+        assert!(matches!(cli.command, Command::Usage { days: 30, by: render::UsageBy::Project, csv: false, .. }));
         let cli = parse(&["usage", "-d", "7", "--by", "model", "--json"]).unwrap();
-        assert!(cli.json && matches!(cli.command, Command::Usage { days: 7, by: render::UsageBy::Model }));
+        assert!(cli.json && matches!(cli.command, Command::Usage { days: 7, by: render::UsageBy::Model, .. }));
         let cli = parse(&["usage", "--by", "agent"]).unwrap();
         assert!(matches!(cli.command, Command::Usage { by: render::UsageBy::Agent, .. }));
         assert!(parse(&["usage", "-d", "0"]).is_err());
         assert!(parse(&["usage", "-d", "400"]).is_err());
         assert!(parse(&["usage", "--by", "dia"]).is_err());
+    }
+
+    #[test]
+    fn usage_csv_aceita_separador_virgula_ou_ponto_e_virgula() {
+        let cli = parse(&["usage", "--csv"]).unwrap();
+        assert!(matches!(cli.command, Command::Usage { csv: true, sep: ',', .. }));
+        let cli = parse(&["usage", "--csv", "--sep", ";", "-d", "7"]).unwrap();
+        assert!(matches!(cli.command, Command::Usage { days: 7, csv: true, sep: ';', .. }));
+        assert!(parse(&["usage", "--sep", ";"]).is_err());
+        assert!(parse(&["usage", "--csv", "--sep", "|"]).is_err());
+        assert!(parse(&["usage", "--csv", "--by", "agent"]).is_err());
     }
 
     #[test]
