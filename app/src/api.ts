@@ -426,6 +426,14 @@ export interface ProjectCommit extends GitCommit {
   task: Task | null;
 }
 
+/** Espelha `PresetUsage`: uso de um preset no período. */
+export interface PresetUsage {
+  preset_id: string;
+  tasks: number;
+  failed: number;
+  cost_usd: number;
+}
+
 /** Espelha `TaskActivity`: último evento de uma tarefa com a CLI aberta. */
 export interface TaskActivity {
   id: string;
@@ -589,6 +597,7 @@ export const api = {
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),
   activity: () => request<TaskActivity[]>("/tasks/activity"),
+  presetUsage: (days: number) => request<PresetUsage[]>(`/stats/presets?days=${days}`),
   favoritePrompts: () => request<string[]>("/prompts/favorites"),
   setFavoritePrompts: (list: string[]) =>
     request<string[]>("/prompts/favorites", { method: "PUT", body: JSON.stringify(list) }),

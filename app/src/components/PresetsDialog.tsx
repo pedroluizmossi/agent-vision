@@ -24,8 +24,9 @@ import {
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, isAgentKind, type Autonomy, type Preset, type PresetInput } from "@/api";
-import { useDeletePreset, useDuplicatePreset, usePresets, useSavePreset } from "@/lib/daemon";
+import { AGENT_LABEL, isAgentKind, type Autonomy, type Preset, type PresetInput, type PresetUsage } from "@/api";
+import { useDeletePreset, useDuplicatePreset, usePresetUsage, usePresets, useSavePreset } from "@/lib/daemon";
+import { count, money } from "@/lib/format";
 import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "./ModelFields";
@@ -61,6 +62,7 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const { data: presets = [] } = usePresets();
+  const usage = usePresetUsage(30, open).data ?? [];
   const save = useSavePreset();
   const remove = useDeletePreset();
   const duplicate = useDuplicatePreset();
@@ -148,6 +150,7 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
                 >
                   <span className="w-full truncate text-sm font-medium">{p.name}</span>
                   <AgentChip agent={p.agent} />
+                  <PresetUsageLine usage={usage.find((u) => u.preset_id === p.id)} />
                 </ListboxItem>
               ))}
             </Listbox>
@@ -361,5 +364,16 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function PresetUsageLine({ usage }: { usage: PresetUsage | undefined }) {
+  const { t } = useTranslation();
+  if (!usage) return <span className="text-muted-fg text-xs">{t("presets.usageNone")}</span>;
+  return (
+    <span className="text-muted-fg text-xs tabular-nums">
+      {t("presets.usage", { count: usage.tasks, cost: money(usage.cost_usd), tasks: count(usage.tasks) })}
+      {usage.failed > 0 && <span className="text-failed"> · {t("presets.usageFailed", { count: usage.failed })}</span>}
+    </span>
   );
 }

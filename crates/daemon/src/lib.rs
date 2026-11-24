@@ -197,6 +197,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/worktrees", get(worktrees))
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/stats/tools", get(tool_stats))
+        .route("/api/stats/presets", get(preset_stats))
         .route("/api/stats/estimate", get(estimate_stats))
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
@@ -469,6 +470,10 @@ struct UsageQuery {
 
 async fn tool_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
     respond(s.manager.tool_usage(q.days.unwrap_or(30)))
+}
+
+async fn preset_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
+    respond(s.manager.preset_usage(q.days.unwrap_or(30)))
 }
 
 async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
@@ -1321,6 +1326,7 @@ mod tests {
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?days=7&tz_offset=-180", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/presets?days=30", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/tasks/export.csv?sep=;", None).await.0, StatusCode::OK);
         assert_eq!(call(&app, Method::GET, "/api/tasks/export.csv?sep=x", None).await.0, StatusCode::BAD_REQUEST);
         let (status, body) = call(&app, Method::GET, "/api/stats/estimate?agent=codex&model=gpt-5", None).await;

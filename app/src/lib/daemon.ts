@@ -465,6 +465,11 @@ export function useSetFavoritePrompts() {
   });
 }
 
+/** Tarefas e custo por preset nos últimos `days` dias. */
+export function usePresetUsage(days: number, enabled = true) {
+  return useQuery({ queryKey: ["preset-usage", days], queryFn: () => api.presetUsage(days), enabled, staleTime: 60_000 });
+}
+
 export function usePresets() {
   return useQuery({ queryKey: keys.presets, queryFn: () => api.presets() });
 }

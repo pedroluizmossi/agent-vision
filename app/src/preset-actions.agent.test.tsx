@@ -31,6 +31,7 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
     { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
   ]);
+  vi.spyOn(api, "presetUsage").mockResolvedValue([{ preset_id: "rev", tasks: 3, failed: 1, cost_usd: 1.5 }]);
   const copy: Preset = { ...reviewer, id: "copia", name: "Revisor (cópia)" };
   const duplicate = vi.spyOn(api, "duplicatePreset").mockImplementation(async () => {
     presets.push(copy);
@@ -50,6 +51,8 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
   await waitFor(() => expect(open).toHaveProperty("disabled", false));
   fireEvent.click(open);
   const dialog = within(await screen.findByRole("dialog", { name: "Presets de agent" }));
+  const item = within(await dialog.findByRole("listbox", { name: "Presets" })).getAllByRole("option")[0];
+  await waitFor(() => expect(item.textContent).toMatch(/30 dias: 3 tarefas · US\$\s1,50 · 1 falhou/));
   fireEvent.click(await dialog.findByRole("button", { name: "Duplicar" }));
   // A cópia nasce no daemon e já abre para edição.
   await waitFor(() => expect(duplicate).toHaveBeenCalledWith("rev"));

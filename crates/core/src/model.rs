@@ -613,6 +613,15 @@ pub struct ToolUsage {
     pub tasks: u64,
 }
 
+/// Uso de um preset num período (`GET /api/stats/presets`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PresetUsage {
+    pub preset_id: Uuid,
+    pub tasks: u64,
+    pub failed: u64,
+    pub cost_usd: f64,
+}
+
 /// Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TaskActivity {
