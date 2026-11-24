@@ -54,7 +54,14 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
     return { ref, action: "setValue" as const, args: [item!.label] };
   };
   const steps = [
-    option("Tema", "Escuro"),
+    option("Modo", "Escuro"),
+    option("Tema", "Alto contraste"),
+    option("Cor de destaque", "Verde"),
+    option("Tamanho da fonte", "Grande"),
+    option("Densidade", "Compacta"),
+    option("Arredondamento", "Médio"),
+    option("Fonte do código e do terminal", "15"),
+    option("Reduzir animações", "Sempre"),
     option("Agent padrão", "Oh My Pi"),
     option("Autonomia padrão", "Somente leitura"),
     { ref: "Salvar configurações", action: "press" },
@@ -65,13 +72,25 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
       expect(result.ok, result.error?.message).toBe(true);
     });
   }
-  expect(document.documentElement.dataset.avTheme).toBe("dark");
+  const appearance = {
+    "data-av-theme": "dark",
+    "data-av-preset": "contrast",
+    "data-av-accent": "green",
+    "data-av-font-size": "lg",
+    "data-av-density": "compact",
+    "data-av-radius": "md",
+    "data-av-code-size": "15",
+    "data-av-motion": "always",
+  };
+  const rootAttributes = () =>
+    Object.fromEntries(Object.keys(appearance).map((name) => [name, document.documentElement.getAttribute(name)]));
+  expect(rootAttributes()).toEqual(appearance);
   app.unmount();
 
   renderApp();
   const delegate = await screen.findByRole("button", { name: /Delegar tarefa/ });
   await waitFor(() => expect(delegate).toHaveProperty("disabled", false));
-  expect(document.documentElement.dataset.avTheme).toBe("dark");
+  expect(rootAttributes()).toEqual(appearance);
   fireEvent.click(delegate);
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   expect(dialog.getByRole("radio", { name: /Oh My Pi/ }).getAttribute("aria-checked")).toBe("true");
@@ -96,4 +115,19 @@ test("autonomia total legada não vira padrão e cancelar restauração mantém 
   dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.queryByRole("textbox", { name: "Diretório padrão" })).toBeNull();
+});
+
+test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo", async () => {
+  setupDaemon();
+  renderApp();
+  const root = document.documentElement;
+  const trigger = await screen.findByRole("button", { name: "Configurações" });
+  expect(root.getAttribute("data-av-preset")).toBe("graphite");
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Tema" })).getByRole("radio", { name: "Indigo" }));
+  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("indigo"));
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("graphite"));
+  expect(localStorage.getItem("av.settings")).toBeNull();
 });

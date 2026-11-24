@@ -1,10 +1,33 @@
 import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 
-export type Theme = "system" | "light" | "dark";
+export const THEMES = ["system", "light", "dark"] as const;
+export const PRESETS = ["graphite", "indigo", "contrast"] as const;
+export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", "amber", "pink", "violet"] as const;
+export const FONT_SIZES = ["sm", "md", "lg"] as const;
+export const DENSITIES = ["comfortable", "compact"] as const;
+export const RADII = ["none", "sm", "md"] as const;
+export const MOTIONS = ["system", "always", "never"] as const;
+export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
+
+export type Theme = (typeof THEMES)[number];
+export type Preset = (typeof PRESETS)[number];
+export type Accent = (typeof ACCENTS)[number];
+export type FontSize = (typeof FONT_SIZES)[number];
+export type Density = (typeof DENSITIES)[number];
+export type Radius = (typeof RADII)[number];
+export type ReduceMotion = (typeof MOTIONS)[number];
+export type CodeFontSize = (typeof CODE_FONT_SIZES)[number];
 export type DefaultAutonomy = Exclude<Autonomy, "full">;
 
 export type UserSettings = {
   theme: Theme;
+  preset: Preset;
+  accent: Accent;
+  fontSize: FontSize;
+  density: Density;
+  radius: Radius;
+  reduceMotion: ReduceMotion;
+  codeFontSize: CodeFontSize;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
 };
@@ -13,9 +36,24 @@ const KEY = "av.settings";
 
 export const DEFAULT_SETTINGS: UserSettings = {
   theme: "system",
+  preset: "graphite",
+  accent: "preset",
+  fontSize: "md",
+  density: "comfortable",
+  radius: "none",
+  reduceMotion: "system",
+  codeFontSize: "13",
   agent: "claude_code",
   autonomy: "edit",
 };
+
+export function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
+  return (values as readonly unknown[]).includes(value);
+}
+
+function oneOf<T extends string>(values: readonly T[], value: unknown, fallback: T): T {
+  return isOneOf(values, value) ? value : fallback;
+}
 
 function readValue(key: string): unknown {
   try {
@@ -30,14 +68,48 @@ export function loadUserSettings(): UserSettings {
   const values = saved && typeof saved === "object" && !Array.isArray(saved)
     ? (saved as Partial<Record<keyof UserSettings, unknown>>)
     : { agent: readValue("av.agent"), autonomy: readValue("av.autonomy") };
+  const d = DEFAULT_SETTINGS;
 
   return {
-    theme: values.theme === "light" || values.theme === "dark" ? values.theme : DEFAULT_SETTINGS.theme,
-    agent: isAgentKind(values.agent) ? values.agent : DEFAULT_SETTINGS.agent,
-    autonomy: values.autonomy === "read_only" ? values.autonomy : DEFAULT_SETTINGS.autonomy,
+    theme: oneOf(THEMES, values.theme, d.theme),
+    preset: oneOf(PRESETS, values.preset, d.preset),
+    accent: oneOf(ACCENTS, values.accent, d.accent),
+    fontSize: oneOf(FONT_SIZES, values.fontSize, d.fontSize),
+    density: oneOf(DENSITIES, values.density, d.density),
+    radius: oneOf(RADII, values.radius, d.radius),
+    reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
+    codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
+    agent: isAgentKind(values.agent) ? values.agent : d.agent,
+    autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
   };
 }
 
 export function saveUserSettings(settings: UserSettings) {
   localStorage.setItem(KEY, JSON.stringify(settings));
+}
+
+const APPEARANCE_ATTRIBUTES = [
+  "data-av-theme",
+  "data-av-preset",
+  "data-av-accent",
+  "data-av-font-size",
+  "data-av-density",
+  "data-av-radius",
+  "data-av-motion",
+  "data-av-code-size",
+];
+
+export function applyAppearance(root: HTMLElement, settings: UserSettings) {
+  const values = [
+    settings.theme,
+    settings.preset,
+    settings.accent,
+    settings.fontSize,
+    settings.density,
+    settings.radius,
+    settings.reduceMotion,
+    settings.codeFontSize,
+  ];
+  APPEARANCE_ATTRIBUTES.forEach((name, i) => root.setAttribute(name, values[i]));
+  return () => APPEARANCE_ATTRIBUTES.forEach((name) => root.removeAttribute(name));
 }

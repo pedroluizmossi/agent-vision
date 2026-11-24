@@ -26,16 +26,14 @@ import {
   type Connection,
 } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
-import { loadUserSettings, saveUserSettings } from "@/lib/user-settings";
+import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { validateRootSearch } from "@/router-search";
 
 function AppShell() {
   const [settings, setSettings] = useState(loadUserSettings);
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    root.dataset.avTheme = settings.theme;
-    return () => { delete root.dataset.avTheme; };
-  }, [settings.theme]);
+  const [preview, setPreview] = useState<UserSettings | null>(null);
+  const appearance = preview ?? settings;
+  useLayoutEffect(() => applyAppearance(document.documentElement, appearance), [appearance]);
   const connection = useDaemonSync();
   const { data: counts } = useTaskCounts();
 
@@ -55,7 +53,7 @@ function AppShell() {
         </div>
         <div className="ml-auto flex items-center gap-3">
           <ConnectionIndicator connection={connection} />
-          <SettingsDialog settings={settings} onSave={(next) => {
+          <SettingsDialog settings={settings} onPreview={setPreview} onSave={(next) => {
             saveUserSettings(next);
             setSettings(next);
           }} />

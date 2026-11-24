@@ -9,9 +9,10 @@
 :root {
   --ui-font-sans: "Geist Variable", system-ui, sans-serif;
   --ui-font-mono: "Geist Mono Variable", ui-monospace, monospace;
-  --ui-primary: light-dark(oklch(0.5 0.19 275), oklch(0.74 0.14 275));
-  --ui-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.04 275));
-  --ui-ring: light-dark(oklch(0.5 0.19 275), oklch(0.74 0.14 275));
+  --ui-primary: var(--av-preset-primary);
+  --ui-primary-foreground: var(--av-preset-primary-foreground);
+  --ui-ring: var(--av-preset-ring);
+  --av-code-font-size: 13px;
 
   --running: light-dark(oklch(0.52 0.17 250), oklch(0.74 0.14 250));
   --completed: light-dark(oklch(0.5 0.13 155), oklch(0.77 0.15 158));
@@ -20,7 +21,93 @@
   --queued: light-dark(oklch(0.52 0.01 260), oklch(0.7 0.01 260));
   --claude: light-dark(oklch(0.55 0.14 40), oklch(0.75 0.13 42));
   --codex: light-dark(oklch(0.5 0.16 275), oklch(0.76 0.12 278));
+
+  --av-accent-neutral: var(--ui-foreground);
+  --av-accent-indigo: light-dark(oklch(0.5 0.19 275), oklch(0.74 0.14 275));
+  --av-accent-blue: light-dark(oklch(0.5 0.17 255), oklch(0.74 0.13 250));
+  --av-accent-cyan: light-dark(oklch(0.5 0.1 215), oklch(0.78 0.11 210));
+  --av-accent-green: light-dark(oklch(0.5 0.13 155), oklch(0.78 0.15 155));
+  --av-accent-amber: light-dark(oklch(0.5 0.11 65), oklch(0.82 0.14 80));
+  --av-accent-pink: light-dark(oklch(0.52 0.19 350), oklch(0.77 0.13 350));
+  --av-accent-violet: light-dark(oklch(0.5 0.2 300), oklch(0.76 0.14 300));
+  --av-on-accent: light-dark(oklch(0.99 0 0), oklch(0.18 0.01 265));
 }
+
+/* Grafite é o tema padrão: vale também sem atributo, antes do primeiro render. */
+:root,
+:root[data-av-preset="graphite"] {
+  --ui-background: light-dark(oklch(0.995 0.002 265), oklch(0.16 0.005 265));
+  --ui-foreground: light-dark(oklch(0.18 0.008 265), oklch(0.96 0.003 265));
+  --ui-muted: light-dark(oklch(0.965 0.004 265), oklch(0.215 0.006 265));
+  --ui-muted-foreground: light-dark(oklch(0.52 0.012 265), oklch(0.72 0.01 265));
+  --ui-border: light-dark(oklch(0.915 0.005 265), oklch(0.28 0.007 265));
+  --ui-input: light-dark(oklch(0.64 0.01 265), oklch(0.52 0.01 265));
+  --av-preset-primary: var(--ui-foreground);
+  --av-preset-primary-foreground: var(--ui-background);
+  --av-preset-ring: light-dark(oklch(0.55 0.01 265), oklch(0.7 0.01 265));
+}
+
+:root[data-av-preset="indigo"] {
+  --ui-background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+  --ui-foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
+  --ui-muted: light-dark(oklch(0.967 0 0), oklch(0.226 0 0));
+  --ui-muted-foreground: light-dark(oklch(0.528 0 0), oklch(0.706 0 0));
+  --ui-border: light-dark(oklch(0.919 0 0), oklch(0.285 0 0));
+  --ui-input: light-dark(oklch(0.64 0 0), oklch(0.52 0 0));
+  --av-preset-primary: var(--av-accent-indigo);
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.04 275));
+  --av-preset-ring: var(--av-accent-indigo);
+}
+
+:root[data-av-preset="contrast"] {
+  --ui-background: light-dark(oklch(1 0 0), oklch(0 0 0));
+  --ui-foreground: light-dark(oklch(0 0 0), oklch(1 0 0));
+  --ui-muted: light-dark(oklch(0.95 0 0), oklch(0.2 0 0));
+  --ui-muted-foreground: light-dark(oklch(0.33 0 0), oklch(0.85 0 0));
+  --ui-border: light-dark(oklch(0.4 0 0), oklch(0.7 0 0));
+  --ui-input: light-dark(oklch(0.3 0 0), oklch(0.8 0 0));
+  --ui-ring-border: var(--ui-foreground);
+  --av-preset-primary: var(--ui-foreground);
+  --av-preset-primary-foreground: var(--ui-background);
+  --av-preset-ring: var(--ui-foreground);
+}
+
+:root[data-av-accent="neutral"] {
+  --ui-primary: var(--av-accent-neutral);
+  --ui-primary-foreground: var(--ui-background);
+  --ui-ring: var(--av-accent-neutral);
+}
+
+:root[data-av-accent="indigo"] { --ui-primary: var(--av-accent-indigo); }
+:root[data-av-accent="blue"] { --ui-primary: var(--av-accent-blue); }
+:root[data-av-accent="cyan"] { --ui-primary: var(--av-accent-cyan); }
+:root[data-av-accent="green"] { --ui-primary: var(--av-accent-green); }
+:root[data-av-accent="amber"] { --ui-primary: var(--av-accent-amber); }
+:root[data-av-accent="pink"] { --ui-primary: var(--av-accent-pink); }
+:root[data-av-accent="violet"] { --ui-primary: var(--av-accent-violet); }
+
+:root:is(
+  [data-av-accent="indigo"],
+  [data-av-accent="blue"],
+  [data-av-accent="cyan"],
+  [data-av-accent="green"],
+  [data-av-accent="amber"],
+  [data-av-accent="pink"],
+  [data-av-accent="violet"]
+) {
+  --ui-primary-foreground: var(--av-on-accent);
+  --ui-ring: var(--ui-primary);
+}
+
+[data-av-swatch="preset"] { background: var(--av-preset-primary); box-shadow: inset 0 0 0 1px var(--ui-border); }
+[data-av-swatch="neutral"] { background: var(--av-accent-neutral); }
+[data-av-swatch="indigo"] { background: var(--av-accent-indigo); }
+[data-av-swatch="blue"] { background: var(--av-accent-blue); }
+[data-av-swatch="cyan"] { background: var(--av-accent-cyan); }
+[data-av-swatch="green"] { background: var(--av-accent-green); }
+[data-av-swatch="amber"] { background: var(--av-accent-amber); }
+[data-av-swatch="pink"] { background: var(--av-accent-pink); }
+[data-av-swatch="violet"] { background: var(--av-accent-violet); }
 
 :root[data-av-theme="light"] {
   color-scheme: light;
@@ -28,6 +115,44 @@
 
 :root[data-av-theme="dark"] {
   color-scheme: dark;
+}
+
+/* Escala o rem: tipografia e espaçamentos do Tailwind e do web.css acompanham. */
+:root[data-av-font-size="sm"] { font-size: 87.5%; }
+:root[data-av-font-size="lg"] { font-size: 112.5%; }
+
+:root[data-av-density="compact"] {
+  --spacing: 0.2rem;
+  --ui-spacing: 0.2rem;
+}
+
+:root[data-av-radius="sm"] { --ui-radius: 0.25rem; }
+:root[data-av-radius="md"] { --ui-radius: 0.5rem; }
+
+:root[data-av-code-size="11"] { --av-code-font-size: 11px; }
+:root[data-av-code-size="12"] { --av-code-font-size: 12px; }
+:root[data-av-code-size="14"] { --av-code-font-size: 14px; }
+:root[data-av-code-size="15"] { --av-code-font-size: 15px; }
+:root[data-av-code-size="16"] { --av-code-font-size: 16px; }
+
+:root[data-av-motion="always"] *,
+:root[data-av-motion="always"] *::before,
+:root[data-av-motion="always"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-av-motion="system"] *,
+  :root[data-av-motion="system"] *::before,
+  :root[data-av-motion="system"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @theme inline {
@@ -74,6 +199,10 @@
   height: auto;
   min-height: 0;
   align-items: stretch;
+}
+
+pre {
+  font-size: var(--av-code-font-size);
 }
 
 /* O web.css estiliza todo <code> como código inline; dentro de <pre> isso vira faixas soltas. */

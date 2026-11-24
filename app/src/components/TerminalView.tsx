@@ -47,7 +47,7 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
   const navigate = useNavigate();
   const close = useCloseTerminal();
   const reopen = useOpenTerminal();
-  const scheme = useSyncExternalStore(subscribeScheme, currentScheme);
+  const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
   const [exitCode, setExitCode] = useState(terminal.exit_code);
   const label = `Terminal do ${AGENT_LABEL[terminal.agent]}`;
 
@@ -96,7 +96,7 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
           </Button>
         </div>
       </header>
-      <TerminalScreen key={scheme} id={terminal.id} label={label} onExit={setExitCode} />
+      <TerminalScreen key={appearance} id={terminal.id} label={label} onExit={setExitCode} />
     </section>
   );
 }
@@ -162,13 +162,15 @@ function TerminalScreen({
     };
 
     ready ??= init();
-    const fontFamily = getComputedStyle(el).getPropertyValue("--ui-font-mono").trim() || "monospace";
-    Promise.all([ready, document.fonts.load(`13px ${fontFamily}`)])
+    const style = getComputedStyle(el);
+    const fontFamily = style.getPropertyValue("--ui-font-mono").trim() || "monospace";
+    const fontSize = parseFloat(style.getPropertyValue("--av-code-font-size")) || 13;
+    Promise.all([ready, document.fonts.load(`${fontSize}px ${fontFamily}`)])
       .then(() => {
         if (disposed) return;
         term = new Terminal({
           fontFamily,
-          fontSize: 13,
+          fontSize,
           cursorBlink: true,
           scrollback: 10_000,
           theme: themeFrom(el),
@@ -247,17 +249,19 @@ function themeFrom(el: HTMLElement): ITheme {
 
 // O tema do ghostty-web não muda depois de open(); a tela é recriada e reconecta.
 const DARK = "(prefers-color-scheme: dark)";
+const TERMINAL_ATTRIBUTES = ["data-av-preset", "data-av-accent", "data-av-code-size"];
 
-function currentScheme() {
-  const theme = document.documentElement.dataset.avTheme;
-  if (theme === "light" || theme === "dark") return theme;
-  return matchMedia(DARK).matches ? "dark" : "light";
+function currentAppearance() {
+  const root = document.documentElement;
+  const theme = root.dataset.avTheme;
+  const scheme = theme === "light" || theme === "dark" ? theme : matchMedia(DARK).matches ? "dark" : "light";
+  return [scheme, ...TERMINAL_ATTRIBUTES.map((name) => root.getAttribute(name))].join("|");
 }
 
-function subscribeScheme(notify: () => void) {
+function subscribeAppearance(notify: () => void) {
   const media = matchMedia(DARK);
   const observer = new MutationObserver(notify);
-  observer.observe(document.documentElement, { attributeFilter: ["data-av-theme"] });
+  observer.observe(document.documentElement, { attributeFilter: ["data-av-theme", ...TERMINAL_ATTRIBUTES] });
   media.addEventListener("change", notify);
   return () => {
     observer.disconnect();
