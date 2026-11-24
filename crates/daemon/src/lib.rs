@@ -931,6 +931,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(system["addr"], DEFAULT_ADDR);
         assert_eq!(system["limits"]["max_depth"], 2);
+        assert!(system["limits"]["max_running"].is_null());
         assert!(system["pid"].is_number() && system["worktrees"].is_string());
         assert!(system["mcp_url"].is_null(), "só `serve` liga a orquestração");
 

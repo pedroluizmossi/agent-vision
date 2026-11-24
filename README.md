@@ -165,6 +165,11 @@ vê o diff e escolhe:
 Depois de mesclar ou descartar, a worktree deixa de existir e a conversa não pode ser retomada;
 reenvie como tarefa nova.
 
+Com `AV_MAX_RUNNING=N`, cada projeto (ou pasta fora de projetos) roda no máximo N tarefas do
+usuário ao mesmo tempo; as outras ficam em **Na fila** até uma vaga abrir, na ordem de envio, e
+podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entram na fila (elas
+seguem os limites de orquestração). O valor em uso aparece em **Configurações → Sistema**.
+
 O app avisa quando uma tarefa termina ou falha: notificação do sistema se a janela estiver fora
 de foco, ou um aviso dentro do app se você estiver em outra tela. Em **Configurações →
 Notificações** você liga ou desliga tudo e escolhe quais eventos avisam (concluída, falhou,
@@ -439,6 +444,7 @@ CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambien
 | `AV_MAX_DEPTH`        | `2` níveis de subtarefas abaixo da tarefa do usuário |
 | `AV_MAX_SUBTASKS`     | `4` subtarefas rodando ao mesmo tempo, por árvore |
 | `AV_MAX_TREE_COST`    | (vazio; teto em dólares do custo somado da árvore para continuar delegando) |
+| `AV_MAX_RUNNING`      | (vazio = sem limite; tarefas do usuário rodando ao mesmo tempo por projeto, as demais esperam na fila em ordem de envio) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
 | `AV_OMP_BIN`          | `omp` no PATH                                |

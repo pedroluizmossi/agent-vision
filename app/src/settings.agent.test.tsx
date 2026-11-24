@@ -188,7 +188,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     db_path: "/dados/agent-vision.db",
     worktrees: "/dados/worktrees",
     mcp_url: "http://127.0.0.1:7317/mcp",
-    limits: { max_depth: 2, max_active: 4, max_cost: null },
+    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3 },
   });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
@@ -206,6 +206,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Servidor MCP")).toBe("http://127.0.0.1:7317/mcp");
   expect(await value("Subtarefas simultâneas")).toBe("4");
   expect(await value("Teto de custo por árvore")).toBe("sem limite");
+  expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
 
   const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
   expect(clis.textContent).toContain("/bin/claude");

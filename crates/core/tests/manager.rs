@@ -800,3 +800,45 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     assert!(matches!(mgr.run_template(template.id, None), Err(av_core::ManagerError::TemplateNotFound(_))));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[tokio::test]
+async fn fila_por_projeto_segura_a_segunda_tarefa_ate_liberar_a_vaga() {
+    let bin = fake_claude(
+        r#"read prompt
+sleep 0.4
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\"}""#,
+    );
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
+    let limits = av_core::Limits { max_running: Some(1), ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+    let dir = std::env::temp_dir().join(format!("av-fila-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    mgr.add_project(&dir.display().to_string(), None).unwrap();
+    let other = std::env::temp_dir().join(format!("av-fila-outro-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&other).unwrap();
+    let at = |path: &std::path::Path, prompt: &str| TaskSpec { cwd: path.display().to_string(), prompt: prompt.into(), ..spec() };
+
+    let a = mgr.submit(at(&dir, "a")).unwrap();
+    // Subpasta do mesmo projeto disputa a mesma vaga; outra pasta não.
+    let b = mgr.submit(at(&dir.join("sub"), "b")).unwrap();
+    let c = mgr.submit(at(&dir, "c")).unwrap();
+    let elsewhere = mgr.submit(at(&other, "x")).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(mgr.get_task(a.id).unwrap().status, TaskStatus::Running);
+    assert_eq!(mgr.get_task(b.id).unwrap().status, TaskStatus::Queued);
+    assert_eq!(mgr.get_task(elsewhere.id).unwrap().status, TaskStatus::Running);
+
+    // Cancelar quem espera tira da fila sem rodar.
+    mgr.cancel(c.id).unwrap();
+    let cancelled = wait_terminal(&mgr, c.id).await;
+    assert_eq!(cancelled.status, TaskStatus::Cancelled);
+    assert!(cancelled.started_at.is_none());
+
+    let done_a = wait_terminal(&mgr, a.id).await;
+    let done_b = wait_terminal(&mgr, b.id).await;
+    assert_eq!(done_b.status, TaskStatus::Completed);
+    assert!(done_b.started_at.unwrap() >= done_a.finished_at.unwrap());
+    wait_terminal(&mgr, elsewhere.id).await;
+    std::fs::remove_dir_all(dir).ok();
+    std::fs::remove_dir_all(other).ok();
+}

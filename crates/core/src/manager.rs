@@ -81,6 +81,8 @@ struct Inner {
     /// Endpoint MCP do daemon (sem o id da tarefa); vazio enquanto ninguém ligou a orquestração.
     orchestration: OnceLock<Orchestration>,
     limits: Limits,
+    /// Vagas por projeto (ou pasta fora de projetos) quando `limits.max_running` existe.
+    slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
 }
 
 /// Freios da delegação entre agents, por árvore (a tarefa do usuário e tudo o que saiu dela).
@@ -92,11 +94,15 @@ pub struct Limits {
     pub max_active: usize,
     /// Custo somado, em dólares, a partir do qual não se delega mais (`AV_MAX_TREE_COST`).
     pub max_cost: Option<f64>,
+    /// Tarefas do usuário rodando ao mesmo tempo por projeto (`AV_MAX_RUNNING`); as outras
+    /// esperam na fila, na ordem de envio. `None`: sem limite.
+    #[serde(default)]
+    pub max_running: Option<usize>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_depth: 2, max_active: 4, max_cost: None }
+        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None }
     }
 }
 
@@ -110,6 +116,7 @@ impl Limits {
             max_depth: var("AV_MAX_DEPTH").unwrap_or(default.max_depth),
             max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active),
             max_cost: var("AV_MAX_TREE_COST"),
+            max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
         }
     }
 }
@@ -147,13 +154,24 @@ impl Manager {
         let worktrees = std::env::var_os("AV_WORKTREES")
             .map(PathBuf::from)
             .unwrap_or_else(|| std::env::temp_dir().join("agent-vision-worktrees"));
-        Self::build(store, binaries, worktrees)
+        Self::build(store, binaries, worktrees, Limits::from_env())
+    }
+
+    /// Como [`Manager::with_binaries`], com limites explícitos em vez dos do ambiente.
+    pub fn with_limits(
+        store: Store,
+        binaries: HashMap<AgentKind, PathBuf>,
+        limits: Limits,
+    ) -> anyhow::Result<Self> {
+        let worktrees = std::env::temp_dir().join("agent-vision-worktrees");
+        Self::build(store, binaries, worktrees, limits)
     }
 
     fn build(
         store: Store,
         binaries: HashMap<AgentKind, PathBuf>,
         worktrees: PathBuf,
+        limits: Limits,
     ) -> anyhow::Result<Self> {
         // Processos de uma execução anterior do daemon morreram com ele.
         for mut task in store.tasks_with_status(TaskStatus::Running)?
@@ -181,7 +199,8 @@ impl Manager {
                 models: TtlCache::new(MODELS_TTL),
                 git: TtlCache::new(GIT_TTL),
                 orchestration: OnceLock::new(),
-                limits: Limits::from_env(),
+                limits,
+                slots: Mutex::new(HashMap::new()),
             }),
         })
     }
@@ -190,7 +209,7 @@ impl Manager {
         let worktrees = std::env::var_os("AV_WORKTREES").map(PathBuf::from).unwrap_or_else(|| {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
-        Self::build(Store::open(db_path)?, env_binaries(), worktrees)
+        Self::build(Store::open(db_path)?, env_binaries(), worktrees, Limits::from_env())
     }
 
     /// Liga as ferramentas de orquestração: daqui em diante as tarefas que podem escrever
@@ -1026,6 +1045,30 @@ impl Manager {
         Ok(task)
     }
 
+    /// Vaga que a tarefa precisa esperar antes de rodar: só tarefas do usuário, com limite
+    /// configurado. Subtarefas não entram na fila (quem as espera ocupa uma vaga).
+    fn slot_for(&self, task: &Task) -> Option<Arc<tokio::sync::Semaphore>> {
+        let limit = self.inner.limits.max_running?;
+        if task.parent_id.is_some() {
+            return None;
+        }
+        let key = self
+            .projects()
+            .ok()
+            .and_then(|all| {
+                all.into_iter()
+                    .filter(|p| {
+                        let root = p.path.trim_end_matches('/');
+                        task.spec.cwd == root || task.spec.cwd.starts_with(&format!("{root}/"))
+                    })
+                    .max_by_key(|p| p.path.len())
+                    .map(|p| p.path)
+            })
+            .unwrap_or_else(|| task.spec.cwd.clone());
+        let mut slots = self.inner.slots.lock().unwrap();
+        Some(slots.entry(key).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(limit))).clone())
+    }
+
     /// Quem só lê não delega (a subtarefa também só leria), nem quem já está no último nível.
     fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {
         let base = self.inner.orchestration.get()?;
@@ -1079,6 +1122,20 @@ struct Runner {
 impl Runner {
     async fn run(mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
         let id = self.task.id;
+        // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
+        let _permit = match self.mgr.slot_for(&self.task) {
+            Some(slot) => tokio::select! {
+                permit = slot.acquire_owned() => permit.ok(),
+                _ = &mut cancel => {
+                    self.mgr.inner.running.lock().unwrap().remove(&id);
+                    self.task.finished_at = Some(Utc::now());
+                    self.task.summary = Some("cancelada enquanto esperava na fila".into());
+                    self.set_status(TaskStatus::Cancelled);
+                    return;
+                }
+            },
+            None => None,
+        };
         let outcome = self.execute(program, &mut cancel).await;
         self.mgr.inner.running.lock().unwrap().remove(&id);
 
