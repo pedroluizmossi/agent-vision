@@ -170,6 +170,8 @@ export interface Task extends TaskSpec {
   parent_id?: string | null;
   /** Tarefa do usuário no topo da árvore; vazio quando esta é a raiz. */
   root_id?: string | null;
+  /** Por que a tarefa na fila ainda não começou (espelha `WaitReason`). */
+  waiting?: "schedule" | "dependency" | "slot" | null;
   /** Fixada pelo usuário; aparece primeiro na lateral. */
   pinned?: boolean;
   /** Anotações do usuário (não vão para o agent). */

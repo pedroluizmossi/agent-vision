@@ -341,6 +341,9 @@ pub struct Task {
     /// Tarefa do usuário no topo da árvore. `None` quando esta é a própria raiz.
     #[serde(default)]
     pub root_id: Option<Uuid>,
+    /// Por que uma tarefa na fila ainda não começou. Some quando ela começa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<WaitReason>,
     /// Fixada pelo usuário: aparece primeiro na lateral.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
@@ -522,6 +525,18 @@ pub struct UsageRow {
     pub cost_usd: f64,
     /// Soma do tempo de execução das tarefas que já terminaram.
     pub duration_s: f64,
+}
+
+/// Motivo da espera de uma tarefa na fila.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitReason {
+    /// Agendada: espera `spec.start_at`.
+    Schedule,
+    /// Espera `spec.after` terminar.
+    Dependency,
+    /// Espera uma vaga no projeto (`AV_MAX_RUNNING`).
+    Slot,
 }
 
 /// Worktree aberta de uma tarefa, com o espaço que ocupa (`GET /api/worktrees`).

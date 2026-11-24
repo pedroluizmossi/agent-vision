@@ -67,6 +67,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { WorkItemLink } from "./WorkItems";
 import { LabelList } from "./TaskLabels";
 import { AgentChip, STATUS_BG } from "./StatusBadge";
+import { WaitReason } from "./WaitReason";
 
 const ALL = "all";
 /** Menos cartões por coluna quando o quadro mostra um projeto por faixa. */
@@ -699,6 +700,8 @@ function TaskCard({
           <LabelList labels={task.labels} onPick={onLabel} />
         </p>
       )}
+
+      <WaitReason task={task} />
 
       {task.source && (
         <p className="relative z-1 flex min-w-0 text-xs">

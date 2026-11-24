@@ -63,6 +63,7 @@ import { OpenTerminalButton } from "./TerminalView";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
 import { PinButton, TaskNotes } from "./TaskNotes";
+import { WaitReason } from "./WaitReason";
 import { TaskLabels } from "./TaskLabels";
 import { Transcript } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
@@ -122,6 +123,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               </h1>
               <StatusBadge status={task.status} className="text-sm" />
               <PinButton task={task} />
+              <WaitReason task={task} className="text-sm" />
             </div>
             <div className="text-muted-fg mt-2 flex flex-wrap items-center gap-2 text-sm">
               <AgentChip agent={task.agent} />
