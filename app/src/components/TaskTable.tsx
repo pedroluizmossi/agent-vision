@@ -6,7 +6,9 @@ import { ArrowDownIcon, ArrowUpIcon, TableIcon } from "lucide-react";
 import { useTasks } from "@/lib/daemon";
 import { cost, dateTime, duration, shortId } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
-import { sortTasks, type Sort, type SortKey } from "@/lib/task-table";
+import { TABLE_PERIODS, filterTasks, sortTasks, type Sort, type SortKey, type TablePeriod } from "@/lib/task-table";
+import { Input } from "@ui-sdk/react/input";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 
@@ -18,10 +20,12 @@ export function TaskTable() {
   const query = useTasks();
   const [sort, setSort] = usePersistentState<Sort>("av.taskTable", { key: "created", dir: "desc" });
   const [withSubtasks, setWithSubtasks] = useState(false);
+  const [text, setText] = useState("");
+  const [period, setPeriod] = usePersistentState<TablePeriod>("av.taskTable.period", "all");
   const now = Date.now();
   const rows = useMemo(
-    () => sortTasks((query.data ?? []).filter((task) => withSubtasks || !task.parent_id), sort, now),
-    [query.data, sort, withSubtasks, now],
+    () => sortTasks(filterTasks((query.data ?? []).filter((task) => withSubtasks || !task.parent_id), text, period, new Date(now)), sort, now),
+    [query.data, sort, withSubtasks, now, text, period],
   );
   const toggle = (key: SortKey) => setSort(sort.key === key ? { key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" });
 
@@ -31,7 +35,15 @@ export function TaskTable() {
         <h1 className="flex items-center gap-2 text-xl font-semibold">
           <TableIcon aria-hidden className="text-muted-fg size-5" /> {t("table.title")}
         </h1>
+        <div className="flex flex-wrap items-center gap-2">
+        <Input type="search" aria-label={t("table.search")} placeholder={t("table.search")} value={text}
+          onChange={(e) => setText(e.currentTarget.value)} className="w-56" />
+        <SegmentedControl aria-label={t("table.period")} value={period} onValueChange={(v) => v && setPeriod(v as TablePeriod)}>
+          <SegmentedControlIndicator />
+          {TABLE_PERIODS.map((p) => <SegmentedControlItem key={p} value={p}>{t(`table.period.${p}`)}</SegmentedControlItem>)}
+        </SegmentedControl>
         <Button aria-pressed={withSubtasks} onClick={() => setWithSubtasks(!withSubtasks)}>{t("table.subtasks")}</Button>
+        </div>
       </header>
       <table className="w-full text-sm">
         <caption className="sr-only">{t("table.title")}</caption>

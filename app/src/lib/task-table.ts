@@ -32,3 +32,17 @@ export function sortTasks(tasks: Task[], sort: Sort, now: number): Task[] {
     return (x < y ? -1 : x > y ? 1 : 0) * sign;
   });
 }
+
+export const TABLE_PERIODS = ["all", "today", "week", "month"] as const;
+export type TablePeriod = (typeof TABLE_PERIODS)[number];
+
+/** Filtra pelo texto (prompt, função, id) e pelo período de criação (dia local). */
+export function filterTasks(tasks: Task[], text: string, period: TablePeriod, now: Date): Task[] {
+  const q = text.trim().toLowerCase();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const since = period === "today" ? start : period === "week" ? start - 6 * 86_400_000 : period === "month" ? start - 29 * 86_400_000 : -Infinity;
+  return tasks.filter((t) =>
+    Date.parse(t.created_at) >= since
+    && (!q || t.prompt.toLowerCase().includes(q) || (t.role ?? "").toLowerCase().includes(q) || t.id.startsWith(q)),
+  );
+}

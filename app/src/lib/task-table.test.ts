@@ -17,3 +17,16 @@ test("ordena por custo e duração com os vazios no fim", () => {
   expect(sortTasks(tasks, { key: "cost", dir: "asc" }, 0).map((x) => x.id)).toEqual(["a", "c", "b"]);
   expect(sortTasks(tasks, { key: "duration", dir: "desc" }, 0)[0].id).toBe("c");
 });
+
+test("filtra por texto e período", async () => {
+  const { filterTasks } = await import("@/lib/task-table");
+  const now = new Date(2026, 10, 24, 12);
+  const tasks = [
+    t("abc", { prompt: "Corrigir o LOGIN", created_at: new Date(2026, 10, 24, 9).toISOString() }),
+    t("def", { prompt: "outra", role: "revisor", created_at: new Date(2026, 10, 20).toISOString() }),
+  ];
+  expect(filterTasks(tasks, "login", "all", now).map((x) => x.id)).toEqual(["abc"]);
+  expect(filterTasks(tasks, "revisor", "week", now).map((x) => x.id)).toEqual(["def"]);
+  expect(filterTasks(tasks, "", "today", now).map((x) => x.id)).toEqual(["abc"]);
+  expect(filterTasks(tasks, "de", "all", now).map((x) => x.id)).toEqual(["def"]);
+});
