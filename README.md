@@ -75,6 +75,7 @@ av watch -a -n 10                        # inclui as encerradas (as 10 mais rece
 av watch >> tarefas.log                  # sem terminal: uma linha por mudança de status (--json: JSONL)
 av usage                                 # custo, tarefas, falhas e tempo dos últimos 30 dias, por projeto
 av usage -d 7 --by model                 # agrupa por agent ou modelo (--json para scripts)
+av usage --csv --sep ';' > uso.csv       # linhas detalhadas em CSV (dia, agent, modelo, projeto, pasta); `;` usa vírgula decimal
 av templates                             # modelos de tarefa salvos no app
 av templates run revisão -C ~/projeto -f # roda um modelo (nome ou prefixo do id); --project <nome> escolhe o projeto
 av run claude "rode os testes" --after 1f81            # começa quando 1f81 terminar bem
@@ -168,8 +169,12 @@ WebSocket, mais tempo e custo. Dá para esconder as subtarefas (a escolha fica e
 
 A tela **Uso** (`#/usage`, no cabeçalho) mostra custo, número de tarefas, taxa de falha e tempo
 de execução dos últimos 7, 30 ou 90 dias, com um gráfico por dia empilhado por projeto, agent ou
-modelo (os cinco maiores; o resto vira "Outros") e uma tabela com a média por tarefa. Período,
-agrupamento e métrica ficam no navegador (`av.usage`).
+modelo (os cinco maiores; o resto vira "Outros") e uma tabela com a média por tarefa. **Baixar
+CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` do período escolhido: **Por dia** (dia × grupo atual,
+com tarefas, falhas, custo em dólares e horas) ou **Detalhado** (as linhas do daemon, com o projeto
+ao lado da pasta). O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em
+inglês) e pode ser trocado no próprio menu. Período, agrupamento, métrica e separador ficam no
+navegador (`av.usage`).
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
 e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,
