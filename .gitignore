@@ -3,3 +3,12 @@
 *.db-shm
 *.db-wal
 .DS_Store
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Resíduo do Oh My Pi quando um comando escreve em "proc://…"
+/proc:/
