@@ -112,6 +112,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [after, setAfter] = useState<string | null>(null);
   // Comparar agents: o mesmo pedido também vai para estas CLIs, cada uma na sua worktree.
   const [alsoTo, setAlsoTo] = useState<AgentKind[]>([]);
+  // Reenvios automáticos se falhar (0 = não).
+  const [autoRetry, setAutoRetry] = useState(0);
   // Agendar: horário local (`datetime-local`) e se repete todo dia.
   const [schedule, setSchedule] = useState<{ at: string; daily: boolean } | null>(null);
   const scheduledAt = schedule && schedule.at ? new Date(schedule.at) : null;
@@ -168,6 +170,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         // Só vai quando há espera: sem ela o pedido fica igual ao de antes.
         ...(after && waitable.some((w) => w.id === after) ? { after } : {}),
         ...(schedule && scheduledAt ? { start_at: scheduledAt.toISOString(), repeat_daily: schedule.daily } : {}),
+        ...(autoRetry > 0 ? { auto_retry: autoRetry } : {}),
       });
       // Os outros agents recebem o mesmo pedido, sem o modelo e o esforço (são de outra CLI).
       const others = comparing
@@ -259,6 +262,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setAfter(null);
       setSchedule(null);
       setAlsoTo([]);
+      setAutoRetry(0);
     }
     setOpen(next);
   };
@@ -531,6 +535,19 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 <SwitchThumb />
               </Switch>
             </div>
+          </Field>
+
+          <Field>
+            <FieldLabel>{t("delegate.autoRetry")}</FieldLabel>
+            <SegmentedControl value={String(autoRetry)} onValueChange={(v) => v != null && setAutoRetry(Number(v))}>
+              <SegmentedControlIndicator />
+              {[0, 1, 2, 3].map((n) => (
+                <SegmentedControlItem key={n} value={String(n)}>
+                  {n === 0 ? t("delegate.autoRetryNo") : t("delegate.autoRetryTimes", { count: n })}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+            <FieldDescription>{t("delegate.autoRetryHint")}</FieldDescription>
           </Field>
 
           {agents.filter((a) => a.available && a.kind !== agent).length > 0 && (

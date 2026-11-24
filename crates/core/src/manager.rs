@@ -104,11 +104,19 @@ pub struct Limits {
     /// são recusados (`AV_MAX_DAILY_COST`, em dólares). `None`: sem teto.
     #[serde(default)]
     pub max_daily_cost: Option<f64>,
+    /// Espera antes de cada tentativa automática, multiplicada pelo número da tentativa
+    /// (`AV_RETRY_DELAY`, em segundos).
+    #[serde(default = "default_retry_delay")]
+    pub retry_delay_secs: u64,
+}
+
+fn default_retry_delay() -> u64 {
+    10
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None }
+        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None, retry_delay_secs: 10 }
     }
 }
 
@@ -124,6 +132,7 @@ impl Limits {
             max_cost: var("AV_MAX_TREE_COST"),
             max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
             max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
+            retry_delay_secs: var("AV_RETRY_DELAY").unwrap_or(default.retry_delay_secs),
         }
     }
 }
@@ -687,6 +696,7 @@ impl Manager {
             after: None,
             start_at: None,
             repeat_daily: false,
+            auto_retry: 0,
         };
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
@@ -995,6 +1005,7 @@ impl Manager {
             after: None,
             start_at: None,
             repeat_daily: false,
+            auto_retry: 0,
         })
     }
 
@@ -1112,7 +1123,15 @@ impl Manager {
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
     pub fn retry(&self, id: Uuid) -> Result<Task> {
+        self.retry_inner(id, false)
+    }
+
+    /// Reenvio automático de uma tarefa que falhou: gasta uma das tentativas que ela tinha.
+    fn retry_inner(&self, id: Uuid, automatic: bool) -> Result<Task> {
         let mut original = self.get_task(id)?;
+        if automatic {
+            original.spec.auto_retry = original.spec.auto_retry.saturating_sub(1);
+        }
         // Se o preset foi apagado, o reenvio usa o que a tarefa copiou dele.
         if original.spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
             original.spec.preset_id = None;
@@ -1124,6 +1143,20 @@ impl Manager {
         original.spec.start_at = None;
         original.spec.repeat_daily = false;
         self.submit_inner(original.spec, Some(id), parent.as_ref(), None)
+    }
+
+    /// Agenda o reenvio automático depois da espera configurada.
+    fn schedule_auto_retry(&self, task: &Task) {
+        let attempt = 4u64.saturating_sub(u64::from(task.spec.auto_retry)).max(1);
+        let delay = Duration::from_secs(self.inner.limits.retry_delay_secs.saturating_mul(attempt));
+        let mgr = self.clone();
+        let id = task.id;
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            if let Err(e) = mgr.retry_inner(id, true) {
+                tracing::warn!(task = %id, "a tentativa automática não começou: {e}");
+            }
+        });
     }
 
     /// Continua a conversa de uma tarefa parada, retomando a sessão da CLI.
@@ -1231,6 +1264,9 @@ impl Manager {
                     "o teto de gasto diário de US$ {max:.2} foi atingido (US$ {spent:.2} nas últimas 24 h)"
                 )));
             }
+        }
+        if spec.auto_retry > 3 {
+            return Err(ManagerError::Invalid("no máximo 3 tentativas automáticas".into()));
         }
         if spec.repeat_daily && spec.start_at.is_none() {
             return Err(ManagerError::Invalid("repetir todo dia precisa de um horário".into()));
@@ -1458,6 +1494,10 @@ impl Runner {
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
         self.mgr.inner.git.clear();
         self.set_status(status);
+        // Falha (não cancelamento) com tentativas sobrando: reenvia sozinha depois de esperar.
+        if status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1 {
+            self.mgr.schedule_auto_retry(&self.task);
+        }
     }
 
     /// Espera `dep` concluir. `Err` com o motivo se ela falhar, sumir ou esta for cancelada.

@@ -40,6 +40,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `broadcast` de `BusMessage`.
 - `Task.pinned`/`Task.notes` são do usuário (`Manager::annotate`); `Runner::save` relê os dois do
   banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela rodava.
+- Tentativa automática: `TaskSpec.auto_retry` (até 3). No fim do `Runner::run`, uma falha no primeiro
+  turno chama `schedule_auto_retry`, que espera `Limits.retry_delay_secs` × tentativa e usa
+  `retry_inner(id, true)` (reenvio com uma tentativa a menos).
 - Tarefa agendada: `TaskSpec.start_at`/`repeat_daily`; `Runner::run` espera o horário (relendo o
   relógio a cada minuto) antes de tudo, e `schedule_next` cria a repetição. Ao subir, `build` não
   marca como interrompidas as agendadas que não começaram e `serve` chama `resume_scheduled`.

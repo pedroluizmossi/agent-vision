@@ -273,6 +273,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     after: None,
                     start_at: None,
                     repeat_daily: false,
+                    auto_retry: 0,
                 })
                 .await?;
             render::created(&task);

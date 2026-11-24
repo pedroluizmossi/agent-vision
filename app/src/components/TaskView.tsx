@@ -229,6 +229,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               </dd>
             </div>
           )}
+          {(task.auto_retry ?? 0) > 0 && (
+            <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />
+          )}
           {task.start_at && (
             <Meta
               label={t("task.scheduledFor")}
