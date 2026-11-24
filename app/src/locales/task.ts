@@ -1,4 +1,7 @@
 export const en = {
+  "export.you": "You",
+  "export.tool": "Tool",
+  "export.output": "Output",
   "task.tokens": "Tokens",
   "task.tokensValue": "{{input}} in · {{output}} out",
   "resume.notice": "The daemon stopped while this task ran. The agent's session is kept: you can continue from where it stopped.",
@@ -303,6 +306,9 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "export.you": "Você",
+  "export.tool": "Ferramenta",
+  "export.output": "Saída",
   "task.tokens": "Tokens",
   "task.tokensValue": "{{input}} de entrada · {{output}} de saída",
   "resume.notice": "O daemon parou enquanto esta tarefa rodava. A sessão do agent ficou guardada: dá para continuar de onde parou.",
