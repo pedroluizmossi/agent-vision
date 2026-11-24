@@ -87,6 +87,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
   await run(option("Atalhos de uma tecla", "Desligado"));
+  await run(option("Avisar de pedido repetido no Delegar", "Desligado"));
   await run({ ref: "Salvar configurações", action: "press" });
   expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
   expect(JSON.parse(localStorage.getItem("av.settings")!).sessionMaxAge).toBe("30");
@@ -95,6 +96,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   expect(JSON.parse(localStorage.getItem("av.settings")!).openFiles).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
   expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).warnDuplicatePrompt).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).titleCounts).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).showCostToday).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).boardTreeCost).toBe(false);

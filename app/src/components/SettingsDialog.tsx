@@ -335,6 +335,13 @@ export function SettingsDialog({
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("keyboardShortcuts", v === "on")}
               />
+              <Choice
+                label={t("settings.warnDuplicatePrompt")}
+                description={t("settings.warnDuplicatePromptDescription")}
+                value={draft.warnDuplicatePrompt ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("warnDuplicatePrompt", v === "on")}
+              />
               <LabelRulesSettings />
             </TabsPanel>
 

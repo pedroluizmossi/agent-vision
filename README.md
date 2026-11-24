@@ -122,7 +122,9 @@ própria CLI; ele vai para `--effort` no Claude Code, `-c model_reasoning_effort
 `--thinking=…` no Oh My Pi. Perto do botão **Delegar**, uma linha mostra quanto tarefas parecidas
 costumam custar e levar (mediana e percentil 90, das concluídas ou com falha nos últimos 90 dias, pelo
 preset, pelo agent e modelo ou só pelo agent, nessa ordem) e quantas foram concluídas; com menos de
-três tarefas parecidas, ela não aparece.
+três tarefas parecidas, ela não aparece. Se o prompt repete uma tarefa do mesmo projeto que está na
+fila, rodando ou foi concluída nas últimas 24 h, um aviso com link para ela aparece acima do botão, sem
+impedir o envio (desligue em Configurações → Tarefas → **Avisar de pedido repetido no Delegar**).
 
 O app abre na **Visão geral** (`Início`): o que está rodando, as falhas que ainda não foram
 reenviadas, o que terminou há pouco, o custo do dia, os projetos e quais CLIs estão instaladas.
