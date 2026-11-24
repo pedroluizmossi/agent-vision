@@ -253,10 +253,29 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     }
   };
 
+  // Padrões do projeto (agent, preset, autonomia, worktree) por cima das preferências.
+  const applyProjectDefaults = (id: string | null) => {
+    const own = projects.find((p) => p.id === id)?.defaults;
+    if (!own) return;
+    const ownPreset = presets.find((p) => p.id === own.preset_id);
+    if (ownPreset) {
+      setRole(ownPreset.name);
+      setAgent(ownPreset.agent);
+      setModel(ownPreset.model);
+      setEffort(ownPreset.effort);
+      setAutonomy(ownPreset.autonomy === "full" ? "edit" : ownPreset.autonomy);
+      setPresetIsolate(ownPreset.isolated);
+    }
+    if (own.agent) setAgent(own.agent);
+    if (own.autonomy && own.autonomy !== "full") setAutonomy(own.autonomy);
+    if (own.isolated != null) setPresetIsolate(own.isolated);
+  };
+
   const change = (next: boolean) => {
     if (next) {
       setAgent(defaults.agent);
-      setProjectId(defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject));
+      const initialProject = defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject);
+      setProjectId(initialProject);
       setAutonomy(defaults.autonomy);
       setModel(null);
       setEffort(null);
@@ -268,6 +287,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setAlsoTo([]);
       setAutoRetry(0);
       setReviewWith(null);
+      applyProjectDefaults(initialProject);
     }
     setOpen(next);
   };
@@ -434,6 +454,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 const next = typeof value === "string" ? value : null;
                 if (next !== projectId) setSource(null);
                 setProjectId(next);
+                if (next !== projectId) applyProjectDefaults(next);
               }}
               items={projects.map((p) => ({ value: p.id, label: p.name }))}
               placeholder={t("delegate.chooseProject")}

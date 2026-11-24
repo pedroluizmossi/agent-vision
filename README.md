@@ -157,6 +157,10 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
   **Restaurar padrão** volta ao original.
 
+Na visão do projeto, **Padrões ao delegar** guarda o preset, o agent, a autonomia e se isola em
+worktree para aquele projeto: o **Delegar tarefa** preenche isso ao escolher o projeto (por cima das
+preferências do app), e ainda dá para mudar antes de enviar.
+
 Na visão do projeto, **Instruções do projeto** guarda um contexto fixo (como um `AGENTS.md` do
 app: ferramentas, comandos de teste, convenções) que o daemon acrescenta às instruções de sistema de
 toda tarefa nova daquele projeto, junto com as do preset. Como as do preset, elas são copiadas no
@@ -582,7 +586,7 @@ Base: `http://127.0.0.1:7317/api`
 | DELETE | `/presets/{id}`            | apaga o preset e o tira de quem delegava para ele |
 | GET    | `/projects`                | projetos cadastrados                        |
 | POST   | `/projects`                | cadastra `{path, name?}` (409 se já existe) |
-| PUT    | `/projects/{id}`           | muda `{name?, instructions?}`; as instruções vão para toda tarefa nova do projeto |
+| PUT    | `/projects/{id}`           | muda `{name?, instructions?, defaults?}` (`defaults`: `{agent?, preset_id?, autonomy?, isolated?}`); as instruções vão para toda tarefa nova do projeto |
 | DELETE | `/projects/{id}`           | remove o projeto da lista                   |
 | GET    | `/projects/{id}/git`       | branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório) |
 | GET    | `/projects/{id}/base?path=` | texto do arquivo no HEAD do projeto (`null` se não existia) |

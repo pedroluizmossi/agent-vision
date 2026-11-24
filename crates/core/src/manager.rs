@@ -1053,7 +1053,13 @@ impl Manager {
     }
 
     /// Muda o nome e as instruções do projeto. As tarefas já criadas não mudam.
-    pub fn update_project(&self, id: Uuid, name: Option<String>, instructions: Option<String>) -> Result<Project> {
+    pub fn update_project(
+        &self,
+        id: Uuid,
+        name: Option<String>,
+        instructions: Option<String>,
+        defaults: Option<crate::model::ProjectDefaults>,
+    ) -> Result<Project> {
         let mut project = self
             .projects()?
             .into_iter()
@@ -1070,6 +1076,18 @@ impl Manager {
                 return Err(ManagerError::Invalid("as instruções passam de 20 000 caracteres".into()));
             }
             project.instructions = text.trim().to_owned();
+        }
+        if let Some(defaults) = defaults {
+            if let Some(id) = defaults.preset_id
+                && !self.presets()?.iter().any(|p| p.id == id)
+            {
+                return Err(ManagerError::PresetNotFound(id));
+            }
+            // Autonomia total não vira padrão: tem de ser escolhida a cada envio.
+            if defaults.autonomy == Some(Autonomy::Full) {
+                return Err(ManagerError::Invalid("autonomia total não pode ser padrão do projeto".into()));
+            }
+            project.defaults = defaults;
         }
         self.inner.store.update_project(&project)?;
         self.publish(BusMessage::ProjectsChanged);
@@ -1094,6 +1112,7 @@ impl Manager {
             path: dir.display().to_string(),
             created_at: Utc::now(),
             instructions: String::new(),
+            defaults: Default::default(),
         };
         if !self.inner.store.insert_project(&project)? {
             return Err(ManagerError::Conflict(format!(
