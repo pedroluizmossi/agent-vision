@@ -41,6 +41,7 @@ import {
   useTasks,
   type Connection,
 } from "@/lib/daemon";
+import { compareIds } from "@/lib/compare";
 import { useCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
 import { costToday } from "@/lib/cost-today";
@@ -341,13 +342,15 @@ const searchRoute = createRoute({
 const compareRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/compare",
-  validateSearch: (search: Record<string, unknown>): { a?: string; b?: string } => ({
+  // `ids=a,b,c` é a forma atual; `a`/`b` continuam valendo para links antigos.
+  validateSearch: (search: Record<string, unknown>): { ids?: string; a?: string; b?: string } => ({
+    ...(typeof search.ids === "string" && search.ids ? { ids: search.ids } : {}),
     ...(typeof search.a === "string" && search.a ? { a: search.a } : {}),
     ...(typeof search.b === "string" && search.b ? { b: search.b } : {}),
   }),
   component: function ComparePage() {
-    const { a, b } = compareRoute.useSearch();
-    return <CompareView a={a} b={b} />;
+    const search = compareRoute.useSearch();
+    return <CompareView ids={compareIds(search)} />;
   },
 });
 
