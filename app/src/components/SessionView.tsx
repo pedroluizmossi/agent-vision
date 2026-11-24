@@ -8,7 +8,7 @@ import { OpenTerminalButton } from "@/components/TerminalView";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
 import { useProjects } from "@/lib/daemon";
-import { hasDesktopSessionApi, useProjectSessions, useSessionConversation } from "@/lib/sessions";
+import { useProjectSessions, useSessionConversation } from "@/lib/sessions";
 
 /** Projeto cadastrado que contém `cwd` (o mais específico, se houver projetos aninhados). */
 export function projectOfDir(projects: Project[] | undefined, cwd: string | null) {
@@ -30,13 +30,11 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const filesTrigger = useRef<HTMLButtonElement>(null);
 
   if (!session) {
-    const message = !hasDesktopSessionApi()
-      ? t("session.desktopRequired")
-      : list.isLoading
-        ? t("session.loading")
-        : list.isError
-          ? t("session.historyError")
-          : t("session.notFound");
+    const message = list.isLoading
+      ? t("session.loading")
+      : list.isError
+        ? t("session.historyError")
+        : t("session.notFound");
     return <p role={list.isError ? "alert" : "status"} className="text-muted-fg p-8 text-sm">{message}</p>;
   }
 

@@ -14,7 +14,7 @@ crates/core    (av-core)    domínio, adapters das CLIs, Manager e SQLite
 crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY
 crates/cli     (av)         CLI; `av daemon` sobe o daemon
 app/                        React + Vite (UI)
-app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões locais
+app/src-tauri               shell Tauri; sobe um daemon embutido
 ```
 
 - **O daemon é o dono dos processos.** Tarefas e terminais rodam nele. Fechar a CLI ou a UI não
@@ -53,6 +53,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
   editar um preset nunca muda tarefas existentes. `adapters.rs` leva as instruções (`persona`)
   e o teto (`Turn.budget_usd`) para cada CLI.
 - `store.rs`: SQLite (ver **Armazenamento**).
+- `sessions.rs`: sessões locais das CLIs (`SessionReader`, exposto em `GET /api/sessions` e
+  `GET /api/sessions/{agent}/{id}`). Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`),
+  `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`, **só dentro dos projetos cadastrados**. É
+  somente leitura: nunca escreva nesses diretórios.
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents
@@ -103,8 +107,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
 - `src/lib/task-chat.ts` + `transcript.ts`: cada tarefa é um chat do TanStack AI (`useChat`). O
   transcript é derivado dos eventos e entregue como `MESSAGES_SNAPSHOT`. Enviar mensagem chama
   `POST /tasks/{id}/messages`.
-- `src/lib/sessions.ts`: sessões locais das CLIs, só no desktop (`hasDesktopSessionApi()`), via
-  comandos Tauri.
+- `src/lib/sessions.ts`: sessões locais das CLIs, lidas pelo daemon (`GET /sessions`), no desktop
+  e no navegador.
 - `src/lib/terminals.ts` + `components/TerminalView.tsx`: terminal com `xterm.js` (addon WebGL).
 - `src/components/`: `ProjectSidebar` (projetos → tarefas e sessões, menu de contexto do
   projeto), `TaskView`, `SessionView`, `TaskFiles` (arquivos de uma tarefa ou do projeto de uma
@@ -138,9 +142,6 @@ app/src-tauri               shell Tauri; sobe um daemon embutido e lê sessões 
   por `app/src/lib/notify.ts`) e define `WEBKIT_DISABLE_DMABUF_RENDERER=1` no Linux.
 - `links.rs`: comando `open_url`, que abre links `https://` no navegador do sistema
   (`app/src/lib/links.ts`).
-- `sessions.rs`: comandos `list_sessions` e `read_session_conversation`. Lê o histórico local
-  de `~/.claude` (ou `CLAUDE_CONFIG_DIR`), `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`,
-  **só dentro dos projetos cadastrados**. É somente leitura: nunca escreva nesses diretórios.
 
 ## Adicionar ou mudar um agent
 
@@ -153,7 +154,7 @@ Um agent novo passa por todas as camadas:
    `build_invocation`, entregue também as ferramentas de orquestração (`Turn.orchestration`)
    de um jeito que a CLI aceite sem pedir aprovação.
 4. `AgentKind` e `AGENT_LABEL` em `app/src/api.ts`, filtros em `ProjectSidebar.tsx`.
-5. Leitura de sessões em `app/src-tauri/src/sessions.rs`, se a CLI guardar histórico local.
+5. Leitura de sessões em `crates/core/src/sessions.rs`, se a CLI guardar histórico local.
 6. Tabela de autonomia e requisitos no `README.md`.
 
 ## Armazenamento

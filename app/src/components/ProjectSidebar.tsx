@@ -27,7 +27,7 @@ import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { basename, duration, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
-import { hasDesktopSessionApi, useProjectSessions, type LocalSession } from "@/lib/sessions";
+import { useProjectSessions, type LocalSession } from "@/lib/sessions";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
@@ -116,10 +116,9 @@ export function ProjectSidebar({
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const sessions = useProjectSessions();
-  const desktop = hasDesktopSessionApi();
   const agent = useSidebarState((s) => s.agent);
   const local = (sessions.data?.sessions ?? []).filter((s) => agent === "all" || s.agent === agent);
-  const terminals = useQuery({ ...terminalsQuery, enabled: desktop });
+  const terminals = useQuery(terminalsQuery);
   const now = useNow(30_000);
   const live = new Set(
     (terminals.data ?? []).filter((term) => term.exit_code == null && term.session_id).map((term) => `${term.agent}:${term.session_id}`),
@@ -140,7 +139,7 @@ export function ProjectSidebar({
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">{t("sidebar.projects")}</h2>
           <div className="flex items-center gap-1">
-            {desktop && !noProjects && (
+            {!noProjects && (
               <Button
                 aria-label={t("sidebar.refreshSessions")}
                 title={t("sidebar.refreshSessions")}
@@ -173,7 +172,7 @@ export function ProjectSidebar({
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
-        {desktop && !noProjects && (
+        {!noProjects && (
           <>
             <p className="text-muted-fg text-xs">{t("sidebar.sessions")}</p>
             {/* Nomes completos só quando cabem; numa barra estreita, os curtos. */}
@@ -241,7 +240,6 @@ export function ProjectSidebar({
             {t(tasks.isFetchingNextPage ? "sidebar.loadingOlderTasks" : "sidebar.loadOlderTasks")}
           </Button>
         )}
-        {!desktop && !noProjects && <p className="text-muted-fg p-2 text-xs">{t("sidebar.desktopSessions")}</p>}
       </div>
     </aside>
   );

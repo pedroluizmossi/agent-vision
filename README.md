@@ -107,13 +107,13 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   **Restaurar padrão** volta ao original.
 
 O app trabalha por **projetos**: adicione as pastas em **Adicionar**, na lateral (no desktop há
-um seletor de pasta nativo). Só os projetos cadastrados têm as sessões locais do Claude Code e do
-Codex lidas, e delegar uma tarefa exige escolher um projeto. Tarefas criadas pela CLI em outros
+um seletor de pasta nativo). Só os projetos cadastrados têm as sessões locais do Claude Code, do
+Codex e do Oh My Pi lidas (pelo daemon, então aparecem no desktop e no navegador), e delegar uma tarefa exige escolher um projeto. Tarefas criadas pela CLI em outros
 diretórios aparecem à parte, com um botão para adicionar o diretório como projeto. Remover um
 projeto só para a leitura das sessões; tarefas e arquivos continuam onde estão.
 
 A lista carrega 50 tarefas por vez (**Carregar tarefas mais antigas**). Uma tarefa parada pode
-ser excluída com a conversa dela. No desktop, selecione uma sessão local para ler a conversa e
+ser excluída com a conversa dela. Selecione uma sessão local para ler a conversa e
 expandir as chamadas de ferramenta. O botão **Arquivos** da sessão abre a pasta do projeto: a aba
 **Alterados** mostra o que mudou desde o último commit (com arquivos novos) e **Todos** navega pela
 pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conversa da sessão.
@@ -337,6 +337,8 @@ Base: `http://127.0.0.1:7317/api`
 | DELETE | `/projects/{id}`           | remove o projeto da lista                   |
 | GET    | `/projects/{id}/git`       | branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório) |
 | GET    | `/projects/{id}/base?path=` | texto do arquivo no HEAD do projeto (`null` se não existia) |
+| GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}` |
+| GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
 | GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
 | GET    | `/projects/{id}/files?path=` | lista uma pasta do projeto, como `/tasks/{id}/files` |
 | GET/PUT | `/projects/{id}/file?path=` | lê e salva um arquivo do projeto, como `/tasks/{id}/file` |
