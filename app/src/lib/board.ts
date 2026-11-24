@@ -114,3 +114,60 @@ export function currentActivity(events: TaskEvent[] | undefined): Activity | nul
   }
   return null;
 }
+
+/** Como o quadro se divide em faixas. */
+export const GROUPINGS = ["none", "project", "label"] as const;
+export type Grouping = (typeof GROUPINGS)[number];
+
+/** Uma faixa do agrupamento por etiqueta; `label` nulo junta as tarefas sem etiqueta. */
+export interface LabelLane {
+  label: string | null;
+  lists: Record<Column, string[]>;
+}
+
+const emptyLists = () => Object.fromEntries(COLUMNS.map((column) => [column, []])) as unknown as Record<Column, string[]>;
+
+/**
+ * Reparte as colunas já carregadas em faixas por etiqueta, na ordem alfabética, com as sem
+ * etiqueta no fim. Uma tarefa com várias etiquetas aparece em cada faixa; a ordem dentro de
+ * cada coluna é a que veio do daemon.
+ */
+export function groupByLabel(columns: Record<Column, readonly Task[]>): LabelLane[] {
+  const lanes = new Map<string | null, Record<Column, string[]>>();
+  for (const column of COLUMNS) {
+    for (const task of columns[column]) {
+      const labels = task.labels?.length ? [...new Set(task.labels)] : [null];
+      for (const label of labels) {
+        let lists = lanes.get(label);
+        if (!lists) lanes.set(label, (lists = emptyLists()));
+        lists[column].push(task.id);
+      }
+    }
+  }
+  return [...lanes.entries()]
+    .map(([label, lists]) => ({ label, lists }))
+    .sort((a, b) => (a.label === null ? 1 : b.label === null ? -1 : a.label.localeCompare(b.label)));
+}
+
+/** Para onde as teclas de navegação do quadro levam o foco. */
+export type CursorMove = "up" | "down" | "left" | "right";
+
+/**
+ * O próximo cartão em foco numa grade de colunas (os ids de cada coluna, na ordem da tela).
+ * Sem cartão em foco (ou se ele sumiu), começa no primeiro da primeira coluna com cartões.
+ * Para os lados, pula colunas vazias e mantém a linha quando dá; nas bordas, fica onde está.
+ */
+export function moveCursor(grid: readonly (readonly string[])[], current: string | null, move: CursorMove): string | null {
+  const col = current === null ? -1 : grid.findIndex((ids) => ids.includes(current));
+  if (col < 0) return grid.find((ids) => ids.length > 0)?.[0] ?? null;
+  const ids = grid[col]!;
+  const row = ids.indexOf(current!);
+  if (move === "up") return ids[Math.max(0, row - 1)]!;
+  if (move === "down") return ids[Math.min(ids.length - 1, row + 1)]!;
+  const step = move === "left" ? -1 : 1;
+  for (let i = col + step; i >= 0 && i < grid.length; i += step) {
+    const next = grid[i]!;
+    if (next.length > 0) return next[Math.min(row, next.length - 1)]!;
+  }
+  return current;
+}
