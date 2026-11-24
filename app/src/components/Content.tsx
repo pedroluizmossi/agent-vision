@@ -1,14 +1,25 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { Streamdown } from "streamdown";
+import { defaultTranslations, Streamdown } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { cx } from "@/lib/cx";
 
+const markdownLabels = Object.keys(defaultTranslations);
+
 export function Markdown({ text, className }: { text: string; className?: string }) {
+  const { t } = useTranslation();
+  const translations = useMemo(
+    () => Object.fromEntries(markdownLabels.map((key) => [key, t(`content.markdown.${key}`)])),
+    [t],
+  );
   return (
-    <Streamdown className={cx("text-sm leading-relaxed [&>*:first-child]:mt-0", className)}>
+    <Streamdown
+      className={cx("text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
+      translations={translations}
+    >
       {text}
     </Streamdown>
   );
@@ -25,6 +36,7 @@ export function CodeBlock({
   error?: boolean;
   label: string;
 }) {
+  const { t } = useTranslation();
   const lines = useHighlightedCode(value, language);
   const [copied, setCopied] = useState(false);
   return (
@@ -49,7 +61,7 @@ export function CodeBlock({
         <TooltipTrigger
           render={
             <Button
-              aria-label={`Copiar ${label}`}
+              aria-label={t("content.copyLabel", { label })}
               className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
               onClick={async () => {
                 await navigator.clipboard.writeText(value);
@@ -61,7 +73,7 @@ export function CodeBlock({
         >
           {copied ? <CheckIcon /> : <CopyIcon />}
         </TooltipTrigger>
-        <TooltipContent>{copied ? "Copiado" : "Copiar"}</TooltipContent>
+        <TooltipContent>{t(copied ? "content.copied" : "content.copy")}</TooltipContent>
       </Tooltip>
     </figure>
   );

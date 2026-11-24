@@ -7,12 +7,10 @@ export interface TurnOutcome {
   durationMs: number | null;
 }
 
-export interface TechnicalLine {
-  seq: number;
-  ts: string;
-  kind: "stderr" | "raw" | "session" | "error";
-  text: string;
-}
+export type TechnicalLine = { seq: number; ts: string } & (
+  | { kind: "stderr" | "raw" | "error"; text: string }
+  | { kind: "session"; sessionId: string; model: string | null }
+);
 
 export interface TurnMetadata {
   outcome?: TurnOutcome;
@@ -132,7 +130,8 @@ export function transcriptMessages(events: Iterable<TranscriptEvent>): Transcrip
           seq: e.seq,
           ts: e.ts,
           kind: "session",
-          text: `sessão ${e.session_id}${e.model ? ` · ${e.model}` : ""}`,
+          sessionId: e.session_id,
+          model: e.model,
         });
         break;
       case "status":

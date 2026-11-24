@@ -1,4 +1,5 @@
 import type { MessagePart, UIMessage } from "@tanstack/ai";
+import { useTranslation } from "react-i18next";
 import {
   AlertTriangleIcon,
   BrainIcon,
@@ -38,9 +39,10 @@ interface Props {
 }
 
 export function Transcript({ messages, running, showTechnical }: Props) {
+  const { t } = useTranslation();
   const lastAssistant = messages.findLast((m) => m.role === "assistant")?.id;
   return (
-    <ol className="flex flex-col gap-5" aria-label="Conversa com o agent">
+    <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
       {messages.map((m) => (
         <li key={m.id}>
           {m.role === "user" ? (
@@ -55,7 +57,7 @@ export function Transcript({ messages, running, showTechnical }: Props) {
         </li>
       ))}
       {running && messages.at(-1)?.role === "user" && (
-        <li className="text-running text-sm">Iniciando…</li>
+        <li className="text-running text-sm">{t("transcript.starting")}</li>
       )}
     </ol>
   );
@@ -81,6 +83,7 @@ function AssistantMessage({
   running: boolean;
   showTechnical: boolean;
 }) {
+  const { t } = useTranslation();
   const results = new Map<string, ToolResult>();
   for (const p of message.parts) if (p.type === "tool-result") results.set(p.toolCallId, p);
   const calls = new Set(
@@ -98,7 +101,7 @@ function AssistantMessage({
             return <Markdown key={key} text={part.content} />;
           case "thinking":
             return (
-              <Activity key={key} icon={<BrainIcon />} title="Raciocínio">
+              <Activity key={key} icon={<BrainIcon />} title={t("transcript.thinking")}>
                 <Markdown text={part.content} className="text-muted-fg" />
               </Activity>
             );
@@ -138,7 +141,7 @@ function AssistantMessage({
           ) : (
             <CheckCircle2Icon className="size-4" />
           )}
-          {turn.outcome.isError ? "Terminou com erro" : "Concluído"}
+          {t(turn.outcome.isError ? "transcript.failed" : "transcript.completed")}
           {turn.outcome.costUsd != null && (
             <span className="text-muted-fg tabular-nums">{cost(turn.outcome.costUsd)}</span>
           )}
@@ -190,8 +193,9 @@ function ToolActivity({
   result?: ToolResult;
   running: boolean;
 }) {
-  const name = call?.name ?? "resultado";
-  const Icon = TOOL_ICONS[name] ?? WrenchIcon;
+  const { t } = useTranslation();
+  const name = call?.name;
+  const Icon = (name && TOOL_ICONS[name]) || WrenchIcon;
   const failed = result?.state === "error";
   const summary = call ? toolSummary(call.input) : "";
   const isShell = name === "Bash" || name === "shell";
@@ -200,27 +204,33 @@ function ToolActivity({
   return (
     <Activity
       icon={<Icon />}
-      title={name}
+      title={name ?? t("transcript.toolResult")}
       detail={summary}
       tone={failed ? "error" : running && call && !result ? "running" : undefined}
     >
       {call && call.input != null && (
         <CodeBlock
-          label={`entrada de ${name}`}
+          label={t("transcript.toolInput", { name: call.name })}
           value={isShell && summary ? summary : JSON.stringify(call.input, null, 2)}
           language={isShell ? "bash" : "json"}
         />
       )}
       {result ? (
-        <CodeBlock label={`saída de ${name}`} value={output || "(sem saída)"} language="ansi" error={failed} />
+        <CodeBlock
+          label={name == null ? t("transcript.orphanOutput") : t("transcript.toolOutput", { name })}
+          value={output || t("transcript.emptyOutput")}
+          language="ansi"
+          error={failed}
+        />
       ) : (
-        <p className="text-muted-fg text-xs">{running ? "Aguardando saída…" : "Sem saída."}</p>
+        <p className="text-muted-fg text-xs">{t(running ? "transcript.waitingOutput" : "transcript.noOutput")}</p>
       )}
     </Activity>
   );
 }
 
 function TechnicalRow({ line }: { line: TechnicalLine }) {
+  const { t } = useTranslation();
   return (
     <p
       className={cx(
@@ -230,7 +240,13 @@ function TechnicalRow({ line }: { line: TechnicalLine }) {
     >
       <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
       <span className="shrink-0 tabular-nums opacity-70">{timeOfDay(line.ts)}</span>
-      <span>{line.text}</span>
+      <span>
+        {line.kind === "session"
+          ? line.model
+            ? t("transcript.sessionStartedWithModel", { sessionId: line.sessionId, model: line.model })
+            : t("transcript.sessionStarted", { sessionId: line.sessionId })
+          : line.text}
+      </span>
     </p>
   );
 }

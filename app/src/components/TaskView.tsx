@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { ArrowDownIcon, RotateCcwIcon, SendIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import {
   AlertDialog,
@@ -31,16 +32,15 @@ import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useRetryTask } from "@/lib/daemon";
 import { cost, duration, shortId } from "@/lib/format";
-import { useTaskChat } from "@/lib/task-chat";
+import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { Markdown } from "./Content";
 import { OpenTerminalButton } from "./TerminalView";
 import { Transcript } from "./Transcript";
 
-const AUTONOMY_LABEL = { read_only: "Somente leitura", edit: "Pode editar", full: "Total" };
-
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
+  const { t } = useTranslation();
   const now = useNow();
   const navigate = useNavigate();
   const chat = useTaskChat(task, events);
@@ -48,6 +48,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const retry = useRetryTask();
   const [technical, setTechnical] = usePersistentState("av.showTechnical", false);
   const running = !isTerminal(task.status);
+  const chatErrorKey = taskChatErrorKey(chat.error);
 
   return (
     <section className="grid min-h-0 min-w-0 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
@@ -61,7 +62,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   task.role ? "capitalize" : "text-muted-fg",
                 )}
               >
-                {task.role || "Sem função"}
+                {task.role || t("task.noRole")}
               </h1>
               <StatusBadge status={task.status} className="text-sm" />
             </div>
@@ -75,7 +76,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   search={(s) => s}
                   className="text-primary text-xs underline-offset-2 hover:underline"
                 >
-                  reenvio de {shortId(task.retry_of)}
+                  {t("task.retryOf", { id: shortId(task.retry_of) })}
                 </Link>
               )}
             </div>
@@ -83,14 +84,14 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           {running ? (
             <Button
               className="text-failed"
-              data-agent-confirm="Interrompe o agent no meio do trabalho"
+              data-agent-confirm={t("task.cancelConfirm")}
               onClick={() =>
                 cancel.mutateAsync(task.id).catch((e: Error) =>
-                  toast.error("Não foi possível cancelar", { description: e.message }),
+                  toast.error(t("task.cancelError"), { description: e.message }),
                 )
               }
             >
-              <SquareIcon /> Cancelar
+              <SquareIcon /> {t("task.cancel")}
             </Button>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -107,11 +108,11 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                       navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }),
                     )
                     .catch((e: Error) =>
-                      toast.error("Não foi possível reenviar", { description: e.message }),
+                      toast.error(t("task.retryError"), { description: e.message }),
                     )
                 }
               >
-                <RotateCcwIcon /> Reenviar como nova
+                <RotateCcwIcon /> {t("task.retry")}
               </Button>
               <DeleteTaskButton task={task} />
             </div>
@@ -119,17 +120,17 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         </div>
 
         <dl className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm sm:flex sm:flex-wrap">
-          <Meta label="Diretório" value={task.cwd} mono wide />
-          <Meta label="Autonomia" value={AUTONOMY_LABEL[task.autonomy]} />
-          <Meta label="Modelo" value={task.model || "padrão"} />
-          <Meta label="Duração" value={duration(task, now)} />
-          {task.cost_usd != null && <Meta label="Custo" value={cost(task.cost_usd)!} />}
+          <Meta label={t("task.directory")} value={task.cwd} mono wide />
+          <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
+          <Meta label={t("task.model")} value={task.model || t("task.defaultModel")} />
+          <Meta label={t("task.duration")} value={duration(task, now)} />
+          {task.cost_usd != null && <Meta label={t("task.cost")} value={cost(task.cost_usd)!} />}
         </dl>
 
         {isTerminal(task.status) && task.summary && (
           <Collapsible defaultOpen>
             <CollapsibleTrigger className="h-auto border-0 bg-transparent px-0 text-sm font-medium">
-              {task.status === "completed" ? "Resultado" : "Motivo"}
+              {t(task.status === "completed" ? "task.result" : "task.reason")}
             </CollapsibleTrigger>
             <CollapsiblePanel
               className={cx(
@@ -143,18 +144,18 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         )}
       </header>
 
-      <ScrollArea stickToEnd aria-label="Conversa" className="relative min-h-0 rounded-none border-0">
+      <ScrollArea stickToEnd aria-label={t("task.conversation")} className="relative min-h-0 rounded-none border-0">
         <ScrollAreaViewport className="h-full overscroll-y-contain">
           <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
             <div className="flex items-center justify-between">
               <h2 className="text-muted-fg text-xs font-medium tracking-wide uppercase">
-                Conversa
+                {t("task.conversation")}
               </h2>
               <label className="text-muted-fg flex items-center gap-2 text-xs">
                 <Switch checked={technical} onCheckedChange={setTechnical}>
                   <SwitchThumb />
                 </Switch>
-                Detalhes técnicos
+                {t("task.technicalDetails")}
               </label>
             </div>
             <Separator decorative />
@@ -165,7 +166,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           <ScrollAreaThumb />
         </ScrollAreaScrollbar>
         <ScrollAreaScrollToEnd
-          aria-label="Ir para o fim da conversa"
+          aria-label={t("task.scrollToEnd")}
           className="bg-bg absolute right-6 bottom-4 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0"
         >
           <ArrowDownIcon />
@@ -176,7 +177,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         disabled={running}
         canContinue={task.session_id != null}
         onSend={(text) => chat.sendMessage(text)}
-        error={chat.error?.message ?? null}
+        error={chatErrorKey ? t(chatErrorKey) : (chat.error?.message ?? null)}
       />
     </section>
   );
@@ -193,6 +194,7 @@ function Composer({
   onSend: (text: string) => Promise<void>;
   error: string | null;
 }) {
+  const { t } = useTranslation();
   const [text, setText] = useState("");
   const blocked = disabled || !canContinue;
   const submit = async () => {
@@ -212,7 +214,7 @@ function Composer({
     >
       <div className="mx-auto flex max-w-4xl items-end gap-2">
         <Field className="flex-1" invalid={error != null}>
-          <FieldLabel className="sr-only">Continuar a conversa</FieldLabel>
+          <FieldLabel className="sr-only">{t("task.composer.label")}</FieldLabel>
           <Textarea
             autoResize
             submitShortcut="enter"
@@ -221,10 +223,10 @@ function Composer({
             disabled={blocked}
             placeholder={
               !canContinue
-                ? "Esta tarefa não registrou sessão; reenvie como nova."
+                ? t("task.composer.noSession")
                 : disabled
-                  ? "Aguarde o agent terminar para continuar…"
-                  : "Continue a conversa com o agent (Enter envia, Shift+Enter quebra linha)"
+                  ? t("task.composer.wait")
+                  : t("task.composer.placeholder")
             }
             className="max-h-48 min-h-10 w-full"
           />
@@ -233,8 +235,8 @@ function Composer({
         <Button
           type="submit"
           disabled={blocked || !text.trim()}
-          aria-label="Enviar ao agent"
-          data-agent-confirm="Envia uma nova instrução e o agent volta a trabalhar"
+          aria-label={t("task.composer.send")}
+          data-agent-confirm={t("task.composer.sendConfirm")}
         >
           <SendIcon />
         </Button>
@@ -244,6 +246,7 @@ function Composer({
 }
 
 function DeleteTaskButton({ task }: { task: Task }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const remove = useDeleteTask();
   return (
@@ -252,21 +255,20 @@ function DeleteTaskButton({ task }: { task: Task }) {
       remove
         .mutateAsync(task.id)
         .then(() => navigate({ to: "/", search: (s) => s }))
-        .catch((e: Error) => toast.error("Não foi possível excluir", { description: e.message }));
+        .catch((e: Error) => toast.error(t("task.deleteError"), { description: e.message }));
     }}>
       <AlertDialogTrigger className="text-failed">
-        <Trash2Icon /> Excluir
+        <Trash2Icon /> {t("task.delete")}
       </AlertDialogTrigger>
       <AlertDialogBackdrop />
       <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
-        <AlertDialogTitle className="text-lg font-semibold">Excluir esta tarefa?</AlertDialogTitle>
+        <AlertDialogTitle className="text-lg font-semibold">{t("task.deleteTitle")}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">
-          A tarefa e a conversa dela são apagadas do agent-vision. Os arquivos do projeto e a sessão
-          no {AGENT_LABEL[task.agent]} não mudam.
+          {t("task.deleteDescription", { agent: AGENT_LABEL[task.agent] })}
         </AlertDialogDescription>
         <div className="flex justify-end gap-2">
-          <AlertDialogClose>Cancelar</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed">Excluir tarefa</AlertDialogClose>
+          <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" className="text-failed">{t("task.deleteConfirm")}</AlertDialogClose>
         </div>
       </AlertDialogContent>
     </AlertDialog>

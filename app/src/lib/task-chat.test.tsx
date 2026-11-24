@@ -3,7 +3,7 @@ import { useChat } from "@tanstack/ai-react";
 import type { UIMessage } from "@tanstack/ai";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
-import { createTaskConnection } from "./task-chat";
+import { createTaskConnection, taskChatErrorKey } from "./task-chat";
 
 const msg = (id: string, role: "user" | "assistant", content: string): UIMessage => ({
   id,
@@ -80,5 +80,21 @@ describe("createTaskConnection", () => {
     });
     await waitFor(() => expect(hook.result.current.isLoading).toBe(false));
     expect(hook.result.current.error?.message).toContain("processo terminou");
+    expect(taskChatErrorKey(hook.result.current.error)).toBeUndefined();
+  });
+
+  test.each([
+    ["cancelled", "task.status.cancelled"],
+    ["failed", "task.status.failed"],
+  ] as const)("preserva a chave de tradução se a tarefa termina como %s sem resumo", async (status, key) => {
+    vi.spyOn(api, "sendMessage").mockResolvedValue({ id: "t1", status: "queued" } as Task);
+    const { conn, hook } = setup();
+    act(() => void hook.result.current.sendMessage("continue"));
+    await waitFor(() => expect(hook.result.current.isLoading).toBe(true));
+    act(() => {
+      conn.status("running", null);
+      conn.status(status, null);
+    });
+    await waitFor(() => expect(taskChatErrorKey(hook.result.current.error)).toBe(key));
   });
 });

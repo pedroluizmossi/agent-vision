@@ -1,4 +1,6 @@
 import { useLayoutEffect, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import {
   Navigate,
   Outlet,
@@ -26,18 +28,29 @@ import {
   type Connection,
 } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
+import i18n, { applyLanguage } from "@/lib/i18n";
 import { loadUserSettings, saveUserSettings } from "@/lib/user-settings";
 import { validateRootSearch } from "@/router-search";
 
 function AppShell() {
+  const { t } = useTranslation();
   const [settings, setSettings] = useState(loadUserSettings);
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.avTheme = settings.theme;
     return () => { delete root.dataset.avTheme; };
   }, [settings.theme]);
+  useLayoutEffect(() => {
+    const update = () => applyLanguage(settings.language);
+    update();
+    if (settings.language !== "system") return;
+    window.addEventListener("languagechange", update);
+    return () => window.removeEventListener("languagechange", update);
+  }, [settings.language]);
   const connection = useDaemonSync();
   const { data: counts } = useTaskCounts();
+  const completed = counts?.completed ?? 0;
+  const failed = counts?.failed ?? 0;
 
   return (
     <div className="flex h-dvh flex-col overflow-clip">
@@ -49,9 +62,9 @@ function AppShell() {
           agent-vision
         </div>
         <div className="text-muted-fg hidden items-center gap-4 text-sm sm:flex">
-          <Stat value={counts?.running ?? 0} label="rodando" className="text-running" />
-          <Stat value={counts?.completed ?? 0} label="concluídas" className="text-completed" />
-          <Stat value={counts?.failed ?? 0} label="falhas" className="text-failed" />
+          <Stat value={counts?.running ?? 0} label={t("router.running")} className="text-running" />
+          <Stat value={completed} label={t("router.completed", { count: completed })} className="text-completed" />
+          <Stat value={failed} label={t("router.failed", { count: failed })} className="text-failed" />
         </div>
         <div className="ml-auto flex items-center gap-3">
           <ConnectionIndicator connection={connection} />
@@ -65,9 +78,14 @@ function AppShell() {
 
       {connection === "offline" && (
         <p role="status" className="bg-failed/10 border-line border-b px-4 py-2 text-sm">
-          Não foi possível conectar ao daemon em <code className="font-mono">{DAEMON_ADDR}</code>.
-          Rode <code className="font-mono">av daemon</code> ou abra pelo app desktop. Tentando
-          novamente…
+          <Trans
+            i18nKey="router.daemonUnavailable"
+            values={{ address: DAEMON_ADDR, command: "av daemon" }}
+            components={{
+              addressCode: <code className="font-mono" />,
+              commandCode: <code className="font-mono" />,
+            }}
+          />
         </p>
       )}
 
@@ -82,17 +100,20 @@ function AppShell() {
 function Stat({ value, label, className }: { value: number; label: string; className: string }) {
   return (
     <span>
-      <strong className={cx("font-semibold tabular-nums", className)}>{value}</strong> {label}
+      <strong className={cx("font-semibold tabular-nums", className)}>
+        {value.toLocaleString(i18n.resolvedLanguage)}
+      </strong>{" "}{label}
     </span>
   );
 }
 
 function ConnectionIndicator({ connection }: { connection: Connection }) {
-  const label = { online: "conectado", connecting: "conectando…", offline: "daemon offline" }[
-    connection
-  ];
+  const { t } = useTranslation();
   return (
-    <span className="text-muted-fg flex items-center gap-1.5 text-xs" title={`daemon em ${DAEMON_ADDR}`}>
+    <span
+      className="text-muted-fg flex items-center gap-1.5 text-xs"
+      title={t("router.daemonAddress", { address: DAEMON_ADDR })}
+    >
       <span
         aria-hidden
         className={cx(
@@ -102,12 +123,13 @@ function ConnectionIndicator({ connection }: { connection: Connection }) {
           connection === "offline" && "bg-failed",
         )}
       />
-      {label}
+      {t(`router.${connection}`)}
     </span>
   );
 }
 
 function Home() {
+  const { t } = useTranslation();
   const { data: tasks, isPending } = useTasks();
   const projects = useProjects();
   if (isPending || projects.isPending) return null;
@@ -115,10 +137,13 @@ function Home() {
     return (
       <section className="text-muted-fg flex flex-col items-center justify-center gap-2 p-8 text-center">
         <FolderPlusIcon className="size-8" />
-        <h1 className="text-fg text-lg font-semibold">Adicione seu primeiro projeto</h1>
+        <h1 className="text-fg text-lg font-semibold">{t("router.firstProject")}</h1>
         <p className="max-w-sm text-sm">
-          Use <strong>Adicionar</strong> na lateral para escolher uma pasta. O app só lê tarefas e
-          sessões dos projetos que você adicionar.
+          <Trans
+            i18nKey="router.firstProjectHelp"
+            values={{ add: t("projects.add") }}
+            components={{ addAction: <strong /> }}
+          />
         </p>
       </section>
     );
@@ -130,23 +155,47 @@ function Home() {
   return (
     <section className="text-muted-fg flex flex-col items-center justify-center gap-2 p-8 text-center">
       <BotIcon className="size-8" />
-      <h1 className="text-fg text-lg font-semibold">Nenhuma tarefa ainda</h1>
-      <p className="text-sm">Selecione uma sessão na lateral ou delegue uma tarefa (atalho N).</p>
+      <h1 className="text-fg text-lg font-semibold">{t("router.noTasks")}</h1>
+      <p className="text-sm">{t("router.noTasksHelp")}</p>
     </section>
   );
 }
 
 function TaskPage() {
+  const { t } = useTranslation();
   const { taskId } = taskRoute.useParams();
   const task = useTask(taskId);
   const events = useTaskEvents(taskId);
   if (task.isPending || (task.data && events.isPending)) return null;
   if (!task.data) {
     return (
-      <section className="text-muted-fg p-8 text-center text-sm">Tarefa não encontrada.</section>
+      <section className="text-muted-fg p-8 text-center text-sm">{t("router.taskNotFound")}</section>
     );
   }
   return <TaskView key={taskId} task={task.data} events={events.data ?? []} />;
+}
+
+function PageNotFound() {
+  const { t } = useTranslation();
+  return <p className="text-muted-fg p-8 text-sm">{t("router.pageNotFound")}</p>;
+}
+
+function RouteError({ error }: { error: unknown }) {
+  const { t } = useTranslation();
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : null;
+  return (
+    <section className="space-y-2 p-8 text-sm">
+      <p role="alert">{t("router.error")}</p>
+      {message && (
+        <Collapsible defaultOpen={import.meta.env.DEV}>
+          <CollapsibleTrigger>{t("router.errorDetails")}</CollapsibleTrigger>
+          <CollapsiblePanel>
+            <pre className="overflow-auto"><code>{message}</code></pre>
+          </CollapsiblePanel>
+        </Collapsible>
+      )}
+    </section>
+  );
 }
 
 const rootRoute = createRootRoute({ component: AppShell, validateSearch: validateRootSearch });
@@ -162,9 +211,10 @@ const taskRoute = createRoute({
 const sessionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sessions",
-  component: () => (
-    <p className="text-muted-fg p-8 text-sm">Selecione uma sessão na lateral para abrir a conversa.</p>
-  ),
+  component: function SessionsPage() {
+    const { t } = useTranslation();
+    return <p className="text-muted-fg p-8 text-sm">{t("router.selectSession")}</p>;
+  },
 });
 
 const sessionRoute = createRoute({
@@ -194,7 +244,12 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export function createAppRouter(history: RouterHistory) {
-  return createRouter({ routeTree, history });
+  return createRouter({
+    routeTree,
+    history,
+    defaultNotFoundComponent: PageNotFound,
+    defaultErrorComponent: RouteError,
+  });
 }
 
 // Hash history: o webview do Tauri serve só o index.html, sem fallback de rotas.

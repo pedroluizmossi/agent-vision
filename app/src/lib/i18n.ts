@@ -1,0 +1,36 @@
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+import { en as foundationEn, pt as foundationPt } from "@/locales/foundation";
+import { en as projectsEn, pt as projectsPt } from "@/locales/projects";
+import { en as taskEn, pt as taskPt } from "@/locales/task";
+import { loadUserSettings, type LanguagePreference } from "@/lib/user-settings";
+
+function resolveLanguage(preference: LanguagePreference): Exclude<LanguagePreference, "system"> {
+  if (preference !== "system") return preference;
+  const language = typeof navigator === "undefined" ? "" : navigator.language;
+  return /^pt(?:-|$)/i.test(language) ? "pt-BR" : "en";
+}
+
+export function applyLanguage(preference: LanguagePreference) {
+  const language = resolveLanguage(preference);
+  if (language !== i18n.language) void i18n.changeLanguage(language);
+}
+
+i18n.on("languageChanged", (language) => {
+  if (typeof document !== "undefined") document.documentElement.lang = language;
+});
+
+void i18n.use(initReactI18next).init({
+  resources: {
+    en: { translation: { ...foundationEn, ...projectsEn, ...taskEn } },
+    "pt-BR": { translation: { ...foundationPt, ...projectsPt, ...taskPt } },
+  },
+  lng: resolveLanguage(loadUserSettings().language),
+  fallbackLng: "en",
+  supportedLngs: ["en", "pt-BR"],
+  initAsync: false,
+  keySeparator: false,
+  interpolation: { escapeValue: false },
+});
+
+export default i18n;

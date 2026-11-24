@@ -1,3 +1,5 @@
+import i18next from "i18next";
+
 // Espelha os tipos de crates/core/src/model.rs.
 
 export type AgentKind = "claude_code" | "codex" | "omp";
@@ -99,7 +101,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({}));
-    throw new ApiError(body.error ?? `daemon respondeu ${resp.status}`, resp.status);
+    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
   }
   const text = await resp.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -144,14 +146,6 @@ export const AGENT_LABEL: Record<AgentKind, string> = {
 export function isAgentKind(value: unknown): value is AgentKind {
   return typeof value === "string" && Object.hasOwn(AGENT_LABEL, value);
 }
-
-export const STATUS_LABEL: Record<TaskStatus, string> = {
-  queued: "Na fila",
-  running: "Rodando",
-  completed: "Concluída",
-  failed: "Falhou",
-  cancelled: "Cancelada",
-};
 
 export const isTerminal = (s: TaskStatus) =>
   s === "completed" || s === "failed" || s === "cancelled";

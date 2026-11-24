@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import {
   Autocomplete,
@@ -43,15 +44,11 @@ import { useAgents, useModels, useProjects, useSubmitTask, useTask } from "@/lib
 import { projectOf } from "@/lib/projects";
 import type { UserSettings } from "@/lib/user-settings";
 
-const ROLES = ["implementador", "revisor", "testador", "documentador", "pesquisador", "arquiteto"];
-
-const AUTONOMY: { id: Autonomy; label: string; hint: string }[] = [
-  { id: "read_only", label: "Somente leitura", hint: "Analisa e planeja, sem alterar arquivos." },
-  { id: "edit", label: "Pode editar", hint: "Edita arquivos dentro do diretório de trabalho." },
-  { id: "full", label: "Total", hint: "Sem sandbox nem aprovações. Use com cuidado." },
-];
+const ROLES = ["implementer", "reviewer", "tester", "documenter", "researcher", "architect"] as const;
+const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
 
 export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defaults: UserSettings }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { data: agents = [] } = useAgents();
   const submitTask = useSubmitTask();
@@ -72,7 +69,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const project = projects.find((p) => p.id === projectId);
   const cwd = project?.path ?? "";
   const models = useModels(agent, open && selected?.available === true);
-  const autonomyOption = AUTONOMY.find((option) => option.id === autonomy)!;
+  const autonomyLabel = t(`delegate.autonomy.${autonomy}`);
   const ompEdit = agent === "omp" && autonomy === "edit";
   const canSubmit =
     prompt.trim() !== "" && project != null && !submitTask.isPending && selected?.available !== false;
@@ -94,10 +91,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setRole("");
       setModel("");
       setOpen(false);
-      toast.success("Tarefa delegada", { description: task.role ?? task.prompt.slice(0, 80) });
+      toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
       void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
     } catch (e) {
-      setError((e as Error).message);
+      setError(e instanceof Error ? e.message : "");
     }
   };
 
@@ -112,8 +109,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setOpen(next);
     }}>
       <DialogTrigger shortcut="n" disabled={disabled || projects.length === 0}
-        title={projects.length === 0 ? "Adicione um projeto antes de delegar" : undefined} className="bg-primary text-primary-fg border-primary">
-        <PlusIcon /> Delegar tarefa <DialogShortcut className="opacity-70" />
+        title={projects.length === 0 ? t("delegate.noProject") : undefined} className="bg-primary text-primary-fg border-primary">
+        <PlusIcon /> {t("delegate.title")} <DialogShortcut className="opacity-70" />
       </DialogTrigger>
       <DialogBackdrop />
       <DialogContent className="max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto">
@@ -125,17 +122,16 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           }}
         >
           <div className="flex flex-col gap-1">
-            <DialogTitle className="text-lg font-semibold">Delegar tarefa</DialogTitle>
+            <DialogTitle className="text-lg font-semibold">{t("delegate.title")}</DialogTitle>
             <DialogDescription className="text-muted-fg text-sm">
-              Escolha o agent, a função e o que ele deve fazer. Depois é só acompanhar e continuar a
-              conversa.
+              {t("delegate.description")}
             </DialogDescription>
           </div>
 
           <FieldSet>
-            <FieldLegend>Agent</FieldLegend>
+            <FieldLegend>{t("delegate.agent")}</FieldLegend>
             <SegmentedControl
-              aria-label="Agent"
+              aria-label={t("delegate.agent")}
               value={agent}
               onValueChange={(v) => {
                 if (!isAgentKind(v) || v === agent) return;
@@ -154,7 +150,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 >
                   <span className="font-medium">{a.label}</span>
                   <span className="text-muted-fg font-mono text-xs">
-                    {a.available ? a.binary : "não instalado"}
+                    {a.available ? a.binary : t("delegate.notInstalled")}
                   </span>
                 </SegmentedControlItem>
               ))}
@@ -165,28 +161,27 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             {/* A raiz do Autocomplete não renderiza elemento; o div imita o layout do Field. */}
             <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
               <Autocomplete value={role} onValueChange={setRole} openOnFocus>
-                <AutocompleteLabel>Função</AutocompleteLabel>
-                <AutocompleteInput placeholder="ex.: revisor" className="w-full" />
+                <AutocompleteLabel>{t("delegate.role")}</AutocompleteLabel>
+                <AutocompleteInput placeholder={t("delegate.roleExample")} className="w-full" />
                 <AutocompleteContent>
                   <AutocompleteList>
-                    {ROLES.map((r) => (
-                      <AutocompleteItem key={r} value={r}>
-                        {r}
-                      </AutocompleteItem>
-                    ))}
+                    {ROLES.map((id) => {
+                      const suggestion = t(`delegate.role.${id}`);
+                      return <AutocompleteItem key={id} value={suggestion}>{suggestion}</AutocompleteItem>;
+                    })}
                   </AutocompleteList>
                 </AutocompleteContent>
               </Autocomplete>
             </div>
             <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
               <Autocomplete key={agent} value={model} onValueChange={setModel} openOnFocus>
-                <AutocompleteLabel>Modelo</AutocompleteLabel>
-                <AutocompleteInput placeholder="Padrão do agent" spellCheck={false} className="w-full" />
+                <AutocompleteLabel>{t("delegate.model")}</AutocompleteLabel>
+                <AutocompleteInput placeholder={t("delegate.defaultModel")} spellCheck={false} className="w-full" />
                 <AutocompleteContent>
                   <AutocompleteEmpty>
-                    {models.isFetching ? "Carregando modelos…" : models.isError
-                      ? "Catálogo indisponível. Digite um modelo ou deixe em branco."
-                      : "Nenhum modelo encontrado."}
+                    {t(models.isFetching ? "delegate.loadingModels" : models.isError
+                      ? "delegate.modelCatalogError"
+                      : "delegate.noModels")}
                   </AutocompleteEmpty>
                   <AutocompleteList className="max-h-56 overflow-y-auto">
                     {models.data?.map((id) => (
@@ -201,12 +196,12 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           </div>
 
           <Field>
-            <FieldLabel>Projeto</FieldLabel>
+            <FieldLabel>{t("delegate.project")}</FieldLabel>
             <Select
               value={projectId}
               onValueChange={(value) => setProjectId(typeof value === "string" ? value : null)}
               items={projects.map((p) => ({ value: p.id, label: p.name }))}
-              placeholder="Escolha um projeto"
+              placeholder={t("delegate.chooseProject")}
               required
             >
               <SelectTrigger className="w-full justify-between">
@@ -221,21 +216,21 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 ))}
               </SelectContent>
             </Select>
-            <FieldDescription className="font-mono text-xs">{cwd || "O agent trabalha na pasta do projeto."}</FieldDescription>
+            <FieldDescription className="font-mono text-xs">{cwd || t("delegate.projectHint")}</FieldDescription>
           </Field>
 
           <FieldSet>
-            <FieldLegend>Autonomia</FieldLegend>
+            <FieldLegend>{t("delegate.autonomy")}</FieldLegend>
             <SegmentedControl
-              aria-label="Autonomia"
+              aria-label={t("delegate.autonomy")}
               value={autonomy}
               onValueChange={(v) => v && setAutonomy(v as Autonomy)}
               className="w-full"
             >
               <SegmentedControlIndicator />
-              {AUTONOMY.map((a) => (
-                <SegmentedControlItem key={a.id} value={a.id} className="flex-1">
-                  {a.label}
+              {AUTONOMY.map((id) => (
+                <SegmentedControlItem key={id} value={id} className="flex-1">
+                  {t(`delegate.autonomy.${id}`)}
                 </SegmentedControlItem>
               ))}
             </SegmentedControl>
@@ -243,12 +238,12 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               className={autonomy === "full" || ompEdit ? "text-cancelled flex items-center gap-1.5" : undefined}
             >
               {(autonomy === "full" || ompEdit) && <TriangleAlertIcon className="size-3.5" />}
-              {ompEdit ? "No Oh My Pi, escrita sem sandbox; execução exige aprovação." : autonomyOption.hint}
+              {t(ompEdit ? "delegate.ompEditHint" : `delegate.autonomyHint.${autonomy}`)}
             </FieldDescription>
           </FieldSet>
 
           <Field invalid={error != null}>
-            <FieldLabel>Instruções</FieldLabel>
+            <FieldLabel>{t("delegate.instructions")}</FieldLabel>
             <Textarea
               autoFocus
               rows={6}
@@ -256,25 +251,31 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               onValueChange={setPrompt}
               submitShortcut="mod+enter"
               required
-              placeholder="O que esse agent deve fazer?"
+              placeholder={t("delegate.instructionsPlaceholder")}
               className="min-h-32"
             />
-            {error ? (
-              <FieldError match>{error}</FieldError>
+            {error !== null ? (
+              <FieldError match>
+                {error ? t("projects.errorWithDetail", { message: t("delegate.submitError"), detail: error }) : t("delegate.submitError")}
+              </FieldError>
             ) : (
-              <FieldDescription>Ctrl+Enter envia.</FieldDescription>
+              <FieldDescription>{t("delegate.submitShortcut")}</FieldDescription>
             )}
           </Field>
 
           <div className="flex justify-end gap-2">
-            <DialogClose>Cancelar</DialogClose>
+            <DialogClose>{t("projects.cancel")}</DialogClose>
             <Button
               type="submit"
               disabled={!canSubmit}
               className="bg-primary text-primary-fg border-primary"
-              data-agent-confirm={`Inicia o ${selected?.label ?? "agent"} em ${cwd} com autonomia "${autonomyOption.label}"${ompEdit ? " e escrita sem sandbox" : ""}`}
+              data-agent-confirm={t(ompEdit ? "delegate.confirmUnsandboxedWrites" : "delegate.confirm", {
+                agent: selected?.label ?? t("delegate.defaultAgent"),
+                path: cwd,
+                autonomy: autonomyLabel,
+              })}
             >
-              <SendIcon /> {submitTask.isPending ? "Delegando…" : "Delegar"}
+              <SendIcon /> {t(submitTask.isPending ? "delegate.submitting" : "delegate.submit")}
             </Button>
           </div>
         </form>

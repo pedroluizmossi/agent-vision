@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { SettingsIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -26,6 +27,7 @@ export function SettingsDialog({
   settings: UserSettings;
   onSave: (next: UserSettings) => void;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(settings);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -38,7 +40,7 @@ export function SettingsDialog({
       }
       setOpen(next);
     }}>
-      <DialogTrigger aria-label="Configurações" title="Configurações">
+      <DialogTrigger aria-label={t("settings.title")} title={t("settings.title")}>
         <SettingsIcon aria-hidden="true" />
       </DialogTrigger>
       <DialogBackdrop />
@@ -53,31 +55,45 @@ export function SettingsDialog({
           }
         }}>
           <div className="flex flex-col gap-1">
-            <DialogTitle>Configurações</DialogTitle>
-            <DialogDescription>Preferências salvas localmente neste app.</DialogDescription>
+            <DialogTitle>{t("settings.title")}</DialogTitle>
+            <DialogDescription>{t("settings.description")}</DialogDescription>
           </div>
 
           <Field>
-            <FieldLabel>Tema</FieldLabel>
+            <FieldLabel>{t("settings.theme")}</FieldLabel>
             <SegmentedControl value={draft.theme} onValueChange={(theme) => {
               if (theme === "system" || theme === "light" || theme === "dark") {
                 setDraft((current) => ({ ...current, theme }));
               }
             }} className="w-full [&>button]:flex-1">
               <SegmentedControlIndicator />
-              <SegmentedControlItem value="system">Sistema</SegmentedControlItem>
-              <SegmentedControlItem value="light">Claro</SegmentedControlItem>
-              <SegmentedControlItem value="dark">Escuro</SegmentedControlItem>
+              <SegmentedControlItem value="system">{t("settings.system")}</SegmentedControlItem>
+              <SegmentedControlItem value="light">{t("settings.light")}</SegmentedControlItem>
+              <SegmentedControlItem value="dark">{t("settings.dark")}</SegmentedControlItem>
+            </SegmentedControl>
+          </Field>
+
+          <Field>
+            <FieldLabel>{t("settings.language")}</FieldLabel>
+            <SegmentedControl value={draft.language} onValueChange={(language) => {
+              if (language === "en" || language === "pt-BR" || language === "system") {
+                setDraft((current) => ({ ...current, language }));
+              }
+            }} className="w-full [&>button]:flex-1">
+              <SegmentedControlIndicator />
+              <SegmentedControlItem value="en">{t("settings.english")}</SegmentedControlItem>
+              <SegmentedControlItem value="pt-BR">{t("settings.portuguese")}</SegmentedControlItem>
+              <SegmentedControlItem value="system">{t("settings.system")}</SegmentedControlItem>
             </SegmentedControl>
           </Field>
 
           <div className="border-line flex flex-col gap-4 border-t pt-4">
             <div>
-              <h3 className="font-semibold">Novas tarefas</h3>
-              <p className="text-muted-fg text-sm">Você pode alterar esses padrões ao delegar cada tarefa.</p>
+              <h3 className="font-semibold">{t("settings.newTasks")}</h3>
+              <p className="text-muted-fg text-sm">{t("settings.taskDefaults")}</p>
             </div>
             <Field>
-              <FieldLabel>Agent padrão</FieldLabel>
+              <FieldLabel>{t("settings.defaultAgent")}</FieldLabel>
               <SegmentedControl value={draft.agent} onValueChange={(agent) => {
                 if (isAgentKind(agent)) {
                   setDraft((current) => ({ ...current, agent }));
@@ -90,26 +106,26 @@ export function SettingsDialog({
               </SegmentedControl>
             </Field>
             <Field>
-              <FieldLabel>Autonomia padrão</FieldLabel>
+              <FieldLabel>{t("settings.defaultAutonomy")}</FieldLabel>
               <SegmentedControl value={draft.autonomy} onValueChange={(autonomy) => {
                 if (autonomy === "read_only" || autonomy === "edit") {
                   setDraft((current) => ({ ...current, autonomy }));
                 }
               }} className="w-full [&>button]:flex-1">
                 <SegmentedControlIndicator />
-                <SegmentedControlItem value="read_only">Somente leitura</SegmentedControlItem>
-                <SegmentedControlItem value="edit">Pode editar</SegmentedControlItem>
+                <SegmentedControlItem value="read_only">{t("settings.readOnly")}</SegmentedControlItem>
+                <SegmentedControlItem value="edit">{t("settings.edit")}</SegmentedControlItem>
               </SegmentedControl>
-              <FieldDescription>Autonomia total só pode ser escolhida por tarefa.</FieldDescription>
+              <FieldDescription>{t("settings.autonomyDescription")}</FieldDescription>
             </Field>
           </div>
 
-          {saveFailed && <p role="alert" className="text-failed text-sm">Não foi possível salvar as configurações neste app.</p>}
+          {saveFailed && <p role="alert" className="text-failed text-sm">{t("settings.saveError")}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button onClick={() => setDraft(DEFAULT_SETTINGS)}>Restaurar padrões</Button>
-            <DialogClose>Cancelar</DialogClose>
+            <Button onClick={() => setDraft(DEFAULT_SETTINGS)}>{t("settings.restoreDefaults")}</Button>
+            <DialogClose>{t("settings.cancel")}</DialogClose>
             <Button type="submit" className="bg-primary text-primary-fg border-primary">
-              Salvar configurações
+              {t("settings.save")}
             </Button>
           </div>
         </form>

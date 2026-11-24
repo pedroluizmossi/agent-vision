@@ -35,6 +35,7 @@ let approve = false;
 const agent = createAgent({ allow: (step) => !step.confirm || approve });
 
 beforeEach(() => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   approve = false;
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;

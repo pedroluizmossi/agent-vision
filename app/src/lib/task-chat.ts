@@ -4,9 +4,16 @@ import { useChat, type SubscribeConnectionAdapter } from "@tanstack/ai-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, isTerminal, type Task, type TaskEvent, type TaskStatus } from "@/api";
 import { upsertTask } from "@/lib/daemon";
+import i18n from "@/lib/i18n";
 import { eventsToMessages } from "@/lib/transcript";
 
 const now = () => Date.now();
+
+export function taskChatErrorKey(error?: Error) {
+  if (error && "code" in error && (error.code === "task.status.cancelled" || error.code === "task.status.failed")) {
+    return error.code;
+  }
+}
 
 function lastUserText(messages: ReadonlyArray<UIMessage | { role: string }>): string {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -80,8 +87,11 @@ export function createTaskConnection(taskId: string, onTask: (t: Task) => void) 
       if (status === "completed") {
         push({ type: "RUN_FINISHED", runId, threadId: taskId, finishReason: "stop", timestamp: now() } as StreamChunk);
       } else {
-        const message = status === "cancelled" ? "Cancelada" : (summary ?? "Falhou");
-        push({ type: "RUN_ERROR", runId, message, timestamp: now() } as StreamChunk);
+        const code = status === "cancelled"
+          ? "task.status.cancelled"
+          : summary == null ? "task.status.failed" : undefined;
+        const message = code ? i18n.t(code) : summary;
+        push({ type: "RUN_ERROR", runId, message, code, timestamp: now() } as StreamChunk);
       }
     },
   };

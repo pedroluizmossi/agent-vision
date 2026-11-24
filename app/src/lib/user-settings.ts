@@ -1,10 +1,12 @@
 import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 
 export type Theme = "system" | "light" | "dark";
+export type LanguagePreference = "en" | "pt-BR" | "system";
 export type DefaultAutonomy = Exclude<Autonomy, "full">;
 
 export type UserSettings = {
   theme: Theme;
+  language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
 };
@@ -13,6 +15,7 @@ const KEY = "av.settings";
 
 export const DEFAULT_SETTINGS: UserSettings = {
   theme: "system",
+  language: "en",
   agent: "claude_code",
   autonomy: "edit",
 };
@@ -33,6 +36,9 @@ export function loadUserSettings(): UserSettings {
 
   return {
     theme: values.theme === "light" || values.theme === "dark" ? values.theme : DEFAULT_SETTINGS.theme,
+    language: values.language === "pt-BR" || values.language === "system"
+      ? values.language
+      : DEFAULT_SETTINGS.language,
     agent: isAgentKind(values.agent) ? values.agent : DEFAULT_SETTINGS.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : DEFAULT_SETTINGS.autonomy,
   };
