@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import type { Task } from "@/api";
-import { bulkSummary, bulkTargets, runBulk, type BulkAction, type BulkResult } from "@/lib/bulk";
+import { api, type Task } from "@/api";
+import { bulkSummary, bulkTargets, canMessage, runBulk, type BulkAction, type BulkResult } from "@/lib/bulk";
 import { useCancelTask, useDeleteTask, useMergeWorktree, useRetryTask } from "@/lib/daemon";
 
 /** Cancelar, reenviar e mesclar com os avisos de sucesso e erro, para as telas que listam tarefas. */
@@ -49,6 +49,22 @@ export function useBulkActions() {
     const first = result.failed[0];
     if (first) toast.error(message, { description: `${taskTitle(first.task)}: ${first.error.message}` });
     else toast.success(message);
+    return result;
+  };
+}
+
+/** Manda a mesma mensagem para várias tarefas paradas, continuando a conversa de cada uma. */
+export function useBulkMessage() {
+  const { t } = useTranslation();
+  return async (text: string, tasks: Task[]): Promise<BulkResult> => {
+    const result = await runBulk(tasks.filter(canMessage), (task) => api.sendMessage(task.id, text));
+    const parts = [
+      ...(result.done.length > 0 || result.failed.length === 0 ? [t("board.bulk.done.message", { count: result.done.length })] : []),
+      ...(result.failed.length > 0 ? [t("board.bulk.failed", { count: result.failed.length })] : []),
+    ].join(", ");
+    const first = result.failed[0];
+    if (first) toast.error(parts, { description: `${taskTitle(first.task)}: ${first.error.message}` });
+    else toast.success(parts);
     return result;
   };
 }

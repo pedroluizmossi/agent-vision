@@ -99,3 +99,12 @@ test("o resumo junta acertos e falhas, e omite os acertos quando todas falharam"
   ]);
   expect(bulkSummary("merge", { done: [], failed: [] })).toEqual([{ key: "board.bulk.done.merge", count: 0 }]);
 });
+
+test("só tarefas paradas com sessão e worktree aberta aceitam mensagem", async () => {
+  const { canMessage } = await import("@/lib/bulk");
+  const base = { status: "completed", session_id: "s", worktree: null } as unknown as Parameters<typeof canMessage>[0];
+  expect(canMessage(base)).toBe(true);
+  expect(canMessage({ ...base, session_id: null })).toBe(false);
+  expect(canMessage({ ...base, status: "running" })).toBe(false);
+  expect(canMessage({ ...base, worktree: { state: "merged" } } as never)).toBe(false);
+});

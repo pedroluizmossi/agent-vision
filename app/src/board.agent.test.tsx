@@ -471,3 +471,28 @@ test("Shift+clique seleciona um intervalo da coluna e Concluir sai do modo", asy
   expect(screen.queryByRole("checkbox", { name: "Selecionar revisor" })).toBeNull();
   expect(screen.getByRole("button", { name: "Selecionar" })).toBeTruthy();
 });
+
+test("mensagem em lote continua a conversa das tarefas paradas que têm sessão", async () => {
+  tasks = initialTasks.map((t) => (t.id === failed.id || t.id === completed.id ? { ...t, session_id: `s-${t.id}` } : t));
+  await openBoard();
+  fireEvent.click(screen.getByRole("button", { name: "Selecionar" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Selecionar testador" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar revisor" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar migrador" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar antiga" }));
+  // A que roda e a que não tem sessão ficam de fora.
+  const button = bulkBar().getByRole("button", { name: "Mensagem 2" });
+  const send = vi.spyOn(api, "sendMessage").mockImplementation(async (id) => makeTask(id, "queued"));
+  const success = vi.spyOn(toast, "success");
+  fireEvent.click(button);
+  await screen.findByRole("textbox", { name: "Mensagem para as tarefas selecionadas" });
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Mensagem para as tarefas selecionadas", action: "setValue", args: ["rode os testes"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send).toHaveBeenCalledWith(failed.id, "rode os testes");
+  expect(send).toHaveBeenCalledWith(completed.id, "rode os testes");
+  await waitFor(() => expect(success).toHaveBeenCalledWith("2 tarefas continuaram"));
+});
