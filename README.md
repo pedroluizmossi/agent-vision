@@ -153,6 +153,10 @@ expandir as chamadas de ferramenta. O botão **Arquivos** da sessão abre a past
 **Alterados** mostra o que mudou desde o último commit (com arquivos novos) e **Todos** navega pela
 pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conversa da sessão.
 
+**Editar e reenviar**, numa tarefa parada, abre o **Delegar tarefa** preenchido com o prompt,
+agent, preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes
+de enviar como tarefa nova (o **Reenviar** continua mandando igual, sem abrir o diálogo).
+
 **Exportar**, na tela da tarefa, copia a conversa em Markdown (com as ferramentas ou só as
 mensagens) ou baixa o arquivo `.md`, com agent, modelo, custo, branch e resultado no topo.
 

@@ -6,16 +6,20 @@ export type AppCommand = "delegate" | "presets" | "settings" | "toggle-sidebar" 
 
 const EVENT = "av:command";
 
-export function runCommand(command: AppCommand) {
-  window.dispatchEvent(new CustomEvent<AppCommand>(EVENT, { detail: command }));
+type CommandDetail = { command: AppCommand; payload?: unknown };
+
+/** `payload` vai junto para quem escuta (ex.: a tarefa que preenche o Delegar). */
+export function runCommand(command: AppCommand, payload?: unknown) {
+  window.dispatchEvent(new CustomEvent<CommandDetail>(EVENT, { detail: { command, payload } }));
 }
 
-export function useCommand(command: AppCommand, handler: () => void) {
+export function useCommand(command: AppCommand, handler: (payload?: unknown) => void) {
   const latest = useRef(handler);
   latest.current = handler;
   useEffect(() => {
     const listener = (event: Event) => {
-      if ((event as CustomEvent<AppCommand>).detail === command) latest.current();
+      const detail = (event as CustomEvent<CommandDetail>).detail;
+      if (detail.command === command) latest.current(detail.payload);
     };
     window.addEventListener(EVENT, listener);
     return () => window.removeEventListener(EVENT, listener);
