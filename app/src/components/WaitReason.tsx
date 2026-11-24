@@ -11,6 +11,7 @@ export function waitText(task: Task, t: TFunction): string | null {
   if (task.waiting === "schedule" && task.start_at) return t("wait.schedule", { when: dateTime(task.start_at) });
   if (task.waiting === "dependency" && task.after) return t("wait.dependency", { id: shortId(task.after) });
   if (task.waiting === "slot") return t("wait.slot");
+  if (task.waiting === "paused") return t("wait.paused");
   return null;
 }
 

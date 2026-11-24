@@ -949,6 +949,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             instructions: String::new(),
             defaults: Default::default(),
+            paused: false,
         };
         let list = [project(0xab12, "Web"), project(0xcd34, "api")];
         assert_eq!(find_project(&list, "web").unwrap().name, "Web");

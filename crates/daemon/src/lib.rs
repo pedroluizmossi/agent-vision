@@ -203,6 +203,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/commits", get(project_commits))
+        .route("/api/projects/{id}/pause", post(pause_project))
         .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions/search", get(search_sessions))
@@ -766,6 +767,15 @@ struct CommitsQuery {
 
 async fn project_commits(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<CommitsQuery>) -> Response {
     respond(s.manager.project_commits(id, q.limit.unwrap_or(30)).await)
+}
+
+#[derive(Deserialize)]
+struct PauseBody {
+    paused: bool,
+}
+
+async fn pause_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<PauseBody>) -> Response {
+    respond(s.manager.set_project_paused(id, body.paused))
 }
 
 async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

@@ -1509,3 +1509,28 @@ async fn criterios_de_aceite_vao_para_as_instrucoes_sem_repetir_no_reenvio() {
     let many = TaskSpec { criteria: (0..21).map(|i| format!("c{i}")).collect(), ..spec() };
     assert!(matches!(mgr.submit(many), Err(av_core::ManagerError::Invalid(_))));
 }
+
+#[tokio::test]
+async fn projeto_pausado_segura_tarefas_novas_ate_retomar() {
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = manager(bin);
+    let dir = std::env::temp_dir().join(format!("av-pausa-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    assert!(mgr.set_project_paused(project.id, true).unwrap().paused);
+    let held = mgr.submit(TaskSpec { cwd: dir.display().to_string(), ..spec() }).unwrap();
+    let elsewhere = mgr.submit(spec()).unwrap();
+    assert_eq!(wait_terminal(&mgr, elsewhere.id).await.status, TaskStatus::Completed);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let waiting = mgr.get_task(held.id).unwrap();
+    assert_eq!(waiting.status, TaskStatus::Queued);
+    assert_eq!(waiting.waiting, Some(av_core::WaitReason::Paused));
+    mgr.set_project_paused(project.id, false).unwrap();
+    let done = wait_terminal(&mgr, held.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.waiting, None);
+    std::fs::remove_dir_all(dir).ok();
+}

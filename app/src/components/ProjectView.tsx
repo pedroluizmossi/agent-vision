@@ -13,6 +13,7 @@ import { taskTitle } from "@/lib/task-actions";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { OpenInEditor } from "./OpenInEditor";
 import { StopAllButton } from "./StopAllButton";
+import { PauseProjectButton } from "./PauseProjectButton";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectCommits } from "./ProjectCommits";
@@ -49,8 +50,10 @@ export function ProjectView({ projectId }: { projectId: string }) {
             <FolderIcon aria-hidden className="text-muted-fg size-5" /> {project.name}
           </h1>
           <p className="text-muted-fg truncate font-mono text-xs">{project.path}</p>
+          {project.paused && <p role="status" className="text-queued mt-1 text-sm">{t("pause.banner")}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
+          <PauseProjectButton project={project} />
           <StopAllButton project={{ id: projectId, name: project.name }} active={active.filter((t) => !t.parent_id).length} />
           <OpenInEditor target={{ project: projectId }} />
           <Button render={<Link to="/board/$projectId" params={{ projectId }} />}>

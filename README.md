@@ -157,6 +157,10 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
   **Restaurar padrão** volta ao original.
 
+**Pausar**, na visão do projeto, segura as tarefas novas daquele projeto na fila (o cartão diz "o
+projeto está pausado") até você **Retomar**; as que já rodam seguem até o fim. Subtarefas delegadas
+por agents não param.
+
 Na visão do projeto, **Padrões ao delegar** guarda o preset, o agent, a autonomia e se isola em
 worktree para aquele projeto: o **Delegar tarefa** preenche isso ao escolher o projeto (por cima das
 preferências do app), e ainda dá para mudar antes de enviar.
@@ -603,6 +607,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/sessions/search?q=&limit=` | busca de texto nas sessões locais dos projetos cadastrados (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200 |
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
 | GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
+| POST   | `/projects/{id}/pause`     | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila |
 | GET    | `/projects/{id}/commits?limit=` | commits recentes da branch atual, cada um com a tarefa que o mesclou (`task`), ou `null` fora do git |
 | GET    | `/projects/{id}/file-index` | caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50 000) |
 | GET    | `/projects/{id}/files?path=` | lista uma pasta do projeto, como `/tasks/{id}/files` |
