@@ -1,7 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { RotateCcwIcon, SquareTerminalIcon, XIcon } from "lucide-react";
-import { FitAddon, init, Terminal, type ITheme } from "ghostty-web";
+import { Terminal, type ITheme } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
+import "@xterm/xterm/css/xterm.css";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
@@ -105,8 +108,6 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
   );
 }
 
-let ready: Promise<void> | undefined;
-
 function TerminalScreen({
   id,
   label,
@@ -137,6 +138,7 @@ function TerminalScreen({
     let retry: number | undefined;
     let term: Terminal | undefined;
     const fit = new FitAddon();
+    const resize = new ResizeObserver(() => fit.fit());
     const encoder = new TextEncoder();
 
     const send = (data: string | Uint8Array<ArrayBuffer>) => {
@@ -174,11 +176,11 @@ function TerminalScreen({
       };
     };
 
-    ready ??= init();
     const style = getComputedStyle(el);
     const fontFamily = style.getPropertyValue("--ui-font-mono").trim() || "monospace";
     const fontSize = parseFloat(style.getPropertyValue("--av-code-font-size")) || 13;
-    Promise.all([ready, document.fonts.load(`${fontSize}px ${fontFamily}`)])
+    document.fonts
+      .load(`${fontSize}px ${fontFamily}`)
       .then(() => {
         if (disposed) return;
         term = new Terminal({
@@ -190,11 +192,14 @@ function TerminalScreen({
         });
         term.loadAddon(fit);
         term.open(el);
+        enableWebgl(term);
         termRef.current = term;
         updateLabels();
         fit.fit();
-        fit.observeResize();
+        resize.observe(el);
         term.onData((data) => send(encoder.encode(data)));
+        // Relatórios de mouse fora do UTF-8 chegam como string de bytes.
+        term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
         term.onResize(sendSize);
         term.focus();
         connect();
@@ -203,9 +208,9 @@ function TerminalScreen({
 
     return () => {
       disposed = true;
+      resize.disconnect();
       clearTimeout(retry);
       socket?.close();
-      fit.dispose();
       termRef.current = null;
       term?.dispose();
     };
@@ -218,7 +223,23 @@ function TerminalScreen({
       </p>
     );
   }
-  return <div ref={host} aria-label={label} className="min-h-0 min-w-0 overflow-hidden px-3 py-2" />;
+  // O FitAddon mede o pai da tela; o espaçamento fica um nível acima para não entrar na conta.
+  return (
+    <div className="min-h-0 min-w-0 overflow-hidden px-3 py-2">
+      <div ref={host} aria-label={label} className="size-full" />
+    </div>
+  );
+}
+
+// O renderizador padrão (DOM) é bem mais lento no WebKitGTK; sem WebGL2 ele continua valendo.
+function enableWebgl(term: Terminal) {
+  try {
+    const webgl = new WebglAddon();
+    webgl.onContextLoss(() => webgl.dispose());
+    term.loadAddon(webgl);
+  } catch {
+    // Fica no renderizador padrão.
+  }
 }
 
 const DARK_ANSI: ITheme = {
@@ -235,7 +256,7 @@ const LIGHT_ANSI: ITheme = {
   brightBlue: "#218bff", brightMagenta: "#a475f9", brightCyan: "#3192aa", brightWhite: "#8c959f",
 };
 
-// ghostty-web só entende hex e rgb(); as cores do tema são oklch() dentro de light-dark().
+// As cores do tema são oklch() dentro de light-dark(); o terminal recebe rgb() já resolvido.
 function themeFrom(el: HTMLElement): ITheme {
   const probe = document.createElement("span");
   el.append(probe);
@@ -263,7 +284,7 @@ function themeFrom(el: HTMLElement): ITheme {
   };
 }
 
-// O tema do ghostty-web não muda depois de open(); a tela é recriada e reconecta.
+// Tema, cor de destaque e tamanho da fonte vêm do CSS; quando mudam, a tela é recriada e reconecta.
 const DARK = "(prefers-color-scheme: dark)";
 const TERMINAL_ATTRIBUTES = ["data-av-preset", "data-av-accent", "data-av-code-size"];
 
