@@ -1,0 +1,44 @@
+import { expect, test } from "vitest";
+import { patchLines, reviewMessage } from "@/lib/review-comments";
+
+const patch = `diff --git a/src/a.ts b/src/a.ts
+index 1..2 100644
+--- a/src/a.ts
++++ b/src/a.ts
+@@ -10,3 +10,4 @@ function x() {
+ const a = 1;
+-const b = 2;
++const b = 3;
++const c = \`4\`;
+ return a;
+`;
+
+test("numera as linhas do patch como no arquivo", () => {
+  const lines = patchLines(patch);
+  expect(lines.map((l) => [l.kind, l.line])).toEqual([
+    ["hunk", null],
+    ["context", 10],
+    ["del", 11],
+    ["add", 11],
+    ["add", 12],
+    ["context", 13],
+  ]);
+});
+
+test("mensagem ordena por arquivo e linha, cita o código e marca linhas removidas", () => {
+  const lines = patchLines(patch);
+  const message = reviewMessage(
+    [
+      { path: "src/a.ts", line: 12, kind: "add", code: lines[4].text, text: "use número\nnão string" },
+      { path: "src/a.ts", line: 11, kind: "del", code: lines[2].text, text: "por que remover?" },
+      { path: "src/b.ts", line: 1, kind: "add", code: "+", text: "  " },
+    ],
+    "Comentários da revisão:",
+    "removida",
+  );
+  expect(message).toBe(
+    "Comentários da revisão:\n\n" +
+      "- `src/a.ts:11` (removida)\n  > `const b = 2;`\n  por que remover?\n" +
+      "- `src/a.ts:12`\n  > `const c = '4';`\n  use número\n  não string",
+  );
+});

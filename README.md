@@ -188,6 +188,11 @@ vê o diff e escolhe:
   conflito, ou se o projeto tiver mudanças locais nos mesmos arquivos, nada é alterado.
 - **Descartar:** apaga a worktree e a branch. Excluir a tarefa faz o mesmo.
 
+Ainda em **Revisar mudanças**, passe o mouse (ou o foco) numa linha do diff e use o botão de
+comentário para anotar o que o agent deve mudar ali. Os comentários ficam embaixo das linhas e
+**Enviar N comentários ao agent** manda tudo numa mensagem só (arquivo, linha, o código citado e o
+comentário), continuando a conversa da tarefa na mesma worktree.
+
 Depois de mesclar ou descartar, a worktree deixa de existir e a conversa não pode ser retomada;
 reenvie como tarefa nova.
 
