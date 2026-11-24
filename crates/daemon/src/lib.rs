@@ -216,11 +216,13 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
         .route("/api/presets", get(list_presets).post(create_preset))
         .route("/api/presets/{id}", put(update_preset).delete(delete_preset))
+        .route("/api/presets/{id}/duplicate", post(duplicate_preset))
         .route("/api/templates", get(list_templates).post(create_template))
         .route("/api/config/export", get(export_config))
         .route("/api/config/import", post(import_config))
         .route("/api/templates/{id}", put(update_template).delete(delete_template))
         .route("/api/templates/{id}/run", post(run_template))
+        .route("/api/templates/{id}/duplicate", post(duplicate_template))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/git", get(project_git))
@@ -621,6 +623,13 @@ async fn delete_template(State(s): State<AppState>, Path(id): Path<Uuid>) -> Res
     }
 }
 
+async fn duplicate_template(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.duplicate_template(id) {
+        Ok(template) => (StatusCode::CREATED, Json(template)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct RunTemplateBody {
     project_id: Option<Uuid>,
@@ -670,6 +679,13 @@ async fn update_preset(
 async fn delete_preset(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     match s.manager.delete_preset(id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn duplicate_preset(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.duplicate_preset(id) {
+        Ok(preset) => (StatusCode::CREATED, Json(preset)).into_response(),
         Err(e) => manager_error(e),
     }
 }
@@ -1310,6 +1326,37 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let run = format!("/api/templates/{}/run", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &run, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn duplicar_preset_e_modelo_pela_api() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
+        };
+        let app = router(manager, &config);
+        let body = json!({ "name": "Poeta", "agent": "codex", "instructions": "Em versos." });
+        let (_, preset) = call(&app, Method::POST, "/api/presets", Some(body)).await;
+        let uri = format!("/api/presets/{}/duplicate", preset["id"].as_str().unwrap());
+        let (status, copy) = call(&app, Method::POST, &uri, None).await;
+        assert_eq!(status, StatusCode::CREATED, "{copy}");
+        assert_eq!((&copy["name"], &copy["instructions"]), (&json!("Poeta (cópia)"), &json!("Em versos.")));
+        assert_ne!(copy["id"], preset["id"]);
+        assert_eq!(call(&app, Method::POST, &uri, None).await.1["name"], "Poeta (cópia 2)");
+        let missing = format!("/api/presets/{}/duplicate", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &missing, None).await.0, StatusCode::NOT_FOUND);
+
+        let body = json!({ "name": "Rodar testes", "agent": "codex", "prompt": "rode os testes" });
+        let (_, template) = call(&app, Method::POST, "/api/templates", Some(body)).await;
+        let uri = format!("/api/templates/{}/duplicate", template["id"].as_str().unwrap());
+        let (status, copy) = call(&app, Method::POST, &uri, None).await;
+        assert_eq!(status, StatusCode::CREATED, "{copy}");
+        assert_eq!((&copy["name"], &copy["prompt"]), (&json!("Rodar testes (cópia)"), &json!("rode os testes")));
+        let missing = format!("/api/templates/{}/duplicate", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &missing, None).await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

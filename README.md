@@ -663,6 +663,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |
 | PUT/DELETE | `/templates/{id}`      | substitui ou apaga um modelo                |
 | POST   | `/templates/{id}/run`      | envia uma tarefa a partir do modelo `{project_id?, vars?}` (`vars` preenche os `{{nome}}` do prompt) (sem projeto, usa o do modelo) |
+| POST   | `/templates/{id}/duplicate` | cria uma cópia do modelo com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve |
 | GET    | `/search?q=&limit=&project=` | busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003` |
 | GET    | `/stats/tools?days=`       | ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` |
 | GET    | `/stats/estimate?agent=&model=&preset_id=&project=` | custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, duration_p50_s, duration_p90_s, success_rate}`. Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id` |
@@ -693,6 +694,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/presets`                 | cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?}` (409 se o nome já existe) |
 | PUT    | `/presets/{id}`            | substitui o preset, com o mesmo corpo       |
 | DELETE | `/presets/{id}`            | apaga o preset e o tira de quem delegava para ele |
+| POST   | `/presets/{id}/duplicate`  | cria uma cópia do preset com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve |
 | GET    | `/projects`                | projetos cadastrados                        |
 | POST   | `/projects`                | cadastra `{path, name?}` (409 se já existe) |
 | PUT    | `/projects/{id}`           | muda `{name?, instructions?, defaults?}` (`defaults`: `{agent?, preset_id?, autonomy?, isolated?}`); as instruções vão para toda tarefa nova do projeto |

@@ -20,7 +20,8 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
-  vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
+  const presets = [reviewer];
+  vi.spyOn(api, "presets").mockImplementation(async () => [...presets]);
   vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
@@ -30,7 +31,12 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
     { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
   ]);
-  const create = vi.spyOn(api, "createPreset").mockImplementation(async (input) => ({ ...reviewer, ...input, id: "copia" }));
+  const copy: Preset = { ...reviewer, id: "copia", name: "Revisor (cópia)" };
+  const duplicate = vi.spyOn(api, "duplicatePreset").mockImplementation(async () => {
+    presets.push(copy);
+    return copy;
+  });
+  const update = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...copy, ...input, id }));
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -45,10 +51,15 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
   fireEvent.click(open);
   const dialog = within(await screen.findByRole("dialog", { name: "Presets de agent" }));
   fireEvent.click(await dialog.findByRole("button", { name: "Duplicar" }));
-  expect(dialog.getByRole<HTMLInputElement>("textbox", { name: "Nome" }).value).toBe("Revisor (cópia)");
-  fireEvent.click(dialog.getByRole("button", { name: "Criar preset" }));
-  await waitFor(() => expect(create).toHaveBeenCalled());
-  expect(create.mock.calls[0][0]).toMatchObject({ name: "Revisor (cópia)", agent: "codex", instructions: "Seja direto.", max_cost_usd: 2 });
+  // A cópia nasce no daemon e já abre para edição.
+  await waitFor(() => expect(duplicate).toHaveBeenCalledWith("rev"));
+  await waitFor(() => expect(dialog.getByRole<HTMLInputElement>("textbox", { name: "Nome" }).value).toBe("Revisor (cópia)"));
+  expect(dialog.getByRole("form", { name: "Preset Revisor (cópia)" })).toBeTruthy();
+  fireEvent.input(dialog.getByRole("textbox", { name: "Nome" }), { target: { value: "Revisor rápido" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar preset" }));
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0][0]).toBe("copia");
+  expect(update.mock.calls[0][1]).toMatchObject({ name: "Revisor rápido", agent: "codex", instructions: "Seja direto.", max_cost_usd: 2 });
 
   fireEvent.click((await dialog.findAllByRole("option", { name: /Revisor/ }))[0]);
   fireEvent.click(await dialog.findByRole("button", { name: "Usar agora" }));
