@@ -239,6 +239,10 @@ ela, e o filtro **Etiqueta** volta a mostrar tudo. Reenviar uma tarefa leva as e
 agent, preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes
 de enviar como tarefa nova (o **Reenviar** continua mandando igual, sem abrir o diálogo).
 
+**Critérios de aceite** (um por linha, opcional) vão para as instruções do agent, que deve terminar
+dizendo como atendeu cada um, e para a revisão automática, que confere critério por critério. A tela
+da tarefa mostra a lista.
+
 Com **Isolar numa worktree** ligado, **Revisar ao concluir com** escolhe um preset que revisa o diff
 quando a tarefa conclui: o daemon cria uma subtarefa só leitura na mesma worktree, com o pedido
 original e o diff no prompt, e a resposta aparece na árvore de delegação da tarefa.
@@ -559,7 +563,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/stats/tools?days=`       | ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` |
 | GET    | `/stats/estimate?agent=&model=&preset_id=&project=` | custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, duration_p50_s, duration_p90_s, success_rate}`. Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id` |
 | GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
-| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?, auto_retry?, review_with?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
+| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?, auto_retry?, review_with?, criteria?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | POST   | `/tasks/{id}/source/comment` | comenta `{body}` na issue/work item de onde a tarefa saiu (`gh`/`az`) |
 | POST   | `/tasks/{id}/open-editor`, `/projects/{id}/open-editor` | abre a pasta (ou a worktree) no editor `AV_EDITOR` |

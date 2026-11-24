@@ -36,6 +36,8 @@ export interface TaskSpec {
   auto_retry?: number;
   /** Preset que revisa o diff da worktree quando a tarefa conclui (subtarefa só leitura). */
   review_with?: string | null;
+  /** Critérios de aceite: vão para as instruções do agent e para a revisão automática. */
+  criteria?: string[];
 }
 
 export type IntegrationProvider = "github" | "azure_devops";
