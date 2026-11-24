@@ -159,6 +159,10 @@ app: ferramentas, comandos de teste, convenções) que o daemon acrescenta às i
 toda tarefa nova daquele projeto, junto com as do preset. Como as do preset, elas são copiadas no
 envio: editar não muda as tarefas que já existem.
 
+**Parar tudo**, na visão do projeto, cancela de uma vez as tarefas rodando ou na fila daquele
+projeto (com as subtarefas); na paleta de comandos, **Parar todas as tarefas** faz o mesmo para todos os
+projetos. Os dois pedem confirmação, e as worktrees ficam para revisar.
+
 **Resumo**, na visão geral, monta em Markdown o que os agents fizeram hoje, ontem ou nos últimos 7
 dias: totais (tarefas, concluídas, falhas, custo) e, por projeto, uma lista de tarefas com o agent e a
 primeira linha do resultado, pronta para copiar num status ou na daily.
@@ -524,6 +528,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/config/export`           | presets e modelos de tarefa num JSON portátil `{version, presets, templates}` |
 | POST   | `/config/import`           | importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}` |
 | GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
+| POST   | `/tasks/cancel-all`        | cancela as tarefas ativas do usuário `{project?}` (com subtarefas) → `{cancelled}` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |
 | GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |
 | PUT/DELETE | `/templates/{id}`      | substitui ou apaga um modelo                |

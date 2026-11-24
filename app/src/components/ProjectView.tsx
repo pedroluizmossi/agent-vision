@@ -12,6 +12,7 @@ import { count, money, relative, shortId } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { OpenInEditor } from "./OpenInEditor";
+import { StopAllButton } from "./StopAllButton";
 import { ProjectInstructions } from "./ProjectInstructions";
 
 /** Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. */
@@ -48,6 +49,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <p className="text-muted-fg truncate font-mono text-xs">{project.path}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <StopAllButton project={{ id: projectId, name: project.name }} active={active.filter((t) => !t.parent_id).length} />
           <OpenInEditor target={{ project: projectId }} />
           <Button render={<Link to="/board/$projectId" params={{ projectId }} />}>
             <SquareKanbanIcon aria-hidden /> {t("projectView.board")}
