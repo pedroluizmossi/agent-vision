@@ -207,3 +207,31 @@ export function sortGroups(groups: HealthGroup[], sort: HealthSort, label: (g: H
     return diff * sign || label(a).localeCompare(label(b));
   });
 }
+
+/** A saúde do projeto em Markdown, para colar num status ou numa issue. */
+export function healthMarkdown(
+  summary: HealthSummary,
+  project: string,
+  period: number,
+  format: { money: (v: number) => string; percent: (v: number) => string; seconds: (v: number) => string; group: (g: HealthGroup) => string },
+  t: (key: string, values?: Record<string, unknown>) => string,
+): string {
+  const { current } = summary;
+  const dash = "—";
+  const lines = [
+    `## ${t("projectHealth.mdTitle", { project, count: period })}`,
+    "",
+    `- ${t("projectHealth.tasks")}: ${current.tasks}`,
+    `- ${t("projectHealth.success")}: ${current.success == null ? dash : format.percent(current.success)}`,
+    `- ${t("projectHealth.cost")}: ${format.money(current.cost)}`,
+    `- ${t("projectHealth.avgCost")}: ${current.avgCost == null ? dash : format.money(current.avgCost)}`,
+    `- ${t("projectHealth.duration")}: ${current.medianDuration == null ? dash : format.seconds(current.medianDuration)}`,
+  ];
+  if (summary.groups.length > 0) {
+    lines.push("", `| ${t("projectHealth.col.group")} | ${t("projectHealth.col.tasks")} | ${t("projectHealth.col.success")} | ${t("projectHealth.col.cost")} |`, "|---|---:|---:|---:|");
+    for (const g of summary.groups) {
+      lines.push(`| ${format.group(g)} | ${g.tasks} | ${g.success == null ? dash : format.percent(g.success)} | ${format.money(g.cost)} |`);
+    }
+  }
+  return lines.join("\n") + "\n";
+}

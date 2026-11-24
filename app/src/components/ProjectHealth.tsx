@@ -2,7 +2,9 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { ArrowDownIcon, ArrowUpIcon, EqualIcon, HeartPulseIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { toast } from "@ui-sdk/react/toast";
+import { ArrowDownIcon, ArrowUpIcon, ClipboardCopyIcon, EqualIcon, HeartPulseIcon } from "lucide-react";
 import { AGENT_LABEL, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { count, elapsed, money, relative, shortId } from "@/lib/format";
@@ -10,6 +12,7 @@ import { cx } from "@/lib/cx";
 import i18n from "@/lib/i18n";
 import { taskTitle } from "@/lib/task-actions";
 import {
+  healthMarkdown,
   HEALTH_PERIODS, change, sortGroups, summarizeHealth, validPeriod,
   type HealthGroup, type HealthPeriod, type HealthSort, type HealthSortKey,
 } from "@/lib/project-health";
@@ -44,6 +47,12 @@ export function ProjectHealth({ project, projects, tasks }: { project: Project; 
         <h2 id="pv-health" className="flex items-center gap-2 text-sm font-medium">
           <HeartPulseIcon aria-hidden className="text-muted-fg size-4" /> {t("projectHealth.title")}
         </h2>
+        <Button className="ms-auto" onClick={() => {
+          const md = healthMarkdown(summary, project.name, period, { money, percent, seconds: (v) => seconds(v), group: groupLabel }, (k, v) => String(t(k, v ?? {})));
+          void navigator.clipboard.writeText(md).then(() => toast.success(t("projectHealth.copied")));
+        }}>
+          <ClipboardCopyIcon aria-hidden /> {t("projectHealth.copy")}
+        </Button>
         <SegmentedControl aria-label={t("usage.period")} value={String(period)}
           onValueChange={(v) => v && setSaved(Number(v) as HealthPeriod)}>
           <SegmentedControlIndicator />
