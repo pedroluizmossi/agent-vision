@@ -1,0 +1,374 @@
+//! Tradução entre o modelo do orquestrador e cada CLI de agent:
+//! como montar a invocação e como normalizar a saída JSONL em [`EventKind`].
+
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use crate::model::{AgentKind, Autonomy, EventKind, TaskSpec};
+
+/// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco.
+const MAX_TOOL_OUTPUT: usize = 4_000;
+
+/// Processo a ser executado. O prompt vai por stdin para não depender de
+/// escaping de argumentos (e para prompts que começam com `-`).
+#[derive(Debug, Clone)]
+pub struct Invocation {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub stdin: String,
+}
+
+pub fn build_invocation(spec: &TaskSpec, program: PathBuf) -> Invocation {
+    match spec.agent {
+        AgentKind::ClaudeCode => claude_invocation(spec, program),
+        AgentKind::Codex => codex_invocation(spec, program),
+    }
+}
+
+/// Estado mantido entre linhas de um mesmo processo.
+#[derive(Debug, Default)]
+pub struct ParseState {
+    last_message: Option<String>,
+}
+
+pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<EventKind> {
+    let line = line.trim();
+    if line.is_empty() {
+        return vec![];
+    }
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return vec![EventKind::Raw {
+            line: line.to_string(),
+        }];
+    };
+    match agent {
+        AgentKind::ClaudeCode => parse_claude(&value),
+        AgentKind::Codex => parse_codex(&value, state),
+    }
+}
+
+// ---------------------------------------------------------------- Claude Code
+
+fn claude_invocation(spec: &TaskSpec, program: PathBuf) -> Invocation {
+    let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose"]
+        .map(String::from)
+        .to_vec();
+    match spec.autonomy {
+        Autonomy::ReadOnly => args.extend(["--permission-mode".into(), "plan".into()]),
+        Autonomy::Edit => args.extend(["--permission-mode".into(), "acceptEdits".into()]),
+        Autonomy::Full => args.push("--dangerously-skip-permissions".into()),
+    }
+    if let Some(model) = non_empty(&spec.model) {
+        args.extend(["--model".into(), model.to_string()]);
+    }
+    if let Some(role) = non_empty(&spec.role) {
+        args.extend(["--append-system-prompt".into(), role_instruction(role)]);
+    }
+    Invocation {
+        program,
+        args,
+        stdin: spec.prompt.clone(),
+    }
+}
+
+fn parse_claude(v: &Value) -> Vec<EventKind> {
+    let mut out = Vec::new();
+    match v["type"].as_str() {
+        Some("system") if v["subtype"] == "init" => {
+            if let Some(id) = v["session_id"].as_str() {
+                out.push(EventKind::SessionStarted {
+                    session_id: id.to_string(),
+                    model: v["model"].as_str().map(String::from),
+                });
+            }
+        }
+        Some("assistant") => {
+            for block in v["message"]["content"].as_array().into_iter().flatten() {
+                match block["type"].as_str() {
+                    Some("text") => push_text(&mut out, block["text"].as_str(), false),
+                    Some("thinking") => push_text(&mut out, block["thinking"].as_str(), true),
+                    Some("tool_use") => out.push(EventKind::ToolCall {
+                        name: block["name"].as_str().unwrap_or("tool").to_string(),
+                        input: block["input"].clone(),
+                    }),
+                    _ => {}
+                }
+            }
+        }
+        Some("user") => {
+            for block in v["message"]["content"].as_array().into_iter().flatten() {
+                if block["type"] == "tool_result" {
+                    out.push(EventKind::ToolResult {
+                        output: truncate(&content_to_string(&block["content"])),
+                        is_error: block["is_error"].as_bool().unwrap_or(false),
+                    });
+                }
+            }
+        }
+        Some("result") => out.push(EventKind::Result {
+            text: v["result"].as_str().map(String::from),
+            is_error: v["is_error"].as_bool().unwrap_or(false)
+                || v["subtype"].as_str().is_some_and(|s| s != "success"),
+            cost_usd: v["total_cost_usd"].as_f64(),
+            duration_ms: v["duration_ms"].as_u64(),
+        }),
+        // stream_event, rate_limit_event, outros subtipos de system: ruído para o painel.
+        _ => {}
+    }
+    out
+}
+
+// ---------------------------------------------------------------------- Codex
+
+fn codex_invocation(spec: &TaskSpec, program: PathBuf) -> Invocation {
+    let mut args: Vec<String> = vec![
+        "exec".into(),
+        "--json".into(),
+        "--skip-git-repo-check".into(),
+        "-C".into(),
+        spec.cwd.clone(),
+    ];
+    match spec.autonomy {
+        Autonomy::ReadOnly => args.extend(["-s".into(), "read-only".into()]),
+        Autonomy::Edit => args.extend(["-s".into(), "workspace-write".into()]),
+        Autonomy::Full => args.push("--dangerously-bypass-approvals-and-sandbox".into()),
+    }
+    if let Some(model) = non_empty(&spec.model) {
+        args.extend(["-m".into(), model.to_string()]);
+    }
+    // "-" = ler instruções do stdin.
+    args.push("-".into());
+
+    let stdin = match non_empty(&spec.role) {
+        Some(role) => format!("{}\n\n{}", role_instruction(role), spec.prompt),
+        None => spec.prompt.clone(),
+    };
+    Invocation {
+        program,
+        args,
+        stdin,
+    }
+}
+
+fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
+    let mut out = Vec::new();
+    let item = &v["item"];
+    match v["type"].as_str() {
+        Some("thread.started") => {
+            if let Some(id) = v["thread_id"].as_str() {
+                out.push(EventKind::SessionStarted {
+                    session_id: id.to_string(),
+                    model: None,
+                });
+            }
+        }
+        Some("item.started") => match item["type"].as_str() {
+            Some("command_execution") => out.push(EventKind::ToolCall {
+                name: "shell".into(),
+                input: json!({ "command": item["command"] }),
+            }),
+            Some("mcp_tool_call") => out.push(EventKind::ToolCall {
+                name: format!(
+                    "{}.{}",
+                    item["server"].as_str().unwrap_or("mcp"),
+                    item["tool"].as_str().unwrap_or("tool")
+                ),
+                input: item["arguments"].clone(),
+            }),
+            _ => {}
+        },
+        Some("item.completed") => match item["type"].as_str() {
+            Some("agent_message") => {
+                if let Some(text) = item["text"].as_str() {
+                    state.last_message = Some(text.to_string());
+                }
+                push_text(&mut out, item["text"].as_str(), false);
+            }
+            Some("reasoning") => push_text(&mut out, item["text"].as_str(), true),
+            Some("command_execution") => out.push(EventKind::ToolResult {
+                output: truncate(item["aggregated_output"].as_str().unwrap_or_default()),
+                is_error: item["exit_code"].as_i64().is_some_and(|c| c != 0)
+                    || item["status"] == "failed",
+            }),
+            Some("mcp_tool_call") => {
+                let failed = item["status"] == "failed" || !item["error"].is_null();
+                let payload = if failed { &item["error"] } else { &item["result"] };
+                out.push(EventKind::ToolResult {
+                    output: truncate(&content_to_string(payload)),
+                    is_error: failed,
+                });
+            }
+            Some("file_change") => out.push(EventKind::ToolCall {
+                name: "file_change".into(),
+                input: item["changes"].clone(),
+            }),
+            Some("web_search") => out.push(EventKind::ToolCall {
+                name: "web_search".into(),
+                input: json!({ "query": item["query"] }),
+            }),
+            Some("error") => out.push(EventKind::Error {
+                message: item["message"].as_str().unwrap_or("erro").to_string(),
+            }),
+            _ => {}
+        },
+        Some("turn.completed") => out.push(EventKind::Result {
+            text: state.last_message.clone(),
+            is_error: false,
+            cost_usd: None,
+            duration_ms: None,
+        }),
+        Some("turn.failed") => out.push(EventKind::Result {
+            text: v["error"]["message"].as_str().map(String::from),
+            is_error: true,
+            cost_usd: None,
+            duration_ms: None,
+        }),
+        Some("error") => out.push(EventKind::Error {
+            message: v["message"].as_str().unwrap_or("erro").to_string(),
+        }),
+        _ => {}
+    }
+    out
+}
+
+// -------------------------------------------------------------------- helpers
+
+fn role_instruction(role: &str) -> String {
+    format!(
+        "Você foi delegado pelo orquestrador agent-vision para atuar com a função: {role}. \
+         Concentre-se nessa função."
+    )
+}
+
+fn non_empty(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn push_text(out: &mut Vec<EventKind>, text: Option<&str>, thinking: bool) {
+    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+        return;
+    };
+    let text = text.to_string();
+    out.push(if thinking {
+        EventKind::Thinking { text }
+    } else {
+        EventKind::Message { text }
+    });
+}
+
+/// Conteúdo de ferramenta pode vir como string, lista de blocos `{type:text}` ou JSON qualquer.
+fn content_to_string(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items
+            .iter()
+            .map(|i| match i["text"].as_str() {
+                Some(t) => t.to_string(),
+                None => i.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(_) => match v["content"] {
+            Value::Null => v.to_string(),
+            ref inner => content_to_string(inner),
+        },
+        other => other.to_string(),
+    }
+}
+
+fn truncate(s: &str) -> String {
+    if s.chars().count() <= MAX_TOOL_OUTPUT {
+        return s.to_string();
+    }
+    let cut: String = s.chars().take(MAX_TOOL_OUTPUT).collect();
+    format!("{cut}\n… [saída truncada]")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(agent: AgentKind) -> TaskSpec {
+        TaskSpec {
+            agent,
+            prompt: "--faça algo".into(),
+            cwd: "/tmp".into(),
+            role: Some("revisor".into()),
+            model: None,
+            autonomy: Autonomy::Edit,
+        }
+    }
+
+    #[test]
+    fn claude_invocation_uses_stdin_and_stream_json() {
+        let inv = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into());
+        assert_eq!(inv.stdin, "--faça algo");
+        assert!(inv.args.windows(2).any(|w| w == ["--output-format", "stream-json"]));
+        assert!(inv.args.windows(2).any(|w| w == ["--permission-mode", "acceptEdits"]));
+        assert!(inv.args.contains(&"--append-system-prompt".to_string()));
+    }
+
+    #[test]
+    fn codex_invocation_reads_prompt_from_stdin() {
+        let inv = build_invocation(&spec(AgentKind::Codex), "codex".into());
+        assert_eq!(inv.args.last().unwrap(), "-");
+        assert!(inv.args.windows(2).any(|w| w == ["-s", "workspace-write"]));
+        assert!(inv.stdin.contains("revisor") && inv.stdin.ends_with("--faça algo"));
+    }
+
+    #[test]
+    fn parses_claude_stream() {
+        let mut st = ParseState::default();
+        let lines = [
+            r#"{"type":"system","subtype":"init","session_id":"s1","model":"opus"}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Olá"},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"a.txt"}],"is_error":false}]}}"#,
+            r#"{"type":"result","subtype":"success","is_error":false,"result":"Pronto","total_cost_usd":0.01,"duration_ms":1200}"#,
+        ];
+        let events: Vec<_> = lines
+            .iter()
+            .flat_map(|l| parse_line(AgentKind::ClaudeCode, l, &mut st))
+            .collect();
+        assert_eq!(
+            events,
+            vec![
+                EventKind::SessionStarted { session_id: "s1".into(), model: Some("opus".into()) },
+                EventKind::Message { text: "Olá".into() },
+                EventKind::ToolCall { name: "Bash".into(), input: json!({"command":"ls"}) },
+                EventKind::ToolResult { output: "a.txt".into(), is_error: false },
+                EventKind::Result {
+                    text: Some("Pronto".into()),
+                    is_error: false,
+                    cost_usd: Some(0.01),
+                    duration_ms: Some(1200)
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_codex_stream() {
+        let mut st = ParseState::default();
+        let lines = [
+            r#"{"type":"thread.started","thread_id":"t1"}"#,
+            r#"{"type":"item.started","item":{"id":"1","type":"command_execution","command":"ls","status":"in_progress"}}"#,
+            r#"{"type":"item.completed","item":{"id":"1","type":"command_execution","command":"ls","aggregated_output":"a.txt\n","exit_code":0,"status":"completed"}}"#,
+            r#"{"type":"item.completed","item":{"id":"2","type":"agent_message","text":"Feito"}}"#,
+            r#"{"type":"turn.completed","usage":{"input_tokens":10}}"#,
+            "texto solto",
+        ];
+        let events: Vec<_> = lines
+            .iter()
+            .flat_map(|l| parse_line(AgentKind::Codex, l, &mut st))
+            .collect();
+        assert_eq!(events.len(), 6);
+        assert!(matches!(&events[1], EventKind::ToolCall { name, .. } if name == "shell"));
+        assert!(matches!(&events[2], EventKind::ToolResult { is_error: false, .. }));
+        assert!(
+            matches!(&events[4], EventKind::Result { text: Some(t), is_error: false, .. } if t == "Feito")
+        );
+        assert!(matches!(&events[5], EventKind::Raw { .. }));
+    }
+}

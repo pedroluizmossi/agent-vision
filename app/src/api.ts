@@ -1,0 +1,105 @@
+// Espelha os tipos de crates/core/src/model.rs.
+
+export type AgentKind = "claude_code" | "codex";
+export type Autonomy = "read_only" | "edit" | "full";
+export type TaskStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+
+export interface TaskSpec {
+  agent: AgentKind;
+  prompt: string;
+  cwd: string;
+  role?: string | null;
+  model?: string | null;
+  autonomy: Autonomy;
+}
+
+export interface Task extends TaskSpec {
+  id: string;
+  status: TaskStatus;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  exit_code: number | null;
+  session_id: string | null;
+  cost_usd: number | null;
+  summary: string | null;
+  retry_of: string | null;
+}
+
+export type EventKind =
+  | { type: "status"; status: TaskStatus }
+  | { type: "session_started"; session_id: string; model: string | null }
+  | { type: "message"; text: string }
+  | { type: "thinking"; text: string }
+  | { type: "tool_call"; name: string; input: unknown }
+  | { type: "tool_result"; output: string; is_error: boolean }
+  | {
+      type: "result";
+      text: string | null;
+      is_error: boolean;
+      cost_usd: number | null;
+      duration_ms: number | null;
+    }
+  | { type: "stderr"; line: string }
+  | { type: "raw"; line: string }
+  | { type: "error"; message: string };
+
+export type TaskEvent = EventKind & { task_id: string; seq: number; ts: string };
+
+export type BusMessage =
+  | { kind: "task_updated"; data: Task }
+  | { kind: "task_event"; data: TaskEvent }
+  | { kind: "resync" };
+
+export interface AgentInfo {
+  kind: AgentKind;
+  label: string;
+  binary: string;
+  path: string | null;
+  available: boolean;
+}
+
+export const DAEMON_ADDR: string = import.meta.env.VITE_AV_ADDR ?? "127.0.0.1:7317";
+const BASE = `http://${DAEMON_ADDR}/api`;
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const resp = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+  });
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => ({}));
+    throw new Error(body.error ?? `daemon respondeu ${resp.status}`);
+  }
+  const text = await resp.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+export const api = {
+  health: () => request<{ ok: boolean; version: string }>("/health"),
+  agents: () => request<AgentInfo[]>("/agents"),
+  tasks: (limit = 200) => request<Task[]>(`/tasks?limit=${limit}`),
+  events: (id: string, after?: number) =>
+    request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),
+  submit: (spec: TaskSpec) =>
+    request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
+  cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),
+  retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
+  wsUrl: () => `ws://${DAEMON_ADDR}/api/ws`,
+};
+
+export const AGENT_LABEL: Record<AgentKind, string> = {
+  claude_code: "Claude Code",
+  codex: "Codex",
+};
+
+export const STATUS_LABEL: Record<TaskStatus, string> = {
+  queued: "Na fila",
+  running: "Rodando",
+  completed: "Concluída",
+  failed: "Falhou",
+  cancelled: "Cancelada",
+};
+
+export const isTerminal = (s: TaskStatus) =>
+  s === "completed" || s === "failed" || s === "cancelled";

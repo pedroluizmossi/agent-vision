@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "app/src-tauri"]
+# O app Tauri exige webkit2gtk; fica fora do build padrão do workspace.
+default-members = ["crates/core", "crates/daemon", "crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+av-core = { path = "crates/core" }
+av-daemon = { path = "crates/daemon" }

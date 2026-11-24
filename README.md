@@ -1,0 +1,123 @@
+# agent-vision
+
+Orquestrador de agents de IA. Delega tarefas para CLIs de agents que você já usa
+(**Claude Code** e **Codex**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app desktop.
+
+```
+            ┌──────────── av (CLI) ────────────┐
+            │                                   │
+ app Tauri ─┼──► daemon (axum: REST + WebSocket) ┼──► claude -p --output-format stream-json
+ (React)    │        │                          │──► codex exec --json
+            │        └─ SQLite (tarefas + eventos)
+```
+
+- **`crates/core`** (`av-core`): modelo de domínio, adapters de cada CLI (montam a invocação e
+  normalizam o JSONL em eventos), persistência SQLite e o `Manager`, dono do ciclo de vida.
+- **`crates/daemon`** (`av-daemon`): expõe o `Manager` por HTTP/WebSocket. **É o dono dos
+  processos**: fechar a UI ou a CLI não interrompe os agents.
+- **`crates/cli`** (`av`): CLI; `av daemon` sobe o daemon.
+- **`app/`**: frontend React + Vite e o shell Tauri (`app/src-tauri`).
+
+## Requisitos
+
+- Rust (stable) e Node + pnpm
+- `claude` e/ou `codex` no PATH (ou `AV_CLAUDE_BIN` / `AV_CODEX_BIN`)
+- Para o app desktop no Linux: `webkit2gtk-4.1` (Arch/Manjaro: `sudo pacman -S webkit2gtk-4.1`)
+
+## Uso
+
+### CLI
+
+```sh
+cargo install --path crates/cli     # instala o binário `av`
+
+av daemon                           # sobe o daemon (o `av run` também sobe sozinho se precisar)
+av agents                           # CLIs detectadas
+av run claude -C ~/projeto -r revisor "revise o último commit" -f
+av run codex -a read-only -r analista "explique a arquitetura deste repo"
+av ps                               # tarefas ativas (-a para todas)
+av logs 1f81 -f                     # IDs aceitam prefixo
+av show 1f81
+av kill 1f81
+av retry 1f81 -f
+```
+
+### App desktop
+
+```sh
+cd app
+pnpm install
+pnpm tauri dev
+```
+
+O app usa um daemon que já esteja rodando ou sobe um embutido. O daemon embutido termina
+quando o app fecha. Para que os agents sobrevivam ao app, rode `av daemon` separadamente.
+
+> **Wayland/NVIDIA:** o WebKitGTK pode derrubar a janela com
+> `Error 71 (Protocol error) dispatching to Wayland display`. O app define
+> `WEBKIT_DISABLE_DMABUF_RENDERER=1` automaticamente no Linux. Se ainda falhar, tente também
+> `__NV_DISABLE_EXPLICIT_SYNC=1 pnpm tauri dev`.
+
+### Só a UI no navegador
+
+```sh
+av daemon &
+cd app && pnpm dev        # http://localhost:1420
+```
+
+## Autonomia
+
+| `--autonomy` | Claude Code                      | Codex                                        |
+| ------------ | -------------------------------- | -------------------------------------------- |
+| `read-only`  | `--permission-mode plan`         | `-s read-only`                               |
+| `edit` (padrão) | `--permission-mode acceptEdits` | `-s workspace-write`                       |
+| `full`       | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` |
+
+A função (`--role`) vira `--append-system-prompt` no Claude Code e um preâmbulo no prompt do Codex.
+
+## API
+
+Base: `http://127.0.0.1:7317/api`
+
+| Método | Rota                       | Descrição                                   |
+| ------ | -------------------------- | ------------------------------------------- |
+| GET    | `/health`                  | status do daemon                            |
+| GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
+| GET    | `/tasks?limit=`            | tarefas (mais recentes primeiro)            |
+| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, autonomy?}` |
+| GET    | `/tasks/{id}`              | detalhes                                    |
+| GET    | `/tasks/{id}/events?after=`| eventos normalizados                        |
+| POST   | `/tasks/{id}/cancel`       | cancela (SIGTERM no grupo, SIGKILL após 5s) |
+| POST   | `/tasks/{id}/retry`        | reenvia como nova tarefa                    |
+| GET    | `/ws`                      | WebSocket com `task_updated` / `task_event` |
+
+### Segurança
+
+O daemon dispara processos com acesso ao seu disco. Por isso:
+
+- ouve só em `127.0.0.1` por padrão;
+- rejeita `Host` que não seja local (proteção contra DNS rebinding);
+- rejeita requisições de navegador com `Origin` fora da lista permitida (Vite dev e Tauri).
+  Para adicionar origens, use `AV_ALLOWED_ORIGINS`.
+
+## Configuração
+
+| Variável              | Padrão                                       |
+| --------------------- | -------------------------------------------- |
+| `AV_ADDR`             | `127.0.0.1:7317`                             |
+| `AV_DB`               | `~/.local/share/agent-vision/agent-vision.db` |
+| `AV_ALLOWED_ORIGINS`  | (vazio; soma-se às origens padrão)           |
+| `AV_CLAUDE_BIN`       | `claude` no PATH                             |
+| `AV_CODEX_BIN`        | `codex` no PATH                              |
+| `VITE_AV_ADDR` (UI)   | `127.0.0.1:7317`                             |
+
+## Desenvolvimento
+
+```sh
+cargo test                 # core (adapters + manager com CLI falsa) e daemon
+cargo clippy --all-targets
+cd app && pnpm build       # typecheck + build do frontend
+```
+
+`cargo build` na raiz ignora o crate Tauri (`default-members`); use
+`cargo build -p agent-vision-app` ou `pnpm tauri build` para o app.

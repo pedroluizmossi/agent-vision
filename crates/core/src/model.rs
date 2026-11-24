@@ -1,0 +1,223 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// CLI de agent que o orquestrador sabe dirigir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentKind {
+    ClaudeCode,
+    Codex,
+}
+
+impl AgentKind {
+    pub const ALL: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Codex];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AgentKind::ClaudeCode => "claude_code",
+            AgentKind::Codex => "codex",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AgentKind::ClaudeCode => "Claude Code",
+            AgentKind::Codex => "Codex",
+        }
+    }
+
+    pub fn binary(self) -> &'static str {
+        match self {
+            AgentKind::ClaudeCode => "claude",
+            AgentKind::Codex => "codex",
+        }
+    }
+}
+
+impl std::str::FromStr for AgentKind {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "claude_code" | "claude-code" | "claude" => Ok(AgentKind::ClaudeCode),
+            "codex" => Ok(AgentKind::Codex),
+            other => Err(format!("agent desconhecido: {other} (use claude ou codex)")),
+        }
+    }
+}
+
+/// Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Autonomy {
+    /// Só lê e planeja; não altera arquivos.
+    ReadOnly,
+    /// Pode editar arquivos dentro do diretório de trabalho.
+    #[default]
+    Edit,
+    /// Sem sandbox nem aprovações. Use com cuidado.
+    Full,
+}
+
+impl std::str::FromStr for Autonomy {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().replace('-', "_").as_str() {
+            "read_only" | "readonly" | "ro" => Ok(Autonomy::ReadOnly),
+            "edit" => Ok(Autonomy::Edit),
+            "full" => Ok(Autonomy::Full),
+            other => Err(format!("autonomia desconhecida: {other} (use read-only, edit ou full)")),
+        }
+    }
+}
+
+/// O que foi delegado: qual agent, com qual papel, fazendo o quê, onde.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskSpec {
+    pub agent: AgentKind,
+    pub prompt: String,
+    pub cwd: String,
+    /// Função atribuída ao agent (ex.: "revisor", "implementador").
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub autonomy: Autonomy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    Queued,
+    Running,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl TaskStatus {
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Cancelled
+        )
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TaskStatus::Queued => "queued",
+            TaskStatus::Running => "running",
+            TaskStatus::Completed => "completed",
+            TaskStatus::Failed => "failed",
+            TaskStatus::Cancelled => "cancelled",
+        }
+    }
+}
+
+impl std::str::FromStr for TaskStatus {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "queued" => TaskStatus::Queued,
+            "running" => TaskStatus::Running,
+            "completed" => TaskStatus::Completed,
+            "failed" => TaskStatus::Failed,
+            "cancelled" => TaskStatus::Cancelled,
+            other => return Err(format!("status desconhecido: {other}")),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Task {
+    pub id: Uuid,
+    #[serde(flatten)]
+    pub spec: TaskSpec,
+    pub status: TaskStatus,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub exit_code: Option<i32>,
+    /// Id de sessão/thread reportado pela CLI (permite retomar depois).
+    pub session_id: Option<String>,
+    pub cost_usd: Option<f64>,
+    /// Última mensagem final do agent ou motivo da falha.
+    pub summary: Option<String>,
+    /// Tarefa de origem quando esta é um reenvio.
+    pub retry_of: Option<Uuid>,
+}
+
+/// Evento normalizado, independente da CLI que o produziu.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EventKind {
+    Status {
+        status: TaskStatus,
+    },
+    SessionStarted {
+        session_id: String,
+        #[serde(default)]
+        model: Option<String>,
+    },
+    Message {
+        text: String,
+    },
+    Thinking {
+        text: String,
+    },
+    ToolCall {
+        name: String,
+        input: serde_json::Value,
+    },
+    ToolResult {
+        output: String,
+        is_error: bool,
+    },
+    Result {
+        text: Option<String>,
+        is_error: bool,
+        cost_usd: Option<f64>,
+        duration_ms: Option<u64>,
+    },
+    Stderr {
+        line: String,
+    },
+    /// Linha que o adapter não soube interpretar; preservada para debug.
+    Raw {
+        line: String,
+    },
+    Error {
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskEvent {
+    pub task_id: Uuid,
+    pub seq: u64,
+    pub ts: DateTime<Utc>,
+    #[serde(flatten)]
+    pub kind: EventKind,
+}
+
+/// Mensagem do barramento consumida pela API/WebSocket.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "data", rename_all = "snake_case")]
+pub enum BusMessage {
+    TaskUpdated(Task),
+    TaskEvent(TaskEvent),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentInfo {
+    pub kind: AgentKind,
+    pub label: String,
+    pub binary: String,
+    /// Caminho resolvido no PATH, se encontrado.
+    pub path: Option<String>,
+    pub available: bool,
+}

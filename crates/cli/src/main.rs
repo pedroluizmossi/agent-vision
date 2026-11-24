@@ -1,0 +1,185 @@
+//! `av`: CLI do agent-vision. Fala com o daemon pela API; `av daemon` sobe o próprio daemon.
+
+mod client;
+mod render;
+
+use std::process::ExitCode;
+
+use anyhow::Context;
+use av_core::{AgentKind, Autonomy, TaskSpec, TaskStatus};
+use clap::{Parser, Subcommand};
+
+use crate::client::Client;
+
+#[derive(Parser)]
+#[command(name = "av", version, about = "Orquestrador de agents de IA (Claude Code, Codex)")]
+struct Cli {
+    /// Endereço do daemon.
+    #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
+    addr: String,
+
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Sobe o daemon em primeiro plano.
+    Daemon,
+    /// Lista as CLIs de agents suportadas e se estão instaladas.
+    Agents,
+    /// Delega uma tarefa a um agent.
+    Run {
+        /// claude ou codex.
+        agent: AgentKind,
+        /// Instruções para o agent.
+        #[arg(required = true, num_args = 1..)]
+        prompt: Vec<String>,
+        /// Diretório de trabalho.
+        #[arg(short = 'C', long, default_value = ".")]
+        cwd: String,
+        /// Função atribuída ao agent (ex.: revisor, implementador).
+        #[arg(short, long)]
+        role: Option<String>,
+        #[arg(short, long)]
+        model: Option<String>,
+        /// read-only, edit ou full.
+        #[arg(short, long, default_value = "edit")]
+        autonomy: Autonomy,
+        /// Acompanha a saída até a tarefa terminar.
+        #[arg(short, long)]
+        follow: bool,
+    },
+    /// Lista tarefas.
+    Ps {
+        /// Inclui tarefas finalizadas.
+        #[arg(short, long)]
+        all: bool,
+        #[arg(short = 'n', long, default_value_t = 30)]
+        limit: usize,
+    },
+    /// Mostra detalhes de uma tarefa.
+    Show { id: String },
+    /// Mostra os eventos de uma tarefa.
+    Logs {
+        id: String,
+        #[arg(short, long)]
+        follow: bool,
+    },
+    /// Cancela uma tarefa em execução.
+    Kill { id: String },
+    /// Reenvia uma tarefa com a mesma especificação.
+    Retry {
+        id: String,
+        #[arg(short, long)]
+        follow: bool,
+    },
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run(Cli::parse()).await {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("erro: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
+    let client = Client::new(&cli.addr);
+    match cli.command {
+        Command::Daemon => {
+            tracing_subscriber::fmt()
+                .with_env_filter(
+                    tracing_subscriber::EnvFilter::try_from_default_env()
+                        .unwrap_or_else(|_| "info".into()),
+                )
+                .init();
+            let mut config = av_daemon::Config::from_env()?;
+            config.addr = cli.addr.parse().context("endereço inválido")?;
+            av_daemon::serve(config, async {
+                let _ = tokio::signal::ctrl_c().await;
+            })
+            .await?;
+        }
+        Command::Agents => {
+            for a in client.agents().await? {
+                render::agent(&a);
+            }
+        }
+        Command::Run {
+            agent,
+            prompt,
+            cwd,
+            role,
+            model,
+            autonomy,
+            follow,
+        } => {
+            client.ensure_daemon().await?;
+            let cwd = std::path::absolute(&cwd)?.display().to_string();
+            let task = client
+                .submit(&TaskSpec {
+                    agent,
+                    prompt: prompt.join(" "),
+                    cwd,
+                    role,
+                    model,
+                    autonomy,
+                })
+                .await?;
+            render::created(&task);
+            if follow {
+                return follow_task(&client, task.id).await;
+            }
+        }
+        Command::Ps { all, limit } => {
+            let tasks: Vec<_> = client
+                .tasks(if all { limit } else { 1000 })
+                .await?
+                .into_iter()
+                .filter(|t| all || !t.status.is_terminal())
+                .take(limit)
+                .collect();
+            render::task_table(&tasks, all);
+        }
+        Command::Show { id } => {
+            let id = client.resolve(&id).await?;
+            render::task_detail(&client.task(id).await?);
+        }
+        Command::Logs { id, follow } => {
+            let id = client.resolve(&id).await?;
+            if follow {
+                return follow_task(&client, id).await;
+            }
+            for ev in client.events(id, None).await? {
+                render::event(&ev);
+            }
+        }
+        Command::Kill { id } => {
+            let id = client.resolve(&id).await?;
+            client.cancel(id).await?;
+            println!("cancelamento solicitado para {}", render::short(id));
+        }
+        Command::Retry { id, follow } => {
+            let id = client.resolve(&id).await?;
+            let task = client.retry(id).await?;
+            render::created(&task);
+            if follow {
+                return follow_task(&client, task.id).await;
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Imprime o histórico e segue ao vivo até o status final. Sai com erro se a tarefa falhar.
+async fn follow_task(client: &Client, id: uuid::Uuid) -> anyhow::Result<ExitCode> {
+    let status = client.follow(id, render::event).await?;
+    Ok(match status {
+        TaskStatus::Completed => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
+    })
+}

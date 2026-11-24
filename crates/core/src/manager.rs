@@ -1,0 +1,413 @@
+//! Ciclo de vida das tarefas: delega para a CLI, acompanha a saída,
+//! persiste eventos e publica tudo no barramento.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use chrono::Utc;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::{broadcast, oneshot};
+use uuid::Uuid;
+
+use crate::adapters::{self, ParseState};
+use crate::model::{
+    AgentInfo, AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskSpec, TaskStatus,
+};
+use crate::store::Store;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ManagerError {
+    #[error("tarefa não encontrada: {0}")]
+    NotFound(Uuid),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("a tarefa {0} não está em execução")]
+    NotRunning(Uuid),
+    #[error(transparent)]
+    Internal(#[from] anyhow::Error),
+}
+
+pub type Result<T> = std::result::Result<T, ManagerError>;
+
+#[derive(Clone)]
+pub struct Manager {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    store: Store,
+    bus: broadcast::Sender<BusMessage>,
+    running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
+    /// Caminhos explícitos das CLIs (env `AV_CLAUDE_BIN` / `AV_CODEX_BIN` ou testes).
+    binaries: HashMap<AgentKind, PathBuf>,
+}
+
+impl Manager {
+    pub fn new(store: Store) -> anyhow::Result<Self> {
+        let binaries = AgentKind::ALL
+            .iter()
+            .filter_map(|&k| std::env::var_os(binary_env_var(k)).map(|p| (k, PathBuf::from(p))))
+            .collect();
+        Self::with_binaries(store, binaries)
+    }
+
+    pub fn with_binaries(
+        store: Store,
+        binaries: HashMap<AgentKind, PathBuf>,
+    ) -> anyhow::Result<Self> {
+        // Processos de uma execução anterior do daemon morreram com ele.
+        for mut task in store.tasks_with_status(TaskStatus::Running)?
+            .into_iter()
+            .chain(store.tasks_with_status(TaskStatus::Queued)?)
+        {
+            task.status = TaskStatus::Failed;
+            task.finished_at = Some(Utc::now());
+            task.summary = Some("interrompida: o daemon foi reiniciado".into());
+            store.save_task(&task)?;
+        }
+        let (bus, _) = broadcast::channel(4096);
+        Ok(Self {
+            inner: Arc::new(Inner {
+                store,
+                bus,
+                running: Mutex::new(HashMap::new()),
+                binaries,
+            }),
+        })
+    }
+
+    pub fn open(db_path: &Path) -> anyhow::Result<Self> {
+        Self::new(Store::open(db_path)?)
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<BusMessage> {
+        self.inner.bus.subscribe()
+    }
+
+    pub fn agents(&self) -> Vec<AgentInfo> {
+        AgentKind::ALL
+            .iter()
+            .map(|&kind| {
+                let path = self.resolve_binary(kind);
+                AgentInfo {
+                    kind,
+                    label: kind.label().into(),
+                    binary: kind.binary().into(),
+                    available: path.is_some(),
+                    path: path.map(|p| p.display().to_string()),
+                }
+            })
+            .collect()
+    }
+
+    pub fn list_tasks(&self, limit: usize) -> Result<Vec<Task>> {
+        Ok(self.inner.store.list_tasks(limit)?)
+    }
+
+    pub fn get_task(&self, id: Uuid) -> Result<Task> {
+        self.inner
+            .store
+            .get_task(id)?
+            .ok_or(ManagerError::NotFound(id))
+    }
+
+    pub fn events(&self, id: Uuid, after: Option<u64>) -> Result<Vec<TaskEvent>> {
+        self.get_task(id)?;
+        Ok(self.inner.store.events(id, after)?)
+    }
+
+    /// Delega uma nova tarefa e começa a executá-la imediatamente.
+    pub fn submit(&self, spec: TaskSpec) -> Result<Task> {
+        self.submit_inner(spec, None)
+    }
+
+    /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
+    pub fn retry(&self, id: Uuid) -> Result<Task> {
+        let original = self.get_task(id)?;
+        self.submit_inner(original.spec, Some(id))
+    }
+
+    pub fn cancel(&self, id: Uuid) -> Result<()> {
+        self.get_task(id)?;
+        let tx = self
+            .inner
+            .running
+            .lock()
+            .unwrap()
+            .remove(&id)
+            .ok_or(ManagerError::NotRunning(id))?;
+        let _ = tx.send(());
+        Ok(())
+    }
+
+    fn submit_inner(&self, mut spec: TaskSpec, retry_of: Option<Uuid>) -> Result<Task> {
+        if spec.prompt.trim().is_empty() {
+            return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
+        }
+        let cwd = expand_home(&spec.cwd);
+        if !cwd.is_dir() {
+            return Err(ManagerError::Invalid(format!(
+                "diretório de trabalho não existe: {}",
+                cwd.display()
+            )));
+        }
+        spec.cwd = cwd
+            .canonicalize()
+            .map_err(anyhow::Error::from)?
+            .display()
+            .to_string();
+        let program = self.resolve_binary(spec.agent).ok_or_else(|| {
+            ManagerError::Invalid(format!(
+                "`{}` não foi encontrado no PATH do daemon (ou defina {})",
+                spec.agent.binary(),
+                binary_env_var(spec.agent)
+            ))
+        })?;
+
+        let task = Task {
+            id: Uuid::new_v4(),
+            spec,
+            status: TaskStatus::Queued,
+            created_at: Utc::now(),
+            started_at: None,
+            finished_at: None,
+            exit_code: None,
+            session_id: None,
+            cost_usd: None,
+            summary: None,
+            retry_of,
+        };
+        self.inner.store.save_task(&task)?;
+        self.publish(BusMessage::TaskUpdated(task.clone()));
+
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        self.inner
+            .running
+            .lock()
+            .unwrap()
+            .insert(task.id, cancel_tx);
+
+        let runner = Runner {
+            mgr: self.clone(),
+            task: task.clone(),
+            seq: 0,
+        };
+        tokio::spawn(runner.run(program, cancel_rx));
+        Ok(task)
+    }
+
+    fn resolve_binary(&self, kind: AgentKind) -> Option<PathBuf> {
+        match self.inner.binaries.get(&kind) {
+            Some(p) => which::which(p).ok(),
+            None => which::which(kind.binary()).ok(),
+        }
+    }
+
+    fn publish(&self, msg: BusMessage) {
+        // Sem assinantes não é erro.
+        let _ = self.inner.bus.send(msg);
+    }
+}
+
+/// Executa uma tarefa do início ao fim.
+struct Runner {
+    mgr: Manager,
+    task: Task,
+    seq: u64,
+}
+
+impl Runner {
+    async fn run(mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
+        let id = self.task.id;
+        let outcome = self.execute(program, &mut cancel).await;
+        self.mgr.inner.running.lock().unwrap().remove(&id);
+
+        let (status, exit_code, failure) = match outcome {
+            Ok(o) => o,
+            Err(e) => (TaskStatus::Failed, None, Some(format!("{e:#}"))),
+        };
+        if let Some(message) = failure {
+            self.emit(EventKind::Error {
+                message: message.clone(),
+            });
+            if self.task.summary.is_none() {
+                self.task.summary = Some(message);
+            }
+        }
+        self.task.exit_code = exit_code;
+        self.task.finished_at = Some(Utc::now());
+        self.set_status(status);
+    }
+
+    /// Retorna (status final, exit code, mensagem de falha).
+    async fn execute(
+        &mut self,
+        program: PathBuf,
+        cancel: &mut oneshot::Receiver<()>,
+    ) -> anyhow::Result<(TaskStatus, Option<i32>, Option<String>)> {
+        let inv = adapters::build_invocation(&self.task.spec, program);
+        let mut cmd = Command::new(&inv.program);
+        cmd.args(&inv.args)
+            .current_dir(&self.task.spec.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            // Evita que a CLI filha ache que está aninhada numa sessão do Claude Code.
+            .env_remove("CLAUDECODE")
+            .env_remove("CLAUDE_CODE_ENTRYPOINT");
+        #[cfg(unix)]
+        cmd.process_group(0);
+
+        let mut child = cmd.spawn()?;
+        self.task.started_at = Some(Utc::now());
+        self.set_status(TaskStatus::Running);
+
+        let mut stdin = child.stdin.take().expect("stdin piped");
+        let prompt = inv.stdin;
+        tokio::spawn(async move {
+            let _ = stdin.write_all(prompt.as_bytes()).await;
+            let _ = stdin.shutdown().await;
+        });
+
+        let mut stdout = BufReader::new(child.stdout.take().expect("stdout piped")).lines();
+        let mut stderr = BufReader::new(child.stderr.take().expect("stderr piped")).lines();
+        let agent = self.task.spec.agent;
+        let mut state = ParseState::default();
+        let (mut out_open, mut err_open) = (true, true);
+        let mut result_error: Option<bool> = None;
+
+        while out_open || err_open {
+            tokio::select! {
+                _ = &mut *cancel => {
+                    terminate(&mut child).await;
+                    return Ok((TaskStatus::Cancelled, None, None));
+                }
+                line = stdout.next_line(), if out_open => match line? {
+                    Some(line) => {
+                        for ev in adapters::parse_line(agent, &line, &mut state) {
+                            if let EventKind::Result { is_error, .. } = &ev {
+                                result_error = Some(*is_error);
+                            }
+                            self.emit(ev);
+                        }
+                    }
+                    None => out_open = false,
+                },
+                line = stderr.next_line(), if err_open => match line? {
+                    Some(line) if !line.trim().is_empty() => self.emit(EventKind::Stderr { line }),
+                    Some(_) => {}
+                    None => err_open = false,
+                },
+            }
+        }
+
+        let status = tokio::select! {
+            _ = &mut *cancel => {
+                terminate(&mut child).await;
+                return Ok((TaskStatus::Cancelled, None, None));
+            }
+            s = child.wait() => s?,
+        };
+        let code = status.code();
+        Ok(match (status.success(), result_error) {
+            (true, Some(true)) => (TaskStatus::Failed, code, None),
+            (true, _) => (TaskStatus::Completed, code, None),
+            (false, _) => (
+                TaskStatus::Failed,
+                code,
+                Some(format!("processo terminou com {status}")),
+            ),
+        })
+    }
+
+    fn emit(&mut self, kind: EventKind) {
+        let mut changed = false;
+        match &kind {
+            EventKind::SessionStarted { session_id, .. } => {
+                self.task.session_id = Some(session_id.clone());
+                changed = true;
+            }
+            EventKind::Result { text, cost_usd, .. } => {
+                if let Some(t) = text {
+                    self.task.summary = Some(t.clone());
+                }
+                if cost_usd.is_some() {
+                    self.task.cost_usd = *cost_usd;
+                }
+                changed = true;
+            }
+            _ => {}
+        }
+
+        self.seq += 1;
+        let event = TaskEvent {
+            task_id: self.task.id,
+            seq: self.seq,
+            ts: Utc::now(),
+            kind,
+        };
+        if let Err(e) = self.mgr.inner.store.append_event(&event) {
+            tracing::error!(task = %self.task.id, "falha ao gravar evento: {e:#}");
+        }
+        self.mgr.publish(BusMessage::TaskEvent(event));
+        if changed {
+            self.save();
+        }
+    }
+
+    fn set_status(&mut self, status: TaskStatus) {
+        self.task.status = status;
+        self.emit(EventKind::Status { status });
+        self.save();
+    }
+
+    fn save(&self) {
+        if let Err(e) = self.mgr.inner.store.save_task(&self.task) {
+            tracing::error!(task = %self.task.id, "falha ao gravar tarefa: {e:#}");
+        }
+        self.mgr.publish(BusMessage::TaskUpdated(self.task.clone()));
+    }
+}
+
+/// SIGTERM no grupo de processos (a CLI costuma ter filhos), SIGKILL após 5s.
+async fn terminate(child: &mut Child) {
+    #[cfg(unix)]
+    if let Some(pid) = child.id() {
+        // SAFETY: kill(2) com pid negativo sinaliza o grupo criado via process_group(0).
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGTERM);
+        }
+        if tokio::time::timeout(Duration::from_secs(5), child.wait())
+            .await
+            .is_ok()
+        {
+            return;
+        }
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGKILL);
+        }
+    }
+    let _ = child.kill().await;
+}
+
+fn binary_env_var(kind: AgentKind) -> &'static str {
+    match kind {
+        AgentKind::ClaudeCode => "AV_CLAUDE_BIN",
+        AgentKind::Codex => "AV_CODEX_BIN",
+    }
+}
+
+fn expand_home(path: &str) -> PathBuf {
+    let path = path.trim();
+    if let Some(rest) = path.strip_prefix("~")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        return PathBuf::from(home).join(rest.trim_start_matches('/'));
+    }
+    PathBuf::from(path)
+}

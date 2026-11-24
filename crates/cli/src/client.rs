@@ -1,0 +1,224 @@
+//! Cliente HTTP/WebSocket da API do daemon.
+
+use std::process::Stdio;
+use std::time::Duration;
+
+use anyhow::{Context, bail};
+use av_core::{AgentInfo, BusMessage, EventKind, Task, TaskEvent, TaskSpec, TaskStatus};
+use futures_util::StreamExt;
+use reqwest::{Response, StatusCode};
+use serde::de::DeserializeOwned;
+use tokio_tungstenite::tungstenite::Message;
+use uuid::Uuid;
+
+pub struct Client {
+    addr: String,
+    base: String,
+    http: reqwest::Client,
+}
+
+impl Client {
+    pub fn new(addr: &str) -> Self {
+        Self {
+            addr: addr.to_string(),
+            base: format!("http://{addr}/api"),
+            http: reqwest::Client::new(),
+        }
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: &str) -> anyhow::Result<T> {
+        let resp = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        decode(resp).await
+    }
+
+    async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: Option<&impl serde::Serialize>,
+    ) -> anyhow::Result<T> {
+        let mut req = self.http.post(format!("{}{path}", self.base));
+        if let Some(body) = body {
+            req = req.json(body);
+        }
+        let resp = req.send().await.map_err(|e| self.connect_error(e))?;
+        decode(resp).await
+    }
+
+    fn connect_error(&self, e: reqwest::Error) -> anyhow::Error {
+        if e.is_connect() {
+            anyhow::anyhow!(
+                "não foi possível falar com o daemon em {} (rode `av daemon`)",
+                self.addr
+            )
+        } else {
+            e.into()
+        }
+    }
+
+    pub async fn health(&self) -> bool {
+        self.http
+            .get(format!("{}/health", self.base))
+            .timeout(Duration::from_secs(1))
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success())
+    }
+
+    /// Sobe o daemon em segundo plano se ele não estiver respondendo.
+    pub async fn ensure_daemon(&self) -> anyhow::Result<()> {
+        if self.health().await {
+            return Ok(());
+        }
+        let log_path = av_daemon::default_db_path().with_file_name("daemon.log");
+        if let Some(dir) = log_path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)?;
+        let mut cmd = std::process::Command::new(std::env::current_exe()?);
+        cmd.args(["--addr", &self.addr, "daemon"])
+            .stdin(Stdio::null())
+            .stdout(log.try_clone()?)
+            .stderr(log);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        cmd.spawn().context("falha ao iniciar o daemon")?;
+        eprintln!("daemon iniciado em segundo plano (log: {})", log_path.display());
+
+        for _ in 0..30 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if self.health().await {
+                return Ok(());
+            }
+        }
+        bail!("o daemon não respondeu; veja {}", log_path.display())
+    }
+
+    pub async fn agents(&self) -> anyhow::Result<Vec<AgentInfo>> {
+        self.get("/agents").await
+    }
+
+    pub async fn tasks(&self, limit: usize) -> anyhow::Result<Vec<Task>> {
+        self.get(&format!("/tasks?limit={limit}")).await
+    }
+
+    pub async fn task(&self, id: Uuid) -> anyhow::Result<Task> {
+        self.get(&format!("/tasks/{id}")).await
+    }
+
+    pub async fn events(&self, id: Uuid, after: Option<u64>) -> anyhow::Result<Vec<TaskEvent>> {
+        match after {
+            Some(a) => self.get(&format!("/tasks/{id}/events?after={a}")).await,
+            None => self.get(&format!("/tasks/{id}/events")).await,
+        }
+    }
+
+    pub async fn submit(&self, spec: &TaskSpec) -> anyhow::Result<Task> {
+        self.post("/tasks", Some(spec)).await
+    }
+
+    pub async fn cancel(&self, id: Uuid) -> anyhow::Result<()> {
+        let resp = self
+            .http
+            .post(format!("{}/tasks/{id}/cancel", self.base))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        check(resp).await.map(|_| ())
+    }
+
+    pub async fn retry(&self, id: Uuid) -> anyhow::Result<Task> {
+        self.post(&format!("/tasks/{id}/retry"), None::<&()>).await
+    }
+
+    /// Aceita o UUID completo ou um prefixo único (como no `docker ps`).
+    pub async fn resolve(&self, id_or_prefix: &str) -> anyhow::Result<Uuid> {
+        if let Ok(id) = id_or_prefix.parse() {
+            return Ok(id);
+        }
+        let prefix = id_or_prefix.to_ascii_lowercase();
+        let matches: Vec<Uuid> = self
+            .tasks(1000)
+            .await?
+            .into_iter()
+            .map(|t| t.id)
+            .filter(|id| id.to_string().starts_with(&prefix))
+            .collect();
+        match matches.as_slice() {
+            [id] => Ok(*id),
+            [] => bail!("nenhuma tarefa com id começando por `{id_or_prefix}`"),
+            _ => bail!("prefixo `{id_or_prefix}` é ambíguo ({} tarefas)", matches.len()),
+        }
+    }
+
+    /// Entrega o histórico e depois os eventos ao vivo até o status terminal.
+    pub async fn follow(
+        &self,
+        id: Uuid,
+        mut on_event: impl FnMut(&TaskEvent),
+    ) -> anyhow::Result<TaskStatus> {
+        // Assina antes de ler o histórico para não perder eventos no intervalo.
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/ws", self.addr))
+            .await
+            .context("falha ao conectar no WebSocket do daemon")?;
+
+        let mut last_seq = 0;
+        for ev in self.events(id, None).await? {
+            last_seq = ev.seq;
+            on_event(&ev);
+        }
+        let task = self.task(id).await?;
+        if task.status.is_terminal() {
+            return Ok(task.status);
+        }
+
+        while let Some(msg) = ws.next().await {
+            let Message::Text(text) = msg? else { continue };
+            let Ok(bus) = serde_json::from_str::<BusMessage>(&text) else {
+                // `resync`: recupera pelo REST o que ficou para trás.
+                for ev in self.events(id, Some(last_seq)).await? {
+                    last_seq = ev.seq;
+                    on_event(&ev);
+                }
+                continue;
+            };
+            if let BusMessage::TaskEvent(ev) = bus
+                && ev.task_id == id
+                && ev.seq > last_seq
+            {
+                last_seq = ev.seq;
+                on_event(&ev);
+                if let EventKind::Status { status } = ev.kind
+                    && status.is_terminal()
+                {
+                    return Ok(status);
+                }
+            }
+        }
+        Ok(self.task(id).await?.status)
+    }
+}
+
+async fn check(resp: Response) -> anyhow::Result<Response> {
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(resp);
+    }
+    let body: serde_json::Value = resp.json().await.unwrap_or_default();
+    let msg = body["error"].as_str().unwrap_or("erro desconhecido");
+    match status {
+        StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST | StatusCode::CONFLICT => bail!("{msg}"),
+        _ => bail!("daemon respondeu {status}: {msg}"),
+    }
+}
+
+async fn decode<T: DeserializeOwned>(resp: Response) -> anyhow::Result<T> {
+    Ok(check(resp).await?.json().await?)
+}
