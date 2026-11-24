@@ -986,16 +986,60 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     let mgr = manager(bin);
     let task = mgr.submit(spec()).unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let annotated = mgr.annotate(task.id, Some(true), Some("decidir o nome  \n".into())).unwrap();
+    let annotated = mgr.annotate(task.id, Some(true), Some("decidir o nome  \n".into()), None).unwrap();
     assert!(annotated.pinned);
     assert_eq!(annotated.notes, "decidir o nome");
     let done = wait_terminal(&mgr, task.id).await;
     assert!(done.pinned, "o fim da tarefa não pode apagar o que o usuário marcou");
     assert_eq!(done.notes, "decidir o nome");
-    let unpinned = mgr.annotate(task.id, Some(false), None).unwrap();
+    let unpinned = mgr.annotate(task.id, Some(false), None, None).unwrap();
     assert!(!unpinned.pinned);
     assert_eq!(unpinned.notes, "decidir o nome");
-    assert!(matches!(mgr.annotate(Uuid::new_v4(), Some(true), None), Err(av_core::ManagerError::NotFound(_))));
+    assert!(matches!(mgr.annotate(Uuid::new_v4(), Some(true), None, None), Err(av_core::ManagerError::NotFound(_))));
+}
+
+#[tokio::test]
+async fn etiquetas_sobrevivem_ao_runner_filtram_e_acompanham_o_reenvio() {
+    let bin = fake_claude(
+        r#"read prompt
+sleep 0.3
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    let other = mgr.submit(spec()).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let labeled = mgr
+        .annotate(task.id, None, None, Some(vec![" Bug ".into(), "sprint 12".into(), "bug".into()]))
+        .unwrap();
+    assert_eq!(labeled.labels, vec!["bug", "sprint-12"]);
+    assert!(matches!(
+        mgr.annotate(task.id, None, None, Some(vec!["a/b".into()])),
+        Err(av_core::ManagerError::Invalid(_))
+    ));
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.labels, vec!["bug", "sprint-12"], "o fim da tarefa não pode apagar as etiquetas");
+    wait_terminal(&mgr, other.id).await;
+
+    let by_label = |label: &str| {
+        mgr.list_tasks(50, None, &TaskFilter { label: Some(label.into()), ..all() })
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(by_label("BUG"), vec![task.id]);
+    assert_eq!(mgr.task_counts(&TaskFilter { label: Some("bug".into()), ..all() }).unwrap().completed, 1);
+
+    let retried = mgr.retry(task.id).unwrap();
+    assert_eq!(retried.labels, vec!["bug", "sprint-12"]);
+    wait_terminal(&mgr, retried.id).await;
+    let counts: Vec<_> = mgr.labels().unwrap().into_iter().map(|l| (l.label, l.count)).collect();
+    assert_eq!(counts, vec![("bug".to_owned(), 2), ("sprint-12".to_owned(), 2)]);
+
+    let cleared = mgr.annotate(task.id, None, None, Some(Vec::new())).unwrap();
+    assert!(cleared.labels.is_empty());
+    assert_eq!(by_label("bug"), vec![retried.id]);
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate};
+use crate::model::{AgentKind, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
@@ -26,6 +26,8 @@ pub struct StoreFilter {
     pub review: Option<bool>,
     pub text: Option<String>,
     pub since: Option<DateTime<Utc>>,
+    /// Só tarefas com esta etiqueta (já normalizada).
+    pub label: Option<String>,
 }
 
 impl StoreFilter {
@@ -63,6 +65,12 @@ impl StoreFilter {
                 " AND instr(lower(json_extract(data, '$.prompt') || ' ' || ifnull(json_extract(data, '$.role'), '')), lower(?)) > 0",
             );
             args.push(text.to_owned().into());
+        }
+        if let Some(label) = &self.label {
+            sql.push_str(
+                " AND EXISTS (SELECT 1 FROM json_each(ifnull(json_extract(data, '$.labels'), '[]')) WHERE value = ?)",
+            );
+            args.push(label.clone().into());
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
@@ -362,6 +370,19 @@ impl Store {
             }
         }
         Ok(counts)
+    }
+
+    /// Etiquetas em uso e quantas tarefas têm cada uma, das mais usadas às menos usadas.
+    pub fn labels(&self) -> anyhow::Result<Vec<LabelCount>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT l.value, COUNT(*) FROM tasks, json_each(ifnull(json_extract(tasks.data, '$.labels'), '[]')) AS l
+             GROUP BY l.value ORDER BY COUNT(*) DESC, l.value",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(LabelCount { label: r.get(0)?, count: r.get::<_, i64>(1)? as u64 })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Tarefas do usuário (sem pai) encerradas antes de `before`. As que aguardam revisão só
@@ -723,5 +744,33 @@ mod tests {
         assert_eq!(store.search("migracao", 10).unwrap().len(), 1);
         // Abrir de novo não duplica.
         assert_eq!(store.search("migracao", 10).unwrap()[0].hits.len(), 1);
+    }
+
+    #[test]
+    fn etiquetas_filtram_e_contam() {
+        let store = Store::in_memory().unwrap();
+        let mut a = task("2026-11-24T10:00:00Z", "claude_code", None, "completed", 0.0);
+        a.labels = vec!["bug".into(), "sprint-12".into()];
+        let mut b = task("2026-11-24T11:00:00Z", "codex", None, "running", 0.0);
+        b.labels = vec!["bug".into()];
+        let c = task("2026-11-24T12:00:00Z", "codex", None, "failed", 0.0);
+        for t in [&a, &b, &c] {
+            store.save_task(t).unwrap();
+        }
+
+        let filter = |label: &str| StoreFilter { label: Some(label.into()), ..StoreFilter::default() };
+        let ids = |f: &StoreFilter| store.list_tasks(10, None, f).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(ids(&filter("bug")), vec![b.id, a.id]);
+        assert_eq!(ids(&filter("sprint-12")), vec![a.id]);
+        assert!(ids(&filter("outra")).is_empty());
+
+        let counts = store.task_counts(&filter("bug")).unwrap();
+        assert_eq!((counts.completed, counts.running, counts.failed), (1, 1, 0));
+
+        let labels = store.labels().unwrap();
+        assert_eq!(
+            labels.iter().map(|l| (l.label.as_str(), l.count)).collect::<Vec<_>>(),
+            vec![("bug", 2), ("sprint-12", 1)]
+        );
     }
 }

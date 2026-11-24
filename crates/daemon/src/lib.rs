@@ -169,6 +169,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
+        .route("/api/labels", get(labels))
         .route("/api/tasks/{id}/source/comment", post(integrations::comment_on_source))
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/export", get(export_task))
@@ -328,6 +329,8 @@ struct FilterQuery {
     q: Option<String>,
     /// Data RFC 3339: esconde as tarefas paradas que terminaram antes dela.
     since: Option<String>,
+    /// Só tarefas com esta etiqueta.
+    label: Option<String>,
 }
 
 impl FilterQuery {
@@ -354,6 +357,7 @@ impl FilterQuery {
                         .map_err(|_| invalid("since", &d))
                 })
                 .transpose()?,
+            label: parse(self.label),
         })
     }
 }
@@ -428,10 +432,17 @@ async fn prune_tasks(State(s): State<AppState>, Json(body): Json<PruneBody>) -> 
 struct AnnotateBody {
     pinned: Option<bool>,
     notes: Option<String>,
+    /// Substitui as etiquetas da tarefa.
+    labels: Option<Vec<String>>,
 }
 
 async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> Response {
-    respond(s.manager.annotate(id, body.pinned, body.notes))
+    respond(s.manager.annotate(id, body.pinned, body.notes, body.labels))
+}
+
+/// Etiquetas em uso, com quantas tarefas têm cada uma.
+async fn labels(State(s): State<AppState>) -> Response {
+    respond(s.manager.labels())
 }
 
 async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -1172,5 +1183,32 @@ mod tests {
 
         let tree = format!("/api/tasks/{}/tree", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &tree, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn etiquetas_contam_e_filtram_a_lista() {
+        let store = av_core::Store::in_memory().unwrap();
+        for (i, labels) in [json!(["bug", "sprint-12"]), json!(["bug"]), json!([])].into_iter().enumerate() {
+            let task: av_core::Task = serde_json::from_value(json!({
+                "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/proj",
+                "status": "completed", "created_at": format!("2026-11-24T10:0{i}:00Z"),
+                "started_at": null, "finished_at": null, "exit_code": 0, "session_id": null,
+                "cost_usd": null, "summary": null, "retry_of": null, "labels": labels,
+            }))
+            .unwrap();
+            store.save_task(&task).unwrap();
+        }
+        let manager = Manager::new(store).unwrap();
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new() };
+        let app = router(manager, &config);
+        let (status, labels) = call(&app, Method::GET, "/api/labels", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(labels, json!([{ "label": "bug", "count": 2 }, { "label": "sprint-12", "count": 1 }]));
+        let (_, list) = call(&app, Method::GET, "/api/tasks?label=Sprint-12", None).await;
+        assert_eq!(list.as_array().map(Vec::len), Some(1));
+        let (_, counts) = call(&app, Method::GET, "/api/tasks/counts?label=bug", None).await;
+        assert_eq!(counts["completed"], json!(2));
+        let (status, _) = call(&app, Method::GET, "/api/tasks?label=a/b", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 }

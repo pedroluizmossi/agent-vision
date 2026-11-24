@@ -172,6 +172,21 @@ export interface Task extends TaskSpec {
   pinned?: boolean;
   /** Anotações do usuário (não vão para o agent). */
   notes?: string;
+  /** Etiquetas do usuário, já normalizadas pelo daemon (minúsculas, sem repetir). */
+  labels?: string[];
+}
+
+/** O que `POST /tasks/{id}/annotate` aceita; campos ausentes não mudam. */
+export interface AnnotateBody {
+  pinned?: boolean;
+  notes?: string;
+  labels?: string[];
+}
+
+/** Uma etiqueta em uso e quantas tarefas a têm (`GET /labels`). */
+export interface LabelCount {
+  label: string;
+  count: number;
 }
 
 export type EventKind =
@@ -227,6 +242,8 @@ export interface TaskFilter {
   q?: string;
   /** ISO 8601: esconde as tarefas paradas que terminaram antes. */
   since?: string;
+  /** Só tarefas com esta etiqueta. */
+  label?: string;
 }
 
 function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
@@ -503,9 +520,11 @@ export const api = {
   /** Primeira linha de `<cli> --version`; `refresh` ignora o cache de 10 min do daemon. */
   agentVersion: (kind: AgentKind, refresh = false) =>
     request<{ version: string }>(`/agents/${kind}/version${refresh ? "?refresh=true" : ""}`),
-  /** Fixa/desafixa e anota a tarefa. */
-  annotateTask: (id: string, body: { pinned?: boolean; notes?: string }) =>
+  /** Fixa/desafixa, anota e etiqueta a tarefa (`labels` substitui a lista inteira). */
+  annotateTask: (id: string, body: AnnotateBody) =>
     request<Task>(`/tasks/${id}/annotate`, { method: "POST", body: JSON.stringify(body) }),
+  /** Etiquetas em uso, das mais usadas às menos usadas. */
+  labels: () => request<LabelCount[]>("/labels"),
   /** Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon. */
   worktrees: () => request<WorktreeReport>("/worktrees"),
   webhook: () => request<WebhookSettings>("/webhook"),

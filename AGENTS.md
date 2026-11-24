@@ -43,6 +43,11 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - Tarefa agendada: `TaskSpec.start_at`/`repeat_daily`; `Runner::run` espera o horário (relendo o
   relógio a cada minuto) antes de tudo, e `schedule_next` cria a repetição. Ao subir, `build` não
   marca como interrompidas as agendadas que não começaram e `serve` chama `resume_scheduled`.
+- `Task.labels` (etiquetas) seguem o mesmo caminho: `annotate` recebe a lista inteira e normaliza com
+  `normalize_labels` (`model.rs`; o app repete a regra em `lib/labels.ts`), `Runner::save` relê,
+  `retry` copia (em `submit_inner`, por `retry_of`). Filtro `TaskFilter.label` / `?label=` (store com
+  `json_each`), contagem em `GET /api/labels`. UI: `components/TaskLabels.tsx` (editor na `TaskView`,
+  `LabelList` nos cartões do `Board` e na lateral; clicar filtra o quadro, `BoardFilter.label`).
 - Tarefa encadeada: `TaskSpec.after`; `Runner::wait_dependency` espera a anterior concluir (bus +
   checagem a cada 2 s) antes da fila; se ela falhar, a tarefa é cancelada sem abrir a CLI.
 - Fila por projeto: com `Limits.max_running` (`AV_MAX_RUNNING`), `Runner::run` espera uma vaga

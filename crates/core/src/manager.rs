@@ -425,7 +425,19 @@ impl Manager {
             review: filter.review,
             text: filter.text.clone(),
             since: filter.since,
+            label: filter
+                .label
+                .as_deref()
+                .map(crate::model::normalize_label)
+                .transpose()
+                .map_err(ManagerError::Invalid)?
+                .flatten(),
         })
+    }
+
+    /// Etiquetas em uso e quantas tarefas têm cada uma.
+    pub fn labels(&self) -> Result<Vec<crate::model::LabelCount>> {
+        Ok(self.inner.store.labels()?)
     }
 
     /// Apaga uma tarefa parada, as subtarefas dela e todo o histórico.
@@ -547,13 +559,23 @@ impl Manager {
         Ok(resumed)
     }
 
-    /// Fixa/desafixa e anota a tarefa. Vale com ela rodando ou parada.
-    pub fn annotate(&self, id: Uuid, pinned: Option<bool>, notes: Option<String>) -> Result<Task> {
+    /// Fixa/desafixa, anota e etiqueta a tarefa. Vale com ela rodando ou parada. `labels`
+    /// substitui a lista inteira, normalizada por [`crate::model::normalize_labels`].
+    pub fn annotate(
+        &self,
+        id: Uuid,
+        pinned: Option<bool>,
+        notes: Option<String>,
+        labels: Option<Vec<String>>,
+    ) -> Result<Task> {
         let mut task = self.get_task(id)?;
         if let Some(notes) = &notes
             && notes.chars().count() > 20_000
         {
             return Err(ManagerError::Invalid("as anotações passam de 20 000 caracteres".into()));
+        }
+        if let Some(labels) = labels {
+            task.labels = crate::model::normalize_labels(&labels).map_err(ManagerError::Invalid)?;
         }
         if let Some(pinned) = pinned {
             task.pinned = pinned;
@@ -1261,6 +1283,11 @@ impl Manager {
             root_id: parent.map(Task::root),
             pinned: false,
             notes: String::new(),
+            // As etiquetas são do usuário e acompanham o reenvio.
+            labels: retry_of
+                .and_then(|id| self.inner.store.get_task(id).ok().flatten())
+                .map(|original| original.labels)
+                .unwrap_or_default(),
         };
         Ok(self.start(task, program, turn, 0)?)
     }
@@ -1593,6 +1620,7 @@ impl Runner {
         if let Ok(Some(stored)) = self.mgr.inner.store.get_task(self.task.id) {
             self.task.pinned = stored.pinned;
             self.task.notes = stored.notes;
+            self.task.labels = stored.labels;
         }
         if let Err(e) = self.mgr.inner.store.save_task(&self.task) {
             tracing::error!(task = %self.task.id, "falha ao gravar tarefa: {e:#}");

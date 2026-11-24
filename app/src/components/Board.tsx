@@ -28,6 +28,7 @@ import {
   Rows3Icon,
   SearchIcon,
   SquareIcon,
+  TagIcon,
   Trash2Icon,
   WrenchIcon,
   XIcon,
@@ -50,6 +51,7 @@ import {
   BOARD_PAGE,
   useBoardColumn,
   useBoardCounts,
+  useLabels,
   useModelName,
   useProjects,
   useTaskActivity,
@@ -63,6 +65,7 @@ import { taskTitle, useBulkActions, useTaskActions } from "@/lib/task-actions";
 import { BoardCard, BoardList, BoardRoot } from "./board/board-parts";
 import { ReviewDialog } from "./ReviewDialog";
 import { WorkItemLink } from "./WorkItems";
+import { LabelList } from "./TaskLabels";
 import { AgentChip, STATUS_BG } from "./StatusBadge";
 
 const ALL = "all";
@@ -127,9 +130,13 @@ export function Board({ projectId }: { projectId?: string }) {
   const update = (patch: Partial<BoardPrefs>) => setStored({ ...prefs, ...patch });
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim(), 250);
+  // Etiqueta escolhida no filtro ou clicada num cartão. Não fica salva: etiquetas vêm e vão.
+  const [label, setLabel] = useState<string | undefined>();
+  const labels = useLabels().data ?? [];
+  const labelOptions = label && !labels.some((l) => l.label === label) ? [label, ...labels.map((l) => l.label)] : labels.map((l) => l.label);
   const filter: BoardFilter = useMemo(
-    () => ({ project: projectId, agent: prefs.agent, q: q || undefined, period: prefs.period }),
-    [projectId, prefs.agent, prefs.period, q],
+    () => ({ project: projectId, agent: prefs.agent, q: q || undefined, label, period: prefs.period }),
+    [projectId, prefs.agent, prefs.period, q, label],
   );
   const grouped = !projectId && prefs.grouped;
   const selection = useSelection();
@@ -218,6 +225,24 @@ export function Board({ projectId }: { projectId?: string }) {
                 ))}
               </SelectContent>
             </Select>
+            {labelOptions.length > 0 && (
+              <Select
+                value={label ?? ALL}
+                onValueChange={(value) => setLabel(typeof value === "string" && value !== ALL ? value : undefined)}
+                items={[{ value: ALL, label: t("board.allLabels") }, ...labelOptions.map((l) => ({ value: l, label: l }))]}
+              >
+                <SelectTrigger aria-label={t("board.labelFilter")} className="min-w-36 justify-between">
+                  <TagIcon aria-hidden className="text-muted-fg size-3.5" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>{t("board.allLabels")}</SelectItem>
+                  {labelOptions.map((l) => (
+                    <SelectItem key={l} value={l}>{l}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             {!projectId && (
               <Toggle
                 pressed={prefs.grouped}
@@ -254,6 +279,7 @@ export function Board({ projectId }: { projectId?: string }) {
                 }
                 collapsed={prefs.collapsed}
                 onToggleColumn={toggleColumn}
+                onLabel={setLabel}
                 selection={selection.active ? selection : undefined}
               />
             ),
@@ -265,6 +291,7 @@ export function Board({ projectId }: { projectId?: string }) {
           pageSize={BOARD_PAGE}
           collapsed={prefs.collapsed}
           onToggleColumn={toggleColumn}
+          onLabel={setLabel}
           showProject={!projectId}
           selection={selection.active ? selection : undefined}
           className="min-h-0 flex-1 p-4 md:px-8"
@@ -283,6 +310,7 @@ function Lane({
   onOpenChange,
   collapsed,
   onToggleColumn,
+  onLabel,
   selection,
 }: {
   name: string;
@@ -291,6 +319,7 @@ function Lane({
   onOpenChange: (open: boolean) => void;
   collapsed: Column[];
   onToggleColumn: (column: Column) => void;
+  onLabel: (label: string) => void;
   selection?: Selection;
 }) {
   const label = useColumnLabel();
@@ -326,6 +355,7 @@ function Lane({
             pageSize={LANE_PAGE}
             collapsed={collapsed}
             onToggleColumn={onToggleColumn}
+            onLabel={onLabel}
             showProject={false}
             selection={selection}
             lane
@@ -342,6 +372,7 @@ function BoardColumns({
   pageSize,
   collapsed,
   onToggleColumn,
+  onLabel,
   showProject,
   selection,
   lane = false,
@@ -351,6 +382,8 @@ function BoardColumns({
   pageSize: number;
   collapsed: Column[];
   onToggleColumn: (column: Column) => void;
+  /** Clicar numa etiqueta de um cartão filtra o quadro por ela. */
+  onLabel: (label: string) => void;
   showProject: boolean;
   /** Presente só no modo de seleção. */
   selection?: Selection;
@@ -502,6 +535,7 @@ function BoardColumns({
                             now={now}
                             showProject={showProject}
                             onReview={() => setReviewing(task)}
+                            onLabel={onLabel}
                             selected={selection && selection.selected.has(id)}
                             onSelect={(on, range) => selection?.pick(ids, id, on, range)}
                           />
@@ -542,6 +576,7 @@ function TaskCard({
   now,
   showProject,
   onReview,
+  onLabel,
   selected,
   onSelect,
 }: {
@@ -550,6 +585,7 @@ function TaskCard({
   now: number;
   showProject: boolean;
   onReview: () => void;
+  onLabel: (label: string) => void;
   /** `undefined` fora do modo de seleção. */
   selected: boolean | undefined;
   onSelect: (on: boolean, range: boolean) => void;
@@ -657,6 +693,12 @@ function TaskCard({
       </div>
 
       {task.role && <p className="text-muted-fg line-clamp-2 text-xs leading-snug">{task.prompt}</p>}
+
+      {!!task.labels?.length && (
+        <p className="relative z-1 flex min-w-0">
+          <LabelList labels={task.labels} onPick={onLabel} />
+        </p>
+      )}
 
       {task.source && (
         <p className="relative z-1 flex min-w-0 text-xs">
