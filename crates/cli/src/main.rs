@@ -71,6 +71,9 @@ enum Command {
         /// Repete todo dia no mesmo horário (exige --at).
         #[arg(long, requires = "at")]
         daily: bool,
+        /// Tempo máximo de cada turno: "90s", "30m" ou "2h"; passado, a CLI é encerrada.
+        #[arg(long, value_name = "TEMPO", value_parser = args::parse_duration)]
+        timeout: Option<u32>,
         /// Manda o mesmo pedido também para estas CLIs (ex.: codex,omp); todas rodam em worktree.
         #[arg(long, value_delimiter = ',', value_name = "AGENTS")]
         also: Vec<AgentKind>,
@@ -333,6 +336,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             after,
             at,
             daily,
+            timeout,
             also,
         } => {
             // Valida o horário antes de subir o daemon ou resolver ids.
@@ -379,6 +383,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 auto_retry: 0,
                 review_with: None,
                 criteria: Vec::new(),
+                timeout_secs: timeout,
             };
             let task = client.submit(&spec).await?;
             if also.is_empty() {

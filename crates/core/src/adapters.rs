@@ -564,6 +564,7 @@ mod tests {
             auto_retry: 0,
             review_with: None,
             criteria: Vec::new(),
+            timeout_secs: None,
         }
     }
 

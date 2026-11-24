@@ -54,6 +54,7 @@ av ps                               # tarefas ativas (-a para todas)
 av logs 1f81 -f                     # IDs aceitam prefixo
 av show 1f81
 av kill 1f81
+av run claude "..." --timeout 30m      # encerra a CLI se o turno passar de 30 min
 av start 1f81                         # tarefa na fila começa já (pula horário, anterior, pausa e vaga)
 av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão)
 av retry 1f81 -f                         # reenvia como tarefa nova
@@ -397,6 +398,9 @@ Com `AV_MAX_RUNNING=N`, cada projeto (ou pasta fora de projetos) roda no máximo
 usuário ao mesmo tempo; as outras ficam em **Na fila** até uma vaga abrir, na ordem de envio, e
 podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entram na fila (elas
 seguem os limites de orquestração). O valor em uso aparece em **Configurações → Sistema**.
+
+**Tempo máximo** (Delegar, `av run --timeout 30m`, `timeout_secs` na API): passado esse tempo num turno,
+a CLI é encerrada e a tarefa falha com o motivo. O padrão do Delegar fica em Configurações → Tarefas.
 
 **Começar agora**, na tela de uma tarefa que espera (horário, tarefa anterior, projeto pausado ou vaga
 na fila), abre a CLI já, fora da fila; o mesmo vale para `av start <id>`.

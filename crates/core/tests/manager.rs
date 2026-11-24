@@ -47,6 +47,7 @@ fn spec() -> TaskSpec {
         auto_retry: 0,
         review_with: None,
         criteria: Vec::new(),
+        timeout_secs: None,
     }
 }
 
@@ -1687,4 +1688,26 @@ exit 1"#,
     let done = wait_terminal(&mgr, task.id).await;
     assert_eq!(done.status, TaskStatus::Failed);
     assert_eq!(done.failure, Some(av_core::FailureKind::RateLimit));
+}
+
+#[tokio::test]
+async fn tempo_maximo_encerra_a_cli_e_marca_a_falha() {
+    let mgr = manager(fake_claude("read prompt\nsleep 30"));
+    let task = mgr.submit(TaskSpec { timeout_secs: Some(1), ..spec() }).unwrap();
+    let mut rx = mgr.subscribe();
+    let done = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let task = mgr.get_task(task.id).unwrap();
+            if task.status.is_terminal() {
+                return task;
+            }
+            let _ = rx.recv().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("a tarefa não terminou: {:?}", mgr.get_task(task.id).unwrap()));
+    assert_eq!(done.status, TaskStatus::Failed);
+    assert_eq!(done.failure, Some(av_core::FailureKind::Timeout));
+    assert!(done.summary.unwrap().contains("1 s"));
+    assert!(matches!(mgr.submit(TaskSpec { timeout_secs: Some(0), ..spec() }), Err(av_core::ManagerError::Invalid(_))));
 }

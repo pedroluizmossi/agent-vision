@@ -34,6 +34,8 @@ export interface TaskSpec {
   repeat_daily?: boolean;
   /** Reenvios automáticos que ainda restam se falhar (0 a 3). */
   auto_retry?: number;
+  /** Tempo máximo de cada turno, em segundos. */
+  timeout_secs?: number | null;
   /** Preset que revisa o diff da worktree quando a tarefa conclui (subtarefa só leitura). */
   review_with?: string | null;
   /** Critérios de aceite: vão para as instruções do agent e para a revisão automática. */
@@ -419,7 +421,7 @@ export interface ProjectCommit extends GitCommit {
 }
 
 /** Espelha `FailureKind`. */
-export type FailureKind = "rate_limit" | "auth" | "network" | "context";
+export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeout";
 
 /** Espelha `TaskPreview`: o que o agent receberia, sem criar a tarefa. */
 export interface TaskPreview {

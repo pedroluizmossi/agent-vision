@@ -141,6 +141,9 @@ pub struct TaskSpec {
     /// Critérios de aceite: vão para as instruções do agent e para a revisão automática.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub criteria: Vec<String>,
+    /// Tempo máximo de cada turno, em segundos: passado, a CLI é encerrada e a tarefa falha.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u32>,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -606,6 +609,9 @@ pub struct TaskPreview {
     pub stdin: String,
 }
 
+/// Início da mensagem de erro de quem passou do tempo máximo (reconhecida por `FailureKind::classify`).
+pub const TIMEOUT_MARK: &str = "tempo máximo de";
+
 /// Causa provável de uma falha, reconhecida no texto de erro da CLI.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -618,6 +624,8 @@ pub enum FailureKind {
     Network,
     /// A conversa passou do contexto do modelo.
     Context,
+    /// Passou do tempo máximo da tarefa.
+    Timeout,
 }
 
 impl FailureKind {
@@ -625,7 +633,9 @@ impl FailureKind {
     pub fn classify(text: &str) -> Option<Self> {
         let text = text.to_lowercase();
         let has = |needles: &[&str]| needles.iter().any(|n| text.contains(n));
-        if has(&["rate limit", "rate_limit", "ratelimit", "too many requests", "usage limit", "quota", "overloaded", "429", "limit reached", "limit will reset"]) {
+        if text.contains(TIMEOUT_MARK) {
+            Some(Self::Timeout)
+        } else if has(&["rate limit", "rate_limit", "ratelimit", "too many requests", "usage limit", "quota", "overloaded", "429", "limit reached", "limit will reset"]) {
             Some(Self::RateLimit)
         } else if has(&["not logged in", "please log in", "please run /login", "unauthorized", "invalid api key", "invalid_api_key", "authentication", "401", "login required"]) {
             Some(Self::Auth)

@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { timeoutLabel } from "@/lib/timeout";
+import { TASK_TIMEOUTS } from "@/lib/user-settings";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
@@ -116,6 +118,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [alsoTo, setAlsoTo] = useState<AgentKind[]>([]);
   // Reenvios automáticos se falhar (0 = não).
   const [autoRetry, setAutoRetry] = useState(0);
+  const [timeout, setTimeoutMins] = useState(Number(defaults.taskTimeout));
   // Preset que revisa o diff ao concluir (só com worktree).
   const [reviewWith, setReviewWith] = useState<string | null>(null);
   // Critérios de aceite, um por linha.
@@ -175,6 +178,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     ...(after && waitable.some((w) => w.id === after) ? { after } : {}),
     ...(schedule && scheduledAt ? { start_at: scheduledAt.toISOString(), repeat_daily: schedule.daily } : {}),
     ...(autoRetry > 0 ? { auto_retry: autoRetry } : {}),
+    ...(timeout > 0 ? { timeout_secs: timeout * 60 } : {}),
     ...(criteriaList.length > 0 ? { criteria: criteriaList } : {}),
     ...(isolated && reviewWith && presets.some((p) => p.id === reviewWith) ? { review_with: reviewWith } : {}),
   });
@@ -288,6 +292,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       const initialProject = defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject);
       setProjectId(initialProject);
       setAutonomy(defaults.autonomy);
+      setTimeoutMins(Number(defaults.taskTimeout));
       setModel(defaults.defaultModels[defaults.agent] ?? null);
       setEffort(null);
       setSource(null);
@@ -615,6 +620,17 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               ))}
             </SegmentedControl>
             <FieldDescription>{t("delegate.autoRetryHint")}</FieldDescription>
+          </Field>
+
+          <Field>
+            <FieldLabel>{t("delegate.timeout")}</FieldLabel>
+            <SegmentedControl value={String(timeout)} onValueChange={(v) => v != null && setTimeoutMins(Number(v))}>
+              <SegmentedControlIndicator />
+              {TASK_TIMEOUTS.map((m) => (
+                <SegmentedControlItem key={m} value={m}>{timeoutLabel(Number(m), t)}</SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+            <FieldDescription>{t("delegate.timeoutHint")}</FieldDescription>
           </Field>
 
           {agents.filter((a) => a.available && a.kind !== agent).length > 0 && (

@@ -31,11 +31,13 @@ import { IntegrationsSettings } from "./IntegrationsSettings";
 import { cost, dateTime, money } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { notifyTest } from "@/lib/notify";
+import { timeoutLabel } from "@/lib/timeout";
 import { AgentChip } from "./StatusBadge";
 import {
   ACCENTS,
   ACTIVITY_INDICATORS,
   SESSION_AGES,
+  TASK_TIMEOUTS,
   SESSION_ACTIVITY,
   CODE_FONT_SIZES,
   DEFAULT_SETTINGS,
@@ -294,6 +296,13 @@ export function SettingsDialog({
                 value={draft.autonomy}
                 options={[["read_only", t("settings.readOnly")], ["edit", t("settings.edit")]]}
                 onChange={(v) => (v === "read_only" || v === "edit") && set("autonomy", v)}
+              />
+              <Choice
+                label={t("settings.taskTimeout")}
+                description={t("settings.taskTimeoutDescription")}
+                value={draft.taskTimeout}
+                options={TASK_TIMEOUTS.map((m) => [m, timeoutLabel(Number(m), t)])}
+                onChange={(v) => isOneOf(TASK_TIMEOUTS, v) && set("taskTimeout", v)}
               />
               <Choice
                 label={t("settings.openFiles")}

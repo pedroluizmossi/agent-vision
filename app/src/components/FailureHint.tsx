@@ -14,6 +14,7 @@ export function FailureHint({ task }: { task: Task }) {
   const retry = useRetryTask();
   if (task.status !== "failed" || !task.failure) return null;
   const kind = task.failure;
+  // Num timeout, reenviar repete o mesmo limite; vale ajustar no Delegar.
   const resend = () =>
     retry.mutateAsync(task.id).then(
       () => toast.success(t("failure.retried")),

@@ -736,6 +736,7 @@ impl Manager {
             auto_retry: 0,
             review_with: None,
             criteria: Vec::new(),
+            timeout_secs: None,
         };
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
@@ -1055,6 +1056,7 @@ impl Manager {
             auto_retry: 0,
             review_with: None,
             criteria: Vec::new(),
+            timeout_secs: None,
         })
     }
 
@@ -1317,6 +1319,7 @@ impl Manager {
             auto_retry: 0,
             review_with: None,
             criteria: Vec::new(),
+            timeout_secs: None,
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
@@ -1473,6 +1476,9 @@ impl Manager {
                 Some(own) => format!("{own}\n\n{block}"),
                 None => block,
             });
+        }
+        if spec.timeout_secs.is_some_and(|s| s == 0 || s > 86_400) {
+            return Err(ManagerError::Invalid("o tempo máximo precisa ficar entre 1 segundo e 24 horas".into()));
         }
         if spec.max_cost_usd.is_some_and(|max| !max.is_finite() || max <= 0.0) {
             return Err(ManagerError::Invalid("o teto de custo precisa ser maior que zero".into()));
@@ -1987,12 +1993,23 @@ impl Runner {
         let mut state = ParseState::default();
         let (mut out_open, mut err_open) = (true, true);
         let mut result_error: Option<bool> = None;
+        let limit = self.task.spec.timeout_secs;
+        let deadline = tokio::time::sleep(Duration::from_secs(u64::from(limit.unwrap_or(0))));
+        tokio::pin!(deadline);
+        let timed_out = |secs: u32| {
+            let span = if secs.is_multiple_of(60) { format!("{} min", secs / 60) } else { format!("{secs} s") };
+            Ok((TaskStatus::Failed, None, Some(format!("{} {span} atingido; a CLI foi encerrada", crate::model::TIMEOUT_MARK))))
+        };
 
         while out_open || err_open {
             tokio::select! {
                 _ = &mut *cancel => {
                     terminate(&mut child).await;
                     return Ok((TaskStatus::Cancelled, None, None));
+                }
+                _ = &mut deadline, if limit.is_some() => {
+                    terminate(&mut child).await;
+                    return timed_out(limit.unwrap_or_default());
                 }
                 line = stdout.next_line(), if out_open => match line? {
                     Some(line) => {
@@ -2017,6 +2034,10 @@ impl Runner {
             _ = &mut *cancel => {
                 terminate(&mut child).await;
                 return Ok((TaskStatus::Cancelled, None, None));
+            }
+            _ = &mut deadline, if limit.is_some() => {
+                terminate(&mut child).await;
+                return timed_out(limit.unwrap_or_default());
             }
             s = child.wait() => s?,
         };
