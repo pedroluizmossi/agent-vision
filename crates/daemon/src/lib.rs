@@ -238,6 +238,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/integrations", get(integrations::get_settings).post(integrations::save_settings))
         .route("/api/integrations/test", post(integrations::test_connection))
         .route("/api/webhook", get(webhook::get_settings).post(webhook::save_settings))
+        .route("/api/prompts/favorites", get(favorite_prompts).put(set_favorite_prompts))
         .route("/api/webhook/test", post(webhook::test))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
@@ -870,6 +871,14 @@ async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Res
     respond(s.manager.project_changes(id).await)
 }
 
+async fn favorite_prompts(State(s): State<AppState>) -> Response {
+    respond(s.manager.favorite_prompts())
+}
+
+async fn set_favorite_prompts(State(s): State<AppState>, Json(list): Json<Vec<String>>) -> Response {
+    respond(s.manager.set_favorite_prompts(list))
+}
+
 async fn preview_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> Response {
     respond(s.manager.preview(spec))
 }
@@ -1279,6 +1288,10 @@ mod tests {
         assert_eq!(call(&app, Method::POST, "/api/tasks/wait", Some(json!({ "ids": [] }))).await.0, StatusCode::BAD_REQUEST);
         let wait = json!({ "ids": [Uuid::new_v4()], "timeout_secs": 1 });
         assert_eq!(call(&app, Method::POST, "/api/tasks/wait", Some(wait)).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(call(&app, Method::GET, "/api/prompts/favorites", None).await, (StatusCode::OK, json!([])));
+        let saved = call(&app, Method::PUT, "/api/prompts/favorites", Some(json!([" revise o PR ", "Revise  o pr", "", "rode os testes"]))).await;
+        assert_eq!(saved, (StatusCode::OK, json!(["revise o PR", "rode os testes"])));
+        assert_eq!(call(&app, Method::GET, "/api/prompts/favorites", None).await.1, json!(["revise o PR", "rode os testes"]));
         let start = format!("/api/tasks/{}/start-now", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &start, None).await.0, StatusCode::NOT_FOUND);
         let index = format!("/api/projects/{}/file-index", Uuid::new_v4());
