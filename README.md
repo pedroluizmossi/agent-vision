@@ -141,6 +141,10 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
   **Restaurar padrão** volta ao original.
 
+O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, um cartão por
+tarefa rodando ou na fila com as últimas mensagens, ferramentas e erros do agent, atualizados pelo
+WebSocket, mais tempo e custo. Dá para esconder as subtarefas (a escolha fica em `av.live.subtasks`).
+
 A tela **Uso** (`#/usage`, no cabeçalho) mostra custo, número de tarefas, taxa de falha e tempo
 de execução dos últimos 7, 30 ou 90 dias, com um gráfico por dia empilhado por projeto, agent ou
 modelo (os cinco maiores; o resto vira "Outros") e uma tabela com a média por tarefa. Período,
