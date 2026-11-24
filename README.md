@@ -188,6 +188,13 @@ trechos com o termo destacado e abre a tarefa. Na CLI: `av search <texto>` (ou `
 (tabela `search`, FTS5) é mantido por triggers e preenchido sozinho na primeira abertura de um banco
 antigo.
 
+Abaixo das tarefas, a seção **Sessões locais** procura também nas conversas que você teve com o
+Claude Code, o Codex e o Oh My Pi fora do app, nos projetos cadastrados: títulos, o que você e o
+agent escreveram e os nomes das ferramentas, sem diferenciar maiúsculas nem acentos (todas as
+palavras precisam aparecer). Cada sessão mostra a CLI, o projeto, a data e até três trechos, e abre a
+conversa. Para não travar em históricos grandes, a busca lê só as 400 sessões mais recentes, os
+primeiros 16 MiB de cada arquivo e para depois de 4 s. O histórico das CLIs continua só lido.
+
 A **paleta de comandos** (`Ctrl+K`, `⌘K` no macOS, ou o botão de busca no cabeçalho) navega
 para a visão geral, o quadro, as sessões, o quadro de um projeto ou uma tarefa recente (busca pelo
 prompt, id, agent ou função) e roda ações: delegar, presets, configurações, mostrar/ocultar a
@@ -562,6 +569,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/projects/{id}/git`       | branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório) |
 | GET    | `/projects/{id}/base?path=` | texto do arquivo no HEAD do projeto (`null` se não existia) |
 | GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}` |
+| GET    | `/sessions/search?q=&limit=` | busca de texto nas sessões locais dos projetos cadastrados (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200 |
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
 | GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
 | GET    | `/projects/{id}/file-index` | caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50 000) |

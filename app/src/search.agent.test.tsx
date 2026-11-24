@@ -82,3 +82,46 @@ test("busca pela paleta abre a tela de resultados e leva à tarefa", async () =>
   fireEvent.click(results.getByRole("link"));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${task.id}`));
 });
+
+test("busca mostra as sessões locais das CLIs e leva à sessão", async () => {
+  const project = { id: "p1", name: "meu app", path: "/projetos/meu-app", created_at: "2026-11-24T00:00:00Z" };
+  const session = {
+    id: "sessao-1",
+    agent: "claude_code" as const,
+    title: "migrar o banco",
+    cwd: "/projetos/meu-app/api",
+    updated_at_ms: Date.parse("2026-11-20T00:00:00Z"),
+    archived: false,
+  };
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [session], unreadable: 0 });
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([]);
+  vi.spyOn(api, "search").mockResolvedValue([]);
+  const searchSessions = vi.spyOn(api, "searchSessions").mockResolvedValue([
+    { session, snippets: ["rodar a \u0002migração\u0003 do banco", "\u0002Migracao\u0003 concluída"] },
+  ]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/search?q=migracao"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+
+  const section = within(await screen.findByRole("region", { name: "Sessões locais" }));
+  const results = within(await section.findByRole("list", { name: "Resultados nas sessões locais" }));
+  expect((await results.findByText("migração")).tagName).toBe("MARK");
+  expect(results.getByText("Migracao").tagName).toBe("MARK");
+  expect(results.getByText("migrar o banco")).toBeTruthy();
+  expect(results.getByText("meu app")).toBeTruthy();
+  expect(section.getByRole("status").textContent).toBe("1 sessão encontrada");
+  expect(searchSessions).toHaveBeenCalledWith("migracao", 30, expect.anything());
+
+  fireEvent.click(results.getByRole("link"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/sessao-1"));
+});

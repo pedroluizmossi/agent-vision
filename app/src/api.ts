@@ -1,4 +1,4 @@
-import type { ConversationEvent, SessionList } from "@/lib/sessions";
+import type { ConversationEvent, SessionList, SessionSearchHit } from "@/lib/sessions";
 import i18next from "i18next";
 
 // Espelha os tipos de crates/core/src/model.rs.
@@ -610,6 +610,9 @@ export const api = {
   sessions: () => request<SessionList>("/sessions"),
   sessionConversation: (agent: AgentKind, id: string) =>
     request<ConversationEvent[]>(`/sessions/${agent}/${encodeURIComponent(id)}`),
+  /** Busca de texto nas sessões locais (títulos e mensagens), mais recentes primeiro. */
+  searchSessions: (q: string, limit = 30, signal?: AbortSignal) =>
+    request<SessionSearchHit[]>(`/sessions/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
   mergeWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/merge`, { method: "POST" }),
   discardWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/discard`, { method: "POST" }),
   terminals: () => request<TerminalInfo[]>("/terminals"),
