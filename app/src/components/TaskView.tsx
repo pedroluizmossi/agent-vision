@@ -5,6 +5,7 @@ import {
   ArrowDownIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
+  CopyIcon,
   FolderOpenIcon,
   RotateCcwIcon,
   SendIcon,
@@ -129,6 +130,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <div className="text-muted-fg mt-2 flex flex-wrap items-center gap-2 text-sm">
               <AgentChip agent={task.agent} />
               <code className="font-mono text-xs">{shortId(task.id)}</code>
+              <CopyButton text={task.prompt} label={t("task.copyPrompt")} />
               {task.retry_of && (
                 <Link
                   to="/tasks/$taskId"
@@ -285,9 +287,15 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 
         {isTerminal(task.status) && task.summary && (
           <Collapsible defaultOpen>
-            <CollapsibleTrigger className="h-auto border-0 bg-transparent px-0 text-sm font-medium">
-              {t(task.status === "completed" ? "task.result" : "task.reason")}
-            </CollapsibleTrigger>
+            <div className="flex items-center gap-1">
+              <CollapsibleTrigger className="h-auto border-0 bg-transparent px-0 text-sm font-medium">
+                {t(task.status === "completed" ? "task.result" : "task.reason")}
+              </CollapsibleTrigger>
+              <CopyButton
+                text={task.summary}
+                label={t(task.status === "completed" ? "task.copyResult" : "task.copyReason")}
+              />
+            </div>
             <CollapsiblePanel
               className={cx(
                 "mt-2 max-h-48 overflow-y-auto rounded-lg border p-3",
@@ -478,6 +486,26 @@ function DeleteTaskButton({ task, subtasks }: { task: Task; subtasks: number }) 
         </div>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+/** Botão só com ícone que copia `text` e avisa por toast. */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      aria-label={label}
+      title={label}
+      onClick={() =>
+        navigator.clipboard.writeText(text).then(
+          () => toast.success(t("task.copied")),
+          (e: unknown) => toast.error(t("task.copyError"), { description: e instanceof Error ? e.message : undefined }),
+        )
+      }
+      className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0.5 shadow-none"
+    >
+      <CopyIcon aria-hidden className="size-3.5" />
+    </Button>
   );
 }
 
