@@ -9,6 +9,7 @@ import CssWorker from "monaco-editor/language/css/css.worker?worker";
 import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import { codeFont, colorResolver, subscribeAppearance } from "@/lib/appearance";
+import type { Snippet } from "@/lib/ask-agent";
 
 // Tudo local: o app roda offline e o Tauri não carrega scripts de CDN.
 self.MonacoEnvironment = {
@@ -98,6 +99,8 @@ const baseOptions = (): monaco.editor.IStandaloneEditorConstructionOptions => ({
 export interface CodeEditorHandle {
   /** Linhas selecionadas (1 em diante), ou `null` sem seleção. */
   selectedLines(): [number, number] | null;
+  /** Linhas inteiras da seleção (ou a linha do cursor, sem seleção) e o texto delas. */
+  snippet(): Snippet | null;
 }
 
 interface Common {
@@ -107,6 +110,8 @@ interface Common {
   readOnly: boolean;
   onChange: (text: string) => void;
   onSave: () => void;
+  /** "Pedir ao agent": vira ação do menu de contexto e atalho (Ctrl/⌘+Shift+A) com este rótulo. */
+  ask?: { label: string; run: () => void };
   ref?: Ref<CodeEditorHandle>;
 }
 
@@ -126,10 +131,39 @@ function selectionOf(editor: monaco.editor.ICodeEditor | null): [number, number]
   return [selection.startLineNumber, end];
 }
 
-export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ref }: Common & { value: string }) {
+function snippetOf(editor: monaco.editor.ICodeEditor | null): Snippet | null {
+  const model = editor?.getModel();
+  const selection = editor?.getSelection();
+  if (!model || !selection) return null;
+  const cursor = selection.positionLineNumber;
+  const [start, end] = selectionOf(editor) ?? [cursor, cursor];
+  const text = model.getValueInRange({
+    startLineNumber: start, startColumn: 1, endLineNumber: end, endColumn: model.getLineMaxColumn(end),
+  });
+  return { start, end, text };
+}
+
+/** Registra "Pedir ao agent" no menu de contexto e no atalho; chama sempre o `ask` mais recente. */
+function addAskAction(editor: monaco.editor.IStandaloneCodeEditor, ask: { current: Common["ask"] }) {
+  if (!ask.current) return;
+  editor.addAction({
+    id: "av.askAgent",
+    label: ask.current.label,
+    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyA],
+    contextMenuGroupId: "navigation",
+    contextMenuOrder: 0,
+    run: () => ask.current?.run(),
+  });
+}
+
+export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask, ref }: Common & { value: string }) {
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const save = useLatest(onSave);
-  useImperativeHandle(ref, () => ({ selectedLines: () => selectionOf(editor.current) }), []);
+  const asking = useLatest(ask);
+  useImperativeHandle(ref, () => ({
+    selectedLines: () => selectionOf(editor.current),
+    snippet: () => snippetOf(editor.current),
+  }), []);
   return (
     <Editor
       path={uri}
@@ -143,19 +177,24 @@ export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ref 
       onMount={(instance) => {
         editor.current = instance;
         instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save.current());
+        addAskAction(instance, asking);
       }}
     />
   );
 }
 
-export function CodeDiff({ uri, label, original, modified, readOnly, onChange, onSave, ref }: Common & {
+export function CodeDiff({ uri, label, original, modified, readOnly, onChange, onSave, ask, ref }: Common & {
   original: string;
   modified: string;
 }) {
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const save = useLatest(onSave);
   const change = useLatest(onChange);
-  useImperativeHandle(ref, () => ({ selectedLines: () => selectionOf(editor.current?.getModifiedEditor() ?? null) }), []);
+  const asking = useLatest(ask);
+  useImperativeHandle(ref, () => ({
+    selectedLines: () => selectionOf(editor.current?.getModifiedEditor() ?? null),
+    snippet: () => snippetOf(editor.current?.getModifiedEditor() ?? null),
+  }), []);
   // O wrapper libera o modelo original antes de soltar o diff, e o Monaco reclama. Aqui o diff
   // solta os modelos primeiro (este efeito desmonta antes do wrapper) e o original sai depois.
   useEffect(() => () => {
@@ -187,6 +226,8 @@ export function CodeDiff({ uri, label, original, modified, readOnly, onChange, o
         const modifiedEditor = instance.getModifiedEditor();
         modifiedEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save.current());
         modifiedEditor.onDidChangeModelContent(() => change.current(modifiedEditor.getValue()));
+        // No diff avulso, os editores internos também são standalone (têm `addAction`).
+        addAskAction(modifiedEditor as monaco.editor.IStandaloneCodeEditor, asking);
       }}
     />
   );

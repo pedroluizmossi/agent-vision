@@ -429,7 +429,12 @@ O editor é o Monaco, o mesmo do VS Code, com realce
 de sintaxe, busca, minimapa e as cores do tema do app; ele só é carregado quando o primeiro
 arquivo abre. Um arquivo alterado abre no diff lado a lado (original à esquerda, atual à direita,
 editável); arquivos novos abrem direto para editar. **Editar** e **Ver diff** alternam entre os
-dois, e cada aba guarda o rascunho e o histórico de desfazer até ser fechada.
+dois, e cada aba guarda o rascunho e o histórico de desfazer até ser fechada. **Pedir ao agent**
+(na barra da aba, no menu de contexto do editor ou com `Ctrl+Shift+A`, `⌘⇧A` no macOS) abre o
+**Delegar tarefa** no projeto do arquivo, com o prompt já começado: o caminho e as linhas
+(`` Em `src/app.ts:L10-L20`: ``, relativo à pasta do projeto mesmo numa worktree), o trecho
+selecionado num bloco de código e uma linha vazia para o pedido. Sem seleção vai a linha do
+cursor; trechos acima de 200 linhas são cortados, com aviso no próprio prompt.
 
 No Linux e macOS, o editor abre arquivos de texto UTF-8 de até 256 KiB. Use **Salvar arquivo**
 ou `Ctrl+S` (`⌘S` no macOS). Se o arquivo tiver mudado no disco, o editor mostra a versão atual
