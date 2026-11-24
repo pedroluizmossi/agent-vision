@@ -63,6 +63,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `retry` copia (em `submit_inner`, por `retry_of`). Filtro `TaskFilter.label` / `?label=` (store com
   `json_each`), contagem em `GET /api/labels`. UI: `components/TaskLabels.tsx` (editor na `TaskView`,
   `LabelList` nos cartões do `Board` e na lateral; clicar filtra o quadro, `BoardFilter.label`).
+  Etiquetas automáticas: `LabelRule` (`model.rs`), `Manager::label_rules`/`set_label_rules` (chave
+  `label_rules` em `settings`), aplicadas no `submit_inner` só sem pai; UI em `LabelRulesSettings`.
 - Tarefa encadeada: `TaskSpec.after`; `Runner::wait_dependency` espera a anterior concluir (bus +
   checagem a cada 2 s) antes da fila; se ela falhar, a tarefa é cancelada sem abrir a CLI.
 - Fila por projeto: com `Limits.max_running` (`AV_MAX_RUNNING`), `Runner::run` espera uma vaga

@@ -427,6 +427,20 @@ pub fn normalize_labels(labels: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// Regra de etiqueta automática: a tarefa enviada pelo usuário ganha `label` quando todas as
+/// condições presentes casam. O texto é comparado sem acento e sem maiúsculas; `project` é a
+/// pasta de um projeto (vale para ela e as subpastas).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LabelRule {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_contains: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentKind>,
+}
+
 /// Evento normalizado, independente da CLI que o produziu.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
