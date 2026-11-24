@@ -235,6 +235,11 @@ minúsculas, sem repetir, até 10 por tarefa e 32 caracteres cada, só com letra
 `.`. Aparecem nos cartões do quadro e na lateral; clicar numa etiqueta do cartão filtra o quadro por
 ela, e o filtro **Etiqueta** volta a mostrar tudo. Reenviar uma tarefa leva as etiquetas junto.
 
+Na lateral, além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas** restringem as tarefas
+de cada projeto (a escolha fica em `av.sidebar`). O título da janela mostra quantas tarefas rodam e
+quantas falharam desde a última vez que você olhou, ex. `(2 ▶ · 1 ✕) agent-vision` (desligue em
+**Configurações → Geral**). **Exportar → Copiar link** copia o endereço da tarefa.
+
 **Editar e reenviar**, numa tarefa parada, abre o **Delegar tarefa** preenchido com o prompt,
 agent, preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes
 de enviar como tarefa nova (o **Reenviar** continua mandando igual, sem abrir o diálogo).
