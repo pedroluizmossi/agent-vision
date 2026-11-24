@@ -51,13 +51,20 @@ test("padrões do projeto são salvos na visão do projeto", async () => {
         { ref: "Agent", action: "setValue", args: ["codex"] },
         { ref: "Autonomia", action: "setValue", args: ["read_only"] },
         { ref: "Isolar numa worktree", action: "setValue", args: ["yes"] },
+        { ref: "Teto de gasto diário (US$)", action: "setValue", args: ["abc"] },
       ],
     });
     expect(result.ok, result.error?.message).toBe(true);
   });
+  // Valor inválido trava o salvar.
+  expect(screen.getByRole("button", { name: "Salvar padrões" })).toHaveProperty("disabled", true);
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Teto de gasto diário (US$)", action: "setValue", args: ["2,5"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
   fireEvent.click(screen.getByRole("button", { name: "Salvar padrões" }));
   await waitFor(() =>
-    expect(update).toHaveBeenCalledWith("p1", { defaults: { agent: "codex", autonomy: "read_only", isolated: true } }),
+    expect(update).toHaveBeenCalledWith("p1", { defaults: { agent: "codex", autonomy: "read_only", isolated: true, max_daily_cost: 2.5 } }),
   );
 });
 

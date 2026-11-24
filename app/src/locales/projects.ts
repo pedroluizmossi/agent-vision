@@ -1,4 +1,7 @@
 export const en = {
+  "projectDefaults.dailyCap": "Daily spending cap (US$)",
+  "projectDefaults.noCap": "No cap",
+  "projectDefaults.dailyCapHint": "Once the project's tasks spend this in the last 24 h, new tasks you send here are refused (subtasks follow their tree's cap).",
   "delegate.timeout": "Time limit",
   "delegate.timeoutHint": "Past this time in a turn, the CLI is closed and the task fails. Avoids a stuck agent running forever.",
   "preview.title": "What the agent will receive",
@@ -375,6 +378,9 @@ export const en = {
 };
 
 export const pt = {
+  "projectDefaults.dailyCap": "Teto de gasto diário (US$)",
+  "projectDefaults.noCap": "Sem teto",
+  "projectDefaults.dailyCapHint": "Quando as tarefas do projeto gastarem isso nas últimas 24 h, as tarefas novas que você enviar aqui são recusadas (subtarefas seguem o teto da árvore).",
   "delegate.timeout": "Tempo máximo",
   "delegate.timeoutHint": "Passado esse tempo num turno, a CLI é encerrada e a tarefa falha. Evita um agent travado rodando para sempre.",
   "preview.title": "O que o agent vai receber",

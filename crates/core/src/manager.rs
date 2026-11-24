@@ -411,6 +411,23 @@ impl Manager {
     }
 
     /// Gasto somado das tarefas criadas nas últimas 24 horas.
+    /// O projeto mais específico que contém a pasta.
+    fn project_for(&self, cwd: &str) -> Result<Option<Project>> {
+        Ok(self
+            .projects()?
+            .into_iter()
+            .filter(|p| {
+                let root = p.path.trim_end_matches('/');
+                cwd == root || cwd.starts_with(&format!("{root}/"))
+            })
+            .max_by_key(|p| p.path.len()))
+    }
+
+    /// Gasto das últimas 24 h dentro da pasta do projeto.
+    pub fn project_spent_last_day(&self, project: &Project) -> Result<f64> {
+        Ok(self.inner.store.cost_since_in(Utc::now() - chrono::Duration::hours(24), &project.path)?)
+    }
+
     pub fn spent_last_day(&self) -> Result<f64> {
         Ok(self.inner.store.cost_since(Utc::now() - chrono::Duration::hours(24))?)
     }
@@ -1108,6 +1125,9 @@ impl Manager {
             if defaults.autonomy == Some(Autonomy::Full) {
                 return Err(ManagerError::Invalid("autonomia total não pode ser padrão do projeto".into()));
             }
+            if defaults.max_daily_cost.is_some_and(|max| !max.is_finite() || max <= 0.0) {
+                return Err(ManagerError::Invalid("o teto diário do projeto precisa ser maior que zero".into()));
+            }
             project.defaults = defaults;
         }
         self.inner.store.update_project(&project)?;
@@ -1553,6 +1573,19 @@ impl Manager {
             if spent >= max {
                 return Err(ManagerError::Invalid(format!(
                     "o teto de gasto diário de US$ {max:.2} foi atingido (US$ {spent:.2} nas últimas 24 h)"
+                )));
+            }
+        }
+        // Teto diário do projeto (o mais específico que contém a pasta), também só para o usuário.
+        if parent.is_none()
+            && let Some(project) = self.project_for(&spec.cwd)?
+            && let Some(max) = project.defaults.max_daily_cost
+        {
+            let spent = self.project_spent_last_day(&project)?;
+            if spent >= max {
+                return Err(ManagerError::Invalid(format!(
+                    "o teto diário do projeto {} (US$ {max:.2}) foi atingido (US$ {spent:.2} nas últimas 24 h)",
+                    project.name
                 )));
             }
         }
