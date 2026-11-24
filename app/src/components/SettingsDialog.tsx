@@ -27,7 +27,7 @@ import {
 import { AGENT_LABEL, DAEMON_ADDR, api, isAgentKind, type AgentKind, type IntegrationSettings } from "@/api";
 import { useAgentVersion, useAgents, useIntegrationSettings, useSaveIntegrationSettings, useSystem } from "@/lib/daemon";
 import { IntegrationsSettings } from "./IntegrationsSettings";
-import { cost, dateTime } from "@/lib/format";
+import { cost, dateTime, money } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { notifyTest } from "@/lib/notify";
 import { AgentChip } from "./StatusBadge";
@@ -455,6 +455,11 @@ function SystemPanel({ active }: { active: boolean }) {
             <Row label={t("settings.system.maxActive")}>{limits.max_active}</Row>
             <Row label={t("settings.system.maxCost")}>
               {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
+            </Row>
+            <Row label={t("settings.system.maxDailyCost")}>
+              {limits.max_daily_cost != null
+                ? t("settings.system.dailySpent", { spent: money(info.spent_last_day ?? 0), max: money(limits.max_daily_cost) })
+                : t("settings.system.noLimit")}
             </Row>
             <Row label={t("settings.system.maxRunning")}>
               {limits.max_running != null ? limits.max_running : t("settings.system.noLimit")}

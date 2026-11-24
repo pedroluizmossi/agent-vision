@@ -67,3 +67,29 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   await waitFor(() => expect(usage).toHaveBeenCalledWith(7));
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ period: 7, group: "agent" });
 });
+
+test("com teto diário, a tela de uso mostra quanto já foi gasto nas últimas 24 h", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue([]);
+  vi.spyOn(api, "system").mockResolvedValue({
+    version: "0.1.0", addr: "127.0.0.1:7317", pid: 1, executable: null, started_at: "2026-11-24T00:00:00Z",
+    db_path: "/x.db", worktrees: "/w", mcp_url: null,
+    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: null, max_daily_cost: 5 },
+    spent_last_day: 6.5,
+  } as never);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  const meter = await screen.findByRole("meter", { name: "Teto de gasto diário (últimas 24 h)" });
+  expect(meter.getAttribute("aria-valuenow")).toBe("5");
+  expect(screen.getByText(/6,50 de US\$\s5,00/)).toBeTruthy();
+});

@@ -304,7 +304,9 @@ export interface SystemInfo {
   worktrees: string;
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;
-  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null };
+  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null };
+  /** Gasto das tarefas criadas nas últimas 24 h. */
+  spent_last_day?: number | null;
 }
 
 export interface AgentInfo {

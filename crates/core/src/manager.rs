@@ -100,11 +100,15 @@ pub struct Limits {
     /// esperam na fila, na ordem de envio. `None`: sem limite.
     #[serde(default)]
     pub max_running: Option<usize>,
+    /// Gasto somado das tarefas criadas nas últimas 24 h a partir do qual novos envios do usuário
+    /// são recusados (`AV_MAX_DAILY_COST`, em dólares). `None`: sem teto.
+    #[serde(default)]
+    pub max_daily_cost: Option<f64>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None }
+        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None }
     }
 }
 
@@ -119,6 +123,7 @@ impl Limits {
             max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active),
             max_cost: var("AV_MAX_TREE_COST"),
             max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
+            max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
         }
     }
 }
@@ -357,6 +362,11 @@ impl Manager {
             .filter(|r| r.task.spec.cwd == root || r.task.spec.cwd.starts_with(&prefix))
             .take(limit)
             .collect())
+    }
+
+    /// Gasto somado das tarefas criadas nas últimas 24 horas.
+    pub fn spent_last_day(&self) -> Result<f64> {
+        Ok(self.inner.store.cost_since(Utc::now() - chrono::Duration::hours(24))?)
     }
 
     /// Uso dos últimos `days` dias (contando hoje) no fuso do cliente.
@@ -1189,6 +1199,17 @@ impl Manager {
             .map_err(anyhow::Error::from)?
             .display()
             .to_string();
+        // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
+        if parent.is_none()
+            && let Some(max) = self.inner.limits.max_daily_cost
+        {
+            let spent = self.spent_last_day()?;
+            if spent >= max {
+                return Err(ManagerError::Invalid(format!(
+                    "o teto de gasto diário de US$ {max:.2} foi atingido (US$ {spent:.2} nas últimas 24 h)"
+                )));
+            }
+        }
         if spec.repeat_daily && spec.start_at.is_none() {
             return Err(ManagerError::Invalid("repetir todo dia precisa de um horário".into()));
         }

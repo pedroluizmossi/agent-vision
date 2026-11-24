@@ -560,6 +560,7 @@ CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambien
 | `AV_MAX_SUBTASKS`     | `4` subtarefas rodando ao mesmo tempo, por árvore |
 | `AV_MAX_TREE_COST`    | (vazio; teto em dólares do custo somado da árvore para continuar delegando) |
 | `AV_MAX_RUNNING`      | (vazio = sem limite; tarefas do usuário rodando ao mesmo tempo por projeto, as demais esperam na fila em ordem de envio) |
+| `AV_MAX_DAILY_COST`   | (vazio = sem teto; em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h já custaram isso. Aparece em **Sistema** e numa barra na tela **Uso**) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
 | `AV_OMP_BIN`          | `omp` no PATH                                |

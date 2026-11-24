@@ -273,6 +273,15 @@ impl Store {
     }
 
     /// Contagem por status do que o filtro deixa passar; `status` e `review` do filtro são ignorados.
+    /// Custo somado das tarefas criadas a partir de `since`.
+    pub fn cost_since(&self, since: DateTime<Utc>) -> anyhow::Result<f64> {
+        Ok(self.conn().query_row(
+            "SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)",
+            [since.to_rfc3339()],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Uso por dia (no fuso `tz_offset_minutes` em relação ao UTC), agent, modelo e pasta, das
     /// tarefas criadas a partir de `since`.
     pub fn usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<UsageRow>> {

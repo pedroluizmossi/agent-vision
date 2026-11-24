@@ -1075,3 +1075,33 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
 fn manager_with_store(store: Store, bin: PathBuf) -> Manager {
     Manager::with_binaries(store, HashMap::from([(AgentKind::ClaudeCode, bin)])).unwrap()
 }
+
+#[tokio::test]
+async fn teto_diario_recusa_envios_do_usuario_depois_de_atingido() {
+    let store = Store::in_memory().unwrap();
+    let mut spent: av_core::Task = serde_json::from_value(serde_json::json!({
+        "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "cara", "cwd": "/tmp", "status": "completed",
+        "created_at": chrono::Utc::now().to_rfc3339(), "started_at": null, "finished_at": null, "exit_code": 0,
+        "session_id": null, "cost_usd": 1.5, "summary": null, "retry_of": null
+    }))
+    .unwrap();
+    store.save_task(&spent).unwrap();
+    // Uma tarefa de ontem não conta.
+    spent.id = Uuid::new_v4();
+    spent.created_at = chrono::Utc::now() - chrono::Duration::hours(30);
+    spent.cost_usd = Some(100.0);
+    store.save_task(&spent).unwrap();
+    let bins = HashMap::from([(AgentKind::ClaudeCode, fake_claude("true"))]);
+    let limits = av_core::Limits { max_daily_cost: Some(2.0), ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(store, bins.clone(), limits).unwrap();
+    assert!((mgr.spent_last_day().unwrap() - 1.5).abs() < 1e-9);
+    assert!(mgr.submit(spec()).is_ok());
+
+    let low = av_core::Limits { max_daily_cost: Some(1.0), ..av_core::Limits::default() };
+    let store = Store::in_memory().unwrap();
+    spent.created_at = chrono::Utc::now();
+    store.save_task(&spent).unwrap();
+    let capped = Manager::with_limits(store, bins, low).unwrap();
+    let err = capped.submit(spec()).unwrap_err().to_string();
+    assert!(err.contains("teto de gasto diário"), "{err}");
+}
