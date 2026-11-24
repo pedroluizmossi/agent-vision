@@ -815,6 +815,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
 
           <EstimateHint
             enabled={open}
+            timeoutSecs={timeout * 60}
             query={{ agent, model, preset_id: preset?.id ?? null, project: projectId }}
           />
 

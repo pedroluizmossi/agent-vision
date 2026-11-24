@@ -5,7 +5,7 @@ import { elapsed, money } from "@/lib/format";
 import { useEstimate } from "@/lib/estimate";
 
 /** Linha discreta com o custo e a duração típicos das tarefas parecidas. Some sem amostras suficientes. */
-export function EstimateHint({ query, enabled }: { query: EstimateQuery; enabled: boolean }) {
+export function EstimateHint({ query, enabled, timeoutSecs = 0 }: { query: EstimateQuery; enabled: boolean; timeoutSecs?: number }) {
   const { t } = useTranslation();
   const estimate = useEstimate(query, enabled);
   if (!estimate) return null;
@@ -25,10 +25,19 @@ export function EstimateHint({ query, enabled }: { query: EstimateQuery; enabled
     rate: Math.round((estimate.success_rate ?? 0) * 100),
   });
 
+  // O tempo máximo escolhido costuma cortar a tarefa quando fica abaixo da duração típica (p90).
+  const tight = timeoutSecs > 0 && estimate.duration_p90_s != null && estimate.duration_p90_s > timeoutSecs;
   return (
-    <p role="status" className="text-muted-fg flex items-center justify-end gap-1.5 text-xs" title={t(`estimate.basis.${estimate.basis}`)}>
-      <GaugeIcon aria-hidden className="size-3.5 shrink-0" />
-      <span>{summary ? t("estimate.line", { summary, samples }) : samples}</span>
-    </p>
+    <>
+      <p role="status" className="text-muted-fg flex items-center justify-end gap-1.5 text-xs" title={t(`estimate.basis.${estimate.basis}`)}>
+        <GaugeIcon aria-hidden className="size-3.5 shrink-0" />
+        <span>{summary ? t("estimate.line", { summary, samples }) : samples}</span>
+      </p>
+      {tight && (
+        <p role="status" className="text-failed text-right text-xs">
+          {t("estimate.timeoutTight", { duration: duration(estimate.duration_p90_s) })}
+        </p>
+      )}
+    </>
   );
 }
