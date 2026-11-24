@@ -230,7 +230,7 @@ anterior de mesmo tamanho (verde quando melhorou, vermelha quando piorou). Abaix
 num minigráfico, uma tabela por agent e modelo (tarefas, sucesso, custo e duração mediana, ordenável
 por coluna) e as **Falhas recentes**, até cinco, com a causa provável quando o daemon a reconheceu.
 Tarefas e custo vêm de `GET /api/stats/usage` e cobrem o período inteiro; sucesso, duração e falhas
-usam as tarefas já carregadas no app.
+usam as tarefas já carregadas no app. **Copiar em Markdown** leva os números e a tabela por agent e modelo para colar num status ou numa issue.
 
 **Todas as tarefas** (`#/tasks`, pela paleta de comandos) é uma tabela com data, estado, agent, tempo e
 custo, ordenável por coluna (a ordem fica em `av.taskTable`), com as subtarefas opcionais e

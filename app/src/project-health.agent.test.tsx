@@ -122,6 +122,14 @@ test("a saúde do projeto mostra números, comparação, agents, falhas e custo 
   expect(failures.getByText("Problema de rede.")).toBeTruthy();
   expect(failures.getByRole("link", { name: "rodar a migração" })).toBeTruthy();
   expect(failures.queryByText("de outro projeto")).toBeNull();
+
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  fireEvent.click(section.getByRole("button", { name: "Copiar em Markdown" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalled());
+  const md = writeText.mock.calls[0][0] as string;
+  expect(md).toMatch(/^## .+: últimos 7 dias\n\n- Tarefas: /);
+  expect(md).toContain("| Agent e modelo |");
 });
 
 test("sem tarefas no período, a saúde avisa e não compara", async () => {
