@@ -1427,13 +1427,9 @@ impl Manager {
         Ok(())
     }
 
-    fn submit_inner(
-        &self,
-        mut spec: TaskSpec,
-        retry_of: Option<Uuid>,
-        parent: Option<&Task>,
-        resume: Option<String>,
-    ) -> Result<Task> {
+    /// O que o envio faz com o pedido antes de abrir a CLI: copia o preset, acrescenta critérios
+    /// e instruções do projeto, normaliza a pasta. Usado no envio e na prévia.
+    fn prepare_spec(&self, mut spec: TaskSpec) -> Result<TaskSpec> {
         if spec.prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
         }
@@ -1498,6 +1494,34 @@ impl Manager {
                 None => block,
             });
         }
+        Ok(spec)
+    }
+
+    /// Como a tarefa seria enviada, sem criar nada: as instruções finais e o comando da CLI.
+    pub fn preview(&self, spec: TaskSpec) -> Result<crate::model::TaskPreview> {
+        let spec = self.prepare_spec(spec)?;
+        let program = self
+            .resolve_binary(spec.agent)
+            .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
+        let invocation = adapters::build_invocation(&spec, program, &Turn::first(&spec));
+        Ok(crate::model::TaskPreview {
+            instructions: spec.instructions.clone(),
+            role: spec.role.clone(),
+            cwd: spec.cwd.clone(),
+            program: invocation.program.display().to_string(),
+            args: invocation.args,
+            stdin: invocation.stdin,
+        })
+    }
+
+    fn submit_inner(
+        &self,
+        spec: TaskSpec,
+        retry_of: Option<Uuid>,
+        parent: Option<&Task>,
+        resume: Option<String>,
+    ) -> Result<Task> {
+        let spec = self.prepare_spec(spec)?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
         if parent.is_none()
             && let Some(max) = self.inner.limits.max_daily_cost

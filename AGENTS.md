@@ -76,7 +76,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   (`create_preset`, `update_preset`, `delete_preset`); `presets.rs` só traz os exemplos gravados
   uma vez num banco novo. **A tarefa copia o preset no envio** (`submit_inner` preenche `role`,
   `instructions`, `delegates_to` e `max_cost_usd` a partir de `TaskSpec.preset_id`, e acrescenta
-  `Project.instructions` do projeto mais específico que contém a pasta), então
+  `Project.instructions` do projeto mais específico que contém a pasta; tudo isso fica em
+  `prepare_spec`, que também serve a prévia `Manager::preview`/`POST /api/tasks/preview`), então
   editar um preset nunca muda tarefas existentes. `adapters.rs` leva as instruções (`persona`)
   e o teto (`Turn.budget_usd`) para cada CLI.
 - `template_vars.rs`: variáveis `{{nome}}` dos modelos (`run_template` recebe os valores; o app repete a

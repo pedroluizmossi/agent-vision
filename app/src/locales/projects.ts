@@ -1,4 +1,10 @@
 export const en = {
+  "preview.title": "What the agent will receive",
+  "preview.instructions": "System instructions (preset, acceptance criteria and project)",
+  "preview.none": "None.",
+  "preview.command": "Command, in {{cwd}}",
+  "preview.commandLabel": "Command of the CLI",
+  "preview.error": "Could not build the preview.",
   "sidebar.oldSessionsHidden_one": "{{count, number}} session older than {{days}} days hidden",
   "sidebar.oldSessionsHidden_other": "{{count, number}} sessions older than {{days}} days hidden",
   "exportTasks.button": "Export tasks (CSV)",
@@ -367,6 +373,12 @@ export const en = {
 };
 
 export const pt = {
+  "preview.title": "O que o agent vai receber",
+  "preview.instructions": "Instruções de sistema (preset, critérios de aceite e projeto)",
+  "preview.none": "Nenhuma.",
+  "preview.command": "Comando, em {{cwd}}",
+  "preview.commandLabel": "Comando da CLI",
+  "preview.error": "Não deu para montar a prévia.",
   "sidebar.oldSessionsHidden_one": "{{count, number}} sessão com mais de {{days}} dias escondida",
   "sidebar.oldSessionsHidden_many": "{{count, number}} sessões com mais de {{days}} dias escondidas",
   "sidebar.oldSessionsHidden_other": "{{count, number}} sessões com mais de {{days}} dias escondidas",

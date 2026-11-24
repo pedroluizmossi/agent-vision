@@ -282,6 +282,10 @@ sessão com uma mensagem pedindo para seguir.
 agent, preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes
 de enviar como tarefa nova (o **Reenviar** continua mandando igual, sem abrir o diálogo).
 
+**O que o agent vai receber**, no fim do Delegar, pede ao daemon a prévia do envio sem criar nada: as
+instruções de sistema finais (preset, critérios de aceite e instruções do projeto) e o comando da CLI
+com os argumentos.
+
 **Critérios de aceite** (um por linha, opcional) vão para as instruções do agent, que deve terminar
 dizendo como atendeu cada um, e para a revisão automática, que confere critério por critério. A tela
 da tarefa mostra a lista.
@@ -602,6 +606,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/config/export`           | presets, modelos e configurações dos projetos num JSON portátil `{version, presets, templates, projects}` |
 | POST   | `/config/import`           | importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}` |
 | GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
+| POST   | `/tasks/preview`           | mesmo corpo de `POST /tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin}` |
 | POST   | `/tasks/cancel-all`        | cancela as tarefas ativas do usuário `{project?}` (com subtarefas) → `{cancelled}` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |
 | GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |

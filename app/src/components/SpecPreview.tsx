@@ -1,0 +1,46 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { api, type TaskPreview, type TaskSpec } from "@/api";
+
+/** Mostra o que o agent vai receber (instruções finais e comando da CLI), pedido ao daemon ao abrir. */
+export function SpecPreview({ spec, disabled }: { spec: () => TaskSpec; disabled: boolean }) {
+  const { t } = useTranslation();
+  const [preview, setPreview] = useState<TaskPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = async () => {
+    setError(null);
+    try {
+      setPreview(await api.previewTask(spec()));
+    } catch (e) {
+      setPreview(null);
+      setError(e instanceof Error ? e.message : t("preview.error"));
+    }
+  };
+  return (
+    <Collapsible onOpenChange={(open) => open && void load()}>
+      <CollapsibleTrigger disabled={disabled} className="h-auto border-0 bg-transparent px-0 text-sm">
+        {t("preview.title")}
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="mt-2 flex flex-col gap-2 text-xs">
+        {error && <p role="alert" className="text-failed">{error}</p>}
+        {preview && (
+          <>
+            <div>
+              <p className="text-muted-fg mb-1">{t("preview.instructions")}</p>
+              <pre aria-label={t("preview.instructions")} className="border-line bg-muted max-h-48 overflow-auto rounded-md border p-2 whitespace-pre-wrap">
+                {preview.instructions ?? t("preview.none")}
+              </pre>
+            </div>
+            <div>
+              <p className="text-muted-fg mb-1">{t("preview.command", { cwd: preview.cwd })}</p>
+              <pre aria-label={t("preview.commandLabel")} className="border-line bg-muted max-h-32 overflow-auto rounded-md border p-2 whitespace-pre-wrap">
+                {[preview.program, ...preview.args.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a))].join(" ")}
+              </pre>
+            </div>
+          </>
+        )}
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
