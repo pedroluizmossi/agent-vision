@@ -31,6 +31,7 @@ import { useProjectSessions, type LocalSession } from "@/lib/sessions";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
+import { LabelList } from "./TaskLabels";
 
 export function applyFilter(tasks: Task[], filter: Filter): Task[] {
   if (filter === "active") return tasks.filter((t) => !isTerminal(t.status));
@@ -541,6 +542,7 @@ function TaskItems({ tasks, label, stateKey }: { tasks: Task[]; label: string; s
                   <StatusBadge status={t.status} />
                 </span>{" "}
                 <span className="text-muted-fg line-clamp-2 text-sm leading-snug">{t.prompt}</span>{" "}
+                <LabelList labels={t.labels} />{" "}
                 <span className="text-muted-fg flex items-center gap-2 text-xs">
                   <AgentChip agent={t.agent} />{" "}
                   {t.parent_id && (

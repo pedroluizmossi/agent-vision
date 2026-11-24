@@ -176,6 +176,12 @@ O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto, na l
 **Anotações**, na tela da tarefa, você guarda decisões e o que falta; elas ficam no daemon, valem com
 a tarefa rodando e não vão para o agent.
 
+**Etiquetas** livres (`bug`, `sprint-12`, `refactor`) organizam o trabalho por tema ou sprint: na
+tela da tarefa, digite e tecle Enter (as que já existem aparecem como sugestão). Elas viram
+minúsculas, sem repetir, até 10 por tarefa e 32 caracteres cada, só com letras, números, `-`, `_` e
+`.`. Aparecem nos cartões do quadro e na lateral; clicar numa etiqueta do cartão filtra o quadro por
+ela, e o filtro **Etiqueta** volta a mostrar tudo. Reenviar uma tarefa leva as etiquetas junto.
+
 **Editar e reenviar**, numa tarefa parada, abre o **Delegar tarefa** preenchido com o prompt,
 agent, preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes
 de enviar como tarefa nova (o **Reenviar** continua mandando igual, sem abrir o diálogo).
@@ -466,7 +472,8 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar) |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | POST   | `/tasks/{id}/source/comment` | comenta `{body}` na issue/work item de onde a tarefa saiu (`gh`/`az`) |
-| POST   | `/tasks/{id}/annotate`     | fixa/desafixa e anota a tarefa `{pinned?, notes?}` (as anotações não vão para o agent) |
+| POST   | `/tasks/{id}/annotate`     | fixa/desafixa, anota e etiqueta a tarefa `{pinned?, notes?, labels?}` (as anotações não vão para o agent; `labels` substitui a lista, normalizada) |
+| GET    | `/labels`                  | etiquetas em uso, das mais usadas às menos: `[{label, count}]` |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
 | GET    | `/tasks/{id}/export?tools=&thinking=` | a conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não) |
 | POST   | `/sessions/{agent}/{id}/continue` | continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?}`, retomando a sessão no primeiro turno |
@@ -515,6 +522,7 @@ Filtros de `/tasks` e `/tasks/counts`, todos opcionais:
 - `q`: trecho do prompt ou da função, sem diferenciar maiúsculas.
 - `since`: data RFC 3339; esconde as tarefas paradas que terminaram antes (as ativas e as que
   aguardam revisão sempre aparecem).
+- `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
 
 ### Segurança
 
