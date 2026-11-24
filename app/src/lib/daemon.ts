@@ -9,7 +9,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { notifyTaskFinished } from "@/lib/notify";
+import { notifyCostAlert, notifyTaskFinished } from "@/lib/notify";
 import {
   ApiError,
   api,
@@ -407,6 +407,7 @@ export function useDaemonSync(): Connection {
           upsertTask(qc, bus.data);
           // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
           if (before && !isTerminal(before.status)) notifyTaskFinished(bus.data);
+          if (before) notifyCostAlert(bus.data, before.cost_usd);
         }
         else if (bus.kind === "task_event") appendEvent(qc, bus.data);
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);

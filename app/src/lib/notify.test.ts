@@ -140,3 +140,26 @@ describe("migração das configurações", () => {
     expect(loadUserSettings()).toMatchObject({ notifyChannel: "both", notifySound: false, notifyFailed: true });
   });
 });
+
+test("alerta de custo só dispara na passagem do limite e respeita o canal", async () => {
+  const { crossedCost, notifyCostAlert } = await import("@/lib/notify");
+  expect(crossedCost(0.5, 1.2, 1)).toBe(true);
+  expect(crossedCost(1.2, 1.5, 1)).toBe(false);
+  expect(crossedCost(null, 0.9, 1)).toBe(false);
+  expect(crossedCost(0.5, 2, null)).toBe(false);
+
+  const { toast } = await import("@ui-sdk/react/toast");
+  const info = vi.spyOn(toast, "info");
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  localStorage.setItem("av.settings", JSON.stringify({ costAlertUsd: 1, notifyChannel: "app" }));
+  const task = { id: "t", agent: "codex", prompt: "migrar o banco", role: null, cost_usd: 1.25 } as never;
+  notifyCostAlert(task, 0.8);
+  expect(info).toHaveBeenCalledTimes(1);
+  expect(info.mock.calls[0][1]).toEqual({ description: "migrar o banco" });
+  notifyCostAlert(task, 1.1);
+  expect(info).toHaveBeenCalledTimes(1);
+  localStorage.setItem("av.settings", JSON.stringify({ costAlertUsd: 1, notifications: false }));
+  notifyCostAlert(task, 0.2);
+  expect(info).toHaveBeenCalledTimes(1);
+  localStorage.clear();
+});

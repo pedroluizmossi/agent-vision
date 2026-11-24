@@ -257,6 +257,7 @@ test("a aba Notificações salva quais eventos avisam, onde, o som e testa o avi
 
   fireEvent.click(dialog.getByRole("button", { name: "Testar notificação" }));
   expect(success).toHaveBeenCalledWith("Notificação de teste", expect.anything());
+  fireEvent.change(dialog.getByRole("spinbutton", { name: "Avisar quando uma tarefa passar de (US$)" }), { target: { value: "2.5" } });
 
   fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
@@ -269,5 +270,6 @@ test("a aba Notificações salva quais eventos avisam, onde, o som e testa o avi
     notifySubtasks: true,
     notifyChannel: "app",
     notifySound: true,
+    costAlertUsd: 2.5,
   });
 });
