@@ -37,7 +37,7 @@ function makeTask(id: string, status: Task["status"], extra: Partial<Task> = {})
 }
 
 const running = makeTask("migrador", "running");
-const failed = makeTask("testador", "failed", { summary: "os testes quebraram" });
+const failed = makeTask("testador", "failed", { summary: "os testes quebraram", failure: "rate_limit" });
 const completed = makeTask("revisor", "completed", { summary: "tudo certo", cost_usd: 0.5 });
 const retriedFailure = makeTask("antiga", "failed");
 const retry = makeTask("refeita", "completed", { retry_of: retriedFailure.id, cost_usd: 0.25 });
@@ -239,6 +239,7 @@ test("o quadro separa Em revisão e pede cada coluna filtrada ao daemon", async 
   expect(column("Em revisão").getAllByRole("listitem")).toHaveLength(1);
   expect(column("Em revisão").getByRole("link", { name: "isolada" })).toBeTruthy();
   expect(column("Falhou").getAllByRole("listitem")).toHaveLength(2);
+  expect(column("Falhou").getByText("Limite de uso atingido.")).toBeTruthy();
   expect(column("Concluída").getAllByRole("listitem")).toHaveLength(3);
   expect(column("Concluída").queryByRole("link", { name: "isolada" })).toBeNull();
   expect(column("Na fila").queryAllByRole("listitem")).toHaveLength(0);
