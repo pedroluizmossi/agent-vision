@@ -3,9 +3,11 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Input } from "@ui-sdk/react/input";
 import { SearchIcon } from "lucide-react";
-import { useSearch } from "@/lib/daemon";
+import { useProjects, useSearch } from "@/lib/daemon";
 import { snippetParts } from "@/lib/search";
-import { relative, shortId } from "@/lib/format";
+import { useSessionSearch } from "@/lib/sessions";
+import { basename, relative, shortId } from "@/lib/format";
+import type { Project } from "@/api";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 
 const KNOWN_KINDS = ["task", "user_message", "message", "result", "error", "tool_call"];
@@ -24,6 +26,9 @@ export function SearchView({ q }: { q: string }) {
   const search = useSearch(q);
   const results = search.data ?? [];
   const now = Date.now();
+  const { data: projects = [] } = useProjects();
+  const sessionSearch = useSessionSearch(q);
+  const sessionHits = sessionSearch.data ?? [];
 
   return (
     <section className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-6 md:px-8">
@@ -65,17 +70,63 @@ export function SearchView({ q }: { q: string }) {
                   <span className="bg-muted shrink-0 rounded-sm px-1.5 py-px">
                     {t(`search.kind.${KNOWN_KINDS.includes(hit.kind) ? hit.kind : "other"}`)}
                   </span>
-                  <span className="min-w-0 break-words">
-                    {snippetParts(hit.snippet).map((part, i) =>
-                      part.match ? <mark key={i} className="bg-primary/20 text-fg rounded-sm">{part.text}</mark> : <span key={i}>{part.text}</span>,
-                    )}
-                  </span>
+                  <Snippet text={hit.snippet} />
                 </span>
               ))}
             </Link>
           </li>
         ))}
       </ul>
+      {q.trim() && projects.length > 0 && (
+        <section aria-labelledby="search-sessions" className="flex flex-col gap-2">
+          <h2 id="search-sessions" className="text-base font-semibold">{t("search.sessions.title")}</h2>
+          <p className="text-muted-fg text-xs">{t("search.sessions.hint")}</p>
+          {sessionSearch.isError && <p role="alert" className="text-failed text-sm">{t("search.sessions.error")}</p>}
+          {sessionSearch.isSuccess && (
+            <p role="status" className="text-muted-fg text-sm">{t("search.sessions.count", { count: sessionHits.length })}</p>
+          )}
+          <ul aria-label={t("search.sessions.results")} className="flex flex-col gap-2">
+            {sessionHits.map(({ session, snippets }) => (
+              <li key={`${session.agent}:${session.id}`}>
+                <Link
+                  to="/sessions/$agent/$sessionId"
+                  params={{ agent: session.agent, sessionId: session.id }}
+                  className="border-line hover:bg-muted flex flex-col gap-2 rounded-lg border px-4 py-3 text-sm no-underline"
+                >
+                  <span className="flex flex-wrap items-center gap-2">
+                    <AgentChip agent={session.agent} />
+                    <span className="min-w-0 flex-1 truncate font-medium">{session.title ?? t("search.sessions.untitled")}</span>
+                    {session.cwd && <span className="text-muted-fg truncate text-xs">{projectName(projects, session.cwd)}</span>}
+                    <span className="text-muted-fg text-xs">{relative(new Date(session.updated_at_ms).toISOString(), now)}</span>
+                  </span>
+                  {snippets.map((snippet, i) => (
+                    <span key={i} className="text-muted-fg flex text-xs">
+                      <Snippet text={snippet} />
+                    </span>
+                  ))}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </section>
   );
+}
+
+function Snippet({ text }: { text: string }) {
+  return (
+    <span className="min-w-0 break-words">
+      {snippetParts(text).map((part, i) =>
+        part.match ? <mark key={i} className="bg-primary/20 text-fg rounded-sm">{part.text}</mark> : <span key={i}>{part.text}</span>,
+      )}
+    </span>
+  );
+}
+
+/** Nome do projeto cadastrado mais específico que contém a pasta da sessão. */
+function projectName(projects: Project[], cwd: string): string {
+  const inside = projects.filter((p) => cwd === p.path || cwd.startsWith(`${p.path.replace(/\/+$/, "")}/`));
+  const project = inside.sort((a, b) => b.path.length - a.path.length)[0];
+  return project?.name ?? basename(cwd);
 }

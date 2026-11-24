@@ -202,6 +202,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/sessions", get(list_sessions))
+        .route("/api/sessions/search", get(search_sessions))
         .route("/api/sessions/{agent}/{id}", get(session_conversation))
         .route("/api/sessions/{agent}/{id}/continue", post(continue_session))
         .route("/api/projects/{id}/base", get(project_file_base))
@@ -630,6 +631,26 @@ async fn list_sessions(State(s): State<AppState>) -> Response {
     let reader = s.sessions.clone();
     match tokio::task::spawn_blocking(move || reader.list(projects)).await {
         Ok(list) => Json(list).into_response(),
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct SessionSearchQuery {
+    q: String,
+    limit: Option<usize>,
+}
+
+/// Busca de texto nas sessões locais das CLIs (títulos e mensagens), só nos projetos cadastrados.
+async fn search_sessions(State(s): State<AppState>, Query(q): Query<SessionSearchQuery>) -> Response {
+    let projects = match project_paths(&s) {
+        Ok(projects) => projects,
+        Err(err) => return manager_error(err),
+    };
+    let reader = s.sessions.clone();
+    let limit = q.limit.unwrap_or(30).min(200);
+    match tokio::task::spawn_blocking(move || reader.search(projects, &q.q, limit)).await {
+        Ok(hits) => Json(hits).into_response(),
         Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
 }
@@ -1078,6 +1099,9 @@ mod tests {
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/search?q=login", None).await, (StatusCode::OK, json!([])));
+        // Sem projetos cadastrados, a busca nas sessões locais nem lê o histórico.
+        assert_eq!(call(&app, Method::GET, "/api/sessions/search?q=login&limit=5", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/sessions/search", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?days=7&tz_offset=-180", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
         let (status, body) = call(&app, Method::POST, "/api/templates", Some(json!({ "name": "", "agent": "codex", "prompt": "x" }))).await;
