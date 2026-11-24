@@ -352,6 +352,18 @@ export interface WebhookSettings {
   subtasks: boolean;
 }
 
+/** Pacote portátil de presets e modelos (`GET /config/export`); o daemon valida na importação. */
+export type ConfigBundle = { version: number; presets: unknown[]; templates: unknown[] };
+
+/** Espelha `ImportReport`. */
+export interface ImportReport {
+  presets_created: number;
+  presets_updated: number;
+  templates_created: number;
+  templates_updated: number;
+  warnings: string[];
+}
+
 /** Espelha `OpenWorktree` e `WorktreeReport`. */
 export interface OpenWorktree {
   task: Task;
@@ -505,6 +517,9 @@ export const api = {
   /** Comenta na issue/work item de onde a tarefa saiu. */
   commentOnSource: (id: string, body: string) =>
     request<{ ok: boolean; url: string }>(`/tasks/${id}/source/comment`, { method: "POST", body: JSON.stringify({ body }) }),
+  exportConfig: () => request<ConfigBundle>("/config/export"),
+  importConfig: (bundle: unknown) =>
+    request<ImportReport>("/config/import", { method: "POST", body: JSON.stringify(bundle) }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>

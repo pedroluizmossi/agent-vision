@@ -95,3 +95,35 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
   expect(await dialog.findByText("Nenhuma tarefa tem worktree aberta.")).toBeTruthy();
   expect(report).toHaveBeenCalledTimes(2);
 });
+
+test("importa presets e modelos de um arquivo JSON e mostra os avisos", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
+  vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
+  const imported = vi.spyOn(api, "importConfig").mockResolvedValue({
+    presets_created: 1, presets_updated: 1, templates_created: 1, templates_updated: 0,
+    warnings: ["modelo Rodar testes: o projeto /x não está cadastrado aqui"],
+  });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Manutenção" }));
+  await dialog.findByRole("button", { name: "Importar arquivo" });
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const file = new File([JSON.stringify({ version: 1, presets: [], templates: [] })], "config.json", { type: "application/json" });
+  fireEvent.change(input, { target: { files: [file] } });
+  await waitFor(() => expect(imported).toHaveBeenCalledWith({ version: 1, presets: [], templates: [] }));
+  expect(await dialog.findByText("Importados 2 presets e 1 modelos.")).toBeTruthy();
+  expect(dialog.getByText(/o projeto \/x não está cadastrado/)).toBeTruthy();
+});
