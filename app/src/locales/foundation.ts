@@ -250,6 +250,15 @@ export const en = {
   "toast.region": "Notifications",
   "toast.close": "Dismiss notification",
   "error.daemonResponse": "The daemon returned status {{status}}.",
+  "shortcuts.boardSection": "On the board",
+  "shortcuts.or": "or",
+  "shortcuts.boardDown": "Next card in the column",
+  "shortcuts.boardUp": "Previous card in the column",
+  "shortcuts.boardLeft": "Column to the left",
+  "shortcuts.boardRight": "Column to the right",
+  "shortcuts.boardOpen": "Open the focused task",
+  "shortcuts.boardSelect": "Select or deselect the focused task",
+  "shortcuts.boardClear": "Clear focus and selection",
 };
 
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
@@ -514,4 +523,13 @@ export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, stri
   "toast.region": "Notificações",
   "toast.close": "Fechar notificação",
   "error.daemonResponse": "O daemon retornou o status {{status}}.",
+  "shortcuts.boardSection": "No quadro",
+  "shortcuts.or": "ou",
+  "shortcuts.boardDown": "Próximo cartão da coluna",
+  "shortcuts.boardUp": "Cartão anterior da coluna",
+  "shortcuts.boardLeft": "Coluna à esquerda",
+  "shortcuts.boardRight": "Coluna à direita",
+  "shortcuts.boardOpen": "Abrir a tarefa em foco",
+  "shortcuts.boardSelect": "Marcar ou desmarcar a tarefa em foco",
+  "shortcuts.boardClear": "Limpar o foco e a seleção",
 };

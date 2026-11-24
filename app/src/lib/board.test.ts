@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Project, Task, TaskEvent } from "@/api";
-import { columnOf, columnQuery, currentActivity, dropAction, matchesBoard, periodStart } from "@/lib/board";
+import { columnOf, columnQuery, currentActivity, dropAction, groupByLabel, matchesBoard, moveCursor, periodStart } from "@/lib/board";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 const nested: Project = { id: "p2", name: "sub", path: "/home/dev/projeto/sub", created_at: "2026-11-24T00:00:00Z" };
@@ -91,4 +91,33 @@ test("a atividade é a ferramenta em uso ou o começo da última mensagem", () =
   expect(currentActivity([start, tool, result])).toEqual({ kind: "tool", text: "Bash · pnpm test" });
   const message = event(4, { type: "message", text: "\nTodos os testes passaram.\nResumo:" });
   expect(currentActivity([start, tool, result, message])).toEqual({ kind: "message", text: "Todos os testes passaram." });
+});
+
+test("agrupar por etiqueta repete a tarefa em cada etiqueta e junta as sem etiqueta no fim", () => {
+  const empty = { queued: [], running: [], review: [], completed: [], failed: [], cancelled: [] };
+  const lanes = groupByLabel({
+    ...empty,
+    running: [task({ id: "a", labels: ["ui", "bug"] })],
+    completed: [task({ id: "b", labels: ["bug"] }), task({ id: "c" }), task({ id: "d", labels: [] })],
+  });
+  expect(lanes.map((lane) => lane.label)).toEqual(["bug", "ui", null]);
+  expect(lanes[0]!.lists).toMatchObject({ running: ["a"], completed: ["b"], queued: [] });
+  expect(lanes[1]!.lists).toMatchObject({ running: ["a"], completed: [] });
+  expect(lanes[2]!.lists).toMatchObject({ running: [], completed: ["c", "d"] });
+  expect(groupByLabel(empty)).toEqual([]);
+});
+
+test("o cursor do quadro anda pelas colunas, pula as vazias e para nas bordas", () => {
+  const grid = [[], ["a", "b", "c"], [], ["d"], ["e", "f"]];
+  expect(moveCursor(grid, null, "down")).toBe("a");
+  expect(moveCursor(grid, "sumiu", "left")).toBe("a");
+  expect(moveCursor(grid, "a", "down")).toBe("b");
+  expect(moveCursor(grid, "c", "down")).toBe("c");
+  expect(moveCursor(grid, "a", "up")).toBe("a");
+  expect(moveCursor(grid, "c", "right")).toBe("d");
+  expect(moveCursor(grid, "d", "right")).toBe("e");
+  expect(moveCursor(grid, "f", "right")).toBe("f");
+  expect(moveCursor(grid, "f", "left")).toBe("d");
+  expect(moveCursor(grid, "a", "left")).toBe("a");
+  expect(moveCursor([[], []], null, "down")).toBeNull();
 });

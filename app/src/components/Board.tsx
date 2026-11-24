@@ -7,7 +7,6 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { Input, InputClear, InputGroup } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { Toggle } from "@ui-sdk/react/toggle";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
 import {
   BrainIcon,
@@ -40,14 +39,21 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import {
   COLUMNS,
   DROP_HINT,
+  GROUPINGS,
   PERIODS,
   columnOf,
   currentActivity,
   dropAction,
+  groupByLabel,
+  moveCursor,
   type BoardFilter,
   type Column,
+  type CursorMove,
+  type Grouping,
   type Period,
 } from "@/lib/board";
+import { isTypingTarget } from "@/lib/commands";
+import { useUserSettings } from "@/lib/settings-context";
 import {
   BOARD_PAGE,
   useBoardColumn,
@@ -82,23 +88,25 @@ const COLUMN_BG: Record<Column, string> = { ...STATUS_BG, review: "bg-primary" }
 interface BoardPrefs {
   agent?: AgentKind;
   period: Period;
-  grouped: boolean;
+  /** Faixas por projeto, por etiqueta ou nenhuma. */
+  groupBy: Grouping;
   /** Colunas recolhidas. */
   collapsed: Column[];
-  /** Faixas de projeto recolhidas, no modo agrupado. */
+  /** Faixas recolhidas: id do projeto, `none`, ou `label:<etiqueta>` e `nolabel` por etiqueta. */
   closedLanes: string[];
 }
 
-const DEFAULT_PREFS: BoardPrefs = { period: "week", grouped: false, collapsed: [], closedLanes: [] };
+const DEFAULT_PREFS: BoardPrefs = { period: "week", groupBy: "none", collapsed: [], closedLanes: [] };
 
 // O que vem do localStorage pode ser de outra versão ou ter sido editado à mão.
-function readPrefs(raw: Partial<BoardPrefs> | null): BoardPrefs {
+// Versões antigas guardavam `grouped: true` para as faixas por projeto.
+function readPrefs(raw: (Partial<BoardPrefs> & { grouped?: unknown }) | null): BoardPrefs {
   const list = <T,>(value: unknown, ok: (v: unknown) => v is T): T[] =>
     Array.isArray(value) ? value.filter(ok) : [];
   return {
     agent: isAgentKind(raw?.agent) ? raw.agent : undefined,
     period: PERIODS.find((p) => p === raw?.period) ?? DEFAULT_PREFS.period,
-    grouped: raw?.grouped === true,
+    groupBy: GROUPINGS.find((g) => g === raw?.groupBy) ?? (raw?.grouped === true ? "project" : DEFAULT_PREFS.groupBy),
     collapsed: list(raw?.collapsed, (v): v is Column => COLUMNS.includes(v as Column)),
     closedLanes: list(raw?.closedLanes, (v): v is string => typeof v === "string"),
   };
@@ -142,7 +150,9 @@ export function Board({ projectId }: { projectId?: string }) {
     () => ({ project: projectId, agent: prefs.agent, q: q || undefined, label, period: prefs.period }),
     [projectId, prefs.agent, prefs.period, q, label],
   );
-  const grouped = !projectId && prefs.grouped;
+  // No quadro de um projeto não há o que separar por projeto.
+  const groupBy: Grouping = projectId && prefs.groupBy === "project" ? "none" : prefs.groupBy;
+  const groupings = GROUPINGS.filter((g) => !(projectId && g === "project"));
   const selection = useSelection();
   const toggleColumn = (column: Column) =>
     update({
@@ -150,6 +160,23 @@ export function Board({ projectId }: { projectId?: string }) {
         ? prefs.collapsed.filter((c) => c !== column)
         : [...prefs.collapsed, column],
     });
+  const lane = (id: string) => ({
+    open: !prefs.closedLanes.includes(id),
+    onOpenChange: (open: boolean) =>
+      update({ closedLanes: open ? prefs.closedLanes.filter((l) => l !== id) : [...prefs.closedLanes, id] }),
+  });
+  // O cartão em foco pelo teclado. Só um id na memória; as colunas continuam vindo do daemon.
+  const [cursor, setCursor] = useState<string | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  useBoardKeys(area, { cursor, setCursor, selection, enabled: useUserSettings().keyboardShortcuts });
+  const view = {
+    collapsed: prefs.collapsed,
+    onToggleColumn: toggleColumn,
+    onLabel: setLabel,
+    selection: selection.active ? selection : undefined,
+    cursor,
+    onCursor: setCursor,
+  };
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col">
@@ -247,16 +274,24 @@ export function Board({ projectId }: { projectId?: string }) {
                 </SelectContent>
               </Select>
             )}
-            {!projectId && (
-              <Toggle
-                pressed={prefs.grouped}
-                onPressedChange={(grouped) => update({ grouped })}
-                aria-label={t("board.group")}
-                title={t("board.group")}
-              >
-                <Rows3Icon aria-hidden />
-              </Toggle>
-            )}
+            <Select
+              value={groupBy}
+              onValueChange={(value) => {
+                const next = GROUPINGS.find((g) => g === value);
+                if (next) update({ groupBy: next });
+              }}
+              items={groupings.map((g) => ({ value: g, label: t(`board.grouping.${g}`) }))}
+            >
+              <SelectTrigger aria-label={t("board.groupBy")} title={t("board.groupBy")} className="min-w-36 justify-between">
+                <Rows3Icon aria-hidden className="text-muted-fg size-3.5" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {groupings.map((g) => (
+                  <SelectItem key={g} value={g}>{t(`board.grouping.${g}`)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <Button onClick={selection.active ? selection.stop : selection.start}>
             {selection.active ? <CheckIcon aria-hidden /> : <ListChecksIcon aria-hidden />}
@@ -265,73 +300,66 @@ export function Board({ projectId }: { projectId?: string }) {
         </div>
       </header>
 
-      {grouped ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:px-8">
-          {[...projects.map((p) => ({ id: p.id, name: p.name })), { id: "none", name: t("board.noProject") }].map(
-            (lane) => (
-              <Lane
-                key={lane.id}
-                name={lane.name}
-                filter={{ ...filter, project: lane.id }}
-                open={!prefs.closedLanes.includes(lane.id)}
-                onOpenChange={(open) =>
-                  update({
-                    closedLanes: open
-                      ? prefs.closedLanes.filter((id) => id !== lane.id)
-                      : [...prefs.closedLanes, lane.id],
-                  })
-                }
-                collapsed={prefs.collapsed}
-                onToggleColumn={toggleColumn}
-                onLabel={setLabel}
-                selection={selection.active ? selection : undefined}
-              />
-            ),
-          )}
-        </div>
-      ) : (
-        <BoardColumns
-          filter={filter}
-          pageSize={BOARD_PAGE}
-          collapsed={prefs.collapsed}
-          onToggleColumn={toggleColumn}
-          onLabel={setLabel}
-          showProject={!projectId}
-          selection={selection.active ? selection : undefined}
-          className="min-h-0 flex-1 p-4 md:px-8"
-        />
-      )}
+      <div ref={area} className="flex min-h-0 flex-1 flex-col">
+        {groupBy === "project" ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:px-8">
+            {[...projects.map((p) => ({ id: p.id, name: p.name })), { id: "none", name: t("board.noProject") }].map(
+              (project) => (
+                <ProjectLane
+                  key={project.id}
+                  name={project.name}
+                  filter={{ ...filter, project: project.id }}
+                  {...lane(project.id)}
+                  view={view}
+                />
+              ),
+            )}
+          </div>
+        ) : groupBy === "label" ? (
+          <LabelLanes filter={filter} showProject={!projectId} lane={lane} view={view} />
+        ) : (
+          <BoardColumns
+            filter={filter}
+            pageSize={BOARD_PAGE}
+            {...view}
+            showProject={!projectId}
+            className="min-h-0 flex-1 p-4 md:px-8"
+          />
+        )}
+      </div>
       {selection.active && selection.selected.size > 0 && <BulkBar selection={selection} />}
     </section>
   );
 }
 
-/** Um projeto no modo agrupado: resumo no cabeçalho e as colunas só quando aberto. */
-function Lane({
-  name,
-  filter,
-  open,
-  onOpenChange,
-  collapsed,
-  onToggleColumn,
-  onLabel,
-  selection,
-}: {
-  name: string;
-  filter: BoardFilter;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+/** O que todas as formas de montar as colunas repassam aos cartões. */
+interface ColumnsView {
   collapsed: Column[];
   onToggleColumn: (column: Column) => void;
+  /** Clicar numa etiqueta de um cartão filtra o quadro por ela. */
   onLabel: (label: string) => void;
+  /** Presente só no modo de seleção. */
   selection?: Selection;
+  /** O cartão em foco pelo teclado. */
+  cursor: string | null;
+  onCursor: (id: string) => void;
+}
+
+/** Uma faixa recolhível: resumo por coluna no cabeçalho e o conteúdo só quando aberta. */
+function LaneShell({
+  name,
+  totals,
+  open,
+  onOpenChange,
+  children,
+}: {
+  name: string;
+  totals: Partial<Record<Column, number>> | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: React.ReactNode;
 }) {
   const label = useColumnLabel();
-  const counts = useBoardCounts(filter).data;
-  const total = counts ? COLUMNS.reduce((sum, c) => sum + (columnTotal(counts, c) ?? 0), 0) : undefined;
-  // Projeto sem nada no recorte atual só ocupa espaço.
-  if (total === 0) return null;
-
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} className="border-line rounded-xl border">
       <CollapsibleTrigger className="h-auto w-full justify-start gap-2 border-0 bg-transparent px-3 py-2 text-start">
@@ -339,7 +367,7 @@ function Lane({
         <span className="min-w-0 truncate font-semibold">{name}</span>
         <span className="text-muted-fg ms-auto flex flex-wrap items-center gap-3 text-xs font-normal tabular-nums">
           {COLUMNS.map((column) => {
-            const n = columnTotal(counts, column) ?? 0;
+            const n = totals?.[column] ?? 0;
             return (
               n > 0 && (
                 <span key={column} className="inline-flex items-center gap-1">
@@ -352,56 +380,90 @@ function Lane({
           })}
         </span>
       </CollapsibleTrigger>
-      <CollapsiblePanel className="border-line border-t">
-        {open && (
-          <BoardColumns
-            filter={filter}
-            pageSize={LANE_PAGE}
-            collapsed={collapsed}
-            onToggleColumn={onToggleColumn}
-            onLabel={onLabel}
-            showProject={false}
-            selection={selection}
-            lane
-            className="p-2"
-          />
-        )}
-      </CollapsiblePanel>
+      <CollapsiblePanel className="border-line border-t">{open && children}</CollapsiblePanel>
     </Collapsible>
   );
 }
 
-function BoardColumns({
+/** Um projeto no modo agrupado por projeto, com as próprias consultas. */
+function ProjectLane({
+  name,
   filter,
-  pageSize,
-  collapsed,
-  onToggleColumn,
-  onLabel,
+  open,
+  onOpenChange,
+  view,
+}: {
+  name: string;
+  filter: BoardFilter;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  view: ColumnsView;
+}) {
+  const counts = useBoardCounts(filter).data;
+  const totals = counts && Object.fromEntries(COLUMNS.map((c) => [c, columnTotal(counts, c) ?? 0]));
+  const total = totals ? COLUMNS.reduce((sum, c) => sum + (totals[c] ?? 0), 0) : undefined;
+  // Projeto sem nada no recorte atual só ocupa espaço.
+  if (total === 0) return null;
+  return (
+    <LaneShell name={name} totals={totals} open={open} onOpenChange={onOpenChange}>
+      <BoardColumns filter={filter} pageSize={LANE_PAGE} {...view} showProject={false} lane className="p-2" />
+    </LaneShell>
+  );
+}
+
+/**
+ * Faixas por etiqueta. O daemon não filtra "sem etiqueta", então o quadro carrega as colunas
+ * uma vez e reparte o que veio (`groupByLabel`); carregar mais vale para todas as faixas.
+ */
+function LabelLanes({
+  filter,
   showProject,
-  selection,
-  lane = false,
-  className,
+  lane,
+  view,
 }: {
   filter: BoardFilter;
-  pageSize: number;
-  collapsed: Column[];
-  onToggleColumn: (column: Column) => void;
-  /** Clicar numa etiqueta de um cartão filtra o quadro por ela. */
-  onLabel: (label: string) => void;
   showProject: boolean;
-  /** Presente só no modo de seleção. */
-  selection?: Selection;
-  lane?: boolean;
-  className?: string;
+  lane: (id: string) => { open: boolean; onOpenChange: (open: boolean) => void };
+  view: ColumnsView;
 }) {
   const { t } = useTranslation();
-  const label = useColumnLabel();
-  const projects = useProjects().data ?? [];
-  const actions = useTaskActions();
-  const now = useNow();
-  const counts = useBoardCounts(filter).data;
-  const [reviewing, setReviewing] = useState<Task | null>(null);
-  // Uma consulta por coluna, sempre na mesma ordem.
+  const { queries, byId } = useColumnQueries(filter, BOARD_PAGE);
+  const lanes = useMemo(
+    () => groupByLabel(Object.fromEntries(COLUMNS.map((c) => [c, queries[c].data ?? []])) as Record<Column, Task[]>),
+    // As consultas mudam de identidade a cada render; o que importa são os dados.
+    COLUMNS.map((column) => queries[column].data),
+  );
+  const pending = COLUMNS.filter((c) => queries[c].hasNextPage);
+  const fetching = COLUMNS.some((c) => queries[c].isFetchingNextPage);
+  const loading = COLUMNS.some((c) => queries[c].isPending);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:px-8">
+      {!loading && lanes.length === 0 && <p className="text-muted-fg text-sm">{t("board.noTasks")}</p>}
+      {lanes.map(({ label, lists }) => {
+        const id = label === null ? "nolabel" : `label:${label}`;
+        const totals = Object.fromEntries(COLUMNS.map((c) => [c, lists[c].length]));
+        return (
+          <LaneShell key={id} name={label ?? t("board.noLabel")} totals={totals} {...lane(id)}>
+            <ColumnsGrid lists={lists} byId={byId} {...view} showProject={showProject} lane className="p-2" />
+          </LaneShell>
+        );
+      })}
+      {pending.length > 0 && (
+        <Button
+          onClick={() => pending.forEach((c) => void queries[c].fetchNextPage())}
+          disabled={fetching}
+          className="self-center text-xs"
+        >
+          {t(fetching ? "board.loadingMore" : "board.loadMoreAll")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Uma consulta por coluna, sempre na mesma ordem, e as tarefas carregadas por id. */
+function useColumnQueries(filter: BoardFilter, pageSize: number) {
   const queries = {
     queued: useBoardColumn(filter, "queued", pageSize),
     running: useBoardColumn(filter, "running", pageSize),
@@ -422,6 +484,59 @@ function BoardColumns({
     return { lists, byId };
     // As consultas mudam de identidade a cada render; o que importa são os dados.
   }, COLUMNS.map((column) => queries[column].data));
+  return { queries, lists, byId };
+}
+
+type ColumnQuery = ReturnType<typeof useBoardColumn>;
+
+function BoardColumns({
+  filter,
+  pageSize,
+  ...rest
+}: ColumnsView & {
+  filter: BoardFilter;
+  pageSize: number;
+  showProject: boolean;
+  lane?: boolean;
+  className?: string;
+}) {
+  const counts = useBoardCounts(filter).data;
+  const { queries, lists, byId } = useColumnQueries(filter, pageSize);
+  return <ColumnsGrid lists={lists} byId={byId} counts={counts} queries={queries} {...rest} />;
+}
+
+/** As colunas de um grupo de cartões, com arrastar e soltar. */
+function ColumnsGrid({
+  lists,
+  byId,
+  counts,
+  queries,
+  collapsed,
+  onToggleColumn,
+  onLabel,
+  showProject,
+  selection,
+  cursor,
+  onCursor,
+  lane = false,
+  className,
+}: ColumnsView & {
+  lists: Record<Column, string[]>;
+  byId: Map<string, Task>;
+  /** Totais do daemon; sem eles, o cabeçalho conta o que está carregado. */
+  counts?: TaskCounts;
+  /** Sem elas, a coluna não oferece carregar mais. */
+  queries?: Record<Column, ColumnQuery>;
+  showProject: boolean;
+  lane?: boolean;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const label = useColumnLabel();
+  const projects = useProjects().data ?? [];
+  const actions = useTaskActions();
+  const now = useNow();
+  const [reviewing, setReviewing] = useState<Task | null>(null);
 
   const source = useId();
   const register = selection?.register;
@@ -434,6 +549,7 @@ function BoardColumns({
     <>
       <BoardRoot
         aria-label={t("board.label")}
+        data-board-root=""
         lists={lists}
         accepts={(_key, from, to) => dropAction(from as Column, to as Column) !== null}
         onMove={({ key, from, to }) => {
@@ -451,7 +567,7 @@ function BoardColumns({
       >
         {(state) =>
           COLUMNS.map((column) => {
-            const query = queries[column];
+            const query = queries?.[column];
             const ids = state.lists[column] ?? [];
             const loaded = lists[column]?.length ?? 0;
             const total = columnTotal(counts, column);
@@ -518,6 +634,7 @@ function BoardColumns({
                 )}
                 <BoardList
                   value={column}
+                  data-board-column={column}
                   aria-label={name}
                   data-empty-label={folded ? undefined : t("board.empty")}
                   className={cx(
@@ -542,12 +659,14 @@ function BoardColumns({
                             onLabel={onLabel}
                             selected={selection && selection.selected.has(id)}
                             onSelect={(on, range) => selection?.pick(ids, id, on, range)}
+                            cursor={cursor === id}
+                            onCursor={() => onCursor(id)}
                           />
                         )
                       );
                     })}
                 </BoardList>
-                {!folded && query.hasNextPage && (
+                {!folded && query?.hasNextPage && (
                   <Button
                     onClick={() => void query.fetchNextPage()}
                     disabled={query.isFetchingNextPage}
@@ -583,6 +702,8 @@ function TaskCard({
   onLabel,
   selected,
   onSelect,
+  cursor,
+  onCursor,
 }: {
   task: Task;
   projects: Project[];
@@ -593,6 +714,9 @@ function TaskCard({
   /** `undefined` fora do modo de seleção. */
   selected: boolean | undefined;
   onSelect: (on: boolean, range: boolean) => void;
+  /** Em foco pelo teclado. */
+  cursor: boolean;
+  onCursor: () => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -615,10 +739,14 @@ function TaskCard({
     <BoardCard
       value={task.id}
       data-selected={selected ? "" : undefined}
+      data-task-card={task.id}
+      data-cursor={cursor ? "" : undefined}
+      onFocus={onCursor}
       className={cx(
         "border-line bg-bg relative flex shrink-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-lg border py-2.5 pr-2 pl-4 select-none",
         "hover:border-input data-dragging:border-dashed data-dragging:opacity-40",
         "data-selected:border-primary data-selected:bg-primary/5",
+        "data-cursor:outline-primary data-cursor:outline-2 data-cursor:-outline-offset-2",
       )}
     >
       <span aria-hidden className={cx("absolute inset-y-0 left-0 w-1", COLUMN_BG[column])} />
@@ -777,6 +905,100 @@ function TaskCard({
       </p>
     </BoardCard>
   );
+}
+
+const MOVES: Record<string, CursorMove> = {
+  j: "down",
+  ArrowDown: "down",
+  k: "up",
+  ArrowUp: "up",
+  h: "left",
+  ArrowLeft: "left",
+  l: "right",
+  ArrowRight: "right",
+};
+
+const cardsIn = (scope: ParentNode) => [...scope.querySelectorAll<HTMLElement>("[data-task-card]")];
+
+/** Os ids de cada coluna de um grupo, na ordem da tela; colunas recolhidas ficam vazias. */
+const gridOf = (root: Element) =>
+  [...root.querySelectorAll("[data-board-column]")].map((list) => cardsIn(list).map((card) => card.dataset.taskCard!));
+
+/**
+ * Teclas do quadro (`BOARD_SHORTCUTS`): j/k e ↓/↑ na coluna, h/l e ←/→ entre colunas, Enter
+ * abre, x marca e Esc limpa. Valem fora de campos de texto, diálogos e menus; as setas só com
+ * o foco num cartão (ou em lugar nenhum), para não roubar as de outros controles.
+ */
+function useBoardKeys(
+  area: React.RefObject<HTMLElement | null>,
+  options: { cursor: string | null; setCursor: (id: string | null) => void; selection: Selection; enabled: boolean },
+) {
+  const navigate = useNavigate();
+  const latest = useRef(options);
+  latest.current = options;
+  const { enabled } = options;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const listener = (event: KeyboardEvent) => {
+      const container = area.current;
+      if (!container || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      // Diálogos, menus e listas de opções abertas (a lateral tem um listbox fixo, por isso o gatilho).
+      const popup = "dialog[open], [role='dialog'], [role='alertdialog'], [role='menu'], [aria-haspopup][aria-expanded='true']";
+      if (document.querySelector(popup)) return;
+      // Um cartão sendo arrastado fica com as teclas.
+      if (container.querySelector("[data-moving]")) return;
+      const { cursor, setCursor, selection } = latest.current;
+      const target = event.target instanceof Element ? event.target : null;
+      const onCard = !!target?.closest("[data-task-card]") && container.contains(target);
+      const idle = !target || target === document.body || target === document.documentElement;
+
+      // O cartão em foco: de preferência o que tem o foco do navegador (as faixas por
+      // etiqueta repetem cartões), senão o primeiro com esse id.
+      const focused = document.activeElement?.closest<HTMLElement>("[data-task-card]");
+      const card =
+        cursor === null
+          ? undefined
+          : focused?.dataset.taskCard === cursor && container.contains(focused)
+            ? focused
+            : cardsIn(container).find((el) => el.dataset.taskCard === cursor);
+
+      const move = MOVES[event.key];
+      if (move) {
+        if (event.key.startsWith("Arrow") && !onCard && !idle) return;
+        const root =
+          card?.closest("[data-board-root]") ??
+          [...container.querySelectorAll("[data-board-root]")].find((r) => cardsIn(r).length > 0);
+        if (!root) return;
+        const next = moveCursor(gridOf(root), card ? cursor : null, move);
+        if (!next) return;
+        event.preventDefault();
+        setCursor(next);
+        const el = cardsIn(root).find((c) => c.dataset.taskCard === next);
+        el?.querySelector<HTMLElement>("a[href]")?.focus();
+        return;
+      }
+      if (!card || !cursor) return;
+      if (event.key === "Enter") {
+        // Em botões e caixas do cartão, o Enter é deles.
+        if (!idle && !(onCard && !target!.closest("button, [role='checkbox'], [role='button']"))) return;
+        event.preventDefault();
+        void navigate({ to: "/tasks/$taskId", params: { taskId: cursor }, search: (s) => s });
+      } else if (event.key === "x") {
+        event.preventDefault();
+        const column = card.closest("[data-board-column]");
+        const ids = column ? cardsIn(column).map((c) => c.dataset.taskCard!) : [cursor];
+        if (!selection.active) selection.start();
+        selection.pick(ids, cursor, !selection.selected.has(cursor), false);
+      } else if (event.key === "Escape") {
+        setCursor(null);
+        if (card.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      }
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [enabled, area, navigate]);
 }
 
 interface Selection {
