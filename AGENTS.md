@@ -325,6 +325,14 @@ cd app && pnpm test            # vitest + jsdom
 cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
 ```
 
+- O CI (`.github/workflows/ci.yml`) roda isso em todo push na `master` e em todo PR: clippy e
+  testes com `-D warnings`, `pnpm build` + `pnpm test` e o clippy do crate Tauri (com webkit2gtk).
+  Um warning novo do Rust quebra o CI.
+- Release (`.github/workflows/release.yml`): uma tag `vX.Y.Z` gera o app desktop (Linux x86_64,
+  macOS arm64 e x86_64) e o `av` em `.tar.gz` num GitHub Release. Antes da tag, suba a versão
+  nos três lugares, que o workflow confere: `[workspace.package]` do `Cargo.toml`,
+  `app/src-tauri/tauri.conf.json` e `app/package.json`. Windows fica de fora (o daemon usa APIs
+  de Unix).
 - Testes de UI ficam em `app/src/*.agent.test.tsx` e rodam em pt-BR (`av.settings`): use os
   textos em português nas consultas. Usam `createAgent` do ui-sdk (`agent.act`) e Testing
   Library, com `api.*` mockado via `vi.spyOn`. Popovers como `Menu` funcionam melhor com
