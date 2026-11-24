@@ -25,6 +25,7 @@ test("o mural mostra a atividade das tarefas ativas e esconde subtarefas se pedi
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 2, completed: 1, failed: 0, cancelled: 0, review: 0 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "activity").mockResolvedValue([{ id: base.id, last_event_at: new Date(Date.now() - 25 * 60_000).toISOString() }]);
   vi.spyOn(api, "recentEvents").mockImplementation(async (id) =>
     id === base.id
       ? [ev(id, 1, { type: "tool_call", id: "a", name: "Bash", input: { command: "sqlx migrate run" } }), ev(id, 2, { type: "message", text: "Migração aplicada." })]
@@ -43,6 +44,7 @@ test("o mural mostra a atividade das tarefas ativas e esconde subtarefas se pedi
   const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
   await waitFor(() => expect(within(wall).getAllByRole("listitem", { name: /migrar o banco|revisar a migração/ })).toHaveLength(2));
   const card = within(within(wall).getByRole("listitem", { name: "migrar o banco" }));
+  expect(await card.findByText("sem atividade há 25 min")).toBeTruthy();
   expect(await card.findByText("sqlx migrate run", { exact: false })).toBeTruthy();
   expect(card.getByText("Migração aplicada.")).toBeTruthy();
   expect(within(wall).queryByRole("listitem", { name: "já terminou" })).toBeNull();

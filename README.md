@@ -453,7 +453,7 @@ podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entr
 seguem os limites de orquestração). O valor em uso aparece em **Configurações → Sistema**.
 
 **Tarefa parada**: uma tarefa rodando que não manda evento há mais que o limite (Configurações → Tarefas →
-Avisar de tarefa parada; padrão 10 min) ganha o aviso "sem atividade há N min" no quadro e na tela dela.
+Avisar de tarefa parada; padrão 10 min) ganha o aviso "sem atividade há N min" no quadro, no mural Ao vivo e na tela dela.
 O daemon guarda em memória a hora do último evento de cada CLI aberta (`GET /api/tasks/activity`).
 
 **Tempo máximo** (Delegar, `av run --timeout 30m`, `timeout_secs` na API): passado esse tempo num turno,
