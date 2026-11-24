@@ -59,7 +59,7 @@ test("compara duas tentativas lado a lado a partir da tarefa", async () => {
 
   fireEvent.click(await screen.findByRole("link", { name: "Comparar" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/compare"));
-  expect(router.state.location.search).toMatchObject({ a: first.id, b: second.id });
+  expect(router.state.location.search).toMatchObject({ ids: `${first.id},${second.id}` });
   const left = within(await screen.findByRole("article", { name: "Tarefa A" }));
   const right = within(screen.getByRole("article", { name: "Tarefa B" }));
   expect(await left.findByText("hash")).toBeTruthy();
