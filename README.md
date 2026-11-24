@@ -401,6 +401,10 @@ Quando uma tarefa falha, o daemon lê os erros da CLI e marca a causa provável 
 uso, login, rede ou contexto). A tela da tarefa explica e oferece a ação: **Reenviar**, o comando de
 login da CLI para copiar ou **Nova tarefa com resumo** quando o contexto acabou.
 
+**Continuar em tarefa nova**, numa tarefa parada, abre o Delegar com um prompt que leva o pedido anterior,
+o resultado, a branch da worktree (se ainda aberta) e a lista de arquivos alterados, pronto para escrever
+o próximo passo.
+
 Em **Configurações → Manutenção**, escolha a idade (7, 30, 90 ou 180 dias desde o fim) e
 **Contar tarefas antigas**; o botão **Apagar** aparece com o total e remove as tarefas do usuário,
 as subtarefas, o histórico e as worktrees. Tarefas rodando nunca são tocadas, e as que aguardam

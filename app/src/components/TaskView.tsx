@@ -68,6 +68,7 @@ import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
+import { FollowUpButton } from "./FollowUpButton";
 import { TaskLabels } from "./TaskLabels";
 import { Transcript } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
@@ -215,6 +216,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <Button onClick={() => runCommand("delegate", task)}>
                 <PencilLineIcon aria-hidden /> {t("task.editRetry")}
               </Button>
+              <FollowUpButton task={task} />
               {compareWith && (
                 <Button render={<Link to="/compare" search={{ a: task.id, b: compareWith.id }} />}>
                   <ColumnsIcon aria-hidden /> {t("compare.open")}

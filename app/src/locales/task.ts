@@ -1,4 +1,13 @@
 export const en = {
+  "followUp.button": "Continue in a new task",
+  "followUp.intro": "Continue the work of a previous task.",
+  "followUp.request": "Previous request:",
+  "followUp.result": "Result:",
+  "followUp.branch": "The changes are on the branch {{branch}} (not merged yet).",
+  "followUp.files": "Files changed:",
+  "followUp.moreFiles_one": "and {{count, number}} more file",
+  "followUp.moreFiles_other": "and {{count, number}} more files",
+  "followUp.next": "Next step:",
   "failure.label": "Why the task failed",
   "failure.rate_limit.title": "Usage limit reached.",
   "failure.rate_limit.hint": "The provider refused for rate or usage limits. Resend later, or turn on automatic retries when delegating.",
@@ -326,6 +335,16 @@ export const en = {
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "followUp.button": "Continuar em tarefa nova",
+  "followUp.intro": "Continue o trabalho de uma tarefa anterior.",
+  "followUp.request": "Pedido anterior:",
+  "followUp.result": "Resultado:",
+  "followUp.branch": "As mudanças estão na branch {{branch}} (ainda não mescladas).",
+  "followUp.files": "Arquivos alterados:",
+  "followUp.moreFiles_one": "e mais {{count, number}} arquivo",
+  "followUp.moreFiles_many": "e mais {{count, number}} arquivos",
+  "followUp.moreFiles_other": "e mais {{count, number}} arquivos",
+  "followUp.next": "Próximo passo:",
   "failure.label": "Por que a tarefa falhou",
   "failure.rate_limit.title": "Limite de uso atingido.",
   "failure.rate_limit.hint": "O provedor recusou por limite de taxa ou de uso. Reenvie mais tarde ou ligue as tentativas automáticas ao delegar.",
