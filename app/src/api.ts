@@ -418,6 +418,8 @@ export interface ImportReport {
   templates_created: number;
   templates_updated: number;
   projects_updated?: number;
+  label_rules_added?: number;
+  favorites_added?: number;
   warnings: string[];
 }
 

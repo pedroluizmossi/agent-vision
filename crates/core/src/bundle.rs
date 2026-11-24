@@ -4,7 +4,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::manager::{Manager, ManagerError, Result};
-use crate::model::{AgentKind, Autonomy, PresetInput, TemplateInput};
+use crate::model::{AgentKind, Autonomy, LabelRule, PresetInput, TemplateInput};
+
+/// Limites que o `Manager` aplica às listas guardadas em `settings`.
+const MAX_LABEL_RULES: usize = 50;
+const MAX_FAVORITES: usize = 50;
+const MAX_FAVORITE_CHARS: usize = 20_000;
 
 pub const VERSION: u32 = 1;
 
@@ -18,6 +23,12 @@ pub struct Bundle {
     /// Instruções e padrões dos projetos, pelo caminho; só valem onde o projeto já existe.
     #[serde(default)]
     pub projects: Vec<BundleProject>,
+    /// Regras de etiqueta automática; o projeto vai pela pasta.
+    #[serde(default)]
+    pub label_rules: Vec<LabelRule>,
+    /// Prompts favoritos do Delegar.
+    #[serde(default)]
+    pub favorite_prompts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -77,6 +88,10 @@ pub struct ImportReport {
     pub templates_updated: usize,
     #[serde(default)]
     pub projects_updated: usize,
+    #[serde(default)]
+    pub label_rules_added: usize,
+    #[serde(default)]
+    pub favorites_added: usize,
     /// Avisos (projeto que não existe aqui, preset desconhecido...).
     pub warnings: Vec<String>,
 }
@@ -134,6 +149,8 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                 max_daily_cost: p.defaults.max_daily_cost,
             })
             .collect(),
+        label_rules: mgr.label_rules()?,
+        favorite_prompts: mgr.favorite_prompts()?,
     })
 }
 
@@ -254,5 +271,100 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         mgr.update_project(project.id, None, Some(item.instructions), Some(defaults))?;
         report.projects_updated += 1;
     }
+    import_label_rules(mgr, bundle.label_rules, &projects, &mut report)?;
+    import_favorites(mgr, bundle.favorite_prompts, &mut report)?;
     Ok(report)
+}
+
+/// Junta as regras do pacote às daqui, sem repetir. Regra de um projeto que não está cadastrado
+/// (a pasta não é a de um projeto nem fica dentro dele) ou inválida vira aviso e fica de fora.
+fn import_label_rules(
+    mgr: &Manager,
+    rules: Vec<LabelRule>,
+    projects: &[crate::model::Project],
+    report: &mut ImportReport,
+) -> Result<()> {
+    if rules.is_empty() {
+        return Ok(());
+    }
+    let mut list = mgr.label_rules()?;
+    for rule in rules {
+        if let Some(path) = rule.project.as_deref().map(|p| p.trim().trim_end_matches('/')).filter(|p| !p.is_empty()) {
+            let known = projects.iter().any(|p| {
+                let root = p.path.trim_end_matches('/');
+                path == root || path.starts_with(&format!("{root}/"))
+            });
+            if !known {
+                report.warnings.push(format!("regra da etiqueta {}: o projeto {path} não está cadastrado aqui", rule.label));
+                continue;
+            }
+        }
+        // Valida sozinha, para uma regra ruim não barrar as outras.
+        let rule = match normalize_rule(rule.clone()) {
+            Ok(rule) => rule,
+            Err(e) => {
+                report.warnings.push(format!("regra da etiqueta {}: {e}", rule.label));
+                continue;
+            }
+        };
+        if list.contains(&rule) {
+            continue;
+        }
+        if list.len() >= MAX_LABEL_RULES {
+            report.warnings.push(format!("regra da etiqueta {}: já há {MAX_LABEL_RULES} regras", rule.label));
+            continue;
+        }
+        list.push(rule);
+        report.label_rules_added += 1;
+    }
+    if report.label_rules_added > 0 {
+        mgr.set_label_rules(list)?;
+    }
+    Ok(())
+}
+
+/// Mesma normalização de `Manager::set_label_rules`, para comparar com as regras já salvas.
+fn normalize_rule(rule: LabelRule) -> std::result::Result<LabelRule, String> {
+    let label = crate::model::normalize_label(&rule.label)?.ok_or("toda regra precisa de uma etiqueta")?;
+    let prompt_contains = rule.prompt_contains.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+    if prompt_contains.as_ref().is_some_and(|t| t.chars().count() > 200) {
+        return Err("o texto da regra passa de 200 caracteres".into());
+    }
+    let project = rule.project.map(|p| p.trim().trim_end_matches('/').to_owned()).filter(|p| !p.is_empty());
+    if prompt_contains.is_none() && project.is_none() && rule.agent.is_none() {
+        return Err("a regra precisa de pelo menos uma condição".into());
+    }
+    Ok(LabelRule { label, prompt_contains, project, agent: rule.agent })
+}
+
+/// Junta os favoritos do pacote aos daqui, sem repetir (ignorando espaços e maiúsculas).
+fn import_favorites(mgr: &Manager, prompts: Vec<String>, report: &mut ImportReport) -> Result<()> {
+    if prompts.is_empty() {
+        return Ok(());
+    }
+    let key = |p: &str| p.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let mut list = mgr.favorite_prompts()?;
+    let mut seen: std::collections::HashSet<String> = list.iter().map(|p| key(p)).collect();
+    let mut skipped = 0;
+    for prompt in prompts {
+        let prompt = prompt.trim().to_owned();
+        if prompt.is_empty() || !seen.insert(key(&prompt)) {
+            continue;
+        }
+        if prompt.chars().count() > MAX_FAVORITE_CHARS || list.len() >= MAX_FAVORITES {
+            skipped += 1;
+            continue;
+        }
+        list.push(prompt);
+        report.favorites_added += 1;
+    }
+    if skipped > 0 {
+        report.warnings.push(format!(
+            "{skipped} prompt(s) favorito(s) ficaram de fora (até {MAX_FAVORITES}, com até {MAX_FAVORITE_CHARS} caracteres)"
+        ));
+    }
+    if report.favorites_added > 0 {
+        mgr.set_favorite_prompts(list)?;
+    }
+    Ok(())
 }

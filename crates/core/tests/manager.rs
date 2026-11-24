@@ -1943,3 +1943,42 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total
     assert_eq!((usage[0].preset_id, usage[0].tasks, usage[0].failed), (preset.id, 2, 0));
     assert!((usage[0].cost_usd - 0.5).abs() < 1e-9, "{}", usage[0].cost_usd);
 }
+
+#[tokio::test]
+async fn pacote_leva_regras_de_etiqueta_e_favoritos_sem_repetir() {
+    let source = manager(fake_claude("true"));
+    let dir = std::env::temp_dir().join(format!("av-pacote-regras-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.canonicalize().unwrap().display().to_string();
+    let rule = |label: &str, project: Option<String>| av_core::model::LabelRule {
+        label: label.into(),
+        prompt_contains: Some("teste".into()),
+        project,
+        agent: None,
+    };
+    source.set_label_rules(vec![rule("testes", None), rule("do-projeto", Some(path.clone()))]).unwrap();
+    source.set_favorite_prompts(vec!["Rode os testes".into(), "Revise o diff".into()]).unwrap();
+    let bundle = av_core::bundle::export(&source).unwrap();
+    assert_eq!((bundle.label_rules.len(), bundle.favorite_prompts.len()), (2, 2));
+
+    // Destino sem o projeto e com um favorito igual, escrito de outro jeito.
+    let target = manager(fake_claude("true"));
+    target.set_favorite_prompts(vec!["  rode OS   testes ".into()]).unwrap();
+    let report = av_core::bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!((report.label_rules_added, report.favorites_added), (1, 1));
+    assert!(report.warnings.iter().any(|w| w.contains("do-projeto")), "{:?}", report.warnings);
+    assert_eq!(target.favorite_prompts().unwrap().len(), 2);
+
+    // Com o projeto cadastrado, só a regra que faltava entra; importar de novo não duplica.
+    target.add_project(&path, None).unwrap();
+    let report = av_core::bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!((report.label_rules_added, report.favorites_added), (1, 0));
+    let again = av_core::bundle::import(&target, bundle).unwrap();
+    assert_eq!((again.label_rules_added, again.favorites_added), (0, 0));
+    assert_eq!(target.label_rules().unwrap().len(), 2);
+
+    // Pacote antigo, sem os campos novos, continua importando.
+    let old: av_core::bundle::Bundle = serde_json::from_str(r#"{"version":1}"#).unwrap();
+    assert!(old.label_rules.is_empty() && old.favorite_prompts.is_empty());
+    std::fs::remove_dir_all(dir).ok();
+}

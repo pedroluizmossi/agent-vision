@@ -471,7 +471,7 @@ revisão só entram se você marcar. Na CLI: `av prune -d 30` (`-n` só conta).
 Ainda em **Manutenção**, **Presets e modelos de tarefa** exporta os presets e os modelos num JSON
 (`agent-vision-config.json`, com referências por nome e caminho, não por id) e importa um arquivo
 desses em outra máquina: itens com o mesmo nome são atualizados e o que não existir lá (projeto,
-preset) vira aviso. O arquivo também leva as instruções e os padrões de delegação de cada projeto, pela pasta: ao importar, valem para os projetos com a mesma pasta já cadastrados.
+preset) vira aviso. O arquivo também leva as instruções e os padrões de delegação de cada projeto, pela pasta: ao importar, valem para os projetos com a mesma pasta já cadastrados. Vão junto as regras de etiqueta automática e os prompts favoritos: ao importar, juntam-se aos que já existem sem repetir, e a regra de um projeto que não está cadastrado vira aviso.
 
 Na mesma aba, **Worktrees abertas** lista as worktrees que ainda existem (tarefa, branch, idade e
 espaço em disco) com um botão para descartar cada uma (pede confirmação), e mostra as pastas da pasta
