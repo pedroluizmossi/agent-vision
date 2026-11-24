@@ -1,4 +1,6 @@
-import type { Task } from "@/api";
+import type { AgentKind, Project, Task, TaskStatus } from "@/api";
+import { projectOf } from "@/lib/projects";
+import { toCsv, type CsvSeparator } from "@/lib/usage-csv";
 
 export const SORT_KEYS = ["created", "cost", "duration", "status", "agent"] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
@@ -46,3 +48,89 @@ export function filterTasks(tasks: Task[], text: string, period: TablePeriod, no
     && (!q || t.prompt.toLowerCase().includes(q) || (t.role ?? "").toLowerCase().includes(q) || t.id.startsWith(q)),
   );
 }
+
+/** Fora de todos os projetos cadastrados (mesmo valor que o daemon aceita em `?project=`). */
+export const NO_PROJECT = "none";
+
+export const TABLE_STATUSES: readonly TaskStatus[] = ["queued", "running", "completed", "failed", "cancelled"];
+export const TABLE_AGENTS: readonly AgentKind[] = ["claude_code", "codex", "omp"];
+
+/** Recorte da tela Tarefas; listas vazias e campos ausentes não filtram. */
+export interface TableFilters {
+  status: TaskStatus[];
+  agent: AgentKind[];
+  model?: string;
+  /** Id do projeto ou `NO_PROJECT`. */
+  project?: string;
+  label?: string;
+  period: TablePeriod;
+  text: string;
+}
+
+export const EMPTY_FILTERS: TableFilters = { status: [], agent: [], period: "all", text: "" };
+
+export function hasFilters(f: TableFilters): boolean {
+  return f.status.length > 0 || f.agent.length > 0 || !!f.model || !!f.project || !!f.label || f.period !== "all" || f.text.trim() !== "";
+}
+
+/** Aplica o recorte inteiro; texto e período seguem `filterTasks`. */
+export function filterTable(tasks: Task[], f: TableFilters, projects: Project[], now: Date): Task[] {
+  const status = new Set(f.status);
+  const agent = new Set(f.agent);
+  return filterTasks(tasks, f.text, f.period, now).filter((t) => {
+    if (status.size > 0 && !status.has(t.status)) return false;
+    if (agent.size > 0 && !agent.has(t.agent)) return false;
+    if (f.model && t.model !== f.model) return false;
+    if (f.label && !(t.labels ?? []).includes(f.label)) return false;
+    if (f.project) {
+      const project = projectOf(t.cwd, projects);
+      if (f.project === NO_PROJECT ? project : project?.id !== f.project) return false;
+    }
+    return true;
+  });
+}
+
+/** Valores distintos nas tarefas carregadas, mais o escolhido (que pode não estar entre elas). */
+function distinct(values: Iterable<string>, selected?: string): string[] {
+  const set = new Set(values);
+  if (selected) set.add(selected);
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+export const modelOptions = (tasks: Task[], selected?: string) =>
+  distinct(tasks.flatMap((t) => (t.model ? [t.model] : [])), selected);
+
+export const labelOptions = (tasks: Task[], selected?: string) =>
+  distinct(tasks.flatMap((t) => t.labels ?? []), selected);
+
+/** Data local `AAAA-MM-DD HH:MM`, que as planilhas reconhecem nos dois idiomas. */
+export function csvDate(value: string | Date): string {
+  const d = new Date(value);
+  if (!Number.isFinite(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+export interface TableCsvOptions {
+  separator: CsvSeparator;
+  now: number;
+  headers: { task: string; id: string; created: string; status: string; agent: string; duration: string; cost: string };
+  title: (task: Task) => string;
+  status: (status: TaskStatus) => string;
+  agent: (agent: AgentKind) => string;
+}
+
+/** As linhas na ordem da tabela, com as colunas visíveis (tempo em segundos, custo em dólar sem símbolo). */
+export function tableCsv(rows: Task[], o: TableCsvOptions): string {
+  const h = o.headers;
+  const lines = rows.map((t) => {
+    const seconds = runSeconds(t, o.now);
+    return [
+      o.title(t), t.id, csvDate(t.created_at), o.status(t.status), o.agent(t.agent),
+      seconds == null ? "" : Math.round(seconds), t.cost_usd ?? "",
+    ];
+  });
+  return toCsv([[h.task, h.id, h.created, h.status, h.agent, h.duration, h.cost], ...lines], o.separator);
+}
+
+export const tableCsvName = (today: Date) => `agent-vision-tarefas-${csvDate(today).slice(0, 10)}.csv`;

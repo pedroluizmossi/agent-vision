@@ -210,8 +210,15 @@ custo dos últimos 30 dias, as tarefas ativas e as terminadas há pouco, as sess
 de tarefa ligados ao projeto, com atalhos para o quadro e para delegar ali. **Commits recentes** mostra o histórico da branch atual e marca os commits que vieram de tarefas mescladas, com link para cada tarefa.
 
 **Todas as tarefas** (`#/tasks`, pela paleta de comandos) é uma tabela com data, estado, agent, tempo e
-custo, ordenável por coluna, com busca por prompt, função ou id e período (as escolhas ficam em `av.taskTable`), com as subtarefas opcionais e
-"carregar mais" para as antigas.
+custo, ordenável por coluna (a ordem fica em `av.taskTable`), com as subtarefas opcionais e
+"carregar mais" para as antigas. A barra de filtros recorta por estado e agent (vários de cada),
+modelo, projeto (ou fora de projetos), etiqueta, período (hoje, 7 dias, 30 dias, tudo) e texto do
+prompt, função ou id, mostrando "N de M tarefas". Os filtros ficam na URL
+(`#/tasks?status=failed,running&agent=codex&period=week&q=login`, também `model`, `project` e
+`label`), então o link pode ser compartilhado e o histórico volta ao recorte anterior; **Limpar
+filtros** zera tudo. O filtro vale para as tarefas já carregadas. **Exportar CSV** baixa só as
+linhas filtradas, na ordem da tabela, com as colunas visíveis (tempo em segundos, custo em dólar),
+no formato RFC 4180 com BOM: `;` e vírgula decimal em português, `,` e ponto em inglês.
 
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, um cartão por
 tarefa rodando ou na fila com as últimas mensagens, ferramentas e erros do agent, atualizados pelo
