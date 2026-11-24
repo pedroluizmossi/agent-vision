@@ -317,6 +317,17 @@ pub fn preset(p: &av_core::Preset) {
     }
 }
 
+/// O que provavelmente derrubou a tarefa e o que fazer, para o `av show`.
+pub fn failure_hint(kind: av_core::FailureKind) -> &'static str {
+    match kind {
+        av_core::FailureKind::RateLimit => "limite de uso do provedor; tente mais tarde (av retry) ou use tentativas automáticas",
+        av_core::FailureKind::Auth => "a CLI não está logada; faça login nela e reenvie",
+        av_core::FailureKind::Network => "problema de rede; confira a conexão e reenvie",
+        av_core::FailureKind::Context => "a conversa passou do contexto do modelo; comece uma tarefa nova com um resumo",
+        av_core::FailureKind::Timeout => "passou do tempo máximo; reenvie com um limite maior (--timeout)",
+    }
+}
+
 pub fn task_detail(t: &Task, model_name: Option<&str>) {
     let row = |k: &str, v: String| println!("{:<11} {v}", format!("{k}:").dimmed());
     row("id", t.id.to_string());
@@ -350,8 +361,17 @@ pub fn task_detail(t: &Task, model_name: Option<&str>) {
     if let Some(c) = t.cost_usd {
         row("custo", format!("US$ {c:.4}"));
     }
+    if let Some(tokens) = t.tokens {
+        row("tokens", format!("{} de entrada · {} de saída", tokens.input, tokens.output));
+    }
+    if let Some(secs) = t.spec.timeout_secs {
+        row("tempo máx.", format!("{secs} s por turno"));
+    }
     if let Some(code) = t.exit_code {
         row("exit code", code.to_string());
+    }
+    if let Some(hint) = t.failure.map(failure_hint) {
+        row("causa", hint.to_owned());
     }
     if let Some(r) = t.retry_of {
         row("reenvio de", short(r));
@@ -1572,5 +1592,11 @@ mod cli_tests {
         project.paused = true;
         project.defaults.max_daily_cost = Some(5.0);
         assert_eq!(project_line(&project, false), "app  /w/app  [pausado, teto US$ 5.00/dia]");
+    }
+
+    #[test]
+    fn causa_da_falha_diz_o_que_fazer() {
+        assert!(failure_hint(av_core::FailureKind::RateLimit).contains("mais tarde"));
+        assert!(failure_hint(av_core::FailureKind::Timeout).contains("--timeout"));
     }
 }
