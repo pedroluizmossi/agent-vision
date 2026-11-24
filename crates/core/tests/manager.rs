@@ -1271,3 +1271,21 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     assert!(matches!(mgr.update_project(project.id, Some(" ".into()), None), Err(av_core::ManagerError::Invalid(_))));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[tokio::test]
+async fn parar_tudo_cancela_as_ativas_do_projeto_e_deixa_as_outras() {
+    let mgr = manager(fake_claude("read prompt\nsleep 5"));
+    let dir = std::env::temp_dir().join(format!("av-parar-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    let inside = mgr.submit(TaskSpec { cwd: dir.display().to_string(), ..spec() }).unwrap();
+    let outside = mgr.submit(spec()).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(mgr.cancel_all(Some(project.id)).unwrap(), 1);
+    assert_eq!(wait_terminal(&mgr, inside.id).await.status, TaskStatus::Cancelled);
+    assert!(!mgr.get_task(outside.id).unwrap().status.is_terminal());
+    assert_eq!(mgr.cancel_all(None).unwrap(), 1);
+    assert_eq!(wait_terminal(&mgr, outside.id).await.status, TaskStatus::Cancelled);
+    assert_eq!(mgr.cancel_all(None).unwrap(), 0);
+    std::fs::remove_dir_all(dir).ok();
+}

@@ -170,6 +170,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/counts", get(task_counts))
         .route("/api/tasks/prune", post(prune_tasks))
+        .route("/api/tasks/cancel-all", post(cancel_all))
         .route("/api/worktrees", get(worktrees))
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/search", get(search))
@@ -413,6 +414,18 @@ struct SearchQuery {
 async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> Response {
     match s.manager.search(&q.q, q.limit.unwrap_or(50), q.project) {
         Ok(results) => Json(results).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct CancelAllBody {
+    project: Option<Uuid>,
+}
+
+async fn cancel_all(State(s): State<AppState>, Json(body): Json<CancelAllBody>) -> Response {
+    match s.manager.cancel_all(body.project) {
+        Ok(cancelled) => Json(json!({ "cancelled": cancelled })).into_response(),
         Err(e) => manager_error(e),
     }
 }
