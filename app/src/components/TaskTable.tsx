@@ -201,7 +201,12 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
                 <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
               </td>
               <td className="text-muted-fg py-1.5 text-xs">{dateTime(task.created_at)}</td>
-              <td className="py-1.5"><StatusBadge status={task.status} /></td>
+              <td className="py-1.5">
+                <StatusBadge status={task.status} />
+                {task.status === "failed" && task.failure && (
+                  <span className="text-failed block text-xs">{t(`failure.${task.failure}.title`)}</span>
+                )}
+              </td>
               <td className="py-1.5"><AgentChip agent={task.agent} /></td>
               <td className="py-1.5 tabular-nums">{duration(task, now)}</td>
               <td className="py-1.5 tabular-nums">{cost(task.cost_usd) ?? "—"}</td>
