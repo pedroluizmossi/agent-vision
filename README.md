@@ -195,6 +195,11 @@ Em **Configurações → Sistema**, cada CLI encontrada mostra a versão que ela
 `--version` (ou o erro, quando ela não responde), com um botão para verificar de novo: ajuda a
 entender por que um agent falha logo ao começar.
 
+Em **Delegar tarefa**, **Começar depois de** encadeia a nova tarefa numa tarefa ativa do mesmo
+projeto: ela fica **Na fila** até a anterior concluir e só então roda; se a anterior falhar ou for
+cancelada, a nova é cancelada sem rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma
+tarefa encadeada não espera de novo.
+
 Com `AV_MAX_RUNNING=N`, cada projeto (ou pasta fora de projetos) roda no máximo N tarefas do
 usuário ao mesmo tempo; as outras ficam em **Na fila** até uma vaga abrir, na ordem de envio, e
 podem ser canceladas enquanto esperam. Subtarefas delegadas por agents não entram na fila (elas
@@ -400,7 +405,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/templates/{id}/run`      | envia uma tarefa a partir do modelo `{project_id?}` (sem projeto, usa o do modelo) |
 | GET    | `/search?q=&limit=&project=` | busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003` |
 | GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
-| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?}`; com `preset_id`, a função, as instruções e os limites vêm do preset |
+| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar) |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
 | GET    | `/tasks/{id}/export?tools=&thinking=` | a conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não) |

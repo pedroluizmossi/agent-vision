@@ -613,6 +613,7 @@ async fn continue_session(
         instructions: None,
         delegates_to: None,
         max_cost_usd: None,
+        after: None,
     };
     match s.manager.continue_session(spec, id) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),

@@ -122,6 +122,10 @@ pub struct TaskSpec {
     /// Teto de gasto da tarefa, em dólares, somando os turnos.
     #[serde(default)]
     pub max_cost_usd: Option<f64>,
+    /// Só começa quando esta outra tarefa terminar com sucesso; se ela falhar ou for cancelada,
+    /// esta é cancelada sem rodar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Uuid>,
 }
 
 /// Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar

@@ -535,6 +535,7 @@ mod tests {
             instructions: None,
             delegates_to: None,
             max_cost_usd: None,
+            after: None,
         }
     }
 

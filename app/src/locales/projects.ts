@@ -1,4 +1,7 @@
 export const en = {
+  "delegate.after": "Start after",
+  "delegate.afterNow": "Now",
+  "delegate.afterHint": "Waits for an active task of this project to finish successfully; if it fails or is cancelled, this one is cancelled without running.",
   "templates.title": "Task templates",
   "templates.description": "Saved task setups you run again with one click: prompt, agent or preset, project and options.",
   "templates.empty": "No templates yet. In Delegate task, fill in the form and use Save as template.",
@@ -240,6 +243,9 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.after": "Começar depois de",
+  "delegate.afterNow": "Agora",
+  "delegate.afterHint": "Espera uma tarefa ativa deste projeto terminar com sucesso; se ela falhar ou for cancelada, esta é cancelada sem rodar.",
   "templates.title": "Modelos de tarefa",
   "templates.description": "Envios salvos que você roda de novo com um clique: prompt, agent ou preset, projeto e opções.",
   "templates.empty": "Nenhum modelo ainda. Em Delegar tarefa, preencha o formulário e use Salvar como modelo.",
