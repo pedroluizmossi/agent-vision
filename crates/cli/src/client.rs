@@ -121,6 +121,46 @@ impl Client {
         self.get(&format!("/tasks?limit={limit}")).await
     }
 
+    /// Tarefas com a etiqueta (filtro `?label=` do daemon).
+    pub async fn tasks_labeled(&self, limit: usize, label: &str) -> anyhow::Result<Vec<Task>> {
+        self.get(&format!("/tasks?limit={limit}&label={}", encode(label))).await
+    }
+
+    /// Fixa, anota ou troca as etiquetas da tarefa; campos `None` ficam como estão.
+    pub async fn annotate(
+        &self,
+        id: Uuid,
+        pinned: Option<bool>,
+        notes: Option<&str>,
+        labels: Option<&[String]>,
+    ) -> anyhow::Result<Task> {
+        let mut body = serde_json::Map::new();
+        if let Some(pinned) = pinned {
+            body.insert("pinned".into(), pinned.into());
+        }
+        if let Some(notes) = notes {
+            body.insert("notes".into(), notes.into());
+        }
+        if let Some(labels) = labels {
+            body.insert("labels".into(), labels.into());
+        }
+        self.post(&format!("/tasks/{id}/annotate"), Some(&body)).await
+    }
+
+    /// Comenta na issue ou work item de onde a tarefa saiu. Devolve `{ok, url}`.
+    pub async fn comment_on_source(&self, id: Uuid, body: &str) -> anyhow::Result<serde_json::Value> {
+        self.post(&format!("/tasks/{id}/source/comment"), Some(&serde_json::json!({ "body": body }))).await
+    }
+
+    /// Presets e modelos de tarefa num JSON portátil.
+    pub async fn config_export(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/config/export").await
+    }
+
+    pub async fn config_import(&self, bundle: &serde_json::Value) -> anyhow::Result<av_core::bundle::ImportReport> {
+        self.post("/config/import", Some(bundle)).await
+    }
+
     pub async fn task(&self, id: Uuid) -> anyhow::Result<Task> {
         self.get(&format!("/tasks/{id}")).await
     }
