@@ -90,6 +90,13 @@ estão no menu `…` de cada cartão. Os cartões mostram modelo e esforço, a b
 quantas mensagens a tarefa recebeu, o resultado ou motivo da falha e, enquanto rodam, a ferramenta
 ou mensagem mais recente do agent.
 
+Para agir em várias tarefas de uma vez, **Selecionar** liga o modo de seleção: cada cartão ganha uma
+caixa de marcar, Shift+clique marca um intervalo dentro da coluna e o botão no topo de cada coluna
+marca todas as carregadas nela. A barra de ações em massa cancela as que rodam ou estão na fila,
+reenvia ou apaga as paradas e mescla as que estão em revisão, mostrando a quantas cada ação se
+aplica. As tarefas são processadas aos poucos e um único aviso resume o resultado ("3 reenviadas, 1
+falhou"); as que falharam continuam marcadas. Esc ou **Concluir** sai do modo.
+
 Cada coluna é paginada e filtrada pelo daemon: por projeto, agent, texto do prompt ou função e
 período (hoje, 7 dias ou tudo; o período não esconde o que está ativo nem o que aguarda revisão).
 Colunas podem ser recolhidas, e em **Todos os projetos** o quadro pode ser agrupado em uma faixa por
