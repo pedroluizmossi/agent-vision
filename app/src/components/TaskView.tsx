@@ -54,6 +54,7 @@ import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
 import { WorkItemLink } from "./WorkItems";
 import { Markdown } from "./Content";
 import { ExportMenu } from "./TaskExport";
+import { SourceCommentDialog } from "./SourceCommentDialog";
 import { runCommand } from "@/lib/commands";
 import { ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./TerminalView";
@@ -202,6 +203,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <Button onClick={() => runCommand("delegate", task)}>
                 <PencilLineIcon aria-hidden /> {t("task.editRetry")}
               </Button>
+              {task.source && <SourceCommentDialog task={task} />}
               <ExportMenu task={task} />
               <DeleteTaskButton task={task} subtasks={below.length} />
             </div>

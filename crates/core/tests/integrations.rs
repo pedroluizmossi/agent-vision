@@ -33,6 +33,7 @@ case "$2" in
   view)
     if [ "$3" = "99" ]; then echo "GraphQL: Could not resolve to an issue or pull request with the number of 99." >&2; exit 1; fi
     echo '{{"number":'$3',"title":"Login quebra","url":"https://github.com/dono/app/issues/'$3'","state":"OPEN","labels":[],"assignees":[{{"login":"ana"}}],"updatedAt":null,"body":"Ao entrar, a tela fica branca."}}' ;;
+  comment) echo "https://github.com/dono/app/issues/$3#issuecomment-1" ;;
   *) echo "comando inesperado" >&2; exit 1 ;;
 esac
 "#,
@@ -176,4 +177,26 @@ async fn board_do_time_no_azure_devops_vale_para_qualquer_projeto() {
     assert!(calls.lines().any(|c| c.starts_with("boards area team list --team EQUIPE")), "{calls}");
 
     std::fs::remove_dir_all(project).unwrap();
+}
+
+#[tokio::test]
+async fn comenta_o_resultado_na_issue_pelo_gh() {
+    let project = repo_with_origin("git@github.com:dono/app.git");
+    let log = temp_dir("av-log").join("gh.log");
+    let integrations = Integrations::with_binaries(HashMap::from([(Provider::Github, fake_gh(&log))]));
+    let settings = IntegrationSettings::default();
+    integrations
+        .comment(project.clone(), Provider::Github, &settings, "#12", "Feito; veja a branch av/x.")
+        .await
+        .unwrap();
+    let logged = std::fs::read_to_string(&log).unwrap();
+    assert!(logged.contains("issue comment 12 --repo dono/app --body Feito; veja a branch av/x."), "{logged}");
+    assert!(matches!(
+        integrations.comment(project.clone(), Provider::Github, &settings, "12; rm", "x").await,
+        Err(IntegrationError::NotFound(_))
+    ));
+    assert!(matches!(
+        integrations.comment(project, Provider::Github, &settings, "12", "  ").await,
+        Err(IntegrationError::Invalid(_))
+    ));
 }

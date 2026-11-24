@@ -496,6 +496,9 @@ export const api = {
   /** Manda um aviso de exemplo com a configuração da tela, sem salvar. */
   testWebhook: (settings: WebhookSettings) =>
     request<{ ok: boolean }>("/webhook/test", { method: "POST", body: JSON.stringify(settings) }),
+  /** Comenta na issue/work item de onde a tarefa saiu. */
+  commentOnSource: (id: string, body: string) =>
+    request<{ ok: boolean; url: string }>(`/tasks/${id}/source/comment`, { method: "POST", body: JSON.stringify({ body }) }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>

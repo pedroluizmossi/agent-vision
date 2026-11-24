@@ -463,6 +463,8 @@ pub trait Integration: Send + Sync {
     fn list<'a>(&'a self, query: Option<&'a str>) -> BoxFuture<'a, Vec<WorkItem>>;
     /// O item com a descrição.
     fn get<'a>(&'a self, id: &'a str) -> BoxFuture<'a, WorkItem>;
+    /// Comenta no item (o resultado de uma tarefa, por exemplo).
+    fn comment<'a>(&'a self, id: &'a str, body: &'a str) -> BoxFuture<'a, ()>;
 }
 
 /// Quantos itens a lista devolve.
@@ -582,6 +584,25 @@ impl Integrations {
             return Err(IntegrationError::NotFound(id.to_owned()));
         }
         self.integration(path, provider, settings).await?.get(id).await
+    }
+
+    /// Comenta `body` no item `id`, pela mesma fonte que o projeto usa para listar.
+    pub async fn comment(
+        &self,
+        path: PathBuf,
+        provider: Provider,
+        settings: &IntegrationSettings,
+        id: &str,
+        body: &str,
+    ) -> Result<()> {
+        let id = id.trim().trim_start_matches('#');
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(IntegrationError::NotFound(id.to_owned()));
+        }
+        if body.trim().is_empty() {
+            return Err(IntegrationError::Invalid("o comentário está vazio".into()));
+        }
+        self.integration(path, provider, settings).await?.comment(id, body).await
     }
 
     /// Confere a CLI e o login com a configuração dada (antes de salvar). No GitHub pergunta a
@@ -720,6 +741,14 @@ impl Integration for GitHub {
                 }
                 result => parse_gh_issue(&json(&result?)?),
             }
+        })
+    }
+
+    fn comment<'a>(&'a self, id: &'a str, body: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let repo = self.repo();
+            run(&self.program, &["issue", "comment", id, "--repo", &repo, "--body", body]).await?;
+            Ok(())
         })
     }
 }
@@ -899,6 +928,21 @@ impl Integration for AzureDevOps {
             }
         })
     }
+
+    fn comment<'a>(&'a self, id: &'a str, body: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            // A discussão do Azure DevOps é HTML: quebras de linha viram <br>.
+            let html = html_escape(body).replace('\n', "<br>");
+            let scope = &self.scope;
+            let args = ["boards", "work-item", "update", "--id", id, "--discussion", &html, "--org", &scope.organization, "-o", "none"];
+            run(&self.program, &args).await?;
+            Ok(())
+        })
+    }
+}
+
+fn html_escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 fn parse_ado_list(value: &Value, org: &str, project: &str) -> Result<Vec<WorkItem>> {

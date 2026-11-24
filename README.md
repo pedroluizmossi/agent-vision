@@ -316,8 +316,12 @@ título, a descrição e o link do item (no Azure DevOps, também os passos para
 critérios de aceite), e a tarefa guarda a origem, que aparece no cartão do quadro e na tela da
 tarefa.
 
-As integrações ficam em `crates/core/src/integrations.rs`, atrás da trait `Integration`. Por ora
-elas só leem: abrir PRs ou comentar nos itens fica para depois.
+Numa tarefa parada que saiu de uma issue ou work item, **Comentar na issue** (ou **no work item**)
+abre o resultado da tarefa (mensagem final, branch e custo) num campo editável e publica como
+comentário pelo `gh issue comment` ou `az boards work-item update --discussion`, com o seu login.
+
+As integrações ficam em `crates/core/src/integrations.rs`, atrás da trait `Integration` (listar,
+ler e comentar). Abrir PRs fica para depois.
 
 ## Presets de agent
 
@@ -451,6 +455,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar) |
 | GET    | `/tasks/{id}`              | detalhes                                    |
+| POST   | `/tasks/{id}/source/comment` | comenta `{body}` na issue/work item de onde a tarefa saiu (`gh`/`az`) |
 | POST   | `/tasks/{id}/annotate`     | fixa/desafixa e anota a tarefa `{pinned?, notes?}` (as anotações não vão para o agent) |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
 | GET    | `/tasks/{id}/export?tools=&thinking=` | a conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não) |
