@@ -1,4 +1,9 @@
 export const en = {
+  "webhook.projects": "Only these projects",
+  "webhook.projectsHint": "None checked: tasks of every project.",
+  "webhook.labels": "Only tasks with these labels",
+  "webhook.labelsPlaceholder": "urgent, release",
+  "webhook.labelsHint": "Separated by commas. Empty: every task.",
   "settings.stallMinutes": "Warn about a stuck task",
   "settings.stallMinutesDescription": "A running task with no new event for this long gets a warning on the board and on the task.",
   "settings.stallOff": "Off",
@@ -286,6 +291,11 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
+  "webhook.projects": "Só destes projetos",
+  "webhook.projectsHint": "Nenhum marcado: tarefas de todos os projetos.",
+  "webhook.labels": "Só tarefas com estas etiquetas",
+  "webhook.labelsPlaceholder": "urgente, release",
+  "webhook.labelsHint": "Separadas por vírgula. Vazio: todas as tarefas.",
   "settings.stallMinutes": "Avisar de tarefa parada",
   "settings.stallMinutesDescription": "Uma tarefa rodando sem evento novo por esse tempo ganha um aviso no quadro e na tarefa.",
   "settings.stallOff": "Desligado",

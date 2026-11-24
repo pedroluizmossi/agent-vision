@@ -18,7 +18,9 @@ afterEach(() => {
 test("webhook é testado com o rascunho e salvo no daemon", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
-  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
   vi.spyOn(api, "webhook").mockResolvedValue(initial);
@@ -44,12 +46,14 @@ test("webhook é testado com o rascunho e salvo no daemon", async () => {
   fireEvent.change(webhook.getByRole("textbox", { name: "URL" }), { target: { value: "https://ntfy.sh/av" } });
   fireEvent.click(webhook.getByRole("radio", { name: "Texto simples (ntfy)" }));
   fireEvent.click(webhook.getByRole("checkbox", { name: "É cancelada" }));
+  fireEvent.click(await webhook.findByRole("checkbox", { name: "meu app" }));
+  fireEvent.change(webhook.getByRole("textbox", { name: "Só tarefas com estas etiquetas" }), { target: { value: "urgente, release" } });
 
   fireEvent.click(webhook.getByRole("button", { name: "Enviar teste" }));
   expect((await webhook.findByRole("alert")).textContent).toContain("404");
   fireEvent.click(webhook.getByRole("button", { name: "Enviar teste" }));
   expect(await webhook.findByText("Teste enviado: confira o destino.")).toBeTruthy();
-  const expected = { ...initial, enabled: true, url: "https://ntfy.sh/av", format: "text", cancelled: true };
+  const expected = { ...initial, enabled: true, url: "https://ntfy.sh/av", format: "text", cancelled: true, projects: ["/projetos/meu app"], labels: ["urgente", "release"] };
   expect(test).toHaveBeenLastCalledWith(expected);
 
   fireEvent.click(webhook.getByRole("button", { name: "Salvar webhook" }));

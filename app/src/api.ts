@@ -402,6 +402,10 @@ export interface WebhookSettings {
   cancelled: boolean;
   review: boolean;
   subtasks: boolean;
+  /** Pastas de projetos; vazia avisa de todos. */
+  projects?: string[];
+  /** Etiquetas; vazia avisa de todas as tarefas. */
+  labels?: string[];
 }
 
 /** Pacote portátil de presets e modelos (`GET /config/export`); o daemon valida na importação. */

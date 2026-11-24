@@ -414,6 +414,9 @@ mesmo com o app fechado. O formato JSON traz `text`/`content` (Slack, Discord) e
 tarefa; o texto simples serve ao ntfy. **Enviar teste** manda um aviso de exemplo com o que está na
 tela, antes de salvar. A configuração fica no banco do daemon; é a única saída de rede dele.
 
+Dá para restringir o webhook a alguns projetos (só tarefas dentro das pastas marcadas) e a etiquetas
+(só tarefas com alguma delas, por exemplo `urgente`).
+
 Uma tarefa **Na fila** diz por que ainda não começou, no cartão do quadro, na tela da tarefa e no
 mural: agendada para um horário, esperando a tarefa anterior terminar ou esperando vaga no projeto
 (`Task.waiting`, que some quando ela começa).
@@ -654,7 +657,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/tasks?limit=&before=`    | tarefas (mais recentes primeiro); `before` é o id da última da página anterior. Filtros abaixo |
 | GET    | `/tasks/export.csv?sep=`   | as tarefas do filtro (os mesmos de `/tasks`, até 5000) em CSV com BOM; `sep` é `,` ou `;` (com vírgula decimal) |
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
-| GET/POST | `/webhook`               | webhook de fim de tarefa `{enabled, url, format: json\|text, completed, failed, cancelled, review, subtasks}` |
+| GET/POST | `/webhook`               | webhook de fim de tarefa `{enabled, url, format: json\|text, completed, failed, cancelled, review, subtasks, projects, labels}` (`projects`: pastas; `labels`: etiquetas; vazios valem tudo) |
 | POST   | `/webhook/test`            | manda um aviso de exemplo com a configuração enviada, sem salvar |
 | GET    | `/config/export`           | presets, modelos e configurações dos projetos num JSON portátil `{version, presets, templates, projects}` |
 | POST   | `/config/import`           | importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}` |

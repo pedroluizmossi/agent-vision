@@ -8,6 +8,7 @@ import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { CheckIcon, SendIcon } from "lucide-react";
 import { api, type WebhookSettings as Settings } from "@/api";
+import { useProjects } from "@/lib/daemon";
 
 const EVENTS = ["completed", "failed", "cancelled", "review"] as const;
 
@@ -19,6 +20,7 @@ export function WebhookSettings() {
   const [draft, setDraft] = useState<Settings | null>(null);
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const projects = useProjects().data ?? [];
   useEffect(() => {
     if (saved.data && draft === null) setDraft(saved.data);
   }, [saved.data, draft]);
@@ -78,6 +80,29 @@ export function WebhookSettings() {
         ))}
         <Check label={t("webhook.subtasks")} checked={draft.subtasks} onChange={(v) => set("subtasks", v)} />
       </fieldset>
+      {projects.length > 0 && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm">{t("webhook.projects")}</legend>
+          {projects.map((project) => {
+            const selected = draft.projects ?? [];
+            return (
+              <Check
+                key={project.id}
+                label={project.name}
+                checked={selected.includes(project.path)}
+                onChange={(v) => set("projects", v ? [...selected, project.path] : selected.filter((p) => p !== project.path))}
+              />
+            );
+          })}
+          <p className="text-muted-fg text-xs">{t("webhook.projectsHint")}</p>
+        </fieldset>
+      )}
+      <Field>
+        <FieldLabel>{t("webhook.labels")}</FieldLabel>
+        <Input value={(draft.labels ?? []).join(", ")} placeholder={t("webhook.labelsPlaceholder")}
+          onChange={(e) => set("labels", e.currentTarget.value.split(",").map((l) => l.trim()).filter(Boolean))} />
+        <FieldDescription>{t("webhook.labelsHint")}</FieldDescription>
+      </Field>
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={busy || !draft.url.trim()} onClick={() => void run("test")}>
           <SendIcon aria-hidden /> {t("webhook.test")}

@@ -38,6 +38,10 @@ pub struct WebhookSettings {
     pub review: bool,
     /// Também as subtarefas delegadas por agents.
     pub subtasks: bool,
+    /// Pastas de projetos: só avisa de tarefas dentro delas. Vazia: todas.
+    pub projects: Vec<String>,
+    /// Etiquetas: só avisa de tarefas com alguma delas. Vazia: todas.
+    pub labels: Vec<String>,
 }
 
 impl Default for WebhookSettings {
@@ -51,6 +55,8 @@ impl Default for WebhookSettings {
             cancelled: false,
             review: true,
             subtasks: false,
+            projects: Vec::new(),
+            labels: Vec::new(),
         }
     }
 }
@@ -58,6 +64,8 @@ impl Default for WebhookSettings {
 impl WebhookSettings {
     fn validate(mut self) -> Result<Self, String> {
         self.url = self.url.trim().to_owned();
+        self.projects = self.projects.iter().map(|p| p.trim().trim_end_matches('/').to_owned()).filter(|p| !p.is_empty()).collect();
+        self.labels = av_core::normalize_labels(&self.labels)?;
         if self.enabled && !(self.url.starts_with("https://") || self.url.starts_with("http://")) {
             return Err("a URL do webhook precisa começar com http:// ou https://".into());
         }
@@ -80,6 +88,13 @@ pub fn decide(before: Option<TaskStatus>, task: &Task, settings: &WebhookSetting
         return None;
     }
     if task.parent_id.is_some() && !settings.subtasks {
+        return None;
+    }
+    let cwd = task.spec.cwd.as_str();
+    if !settings.projects.is_empty() && !settings.projects.iter().any(|p| cwd == p || cwd.starts_with(&format!("{p}/"))) {
+        return None;
+    }
+    if !settings.labels.is_empty() && !task.labels.iter().any(|l| settings.labels.contains(l)) {
         return None;
     }
     let event = match task.status {
@@ -263,6 +278,15 @@ mod tests {
         let subtasks = WebhookSettings { subtasks: true, ..on() };
         assert_eq!(decide(Some(TaskStatus::Running), &task("completed", true, None), &subtasks), Some(Event::Completed));
         assert_eq!(decide(Some(TaskStatus::Running), &task("running", false, None), &s), None);
+        let only_p = WebhookSettings { projects: vec!["/p".into()], ..on() };
+        assert_eq!(decide(Some(TaskStatus::Running), &task("failed", false, None), &only_p), Some(Event::Failed));
+        let other = WebhookSettings { projects: vec!["/outro".into(), "/p2".into()], ..on() };
+        assert_eq!(decide(Some(TaskStatus::Running), &task("failed", false, None), &other), None);
+        let labeled = WebhookSettings { labels: vec!["urgente".into()], ..on() };
+        assert_eq!(decide(Some(TaskStatus::Running), &task("failed", false, None), &labeled), None);
+        let mut urgent = task("failed", false, None);
+        urgent.labels = vec!["urgente".into()];
+        assert_eq!(decide(Some(TaskStatus::Running), &urgent, &labeled), Some(Event::Failed));
         let off = WebhookSettings { enabled: false, ..on() };
         assert_eq!(decide(Some(TaskStatus::Running), &task("completed", false, None), &off), None);
     }
