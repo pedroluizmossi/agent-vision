@@ -2,11 +2,12 @@
 
 mod client;
 mod render;
+mod watch;
 
 use std::process::ExitCode;
 
-use anyhow::Context;
-use av_core::{AgentKind, Autonomy, TaskSpec, TaskStatus};
+use anyhow::{Context, bail};
+use av_core::{AgentKind, Autonomy, Project, TaskSpec, TaskStatus, TaskTemplate};
 use clap::{Parser, Subcommand};
 
 use crate::client::Client;
@@ -18,7 +19,7 @@ struct Cli {
     #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
     addr: String,
 
-    /// Saída em JSON para scripts (ps, show, tree, diff, logs, merge, discard).
+    /// Saída em JSON para scripts (ps, show, tree, diff, logs, merge, discard, watch, usage, templates).
     #[arg(long, global = true)]
     json: bool,
 
@@ -69,6 +70,30 @@ enum Command {
         all: bool,
         #[arg(short = 'n', long, default_value_t = 30)]
         limit: usize,
+    },
+    /// Acompanha ao vivo as tarefas ativas (ou as recentes com -a). Sai com Ctrl+C.
+    ///
+    /// Num terminal, redesenha uma tabela; com a saída redirecionada, imprime uma linha por
+    /// mudança de status; com --json, uma tarefa em JSON por linha a cada atualização.
+    Watch {
+        /// Inclui as tarefas finalizadas (as mais recentes).
+        #[arg(short, long)]
+        all: bool,
+        #[arg(short = 'n', long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Custo, tarefas, falhas e tempo dos últimos dias, agrupados por projeto, agent ou modelo.
+    Usage {
+        /// Quantos dias, contando hoje.
+        #[arg(short, long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..=366))]
+        days: u32,
+        #[arg(long, value_enum, default_value_t = render::UsageBy::Project)]
+        by: render::UsageBy,
+    },
+    /// Lista os modelos de tarefa salvos (criados no app) ou roda um deles.
+    Templates {
+        #[command(subcommand)]
+        action: Option<TemplatesAction>,
     },
     /// Lista os modelos que a CLI de um agent aceita em `--model`.
     Models {
@@ -146,6 +171,24 @@ enum Command {
     /// Reenvia uma tarefa com a mesma especificação.
     Retry {
         id: String,
+        #[arg(short, long)]
+        follow: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum TemplatesAction {
+    /// Roda um modelo de tarefa como tarefa nova.
+    Run {
+        /// Nome do modelo ou prefixo do id.
+        template: String,
+        /// Roda no projeto que contém esta pasta.
+        #[arg(short = 'C', long, conflicts_with = "project")]
+        cwd: Option<String>,
+        /// Roda neste projeto (nome ou prefixo do id). Padrão: o do modelo, ou o da pasta atual.
+        #[arg(short, long)]
+        project: Option<String>,
+        /// Acompanha a saída até a tarefa terminar.
         #[arg(short, long)]
         follow: bool,
     },
@@ -262,6 +305,56 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print!("{}", render::search_text(&results, color()));
             }
         }
+        Command::Watch { all, limit } => watch::run(&client, all, limit, cli.json).await?,
+        Command::Usage { days, by } => {
+            let tz_offset = chrono::Local::now().offset().local_minus_utc() / 60;
+            let rows = client.usage(days, tz_offset).await?;
+            let projects = match by {
+                render::UsageBy::Project => client.projects().await?,
+                _ => Vec::new(),
+            };
+            let groups = render::usage_groups(&rows, by, &projects);
+            if cli.json {
+                let total = render::usage_total(&groups);
+                print_json(&serde_json::json!({ "days": days, "by": by, "total": total, "groups": groups }))?;
+            } else {
+                print!("{}", render::usage_text(&groups, days, by, color()));
+            }
+        }
+        Command::Templates { action: None } => {
+            let templates = client.templates().await?;
+            if cli.json {
+                print_json(&templates)?;
+            } else {
+                let (projects, presets) = (client.projects().await?, client.presets().await?);
+                print!("{}", render::templates_text(&templates, &projects, &presets, color()));
+            }
+        }
+        Command::Templates { action: Some(TemplatesAction::Run { template, cwd, project, follow }) } => {
+            client.ensure_daemon().await?;
+            let templates = client.templates().await?;
+            let template = find_template(&templates, &template)?;
+            let projects = client.projects().await?;
+            let project_id = match (project, cwd) {
+                (Some(name), _) => Some(find_project(&projects, &name)?.id),
+                (None, Some(dir)) => Some(project_in(&projects, &dir)?.id),
+                // Sem projeto no modelo: tenta o da pasta atual antes de deixar o daemon reclamar.
+                (None, None) if template.input.project_id.is_none() => project_in(&projects, ".").ok().map(|p| p.id),
+                (None, None) => None,
+            };
+            let task = client.run_template(template.id, project_id).await?;
+            if cli.json {
+                if follow {
+                    return follow_jsonl(&client, task.id).await;
+                }
+                print_json(&task)?;
+            } else {
+                render::created(&task);
+                if follow {
+                    return follow_task(&client, task.id).await;
+                }
+            }
+        }
         Command::Presets => {
             for preset in client.presets().await? {
                 render::preset(&preset);
@@ -309,14 +402,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Logs { id, follow } => {
             let id = client.resolve(&id).await?;
             if follow && cli.json {
-                // JSONL: um evento por linha, até a tarefa terminar.
-                let status = client
-                    .follow(id, |ev| match serde_json::to_string(ev) {
-                        Ok(line) => println!("{line}"),
-                        Err(e) => eprintln!("erro: {e}"),
-                    })
-                    .await?;
-                return Ok(exit_for(status));
+                return follow_jsonl(&client, id).await;
             }
             if follow {
                 return follow_task(&client, id).await;
@@ -414,6 +500,55 @@ async fn follow_task(client: &Client, id: uuid::Uuid) -> anyhow::Result<ExitCode
     Ok(exit_for(status))
 }
 
+/// Como `follow_task`, mas em JSONL: um evento por linha, até a tarefa terminar.
+async fn follow_jsonl(client: &Client, id: uuid::Uuid) -> anyhow::Result<ExitCode> {
+    let status = client
+        .follow(id, |ev| match serde_json::to_string(ev) {
+            Ok(line) => println!("{line}"),
+            Err(e) => eprintln!("erro: {e}"),
+        })
+        .await?;
+    Ok(exit_for(status))
+}
+
+/// Acha um modelo de tarefa pelo nome (sem diferenciar maiúsculas) ou por um prefixo único do id.
+fn find_template<'a>(templates: &'a [TaskTemplate], query: &str) -> anyhow::Result<&'a TaskTemplate> {
+    if let Some(t) = templates.iter().find(|t| t.input.name.to_lowercase() == query.to_lowercase()) {
+        return Ok(t);
+    }
+    let prefix = query.to_ascii_lowercase();
+    let matches: Vec<&TaskTemplate> = templates.iter().filter(|t| t.id.to_string().starts_with(&prefix)).collect();
+    match matches.as_slice() {
+        [t] => Ok(t),
+        [] => bail!("nenhum modelo de tarefa chamado `{query}` (veja `av templates`)"),
+        _ => bail!("prefixo `{query}` é ambíguo ({} modelos)", matches.len()),
+    }
+}
+
+/// Acha um projeto pelo nome (sem diferenciar maiúsculas) ou por um prefixo único do id.
+fn find_project<'a>(projects: &'a [Project], query: &str) -> anyhow::Result<&'a Project> {
+    let by_name: Vec<&Project> = projects.iter().filter(|p| p.name.to_lowercase() == query.to_lowercase()).collect();
+    match by_name.as_slice() {
+        [p] => return Ok(p),
+        [] => {}
+        _ => bail!("há {} projetos chamados `{query}`; use o id", by_name.len()),
+    }
+    let prefix = query.to_ascii_lowercase();
+    let matches: Vec<&Project> = projects.iter().filter(|p| p.id.to_string().starts_with(&prefix)).collect();
+    match matches.as_slice() {
+        [p] => Ok(p),
+        [] => bail!("nenhum projeto chamado `{query}`"),
+        _ => bail!("prefixo `{query}` é ambíguo ({} projetos)", matches.len()),
+    }
+}
+
+/// O projeto cadastrado mais específico que contém a pasta.
+fn project_in<'a>(projects: &'a [Project], dir: &str) -> anyhow::Result<&'a Project> {
+    let path = std::fs::canonicalize(dir).with_context(|| format!("pasta `{dir}` não encontrada"))?;
+    render::project_for(&path.to_string_lossy(), projects)
+        .with_context(|| format!("{} não está em nenhum projeto cadastrado (adicione pelo app)", path.display()))
+}
+
 fn exit_for(status: TaskStatus) -> ExitCode {
     match status {
         TaskStatus::Completed => ExitCode::SUCCESS,
@@ -485,6 +620,76 @@ mod tests {
         let cli = parse(&["logs", "ab", "-f", "--json"]).unwrap();
         assert!(cli.json && matches!(cli.command, Command::Logs { follow: true, .. }));
         assert!(!parse(&["logs", "ab"]).unwrap().json);
+    }
+
+    #[test]
+    fn watch_aceita_todas_limite_e_json() {
+        assert!(matches!(parse(&["watch"]).unwrap().command, Command::Watch { all: false, limit: 20 }));
+        let cli = parse(&["watch", "-a", "-n", "5", "--json"]).unwrap();
+        assert!(cli.json && matches!(cli.command, Command::Watch { all: true, limit: 5 }));
+    }
+
+    #[test]
+    fn usage_tem_padroes_e_valida_dias_e_agrupamento() {
+        let cli = parse(&["usage"]).unwrap();
+        assert!(matches!(cli.command, Command::Usage { days: 30, by: render::UsageBy::Project }));
+        let cli = parse(&["usage", "-d", "7", "--by", "model", "--json"]).unwrap();
+        assert!(cli.json && matches!(cli.command, Command::Usage { days: 7, by: render::UsageBy::Model }));
+        let cli = parse(&["usage", "--by", "agent"]).unwrap();
+        assert!(matches!(cli.command, Command::Usage { by: render::UsageBy::Agent, .. }));
+        assert!(parse(&["usage", "-d", "0"]).is_err());
+        assert!(parse(&["usage", "-d", "400"]).is_err());
+        assert!(parse(&["usage", "--by", "dia"]).is_err());
+    }
+
+    #[test]
+    fn templates_lista_ou_roda_com_projeto_ou_pasta() {
+        assert!(matches!(parse(&["templates", "--json"]).unwrap().command, Command::Templates { action: None }));
+        let cli = parse(&["templates", "run", "revisao", "--project", "web", "-f"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Templates {
+                action: Some(TemplatesAction::Run { ref template, cwd: None, project: Some(ref p), follow: true })
+            } if template == "revisao" && p == "web"
+        ));
+        let cli = parse(&["templates", "run", "ab12", "-C", "/w/mono"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Templates { action: Some(TemplatesAction::Run { cwd: Some(_), project: None, follow: false, .. }) }
+        ));
+        assert!(parse(&["templates", "run", "x", "-C", ".", "--project", "web"]).is_err());
+        assert!(parse(&["templates", "run"]).is_err());
+    }
+
+    fn template(n: u128, name: &str) -> TaskTemplate {
+        serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(n << 96), "name": name, "agent": "codex", "prompt": "p",
+            "created_at": "2026-11-24T00:00:00Z", "updated_at": "2026-11-24T00:00:00Z"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn modelo_e_achado_por_nome_ou_prefixo_do_id() {
+        let list = [template(0xab12, "Revisão"), template(0xab34, "testes")];
+        assert_eq!(find_template(&list, "REVISÃO").unwrap().input.name, "Revisão");
+        assert_eq!(find_template(&list, "0000ab3").unwrap().input.name, "testes");
+        assert!(find_template(&list, "0000ab").unwrap_err().to_string().contains("ambíguo"));
+        assert!(find_template(&list, "nada").unwrap_err().to_string().contains("av templates"));
+    }
+
+    #[test]
+    fn projeto_e_achado_por_nome_ou_prefixo_do_id() {
+        let project = |n: u128, name: &str| Project {
+            id: uuid::Uuid::from_u128(n << 96),
+            name: name.into(),
+            path: format!("/w/{name}"),
+            created_at: chrono::Utc::now(),
+        };
+        let list = [project(0xab12, "Web"), project(0xcd34, "api")];
+        assert_eq!(find_project(&list, "web").unwrap().name, "Web");
+        assert_eq!(find_project(&list, "0000cd").unwrap().name, "api");
+        assert!(find_project(&list, "outro").is_err());
     }
 
     #[test]
