@@ -15,6 +15,25 @@ pub struct Bundle {
     pub presets: Vec<BundlePreset>,
     #[serde(default)]
     pub templates: Vec<BundleTemplate>,
+    /// Instruções e padrões dos projetos, pelo caminho; só valem onde o projeto já existe.
+    #[serde(default)]
+    pub projects: Vec<BundleProject>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BundleProject {
+    pub path: String,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
+    /// Nome do preset padrão.
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub autonomy: Option<Autonomy>,
+    #[serde(default)]
+    pub isolated: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,6 +73,8 @@ pub struct ImportReport {
     pub presets_updated: usize,
     pub templates_created: usize,
     pub templates_updated: usize,
+    #[serde(default)]
+    pub projects_updated: usize,
     /// Avisos (projeto que não existe aqui, preset desconhecido...).
     pub warnings: Vec<String>,
 }
@@ -96,6 +117,18 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                 effort: t.input.effort,
                 autonomy: t.input.autonomy,
                 isolated: t.input.isolated,
+            })
+            .collect(),
+        projects: projects
+            .iter()
+            .filter(|p| !p.instructions.is_empty() || !p.defaults.is_empty())
+            .map(|p| BundleProject {
+                path: p.path.clone(),
+                instructions: p.instructions.clone(),
+                agent: p.defaults.agent,
+                preset: p.defaults.preset_id.as_ref().and_then(name_of),
+                autonomy: p.defaults.autonomy,
+                isolated: p.defaults.isolated,
             })
             .collect(),
     })
@@ -192,6 +225,30 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         } else {
             report.templates_created += 1;
         }
+    }
+    for item in bundle.projects {
+        let Some(project) = projects.iter().find(|p| p.path == item.path) else {
+            report.warnings.push(format!("projeto {}: não está cadastrado aqui", item.path));
+            continue;
+        };
+        let preset_id = match &item.preset {
+            Some(name) => match all.iter().find(|p| same(&p.name, name)) {
+                Some(p) => Some(p.id),
+                None => {
+                    report.warnings.push(format!("projeto {}: preset {name} desconhecido", item.path));
+                    None
+                }
+            },
+            None => None,
+        };
+        let defaults = crate::model::ProjectDefaults {
+            agent: item.agent,
+            preset_id,
+            autonomy: item.autonomy.filter(|a| *a != Autonomy::Full),
+            isolated: item.isolated,
+        };
+        mgr.update_project(project.id, None, Some(item.instructions), Some(defaults))?;
+        report.projects_updated += 1;
     }
     Ok(report)
 }

@@ -1586,3 +1586,31 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"retomado"}
     assert!(!done.interrupted);
     assert_eq!(done.summary.as_deref(), Some("retomado"));
 }
+
+#[tokio::test]
+async fn pacote_leva_instrucoes_e_padroes_dos_projetos() {
+    let source = manager(fake_claude("true"));
+    let dir = std::env::temp_dir().join(format!("av-pacote-proj-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = source.add_project(&dir.display().to_string(), None).unwrap();
+    let preset = source.create_preset(preset_input("Do projeto")).unwrap();
+    let defaults = av_core::ProjectDefaults { preset_id: Some(preset.id), isolated: Some(true), ..Default::default() };
+    source.update_project(project.id, None, Some("Use pnpm.".into()), Some(defaults)).unwrap();
+    let bundle = av_core::bundle::export(&source).unwrap();
+    assert_eq!(bundle.projects.len(), 1);
+    assert_eq!(bundle.projects[0].preset.as_deref(), Some("Do projeto"));
+
+    let target = manager(fake_claude("true"));
+    let report = av_core::bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!(report.projects_updated, 0);
+    assert!(report.warnings.iter().any(|w| w.contains("não está cadastrado")));
+    let here = target.add_project(&dir.display().to_string(), None).unwrap();
+    let report = av_core::bundle::import(&target, bundle).unwrap();
+    assert_eq!(report.projects_updated, 1);
+    let updated = target.projects().unwrap().into_iter().find(|p| p.id == here.id).unwrap();
+    assert_eq!(updated.instructions, "Use pnpm.");
+    let mine = target.presets().unwrap().into_iter().find(|p| p.name == "Do projeto").unwrap();
+    assert_eq!(updated.defaults.preset_id, Some(mine.id));
+    assert_eq!(updated.defaults.isolated, Some(true));
+    std::fs::remove_dir_all(dir).ok();
+}

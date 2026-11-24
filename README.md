@@ -375,7 +375,7 @@ revisão só entram se você marcar. Na CLI: `av prune -d 30` (`-n` só conta).
 Ainda em **Manutenção**, **Presets e modelos de tarefa** exporta os presets e os modelos num JSON
 (`agent-vision-config.json`, com referências por nome e caminho, não por id) e importa um arquivo
 desses em outra máquina: itens com o mesmo nome são atualizados e o que não existir lá (projeto,
-preset) vira aviso.
+preset) vira aviso. O arquivo também leva as instruções e os padrões de delegação de cada projeto, pela pasta: ao importar, valem para os projetos com a mesma pasta já cadastrados.
 
 Na mesma aba, **Worktrees abertas** lista as worktrees que ainda existem (tarefa, branch, idade e
 espaço em disco) com um botão para descartar cada uma (pede confirmação), e mostra as pastas da pasta
@@ -582,7 +582,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
 | GET/POST | `/webhook`               | webhook de fim de tarefa `{enabled, url, format: json\|text, completed, failed, cancelled, review, subtasks}` |
 | POST   | `/webhook/test`            | manda um aviso de exemplo com a configuração enviada, sem salvar |
-| GET    | `/config/export`           | presets e modelos de tarefa num JSON portátil `{version, presets, templates}` |
+| GET    | `/config/export`           | presets, modelos e configurações dos projetos num JSON portátil `{version, presets, templates, projects}` |
 | POST   | `/config/import`           | importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}` |
 | GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
 | POST   | `/tasks/cancel-all`        | cancela as tarefas ativas do usuário `{project?}` (com subtarefas) → `{cancelled}` |
