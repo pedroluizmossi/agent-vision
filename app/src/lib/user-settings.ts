@@ -67,6 +67,8 @@ export type UserSettings = {
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
+  /** Modelo que o Delegar escolhe para cada agent; ausente: o padrão da CLI. */
+  defaultModels: Partial<Record<AgentKind, string>>;
 };
 
 const KEY = "av.settings";
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
+  defaultModels: {},
 };
 
 export function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
@@ -161,7 +164,17 @@ export function loadUserSettings(): UserSettings {
     showCostToday: bool(values.showCostToday, d.showCostToday),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
+    defaultModels: readModels(values.defaultModels),
   };
+}
+
+function readModels(value: unknown): Partial<Record<AgentKind, string>> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Partial<Record<AgentKind, string>> = {};
+  for (const [agent, model] of Object.entries(value)) {
+    if (isAgentKind(agent) && typeof model === "string" && model.trim() && model.length <= 120) out[agent] = model.trim();
+  }
+  return out;
 }
 
 export function saveUserSettings(settings: UserSettings) {

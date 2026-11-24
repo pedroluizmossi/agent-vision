@@ -270,7 +270,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setAutonomy(ownPreset.autonomy === "full" ? "edit" : ownPreset.autonomy);
       setPresetIsolate(ownPreset.isolated);
     }
-    if (own.agent) setAgent(own.agent);
+    if (own.agent) {
+      setAgent(own.agent);
+      if (!ownPreset) setModel(defaults.defaultModels[own.agent] ?? null);
+    }
     if (own.autonomy && own.autonomy !== "full") setAutonomy(own.autonomy);
     if (own.isolated != null) setPresetIsolate(own.isolated);
   };
@@ -281,7 +284,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       const initialProject = defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject);
       setProjectId(initialProject);
       setAutonomy(defaults.autonomy);
-      setModel(null);
+      setModel(defaults.defaultModels[defaults.agent] ?? null);
       setEffort(null);
       setSource(null);
       setRole("");
@@ -416,7 +419,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               onValueChange={(v) => {
                 if (!isAgentKind(v) || v === agent) return;
                 setAgent(v);
-                setModel(null);
+                setModel(defaults.defaultModels[v] ?? null);
                 setEffort(null);
               }}
               className="w-full"

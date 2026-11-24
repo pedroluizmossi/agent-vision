@@ -104,6 +104,9 @@ pnpm tauri dev
 O app usa um daemon que já esteja rodando ou sobe um embutido. O daemon embutido termina
 quando o app fecha. Para que os agents sobrevivam ao app, rode `av daemon` separadamente.
 
+Em **Configurações → Tarefas → Modelo padrão por agent**, você escolhe o modelo que o Delegar já
+deixa preenchido para cada CLI (vazio usa o padrão da própria CLI).
+
 Em **Delegar tarefa**, as sugestões de modelo vêm da CLI selecionada e o campo mostra o nome
 amigável do modelo (o ID aparece logo abaixo). No Oh My Pi, elas incluem o provedor
 (`provedor/modelo`). Você também pode digitar um ID manualmente ou deixar o campo vazio para
