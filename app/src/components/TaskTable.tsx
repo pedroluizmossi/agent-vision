@@ -1,33 +1,78 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { ArrowDownIcon, ArrowUpIcon, TableIcon } from "lucide-react";
-import { useTasks } from "@/lib/daemon";
-import { cost, dateTime, duration, shortId } from "@/lib/format";
-import { taskTitle } from "@/lib/task-actions";
-import { TABLE_PERIODS, filterTasks, sortTasks, type Sort, type SortKey, type TablePeriod } from "@/lib/task-table";
 import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
+import { ArrowDownIcon, ArrowUpIcon, DownloadIcon, FilterXIcon, TableIcon, TagIcon } from "lucide-react";
+import { AGENT_LABEL } from "@/api";
+import { useProjects, useTasks } from "@/lib/daemon";
+import { cost, dateTime, duration, shortId } from "@/lib/format";
+import { taskTitle } from "@/lib/task-actions";
+import {
+  EMPTY_FILTERS, NO_PROJECT, TABLE_AGENTS, TABLE_PERIODS, TABLE_STATUSES,
+  filterTable, hasFilters, labelOptions, modelOptions, sortTasks, tableCsv, tableCsvName,
+  type Sort, type SortKey, type TableFilters, type TablePeriod,
+} from "@/lib/task-table";
+import { defaultCsvSeparator } from "@/lib/usage-csv";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { AgentChip, StatusBadge } from "./StatusBadge";
+import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
+import { AGENT_BRAND } from "@/lib/brands";
+import { cx } from "@/lib/cx";
 
 const COLUMNS: SortKey[] = ["created", "status", "agent", "duration", "cost"];
+const ALL = "__all";
 
-/** Todas as tarefas numa tabela ordenável, com "carregar mais" como a lateral. */
-export function TaskTable() {
-  const { t } = useTranslation();
+interface Props {
+  filters?: TableFilters;
+  /** `replace`: troca a entrada atual do histórico em vez de criar outra (usado ao digitar). */
+  onFiltersChange?: (filters: TableFilters, replace: boolean) => void;
+}
+
+/** Todas as tarefas numa tabela ordenável e filtrável, com "carregar mais" como a lateral. */
+export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} }: Props) {
+  const { t, i18n } = useTranslation();
   const query = useTasks();
+  const projects = useProjects().data ?? [];
   const [sort, setSort] = usePersistentState<Sort>("av.taskTable", { key: "created", dir: "desc" });
   const [withSubtasks, setWithSubtasks] = useState(false);
-  const [text, setText] = useState("");
-  const [period, setPeriod] = usePersistentState<TablePeriod>("av.taskTable.period", "all");
+  const [text, setText] = useState(filters.text);
+  useEffect(() => setText(filters.text), [filters.text]);
   const now = Date.now();
-  const rows = useMemo(
-    () => sortTasks(filterTasks((query.data ?? []).filter((task) => withSubtasks || !task.parent_id), text, period, new Date(now)), sort, now),
-    [query.data, sort, withSubtasks, now, text, period],
+  const loaded = useMemo(
+    () => (query.data ?? []).filter((task) => withSubtasks || !task.parent_id),
+    [query.data, withSubtasks],
   );
+  const rows = useMemo(
+    () => sortTasks(filterTable(loaded, filters, projects, new Date(now)), sort, now),
+    [loaded, filters, projects, sort, now],
+  );
+  const models = modelOptions(loaded, filters.model);
+  const labels = labelOptions(loaded, filters.label);
+  const update = (patch: Partial<TableFilters>, replace = false) => onFiltersChange({ ...filters, ...patch }, replace);
   const toggle = (key: SortKey) => setSort(sort.key === key ? { key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" });
+
+  const exportCsv = () => {
+    const csv = tableCsv(rows, {
+      separator: defaultCsvSeparator(i18n.resolvedLanguage),
+      now,
+      headers: {
+        task: t("table.task"), id: t("table.csv.id"), created: t("table.col.created"), status: t("table.col.status"),
+        agent: t("table.col.agent"), duration: t("table.csv.duration"), cost: t("table.csv.cost"),
+      },
+      title: taskTitle,
+      status: (s) => t(`task.status.${s}`),
+      agent: (a) => AGENT_LABEL[a],
+    });
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = tableCsvName(new Date(now));
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <section className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-6 md:px-8">
@@ -36,15 +81,103 @@ export function TaskTable() {
           <TableIcon aria-hidden className="text-muted-fg size-5" /> {t("table.title")}
         </h1>
         <div className="flex flex-wrap items-center gap-2">
-        <Input type="search" aria-label={t("table.search")} placeholder={t("table.search")} value={text}
-          onChange={(e) => setText(e.currentTarget.value)} className="w-56" />
-        <SegmentedControl aria-label={t("table.period")} value={period} onValueChange={(v) => v && setPeriod(v as TablePeriod)}>
-          <SegmentedControlIndicator />
-          {TABLE_PERIODS.map((p) => <SegmentedControlItem key={p} value={p}>{t(`table.period.${p}`)}</SegmentedControlItem>)}
-        </SegmentedControl>
-        <Button aria-pressed={withSubtasks} onClick={() => setWithSubtasks(!withSubtasks)}>{t("table.subtasks")}</Button>
+          <Button aria-pressed={withSubtasks} onClick={() => setWithSubtasks(!withSubtasks)}>{t("table.subtasks")}</Button>
+          <Button disabled={rows.length === 0} onClick={exportCsv}>
+            <DownloadIcon aria-hidden className="size-4" /> {t("table.export")}
+          </Button>
         </div>
       </header>
+
+      <div role="group" aria-label={t("table.filters")} className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input type="search" aria-label={t("table.search")} placeholder={t("table.search")} value={text}
+            onChange={(e) => {
+              setText(e.currentTarget.value);
+              update({ text: e.currentTarget.value }, true);
+            }} className="w-56" />
+          <SegmentedControl aria-label={t("table.period")} value={filters.period}
+            onValueChange={(v) => {
+              const period = TABLE_PERIODS.find((p) => p === v);
+              if (period) update({ period: period as TablePeriod });
+            }}>
+            <SegmentedControlIndicator />
+            {TABLE_PERIODS.map((p) => <SegmentedControlItem key={p} value={p}>{t(`table.period.${p}`)}</SegmentedControlItem>)}
+          </SegmentedControl>
+          <Select
+            value={filters.project ?? ALL}
+            onValueChange={(v) => update({ project: typeof v === "string" && v !== ALL ? v : undefined })}
+            items={[
+              { value: ALL, label: t("table.allProjects") },
+              ...projects.map((p) => ({ value: p.id, label: p.name })),
+              { value: NO_PROJECT, label: t("table.noProject") },
+            ]}
+          >
+            <SelectTrigger aria-label={t("table.filter.project")} className="min-w-40 justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>{t("table.allProjects")}</SelectItem>
+              {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+              <SelectItem value={NO_PROJECT}>{t("table.noProject")}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select
+            value={filters.model ?? ALL}
+            onValueChange={(v) => update({ model: typeof v === "string" && v !== ALL ? v : undefined })}
+            items={[{ value: ALL, label: t("table.allModels") }, ...models.map((m) => ({ value: m, label: m }))]}
+          >
+            <SelectTrigger aria-label={t("table.filter.model")} className="min-w-36 justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>{t("table.allModels")}</SelectItem>
+              {models.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {labels.length > 0 && (
+            <Select
+              value={filters.label ?? ALL}
+              onValueChange={(v) => update({ label: typeof v === "string" && v !== ALL ? v : undefined })}
+              items={[{ value: ALL, label: t("table.allLabels") }, ...labels.map((l) => ({ value: l, label: l }))]}
+            >
+              <SelectTrigger aria-label={t("table.filter.label")} className="min-w-36 justify-between">
+                <TagIcon aria-hidden className="text-muted-fg size-3.5" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{t("table.allLabels")}</SelectItem>
+                {labels.map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <ToggleGroup multiple aria-label={t("table.filter.status")} value={filters.status}
+            onValueChange={(v: string[]) => update({ status: TABLE_STATUSES.filter((s) => v.includes(s)) })}
+            className="flex flex-wrap gap-1">
+            {TABLE_STATUSES.map((s) => (
+              <Toggle key={s} value={s} className="inline-flex items-center gap-1.5 text-xs">
+                <span aria-hidden className={cx("size-2 rounded-pill", STATUS_BG[s])} />
+                {t(`task.status.${s}`)}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+          <ToggleGroup multiple aria-label={t("table.filter.agent")} value={filters.agent}
+            onValueChange={(v: string[]) => update({ agent: TABLE_AGENTS.filter((a) => v.includes(a)) })}
+            className="flex flex-wrap gap-1">
+            {TABLE_AGENTS.map((a) => (
+              <Toggle key={a} value={a} className="inline-flex items-center gap-1.5 text-xs">
+                <BrandDot brand={AGENT_BRAND[a]} />
+                {AGENT_LABEL[a]}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+          <span className="text-muted-fg ml-auto text-xs tabular-nums" aria-live="polite">
+            {t("table.count", { shown: rows.length, count: loaded.length })}
+          </span>
+          <Button disabled={!hasFilters(filters)} onClick={() => onFiltersChange(EMPTY_FILTERS, false)}>
+            <FilterXIcon aria-hidden className="size-4" /> {t("table.clear")}
+          </Button>
+        </div>
+        {hasFilters(filters) && query.hasNextPage && <p className="text-muted-fg text-xs">{t("table.partial")}</p>}
+      </div>
+
       <table className="w-full text-sm">
         <caption className="sr-only">{t("table.title")}</caption>
         <thead className="text-muted-fg text-left text-xs">
@@ -76,7 +209,9 @@ export function TaskTable() {
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && !query.isPending && <p className="text-muted-fg text-sm">{t("table.empty")}</p>}
+      {rows.length === 0 && !query.isPending && (
+        <p className="text-muted-fg text-sm">{t(hasFilters(filters) ? "table.noMatch" : "table.empty")}</p>
+      )}
       {query.hasNextPage && (
         <div>
           <Button disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{t("table.more")}</Button>
