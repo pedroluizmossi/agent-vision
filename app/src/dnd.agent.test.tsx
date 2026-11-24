@@ -16,7 +16,7 @@ afterEach(() => {
 const failed = {
   id: "f1", agent: "codex", prompt: "corrigir o login", cwd: "/p", role: null, model: null, autonomy: "edit",
   status: "failed", created_at: "2026-11-24T10:00:00Z", started_at: null, finished_at: null, exit_code: 1,
-  session_id: null, cost_usd: null, summary: null, retry_of: null,
+  session_id: null, cost_usd: null, summary: null, retry_of: null, failure: "network",
 } as unknown as Task;
 
 test("não perturbe pelo cabeçalho cala os avisos até ser desligado", async () => {
@@ -45,5 +45,5 @@ test("não perturbe pelo cabeçalho cala os avisos até ser desligado", async ()
   fireEvent.click(await screen.findByRole("menuitem", { name: "Voltar a avisar" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Não perturbe" })).toBeTruthy());
   notifyTaskFinished(failed);
-  expect(error).toHaveBeenCalled();
+  expect(error).toHaveBeenCalledWith(expect.any(String), { description: "Problema de rede. corrigir o login" });
 });
