@@ -1218,6 +1218,45 @@ impl Manager {
         Ok(self.start(task, program, turn, seq)?)
     }
 
+    /// Cancela todas as tarefas ativas do usuário (com as subtarefas), de um projeto ou de todos.
+    /// Devolve quantas tarefas do usuário foram canceladas.
+    pub fn cancel_all(&self, project: Option<Uuid>) -> Result<usize> {
+        let root = match project {
+            Some(id) => Some(
+                self.projects()?
+                    .into_iter()
+                    .find(|p| p.id == id)
+                    .ok_or(ManagerError::ProjectNotFound(id))?
+                    .path,
+            ),
+            None => None,
+        };
+        let mut cancelled = 0;
+        let active: Vec<Task> = [TaskStatus::Queued, TaskStatus::Running]
+            .into_iter()
+            .map(|status| self.inner.store.tasks_with_status(status))
+            .collect::<anyhow::Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .filter(|t| t.parent_id.is_none())
+            .filter(|t| {
+                root.as_deref().is_none_or(|r| {
+                    let r = r.trim_end_matches('/');
+                    t.spec.cwd == r || t.spec.cwd.starts_with(&format!("{r}/"))
+                })
+            })
+            .collect();
+        for task in active {
+            match self.cancel(task.id) {
+                Ok(()) => cancelled += 1,
+                // Terminou entre a leitura e o pedido.
+                Err(ManagerError::NotRunning(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(cancelled)
+    }
+
     /// Cancela a tarefa e, junto, todas as subtarefas que ainda rodam abaixo dela.
     pub fn cancel(&self, id: Uuid) -> Result<()> {
         let task = self.get_task(id)?;
