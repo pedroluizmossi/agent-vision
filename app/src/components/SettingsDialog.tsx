@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { SettingsIcon } from "lucide-react";
+import { BellIcon, CheckIcon, SettingsIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
   Dialog,
   DialogBackdrop,
@@ -11,7 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
-import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import {
@@ -24,6 +25,7 @@ import { useAgents, useIntegrationSettings, useSaveIntegrationSettings, useSyste
 import { IntegrationsSettings } from "./IntegrationsSettings";
 import { cost, dateTime } from "@/lib/format";
 import { cx } from "@/lib/cx";
+import { notifyTest } from "@/lib/notify";
 import { AgentChip } from "./StatusBadge";
 import {
   ACCENTS,
@@ -35,13 +37,14 @@ import {
   FONT_SIZES,
   isOneOf,
   MOTIONS,
+  NOTIFY_CHANNELS,
   PRESETS,
   RADII,
   THEMES,
   type UserSettings,
 } from "@/lib/user-settings";
 
-const TABS = ["general", "appearance", "sidebar", "tasks", "integrations", "system"] as const;
+const TABS = ["general", "appearance", "sidebar", "tasks", "notifications", "integrations", "system"] as const;
 type SettingsTab = (typeof TABS)[number];
 
 export function SettingsDialog({
@@ -234,13 +237,6 @@ export function SettingsDialog({
                 onChange={(v) => (v === "read_only" || v === "edit") && set("autonomy", v)}
               />
               <Choice
-                label={t("settings.notifications")}
-                description={t("settings.notificationsDescription")}
-                value={draft.notifications ? "on" : "off"}
-                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
-                onChange={(v) => v && set("notifications", v === "on")}
-              />
-              <Choice
                 label={t("settings.openFiles")}
                 description={t("settings.openFilesDescription")}
                 value={draft.openFiles ? "open" : "closed"}
@@ -256,7 +252,48 @@ export function SettingsDialog({
               />
             </TabsPanel>
 
-            <TabsPanel value="integrations" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+            <TabsPanel value="notifications" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+              <Choice
+                label={t("settings.notifications")}
+                description={t("settings.notificationsDescription")}
+                value={draft.notifications ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("notifications", v === "on")}
+              />
+              <FieldSet disabled={!draft.notifications} className="flex flex-col gap-2">
+                <FieldLegend>{t("settings.notifyEvents")}</FieldLegend>
+                {(["notifyCompleted", "notifyFailed", "notifyCancelled", "notifyReview"] as const).map((key) => (
+                  <Toggle key={key} label={t(`settings.${key}`)} checked={draft[key]} onChange={(v) => set(key, v)} />
+                ))}
+              </FieldSet>
+              <Toggle
+                label={t("settings.notifySubtasks")}
+                checked={draft.notifySubtasks}
+                disabled={!draft.notifications}
+                onChange={(v) => set("notifySubtasks", v)}
+              />
+              <Choice
+                label={t("settings.notifyChannel")}
+                description={t("settings.notifyChannelDescription")}
+                value={draft.notifyChannel}
+                options={NOTIFY_CHANNELS.map((channel) => [channel, t(`settings.notifyChannel.${channel}`)])}
+                onChange={(v) => isOneOf(NOTIFY_CHANNELS, v) && set("notifyChannel", v)}
+              />
+              <Toggle
+                label={t("settings.notifySound")}
+                checked={draft.notifySound}
+                disabled={!draft.notifications}
+                onChange={(v) => set("notifySound", v)}
+              />
+              <div>
+                <Button onClick={() => notifyTest(draft)}>
+                  <BellIcon aria-hidden="true" />
+                  {t("settings.notifyTest")}
+                </Button>
+              </div>
+            </TabsPanel>
+
+            <TabsPanel value="integrations"className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
               {integrationsValue ? (
                 <IntegrationsSettings
                   value={integrationsValue}
@@ -320,6 +357,29 @@ function Choice({
       </SegmentedControl>
       {description && <FieldDescription>{description}</FieldDescription>}
     </Field>
+  );
+}
+
+function Toggle({
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label data-slot="label" className="flex items-center gap-2 text-sm">
+      <Checkbox checked={checked} disabled={disabled} onCheckedChange={(v) => onChange(v === true)}>
+        <CheckboxIndicator>
+          <CheckIcon aria-hidden="true" />
+        </CheckboxIndicator>
+      </Checkbox>
+      {label}
+    </label>
   );
 }
 

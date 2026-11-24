@@ -139,8 +139,11 @@ Depois de mesclar ou descartar, a worktree deixa de existir e a conversa não po
 reenvie como tarefa nova.
 
 O app avisa quando uma tarefa termina ou falha: notificação do sistema se a janela estiver fora
-de foco, ou um aviso dentro do app se você estiver em outra tela. Desligue em
-**Configurações → Tarefas**.
+de foco, ou um aviso dentro do app se você estiver em outra tela. Em **Configurações →
+Notificações** você liga ou desliga tudo e escolhe quais eventos avisam (concluída, falhou,
+cancelada, worktree pronta para revisar), se subtarefas delegadas por outros agents também
+avisam (por padrão não), onde avisar (sistema + app, só no app ou só do sistema) e se toca um
+bipe curto. O botão **Testar notificação** mostra um aviso de exemplo com as escolhas atuais.
 
 > **Wayland/NVIDIA:** o WebKitGTK pode derrubar a janela com
 > `Error 71 (Protocol error) dispatching to Wayland display`. O app define
