@@ -255,7 +255,6 @@ export const en = {
   "board.period.day": "Today",
   "board.period.week": "Last 7 days",
   "board.period.all": "All time",
-  "board.group": "Group by project",
   "board.noProject": "Outside projects",
   "board.collapse": "Collapse {{list}}",
   "board.expand": "Expand {{list}}",
@@ -301,6 +300,13 @@ export const en = {
   "board.bulk.done.delete_other": "{{count, number}} deleted",
   "board.bulk.failed_one": "{{count, number}} failed",
   "board.bulk.failed_other": "{{count, number}} failed",
+  "board.groupBy": "Group",
+  "board.grouping.none": "No lanes",
+  "board.grouping.project": "By project",
+  "board.grouping.label": "By label",
+  "board.noLabel": "No label",
+  "board.noTasks": "No tasks in this view.",
+  "board.loadMoreAll": "Load more tasks",
 };
 
 export const pt = {
@@ -571,7 +577,6 @@ export const pt = {
   "board.period.day": "Hoje",
   "board.period.week": "Últimos 7 dias",
   "board.period.all": "Tudo",
-  "board.group": "Agrupar por projeto",
   "board.noProject": "Fora de projetos",
   "board.collapse": "Recolher {{list}}",
   "board.expand": "Expandir {{list}}",
@@ -625,4 +630,11 @@ export const pt = {
   "board.bulk.failed_one": "{{count, number}} falhou",
   "board.bulk.failed_many": "{{count, number}} falharam",
   "board.bulk.failed_other": "{{count, number}} falharam",
+  "board.groupBy": "Agrupar",
+  "board.grouping.none": "Sem faixas",
+  "board.grouping.project": "Por projeto",
+  "board.grouping.label": "Por etiqueta",
+  "board.noLabel": "Sem etiqueta",
+  "board.noTasks": "Nenhuma tarefa neste recorte.",
+  "board.loadMoreAll": "Carregar mais tarefas",
 };

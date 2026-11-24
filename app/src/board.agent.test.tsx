@@ -389,7 +389,8 @@ test("colunas recolhem e o quadro agrupa por projeto", async () => {
   expect(JSON.parse(localStorage.getItem("av.board")!).collapsed).toEqual(["completed"]);
   fireEvent.click(screen.getByRole("button", { name: "Expandir Concluída" }));
 
-  fireEvent.click(screen.getByRole("button", { name: "Agrupar por projeto" }));
+  const grouped = await agent.act({ steps: [{ ref: "Agrupar", action: "setValue", args: ["project"] }] });
+  expect(grouped.ok, grouped.error?.message).toBe(true);
   const lane = await screen.findByRole("button", { name: /^projeto/ });
   expect(lane.getAttribute("aria-expanded")).toBe("true");
   const loose = await screen.findByRole("button", { name: /Fora de projetos/ });
@@ -400,7 +401,110 @@ test("colunas recolhem e o quadro agrupa por projeto", async () => {
 
   fireEvent.click(loose);
   await waitFor(() => expect(screen.getAllByRole("group", { name: "Tarefas por estado" })).toHaveLength(1));
-  expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ grouped: true, closedLanes: ["none"] });
+  expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ groupBy: "project", closedLanes: ["none"] });
+});
+
+test("a preferência antiga de agrupar por projeto continua valendo", async () => {
+  localStorage.setItem("av.board", JSON.stringify({ period: "week", grouped: true }));
+  renderApp("/board");
+  await screen.findByRole("button", { name: /Fora de projetos/ });
+  await waitFor(() => expect(screen.getAllByRole("group", { name: "Tarefas por estado" })).toHaveLength(2));
+});
+
+test("o quadro agrupa por etiqueta, repete a tarefa em cada etiqueta e junta as sem etiqueta", async () => {
+  tasks = initialTasks.map((task) =>
+    task.id === failed.id ? { ...task, labels: ["ui", "bug"] } : task.id === completed.id ? { ...task, labels: ["bug"] } : task,
+  );
+  await openBoard();
+  const grouped = await agent.act({ steps: [{ ref: "Agrupar", action: "setValue", args: ["label"] }] });
+  expect(grouped.ok, grouped.error?.message).toBe(true);
+
+  await screen.findByRole("button", { name: /^Sem etiqueta/ });
+  const lanes = screen.getAllByRole("group", { name: "Tarefas por estado" });
+  expect(lanes).toHaveLength(3);
+  const [bug, ui, none] = lanes.map((lane) => within(lane));
+  expect(screen.getByRole("button", { name: /^bug/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^ui/ })).toBeTruthy();
+  expect(bug!.getByRole("link", { name: "testador" })).toBeTruthy();
+  expect(bug!.getByRole("link", { name: "revisor" })).toBeTruthy();
+  expect(bug!.queryByRole("link", { name: "migrador" })).toBeNull();
+  expect(ui!.getByRole("link", { name: "testador" })).toBeTruthy();
+  expect(ui!.getAllByRole("listitem")).toHaveLength(1);
+  expect(none!.getByRole("link", { name: "migrador" })).toBeTruthy();
+  expect(none!.queryByRole("link", { name: "testador" })).toBeNull();
+  expect(JSON.parse(localStorage.getItem("av.board")!)).toMatchObject({ groupBy: "label" });
+
+  fireEvent.click(screen.getByRole("button", { name: /^ui/ }));
+  await waitFor(() => expect(screen.getAllByRole("group", { name: "Tarefas por estado" })).toHaveLength(2));
+  expect(JSON.parse(localStorage.getItem("av.board")!).closedLanes).toEqual(["label:ui"]);
+});
+
+const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
+const focusedCard = () => document.activeElement?.closest("[data-task-card]");
+
+test("o teclado anda pelos cartões, marca, limpa e abre a tarefa em foco", async () => {
+  const router = await openBoard();
+  press("j");
+  expect(document.activeElement).toBe(column("Rodando").getByRole("link", { name: "migrador" }));
+  expect(focusedCard()?.hasAttribute("data-cursor")).toBe(true);
+
+  press("l");
+  expect(document.activeElement).toBe(column("Em revisão").getByRole("link", { name: "isolada" }));
+  press("ArrowRight");
+  expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "revisor" }));
+  press("j");
+  expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "refeita" }));
+  press("ArrowUp");
+  expect(document.activeElement).toBe(column("Concluída").getByRole("link", { name: "revisor" }));
+  press("l");
+  // Falhou fica à direita de Concluída e mantém a linha.
+  expect(document.activeElement).toBe(column("Falhou").getByRole("link", { name: "testador" }));
+  press("h");
+
+  // x liga o modo de seleção e marca o cartão em foco; de novo, desmarca.
+  press("x");
+  expect(await screen.findByRole("checkbox", { name: "Selecionar revisor" })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "Selecionar revisor" }).getAttribute("aria-checked")).toBe("true");
+  expect(bulkBar().getByText("1 selecionada")).toBeTruthy();
+  press("j");
+  press("x");
+  expect(bulkBar().getByText("2 selecionadas")).toBeTruthy();
+  press("x");
+  expect(bulkBar().getByText("1 selecionada")).toBeTruthy();
+
+  press("Escape");
+  await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Ações em massa" })).toBeNull());
+  expect(document.querySelector("[data-cursor]")).toBeNull();
+
+  // Texto digitado na busca não move o foco.
+  const search = screen.getByRole("textbox", { name: "Buscar tarefas" });
+  search.focus();
+  press("j");
+  expect(document.activeElement).toBe(search);
+  search.blur();
+
+  press("j");
+  press("Enter");
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${running.id}`));
+});
+
+test("a ajuda lista as teclas do quadro, que não valem com um diálogo aberto", async () => {
+  await openBoard();
+  press("?");
+  const help = within(await screen.findByRole("dialog", { name: "Atalhos de teclado" }));
+  expect(help.getByText("No quadro")).toBeTruthy();
+  expect(help.getByText("Próximo cartão da coluna")).toBeTruthy();
+  // Com o diálogo aberto, o quadro não reage.
+  press("j");
+  expect(document.querySelector("[data-cursor]")).toBeNull();
+});
+
+test("com os atalhos desligados, j não move o foco no quadro", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", keyboardShortcuts: false }));
+  await openBoard();
+  press("j");
+  expect(document.querySelector("[data-cursor]")).toBeNull();
+  expect(document.activeElement).toBe(document.body);
 });
 
 const bulkBar = () => within(screen.getByRole("toolbar", { name: "Ações em massa" }));

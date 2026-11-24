@@ -137,8 +137,16 @@ falhou"); as que falharam continuam marcadas. Esc ou **Concluir** sai do modo.
 
 Cada coluna é paginada e filtrada pelo daemon: por projeto, agent, texto do prompt ou função e
 período (hoje, 7 dias ou tudo; o período não esconde o que está ativo nem o que aguarda revisão).
-Colunas podem ser recolhidas, e em **Todos os projetos** o quadro pode ser agrupado em uma faixa por
-projeto. Essas preferências ficam no navegador (`av.board`).
+Colunas podem ser recolhidas, e o campo **Agrupar** divide o quadro em faixas: por projeto (em
+**Todos os projetos**) ou por etiqueta. Por etiqueta, uma tarefa com várias etiquetas aparece em cada
+faixa e as sem etiqueta ficam em **Sem etiqueta**; as faixas repartem as tarefas já carregadas, e
+**Carregar mais tarefas** busca a próxima página de todas as colunas. Essas preferências ficam no
+navegador (`av.board`).
+
+O quadro funciona pelo teclado, fora de campos de texto e diálogos: `J`/`K` (ou ↓/↑) passam de um
+cartão a outro na coluna, `H`/`L` (ou ←/→) trocam de coluna, `Enter` abre a tarefa em foco, `X` marca
+ou desmarca (ligando o modo de seleção) e `Esc` limpa o foco e a seleção. Essas teclas aparecem na
+ajuda de atalhos (`?`) e seguem a opção de atalhos de uma tecla das Configurações.
 Cartões de tarefas paradas mostram quanto a tarefa rodou (ícone de cronômetro); as que rodam mostram o tempo correndo.
 
 O layout é ajustável e fica salvo no navegador (`av.layout.*`):
