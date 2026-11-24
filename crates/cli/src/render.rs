@@ -215,10 +215,29 @@ pub fn import_text(r: &av_core::bundle::ImportReport) -> String {
         "presets: {} criado(s), {} atualizado(s)\nmodelos de tarefa: {} criado(s), {} atualizado(s)\n",
         r.presets_created, r.presets_updated, r.templates_created, r.templates_updated
     );
+    out.push_str(&format!(
+        "projetos: {} atualizado(s)\nregras de etiqueta: {} adicionada(s)\nprompts favoritos: {} adicionado(s)\n",
+        r.projects_updated, r.label_rules_added, r.favorites_added
+    ));
     for warning in &r.warnings {
         out.push_str(&format!("aviso: {warning}\n"));
     }
     out
+}
+
+/// Prompts favoritos numerados (o número é o que `av favorites rm` recebe).
+pub fn favorites_text(list: &[String]) -> String {
+    if list.is_empty() {
+        return "nenhum prompt favorito (av favorites add \"<texto>\")\n".into();
+    }
+    let width = list.len().to_string().len();
+    list.iter()
+        .enumerate()
+        .map(|(i, prompt)| {
+            let prompt = prompt.replace('\n', " ");
+            format!("{:>width$}. {prompt}\n", i + 1)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -873,14 +892,27 @@ mod tests {
             presets_updated: 1,
             templates_created: 0,
             templates_updated: 3,
-            projects_updated: 0,
+            projects_updated: 1,
+            label_rules_added: 4,
+            favorites_added: 2,
             warnings: vec!["projeto /x não existe aqui".into()],
-            ..Default::default()
         };
         assert_eq!(
             import_text(&report),
-            "presets: 2 criado(s), 1 atualizado(s)\nmodelos de tarefa: 0 criado(s), 3 atualizado(s)\naviso: projeto /x não existe aqui\n"
+            "presets: 2 criado(s), 1 atualizado(s)\nmodelos de tarefa: 0 criado(s), 3 atualizado(s)\n\
+             projetos: 1 atualizado(s)\nregras de etiqueta: 4 adicionada(s)\nprompts favoritos: 2 adicionado(s)\n\
+             aviso: projeto /x não existe aqui\n"
         );
+    }
+
+    #[test]
+    fn favoritos_numerados_e_lista_vazia() {
+        assert!(favorites_text(&[]).starts_with("nenhum prompt favorito"));
+        let list: Vec<String> = (1..=10).map(|i| format!("p{i}")).collect();
+        let text = favorites_text(&list);
+        assert!(text.starts_with(" 1. p1\n"));
+        assert!(text.ends_with("10. p10\n"));
+        assert_eq!(favorites_text(&["linha\noutra".into()]), "1. linha outra\n");
     }
 }
 

@@ -52,6 +52,17 @@ impl Client {
         decode(resp).await
     }
 
+    async fn put<T: DeserializeOwned>(&self, path: &str, body: &impl serde::Serialize) -> anyhow::Result<T> {
+        let resp = self
+            .http
+            .put(format!("{}{path}", self.base))
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        decode(resp).await
+    }
+
     fn connect_error(&self, e: reqwest::Error) -> anyhow::Error {
         if e.is_connect() {
             anyhow::anyhow!(
@@ -159,6 +170,15 @@ impl Client {
 
     pub async fn config_import(&self, bundle: &serde_json::Value) -> anyhow::Result<av_core::bundle::ImportReport> {
         self.post("/config/import", Some(bundle)).await
+    }
+
+    pub async fn favorite_prompts(&self) -> anyhow::Result<Vec<String>> {
+        self.get("/prompts/favorites").await
+    }
+
+    /// Troca a lista inteira de favoritos; devolve a lista normalizada pelo daemon.
+    pub async fn set_favorite_prompts(&self, list: &[String]) -> anyhow::Result<Vec<String>> {
+        self.put("/prompts/favorites", &list).await
     }
 
     pub async fn task(&self, id: Uuid) -> anyhow::Result<Task> {
