@@ -549,6 +549,7 @@ impl Manager {
             instructions: None,
             delegates_to: None,
             max_cost_usd: None,
+            after: None,
         };
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
@@ -841,6 +842,7 @@ impl Manager {
             instructions: None,
             delegates_to: None,
             max_cost_usd: None,
+            after: None,
         })
     }
 
@@ -965,6 +967,8 @@ impl Manager {
         }
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
         let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
+        // A espera já foi cumprida (ou falhou) na tarefa original.
+        original.spec.after = None;
         self.submit_inner(original.spec, Some(id), parent.as_ref(), None)
     }
 
@@ -1063,6 +1067,14 @@ impl Manager {
             .map_err(anyhow::Error::from)?
             .display()
             .to_string();
+        if let Some(dep) = spec.after {
+            let before = self.get_task(dep)?;
+            if matches!(before.status, TaskStatus::Failed | TaskStatus::Cancelled) {
+                return Err(ManagerError::Invalid(
+                    "a tarefa anterior não terminou com sucesso; escolha outra ou envie sem esperar".into(),
+                ));
+            }
+        }
         let program = self.program_for(spec.agent)?;
         let mut turn = Turn::first(&spec);
         turn.resume = resume.clone();
@@ -1199,6 +1211,16 @@ struct Runner {
 impl Runner {
     async fn run(mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
         let id = self.task.id;
+        // Encadeada: espera a tarefa anterior terminar bem; se ela falhar, esta nem roda.
+        if let Some(dep) = self.task.spec.after
+            && let Err(reason) = self.wait_dependency(dep, &mut cancel).await
+        {
+            self.mgr.inner.running.lock().unwrap().remove(&id);
+            self.task.finished_at = Some(Utc::now());
+            self.task.summary = Some(reason);
+            self.set_status(TaskStatus::Cancelled);
+            return;
+        }
         // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
         let _permit = match self.mgr.slot_for(&self.task) {
             Some(slot) => tokio::select! {
@@ -1233,6 +1255,30 @@ impl Runner {
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
         self.mgr.inner.git.clear();
         self.set_status(status);
+    }
+
+    /// Espera `dep` concluir. `Err` com o motivo se ela falhar, sumir ou esta for cancelada.
+    async fn wait_dependency(&self, dep: Uuid, cancel: &mut oneshot::Receiver<()>) -> std::result::Result<(), String> {
+        let mut bus = self.mgr.subscribe();
+        let short = &dep.simple().to_string()[..8];
+        loop {
+            match self.mgr.inner.store.get_task(dep) {
+                Ok(Some(task)) => match task.status {
+                    TaskStatus::Completed => return Ok(()),
+                    TaskStatus::Failed | TaskStatus::Cancelled => {
+                        return Err(format!("não rodou: a tarefa anterior {short} não terminou com sucesso"));
+                    }
+                    TaskStatus::Queued | TaskStatus::Running => {}
+                },
+                Ok(None) => return Err(format!("não rodou: a tarefa anterior {short} foi apagada")),
+                Err(e) => tracing::warn!("falha ao ler a tarefa anterior {dep}: {e:#}"),
+            }
+            tokio::select! {
+                _ = bus.recv() => {}
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                _ = &mut *cancel => return Err("cancelada enquanto esperava a tarefa anterior".into()),
+            }
+        }
     }
 
     /// Retorna (status final, exit code, mensagem de falha).

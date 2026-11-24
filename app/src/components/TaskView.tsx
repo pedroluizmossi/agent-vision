@@ -217,6 +217,17 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               </dd>
             </div>
           )}
+          {task.after && (
+            <div className="min-w-0">
+              <dt className="text-muted-fg text-xs">{t("task.after")}</dt>
+              <dd className="mt-0.5 truncate text-sm">
+                <Link to="/tasks/$taskId" params={{ taskId: task.after }} search={(s) => s} className="font-mono text-xs">
+                  {shortId(task.after)}
+                </Link>
+                {task.status === "queued" && <span className="text-muted-fg ms-2 text-xs">{t("task.afterWaiting")}</span>}
+              </dd>
+            </div>
+          )}
           {worktree && (
             <Meta
               label={t("task.worktree")}

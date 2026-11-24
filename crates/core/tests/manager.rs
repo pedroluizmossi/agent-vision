@@ -41,6 +41,7 @@ fn spec() -> TaskSpec {
         instructions: None,
         delegates_to: None,
         max_cost_usd: None,
+        after: None,
     }
 }
 
@@ -905,4 +906,42 @@ async fn versao_da_cli_vem_do_version_e_falha_explica() {
     let broken = manager(fake_claude("echo quebrado >&2; exit 3"));
     let err = broken.agent_version(AgentKind::ClaudeCode, false).await.unwrap_err().to_string();
     assert!(err.contains("falhou") && err.contains("quebrado"), "{err}");
+}
+
+#[tokio::test]
+async fn tarefa_encadeada_espera_a_anterior_e_desiste_se_ela_falhar() {
+    let bin = fake_claude(
+        r#"read prompt
+case "$prompt" in falha*) exit 1;; esac
+sleep 0.3
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\"}""#,
+    );
+    let mgr = manager(bin);
+    let first = mgr.submit(TaskSpec { prompt: "primeira".into(), ..spec() }).unwrap();
+    let second = mgr.submit(TaskSpec { prompt: "segunda".into(), after: Some(first.id), ..spec() }).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(mgr.get_task(second.id).unwrap().status, TaskStatus::Queued);
+    let done_first = wait_terminal(&mgr, first.id).await;
+    let done_second = wait_terminal(&mgr, second.id).await;
+    assert_eq!(done_second.status, TaskStatus::Completed);
+    assert!(done_second.started_at.unwrap() >= done_first.finished_at.unwrap());
+
+    // Anterior falha: a encadeada é cancelada sem rodar.
+    let bad = mgr.submit(TaskSpec { prompt: "falha".into(), ..spec() }).unwrap();
+    let chained = mgr.submit(TaskSpec { prompt: "depois".into(), after: Some(bad.id), ..spec() }).unwrap();
+    let skipped = wait_terminal(&mgr, chained.id).await;
+    assert_eq!(skipped.status, TaskStatus::Cancelled);
+    assert!(skipped.started_at.is_none());
+    assert!(skipped.summary.unwrap().contains("não terminou com sucesso"));
+    // Não dá para encadear numa tarefa que já falhou, nem numa que não existe.
+    assert!(matches!(
+        mgr.submit(TaskSpec { after: Some(bad.id), ..spec() }),
+        Err(av_core::ManagerError::Invalid(_))
+    ));
+    assert!(matches!(
+        mgr.submit(TaskSpec { after: Some(Uuid::new_v4()), ..spec() }),
+        Err(av_core::ManagerError::NotFound(_))
+    ));
+    // Reenviar não espera de novo.
+    assert_eq!(mgr.retry(chained.id).unwrap().spec.after, None);
 }

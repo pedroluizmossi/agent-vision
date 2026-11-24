@@ -26,6 +26,8 @@ export interface TaskSpec {
   /** Presets para os quais a tarefa pode delegar. Ausente: livre; vazio: não delega. */
   delegates_to?: string[] | null;
   max_cost_usd?: number | null;
+  /** Só começa quando esta tarefa terminar com sucesso; se ela falhar, esta é cancelada. */
+  after?: string | null;
 }
 
 export type IntegrationProvider = "github" | "azure_devops";

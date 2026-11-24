@@ -42,9 +42,11 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { isAgentKind, type Autonomy, type Project, type Task, type TaskTemplate, type WorkItemRef } from "@/api";
+import { isAgentKind, isTerminal, type Autonomy, type Project, type Task, type TaskTemplate, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useAgents, usePresets, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTemplates } from "@/lib/daemon";
+import { useAgents, usePresets, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTasks, useTemplates } from "@/lib/daemon";
+import { taskTitle } from "@/lib/task-actions";
+import { shortId } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
@@ -53,6 +55,8 @@ import { BrandDot } from "./StatusBadge";
 import { WorkItemPicker, toWorkItemRef, workItemPrompt } from "./WorkItems";
 
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
+
+const NOW = "now";
 
 const isTask = (value: unknown): value is Task =>
   typeof value === "object" && value !== null && "prompt" in value && "agent" in value && "cwd" in value;
@@ -83,11 +87,17 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   // Issue ou work item de onde a tarefa sai; vale só para o projeto em que foi escolhido.
   const [source, setSource] = useState<WorkItemRef | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Tarefa ativa do mesmo projeto que precisa terminar antes; `null` começa agora.
+  const [after, setAfter] = useState<string | null>(null);
   const [isolate, setIsolate] = usePersistentState("av.isolate", false);
 
   const selected = agents.find((a) => a.kind === agent);
   const project = projects.find((p) => p.id === projectId);
   const cwd = project?.path ?? "";
+  const { data: allTasks = [] } = useTasks();
+  const waitable = project
+    ? allTasks.filter((task) => !task.parent_id && !isTerminal(task.status) && projectOf(task.cwd, projects)?.id === project.id)
+    : [];
   // `null` = a pasta não é um repositório; sem commits não há de onde criar a branch.
   const git = useProjectGit(open ? project?.id : undefined).data;
   const canIsolate = git === undefined || git?.head != null;
@@ -125,6 +135,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         autonomy,
         isolated,
         source,
+        // Só vai quando há espera: sem ela o pedido fica igual ao de antes.
+        ...(after && waitable.some((w) => w.id === after) ? { after } : {}),
       });
       setLastProject(project!.id);
       setPrompt("");
@@ -133,6 +145,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setPresetIsolate(null);
       setModel(null);
       setEffort(null);
+      setAfter(null);
       setOpen(false);
       toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
       void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
@@ -191,6 +204,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setSource(null);
       setRole("");
       setPresetIsolate(null);
+      setAfter(null);
     }
     setOpen(next);
   };
@@ -358,6 +372,31 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             </Select>
             <FieldDescription className="font-mono text-xs">{cwd || t("delegate.projectHint")}</FieldDescription>
           </Field>
+
+          {waitable.length > 0 && (
+            <Field>
+              <FieldLabel>{t("delegate.after")}</FieldLabel>
+              <Select
+                value={after ?? NOW}
+                onValueChange={(value) => setAfter(typeof value === "string" && value !== NOW ? value : null)}
+                items={[{ value: NOW, label: t("delegate.afterNow") }, ...waitable.map((w) => ({ value: w.id, label: taskTitle(w) }))]}
+              >
+                <SelectTrigger className="w-full justify-between">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NOW}>{t("delegate.afterNow")}</SelectItem>
+                  {waitable.map((w) => (
+                    <SelectItem key={w.id} value={w.id} className="flex flex-col items-start gap-0">
+                      <span className="max-w-full truncate">{taskTitle(w)}</span>
+                      <span className="text-muted-fg text-xs">{t(`task.status.${w.status}`)} · {shortId(w.id)}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FieldDescription>{t("delegate.afterHint")}</FieldDescription>
+            </Field>
+          )}
 
           {project && (
             <WorkItemPicker
