@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import {
@@ -16,25 +16,16 @@ import { Button } from "@ui-sdk/react/button";
 import { BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon } from "lucide-react";
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable";
 import { DAEMON_ADDR } from "@/api";
-import { Board } from "@/components/Board";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
-import { SearchView } from "@/components/SearchView";
-import { CompareView } from "@/components/CompareView";
-import { LiveWall } from "@/components/LiveWall";
-import { TaskTable } from "@/components/TaskTable";
-import { ProjectView } from "@/components/ProjectView";
-import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
 import { TaskView } from "@/components/TaskView";
-import { UsageView } from "@/components/UsageView";
-import { TerminalPage } from "@/components/TerminalView";
 import {
   useDaemonSync,
   useAgents,
@@ -60,6 +51,33 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { layoutStorage } from "@/lib/layout";
+
+// Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
+const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
+const SearchView = lazyScreen(() => import("@/components/SearchView").then((m) => m.SearchView));
+const CompareView = lazyScreen(() => import("@/components/CompareView").then((m) => m.CompareView));
+const LiveWall = lazyScreen(() => import("@/components/LiveWall").then((m) => m.LiveWall));
+const TaskTable = lazyScreen(() => import("@/components/TaskTable").then((m) => m.TaskTable));
+const ProjectView = lazyScreen(() => import("@/components/ProjectView").then((m) => m.ProjectView));
+const SessionView = lazyScreen(() => import("@/components/SessionView").then((m) => m.SessionView));
+const UsageView = lazyScreen(() => import("@/components/UsageView").then((m) => m.UsageView));
+const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage));
+
+function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
+  const Lazy = lazy(() => load().then((component) => ({ default: component })));
+  return function Screen(props: P) {
+    return (
+      <Suspense fallback={<ScreenLoading />}>
+        <Lazy {...(props as P & JSX.IntrinsicAttributes)} />
+      </Suspense>
+    );
+  };
+}
+
+function ScreenLoading() {
+  const { t } = useTranslation();
+  return <p role="status" className="text-muted-fg p-8 text-sm">{t("router.loadingScreen")}</p>;
+}
 
 const SIDEBAR_PANEL = "sidebar";
 
