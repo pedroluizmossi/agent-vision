@@ -128,7 +128,8 @@ fn fake_az(log: &std::path::Path) -> PathBuf {
         r#"#!/bin/sh
 printf '%s\n' "$*" >> {log}
 case "$1 $2 $3" in
-  "boards area team") echo '{{"field":{{"referenceName":"System.AreaPath"}},"values":[{{"value":"Pesquisa e Arquitetura\\PTFCTZ","includeChildren":true}}]}}' ;;
+  # printf, não echo: o echo do dash (sh do Ubuntu) transforma \\ em \.
+  "boards area team") printf '%s\n' '{{"field":{{"referenceName":"System.AreaPath"}},"values":[{{"value":"Pesquisa e Arquitetura\\PTFCTZ","includeChildren":true}}]}}' ;;
   "boards query --org") echo '[{{"id":345,"fields":{{"System.Title":"Story do board","System.WorkItemType":"User Story","System.State":"Active","System.BoardColumn":"Doing","System.TeamProject":"Pesquisa e Arquitetura"}}}}]' ;;
   "boards work-item show") echo '{{"id":345,"fields":{{"System.Title":"Story do board","System.Description":"<p>Fazer X</p>"}}}}' ;;
   *) echo "comando inesperado: $*" >&2; exit 1 ;;
