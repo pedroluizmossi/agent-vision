@@ -1,4 +1,15 @@
 export const en = {
+  "delegate.when": "When",
+  "delegate.whenNow": "Now",
+  "delegate.whenLater": "Schedule",
+  "delegate.whenNowHint": "Starts as soon as it is sent (and there is room in the project queue).",
+  "delegate.scheduleAt": "Date and time",
+  "delegate.repeatDaily": "Repeat every day",
+  "delegate.scheduleHint": "Waits in the queue until then. The daemon must be running; if it restarts, the task keeps waiting.",
+  "delegate.scheduleInvalid": "Choose a time in the next 31 days.",
+  "task.scheduledFor": "Scheduled",
+  "task.scheduledOnce": "{{when}}",
+  "task.scheduledDaily": "{{when}} (every day)",
   "sourceComment.open.github": "Comment on the issue",
   "sourceComment.open.azure_devops": "Comment on the work item",
   "sourceComment.description": "Posts on “{{title}}” through gh/az, with your login. Edit before sending.",
@@ -265,6 +276,17 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.when": "Quando",
+  "delegate.whenNow": "Agora",
+  "delegate.whenLater": "Agendar",
+  "delegate.whenNowHint": "Começa assim que for enviada (e houver vaga na fila do projeto).",
+  "delegate.scheduleAt": "Data e hora",
+  "delegate.repeatDaily": "Repetir todo dia",
+  "delegate.scheduleHint": "Espera na fila até lá. O daemon precisa estar rodando; se ele reiniciar, a tarefa continua esperando.",
+  "delegate.scheduleInvalid": "Escolha um horário nos próximos 31 dias.",
+  "task.scheduledFor": "Agendada para",
+  "task.scheduledOnce": "{{when}}",
+  "task.scheduledDaily": "{{when}} (todo dia)",
   "sourceComment.open.github": "Comentar na issue",
   "sourceComment.open.azure_devops": "Comentar no work item",
   "sourceComment.description": "Publica em “{{title}}” pelo gh/az, com o seu login. Edite antes de enviar.",

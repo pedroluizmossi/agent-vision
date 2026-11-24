@@ -45,7 +45,7 @@ import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { compareCandidates } from "@/lib/compare";
-import { cost, duration, shortId } from "@/lib/format";
+import { cost, dateTime, duration, shortId } from "@/lib/format";
 import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
 import { useTaskWorkspace } from "@/lib/task-workspace";
@@ -227,6 +227,12 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <WorkItemLink source={task.source} />
               </dd>
             </div>
+          )}
+          {task.start_at && (
+            <Meta
+              label={t("task.scheduledFor")}
+              value={t(task.repeat_daily ? "task.scheduledDaily" : "task.scheduledOnce", { when: dateTime(task.start_at) })}
+            />
           )}
           {task.after && (
             <div className="min-w-0">

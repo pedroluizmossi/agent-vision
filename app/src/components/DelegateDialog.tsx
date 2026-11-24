@@ -2,10 +2,11 @@ import { useRef, useState } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
-import { BookmarkPlusIcon, HistoryIcon, LayoutTemplateIcon, PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
+import { BookmarkPlusIcon, CheckIcon, HistoryIcon, LayoutTemplateIcon, PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Input } from "@ui-sdk/react/input";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
   Autocomplete,
   AutocompleteContent,
@@ -65,6 +66,14 @@ const NOW = "now";
 const isTask = (value: unknown): value is Task =>
   typeof value === "object" && value !== null && "prompt" in value && "agent" in value && "cwd" in value;
 
+/** Próxima hora cheia, no formato do `datetime-local`. */
+function defaultScheduleTime(): string {
+  const d = new Date(Date.now() + 60 * 60_000);
+  d.setMinutes(0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defaults: UserSettings }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -101,6 +110,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [error, setError] = useState<string | null>(null);
   // Tarefa ativa do mesmo projeto que precisa terminar antes; `null` começa agora.
   const [after, setAfter] = useState<string | null>(null);
+  // Agendar: horário local (`datetime-local`) e se repete todo dia.
+  const [schedule, setSchedule] = useState<{ at: string; daily: boolean } | null>(null);
+  const scheduledAt = schedule && schedule.at ? new Date(schedule.at) : null;
+  const scheduleInvalid = schedule != null && (!scheduledAt || Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() < Date.now() - 60_000);
   const [isolate, setIsolate] = usePersistentState("av.isolate", false);
 
   const selected = agents.find((a) => a.kind === agent);
@@ -131,6 +144,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const autonomyLabel = t(`delegate.autonomy.${autonomy}`);
   const ompEdit = agent === "omp" && autonomy === "edit";
   const canSubmit =
+    !scheduleInvalid &&
     prompt.trim() !== "" && project != null && !submitTask.isPending && selected?.available !== false;
 
   const submit = async () => {
@@ -150,6 +164,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         source,
         // Só vai quando há espera: sem ela o pedido fica igual ao de antes.
         ...(after && waitable.some((w) => w.id === after) ? { after } : {}),
+        ...(schedule && scheduledAt ? { start_at: scheduledAt.toISOString(), repeat_daily: schedule.daily } : {}),
       });
       setLastProject(project!.id);
       setPrompt("");
@@ -159,6 +174,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setModel(null);
       setEffort(null);
       setAfter(null);
+      setSchedule(null);
       setOpen(false);
       toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
       void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
@@ -218,6 +234,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setRole("");
       setPresetIsolate(null);
       setAfter(null);
+      setSchedule(null);
     }
     setOpen(next);
   };
@@ -401,6 +418,38 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             </Select>
             <FieldDescription className="font-mono text-xs">{cwd || t("delegate.projectHint")}</FieldDescription>
           </Field>
+
+          <Field>
+            <FieldLabel>{t("delegate.when")}</FieldLabel>
+            <SegmentedControl
+              value={schedule ? "later" : "now"}
+              onValueChange={(v) => setSchedule(v === "later" ? { at: defaultScheduleTime(), daily: false } : null)}
+            >
+              <SegmentedControlIndicator />
+              <SegmentedControlItem value="now">{t("delegate.whenNow")}</SegmentedControlItem>
+              <SegmentedControlItem value="later">{t("delegate.whenLater")}</SegmentedControlItem>
+            </SegmentedControl>
+            <FieldDescription>
+              {scheduleInvalid ? t("delegate.scheduleInvalid") : schedule ? t("delegate.scheduleHint") : t("delegate.whenNowHint")}
+            </FieldDescription>
+          </Field>
+          {schedule && (
+              <span className="flex flex-wrap items-center gap-3">
+                <Input
+                  type="datetime-local"
+                  aria-label={t("delegate.scheduleAt")}
+                  value={schedule.at}
+                  onChange={(e) => setSchedule({ ...schedule, at: e.currentTarget.value })}
+                  className="w-auto"
+                />
+                <label data-slot="label" className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={schedule.daily} onCheckedChange={(v) => setSchedule({ ...schedule, daily: v === true })}>
+                    <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
+                  </Checkbox>
+                  {t("delegate.repeatDaily")}
+                </label>
+              </span>
+            )}
 
           {waitable.length > 0 && (
             <Field>

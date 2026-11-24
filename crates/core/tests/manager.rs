@@ -42,6 +42,8 @@ fn spec() -> TaskSpec {
         delegates_to: None,
         max_cost_usd: None,
         after: None,
+        start_at: None,
+        repeat_daily: false,
     }
 }
 
@@ -1019,4 +1021,57 @@ async fn relatorio_de_worktrees_mostra_abertas_com_tamanho_e_orfas() {
     let after = mgr.worktree_report().await.unwrap();
     assert!(after.open.iter().all(|w| w.task.id != task.id));
     std::fs::remove_dir_all(orphan).ok();
+}
+
+#[tokio::test]
+async fn tarefa_agendada_espera_o_horario_repete_e_volta_depois_de_reiniciar() {
+    let bin = fake_claude(
+        r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\"}""#,
+    );
+    let mgr = manager(bin.clone());
+    let at = chrono::Utc::now() + chrono::Duration::milliseconds(700);
+    let task = mgr.submit(TaskSpec { start_at: Some(at), repeat_daily: true, ..spec() }).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(mgr.get_task(task.id).unwrap().status, TaskStatus::Queued);
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert!(done.started_at.unwrap() >= at);
+    // Repete: a próxima fica agendada para o mesmo horário amanhã.
+    let next = mgr
+        .list_tasks(10, None, &all())
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id != task.id && t.spec.start_at.is_some())
+        .expect("próxima repetição");
+    assert_eq!(next.spec.start_at.unwrap(), at + chrono::Duration::days(1));
+    assert_eq!(next.status, TaskStatus::Queued);
+    mgr.cancel(next.id).unwrap();
+    let cancelled = wait_terminal(&mgr, next.id).await;
+    assert_eq!(cancelled.status, TaskStatus::Cancelled);
+    assert!(cancelled.started_at.is_none());
+
+    assert!(matches!(mgr.submit(TaskSpec { repeat_daily: true, ..spec() }), Err(av_core::ManagerError::Invalid(_))));
+    let far = chrono::Utc::now() + chrono::Duration::days(40);
+    assert!(matches!(mgr.submit(TaskSpec { start_at: Some(far), ..spec() }), Err(av_core::ManagerError::Invalid(_))));
+    assert_eq!(mgr.retry(task.id).unwrap().spec.start_at, None);
+
+    // Daemon reiniciado: a agendada que ainda não começou volta a esperar em vez de falhar.
+    let store = Store::in_memory().unwrap();
+    let mut waiting = done.clone();
+    waiting.id = Uuid::new_v4();
+    waiting.status = TaskStatus::Queued;
+    waiting.started_at = None;
+    waiting.finished_at = None;
+    waiting.spec.repeat_daily = false;
+    waiting.spec.start_at = Some(chrono::Utc::now() + chrono::Duration::milliseconds(300));
+    store.save_task(&waiting).unwrap();
+    let restarted = manager_with_store(store, bin);
+    assert_eq!(restarted.get_task(waiting.id).unwrap().status, TaskStatus::Queued);
+    assert_eq!(restarted.resume_scheduled().unwrap(), 1);
+    assert_eq!(wait_terminal(&restarted, waiting.id).await.status, TaskStatus::Completed);
+}
+
+fn manager_with_store(store: Store, bin: PathBuf) -> Manager {
+    Manager::with_binaries(store, HashMap::from([(AgentKind::ClaudeCode, bin)])).unwrap()
 }
