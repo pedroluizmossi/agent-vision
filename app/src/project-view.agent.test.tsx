@@ -38,6 +38,10 @@ test("a visão do projeto junta git, tarefas, custo e sessões, e abre pela late
     sessions: [{ agent: "claude_code", id: "s1", title: "Ajustar o CSS", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
     unreadable: 0,
   });
+  vi.spyOn(api, "projectCommits").mockResolvedValue([
+    { id: "c2", short_id: "c2c2c2c", summary: "av: migrar o banco", author: "agent-vision", time: new Date().toISOString(), task: finished },
+    { id: "c1", short_id: "c1c1c1c", summary: "primeiro commit", author: "ana", time: "2026-11-01T00:00:00Z", task: null },
+  ]);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -62,4 +66,7 @@ test("a visão do projeto junta git, tarefas, custo e sessões, e abre pela late
   expect(active.queryByText("outra pasta")).toBeNull();
   expect(within(screen.getByRole("region", { name: "Terminadas há pouco" })).getByText("corrigir o login")).toBeTruthy();
   expect(await screen.findByRole("link", { name: "Ajustar o CSS" })).toBeTruthy();
+  const commits = within((await screen.findByRole("heading", { name: "Commits recentes" })).closest("section")!);
+  expect(commits.getByText("primeiro commit")).toBeTruthy();
+  expect(commits.getByRole("link", { name: "corrigir o login" }).getAttribute("title")).toBe("Mesclado da tarefa corrigir o login");
 });

@@ -646,6 +646,34 @@ fn walk_files(root: &Path) -> (Vec<String>, bool) {
     (out, false)
 }
 
+/// Commits recentes da branch atual (do HEAD para trás), sem merges repetidos.
+pub fn recent_commits(path: &Path, limit: usize) -> anyhow::Result<Option<Vec<GitCommit>>> {
+    let repo = match Repository::discover(path) {
+        Ok(repo) => repo,
+        Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let mut walk = repo.revwalk()?;
+    if walk.push_head().is_err() {
+        // Repositório sem commits.
+        return Ok(Some(Vec::new()));
+    }
+    walk.set_sorting(git2::Sort::TIME)?;
+    let mut out = Vec::new();
+    for oid in walk.take(limit.clamp(1, 200)) {
+        let c = repo.find_commit(oid?)?;
+        out.push(GitCommit {
+            id: c.id().to_string(),
+            short_id: c.as_object().short_id().ok().and_then(|b| b.as_str().map(str::to_owned))
+                .unwrap_or_else(|| c.id().to_string()[..7].to_owned()),
+            summary: c.summary().unwrap_or_default().to_owned(),
+            author: c.author().name().unwrap_or_default().to_owned(),
+            time: Utc.timestamp_opt(c.time().seconds(), 0).single().unwrap_or_default(),
+        });
+    }
+    Ok(Some(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

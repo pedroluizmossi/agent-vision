@@ -389,6 +389,11 @@ export interface ImportReport {
   warnings: string[];
 }
 
+/** Commit da branch do projeto e a tarefa que o mesclou, se houver (`ProjectCommit`). */
+export interface ProjectCommit extends GitCommit {
+  task: Task | null;
+}
+
 /** Espelha `ToolUsage`: chamadas de uma ferramenta por agent no período. */
 export interface ToolUsage {
   agent: AgentKind;
@@ -610,6 +615,8 @@ export const api = {
   taskFileBase: (id: string, path: string) =>
     request<string | null>(`/tasks/${id}/base?path=${encodeURIComponent(path)}`),
   /** Arquivos do projeto (relativos à pasta) para referenciar no prompt com `@`. */
+  /** `null` fora de um repositório git. */
+  projectCommits: (id: string, limit = 30) => request<ProjectCommit[] | null>(`/projects/${id}/commits?limit=${limit}`),
   projectFileIndex: (id: string) => request<{ files: string[]; truncated: boolean }>(`/projects/${id}/file-index`),
   projectFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/projects/${id}/files?path=${encodeURIComponent(path)}`),

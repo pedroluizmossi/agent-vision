@@ -306,6 +306,20 @@ impl Store {
         Ok(out)
     }
 
+    /// Tarefas cuja worktree foi mesclada com um destes commits.
+    pub fn tasks_by_merge_commit(&self, commits: &[String]) -> anyhow::Result<Vec<Task>> {
+        if commits.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.conn();
+        let marks = vec!["?"; commits.len()].join(",");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT data FROM tasks WHERE json_extract(data, '$.worktree.commit') IN ({marks})"
+        ))?;
+        let rows = stmt.query_map(params_from_iter(commits.iter()), |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
     /// Custo somado das tarefas criadas a partir de `since`.
     pub fn cost_since(&self, since: DateTime<Utc>) -> anyhow::Result<f64> {
         Ok(self.conn().query_row(

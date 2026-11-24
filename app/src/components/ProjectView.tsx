@@ -14,6 +14,7 @@ import { AgentChip, StatusBadge } from "./StatusBadge";
 import { OpenInEditor } from "./OpenInEditor";
 import { StopAllButton } from "./StopAllButton";
 import { ProjectInstructions } from "./ProjectInstructions";
+import { ProjectCommits } from "./ProjectCommits";
 
 /** Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. */
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -82,6 +83,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
       )}
 
       <ProjectInstructions project={project} />
+
+      <ProjectCommits projectId={projectId} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <TaskList title={t("projectView.activeTasks")} empty={t("projectView.noActive")} tasks={active} now={now} />
