@@ -77,6 +77,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   ligando delegação, preset e projeto por nome/caminho.
 - `export.rs`: conversa de uma tarefa em Markdown (`GET /api/tasks/{id}/export`, `av export`,
   menu Exportar da `TaskView` em `components/TaskExport.tsx`).
+- `estimate.rs`: estimativa de custo e duração do Delegar (`GET /api/stats/estimate`, `Manager::estimate`,
+  amostras em `Store::estimate_samples`; no app, `lib/estimate.ts` + `components/EstimateHint.tsx`).
 - `store.rs`: SQLite (ver **Armazenamento**).
 - `sessions.rs`: sessões locais das CLIs (`SessionReader`, exposto em `GET /api/sessions` e
   `GET /api/sessions/{agent}/{id}`). Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`),

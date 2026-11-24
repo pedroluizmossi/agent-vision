@@ -397,6 +397,28 @@ export interface ToolUsage {
   tasks: number;
 }
 
+/** Espelha `EstimateBasis`: critério que gerou a estimativa. */
+export type EstimateBasis = "preset" | "model" | "agent";
+
+/** Espelha `TaskEstimate`: custo e duração típicos das tarefas parecidas já terminadas. */
+export interface TaskEstimate {
+  basis: EstimateBasis;
+  samples: number;
+  cost_p50: number | null;
+  cost_p90: number | null;
+  duration_p50_s: number | null;
+  duration_p90_s: number | null;
+  success_rate: number | null;
+}
+
+/** Filtros da estimativa; vazios ficam de fora. */
+export interface EstimateQuery {
+  agent?: AgentKind | null;
+  model?: string | null;
+  preset_id?: string | null;
+  project?: string | null;
+}
+
 /** Espelha `OpenWorktree` e `WorktreeReport`. */
 export interface OpenWorktree {
   task: Task;
@@ -562,6 +584,11 @@ export const api = {
   cancelAll: (project?: string | null) =>
     request<{ cancelled: number }>("/tasks/cancel-all", { method: "POST", body: JSON.stringify({ project: project ?? null }) }),
   toolUsage: (days: number) => request<ToolUsage[]>(`/stats/tools?days=${days}`),
+  estimate: (query: EstimateQuery) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+    return request<TaskEstimate>(`/stats/estimate?${params}`);
+  },
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
