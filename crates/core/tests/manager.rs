@@ -1841,3 +1841,86 @@ async fn patch_da_worktree_aplica_com_git_apply_antes_e_depois_do_merge() {
     assert!(mgr.task_patch(Uuid::new_v4()).await.is_err());
     std::fs::remove_dir_all(project).unwrap();
 }
+
+#[tokio::test]
+async fn regras_de_etiqueta_sao_validadas_e_guardadas() {
+    let mgr = manager(fake_claude("true"));
+    assert!(mgr.label_rules().unwrap().is_empty());
+    let rule = |label: &str| av_core::LabelRule {
+        label: label.into(),
+        prompt_contains: None,
+        project: None,
+        agent: None,
+    };
+    // Sem condição não vale.
+    assert!(matches!(mgr.set_label_rules(vec![rule("testes")]), Err(av_core::ManagerError::Invalid(_))));
+    // Etiqueta vazia ou inválida também não.
+    let empty = av_core::LabelRule { agent: Some(AgentKind::Codex), ..rule("  ") };
+    assert!(mgr.set_label_rules(vec![empty]).is_err());
+    let bad = av_core::LabelRule { agent: Some(AgentKind::Codex), ..rule("a/b") };
+    assert!(mgr.set_label_rules(vec![bad]).is_err());
+    // Mais de 50 regras.
+    let many = (0..51).map(|i| av_core::LabelRule { agent: Some(AgentKind::Codex), ..rule(&format!("e{i}")) }).collect();
+    assert!(mgr.set_label_rules(many).is_err());
+
+    let saved = mgr
+        .set_label_rules(vec![av_core::LabelRule {
+            prompt_contains: Some("  Teste ".into()),
+            project: Some("/tmp/proj/".into()),
+            ..rule("Testes Unitários")
+        }])
+        .unwrap();
+    assert_eq!(saved[0].label, "testes-unitários");
+    assert_eq!(saved[0].prompt_contains.as_deref(), Some("Teste"));
+    assert_eq!(saved[0].project.as_deref(), Some("/tmp/proj"));
+    assert_eq!(mgr.label_rules().unwrap(), saved);
+}
+
+#[tokio::test]
+async fn tarefa_do_usuario_nasce_com_as_etiquetas_das_regras() {
+    let mgr = manager(fake_claude("true"));
+    let cwd = std::env::temp_dir().display().to_string();
+    mgr.set_label_rules(vec![
+        // Texto sem acento e sem maiúsculas: "TESTÉ" casa com "teste".
+        av_core::LabelRule {
+            label: "testes".into(),
+            prompt_contains: Some("TESTÉ".into()),
+            project: None,
+            agent: None,
+        },
+        // Todas as condições precisam casar: o agent não é o da tarefa.
+        av_core::LabelRule {
+            label: "codex".into(),
+            prompt_contains: Some("teste".into()),
+            project: None,
+            agent: Some(AgentKind::Codex),
+        },
+        av_core::LabelRule {
+            label: "tmp".into(),
+            prompt_contains: None,
+            project: Some(cwd.clone()),
+            agent: Some(AgentKind::ClaudeCode),
+        },
+        // Repetida: não duplica.
+        av_core::LabelRule {
+            label: "testes".into(),
+            prompt_contains: None,
+            project: None,
+            agent: Some(AgentKind::ClaudeCode),
+        },
+    ])
+    .unwrap();
+
+    let task = mgr.submit(TaskSpec { prompt: "rode os teste de integração".into(), ..spec() }).unwrap();
+    assert_eq!(task.labels, vec!["testes", "tmp"]);
+    let other = mgr.submit(TaskSpec { prompt: "diga oi".into(), cwd: "/".into(), ..spec() }).unwrap();
+    assert_eq!(other.labels, vec!["testes"]);
+
+    // O reenvio mantém as etiquetas da original (inclusive as do usuário) sem repetir.
+    let done = wait_terminal(&mgr, task.id).await;
+    mgr.annotate(done.id, None, None, Some(vec!["minha".into(), "testes".into()])).unwrap();
+    let retried = mgr.retry(done.id).unwrap();
+    assert_eq!(retried.labels, vec!["minha", "testes", "tmp"]);
+    wait_terminal(&mgr, other.id).await;
+    wait_terminal(&mgr, retried.id).await;
+}

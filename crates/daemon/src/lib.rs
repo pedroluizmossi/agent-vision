@@ -243,6 +243,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/integrations/test", post(integrations::test_connection))
         .route("/api/webhook", get(webhook::get_settings).post(webhook::save_settings))
         .route("/api/prompts/favorites", get(favorite_prompts).put(set_favorite_prompts))
+        .route("/api/label-rules", get(label_rules).put(set_label_rules))
         .route("/api/webhook/test", post(webhook::test))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
@@ -891,6 +892,14 @@ async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Res
 
 async fn task_activity(State(s): State<AppState>) -> Json<Vec<av_core::TaskActivity>> {
     Json(s.manager.activity())
+}
+
+async fn label_rules(State(s): State<AppState>) -> Response {
+    respond(s.manager.label_rules())
+}
+
+async fn set_label_rules(State(s): State<AppState>, Json(list): Json<Vec<av_core::LabelRule>>) -> Response {
+    respond(s.manager.set_label_rules(list))
 }
 
 async fn favorite_prompts(State(s): State<AppState>) -> Response {
@@ -1566,5 +1575,26 @@ mod tests {
         assert_eq!(counts["completed"], json!(2));
         let (status, _) = call(&app, Method::GET, "/api/tasks?label=a/b", None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn rotas_das_regras_de_etiqueta() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
+        };
+        let app = router(manager, &config);
+        assert_eq!(call(&app, Method::GET, "/api/label-rules", None).await, (StatusCode::OK, json!([])));
+        let rules = json!([{ "label": "Testes", "prompt_contains": " teste ", "agent": "codex" }]);
+        let saved = call(&app, Method::PUT, "/api/label-rules", Some(rules)).await;
+        let expected = json!([{ "label": "testes", "prompt_contains": "teste", "agent": "codex" }]);
+        assert_eq!(saved, (StatusCode::OK, expected.clone()));
+        assert_eq!(call(&app, Method::GET, "/api/label-rules", None).await, (StatusCode::OK, expected));
+        // Regra sem condição é recusada com a mensagem do daemon.
+        let (status, body) = call(&app, Method::PUT, "/api/label-rules", Some(json!([{ "label": "x" }]))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
 }

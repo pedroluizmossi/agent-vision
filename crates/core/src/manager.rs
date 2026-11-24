@@ -64,6 +64,8 @@ pub type Result<T> = std::result::Result<T, ManagerError>;
 
 /// Chave da tabela `settings` com os prompts favoritos.
 const FAVORITES_KEY: &str = "favorite_prompts";
+const LABEL_RULES_KEY: &str = "label_rules";
+const MAX_LABEL_RULES: usize = 50;
 
 #[derive(Clone)]
 pub struct Manager {
@@ -907,6 +909,66 @@ impl Manager {
         Ok(list)
     }
 
+    /// Regras de etiqueta automática, na ordem em que foram salvas.
+    pub fn label_rules(&self) -> Result<Vec<crate::model::LabelRule>> {
+        self.load_setting(LABEL_RULES_KEY)
+    }
+
+    /// Troca as regras de etiqueta automática: até 50, etiqueta normalizada e pelo menos uma
+    /// condição. Textos e pastas vazios contam como ausentes.
+    pub fn set_label_rules(&self, rules: Vec<crate::model::LabelRule>) -> Result<Vec<crate::model::LabelRule>> {
+        if rules.len() > MAX_LABEL_RULES {
+            return Err(ManagerError::Invalid(format!("no máximo {MAX_LABEL_RULES} regras de etiqueta")));
+        }
+        let mut list = Vec::with_capacity(rules.len());
+        for rule in rules {
+            let label = crate::model::normalize_label(&rule.label)
+                .map_err(ManagerError::Invalid)?
+                .ok_or_else(|| ManagerError::Invalid("toda regra precisa de uma etiqueta".into()))?;
+            let prompt_contains = rule.prompt_contains.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+            if prompt_contains.as_ref().is_some_and(|t| t.chars().count() > 200) {
+                return Err(ManagerError::Invalid("o texto de uma regra passa de 200 caracteres".into()));
+            }
+            let project = rule
+                .project
+                .map(|p| p.trim().trim_end_matches('/').to_owned())
+                .filter(|p| !p.is_empty());
+            if prompt_contains.is_none() && project.is_none() && rule.agent.is_none() {
+                return Err(ManagerError::Invalid(format!(
+                    "a regra da etiqueta \"{label}\" precisa de pelo menos uma condição"
+                )));
+            }
+            list.push(crate::model::LabelRule { label, prompt_contains, project, agent: rule.agent });
+        }
+        self.save_setting(LABEL_RULES_KEY, &list)?;
+        Ok(list)
+    }
+
+    /// Etiquetas das regras que casam com a tarefa, juntadas às que ela já tem (sem repetir,
+    /// até o máximo por tarefa).
+    fn apply_label_rules(&self, spec: &TaskSpec, mut labels: Vec<String>) -> Vec<String> {
+        let rules = match self.label_rules() {
+            Ok(rules) => rules,
+            Err(e) => {
+                tracing::warn!("não deu para ler as regras de etiqueta: {e}");
+                return labels;
+            }
+        };
+        let prompt = fold_text(&spec.prompt);
+        for rule in rules {
+            let matches = rule.agent.is_none_or(|a| a == spec.agent)
+                && rule.project.as_deref().is_none_or(|root| {
+                    let root = root.trim_end_matches('/');
+                    spec.cwd == root || spec.cwd.starts_with(&format!("{root}/"))
+                })
+                && rule.prompt_contains.as_deref().is_none_or(|t| prompt.contains(&fold_text(t)));
+            if matches && !labels.contains(&rule.label) && labels.len() < crate::model::MAX_LABELS {
+                labels.push(rule.label);
+            }
+        }
+        labels
+    }
+
     pub fn save_setting<T: serde::Serialize>(&self, key: &str, value: &T) -> Result<()> {
         let data = serde_json::to_string(value).map_err(anyhow::Error::from)?;
         Ok(self.inner.store.set_setting(key, &data)?)
@@ -1727,6 +1789,13 @@ impl Manager {
             None
         };
 
+        // As etiquetas são do usuário e acompanham o reenvio; nas tarefas do usuário (não nas
+        // subtarefas), as regras de etiqueta automática acrescentam as delas.
+        let inherited = retry_of
+            .and_then(|id| self.inner.store.get_task(id).ok().flatten())
+            .map(|original| original.labels)
+            .unwrap_or_default();
+        let labels = if parent.is_none() { self.apply_label_rules(&spec, inherited) } else { inherited };
         let task = Task {
             id,
             spec,
@@ -1749,11 +1818,7 @@ impl Manager {
             waiting: None,
             pinned: false,
             notes: String::new(),
-            // As etiquetas são do usuário e acompanham o reenvio.
-            labels: retry_of
-                .and_then(|id| self.inner.store.get_task(id).ok().flatten())
-                .map(|original| original.labels)
-                .unwrap_or_default(),
+            labels,
         };
         Ok(self.start(task, program, turn, 0)?)
     }
@@ -2276,6 +2341,26 @@ impl Runner {
 }
 
 /// Quantos níveis a tarefa está abaixo da raiz da árvore (a raiz é 0).
+/// Minúscula e sem acento, como a busca, para comparar o texto das regras de etiqueta.
+fn fold_text(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' | 'č' => 'c',
+            'è'..='ë' | 'ē' | 'ę' | 'ě' => 'e',
+            'ì'..='ï' | 'ĩ' | 'ī' | 'ı' => 'i',
+            'ñ' | 'ń' | 'ň' => 'n',
+            'ò'..='ö' | 'ø' | 'ō' | 'ő' => 'o',
+            'ś' | 'ş' | 'š' => 's',
+            'ù'..='ü' | 'ũ' | 'ū' | 'ů' | 'ű' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ź' | 'ż' | 'ž' => 'z',
+            c => c,
+        })
+        .collect()
+}
+
 fn depth(tree: &[Task], task: &Task) -> u32 {
     let mut depth = 0;
     let mut parent = task.parent_id;
