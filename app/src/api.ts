@@ -451,6 +451,8 @@ export interface TaskPreview {
   program: string;
   args: string[];
   stdin: string;
+  /** Etiquetas que as regras automáticas vão pôr na tarefa. */
+  labels?: string[];
 }
 
 /** Espelha `ToolUsage`: chamadas de uma ferramenta por agent no período. */

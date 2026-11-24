@@ -640,6 +640,9 @@ pub struct TaskPreview {
     pub args: Vec<String>,
     /// O que vai pela entrada padrão (o prompt, em algumas CLIs).
     pub stdin: String,
+    /// Etiquetas que as regras automáticas vão pôr na tarefa.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 /// Início da mensagem de erro de quem passou do tempo máximo (reconhecida por `FailureKind::classify`).

@@ -1716,6 +1716,7 @@ impl Manager {
             program: invocation.program.display().to_string(),
             args: invocation.args,
             stdin: invocation.stdin,
+            labels: self.apply_label_rules(&spec, Vec::new()),
         })
     }
 

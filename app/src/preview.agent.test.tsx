@@ -39,6 +39,7 @@ test("a prévia mostra as instruções finais e o comando antes de enviar", asyn
   const preview = vi.spyOn(api, "previewTask").mockResolvedValue({
     instructions: "Critérios de aceite:\n- os testes passam", role: null, cwd: "/projetos/meu app",
     program: "/bin/claude", args: ["-p", "--permission-mode", "acceptEdits", "--append-system-prompt", "Critérios de aceite"], stdin: "x",
+    labels: ["noturno", "testes"],
   });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -66,5 +67,6 @@ test("a prévia mostra as instruções finais e o comando antes de enviar", asyn
   expect(preview.mock.calls[0][0]).toMatchObject({ criteria: ["os testes passam", "sem warnings"] });
   expect((await dialog.findByLabelText("Instruções de sistema (preset, critérios de aceite e projeto)")).textContent).toContain("os testes passam");
   expect(dialog.getByLabelText("Comando da CLI").textContent).toBe('/bin/claude -p --permission-mode acceptEdits --append-system-prompt "Critérios de aceite"');
+  expect(dialog.getByLabelText("Etiquetas automáticas:").textContent).toBe("noturno, testes");
   expect(submit).not.toHaveBeenCalled();
 });

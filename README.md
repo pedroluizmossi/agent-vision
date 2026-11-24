@@ -322,7 +322,7 @@ agent, preset ou função, modelo, esforço, autonomia, projeto e issue da taref
 de enviar como tarefa nova (o **Reenviar** continua mandando igual, sem abrir o diálogo).
 
 **O que o agent vai receber**, no fim do Delegar, pede ao daemon a prévia do envio sem criar nada: as
-instruções de sistema finais (preset, critérios de aceite e instruções do projeto) e o comando da CLI
+instruções de sistema finais (preset, critérios de aceite e instruções do projeto), as etiquetas automáticas e o comando da CLI
 com os argumentos.
 
 **Critérios de aceite** (um por linha, opcional) vão para as instruções do agent, que deve terminar
@@ -685,7 +685,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/tasks/wait`              | `{ids, timeout_secs}` (até 300 s): segura a resposta até as tarefas pararem e devolve o estado delas |
 | GET/PUT | `/prompts/favorites`      | prompts favoritos do Delegar (lista de textos; o PUT troca a lista inteira, sem repetidos, até 50) |
 | GET/PUT | `/label-rules`            | regras de etiqueta automática `[{label, prompt_contains?, project?, agent?}]` (o PUT troca a lista inteira, até 50, cada uma com pelo menos uma condição) |
-| POST   | `/tasks/preview`           | mesmo corpo de `POST /tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin}` |
+| POST   | `/tasks/preview`           | mesmo corpo de `POST /tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin, labels}` |
 | POST   | `/tasks/cancel-all`        | cancela as tarefas ativas do usuário `{project?}` (com subtarefas) → `{cancelled}` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |
 | GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |
