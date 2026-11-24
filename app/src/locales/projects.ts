@@ -1,4 +1,6 @@
 export const en = {
+  "exportTasks.button": "Export tasks (CSV)",
+  "exportTasks.error": "Could not export the tasks",
   "templates.varsTitle": "Run “{{name}}”",
   "templates.varsDescription": "This template has variables. Fill them in to send the task.",
   "templates.varsRun": "Run",
@@ -363,6 +365,8 @@ export const en = {
 };
 
 export const pt = {
+  "exportTasks.button": "Exportar tarefas (CSV)",
+  "exportTasks.error": "Não deu para exportar as tarefas",
   "templates.varsTitle": "Rodar “{{name}}”",
   "templates.varsDescription": "Este modelo tem variáveis. Preencha para enviar a tarefa.",
   "templates.varsRun": "Rodar",

@@ -70,3 +70,29 @@ test("a visão do projeto junta git, tarefas, custo e sessões, e abre pela late
   expect(commits.getByText("primeiro commit")).toBeTruthy();
   expect(commits.getByRole("link", { name: "corrigir o login" }).getAttribute("title")).toBe("Mesclado da tarefa corrigir o login");
 });
+
+test("a visão do projeto exporta as tarefas dele em CSV com ponto e vírgula", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "templates").mockResolvedValue([]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "usage").mockResolvedValue([]);
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
+  vi.spyOn(api, "projectCommits").mockResolvedValue(null);
+  const csv = vi.spyOn(api, "exportTasksCsv").mockResolvedValue("id;status\r\n");
+  const created = vi.fn(() => "blob:x");
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() }));
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/projects/p1"] }))} /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Exportar tarefas (CSV)" }));
+  await waitFor(() => expect(csv).toHaveBeenCalledWith({ project: "p1" }, ";"));
+  await waitFor(() => expect(created).toHaveBeenCalled());
+});

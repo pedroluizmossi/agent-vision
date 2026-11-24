@@ -87,6 +87,12 @@ enum Command {
         /// Só as tarefas com esta etiqueta.
         #[arg(short, long)]
         label: Option<String>,
+        /// Imprime em CSV (para planilhas) em vez da tabela.
+        #[arg(long, conflicts_with = "json")]
+        csv: bool,
+        /// Separador do CSV: `,` (padrão) ou `;` (com vírgula decimal, para o Excel em português).
+        #[arg(long, default_value = ",", requires = "csv", value_parser = ["," , ";"])]
+        sep: String,
     },
     /// Acompanha ao vivo as tarefas ativas (ou as recentes com -a). Sai com Ctrl+C.
     ///
@@ -504,7 +510,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 render::preset(&preset);
             }
         }
-        Command::Ps { all, limit, label } => {
+        Command::Ps { all, limit, label, csv, sep } => {
             let fetch = if all { limit } else { 1000 };
             let tasks = match &label {
                 Some(label) => client.tasks_labeled(fetch, label).await?,
@@ -515,7 +521,9 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 .filter(|t| all || !t.status.is_terminal())
                 .take(limit)
                 .collect();
-            if cli.json {
+            if csv {
+                print!("{}", av_core::export::tasks_csv(&tasks, if sep == ";" { ';' } else { ',' }));
+            } else if cli.json {
                 print_json(&tasks)?;
             } else {
                 render::task_table(&tasks, all);
@@ -843,6 +851,14 @@ mod tests {
             cli.command,
             Command::Export { ref id, output: Some(_), no_tools: true, thinking: true } if id == "ab"
         ));
+    }
+
+    #[test]
+    fn ps_aceita_csv_com_separador() {
+        let cli = parse(&["ps", "-a", "--csv", "--sep", ";"]).unwrap();
+        assert!(matches!(cli.command, Command::Ps { csv: true, ref sep, .. } if sep == ";"));
+        assert!(parse(&["ps", "--sep", ";"]).is_err(), "--sep exige --csv");
+        assert!(parse(&["ps", "--csv", "--sep", "|"]).is_err());
     }
 
     #[test]

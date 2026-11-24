@@ -188,6 +188,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/agents/{kind}/version", get(agent_version))
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/counts", get(task_counts))
+        .route("/api/tasks/export.csv", get(export_tasks_csv))
         .route("/api/tasks/prune", post(prune_tasks))
         .route("/api/tasks/cancel-all", post(cancel_all))
         .route("/api/worktrees", get(worktrees))
@@ -406,6 +407,39 @@ async fn list_tasks(
         Err(e) => return manager_error(e),
     };
     respond(s.manager.list_tasks(q.limit.unwrap_or(200).min(1000), q.before, &filter))
+}
+
+#[derive(Deserialize)]
+struct CsvQuery {
+    /// `;` (padrão do Excel em português) ou `,`.
+    sep: Option<String>,
+    limit: Option<usize>,
+}
+
+/// As tarefas do filtro (mais recentes primeiro, até 5000) em CSV, como anexo.
+async fn export_tasks_csv(State(s): State<AppState>, Query(q): Query<CsvQuery>, Query(filter): Query<FilterQuery>) -> Response {
+    let filter = match filter.parse() {
+        Ok(f) => f,
+        Err(e) => return manager_error(e),
+    };
+    let sep = match q.sep.as_deref() {
+        None | Some(",") => ',',
+        Some(";") => ';',
+        Some(other) => return error(StatusCode::BAD_REQUEST, &format!("separador inválido: {other}")),
+    };
+    let tasks = match s.manager.list_tasks(q.limit.unwrap_or(5000).min(5000), None, &filter) {
+        Ok(tasks) => tasks,
+        Err(e) => return manager_error(e),
+    };
+    let body = format!("\u{feff}{}", av_core::export::tasks_csv(&tasks, sep));
+    (
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"agent-vision-tarefas.csv\"".to_owned()),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 async fn task_counts(State(s): State<AppState>, Query(q): Query<FilterQuery>) -> Response {
@@ -1193,6 +1227,8 @@ mod tests {
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?days=7&tz_offset=-180", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/tasks/export.csv?sep=;", None).await.0, StatusCode::OK);
+        assert_eq!(call(&app, Method::GET, "/api/tasks/export.csv?sep=x", None).await.0, StatusCode::BAD_REQUEST);
         let (status, body) = call(&app, Method::GET, "/api/stats/estimate?agent=codex&model=gpt-5", None).await;
         assert_eq!((status, &body["basis"], &body["samples"]), (StatusCode::OK, &json!("agent"), &json!(0)));
         assert_eq!(call(&app, Method::GET, "/api/stats/estimate", None).await.0, StatusCode::BAD_REQUEST);
