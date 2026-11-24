@@ -72,14 +72,15 @@ test("sem projetos, não lê sessões nem deixa delegar até o usuário adiciona
     projects.mockResolvedValue([project]);
     return project;
   });
-  const invoke = vi.fn();
-  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  const sessions = vi.spyOn(api, "sessions");
+  // No desktop, o diálogo oferece o seletor de pasta nativo.
+  vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn() } });
   renderApp();
 
   await screen.findByRole("heading", { name: "Adicione seu primeiro projeto" });
   await screen.findByText("conectado");
   expect(screen.getByRole("button", { name: /Delegar tarefa/ })).toHaveProperty("disabled", true);
-  expect(invoke).not.toHaveBeenCalled();
+  expect(sessions).not.toHaveBeenCalled();
 
   await act(async () => {
     const opened = await agent.act({ steps: [{ ref: "Adicionar projeto", action: "press" }] });
@@ -101,9 +102,7 @@ test("sem projetos, não lê sessões nem deixa delegar até o usuário adiciona
   }
   expect(add).toHaveBeenLastCalledWith(project.path);
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Adicionar projeto" })).toBeNull());
-  await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith("list_sessions", { projects: [project.path] }),
-  );
+  await waitFor(() => expect(sessions).toHaveBeenCalled());
   expect(screen.getByRole("button", { name: /Delegar tarefa/ })).toHaveProperty("disabled", false);
 });
 
@@ -283,14 +282,10 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
     project,
   ]);
   const session = {
-    id: "s1", agent: "claude_code", title: "sessão local", cwd: `${project.path}/src`, updated_at_ms: 0, archived: false,
+    id: "s1", agent: "claude_code" as const, title: "sessão local", cwd: `${project.path}/src`, updated_at_ms: 0, archived: false,
   };
-  vi.stubGlobal("__TAURI__", {
-    core: {
-      invoke: vi.fn(async (command: string) =>
-        command === "list_sessions" ? { sessions: [session], unreadable: 0 } : []),
-    },
-  });
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [session], unreadable: 0 });
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([]);
   const changes = vi.spyOn(api, "projectChanges").mockResolvedValue({
     files: [{
       path: "src/main.ts", old_path: null, change: "modified", additions: 1, deletions: 1,
@@ -325,13 +320,9 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
 test("sem repositório git, a sessão mostra o aviso e deixa navegar por Todos", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
-  const session = { id: "s1", agent: "claude_code", title: null, cwd: project.path, updated_at_ms: 0, archived: false };
-  vi.stubGlobal("__TAURI__", {
-    core: {
-      invoke: vi.fn(async (command: string) =>
-        command === "list_sessions" ? { sessions: [session], unreadable: 0 } : []),
-    },
-  });
+  const session = { id: "s1", agent: "claude_code" as const, title: null, cwd: project.path, updated_at_ms: 0, archived: false };
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [session], unreadable: 0 });
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([]);
   vi.spyOn(api, "projectChanges").mockResolvedValue(null);
   const list = vi.spyOn(api, "projectFiles").mockResolvedValue({
     entries: [{ name: "README.md", directory: false }], truncated: false,

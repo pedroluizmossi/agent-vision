@@ -107,6 +107,7 @@ struct AppState {
     check_host: bool,
     /// O que `GET /api/system` mostra e não muda enquanto o daemon roda.
     system: std::sync::Arc<SystemStatic>,
+    sessions: std::sync::Arc<av_core::sessions::SessionReader>,
 }
 
 struct SystemStatic {
@@ -127,6 +128,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
         }),
+        sessions: std::sync::Arc::new(av_core::sessions::SessionReader::new(av_core::sessions::Homes::from_env())),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -168,6 +170,8 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/projects/{id}", delete(delete_project))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/changes", get(project_changes))
+        .route("/api/sessions", get(list_sessions))
+        .route("/api/sessions/{agent}/{id}", get(session_conversation))
         .route("/api/projects/{id}/base", get(project_file_base))
         .route("/api/tasks/{id}/base", get(task_file_base))
         .route("/api/projects/{id}/integrations", get(integrations::project_sources))
@@ -407,6 +411,40 @@ async fn project_file_base(
 
 async fn task_file_base(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<BaseQuery>) -> Response {
     respond(s.manager.task_file_base(id, q.path).await)
+}
+
+/// Pastas dos projetos cadastrados: só sessões dentro delas são lidas.
+fn project_paths(s: &AppState) -> Result<Vec<String>, ManagerError> {
+    Ok(s.manager.projects()?.into_iter().map(|p| p.path).collect())
+}
+
+async fn list_sessions(State(s): State<AppState>) -> Response {
+    let projects = match project_paths(&s) {
+        Ok(projects) => projects,
+        Err(err) => return manager_error(err),
+    };
+    let reader = s.sessions.clone();
+    match tokio::task::spawn_blocking(move || reader.list(projects)).await {
+        Ok(list) => Json(list).into_response(),
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    }
+}
+
+async fn session_conversation(
+    State(s): State<AppState>,
+    Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
+) -> Response {
+    let projects = match project_paths(&s) {
+        Ok(projects) => projects,
+        Err(err) => return manager_error(err),
+    };
+    let reader = s.sessions.clone();
+    match tokio::task::spawn_blocking(move || reader.conversation(projects, agent, &id)).await {
+        Ok(Ok(Some(events))) => Json(events).into_response(),
+        Ok(Ok(None)) => error(StatusCode::NOT_FOUND, "sessão não encontrada no histórico local"),
+        Ok(Err(err)) => error(StatusCode::FORBIDDEN, &format!("não foi possível ler a sessão: {err}")),
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    }
 }
 
 async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

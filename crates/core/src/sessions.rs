@@ -1,4 +1,8 @@
-use serde::{Deserialize, Serialize};
+//! Sessões locais das CLIs (Claude Code, Codex, Oh My Pi), lidas do histórico que cada uma
+//! guarda em disco. **Somente leitura** e só dentro dos projetos cadastrados: nada aqui escreve
+//! nessas pastas nem lê sessões de outros diretórios.
+
+use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -6,18 +10,11 @@ use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
-use tauri::Manager;
 
-#[derive(Clone, Copy, Deserialize, Eq, Hash, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Agent {
-    ClaudeCode,
-    Codex,
-    Omp,
-}
+use crate::model::AgentKind as Agent;
 
 #[derive(Serialize)]
-struct Session {
+pub struct Session {
     id: String,
     agent: Agent,
     title: Option<String>,
@@ -27,18 +24,15 @@ struct Session {
 }
 
 #[derive(Default, Serialize)]
-pub(crate) struct SessionList {
+pub struct SessionList {
     sessions: Vec<Session>,
     unreadable: usize,
 }
 
 type SessionPaths = HashMap<(Agent, String), PathBuf>;
 
-#[derive(Default)]
-pub(crate) struct SessionFiles(Mutex<SessionPaths>);
-
 #[derive(Serialize)]
-pub(crate) struct ConversationEvent {
+pub struct ConversationEvent {
     ts: Option<String>,
     #[serde(flatten)]
     kind: ConversationKind,
@@ -46,7 +40,7 @@ pub(crate) struct ConversationEvent {
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-enum ConversationKind {
+pub enum ConversationKind {
     UserMessage { text: String },
     Message { text: String },
     Thinking { text: String },
@@ -490,38 +484,68 @@ fn tool_result(row: &Value, id: &str, output: &str, error: &str) -> Option<Conve
     })
 }
 
-#[tauri::command]
-pub(crate) async fn list_sessions(app: tauri::AppHandle, projects: Vec<String>) -> Result<SessionList, String> {
-    let home = app.path().home_dir().map_err(|error| error.to_string())?;
-    let claude = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map_or_else(|| home.join(".claude"), PathBuf::from);
-    let codex = std::env::var_os("CODEX_HOME")
-        .filter(|dir| !dir.is_empty())
-        .map_or_else(|| home.join(".codex"), PathBuf::from);
-    let omp = home.join(".omp").join("agent");
-    tauri::async_runtime::spawn_blocking(move || {
-        let (list, paths) = collect_sessions(&claude, &codex, &omp, &Roots::new(projects));
-        *app.state::<SessionFiles>().0.lock().map_err(|error| error.to_string())? = paths;
-        Ok(list)
-    })
-    .await
-    .map_err(|error| error.to_string())?
+/// Pastas de histórico das CLIs: `~/.claude` (ou `CLAUDE_CONFIG_DIR`), `~/.codex` (ou
+/// `CODEX_HOME`) e `~/.omp/agent`.
+#[derive(Debug, Clone)]
+pub struct Homes {
+    pub claude: PathBuf,
+    pub codex: PathBuf,
+    pub omp: PathBuf,
 }
 
-#[tauri::command]
-pub(crate) async fn read_session_conversation(
-    files: tauri::State<'_, SessionFiles>,
-    agent: Agent,
-    id: String,
-) -> Result<Vec<ConversationEvent>, String> {
-    let key = (agent, id);
-    let path = files.0.lock().map_err(|error| error.to_string())?.get(&key)
-        .cloned().ok_or_else(|| "Sessão não encontrada no histórico local.".to_owned())?;
-    tauri::async_runtime::spawn_blocking(move || conversation(&path, key.0, &key.1))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+impl Homes {
+    pub fn from_env() -> Option<Self> {
+        let home = PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?);
+        let dir = |var: &str, default: PathBuf| {
+            std::env::var_os(var).filter(|d| !d.is_empty()).map_or(default, PathBuf::from)
+        };
+        Some(Self {
+            claude: dir("CLAUDE_CONFIG_DIR", home.join(".claude")),
+            codex: dir("CODEX_HOME", home.join(".codex")),
+            omp: home.join(".omp").join("agent"),
+        })
+    }
+}
+
+/// Lê as sessões e lembra onde está o arquivo de cada uma, para abrir a conversa sem varrer
+/// tudo de novo.
+pub struct SessionReader {
+    homes: Option<Homes>,
+    paths: Mutex<SessionPaths>,
+}
+
+impl SessionReader {
+    pub fn new(homes: Option<Homes>) -> Self {
+        Self { homes, paths: Mutex::default() }
+    }
+
+    /// Sessões cujo diretório fica dentro de um dos `projects`.
+    pub fn list(&self, projects: Vec<String>) -> SessionList {
+        let Some(homes) = &self.homes else {
+            return SessionList::default();
+        };
+        let (list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
+        *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = paths;
+        list
+    }
+
+    /// Conversa de uma sessão; `None` se ela não estiver (mais) num projeto cadastrado.
+    pub fn conversation(&self, projects: Vec<String>, agent: Agent, id: &str) -> io::Result<Option<Vec<ConversationEvent>>> {
+        let key = (agent, id.to_owned());
+        let known = self.paths.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
+        // Sessão que a última lista não viu (nova, ou o daemon acabou de subir): relê.
+        let path = match known {
+            Some(path) if path.exists() => Some(path),
+            _ => {
+                self.list(projects);
+                self.paths.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned()
+            }
+        };
+        match path {
+            Some(path) => conversation(&path, agent, id).map(Some),
+            None => Ok(None),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -598,6 +622,14 @@ mod tests {
             r#"{"type":"session","id":"outside-omp","cwd":"/outro"}"#,
         );
 
+        let reader = SessionReader::new(Some(Homes {
+            claude: root.join("claude"),
+            codex: root.join("codex"),
+            omp: root.join("omp"),
+        }));
+        assert!(reader.conversation(vec!["/projeto".into()], Agent::Omp, "outside-omp").unwrap().is_none());
+        assert!(reader.conversation(vec!["/projeto".into()], Agent::Omp, "omp-id").unwrap().is_some());
+        assert!(SessionReader::new(None).list(vec!["/projeto".into()]).sessions.is_empty());
         let homes = |roots| collect_sessions(&root.join("claude"), &root.join("codex"), &root.join("omp"), &Roots::new(roots));
         let (none, _) = homes(Vec::new());
         assert!(none.sessions.is_empty());

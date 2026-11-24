@@ -1,8 +1,15 @@
 import { cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+import { api } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
 
 vi.mock("@/components/CodeEditor", () => import("./code-editor-stub"));
+
+// Sessões locais e terminais vêm do daemon; por padrão, nenhum. Cada teste sobrescreve o que usa.
+beforeEach(() => {
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
+  vi.spyOn(api, "terminals").mockResolvedValue([]);
+});
 
 // Lacunas do jsdom que os componentes do ui-sdk usam (ver skill ui-sdk, testing.md).
 HTMLElement.prototype.showPopover = function () {};

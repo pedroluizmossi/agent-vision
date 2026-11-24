@@ -1,3 +1,4 @@
+import type { ConversationEvent, SessionList } from "@/lib/sessions";
 import i18next from "i18next";
 
 // Espelha os tipos de crates/core/src/model.rs.
@@ -414,6 +415,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(file),
     }),
+  /** Sessões locais das CLIs dentro dos projetos cadastrados. */
+  sessions: () => request<SessionList>("/sessions"),
+  sessionConversation: (agent: AgentKind, id: string) =>
+    request<ConversationEvent[]>(`/sessions/${agent}/${encodeURIComponent(id)}`),
   mergeWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/merge`, { method: "POST" }),
   discardWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/discard`, { method: "POST" }),
   terminals: () => request<TerminalInfo[]>("/terminals"),

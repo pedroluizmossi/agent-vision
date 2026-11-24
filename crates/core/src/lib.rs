@@ -9,6 +9,7 @@ pub mod integrations;
 pub mod manager;
 pub mod model;
 pub mod orchestration;
+pub mod sessions;
 mod presets;
 pub mod store;
 

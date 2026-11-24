@@ -124,31 +124,28 @@ test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório"
   const outside: Task = { ...task, id: "fora", cwd: "/outra-pasta/app", role: "avulsa" };
   vi.spyOn(api, "tasks").mockResolvedValue([task, outside]);
   const added = vi.spyOn(api, "addProject").mockResolvedValue({ ...project, id: "p2", path: outside.cwd });
-  const invoke = vi.fn(async (command: string, _args?: unknown) => {
-    if (command === "list_sessions") return {
-      sessions: [
-        { agent: "claude_code", id: "shared", title: "Revisar a interface", cwd: `${task.cwd}/sub`, updated_at_ms: 2, archived: false },
-        { agent: "codex", id: "shared", title: "Ajustar os testes", cwd: task.cwd, updated_at_ms: 1, archived: true },
-        { agent: "codex", id: "other", title: "Sessão avulsa", cwd: null, updated_at_ms: 3, archived: false },
-      ],
-      unreadable: 0,
-    };
-    if (command === "read_session_conversation") return [
-      { type: "user_message", text: "Veja o relatório de cobertura.", ts: null },
-      { type: "tool_call", id: "run", name: "Bash", input: { command: "ls" }, ts: null },
-      { type: "tool_result", id: "run", output: "coverage.txt", is_error: false, ts: null },
-      { type: "message", text: "Relatório encontrado.", ts: null },
-    ];
-    throw new Error(`Comando inesperado: ${command}`);
+  // Sem Tauri: o navegador lê as sessões pelo daemon, como o desktop.
+  const sessions = vi.spyOn(api, "sessions").mockResolvedValue({
+    sessions: [
+      { agent: "claude_code", id: "shared", title: "Revisar a interface", cwd: `${task.cwd}/sub`, updated_at_ms: 2, archived: false },
+      { agent: "codex", id: "shared", title: "Ajustar os testes", cwd: task.cwd, updated_at_ms: 1, archived: true },
+      { agent: "codex", id: "other", title: "Sessão avulsa", cwd: null, updated_at_ms: 3, archived: false },
+    ],
+    unreadable: 0,
   });
-  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  const conversation = vi.spyOn(api, "sessionConversation").mockResolvedValue([
+    { type: "user_message", text: "Veja o relatório de cobertura.", ts: null },
+    { type: "tool_call", id: "run", name: "Bash", input: { command: "ls" }, ts: null },
+    { type: "tool_result", id: "run", output: "coverage.txt", is_error: false, ts: null },
+    { type: "message", text: "Relatório encontrado.", ts: null },
+  ]);
   renderApp();
   await screen.findByRole("heading", { name: "revisor" });
   const tasks = screen.getByRole("listbox", { name: "Tarefas — projeto" });
   const history = await screen.findByRole("listbox", { name: "Sessões — projeto" });
   expect(within(history).getAllByRole("option")).toHaveLength(2);
   expect(screen.queryByText("Sessão avulsa")).toBeNull();
-  expect(invoke.mock.calls).toEqual([["list_sessions", { projects: [project.path] }]]);
+  expect(sessions).toHaveBeenCalledTimes(1);
 
   expect(screen.getByRole("button", { name: "Projeto app" }).getAttribute("aria-expanded")).toBe("false");
   const opened = await agent.act({ steps: [{ ref: "Projeto app", action: "toggle" }] });
@@ -165,7 +162,7 @@ test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório"
   await screen.findByRole("heading", { name: "Ajustar os testes" });
   expect(screen.getByText("Sessão arquivada")).toBeTruthy();
   expect(await screen.findByText("Relatório encontrado.")).toBeTruthy();
-  expect(invoke).toHaveBeenCalledWith("read_session_conversation", { agent: "codex", id: "shared" });
+  expect(conversation).toHaveBeenCalledWith("codex", "shared");
   const tool = screen.getByRole("button", { name: /Bash/ });
   expect(tool.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(tool);
@@ -175,7 +172,7 @@ test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório"
   await screen.findByRole("heading", { name: "revisor" });
   const refreshed = await agent.act({ steps: [{ ref: "Atualizar sessões", action: "press" }] });
   expect(refreshed.ok, refreshed.error?.message).toBe(true);
-  await waitFor(() => expect(invoke.mock.calls.filter(([c]) => c === "list_sessions").length).toBeGreaterThan(1));
+  await waitFor(() => expect(sessions.mock.calls.length).toBeGreaterThan(1));
 });
 
 test("um agent encontra cada controle da tarefa e continua a conversa só com aprovação", async () => {
@@ -230,8 +227,8 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
 
   const opened = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press" }] });
   expect(opened.ok, opened.error?.message).toBe(true);
-  await screen.findByRole("dialog", { name: "Delegar tarefa" });
-  await screen.findByRole("radio", { name: /Oh My Pi/ });
+  const delegate = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  await delegate.findByRole("radio", { name: /Oh My Pi/ });
 
   const dialogLabels = visible().map((entry) => entry.label);
   for (const label of ["Agent", "Preset ou função", "Modelo", "Esforço", "Projeto", "Autonomia", "Instruções"]) {
@@ -304,8 +301,8 @@ test("escolher um preset preenche a delegação e vai com a tarefa", async () =>
     const opened = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press" }] });
     expect(opened.ok, opened.error?.message).toBe(true);
   });
-  await screen.findByRole("dialog", { name: "Delegar tarefa" });
-  await screen.findByRole("radio", { name: /Codex/ });
+  const delegate = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  await delegate.findByRole("radio", { name: /Codex/ });
 
   // O nome do preset, em qualquer caixa, traz a configuração dele para o formulário.
   await act(async () => {
@@ -318,7 +315,7 @@ test("escolher um preset preenche a delegação e vai com a tarefa", async () =>
     expect(fill.ok, fill.error?.message).toBe(true);
   });
   expect(screen.getByText(/Preset Revisor: as instruções e os limites dele vão com a tarefa/)).toBeTruthy();
-  expect(screen.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe("true");
+  expect(delegate.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe("true");
   // O nome amigável aparece quando o catálogo do agent do preset carrega.
   await waitFor(() =>
     expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Modelo" }).value).toBe("GPT-6.2-Sol"),
@@ -412,14 +409,10 @@ test("a tarefa mostra as subtarefas que delegou e o custo somado", async () => {
 
 test("o que conta como sessão ativa segue a configuração", async () => {
   vi.spyOn(api, "terminals").mockResolvedValue([]);
-  const invoke = vi.fn(async (command: string) => {
-    if (command === "list_sessions") return {
-      sessions: [{ agent: "claude_code", id: "agora", title: "Em uso", cwd: task.cwd, updated_at_ms: Date.now(), archived: false }],
-      unreadable: 0,
-    };
-    throw new Error(`Comando inesperado: ${command}`);
+  vi.spyOn(api, "sessions").mockResolvedValue({
+    sessions: [{ agent: "claude_code", id: "agora", title: "Em uso", cwd: task.cwd, updated_at_ms: Date.now(), archived: false }],
+    unreadable: 0,
   });
-  vi.stubGlobal("__TAURI__", { core: { invoke } });
   const activity = () => screen.getByRole("button", { name: "Projeto projeto" }).querySelector("[data-activity]");
 
   renderApp();

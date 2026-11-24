@@ -109,7 +109,6 @@ export const en = {
   "task.status.failed": "Failed",
   "task.status.cancelled": "Cancelled",
 
-  "session.desktopRequired": "Open the desktop app to view the local conversation.",
   "session.loading": "Loading sessions…",
   "session.historyError": "Could not access local history.",
   "session.notFound": "Session not found in local history.",
@@ -303,7 +302,6 @@ export const pt: Record<keyof typeof en, string> = {
   "task.status.failed": "Falhou",
   "task.status.cancelled": "Cancelada",
 
-  "session.desktopRequired": "Abra o app desktop para consultar a conversa local.",
   "session.loading": "Carregando sessões…",
   "session.historyError": "Não foi possível acessar o histórico local.",
   "session.notFound": "Sessão não encontrada no histórico local.",

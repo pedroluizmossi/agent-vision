@@ -114,8 +114,6 @@ export const en = {
   "toast.region": "Notifications",
   "toast.close": "Dismiss notification",
   "error.daemonResponse": "The daemon returned status {{status}}.",
-  "error.sessionNotFound": "Session not found.",
-  "error.desktopOnly": "This feature is only available in the desktop app.",
 };
 
 export const pt: Record<keyof typeof en, string> = {
@@ -234,6 +232,4 @@ export const pt: Record<keyof typeof en, string> = {
   "toast.region": "Notificações",
   "toast.close": "Fechar notificação",
   "error.daemonResponse": "O daemon retornou o status {{status}}.",
-  "error.sessionNotFound": "Sessão não encontrada.",
-  "error.desktopOnly": "Este recurso só está disponível no app desktop.",
 };
