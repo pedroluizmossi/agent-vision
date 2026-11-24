@@ -66,10 +66,17 @@ av export 1f81 -o conversa.md            # conversa em Markdown (--no-tools, --t
 av prune -d 30 -n                        # conta tarefas encerradas há mais de 30 dias (sem -n, apaga)
 av search login quebrado                 # busca em prompts, resultados e conversas
 av tree 1f81                             # árvore de delegação com status, custo e custo total
-av ps -a --json                          # --json em ps, show, tree, diff e logs (logs -f sai em JSONL)
+av ps -a --json                          # --json em ps, show, tree, diff, logs, watch, usage e templates (logs -f sai em JSONL)
 av logs 1f81 -f --json | jq .kind
 av presets                               # presets de agent disponíveis
 av run revisor -C ~/projeto "revise o último commit" -f   # usa um preset pelo nome
+av watch                                 # tabela ao vivo das tarefas ativas: status, tempo, custo, ferramenta atual (Ctrl+C sai)
+av watch -a -n 10                        # inclui as encerradas (as 10 mais recentes)
+av watch >> tarefas.log                  # sem terminal: uma linha por mudança de status (--json: JSONL)
+av usage                                 # custo, tarefas, falhas e tempo dos últimos 30 dias, por projeto
+av usage -d 7 --by model                 # agrupa por agent ou modelo (--json para scripts)
+av templates                             # modelos de tarefa salvos no app
+av templates run revisão -C ~/projeto -f # roda um modelo (nome ou prefixo do id); --project <nome> escolhe o projeto
 ```
 
 ### App desktop
