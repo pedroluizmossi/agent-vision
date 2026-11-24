@@ -174,8 +174,14 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
 
 - A **lateral** de projetos pode ser arrastada para mudar de largura (em telas estreitas, de
   altura) e recolhida pelo botão no canto do cabeçalho, com clique duplo ou Enter na alça.
-- Na tela da tarefa, **Ocultar detalhes** recolhe diretório, modelo, custo, subtarefas e resultado
-  para dar espaço à conversa.
+- Na tela da tarefa, os detalhes (diretório, issue, modelo, custo, tokens, subtarefas, etiquetas,
+  critérios e notas) ficam num painel à direita; **Ocultar detalhes** (ou o X do painel) fecha o
+  painel para dar espaço à conversa. Em telas estreitas o painel abre por cima da conversa.
+- O **Resultado** (ou o **Motivo** da falha) aparece em destaque no fim da conversa: quando é a
+  última resposta do agent, essa própria mensagem vira o cartão, sem repetir o texto. **Ver
+  resultado**, no cabeçalho, rola até ele.
+- As ações menos usadas de uma tarefa parada ficam no menu **Mais**: Editar e reenviar, Comparar,
+  Comentar na issue, Abrir no editor, Exportar e Excluir.
 - Ainda na tela da tarefa, **Conversa | Linha do tempo** alterna entre o chat e a linha do tempo
   (a escolha fica em `av.taskView`). A linha do tempo mostra cada passo (mensagens, chamadas de
   ferramenta, pensamentos, resultado e erros) com o horário relativo ao início, a duração e uma
@@ -313,7 +319,7 @@ mais de 7, 30 ou 90 dias (a sessão aberta continua visível e a busca ainda enc
 Na lateral, além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas** restringem as tarefas
 de cada projeto (a escolha fica em `av.sidebar`). O título da janela mostra quantas tarefas rodam e
 quantas falharam desde a última vez que você olhou, ex. `(2 ▶ · 1 ✕) agent-vision` (desligue em
-**Configurações → Geral**). **Exportar → Copiar link** copia o endereço da tarefa.
+**Configurações → Geral**). **Exportar → Copiar link** (em **Mais**, numa tarefa parada) copia o endereço da tarefa.
 O cabeçalho soma o custo das tarefas carregadas criadas hoje, ex. `US$ 1,23 hoje` (desligue em
 **Configurações → Geral → Gasto de hoje no cabeçalho**).
 
@@ -357,7 +363,7 @@ projetos cadastrados podem ser abertas.
 
 **Exportar**, na tela da tarefa, copia a conversa em Markdown (com as ferramentas ou só as
 mensagens) ou baixa o arquivo `.md`, com agent, modelo, custo, branch e resultado no topo.
-Os botões de copiar ao lado do id e do bloco **Resultado**/**Motivo** copiam o prompt e o resultado.
+Os botões de copiar ao lado do id e no cartão **Resultado**/**Motivo** copiam o prompt e o resultado.
 
 **Exportar**, numa sessão local, copia ou baixa a conversa dela em Markdown, no mesmo formato das
 tarefas.
@@ -371,6 +377,26 @@ agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex
 O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
 Clicar de novo na mesma sessão reaproveita o terminal aberto. **Fechar terminal** encerra o
 processo. O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
+
+**Painel inferior** (botão no cabeçalho, `Ctrl+J` ou a paleta) guarda chats e terminais soltos, em
+abas, abaixo de qualquer tela. O botão **Chats e terminais**, também no cabeçalho, abre o mesmo
+painel no lugar da tela atual, ao lado da lateral de projetos (a tela volta ao sair da tela
+cheia); clicar de novo fecha.
+Na barra do painel, **Ocupar a janela** e **Voltar para o painel embaixo** alternam entre os dois
+modos. O **+** abre:
+
+- **Novo chat**: uma conversa com o agent escolhido, numa pasta de projeto, começando só
+  leitura. Por baixo é uma tarefa com `chat: true`: tem custo, busca e continuação como as
+  outras, mas fica **fora do quadro, das listas e das contagens** (`GET /api/tasks` só traz os
+  chats com `?chat=true`, ou tudo com `?chat=all`). **Virar tarefa** (`POST /api/tasks/{id}/promote`)
+  a põe no quadro; **Chats recentes** reabre uma conversa.
+- **Terminal**: o seu `$SHELL` (shell de login) num PTY do daemon, na pasta da tarefa aberta ou
+  de um projeto. Por segurança, o daemon só abre o shell em pastas de projetos cadastrados ou de
+  worktrees de tarefas.
+- **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.
+
+Fechar a aba de um terminal encerra o processo; a de um chat só sai da tela. Esconder o painel não
+encerra nada. O tamanho e as abas abertas ficam salvos (`av.layout.panel`).
 
 **Isolar numa worktree** (ao delegar, ou `av run -w`) faz o agent trabalhar numa branch própria
 (`av/<id>`), numa `git worktree` fora da pasta do projeto, para que vários agents não se
@@ -789,6 +815,16 @@ A aba **Sistema** é somente leitura. Ela mostra o estado do daemon (endereço, 
 banco e pasta de worktrees), o servidor MCP e os limites da orquestração, e o caminho de cada
 CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambiente abaixo.
 
+A aba também mostra a saúde do daemon (`GET /api/health`): tarefas rodando e na fila, tamanho do
+banco, clientes conectados e quantas atualizações clientes lentos perderam. Em **Ferramentas das
+integrações** (`GET /api/system/tools`), o daemon roda de verdade o `gh` e o `az` e mostra se
+estão instalados, a versão e a conta logada (no `az`, também a extensão `azure-devops`), e se
+acha o editor do **Abrir no editor**. **Verificar de novo** repete a checagem.
+
+Quando um cliente fica para trás no WebSocket, o daemon manda `{"kind":"resync"}` com o último
+evento gravado de cada tarefa ativa (`data.seqs`); o app relê listas e contagens e busca só os
+eventos que faltam (`events?after=`), sem baixar as conversas de novo.
+
 ### Ambiente
 
 | Variável              | Padrão                                       |
@@ -805,6 +841,7 @@ CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambien
 | `AV_RETRY_DELAY`      | `10` (segundos de espera antes de uma tentativa automática, vezes o número da tentativa) |
 | `AV_EDITOR`           | `code` (programa e argumentos do **Abrir no editor**, ex. `zed`, `code -n`, `idea`) |
 | `AV_PRUNE_DAYS`       | (vazio = desligado; apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam) |
+| `AV_RESUME_INTERRUPTED` | (vazio = desligado; `1`/`true` continua sozinho, ao subir, as tarefas do usuário que um reinício do daemon interrompeu, pela sessão da CLI) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
 | `AV_OMP_BIN`          | `omp` no PATH                                |

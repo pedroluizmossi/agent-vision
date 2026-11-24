@@ -144,6 +144,10 @@ pub struct TaskSpec {
     /// Tempo máximo de cada turno, em segundos: passado, a CLI é encerrada e a tarefa falha.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u32>,
+    /// Conversa solta do painel inferior: fica fora do quadro e das listas, a menos que o filtro
+    /// peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat: bool,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -776,6 +780,8 @@ pub struct TaskFilter {
     pub since: Option<DateTime<Utc>>,
     /// Só tarefas com esta etiqueta (normalizada como em [`normalize_label`]).
     pub label: Option<String>,
+    /// `Some(false)`: sem os chats do painel; `Some(true)`: só eles.
+    pub chat: Option<bool>,
 }
 
 /// Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).

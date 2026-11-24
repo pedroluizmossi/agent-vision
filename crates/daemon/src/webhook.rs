@@ -198,7 +198,10 @@ pub fn spawn(manager: Manager) {
             let task = match bus.recv().await {
                 Ok(BusMessage::TaskUpdated(task)) => task,
                 Ok(_) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
+                    manager.note_bus_lag(missed);
+                    continue;
+                }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             };
             let before = last.insert(task.id, task.status);

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { toast } from "@ui-sdk/react/toast";
@@ -5,7 +6,14 @@ import { ClipboardCopyIcon, DownloadIcon, FileTextIcon, LinkIcon, MessageSquareT
 import { api, type Task } from "@/api";
 import { shortId } from "@/lib/format";
 
-type ExportAction = "copy" | "copy-chat" | "download" | "link";
+export type ExportAction = "copy" | "copy-chat" | "download" | "link";
+
+export const EXPORT_ITEMS: { action: ExportAction; label: string; icon: typeof FileTextIcon; separated?: boolean }[] = [
+  { action: "copy", label: "export.copy", icon: ClipboardCopyIcon },
+  { action: "copy-chat", label: "export.copyChat", icon: MessageSquareTextIcon },
+  { action: "download", label: "export.download", icon: DownloadIcon },
+  { action: "link", label: "export.copyLink", icon: LinkIcon, separated: true },
+];
 
 /** Endereço completo da tarefa no app, para colar em outro lugar e voltar a ela. */
 export function taskLink(id: string, location: Pick<Location, "origin" | "pathname"> = window.location): string {
@@ -13,9 +21,9 @@ export function taskLink(id: string, location: Pick<Location, "origin" | "pathna
 }
 
 /** Exporta a conversa da tarefa em Markdown (copiar, com ou sem ferramentas, ou baixar) e copia o link dela. */
-export function ExportMenu({ task }: { task: Task }) {
+export function useTaskExport(task: Task) {
   const { t } = useTranslation();
-  const run = async (action: ExportAction) => {
+  return async (action: ExportAction) => {
     try {
       if (action === "link") {
         await navigator.clipboard.writeText(taskLink(task.id));
@@ -38,29 +46,26 @@ export function ExportMenu({ task }: { task: Task }) {
       toast.error(t(action === "link" ? "export.linkError" : "export.error"), { description: e instanceof Error ? e.message : undefined });
     }
   };
+}
+
+export function ExportMenu({ task }: { task: Task }) {
+  const { t } = useTranslation();
+  const run = useTaskExport(task);
   return (
     <Menu onAction={(value) => void run(value as ExportAction)}>
       <MenuTrigger>
         <FileTextIcon aria-hidden /> {t("export.menu")}
       </MenuTrigger>
       <MenuContent className="min-w-56">
-        <MenuItem value="copy">
-          <ClipboardCopyIcon aria-hidden className="size-3.5" />
-          {t("export.copy")}
-        </MenuItem>
-        <MenuItem value="copy-chat">
-          <MessageSquareTextIcon aria-hidden className="size-3.5" />
-          {t("export.copyChat")}
-        </MenuItem>
-        <MenuItem value="download">
-          <DownloadIcon aria-hidden className="size-3.5" />
-          {t("export.download")}
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem value="link">
-          <LinkIcon aria-hidden className="size-3.5" />
-          {t("export.copyLink")}
-        </MenuItem>
+        {EXPORT_ITEMS.map(({ action, label, icon: Icon, separated }) => (
+          <Fragment key={action}>
+            {separated && <MenuSeparator />}
+            <MenuItem value={action}>
+              <Icon aria-hidden className="size-3.5" />
+              {t(label)}
+            </MenuItem>
+          </Fragment>
+        ))}
       </MenuContent>
     </Menu>
   );

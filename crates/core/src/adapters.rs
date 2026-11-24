@@ -565,6 +565,7 @@ mod tests {
             review_with: None,
             criteria: Vec::new(),
             timeout_secs: None,
+            chat: false,
         }
     }
 

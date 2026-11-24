@@ -1,4 +1,5 @@
-//! Terminais interativos: a TUI de um agent (`claude --resume`, `codex resume`) num PTY.
+//! Terminais interativos num PTY: a TUI de um agent (`claude --resume`, `codex resume`) ou um
+//! shell solto (`agent` vazio) aberto pelo painel inferior do app.
 //!
 //! O daemon é dono do processo. Clientes se conectam por WebSocket, recebem o scrollback
 //! e depois a saída ao vivo; desconectar não encerra o terminal.
@@ -21,7 +22,9 @@ const SCROLLBACK_KEEP: usize = 3 << 19;
 
 #[derive(Debug, Deserialize)]
 pub struct TerminalSpec {
-    pub agent: AgentKind,
+    /// `None`: shell do usuário ([`shell_program`]).
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
     pub cwd: String,
     /// Sessão a retomar; sem ela, abre uma conversa nova.
     pub session_id: Option<String>,
@@ -32,7 +35,7 @@ pub struct TerminalSpec {
 #[derive(Debug, Clone, Serialize)]
 pub struct TerminalInfo {
     pub id: Uuid,
-    pub agent: AgentKind,
+    pub agent: Option<AgentKind>,
     pub cwd: String,
     pub session_id: Option<String>,
     pub exit_code: Option<i32>,
@@ -52,7 +55,7 @@ struct Output {
 
 pub struct Terminal {
     id: Uuid,
-    agent: AgentKind,
+    agent: Option<AgentKind>,
     cwd: String,
     session_id: Option<String>,
     master: Mutex<Box<dyn MasterPty + Send>>,
@@ -148,7 +151,11 @@ impl Terminals {
         }
 
         let mut cmd = CommandBuilder::new(program);
-        cmd.args(resume_args(spec.agent, session_id.as_deref()));
+        match spec.agent {
+            Some(agent) => cmd.args(resume_args(agent, session_id.as_deref())),
+            // Shell de login, para carregar o PATH e os aliases como num terminal comum.
+            None => cmd.arg("-l"),
+        }
         cmd.cwd(&spec.cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
@@ -219,6 +226,14 @@ impl Terminals {
     }
 }
 
+/// O shell do usuário (`$SHELL`), ou `/bin/sh`.
+pub fn shell_program() -> PathBuf {
+    std::env::var_os("SHELL")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/bin/sh"))
+}
+
 fn resume_args(agent: AgentKind, session_id: Option<&str>) -> Vec<&str> {
     match (agent, session_id) {
         (_, None) => vec![],
@@ -255,7 +270,7 @@ mod tests {
             .spawn(
                 PathBuf::from("/bin/echo"),
                 TerminalSpec {
-                    agent: AgentKind::ClaudeCode,
+                    agent: Some(AgentKind::ClaudeCode),
                     cwd: dir.display().to_string(),
                     session_id: Some("abc".into()),
                     cols: 80,
@@ -279,12 +294,42 @@ mod tests {
     }
 
     #[test]
+    fn shell_solto_roda_como_shell_de_login_sem_retomar_sessao() {
+        let terms = Terminals::default();
+        let info = terms
+            .spawn(
+                PathBuf::from("/bin/echo"),
+                TerminalSpec {
+                    agent: None,
+                    cwd: std::env::temp_dir().display().to_string(),
+                    session_id: Some("ignorada".into()),
+                    cols: 80,
+                    rows: 24,
+                },
+            )
+            .unwrap();
+        assert_eq!(info.agent, None);
+        let term = terms.get(info.id).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if let Attach::Exited(scrollback, _) = term.attach() {
+                let out = String::from_utf8_lossy(&scrollback).trim().to_owned();
+                assert_eq!(out, "-l");
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "processo não terminou");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        terms.close(info.id);
+    }
+
+    #[test]
     fn rejects_flag_like_session_ids() {
         let terms = Terminals::default();
         let err = terms.spawn(
             PathBuf::from("/bin/echo"),
             TerminalSpec {
-                agent: AgentKind::Codex,
+                agent: Some(AgentKind::Codex),
                 cwd: "/".into(),
                 session_id: Some("--dangerously-bypass".into()),
                 cols: 80,

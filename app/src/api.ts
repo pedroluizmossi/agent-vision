@@ -40,6 +40,8 @@ export interface TaskSpec {
   review_with?: string | null;
   /** Critérios de aceite: vão para as instruções do agent e para a revisão automática. */
   criteria?: string[];
+  /** Conversa do painel inferior: fica fora do quadro e das listas até virar tarefa. */
+  chat?: boolean;
 }
 
 export type IntegrationProvider = "github" | "azure_devops";
@@ -233,7 +235,8 @@ export type BusMessage =
   | { kind: "projects_changed" }
   | { kind: "presets_changed" }
   | { kind: "templates_changed" }
-  | { kind: "resync" };
+  /** O cliente perdeu mensagens; `seqs` traz o último evento gravado de cada tarefa ativa. */
+  | { kind: "resync"; data?: { seqs: Record<string, number> } };
 
 export interface Project {
   id: string;
@@ -275,6 +278,8 @@ export interface TaskFilter {
   since?: string;
   /** Só tarefas com esta etiqueta. */
   label?: string;
+  /** Chats do painel: `true` só eles, `"all"` junto com as tarefas. Ausente: ficam de fora. */
+  chat?: boolean | "all";
 }
 
 function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
@@ -352,11 +357,44 @@ export interface SystemInfo {
   worktrees: string;
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;
-  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number; prune_days?: number | null };
+  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number; prune_days?: number | null; resume_interrupted?: boolean };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
   spent_last_day?: number | null;
+}
+
+/** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
+export interface DaemonHealth {
+  ok: boolean;
+  version: string;
+  uptime_secs?: number;
+  tasks?: { running: number; queued: number; processes: number } | null;
+  /** Clientes ouvindo o barramento (WebSockets, webhook, esperas). */
+  subscribers?: number | null;
+  /** Mensagens perdidas por ouvintes lentos desde a subida. */
+  bus_lagged?: number | null;
+  db_bytes?: number | null;
+  terminals?: number;
+}
+
+/** Estado real de `gh`/`az` (`GET /system/tools`). */
+export interface ToolCheck {
+  provider: IntegrationProvider;
+  binary: string;
+  /** `null`: não instalada. */
+  path: string | null;
+  version: string | null;
+  /** Conta logada; sem ela e com `error`, o login falhou. */
+  account: string | null;
+  /** Extensão azure-devops do `az`. */
+  extension: string | null;
+  error: string | null;
+}
+
+export interface SystemTools {
+  integrations: ToolCheck[];
+  editor: { command: string; path: string | null };
 }
 
 export interface AgentInfo {
@@ -368,7 +406,8 @@ export interface AgentInfo {
 }
 
 export interface TerminalTarget {
-  agent: AgentKind;
+  /** `null`: shell do usuário, só em pastas de projetos ou de tarefas. */
+  agent: AgentKind | null;
   cwd: string;
   session_id: string | null;
 }
@@ -555,8 +594,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: init?.body ? { "Content-Type": "application/json" } : undefined,
   });
   if (!resp.ok) {
-    const body = await resp.json().catch(() => ({}));
-    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
+    const raw = await resp.text().catch(() => "");
+    let message: string | undefined;
+    try {
+      message = (JSON.parse(raw) as { error?: string }).error;
+    } catch {
+      message = raw.trim().slice(0, 300) || undefined;
+    }
+    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
   }
   const text = await resp.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -566,8 +612,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 async function exportTask(id: string, tools: boolean): Promise<string> {
   const resp = await fetch(`${BASE}/tasks/${id}/export?tools=${tools}`);
   if (!resp.ok) {
-    const body = await resp.json().catch(() => ({}));
-    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
+    const raw = await resp.text().catch(() => "");
+    let message: string | undefined;
+    try {
+      message = (JSON.parse(raw) as { error?: string }).error;
+    } catch {
+      message = raw.trim().slice(0, 300) || undefined;
+    }
+    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
   }
   return resp.text();
 }
@@ -576,8 +629,15 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
 async function taskPatch(id: string): Promise<string> {
   const resp = await fetch(`${BASE}/tasks/${id}/patch`);
   if (!resp.ok) {
-    const body = await resp.json().catch(() => ({}));
-    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
+    const raw = await resp.text().catch(() => "");
+    let message: string | undefined;
+    try {
+      message = (JSON.parse(raw) as { error?: string }).error;
+    } catch {
+      message = raw.trim().slice(0, 300) || undefined;
+    }
+    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
   }
   return resp.text();
 }
@@ -587,8 +647,15 @@ async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<strin
   const params = filterParams(filter, new URLSearchParams({ sep }));
   const resp = await fetch(`${BASE}/tasks/export.csv?${params}`);
   if (!resp.ok) {
-    const body = await resp.json().catch(() => ({}));
-    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
+    const raw = await resp.text().catch(() => "");
+    let message: string | undefined;
+    try {
+      message = (JSON.parse(raw) as { error?: string }).error;
+    } catch {
+      message = raw.trim().slice(0, 300) || undefined;
+    }
+    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
   }
   return resp.text();
 }
@@ -597,7 +664,8 @@ export const api = {
   exportTask,
   taskPatch,
   exportTasksCsv,
-  health: () => request<{ ok: boolean; version: string }>("/health"),
+  health: () => request<DaemonHealth>("/health"),
+  systemTools: () => request<SystemTools>("/system/tools"),
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),
   activity: () => request<TaskActivity[]>("/tasks/activity"),
@@ -715,6 +783,8 @@ export const api = {
   submit: (spec: TaskSpec) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),
+  /** Tira a tarefa do painel de chats e a põe no quadro e nas listas. */
+  promoteChat: (id: string) => request<Task>(`/tasks/${id}/promote`, { method: "POST" }),
   startNow: (id: string) => request<void>(`/tasks/${id}/start-now`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
   sendMessage: (id: string, text: string) =>

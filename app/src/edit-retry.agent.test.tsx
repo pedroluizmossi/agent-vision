@@ -1,3 +1,4 @@
+import { chooseMore } from "@/test/task-actions";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -64,9 +65,9 @@ test("editar e reenviar abre o Delegar com a tarefa de origem", async () => {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${task.id}`] }));
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 
-  const edit = await screen.findByRole("button", { name: "Editar e reenviar" });
+  await screen.findByRole("button", { name: "Mais" });
   await waitFor(() => expect(screen.getByRole("button", { name: /Delegar tarefa/ })).toHaveProperty("disabled", false));
-  fireEvent.click(edit);
+  await chooseMore("Editar e reenviar");
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   await waitFor(() =>
     expect(dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" }).value).toBe(task.prompt),
