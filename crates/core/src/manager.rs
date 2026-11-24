@@ -725,6 +725,7 @@ impl Manager {
             start_at: None,
             repeat_daily: false,
             auto_retry: 0,
+            review_with: None,
         };
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
@@ -1034,6 +1035,7 @@ impl Manager {
             start_at: None,
             repeat_daily: false,
             auto_retry: 0,
+            review_with: None,
         })
     }
 
@@ -1196,6 +1198,56 @@ impl Manager {
         original.spec.start_at = None;
         original.spec.repeat_daily = false;
         self.submit_inner(original.spec, Some(id), parent.as_ref(), None)
+    }
+
+    /// Cria a subtarefa de revisão: o preset `review_with`, só leitura, na worktree da tarefa,
+    /// com o diff no prompt. A resposta fica na árvore da tarefa.
+    fn start_review(&self, task: &Task) {
+        let (Some(preset_id), Some(wt)) = (task.spec.review_with, task.worktree.clone()) else { return };
+        let Ok(Some(preset)) = self.presets().map(|all| all.into_iter().find(|p| p.id == preset_id)) else {
+            tracing::warn!(task = %task.id, "preset de revisão {preset_id} não existe mais");
+            return;
+        };
+        let diff = match git::review(&wt) {
+            Ok(review) => review
+                .files
+                .iter()
+                .map(|f| format!("--- {} (+{} -{})\n{}", f.path, f.additions, f.deletions, f.patch))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Err(e) => {
+                tracing::warn!(task = %task.id, "sem diff para revisar: {e}");
+                return;
+            }
+        };
+        let diff: String = diff.chars().take(40_000).collect();
+        let prompt = format!(
+            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; não edite arquivos.",
+            wt.branch, task.spec.prompt, diff
+        );
+        let spec = TaskSpec {
+            agent: preset.agent,
+            prompt,
+            cwd: task.run_dir().to_owned(),
+            role: None,
+            model: preset.model.clone(),
+            effort: preset.effort.clone(),
+            autonomy: Autonomy::ReadOnly,
+            isolated: false,
+            source: task.spec.source.clone(),
+            preset_id: Some(preset.id),
+            instructions: None,
+            delegates_to: None,
+            max_cost_usd: None,
+            after: None,
+            start_at: None,
+            repeat_daily: false,
+            auto_retry: 0,
+            review_with: None,
+        };
+        if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
+            tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
+        }
     }
 
     /// Agenda o reenvio automático depois da espera configurada.
@@ -1374,6 +1426,11 @@ impl Manager {
                     "o teto de gasto diário de US$ {max:.2} foi atingido (US$ {spent:.2} nas últimas 24 h)"
                 )));
             }
+        }
+        if let Some(id) = spec.review_with
+            && !self.presets()?.iter().any(|p| p.id == id)
+        {
+            return Err(ManagerError::PresetNotFound(id));
         }
         if spec.auto_retry > 3 {
             return Err(ManagerError::Invalid("no máximo 3 tentativas automáticas".into()));
@@ -1681,6 +1738,13 @@ impl Runner {
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
         self.mgr.inner.git.clear();
         self.set_status(status);
+        // Revisão automática: concluída numa worktree, chama o preset revisor sobre o diff.
+        if status == TaskStatus::Completed
+            && self.task.spec.review_with.is_some()
+            && self.task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active)
+        {
+            self.mgr.start_review(&self.task);
+        }
         // Falha (não cancelamento) com tentativas sobrando: reenvia sozinha depois de esperar.
         if status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1 {
             self.mgr.schedule_auto_retry(&self.task);

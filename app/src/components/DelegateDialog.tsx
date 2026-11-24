@@ -115,6 +115,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [alsoTo, setAlsoTo] = useState<AgentKind[]>([]);
   // Reenvios automáticos se falhar (0 = não).
   const [autoRetry, setAutoRetry] = useState(0);
+  // Preset que revisa o diff ao concluir (só com worktree).
+  const [reviewWith, setReviewWith] = useState<string | null>(null);
   // Agendar: horário local (`datetime-local`) e se repete todo dia.
   const [schedule, setSchedule] = useState<{ at: string; daily: boolean } | null>(null);
   const scheduledAt = schedule && schedule.at ? new Date(schedule.at) : null;
@@ -172,6 +174,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         ...(after && waitable.some((w) => w.id === after) ? { after } : {}),
         ...(schedule && scheduledAt ? { start_at: scheduledAt.toISOString(), repeat_daily: schedule.daily } : {}),
         ...(autoRetry > 0 ? { auto_retry: autoRetry } : {}),
+        ...(isolated && reviewWith && presets.some((p) => p.id === reviewWith) ? { review_with: reviewWith } : {}),
       });
       // Os outros agents recebem o mesmo pedido, sem o modelo e o esforço (são de outra CLI).
       const others = comparing
@@ -264,6 +267,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setSchedule(null);
       setAlsoTo([]);
       setAutoRetry(0);
+      setReviewWith(null);
     }
     setOpen(next);
   };
@@ -539,6 +543,26 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               </Switch>
             </div>
           </Field>
+
+          {isolated && presets.length > 0 && (
+            <Field>
+              <FieldLabel>{t("delegate.reviewWith")}</FieldLabel>
+              <Select
+                value={reviewWith ?? NOW}
+                onValueChange={(value) => setReviewWith(typeof value === "string" && value !== NOW ? value : null)}
+                items={[{ value: NOW, label: t("delegate.reviewNone") }, ...presets.map((p) => ({ value: p.id, label: p.name }))]}
+              >
+                <SelectTrigger className="w-full justify-between">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NOW}>{t("delegate.reviewNone")}</SelectItem>
+                  {presets.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <FieldDescription>{t("delegate.reviewHint")}</FieldDescription>
+            </Field>
+          )}
 
           <Field>
             <FieldLabel>{t("delegate.autoRetry")}</FieldLabel>

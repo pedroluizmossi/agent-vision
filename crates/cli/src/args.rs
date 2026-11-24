@@ -161,6 +161,7 @@ mod tests {
             start_at: None,
             repeat_daily: false,
             auto_retry: 0,
+            review_with: None,
         };
         let specs = also_specs(&base, &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp, AgentKind::Codex]);
         let agents: Vec<AgentKind> = specs.iter().map(|s| s.agent).collect();

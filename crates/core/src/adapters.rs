@@ -539,6 +539,7 @@ mod tests {
             start_at: None,
             repeat_daily: false,
             auto_retry: 0,
+            review_with: None,
         }
     }
 

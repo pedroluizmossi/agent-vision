@@ -40,6 +40,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `broadcast` de `BusMessage`.
 - `Task.pinned`/`Task.notes` são do usuário (`Manager::annotate`); `Runner::save` relê os dois do
   banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela rodava.
+- Revisão automática: `TaskSpec.review_with` (preset). No fim do `Runner::run`, concluída com a
+  worktree aberta, `start_review` cria uma subtarefa só leitura com o diff no prompt.
 - Tentativa automática: `TaskSpec.auto_retry` (até 3). No fim do `Runner::run`, uma falha no primeiro
   turno chama `schedule_auto_retry`, que espera `Limits.retry_delay_secs` × tentativa e usa
   `retry_inner(id, true)` (reenvio com uma tentativa a menos).
