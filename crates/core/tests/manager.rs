@@ -1105,3 +1105,56 @@ async fn teto_diario_recusa_envios_do_usuario_depois_de_atingido() {
     let err = capped.submit(spec()).unwrap_err().to_string();
     assert!(err.contains("teto de gasto diário"), "{err}");
 }
+
+#[tokio::test]
+async fn exporta_e_importa_presets_e_modelos_por_nome() {
+    let source = manager(fake_claude("true"));
+    let dir = std::env::temp_dir().join(format!("av-bundle-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = source.add_project(&dir.display().to_string(), None).unwrap();
+    let worker = source.create_preset(preset_input("Operário")).unwrap();
+    source
+        .create_preset(av_core::PresetInput { delegates_to: vec![worker.id], ..preset_input("Gerente") })
+        .unwrap();
+    source
+        .save_template(None, av_core::TemplateInput {
+            name: "Rodar testes".into(),
+            agent: AgentKind::ClaudeCode,
+            prompt: "rode".into(),
+            project_id: Some(project.id),
+            preset_id: Some(worker.id),
+            role: None,
+            model: None,
+            effort: None,
+            autonomy: Autonomy::ReadOnly,
+            isolated: false,
+        })
+        .unwrap();
+    let bundle = av_core::bundle::export(&source).unwrap();
+    let json = serde_json::to_string(&bundle).unwrap();
+    assert!(json.contains("\"delegates_to_names\":[\"Operário\"]"));
+    assert!(json.contains(&format!("\"project_path\":\"{}\"", project.path)));
+
+    // Outra máquina: sem o projeto; o Gerente chega antes do Operário no arquivo.
+    let target = manager(fake_claude("true"));
+    let mut bundle: av_core::bundle::Bundle = serde_json::from_str(&json).unwrap();
+    bundle.presets.sort_by(|a, b| a.input.name.cmp(&b.input.name));
+    let report = av_core::bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!((report.presets_created, report.templates_created), (2, 1));
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    let presets = target.presets().unwrap();
+    let gerente = presets.iter().find(|p| p.name == "Gerente").unwrap();
+    let operario = presets.iter().find(|p| p.name == "Operário").unwrap();
+    assert_eq!(gerente.delegates_to, vec![operario.id]);
+    let template = &target.templates().unwrap()[0];
+    assert_eq!(template.input.preset_id, Some(operario.id));
+    assert_eq!(template.input.project_id, None);
+
+    // Importar de novo atualiza, não duplica.
+    let total = bundle.presets.len();
+    let again = av_core::bundle::import(&target, bundle).unwrap();
+    // Os presets de exemplo de um banco novo vêm no arquivo e já existem no destino.
+    assert_eq!((again.presets_updated, again.templates_updated, again.presets_created), (total, 1, 0));
+    assert_eq!(target.presets().unwrap().len(), presets.len());
+    std::fs::remove_dir_all(dir).ok();
+}

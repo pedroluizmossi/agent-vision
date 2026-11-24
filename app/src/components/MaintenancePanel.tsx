@@ -8,6 +8,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { CheckIcon, Trash2Icon } from "lucide-react";
 import { api, type PruneReport } from "@/api";
 import { WorktreesPanel } from "./WorktreesPanel";
+import { ConfigBundlePanel } from "./ConfigBundlePanel";
 
 const AGES = [7, 30, 90, 180] as const;
 
@@ -96,6 +97,7 @@ export function MaintenancePanel() {
       </div>
       {error !== null && <p role="alert" className="text-failed text-sm">{error || t("maintenance.error")}</p>}
       <WorktreesPanel />
+      <ConfigBundlePanel />
     </>
   );
 }

@@ -262,6 +262,11 @@ Em **Configurações → Manutenção**, escolha a idade (7, 30, 90 ou 180 dias 
 as subtarefas, o histórico e as worktrees. Tarefas rodando nunca são tocadas, e as que aguardam
 revisão só entram se você marcar. Na CLI: `av prune -d 30` (`-n` só conta).
 
+Ainda em **Manutenção**, **Presets e modelos de tarefa** exporta os presets e os modelos num JSON
+(`agent-vision-config.json`, com referências por nome e caminho, não por id) e importa um arquivo
+desses em outra máquina: itens com o mesmo nome são atualizados e o que não existir lá (projeto,
+preset) vira aviso.
+
 Na mesma aba, **Worktrees abertas** lista as worktrees que ainda existem (tarefa, branch, idade e
 espaço em disco) com um botão para descartar cada uma (pede confirmação), e mostra as pastas da pasta
 de worktrees que não pertencem mais a nenhuma tarefa, para você apagar à mão.
@@ -466,6 +471,8 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
 | GET/POST | `/webhook`               | webhook de fim de tarefa `{enabled, url, format: json\|text, completed, failed, cancelled, review, subtasks}` |
 | POST   | `/webhook/test`            | manda um aviso de exemplo com a configuração enviada, sem salvar |
+| GET    | `/config/export`           | presets e modelos de tarefa num JSON portátil `{version, presets, templates}` |
+| POST   | `/config/import`           | importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}` |
 | GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
 | POST   | `/tasks/prune`             | apaga tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}` |
 | GET/POST | `/templates`             | modelos de tarefa; cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}` |

@@ -62,6 +62,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `instructions`, `delegates_to` e `max_cost_usd` a partir de `TaskSpec.preset_id`), então
   editar um preset nunca muda tarefas existentes. `adapters.rs` leva as instruções (`persona`)
   e o teto (`Turn.budget_usd`) para cada CLI.
+- `bundle.rs`: exporta/importa presets e modelos (`/api/config/export` e `/import`, `ConfigBundlePanel`),
+  ligando delegação, preset e projeto por nome/caminho.
 - `export.rs`: conversa de uma tarefa em Markdown (`GET /api/tasks/{id}/export`, `av export`,
   menu Exportar da `TaskView` em `components/TaskExport.tsx`).
 - `store.rs`: SQLite (ver **Armazenamento**).

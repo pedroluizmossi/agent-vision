@@ -182,6 +182,8 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/presets", get(list_presets).post(create_preset))
         .route("/api/presets/{id}", put(update_preset).delete(delete_preset))
         .route("/api/templates", get(list_templates).post(create_template))
+        .route("/api/config/export", get(export_config))
+        .route("/api/config/import", post(import_config))
         .route("/api/templates/{id}", put(update_template).delete(delete_template))
         .route("/api/templates/{id}/run", post(run_template))
         .route("/api/projects", get(list_projects).post(create_project))
@@ -437,6 +439,15 @@ async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respons
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+/// Presets e modelos num JSON portátil (referências por nome e caminho).
+async fn export_config(State(s): State<AppState>) -> Response {
+    respond(av_core::bundle::export(&s.manager))
+}
+
+async fn import_config(State(s): State<AppState>, Json(bundle): Json<av_core::bundle::Bundle>) -> Response {
+    respond(av_core::bundle::import(&s.manager, bundle))
 }
 
 async fn list_templates(State(s): State<AppState>) -> Response {
@@ -1001,6 +1012,12 @@ mod tests {
         assert_eq!((status, report["open"].clone()), (StatusCode::OK, json!([])));
         let comment = format!("/api/tasks/{}/source/comment", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &comment, Some(json!({ "body": "oi" }))).await.0, StatusCode::NOT_FOUND);
+        let (status, bundle) = call(&app, Method::GET, "/api/config/export", None).await;
+        assert_eq!((status, bundle["version"].clone()), (StatusCode::OK, json!(1)));
+        let (status, report) = call(&app, Method::POST, "/api/config/import", Some(bundle)).await;
+        assert_eq!(status, StatusCode::OK, "{report}");
+        let (status, _) = call(&app, Method::POST, "/api/config/import", Some(json!({ "version": 9 }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
         let run = format!("/api/templates/{}/run", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &run, None).await.0, StatusCode::NOT_FOUND);
     }
