@@ -64,7 +64,7 @@ export function ProjectSidebar() {
   );
 
   return (
-    <aside aria-label="Projetos" className="flex min-h-0 min-w-0 flex-col border-b border-line md:border-r md:border-b-0">
+    <aside aria-label="Projetos" className="flex min-h-0 min-w-0 flex-col border-b border-line min-[720px]:border-r min-[720px]:border-b-0">
       <div className="space-y-2 border-b border-line p-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Projetos</h2>
@@ -117,7 +117,7 @@ export function ProjectSidebar() {
         )}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
+      <div className="relative min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-y-contain p-2">
         {desktop && sessions.isPending && <p role="status" className="text-muted-fg p-2 text-xs">Carregando sessões…</p>}
         {sessions.isError && <p role="alert" className="text-failed p-2 text-xs">Não foi possível listar as sessões.</p>}
         {!!sessions.data?.unreadable && (

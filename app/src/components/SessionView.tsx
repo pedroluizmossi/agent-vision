@@ -23,7 +23,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
 
   const updatedAt = new Date(session.updated_at_ms);
   return (
-    <section aria-labelledby="session-title" className="min-h-0 min-w-0 overflow-y-auto">
+    <section aria-labelledby="session-title" className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
       <header className="border-line space-y-3 border-b px-4 py-4 md:px-8">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <AgentChip agent={session.agent} />

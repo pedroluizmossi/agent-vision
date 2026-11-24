@@ -32,7 +32,7 @@ function AppShell() {
   const count = (status: string) => tasks.filter((t) => t.status === status).length;
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex h-dvh flex-col overflow-clip">
       <header className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2.5 md:gap-x-6">
         <div className="flex items-center gap-2 font-semibold tracking-tight">
           <span className="bg-primary/15 text-primary grid size-7 place-items-center rounded-lg">
@@ -63,7 +63,7 @@ function AppShell() {
         </p>
       )}
 
-      <main className="grid min-h-0 flex-1 grid-rows-[minmax(0,40%)_minmax(0,1fr)] md:grid-cols-[minmax(250px,300px)_minmax(0,1fr)] md:grid-rows-1">
+      <main className="grid min-h-0 flex-1 grid-rows-[minmax(0,40%)_minmax(0,1fr)] min-[720px]:grid-cols-[minmax(250px,300px)_minmax(0,1fr)] min-[720px]:grid-rows-[minmax(0,1fr)]">
         <ProjectSidebar />
         <Outlet />
       </main>

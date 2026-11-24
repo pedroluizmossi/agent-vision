@@ -70,6 +70,9 @@ Claude Code ou Codex para ler a conversa e expandir as chamadas de ferramenta.
 > `Error 71 (Protocol error) dispatching to Wayland display`. O app define
 > `WEBKIT_DISABLE_DMABUF_RENDERER=1` automaticamente no Linux. Se ainda falhar, tente também
 > `__NV_DISABLE_EXPLICIT_SYNC=1 pnpm tauri dev`.
+> Um monitor a 240 Hz não garante que a janela acompanhe essa frequência. Em
+> Wayland/NVIDIA, o caminho de renderização usado sem DMA-BUF pode entregar
+> quadros com menos frequência que o monitor.
 
 ### Só a UI no navegador
 

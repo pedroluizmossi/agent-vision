@@ -40,8 +40,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const running = !isTerminal(task.status);
 
   return (
-    <section className="grid min-h-0 grid-rows-[auto_1fr_auto]">
-      <header className="border-line flex flex-col gap-3 border-b px-4 py-4 md:px-8">
+    <section className="grid min-h-0 min-w-0 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
+      <header className="border-line flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-y-contain border-b px-4 py-4 md:px-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
@@ -126,7 +126,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       </header>
 
       <ScrollArea stickToEnd aria-label="Conversa" className="relative min-h-0 rounded-none border-0">
-        <ScrollAreaViewport className="h-full">
+        <ScrollAreaViewport className="h-full overscroll-y-contain">
           <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
             <div className="flex items-center justify-between">
               <h2 className="text-muted-fg text-xs font-medium tracking-wide uppercase">
@@ -186,7 +186,7 @@ function Composer({
 
   return (
     <form
-      className="border-line border-t px-4 py-3 md:px-8"
+      className="border-line min-h-0 overflow-y-auto overscroll-y-contain border-t px-4 py-3 md:px-8"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
