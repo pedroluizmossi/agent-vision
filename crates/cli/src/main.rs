@@ -915,6 +915,7 @@ mod tests {
             name: name.into(),
             path: format!("/w/{name}"),
             created_at: chrono::Utc::now(),
+            instructions: String::new(),
         };
         let list = [project(0xab12, "Web"), project(0xcd34, "api")];
         assert_eq!(find_project(&list, "web").unwrap().name, "Web");

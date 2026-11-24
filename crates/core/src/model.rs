@@ -491,6 +491,9 @@ pub struct Project {
     /// Caminho absoluto e canônico.
     pub path: String,
     pub created_at: DateTime<Utc>,
+    /// Contexto fixo que vai como instrução de sistema para toda tarefa nova do projeto.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub instructions: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

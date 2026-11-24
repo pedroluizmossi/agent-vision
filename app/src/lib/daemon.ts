@@ -614,6 +614,14 @@ export function useAddProject() {
   });
 }
 
+export function useUpdateProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string }) => api.updateProject(id, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.projects }),
+  });
+}
+
 export function useRemoveProject() {
   const qc = useQueryClient();
   return useMutation({

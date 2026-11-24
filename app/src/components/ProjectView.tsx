@@ -12,6 +12,7 @@ import { count, money, relative, shortId } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { OpenInEditor } from "./OpenInEditor";
+import { ProjectInstructions } from "./ProjectInstructions";
 
 /** Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. */
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -77,6 +78,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
           )}
         </section>
       )}
+
+      <ProjectInstructions project={project} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <TaskList title={t("projectView.activeTasks")} empty={t("projectView.noActive")} tasks={active} now={now} />
