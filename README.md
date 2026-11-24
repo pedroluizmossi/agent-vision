@@ -157,6 +157,9 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   e a lateral, com o mouse ou pelo teclado (Espaço pega, setas movem, Espaço solta).
   **Restaurar padrão** volta ao original.
 
+**Pergunta rápida sobre o projeto**, na visão do projeto, manda a pergunta como tarefa só leitura
+para o agent padrão (o do projeto, se houver) e mostra a resposta ali mesmo quando ela fica pronta.
+
 **Pausar**, na visão do projeto, segura as tarefas novas daquele projeto na fila (o cartão diz "o
 projeto está pausado") até você **Retomar**; as que já rodam seguem até o fim. Subtarefas delegadas
 por agents não param.

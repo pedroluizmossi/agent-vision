@@ -1,4 +1,14 @@
 export const en = {
+  "quickAsk.title": "Quick question about the project",
+  "quickAsk.placeholder": "e.g. Where is the login validated?",
+  "quickAsk.hint": "{{agent}} answers read-only, without changing files. The answer shows here when it is ready.",
+  "quickAsk.ask": "Ask",
+  "quickAsk.role": "question",
+  "quickAsk.answer": "Answer",
+  "quickAsk.open": "Open the task",
+  "quickAsk.thinking": "The agent is looking…",
+  "quickAsk.noAnswer": "The agent finished without an answer.",
+  "quickAsk.error": "Could not ask.",
   "pause.pause": "Pause",
   "pause.resume": "Resume",
   "pause.hint": "Paused, new tasks of this project wait in the queue; running ones go on.",
@@ -350,6 +360,16 @@ export const en = {
 };
 
 export const pt = {
+  "quickAsk.title": "Pergunta rápida sobre o projeto",
+  "quickAsk.placeholder": "ex.: Onde o login é validado?",
+  "quickAsk.hint": "O {{agent}} responde só lendo, sem mudar arquivos. A resposta aparece aqui quando ficar pronta.",
+  "quickAsk.ask": "Perguntar",
+  "quickAsk.role": "pergunta",
+  "quickAsk.answer": "Resposta",
+  "quickAsk.open": "Abrir a tarefa",
+  "quickAsk.thinking": "O agent está procurando…",
+  "quickAsk.noAnswer": "O agent terminou sem resposta.",
+  "quickAsk.error": "Não deu para perguntar.",
   "pause.pause": "Pausar",
   "pause.resume": "Retomar",
   "pause.hint": "Pausado, as tarefas novas deste projeto esperam na fila; as que rodam seguem.",
