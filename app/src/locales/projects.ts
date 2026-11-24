@@ -1,4 +1,12 @@
 export const en = {
+  "delegate.autoRetry": "If it fails, try again",
+  "delegate.autoRetryNo": "No",
+  "delegate.autoRetryTimes_one": "{{count, number}}×",
+  "delegate.autoRetryTimes_other": "{{count, number}}×",
+  "delegate.autoRetryHint": "Resends as a new task after a short wait, for transient failures (network, rate limit). Cancelling does not count.",
+  "task.autoRetry": "Automatic retries",
+  "task.autoRetryLeft_one": "{{count, number}} left if it fails",
+  "task.autoRetryLeft_other": "{{count, number}} left if it fails",
   "delegate.compareWith": "Also send to (compare agents)",
   "delegate.compareHint": "Each agent works on the same request in its own worktree; then compare the results and merge the best one.",
   "delegate.compareOn": "All of them run isolated in worktrees. After sending, the comparison opens.",
@@ -280,6 +288,16 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.autoRetry": "Se falhar, tentar de novo",
+  "delegate.autoRetryNo": "Não",
+  "delegate.autoRetryTimes_one": "{{count, number}}×",
+  "delegate.autoRetryTimes_many": "{{count, number}}×",
+  "delegate.autoRetryTimes_other": "{{count, number}}×",
+  "delegate.autoRetryHint": "Reenvia como tarefa nova depois de uma espera curta, para falhas passageiras (rede, limite de uso). Cancelar não conta.",
+  "task.autoRetry": "Tentativas automáticas",
+  "task.autoRetryLeft_one": "resta {{count, number}} se falhar",
+  "task.autoRetryLeft_many": "restam {{count, number}} se falhar",
+  "task.autoRetryLeft_other": "restam {{count, number}} se falhar",
   "delegate.compareWith": "Mandar também para (comparar agents)",
   "delegate.compareHint": "Cada agent faz o mesmo pedido na própria worktree; depois compare os resultados e mescle o melhor.",
   "delegate.compareOn": "Todos rodam isolados em worktrees. Depois de enviar, a comparação abre.",

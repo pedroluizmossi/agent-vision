@@ -44,6 +44,7 @@ fn spec() -> TaskSpec {
         after: None,
         start_at: None,
         repeat_daily: false,
+        auto_retry: 0,
     }
 }
 
@@ -1201,4 +1202,45 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     assert_eq!((again.presets_updated, again.templates_updated, again.presets_created), (total, 1, 0));
     assert_eq!(target.presets().unwrap().len(), presets.len());
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn tentativa_automatica_reenvia_ate_dar_certo_e_gasta_as_tentativas() {
+    let counter = std::env::temp_dir().join(format!("av-tentativas-{}", Uuid::new_v4()));
+    let bin = fake_claude(&format!(
+        r#"read prompt
+n=$(cat {c} 2>/dev/null || echo 0); n=$((n+1)); echo $n > {c}
+[ $n -lt 3 ] && exit 1
+echo '{{"type":"result","subtype":"success","is_error":false,"result":"deu certo"}}'"#,
+        c = counter.display()
+    ));
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
+    let limits = av_core::Limits { retry_delay_secs: 0, ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+    let first = mgr.submit(TaskSpec { auto_retry: 2, ..spec() }).unwrap();
+    assert_eq!(wait_terminal(&mgr, first.id).await.status, TaskStatus::Failed);
+
+    // Segue a cadeia de reenvios até a última.
+    let mut current = first.id;
+    let mut chain = vec![first.id];
+    for _ in 0..2 {
+        let next = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(t) = mgr.list_tasks(20, None, &all()).unwrap().into_iter().find(|t| t.retry_of == Some(current)) {
+                    return t;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("reenvio automático");
+        wait_terminal(&mgr, next.id).await;
+        chain.push(next.id);
+        current = next.id;
+    }
+    let tasks: Vec<_> = chain.iter().map(|id| mgr.get_task(*id).unwrap()).collect();
+    assert_eq!(tasks.iter().map(|t| t.spec.auto_retry).collect::<Vec<_>>(), vec![2, 1, 0]);
+    assert_eq!(tasks.iter().map(|t| t.status).collect::<Vec<_>>(), vec![TaskStatus::Failed, TaskStatus::Failed, TaskStatus::Completed]);
+    assert!(matches!(mgr.submit(TaskSpec { auto_retry: 4, ..spec() }), Err(av_core::ManagerError::Invalid(_))));
+    std::fs::remove_file(counter).ok();
 }

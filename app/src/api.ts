@@ -32,6 +32,8 @@ export interface TaskSpec {
   start_at?: string | null;
   /** Com `start_at`: ao começar, agenda a próxima para o dia seguinte. */
   repeat_daily?: boolean;
+  /** Reenvios automáticos que ainda restam se falhar (0 a 3). */
+  auto_retry?: number;
 }
 
 export type IntegrationProvider = "github" | "azure_devops";
@@ -321,7 +323,7 @@ export interface SystemInfo {
   worktrees: string;
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;
-  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null };
+  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number };
   /** Gasto das tarefas criadas nas últimas 24 h. */
   spent_last_day?: number | null;
 }

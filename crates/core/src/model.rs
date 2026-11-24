@@ -132,6 +132,13 @@ pub struct TaskSpec {
     /// Com `start_at`: ao começar, já agenda a próxima para o mesmo horário do dia seguinte.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub repeat_daily: bool,
+    /// Quantas vezes ainda reenviar sozinha se falhar (até 3); cada reenvio leva um a menos.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub auto_retry: u8,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 /// Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar

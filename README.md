@@ -245,6 +245,11 @@ acima das **Instruções**: o seletor busca nos arquivos do projeto (no git, os 
 que o `.gitignore` não esconde; fora dele, uma varredura que pula pastas ocultas e de
 dependências) e insere `@caminho/do/arquivo`, que as CLIs entendem como referência.
 
+**Se falhar, tentar de novo** (1×, 2× ou 3×), no Delegar, reenvia sozinha a tarefa que falhar (não a
+cancelada), como tarefa nova ligada à anterior, depois de uma espera que cresce a cada tentativa
+(`AV_RETRY_DELAY`). Serve para falhas passageiras, como rede ou limite de uso; a tela da tarefa
+mostra quantas tentativas ainda restam.
+
 Em **Delegar tarefa → Quando**, **Agendar** guarda a tarefa na fila até a data e hora escolhidas
 (nos próximos 31 dias), com a opção **Repetir todo dia**: ao começar, a tarefa já agenda a próxima
 para o mesmo horário do dia seguinte. A tela da tarefa mostra para quando ela está agendada, e
@@ -490,7 +495,7 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/templates/{id}/run`      | envia uma tarefa a partir do modelo `{project_id?}` (sem projeto, usa o do modelo) |
 | GET    | `/search?q=&limit=&project=` | busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003` |
 | GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
-| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
+| POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?, auto_retry?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | POST   | `/tasks/{id}/source/comment` | comenta `{body}` na issue/work item de onde a tarefa saiu (`gh`/`az`) |
 | POST   | `/tasks/{id}/annotate`     | fixa/desafixa, anota e etiqueta a tarefa `{pinned?, notes?, labels?}` (as anotações não vão para o agent; `labels` substitui a lista, normalizada) |
@@ -580,6 +585,7 @@ CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambien
 | `AV_MAX_TREE_COST`    | (vazio; teto em dólares do custo somado da árvore para continuar delegando) |
 | `AV_MAX_RUNNING`      | (vazio = sem limite; tarefas do usuário rodando ao mesmo tempo por projeto, as demais esperam na fila em ordem de envio) |
 | `AV_MAX_DAILY_COST`   | (vazio = sem teto; em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h já custaram isso. Aparece em **Sistema** e numa barra na tela **Uso**) |
+| `AV_RETRY_DELAY`      | `10` (segundos de espera antes de uma tentativa automática, vezes o número da tentativa) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
 | `AV_OMP_BIN`          | `omp` no PATH                                |
