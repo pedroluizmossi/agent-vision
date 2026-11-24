@@ -61,6 +61,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const projects = useProjects().data ?? [];
   const tasks = useTasks().data ?? [];
   const recent = useMemo(() => tasks.filter((task) => !task.parent_id).slice(0, RECENT_TASKS), [tasks]);
@@ -98,6 +99,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
       setTimeout(() => (id === "shortcuts" ? setHelpOpen(true) : runCommand(id as AppCommand)), 0);
     } else if (kind === "project") void navigate({ to: "/board/$projectId", params: { projectId: id } });
     else if (kind === "task") void navigate({ to: "/tasks/$taskId", params: { taskId: id } });
+    else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
   };
 
   const apple = isApple();
@@ -111,7 +113,10 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
 
   return (
     <>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={(next) => {
+        if (next) setQuery("");
+        setOpen(next);
+      }}>
         <DialogTrigger shortcut="mod+k" aria-label={t("palette.open")} title={t("palette.open")}
           className="text-muted-fg gap-2">
           <SearchIcon aria-hidden />
@@ -121,7 +126,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
         <DialogBackdrop />
         <DialogContent className="flex max-h-[min(36rem,calc(100dvh-4rem))] w-[min(40rem,calc(100vw-2rem))] flex-col gap-3 self-start mt-[10vh]">
           <DialogTitle className="sr-only">{t("palette.title")}</DialogTitle>
-          <Command onAction={run} className="flex min-h-0 flex-col gap-2">
+          <Command onAction={run} query={query} onQueryChange={setQuery} className="flex min-h-0 flex-col gap-2">
             <div className="border-line flex items-center gap-2 border-b pb-2">
               <SearchIcon aria-hidden className="text-muted-fg size-4" />
               <CommandInput aria-label={t("palette.input")} placeholder={t("palette.placeholder")}
@@ -129,6 +134,14 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
             </div>
             <CommandEmpty className="text-muted-fg p-4 text-center text-sm">{t("palette.empty")}</CommandEmpty>
             <CommandList className="min-h-0 overflow-y-auto">
+              {query.trim() && (
+                <CommandGroup>
+                  <CommandItem value="search:" label={query} keywords={[query]}>
+                    <CommandItemIcon><SearchIcon aria-hidden /></CommandItemIcon>
+                    <span className="min-w-0 flex-1 truncate">{t("palette.searchAll", { query: query.trim() })}</span>
+                  </CommandItem>
+                </CommandGroup>
+              )}
               <CommandGroup>
                 <CommandGroupLabel>{t("palette.group.go")}</CommandGroupLabel>
                 {go.map(item)}

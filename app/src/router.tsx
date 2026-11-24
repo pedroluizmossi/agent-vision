@@ -22,6 +22,7 @@ import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
+import { SearchView } from "@/components/SearchView";
 import { SessionView } from "@/components/SessionView";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { TaskView } from "@/components/TaskView";
@@ -297,6 +298,17 @@ const projectBoardRoute = createRoute({
   },
 });
 
+const searchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/search",
+  validateSearch: (search: Record<string, unknown>): { q?: string } =>
+    typeof search.q === "string" && search.q ? { q: search.q } : {},
+  component: function SearchPage() {
+    const { q } = searchRoute.useSearch();
+    return <SearchView q={q ?? ""} />;
+  },
+});
+
 const usageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/usage", component: () => <UsageView /> });
 
 const sessionsRoute = createRoute({
@@ -332,6 +344,7 @@ const routeTree = rootRoute.addChildren([
   boardRoute,
   projectBoardRoute,
   usageRoute,
+  searchRoute,
   sessionsRoute,
   sessionRoute,
   terminalRoute,

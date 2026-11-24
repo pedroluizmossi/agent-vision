@@ -420,6 +420,23 @@ pub struct UsageRow {
     pub duration_s: f64,
 }
 
+/// Uma tarefa encontrada pela busca (`GET /api/search`), com os trechos que casaram.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchResult {
+    pub task: Task,
+    pub hits: Vec<SearchHit>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SearchHit {
+    /// 0 quando o texto é da própria tarefa (prompt, função ou resultado); senão, o evento.
+    pub seq: u64,
+    /// `task` ou o tipo do evento (`message`, `tool_call`...).
+    pub kind: String,
+    /// Trecho com o que casou entre `\u{2}` e `\u{3}`.
+    pub snippet: String,
+}
+
 /// De quais projetos listar tarefas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectScope {

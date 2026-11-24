@@ -121,7 +121,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   via `?worker`, tema tirado dos tokens por `lib/appearance.ts`; nos testes vira o campo de
   `src/test/code-editor-stub.tsx`), `Transcript`, `DelegateDialog`, `WorkItems` (seletor e link
   de issue/work item), `SettingsDialog` (com `IntegrationsSettings`),
-  `AddProjectDialog`, `CommandPalette` (paleta `Ctrl+K` e ajuda de atalhos; diálogos com gatilho próprio abrem por `useCommand`/`runCommand` de `lib/commands.ts`), `Dashboard` (tela inicial), `UsageView` (tela `#/usage`: custo e tarefas por dia, agregados em `lib/usage.ts` a partir de `GET /api/stats/usage`) e `Board` (quadro kanban; colunas, filtros e regras de soltar em `src/lib/board.ts`).
+  `AddProjectDialog`, `CommandPalette` (paleta `Ctrl+K` e ajuda de atalhos; diálogos com gatilho próprio abrem por `useCommand`/`runCommand` de `lib/commands.ts`), `Dashboard` (tela inicial), `SearchView` (tela `#/search?q=`, `GET /api/search`), `UsageView` (tela `#/usage`: custo e tarefas por dia, agregados em `lib/usage.ts` a partir de `GET /api/stats/usage`) e `Board` (quadro kanban; colunas, filtros e regras de soltar em `src/lib/board.ts`).
   A aba Sistema do `SettingsDialog` é só leitura e vem de `GET /api/system`; não entra em
   `av.settings`.
   `PresetsDialog` (botão no cabeçalho) cria e edita presets pela API; no `DelegateDialog`, o
@@ -170,6 +170,8 @@ Um agent novo passa por todas as camadas:
     JSON), lido de forma incremental com `events(task_id, after)`.
   - `projects(id, path UNIQUE, data)`: diretórios que o usuário adicionou.
   - `presets(id, name UNIQUE NOCASE, data)`: presets de agent (`Preset` em JSON).
+  - `search`: índice FTS5 (`unicode61 remove_diacritics 2`) de tarefas (`seq` 0) e eventos, mantido
+    por triggers em `tasks`/`events` e preenchido no `open` quando a tabela nasce (`init_search`).
   - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps).
   - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. Bancos existentes precisam
     continuar abrindo.

@@ -9,7 +9,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow};
+use crate::model::{AgentKind, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
@@ -86,6 +86,79 @@ impl StoreFilter {
     }
 }
 
+/// Texto pesquisável de cada linha de `events` (só o que uma pessoa leria: mensagens, resultado,
+/// erros e ferramentas). `NULL` deixa o evento fora do índice.
+const EVENT_TEXT: &str = "CASE json_extract(NEW.data, '$.type')
+    WHEN 'user_message' THEN json_extract(NEW.data, '$.text')
+    WHEN 'message' THEN json_extract(NEW.data, '$.text')
+    WHEN 'result' THEN json_extract(NEW.data, '$.text')
+    WHEN 'error' THEN json_extract(NEW.data, '$.message')
+    WHEN 'tool_call' THEN json_extract(NEW.data, '$.name') || ' ' || substr(json_extract(NEW.data, '$.input'), 1, 2000)
+    END";
+
+const TASK_TEXT: &str = "json_extract(NEW.data, '$.prompt') || ' ' || ifnull(json_extract(NEW.data, '$.role'), '')
+    || ' ' || ifnull(json_extract(NEW.data, '$.summary'), '')";
+
+/// Índice FTS5 de tarefas (seq 0: prompt, função e resultado) e eventos, mantido por triggers.
+/// Num banco antigo, a tabela nasce e é preenchida com o que já existe.
+fn init_search(conn: &Connection) -> anyhow::Result<()> {
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'search')",
+        [],
+        |r| r.get(0),
+    )?;
+    conn.execute_batch(&format!(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
+             task_id UNINDEXED, seq UNINDEXED, kind UNINDEXED, text,
+             tokenize = 'unicode61 remove_diacritics 2'
+         );
+         CREATE TRIGGER IF NOT EXISTS search_task_insert AFTER INSERT ON tasks BEGIN
+             INSERT INTO search (task_id, seq, kind, text) VALUES (NEW.id, 0, 'task', {TASK_TEXT});
+         END;
+         CREATE TRIGGER IF NOT EXISTS search_task_update AFTER UPDATE OF data ON tasks BEGIN
+             DELETE FROM search WHERE task_id = OLD.id AND seq = 0;
+             INSERT INTO search (task_id, seq, kind, text) VALUES (NEW.id, 0, 'task', {TASK_TEXT});
+         END;
+         CREATE TRIGGER IF NOT EXISTS search_task_delete AFTER DELETE ON tasks BEGIN
+             DELETE FROM search WHERE task_id = OLD.id;
+         END;
+         CREATE TRIGGER IF NOT EXISTS search_event_insert AFTER INSERT ON events
+         WHEN ({EVENT_TEXT}) IS NOT NULL BEGIN
+             DELETE FROM search WHERE task_id = NEW.task_id AND seq = NEW.seq;
+             INSERT INTO search (task_id, seq, kind, text)
+             VALUES (NEW.task_id, NEW.seq, json_extract(NEW.data, '$.type'), {EVENT_TEXT});
+         END;"
+    ))?;
+    if !exists {
+        let old = |sql: &str| sql.replace("NEW.", "");
+        conn.execute_batch(&format!(
+            "INSERT INTO search (task_id, seq, kind, text) SELECT id, 0, 'task', {} FROM tasks;
+             INSERT INTO search (task_id, seq, kind, text)
+             SELECT task_id, seq, json_extract(data, '$.type'), {} FROM events WHERE ({}) IS NOT NULL;",
+            old(TASK_TEXT),
+            old(EVENT_TEXT),
+            old(EVENT_TEXT),
+        ))?;
+    }
+    Ok(())
+}
+
+/// Transforma o que a pessoa digitou numa consulta FTS5 segura: cada palavra vira um prefixo
+/// entre aspas, todas obrigatórias. `None` se não sobrar palavra.
+pub fn fts_query(text: &str) -> Option<String> {
+    let terms: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty())
+        .take(12)
+        .map(|w| format!("\"{w}\"*"))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// Marcadores do trecho encontrado em [`SearchHit::snippet`]: o app destaca o que fica entre eles.
+pub const MARK_START: char = '\u{2}';
+pub const MARK_END: char = '\u{3}';
+
 pub struct Store {
     conn: Mutex<Connection>,
 }
@@ -135,6 +208,7 @@ impl Store {
                  data TEXT NOT NULL
              );",
         )?;
+        init_search(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -376,6 +450,50 @@ impl Store {
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
+    /// Busca de texto em tarefas e eventos. Devolve as tarefas na ordem de relevância, cada uma
+    /// com até 3 trechos.
+    pub fn search(&self, text: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {
+        let Some(query) = fts_query(text) else {
+            return Ok(Vec::new());
+        };
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?2, ?3, '…', 16), t.data
+             FROM search s JOIN tasks t ON t.id = s.task_id
+             WHERE search MATCH ?1
+             ORDER BY rank
+             LIMIT 500",
+        )?;
+        let rows = stmt.query_map(
+            params![query, MARK_START.to_string(), MARK_END.to_string()],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            },
+        )?;
+        let mut out: Vec<SearchResult> = Vec::new();
+        for row in rows {
+            let (task_id, seq, kind, snippet, data) = row?;
+            let hit = SearchHit { seq: seq as u64, kind, snippet };
+            if let Some(result) = out.iter_mut().find(|r| r.task.id.to_string() == task_id) {
+                if result.hits.len() < 3 {
+                    result.hits.push(hit);
+                }
+                continue;
+            }
+            if out.len() >= limit {
+                continue;
+            }
+            out.push(SearchResult { task: serde_json::from_str(&data)?, hits: vec![hit] });
+        }
+        Ok(out)
+    }
+
     pub fn append_event(&self, event: &TaskEvent) -> anyhow::Result<()> {
         self.conn().execute(
             "INSERT OR REPLACE INTO events (task_id, seq, data) VALUES (?1, ?2, ?3)",
@@ -470,5 +588,73 @@ mod tests {
 
         let utc = store.usage(since, 0).unwrap();
         assert_eq!(utc[0].day, "2026-11-24");
+    }
+
+    fn event(task: &Task, seq: u64, kind: serde_json::Value) -> TaskEvent {
+        let mut value = kind;
+        value["task_id"] = serde_json::json!(task.id);
+        value["seq"] = serde_json::json!(seq);
+        value["ts"] = serde_json::json!("2026-11-24T00:00:00Z");
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn busca_acha_prompt_resultado_e_eventos_sem_acento() {
+        let store = Store::in_memory().unwrap();
+        let mut a = task("2026-11-24T10:00:00Z", "claude_code", None, "running", 0.0);
+        a.spec.prompt = "Corrigir a autenticação do login".into();
+        store.save_task(&a).unwrap();
+        let b = task("2026-11-24T11:00:00Z", "codex", None, "completed", 0.0);
+        store.save_task(&b).unwrap();
+        store.append_event(&event(&b, 1, serde_json::json!({"type": "message", "text": "Rodei os testes de integração"}))).unwrap();
+        store.append_event(&event(&b, 2, serde_json::json!({"type": "tool_call", "id": null, "name": "Bash", "input": {"command": "cargo test"}}))).unwrap();
+        store.append_event(&event(&b, 3, serde_json::json!({"type": "status", "status": "completed"}))).unwrap();
+
+        let found = store.search("autenticacao", 10).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].task.id, a.id);
+        assert_eq!(found[0].hits[0].kind, "task");
+        assert!(found[0].hits[0].snippet.contains("\u{2}autenticação\u{3}"));
+
+        let found = store.search("integr", 10).unwrap();
+        assert_eq!(found[0].task.id, b.id);
+        assert_eq!(found[0].hits[0].seq, 1);
+        assert_eq!(store.search("cargo", 10).unwrap()[0].hits[0].kind, "tool_call");
+        assert!(store.search("completed", 10).unwrap().iter().all(|r| r.hits.iter().all(|h| h.kind != "status")));
+
+        // O resultado entra quando a tarefa é atualizada, e sai quando ela é apagada.
+        a.summary = Some("Trocado o hash para argon2".into());
+        store.save_task(&a).unwrap();
+        assert_eq!(store.search("argon2", 10).unwrap().len(), 1);
+        assert_eq!(store.search("autenticação login", 10).unwrap().len(), 1);
+        store.delete_task(a.id).unwrap();
+        assert!(store.search("argon2", 10).unwrap().is_empty());
+        assert!(store.search("  \"*  ", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn banco_antigo_ganha_o_indice_com_o_que_ja_existia() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL);
+             CREATE TABLE events (task_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (task_id, seq));",
+        )
+        .unwrap();
+        let old = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+        conn.execute(
+            "INSERT INTO tasks VALUES (?1, 'completed', ?2, ?3)",
+            params![old.id.to_string(), old.created_at.to_rfc3339(), serde_json::to_string(&old).unwrap()],
+        )
+        .unwrap();
+        let ev = event(&old, 1, serde_json::json!({"type": "message", "text": "migração antiga"}));
+        conn.execute(
+            "INSERT INTO events VALUES (?1, 1, ?2)",
+            params![old.id.to_string(), serde_json::to_string(&ev).unwrap()],
+        )
+        .unwrap();
+        let store = Store::init(conn).unwrap();
+        assert_eq!(store.search("migracao", 10).unwrap().len(), 1);
+        // Abrir de novo não duplica.
+        assert_eq!(store.search("migracao", 10).unwrap()[0].hits.len(), 1);
     }
 }
