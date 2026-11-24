@@ -64,6 +64,10 @@ pnpm tauri dev
 O app usa um daemon que já esteja rodando ou sobe um embutido. O daemon embutido termina
 quando o app fecha. Para que os agents sobrevivam ao app, rode `av daemon` separadamente.
 
+Em **Delegar tarefa**, as sugestões de modelo vêm da CLI selecionada. No Oh My Pi,
+elas incluem o provedor (`provedor/modelo`). Você também pode digitar um ID manualmente
+ou deixar o campo vazio para usar o padrão da CLI.
+
 A lateral agrupa **Tarefas** e **Sessões** pelo diretório de trabalho. Sessões sem
 diretório aparecem em **Sem projeto**. No desktop, selecione uma sessão local de
 Claude Code ou Codex para ler a conversa e expandir as chamadas de ferramenta.
@@ -111,6 +115,7 @@ Base: `http://127.0.0.1:7317/api`
 | ------ | -------------------------- | ------------------------------------------- |
 | GET    | `/health`                  | status do daemon                            |
 | GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
+| GET    | `/agents/{kind}/models`    | seletores de modelo listados pela CLI       |
 | GET    | `/tasks?limit=`            | tarefas (mais recentes primeiro)            |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, autonomy?}` |
 | GET    | `/tasks/{id}`              | detalhes                                    |

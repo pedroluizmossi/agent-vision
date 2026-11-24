@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { api, type BusMessage, type Task, type TaskEvent, type TaskSpec } from "@/api";
+import { api, type AgentKind, type BusMessage, type Task, type TaskEvent, type TaskSpec } from "@/api";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -47,6 +47,16 @@ export function useTaskEvents(id: string) {
 
 export function useAgents() {
   return useQuery(agentsQuery);
+}
+
+export function useModels(kind: AgentKind, enabled: boolean) {
+  return useQuery({
+    queryKey: ["models", kind],
+    queryFn: ({ signal }) => api.models(kind, signal),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
 }
 
 function upsertTask(qc: QueryClient, task: Task) {

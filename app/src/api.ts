@@ -91,6 +91,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ ok: boolean; version: string }>("/health"),
   agents: () => request<AgentInfo[]>("/agents"),
+  models: (kind: AgentKind, signal?: AbortSignal) =>
+    request<string[]>(`/agents/${kind}/models`, { signal }),
   tasks: (limit = 200) => request<Task[]>(`/tasks?limit=${limit}`),
   events: (id: string, after?: number) =>
     request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),

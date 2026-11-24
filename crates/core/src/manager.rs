@@ -106,6 +106,11 @@ impl Manager {
             .collect()
     }
 
+    pub async fn models(&self, kind: AgentKind) -> Result<Vec<String>> {
+        let program = self.program_for(kind)?;
+        Ok(crate::catalog::models(kind, &program).await?)
+    }
+
     pub fn list_tasks(&self, limit: usize) -> Result<Vec<Task>> {
         Ok(self.inner.store.list_tasks(limit)?)
     }

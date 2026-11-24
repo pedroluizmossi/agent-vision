@@ -4,6 +4,7 @@ import { PlusIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import {
   Autocomplete,
   AutocompleteContent,
+  AutocompleteEmpty,
   AutocompleteInput,
   AutocompleteItem,
   AutocompleteLabel,
@@ -36,8 +37,8 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import type { AgentKind, Autonomy } from "@/api";
-import { useAgents, useSubmitTask } from "@/lib/daemon";
+import { isAgentKind, type Autonomy } from "@/api";
+import { useAgents, useModels, useSubmitTask } from "@/lib/daemon";
 import type { UserSettings } from "@/lib/user-settings";
 
 const ROLES = ["implementador", "revisor", "testador", "documentador", "pesquisador", "arquiteto"];
@@ -62,6 +63,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [error, setError] = useState<string | null>(null);
 
   const selected = agents.find((a) => a.kind === agent);
+  const models = useModels(agent, open && selected?.available === true);
   const autonomyOption = AUTONOMY.find((option) => option.id === autonomy)!;
   const ompEdit = agent === "omp" && autonomy === "edit";
   const canSubmit = prompt.trim() !== "" && !submitTask.isPending && selected?.available !== false;
@@ -95,6 +97,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         setAgent(defaults.agent);
         setCwd(defaults.cwd);
         setAutonomy(defaults.autonomy);
+        setModel("");
       }
       setOpen(next);
     }}>
@@ -123,7 +126,11 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             <SegmentedControl
               aria-label="Agent"
               value={agent}
-              onValueChange={(v) => v && setAgent(v as AgentKind)}
+              onValueChange={(v) => {
+                if (!isAgentKind(v) || v === agent) return;
+                setAgent(v);
+                setModel("");
+              }}
               className="w-full"
             >
               <SegmentedControlIndicator />
@@ -160,14 +167,26 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 </AutocompleteContent>
               </Autocomplete>
             </div>
-            <Field>
-              <FieldLabel>Modelo</FieldLabel>
-              <Input
-                value={model}
-                onValueChange={setModel}
-                placeholder={agent === "claude_code" ? "padrão (ex.: sonnet)" : "padrão (ex.: gpt-5)"}
-              />
-            </Field>
+            <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
+              <Autocomplete key={agent} value={model} onValueChange={setModel} openOnFocus>
+                <AutocompleteLabel>Modelo</AutocompleteLabel>
+                <AutocompleteInput placeholder="Padrão do agent" spellCheck={false} className="w-full" />
+                <AutocompleteContent>
+                  <AutocompleteEmpty>
+                    {models.isFetching ? "Carregando modelos…" : models.isError
+                      ? "Catálogo indisponível. Digite um modelo ou deixe em branco."
+                      : "Nenhum modelo encontrado."}
+                  </AutocompleteEmpty>
+                  <AutocompleteList className="max-h-56 overflow-y-auto">
+                    {models.data?.map((id) => (
+                      <AutocompleteItem key={id} value={id} className="break-all">
+                        {id}
+                      </AutocompleteItem>
+                    ))}
+                  </AutocompleteList>
+                </AutocompleteContent>
+              </Autocomplete>
+            </div>
           </div>
 
           <Field>
