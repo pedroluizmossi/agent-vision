@@ -200,6 +200,11 @@ Em **Configurações → Sistema**, cada CLI encontrada mostra a versão que ela
 `--version` (ou o erro, quando ela não responde), com um botão para verificar de novo: ajuda a
 entender por que um agent falha logo ao começar.
 
+No campo **Instruções** do **Delegar tarefa**, com o campo vazio, `↑` e `↓` percorrem os prompts
+das tarefas recentes (sem repetir e sem subtarefas), e **Prompts recentes** lista os mesmos para
+escolher. O que você digitou e não enviou fica como rascunho, mesmo fechando o diálogo ou o app
+(`av.delegateDraft` no navegador), até ser enviado.
+
 Em **Delegar tarefa**, **Começar depois de** encadeia a nova tarefa numa tarefa ativa do mesmo
 projeto: ela fica **Na fila** até a anterior concluir e só então roda; se a anterior falhar ou for
 cancelada, a nova é cancelada sem rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma

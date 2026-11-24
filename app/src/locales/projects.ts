@@ -1,4 +1,5 @@
 export const en = {
+  "delegate.recentPrompts": "Recent prompts",
   "delegate.after": "Start after",
   "delegate.afterNow": "Now",
   "delegate.afterHint": "Waits for an active task of this project to finish successfully; if it fails or is cancelled, this one is cancelled without running.",
@@ -243,6 +244,7 @@ export const en = {
 };
 
 export const pt = {
+  "delegate.recentPrompts": "Prompts recentes",
   "delegate.after": "Começar depois de",
   "delegate.afterNow": "Agora",
   "delegate.afterHint": "Espera uma tarefa ativa deste projeto terminar com sucesso; se ela falhar ou for cancelada, esta é cancelada sem rodar.",
