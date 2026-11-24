@@ -38,6 +38,7 @@ import {
   ACTIVITY_INDICATORS,
   SESSION_AGES,
   TASK_TIMEOUTS,
+  STALL_MINUTES,
   SESSION_ACTIVITY,
   CODE_FONT_SIZES,
   DEFAULT_SETTINGS,
@@ -296,6 +297,13 @@ export function SettingsDialog({
                 value={draft.autonomy}
                 options={[["read_only", t("settings.readOnly")], ["edit", t("settings.edit")]]}
                 onChange={(v) => (v === "read_only" || v === "edit") && set("autonomy", v)}
+              />
+              <Choice
+                label={t("settings.stallMinutes")}
+                description={t("settings.stallMinutesDescription")}
+                value={draft.stallMinutes}
+                options={STALL_MINUTES.map((m) => [m, m === "0" ? t("settings.stallOff") : timeoutLabel(Number(m), t)])}
+                onChange={(v) => isOneOf(STALL_MINUTES, v) && set("stallMinutes", v)}
               />
               <Choice
                 label={t("settings.taskTimeout")}

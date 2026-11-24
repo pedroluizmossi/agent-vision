@@ -1746,3 +1746,15 @@ async fn teto_diario_do_projeto_so_conta_as_tarefas_dele() {
     assert!(mgr.submit(TaskSpec { cwd: other, ..spec() }).is_ok());
     std::fs::remove_dir_all(root).ok();
 }
+
+#[tokio::test]
+async fn atividade_lista_so_quem_esta_com_a_cli_aberta() {
+    let mgr = manager(fake_claude("read prompt\nsleep 0.4"));
+    let task = mgr.submit(spec()).unwrap();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let activity = mgr.activity();
+    assert_eq!(activity.iter().map(|a| a.id).collect::<Vec<_>>(), vec![task.id]);
+    assert!(activity[0].last_event_at <= chrono::Utc::now());
+    wait_terminal(&mgr, task.id).await;
+    assert!(mgr.activity().is_empty());
+}

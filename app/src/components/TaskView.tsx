@@ -68,6 +68,7 @@ import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
+import { StallBadge } from "./StallBadge";
 import { FollowUpButton } from "./FollowUpButton";
 import { timeoutLabel } from "@/lib/timeout";
 import { TaskLabels } from "./TaskLabels";
@@ -131,6 +132,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <PinButton task={task} />
               <WaitReason task={task} className="text-sm" />
               <StartNowButton task={task} />
+              <StallBadge task={task} className="text-sm" />
             </div>
             <div className="text-muted-fg mt-2 flex flex-wrap items-center gap-2 text-sm">
               <AgentChip agent={task.agent} />

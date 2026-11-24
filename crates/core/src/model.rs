@@ -599,6 +599,13 @@ pub struct ToolUsage {
     pub tasks: u64,
 }
 
+/// Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TaskActivity {
+    pub id: Uuid,
+    pub last_event_at: DateTime<Utc>,
+}
+
 /// Prévia de um envio (`POST /api/tasks/preview`): o que o agent recebe, sem criar a tarefa.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TaskPreview {

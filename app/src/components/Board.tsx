@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { StallBadge } from "./StallBadge";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -851,6 +852,7 @@ function TaskCard({
       )}
 
       <WaitReason task={task} />
+      <StallBadge task={task} />
 
       {task.source && (
         <p className="relative z-1 flex min-w-0 text-xs">
