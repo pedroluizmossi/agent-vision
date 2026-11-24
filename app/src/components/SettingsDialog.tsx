@@ -152,6 +152,13 @@ export function SettingsDialog({
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("titleCounts", v === "on")}
               />
+              <Choice
+                label={t("settings.showCostToday")}
+                description={t("settings.showCostTodayDescription")}
+                value={draft.showCostToday ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("showCostToday", v === "on")}
+              />
             </TabsPanel>
 
             <TabsPanel value="appearance" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">

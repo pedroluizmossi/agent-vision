@@ -37,10 +37,14 @@ import {
   useTask,
   useTaskCounts,
   useTaskEvents,
+  useTasks,
   type Connection,
 } from "@/lib/daemon";
 import { useCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
+import { costToday } from "@/lib/cost-today";
+import { money } from "@/lib/format";
+import { useNow } from "@/hooks/use-now";
 import i18n, { applyLanguage } from "@/lib/i18n";
 import { UserSettingsContext } from "@/lib/settings-context";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
@@ -123,6 +127,7 @@ function AppShell() {
           <Stat value={counts?.running ?? 0} label={t("router.running")} className="text-running" />
           <Stat value={completed} label={t("router.completed", { count: completed })} className="text-completed" />
           <Stat value={failed} label={t("router.failed", { count: failed })} className="text-failed" />
+          {settings.showCostToday && <CostToday />}
         </div>
         <div className="ml-auto flex items-center gap-3">
           <ConnectionIndicator connection={connection} />
@@ -194,6 +199,21 @@ function AppShell() {
 
 const NAV_LINK =
   "text-muted-fg no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
+
+/** Gasto do dia a partir das tarefas já carregadas; some enquanto nenhuma de hoje tem custo. */
+function CostToday() {
+  const { t } = useTranslation();
+  const tasks = useTasks().data;
+  // A virada do dia não precisa de precisão de segundos.
+  const now = useNow(60_000);
+  const total = costToday(tasks ?? [], now);
+  if (total == null) return null;
+  return (
+    <span title={t("router.costTodayTitle")} className="tabular-nums">
+      {t("router.costToday", { cost: money(total) })}
+    </span>
+  );
+}
 
 function Stat({ value, label, className }: { value: number; label: string; className: string }) {
   return (

@@ -62,6 +62,8 @@ export type UserSettings = {
   keyboardShortcuts: boolean;
   /** Tarefas rodando e falhas não vistas no título da janela/aba. */
   titleCounts: boolean;
+  /** Gasto das tarefas criadas hoje no cabeçalho, ao lado das contagens. */
+  showCostToday: boolean;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -93,6 +95,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   editorSplit: "horizontal",
   keyboardShortcuts: true,
   titleCounts: true,
+  showCostToday: true,
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -155,6 +158,7 @@ export function loadUserSettings(): UserSettings {
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,
     titleCounts: bool(values.titleCounts, d.titleCounts),
+    showCostToday: bool(values.showCostToday, d.showCostToday),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
   };
