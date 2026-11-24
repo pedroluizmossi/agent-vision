@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Input, InputClear, InputGroup } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Toggle } from "@ui-sdk/react/toggle";
+import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
 import {
   BrainIcon,
+  CheckCheckIcon,
+  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ChevronsLeftRightIcon,
@@ -19,10 +23,12 @@ import {
   GitMergeIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
+  ListChecksIcon,
   RotateCcwIcon,
   Rows3Icon,
   SearchIcon,
   SquareIcon,
+  Trash2Icon,
   WrenchIcon,
   XIcon,
 } from "lucide-react";
@@ -49,10 +55,11 @@ import {
   useTaskActivity,
   useTaskReview,
 } from "@/lib/daemon";
+import { BULK_ACTIONS, bulkTargets, pruneSelection, rangeIds, type BulkAction } from "@/lib/bulk";
 import { cx } from "@/lib/cx";
 import { cost, count, duration, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
-import { taskTitle, useTaskActions } from "@/lib/task-actions";
+import { taskTitle, useBulkActions, useTaskActions } from "@/lib/task-actions";
 import { BoardCard, BoardList, BoardRoot } from "./board/board-parts";
 import { ReviewDialog } from "./ReviewDialog";
 import { WorkItemLink } from "./WorkItems";
@@ -125,6 +132,7 @@ export function Board({ projectId }: { projectId?: string }) {
     [projectId, prefs.agent, prefs.period, q],
   );
   const grouped = !projectId && prefs.grouped;
+  const selection = useSelection();
   const toggleColumn = (column: Column) =>
     update({
       collapsed: prefs.collapsed.includes(column)
@@ -139,86 +147,92 @@ export function Board({ projectId }: { projectId?: string }) {
           <h1 className="text-xl font-semibold">{t("board.title")}</h1>
           <p className="text-muted-fg mt-1 text-sm">{t("board.subtitle")}</p>
         </div>
-        <div role="search" aria-label={t("board.filters")} className="flex flex-wrap items-center gap-2">
-          <InputGroup className="w-56">
-            <SearchIcon aria-hidden className="text-muted-fg size-4" />
-            <Input
-              value={search}
-              onValueChange={setSearch}
-              aria-label={t("board.search")}
-              placeholder={t("board.searchPlaceholder")}
-              className="min-w-0 flex-1"
-            />
-            {search && (
-              <InputClear aria-label={t("board.clearSearch")}>
-                <XIcon aria-hidden />
-              </InputClear>
-            )}
-          </InputGroup>
-          <Select
-            value={projectId ?? ALL}
-            onValueChange={(value) => {
-              if (typeof value !== "string") return;
-              if (value === ALL) void navigate({ to: "/board", search: (s) => s });
-              else void navigate({ to: "/board/$projectId", params: { projectId: value }, search: (s) => s });
-            }}
-            items={[{ value: ALL, label: t("board.allProjects") }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
-          >
-            <SelectTrigger aria-label={t("board.project")} className="min-w-44 justify-between">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>{t("board.allProjects")}</SelectItem>
-              {projects.map((p) => (
-                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={prefs.agent ?? ALL}
-            onValueChange={(value) => update({ agent: isAgentKind(value) ? value : undefined })}
-            items={[
-              { value: ALL, label: t("board.allAgents") },
-              ...Object.entries(AGENT_LABEL).map(([value, label]) => ({ value, label })),
-            ]}
-          >
-            <SelectTrigger aria-label={t("board.agent")} className="min-w-36 justify-between">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>{t("board.allAgents")}</SelectItem>
-              {Object.entries(AGENT_LABEL).map(([value, label]) => (
-                <SelectItem key={value} value={value}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={prefs.period}
-            onValueChange={(value) => {
-              const period = PERIODS.find((p) => p === value);
-              if (period) update({ period });
-            }}
-            items={PERIODS.map((p) => ({ value: p, label: t(`board.period.${p}`) }))}
-          >
-            <SelectTrigger aria-label={t("board.period")} className="min-w-36 justify-between">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PERIODS.map((p) => (
-                <SelectItem key={p} value={p}>{t(`board.period.${p}`)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {!projectId && (
-            <Toggle
-              pressed={prefs.grouped}
-              onPressedChange={(grouped) => update({ grouped })}
-              aria-label={t("board.group")}
-              title={t("board.group")}
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="search" aria-label={t("board.filters")} className="flex flex-wrap items-center gap-2">
+            <InputGroup className="w-56">
+              <SearchIcon aria-hidden className="text-muted-fg size-4" />
+              <Input
+                value={search}
+                onValueChange={setSearch}
+                aria-label={t("board.search")}
+                placeholder={t("board.searchPlaceholder")}
+                className="min-w-0 flex-1"
+              />
+              {search && (
+                <InputClear aria-label={t("board.clearSearch")}>
+                  <XIcon aria-hidden />
+                </InputClear>
+              )}
+            </InputGroup>
+            <Select
+              value={projectId ?? ALL}
+              onValueChange={(value) => {
+                if (typeof value !== "string") return;
+                if (value === ALL) void navigate({ to: "/board", search: (s) => s });
+                else void navigate({ to: "/board/$projectId", params: { projectId: value }, search: (s) => s });
+              }}
+              items={[{ value: ALL, label: t("board.allProjects") }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
             >
-              <Rows3Icon aria-hidden />
-            </Toggle>
-          )}
+              <SelectTrigger aria-label={t("board.project")} className="min-w-44 justify-between">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{t("board.allProjects")}</SelectItem>
+                {projects.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={prefs.agent ?? ALL}
+              onValueChange={(value) => update({ agent: isAgentKind(value) ? value : undefined })}
+              items={[
+                { value: ALL, label: t("board.allAgents") },
+                ...Object.entries(AGENT_LABEL).map(([value, label]) => ({ value, label })),
+              ]}
+            >
+              <SelectTrigger aria-label={t("board.agent")} className="min-w-36 justify-between">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{t("board.allAgents")}</SelectItem>
+                {Object.entries(AGENT_LABEL).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={prefs.period}
+              onValueChange={(value) => {
+                const period = PERIODS.find((p) => p === value);
+                if (period) update({ period });
+              }}
+              items={PERIODS.map((p) => ({ value: p, label: t(`board.period.${p}`) }))}
+            >
+              <SelectTrigger aria-label={t("board.period")} className="min-w-36 justify-between">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PERIODS.map((p) => (
+                  <SelectItem key={p} value={p}>{t(`board.period.${p}`)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {!projectId && (
+              <Toggle
+                pressed={prefs.grouped}
+                onPressedChange={(grouped) => update({ grouped })}
+                aria-label={t("board.group")}
+                title={t("board.group")}
+              >
+                <Rows3Icon aria-hidden />
+              </Toggle>
+            )}
+          </div>
+          <Button onClick={selection.active ? selection.stop : selection.start}>
+            {selection.active ? <CheckIcon aria-hidden /> : <ListChecksIcon aria-hidden />}
+            {t(selection.active ? "board.selectDone" : "board.select")}
+          </Button>
         </div>
       </header>
 
@@ -240,6 +254,7 @@ export function Board({ projectId }: { projectId?: string }) {
                 }
                 collapsed={prefs.collapsed}
                 onToggleColumn={toggleColumn}
+                selection={selection.active ? selection : undefined}
               />
             ),
           )}
@@ -251,9 +266,11 @@ export function Board({ projectId }: { projectId?: string }) {
           collapsed={prefs.collapsed}
           onToggleColumn={toggleColumn}
           showProject={!projectId}
+          selection={selection.active ? selection : undefined}
           className="min-h-0 flex-1 p-4 md:px-8"
         />
       )}
+      {selection.active && selection.selected.size > 0 && <BulkBar selection={selection} />}
     </section>
   );
 }
@@ -266,6 +283,7 @@ function Lane({
   onOpenChange,
   collapsed,
   onToggleColumn,
+  selection,
 }: {
   name: string;
   filter: BoardFilter;
@@ -273,6 +291,7 @@ function Lane({
   onOpenChange: (open: boolean) => void;
   collapsed: Column[];
   onToggleColumn: (column: Column) => void;
+  selection?: Selection;
 }) {
   const label = useColumnLabel();
   const counts = useBoardCounts(filter).data;
@@ -308,6 +327,7 @@ function Lane({
             collapsed={collapsed}
             onToggleColumn={onToggleColumn}
             showProject={false}
+            selection={selection}
             lane
             className="p-2"
           />
@@ -323,6 +343,7 @@ function BoardColumns({
   collapsed,
   onToggleColumn,
   showProject,
+  selection,
   lane = false,
   className,
 }: {
@@ -331,6 +352,8 @@ function BoardColumns({
   collapsed: Column[];
   onToggleColumn: (column: Column) => void;
   showProject: boolean;
+  /** Presente só no modo de seleção. */
+  selection?: Selection;
   lane?: boolean;
   className?: string;
 }) {
@@ -363,6 +386,10 @@ function BoardColumns({
     // As consultas mudam de identidade a cada render; o que importa são os dados.
   }, COLUMNS.map((column) => queries[column].data));
 
+  const source = useId();
+  const register = selection?.register;
+  useEffect(() => register?.(source, byId), [register, source, byId]);
+
   // A versão mais nova da tarefa, que o WebSocket mantém na coluna.
   const reviewed = reviewing && (byId.get(reviewing.id) ?? reviewing);
 
@@ -394,6 +421,7 @@ function BoardColumns({
             const hint = DROP_HINT[column];
             const folded = collapsed.includes(column);
             const name = label(column);
+            const allSelected = ids.length > 0 && ids.every((id) => selection?.selected.has(id));
             return (
               <section
                 key={column}
@@ -432,6 +460,19 @@ function BoardColumns({
                       ? t("board.countOf", { shown: loaded, total })
                       : count(total ?? loaded)}
                   </span>
+                  {selection && !folded && ids.length > 0 && (
+                    <Button
+                      aria-label={t(allSelected ? "board.deselectColumn" : "board.selectColumn", { list: name })}
+                      title={t(allSelected ? "board.deselectColumn" : "board.selectColumn", { list: name })}
+                      onClick={() => selection.set(ids, !allSelected)}
+                      className={cx(
+                        "size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none",
+                        allSelected ? "text-primary" : "text-muted-fg",
+                      )}
+                    >
+                      <CheckCheckIcon aria-hidden className="size-3.5" />
+                    </Button>
+                  )}
                 </h2>
                 {hint && (
                   <p className="text-primary hidden px-3 text-xs font-medium group-has-data-accepts/col:block">
@@ -461,6 +502,8 @@ function BoardColumns({
                             now={now}
                             showProject={showProject}
                             onReview={() => setReviewing(task)}
+                            selected={selection && selection.selected.has(id)}
+                            onSelect={(on, range) => selection?.pick(ids, id, on, range)}
                           />
                         )
                       );
@@ -499,12 +542,17 @@ function TaskCard({
   now,
   showProject,
   onReview,
+  selected,
+  onSelect,
 }: {
   task: Task;
   projects: Project[];
   now: number;
   showProject: boolean;
   onReview: () => void;
+  /** `undefined` fora do modo de seleção. */
+  selected: boolean | undefined;
+  onSelect: (on: boolean, range: boolean) => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -525,13 +573,30 @@ function TaskCard({
   return (
     <BoardCard
       value={task.id}
+      data-selected={selected ? "" : undefined}
       className={cx(
         "border-line bg-bg relative flex shrink-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-lg border py-2.5 pr-2 pl-4 select-none",
         "hover:border-input data-dragging:border-dashed data-dragging:opacity-40",
+        "data-selected:border-primary data-selected:bg-primary/5",
       )}
     >
       <span aria-hidden className={cx("absolute inset-y-0 left-0 w-1", COLUMN_BG[column])} />
       <div className="flex items-start gap-1">
+        {selected !== undefined && (
+          <Checkbox
+            checked={selected}
+            aria-label={t("board.selectTask", { title })}
+            onCheckedChange={(checked, details) => {
+              const event = details.event;
+              onSelect(checked === true, !!event && "shiftKey" in event && event.shiftKey);
+            }}
+            className="relative z-1 mt-0.5 shrink-0"
+          >
+            <CheckboxIndicator>
+              <CheckIcon aria-hidden />
+            </CheckboxIndicator>
+          </Checkbox>
+        )}
         <Link
           to="/tasks/$taskId"
           params={{ taskId: task.id }}
@@ -655,5 +720,157 @@ function TaskCard({
         </span>
       </p>
     </BoardCard>
+  );
+}
+
+interface Selection {
+  active: boolean;
+  selected: ReadonlySet<string>;
+  start: () => void;
+  stop: () => void;
+  set: (ids: readonly string[], on: boolean) => void;
+  /** Marca ou desmarca um cartão; com `range`, o intervalo desde o último marcado na coluna. */
+  pick: (column: readonly string[], id: string, on: boolean, range: boolean) => void;
+  /** Cada grupo de colunas informa as tarefas que carregou; devolve a limpeza. */
+  register: (source: string, tasks: Map<string, Task>) => () => void;
+  tasks: () => Task[];
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * A seleção do quadro: só ids em memória. As colunas continuam vindo do daemon, e um id que
+ * some de todas as colunas carregadas sai da seleção.
+ */
+function useSelection(): Selection {
+  const [active, setActive] = useState(false);
+  const [selected, setSelected] = useState(NONE);
+  const [sources, setSources] = useState<Record<string, Map<string, Task>>>({});
+  const anchor = useRef<string | null>(null);
+
+  const stop = useCallback(() => {
+    setActive(false);
+    setSelected(NONE);
+    anchor.current = null;
+  }, []);
+
+  const set = useCallback((ids: readonly string[], on: boolean) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+
+  const register = useCallback((source: string, tasks: Map<string, Task>) => {
+    setSources((current) => ({ ...current, [source]: tasks }));
+    return () =>
+      setSources((current) => {
+        const { [source]: _, ...rest } = current;
+        return rest;
+      });
+  }, []);
+
+  const present = useMemo(() => {
+    const all = new Map<string, Task>();
+    for (const tasks of Object.values(sources)) for (const [id, task] of tasks) all.set(id, task);
+    return all;
+  }, [sources]);
+
+  useEffect(() => {
+    setSelected((current) => pruneSelection(current, new Set(present.keys())));
+  }, [present]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: KeyboardEvent) => {
+      // Esc fecha antes o menu ou o diálogo que estiver aberto.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu']")) return;
+      stop();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [active, stop]);
+
+  return {
+    active,
+    selected,
+    start: () => setActive(true),
+    stop,
+    set,
+    pick: (column, id, on, range) => {
+      set(range ? rangeIds(column, anchor.current, id) : [id], on);
+      anchor.current = id;
+    },
+    register,
+    tasks: () => [...selected].flatMap((id) => present.get(id) ?? []),
+  };
+}
+
+const BULK_ICON: Record<BulkAction, typeof SquareIcon> = {
+  cancel: SquareIcon,
+  retry: RotateCcwIcon,
+  merge: GitMergeIcon,
+  delete: Trash2Icon,
+};
+
+const BULK_CONFIRM: Partial<Record<BulkAction, string>> = {
+  cancel: "board.bulk.confirm.cancel",
+  merge: "board.bulk.confirm.merge",
+  delete: "board.bulk.confirm.delete",
+};
+
+function BulkBar({ selection }: { selection: Selection }) {
+  const { t } = useTranslation();
+  const run = useBulkActions();
+  const [busy, setBusy] = useState(false);
+  const tasks = selection.tasks();
+
+  const act = async (action: BulkAction) => {
+    setBusy(true);
+    try {
+      const result = await run(action, tasks);
+      // As que falharam continuam marcadas, para tentar de novo.
+      selection.set(result.done.map((task) => task.id), false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Toolbar
+      aria-label={t("board.bulk.label")}
+      className="border-line bg-bg flex flex-wrap items-center gap-2 border-t px-4 py-2 md:px-8"
+    >
+      <span role="status" className="me-auto text-sm font-medium tabular-nums">
+        {t("board.bulk.selected", { count: selection.selected.size })}
+      </span>
+      {BULK_ACTIONS.map((action) => {
+        const n = bulkTargets(action, tasks).length;
+        const Icon = BULK_ICON[action];
+        const confirm = BULK_CONFIRM[action];
+        return (
+          <ToolbarButton
+            key={action}
+            disabled={busy || n === 0}
+            onClick={() => void act(action)}
+            data-agent-confirm={confirm && t(confirm)}
+            className={cx((action === "cancel" || action === "delete") && "text-failed")}
+          >
+            <Icon aria-hidden className="size-3.5" />
+            {t(`board.bulk.${action}`, { n })}
+          </ToolbarButton>
+        );
+      })}
+      <ToolbarSeparator />
+      <ToolbarButton onClick={() => selection.set([...selection.selected], false)}>
+        <XIcon aria-hidden className="size-3.5" />
+        {t("board.bulk.clear")}
+      </ToolbarButton>
+    </Toolbar>
   );
 }
