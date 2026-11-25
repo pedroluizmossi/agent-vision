@@ -364,6 +364,63 @@ impl Manager {
         Ok(self.inner.store.recent_session_files(since.timestamp())?)
     }
 
+    /// Comunicação de uma sessão local: quem a criou, os subagentes dela e as mensagens trocadas.
+    pub fn session_comms(&self, agent: AgentKind, id: &str) -> Result<crate::comms::CommsView> {
+        Ok(crate::comms::session_view(&self.inner.store, agent, id)?)
+    }
+
+    /// Comunicação de uma tarefa do av: a tarefa que a delegou e as subtarefas.
+    pub fn task_comms(&self, id: Uuid) -> Result<crate::comms::CommsView> {
+        let task = self.get_task(id)?;
+        let tree = self.inner.store.tree(task.root())?;
+        Ok(crate::comms::task_view(&task, &tree))
+    }
+
+    /// Árvore inteira de um nó (da raiz para baixo), com o título das sessões nos nós.
+    pub fn comms_tree(&self, node: &crate::comms::NodeRef) -> Result<crate::comms::CommsTree> {
+        use crate::comms::NodeRef;
+        match node {
+            NodeRef::Task { id } => {
+                let tree = self.tree(*id)?;
+                crate::comms::task_tree(&tree).ok_or(ManagerError::NotFound(*id))
+            }
+            NodeRef::Session { agent, id } => {
+                let mut tree = crate::comms::session_tree(&self.inner.store, *agent, id)?;
+                for n in tree.nodes.iter_mut().filter(|n| n.label.is_none()) {
+                    if let NodeRef::Session { agent, id } = &n.node {
+                        n.label = self.inner.store.session_label(*agent, id)?.and_then(|(title, _)| title);
+                    }
+                }
+                Ok(tree)
+            }
+        }
+    }
+
+    /// Mensagens dos últimos `days` dias que saíram e não chegaram (ou falharam), da mais nova à mais velha.
+    pub fn comms_pending(&self, days: u32) -> Result<Vec<crate::comms::AgentMessage>> {
+        let since = Utc::now() - chrono::Duration::days(days.clamp(1, 365).into());
+        let events = self.inner.store.comms_unanswered(since, 200)?;
+        // Sem chave (pai → subagente) a ligação é por texto e horário: só a visão do remetente sabe.
+        let mut views: HashMap<(AgentKind, String), crate::comms::CommsView> = HashMap::new();
+        let mut out = Vec::new();
+        for e in &events {
+            let Some(message) = crate::comms::unanswered(e) else { continue };
+            if message.status == crate::comms::MessageStatus::Sent && e.event.key().is_none() {
+                let view = match views.entry((e.agent, e.session.clone())) {
+                    std::collections::hash_map::Entry::Occupied(v) => v.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(v) => {
+                        v.insert(crate::comms::session_view(&self.inner.store, e.agent, &e.session)?)
+                    }
+                };
+                if view.messages.iter().any(|m| m.id == message.id && m.status != crate::comms::MessageStatus::Sent) {
+                    continue;
+                }
+            }
+            out.push(message);
+        }
+        Ok(out)
+    }
+
     /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API), pela mesma regra das
     /// tarefas ([`crate::cost::usage_cost`]). As sessões não guardam custo: ele é calculado a cada
     /// consulta com o preço atual. `prices` guarda o preço de cada modelo durante uma consulta.
