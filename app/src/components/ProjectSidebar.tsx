@@ -35,7 +35,7 @@ import { recentSessions } from "@/lib/sidebar-sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
-import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
+import { AgentChip, BrandDot, STATUS_BG } from "./StatusBadge";
 import { LabelList } from "./TaskLabels";
 
 /** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
@@ -584,44 +584,47 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
               <ListboxItem
                 key={t.id}
                 value={t.id}
-                label={t.role || t.prompt}
+                label={t.prompt}
                 className={cx(
-                  "group relative flex w-full flex-col gap-1.5 overflow-hidden rounded-lg border border-line py-2.5 pr-3 pl-4 text-left",
+                  "group flex w-full flex-col gap-1 rounded-lg border border-line px-2.5 py-2 text-left",
                   "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
                 )}
               >
-                <span aria-hidden className={cx("absolute inset-y-0 left-0 w-1", STATUS_BG[t.status])} />
-                <span className="flex items-center justify-between gap-2">
+                <span className="flex items-start gap-2">
                   <span
+                    aria-hidden
+                    title={translate(`task.status.${t.status}`)}
                     className={cx(
-                      "truncate text-sm font-medium",
-                      t.role ? "capitalize" : "text-muted-fg",
+                      "mt-1.5 size-2 shrink-0 rounded-pill",
+                      STATUS_BG[t.status],
+                      t.status === "running" && "animate-pulse motion-reduce:animate-none",
                     )}
-                  >
+                  />
+                  <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
+                  <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium">
                     {t.pinned && (
                       <>
                         <PinIcon aria-hidden className="text-primary me-1 inline size-3 align-[-1px]" />
                         <span className="sr-only">{translate("sidebar.pinned")} </span>
                       </>
                     )}
-                    {t.role || translate("sidebar.noRole")}
-                  </span>{" "}
-                  <StatusBadge status={t.status} />
+                    {t.prompt}
+                  </span>
                 </span>{" "}
-                <span className="text-muted-fg line-clamp-2 text-sm leading-snug">{t.prompt}</span>{" "}
                 <LabelList labels={t.labels} />{" "}
                 {t.status === "failed" && t.failure && (
-                  <span className="text-failed text-xs">{translate(`failure.${t.failure}.title`)} </span>
+                  <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
                 )}
-                <span className="text-muted-fg flex items-center gap-2 text-xs">
-                  <AgentChip agent={t.agent} />{" "}
+                <span className="text-muted-fg flex items-center gap-2 ps-4 text-xs">
+                  <span className="shrink-0">{AGENT_LABEL[t.agent]}</span>{" "}
+                  {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
                   {t.parent_id && (
-                    <span className="inline-flex items-center gap-1">
+                    <span className="inline-flex shrink-0 items-center gap-1">
                       <CornerDownRightIcon aria-hidden className="size-3" />
                       {translate("sidebar.subtask")}
                     </span>
                   )}{" "}
-                  {t.turns > 1 && <span className="tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
+                  {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
                   <span className="ml-auto shrink-0 tabular-nums">
                     {isTerminal(t.status) ? relative(t.created_at, now) : duration(t, now)}
                   </span>

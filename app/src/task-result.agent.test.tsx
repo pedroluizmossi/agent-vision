@@ -66,8 +66,10 @@ test("o resultado é a última resposta do agent em destaque, sem repetir o text
   expect(within(result).getByText(task.summary!)).toBeTruthy();
   expect(screen.getAllByText(task.summary!)).toHaveLength(1);
   expect(within(result).getByRole("button", { name: "Copiar resultado" })).toBeTruthy();
-  // O título é só a função, sem maiúscula forçada em cada palavra.
-  expect(screen.getByRole("heading", { level: 1, name: "Revisor" }).className).not.toContain("capitalize");
+  // O título é o pedido; a função aparece ao lado, como detalhe.
+  const heading = screen.getByRole("heading", { level: 1, name: "revise o PR" });
+  expect(screen.getAllByRole("heading", { level: 1 })).toEqual([heading]);
+  expect(within(heading.closest("header")!).getByText("Revisor")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Ver resultado" }));
   await waitFor(() => expect(scroll).toHaveBeenCalled());

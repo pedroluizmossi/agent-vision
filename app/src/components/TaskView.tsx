@@ -145,8 +145,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className={cx("truncate text-xl font-semibold", !task.role && "text-muted-fg")}>
-                {task.role || t("task.noRole")}
+              <h1 title={task.prompt} className="line-clamp-2 max-w-full min-w-0 text-xl font-semibold break-words">
+                {task.prompt}
               </h1>
               <StatusBadge status={task.status} className="text-sm" />
               <PinButton task={task} />
@@ -157,6 +157,12 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             </div>
             <div className="text-muted-fg mt-1.5 flex flex-wrap items-center gap-2 text-sm">
               <AgentChip agent={task.agent} />
+              {task.role && (
+                <span className="capitalize">
+                  <span className="sr-only">{t("task.role")}: </span>
+                  {task.role}
+                </span>
+              )}
               <code className="font-mono text-xs">{shortId(task.id)}</code>
               <CopyButton text={task.prompt} label={t("task.copyPrompt")} />
               {task.retry_of && (
