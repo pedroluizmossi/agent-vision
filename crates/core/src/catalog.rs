@@ -221,6 +221,7 @@ fn omp_price(cost: &Value) -> Option<ModelPrice> {
         input: cost["input"].as_f64()?,
         output: cost["output"].as_f64()?,
         cached: cost["cacheRead"].as_f64().filter(|c| *c > 0.0),
+        cache_write: cost["cacheWrite"].as_f64().filter(|c| *c > 0.0),
     };
     (price.input > 0.0 || price.output > 0.0).then_some(price)
 }
@@ -259,7 +260,7 @@ pub fn builtin_openai_price(model: &str) -> Option<ModelPrice> {
     OPENAI_PRICES
         .iter()
         .find(|(id, ..)| *id == model)
-        .map(|&(_, input, cached, output)| ModelPrice { input, output, cached: Some(cached) })
+        .map(|&(_, input, cached, output)| ModelPrice { input, output, cached: Some(cached), cache_write: None })
 }
 
 #[cfg(test)]
@@ -290,13 +291,17 @@ mod tests {
             {"selector": "openai-codex/gpt-reserve", "provider": "openai-codex", "cost": {"input": 0, "output": 0}},
         ]}))
         .unwrap();
-        assert_eq!(codex_price_in(&models, "gpt-6.2-sol"), Some(ModelPrice { input: 2.0, output: 10.0, cached: Some(0.1) }));
+        assert_eq!(codex_price_in(&models, "gpt-6.2-sol"), Some(ModelPrice { input: 2.0, output: 10.0, cached: Some(0.1), cache_write: None }));
         assert_eq!(codex_price_in(&models, "gpt-reserve"), None);
-        assert_eq!(builtin_openai_price("gpt-6-luna"), Some(ModelPrice { input: 0.1, output: 0.5, cached: Some(0.01) }));
+        assert_eq!(builtin_openai_price("gpt-6-luna"), Some(ModelPrice { input: 0.1, output: 0.5, cached: Some(0.01), cache_write: None }));
         assert_eq!(builtin_openai_price("codex-auto-review"), None);
         // 1 M de entrada (800 mil do cache) e 100 mil de saída: 0,4 + 0,08 + 1,0.
-        let tokens = crate::model::TokenUsage { input: 1_000_000, output: 100_000, cached: 800_000 };
-        assert!((ModelPrice { input: 2.0, output: 10.0, cached: Some(0.1) }.cost(&tokens) - 1.48).abs() < 1e-9);
+        let tokens = crate::model::TokenUsage { input: 1_000_000, output: 100_000, cached: 800_000, cache_write: 0 };
+        assert!((ModelPrice { input: 2.0, output: 10.0, cached: Some(0.1), cache_write: None }.cost(&tokens) - 1.48).abs() < 1e-9);
+        // Claude: 100 mil gravados no cache a 6,25 e 900 mil lidos a 0,5; nada de entrada comum.
+        let claude = crate::model::TokenUsage { input: 1_000_000, output: 0, cached: 900_000, cache_write: 100_000 };
+        let price = ModelPrice { input: 5.0, output: 25.0, cached: Some(0.5), cache_write: Some(6.25) };
+        assert!((price.cost(&claude) - (0.625 + 0.45)).abs() < 1e-9);
     }
 
     #[test]

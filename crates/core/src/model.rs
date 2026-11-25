@@ -714,6 +714,9 @@ pub struct TokenUsage {
     /// Parte da entrada lida do cache (mais barata), quando a CLI informa.
     #[serde(default, skip_serializing_if = "no_tokens")]
     pub cached: u64,
+    /// Parte da entrada gravada no cache (no Claude, mais cara que a entrada comum).
+    #[serde(default, skip_serializing_if = "no_tokens")]
+    pub cache_write: u64,
 }
 
 fn no_tokens(n: &u64) -> bool {
@@ -728,6 +731,7 @@ impl std::ops::Add for TokenUsage {
             input: self.input + other.input,
             output: self.output + other.output,
             cached: self.cached + other.cached,
+            cache_write: self.cache_write + other.cache_write,
         }
     }
 }
@@ -740,14 +744,21 @@ pub struct ModelPrice {
     /// Entrada lida do cache. Sem ele, vale o preço da entrada.
     #[serde(default)]
     pub cached: Option<f64>,
+    /// Entrada gravada no cache. Sem ele, vale o preço da entrada.
+    #[serde(default)]
+    pub cache_write: Option<f64>,
 }
 
 impl ModelPrice {
     /// Custo dos tokens com este preço.
     pub fn cost(&self, tokens: &TokenUsage) -> f64 {
         let cached = tokens.cached.min(tokens.input);
-        let fresh = tokens.input - cached;
-        (fresh as f64 * self.input + cached as f64 * self.cached.unwrap_or(self.input) + tokens.output as f64 * self.output)
+        let written = tokens.cache_write.min(tokens.input - cached);
+        let fresh = tokens.input - cached - written;
+        (fresh as f64 * self.input
+            + cached as f64 * self.cached.unwrap_or(self.input)
+            + written as f64 * self.cache_write.unwrap_or(self.input)
+            + tokens.output as f64 * self.output)
             / 1_000_000.0
     }
 }
