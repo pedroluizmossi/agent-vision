@@ -2,6 +2,10 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { Separator } from "@ui-sdk/react/separator";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { CommsPanel } from "@/components/CommsPanel";
 import type { Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { OpenTerminalButton } from "@/components/OpenTerminalButton";
@@ -20,6 +24,8 @@ export function projectOfDir(projects: Project[] | undefined, cwd: string | null
   return projects.filter((p) => inside(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
 }
 
+type SessionViewMode = "conversation" | "comms";
+
 export function SessionView({ agent, sessionId }: { agent: string; sessionId: string }) {
   const { t, i18n } = useTranslation();
   const list = useProjectSessions();
@@ -31,6 +37,8 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const files = useProjectFiles(project);
   const { workspace: { filesOpen }, update } = files;
   const filesTrigger = useRef<HTMLButtonElement>(null);
+  const [storedView, setView] = usePersistentState<SessionViewMode>("av.sessionView", "conversation");
+  const view: SessionViewMode = storedView === "comms" ? "comms" : "conversation";
 
   if (!session) {
     const message = list.isLoading
@@ -45,7 +53,21 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const conversationView = (
     <div className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
-        <h2 className="text-sm font-semibold">{t("task.conversation")}</h2>
+        <h2 className="sr-only">{t(`session.view.${view}`)}</h2>
+        <SegmentedControl
+          aria-label={t("session.view")}
+          value={view}
+          onValueChange={(value) => value && setView(value as SessionViewMode)}
+          className="text-xs"
+        >
+          <SegmentedControlIndicator />
+          <SegmentedControlItem value="conversation">{t("session.view.conversation")}</SegmentedControlItem>
+          <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
+        </SegmentedControl>
+        <Separator decorative />
+        {view === "comms" ? (
+          <CommsPanel node={{ kind: "session", agent: session.agent, id: session.id }} />
+        ) : <>
         {conversation.isPending && <p role="status" className="text-muted-fg text-sm">{t("session.conversationLoading")}</p>}
         {conversation.isError && (
           <div className="flex flex-wrap items-center gap-3">
@@ -58,6 +80,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         {conversation.data && (conversation.data.length > 0
           ? <Transcript messages={conversation.data} running={false} showTechnical={false} />
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
+        </>}
       </div>
     </div>
   );

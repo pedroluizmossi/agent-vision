@@ -1,0 +1,140 @@
+import { useQuery } from "@tanstack/react-query";
+import { api, type AgentKind, type AgentMessage, type CommsTree, type MessageStatus, type NodeRef } from "@/api";
+
+/** Prefixo das consultas de comunicação; quem muda tarefas ou reindexa sessões invalida por ele. */
+export const COMMS_KEY = "comms";
+
+// As sessões mudam por fora do daemon (o indexador relê os arquivos de tempos em tempos), então
+// as consultas de sessão vencem sozinhas; as de tarefa também são invalidadas quando a árvore muda.
+const SESSION_STALE = 30_000;
+const SESSION_REFRESH = 60_000;
+
+export const nodeKey = (node: NodeRef) =>
+  node.kind === "task" ? `task:${node.id}` : `session:${node.agent}:${node.id}`;
+
+export const sameNode = (a: NodeRef | null | undefined, b: NodeRef | null | undefined) =>
+  !!a && !!b && nodeKey(a) === nodeKey(b);
+
+export function useCommsView(node: NodeRef) {
+  return useQuery({
+    queryKey: [COMMS_KEY, "view", nodeKey(node)],
+    queryFn: () => (node.kind === "task" ? api.taskComms(node.id) : api.sessionComms(node.agent, node.id)),
+    staleTime: node.kind === "session" ? SESSION_STALE : Infinity,
+    refetchInterval: node.kind === "session" ? SESSION_REFRESH : false,
+    retry: false,
+  });
+}
+
+export function useCommsTree(node: NodeRef, enabled = true) {
+  return useQuery({
+    queryKey: [COMMS_KEY, "tree", nodeKey(node)],
+    queryFn: () => api.commsTree(node),
+    staleTime: node.kind === "session" ? SESSION_STALE : Infinity,
+    refetchInterval: node.kind === "session" ? SESSION_REFRESH : false,
+    enabled,
+    retry: false,
+  });
+}
+
+export function useCommsPending(days: number) {
+  return useQuery({
+    queryKey: [COMMS_KEY, "pending", days],
+    queryFn: () => api.commsPending(days),
+    staleTime: SESSION_STALE,
+    refetchInterval: SESSION_REFRESH,
+    retry: false,
+  });
+}
+
+/** Horário que ordena a mensagem: o envio, ou a chegada quando só o destinatário foi visto. */
+export const messageTime = (m: AgentMessage) => m.sent_at ?? m.delivered_at ?? m.read_at;
+
+export function sortMessages(list: AgentMessage[]): AgentMessage[] {
+  return [...list].sort((a, b) => (messageTime(a) ?? "").localeCompare(messageTime(b) ?? "") || a.id.localeCompare(b.id));
+}
+
+export type Direction = "sent" | "received" | "other";
+
+/** Enviada ou recebida do ponto de vista de `node`; `other` entre dois outros nós da árvore. */
+export function direction(m: AgentMessage, node: NodeRef): Direction {
+  if (sameNode(m.from, node)) return "sent";
+  if (sameNode(m.to, node)) return "received";
+  return "other";
+}
+
+export type Stage = { stage: Exclude<MessageStatus, "failed">; at: string | null; reached: boolean };
+
+const RANK: Record<MessageStatus, number> = { failed: 0, sent: 1, delivered: 2, read: 3 };
+
+/** Etapas enviada → entregue → lida, com o horário de cada uma (quando a CLI gravou). */
+export function stages(m: AgentMessage): Stage[] {
+  const rank = RANK[m.status];
+  return [
+    { stage: "sent", at: m.sent_at, reached: rank >= 1 },
+    { stage: "delivered", at: m.delivered_at, reached: rank >= 2 },
+    { stage: "read", at: m.read_at, reached: rank >= 3 },
+  ];
+}
+
+/** Por que uma mensagem precisa de atenção: falhou, não chegou, ou chegou e ninguém leu. */
+export type PendingReason = "failed" | "undelivered" | "unread";
+
+export function pendingReason(m: AgentMessage): PendingReason | null {
+  if (m.status === "failed") return "failed";
+  if (m.status === "sent") return "undelivered";
+  if (m.status === "delivered" && !m.read_at) return "unread";
+  return null;
+}
+
+/** Nó da árvore montada a partir da lista em largura de `GET /comms/tree`. */
+export interface CommsTreeItem {
+  node: NodeRef;
+  key: string;
+  label: string | null;
+  /** Mensagens enviadas ou recebidas por este nó dentro da árvore. */
+  messages: number;
+  children: CommsTreeItem[];
+}
+
+/**
+ * Monta a árvore aninhada. Nós cujo pai não veio na lista (árvore cortada) ficam na raiz, para
+ * não sumirem; a raiz é o `root` da resposta, ou o primeiro nó.
+ */
+export function buildCommsTree(tree: CommsTree): CommsTreeItem | null {
+  if (tree.nodes.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const m of tree.messages) {
+    const ends = new Set([m.from, m.to].filter((n): n is NodeRef => !!n).map(nodeKey));
+    for (const key of ends) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const items = new Map<string, CommsTreeItem>();
+  for (const n of tree.nodes) {
+    const key = nodeKey(n.node);
+    if (!items.has(key)) items.set(key, { node: n.node, key, label: n.label, messages: counts.get(key) ?? 0, children: [] });
+  }
+  const rootKey = items.has(nodeKey(tree.root)) ? nodeKey(tree.root) : nodeKey(tree.nodes[0].node);
+  const root = items.get(rootKey)!;
+  const placed = new Set([rootKey]);
+  for (const n of tree.nodes) {
+    const key = nodeKey(n.node);
+    if (placed.has(key)) continue;
+    placed.add(key);
+    const parent = (n.parent && items.get(nodeKey(n.parent))) || root;
+    parent.children.push(items.get(key)!);
+  }
+  return root;
+}
+
+export function treeBranches(item: CommsTreeItem): string[] {
+  if (item.children.length === 0) return [];
+  return [item.key, ...item.children.flatMap(treeBranches)];
+}
+
+export function treeSize(item: CommsTreeItem): number {
+  return 1 + item.children.reduce((sum, child) => sum + treeSize(child), 0);
+}
+
+/** Agent de um nó: o da sessão, ou o da tarefa quando ela está entre as conhecidas. */
+export function nodeAgent(node: NodeRef, taskAgents?: ReadonlyMap<string, AgentKind>): AgentKind | null {
+  return node.kind === "session" ? node.agent : (taskAgents?.get(node.id) ?? null);
+}

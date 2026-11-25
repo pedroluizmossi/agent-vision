@@ -530,6 +530,71 @@ export interface ActiveSession {
   last_event_at: string;
 }
 
+/** Sessão local de uma CLI ou tarefa do av (`NodeRef` em `comms/mod.rs`). */
+export type NodeRef =
+  | { kind: "session"; agent: AgentKind; id: string }
+  | { kind: "task"; id: string };
+
+/** O que se sabe do texto: `encrypted` é o Codex, que grava cifrado o que o pai manda ao filho. */
+export type CommsContent = "text" | "encrypted" | "missing";
+/** `exact` pela chave nativa ou pelo banco do av; `inferred` por texto e horário; `unresolved` só uma ponta. */
+export type CommsConfidence = "exact" | "inferred" | "unresolved";
+export type LinkKind = "subagent" | "delegate" | "worker";
+export type MessageStatus = "failed" | "sent" | "delivered" | "read";
+
+/** Ligação pai → filho (`AgentLink`); `child` nulo quando o filho ainda não foi indexado. */
+export interface AgentLink {
+  parent: NodeRef;
+  child: NodeRef | null;
+  kind: LinkKind;
+  confidence: CommsConfidence;
+  label: string | null;
+  agent_type: string | null;
+  prompt: string | null;
+  prompt_state: CommsContent;
+  created_at: string | null;
+}
+
+/** Mensagem entre agents (`AgentMessage`); `handback` é o relatório final de um subagente ao pai. */
+export interface AgentMessage {
+  id: string;
+  from: NodeRef | null;
+  from_name: string | null;
+  to: NodeRef | null;
+  to_name: string | null;
+  body: string | null;
+  content: CommsContent;
+  status: MessageStatus;
+  confidence: CommsConfidence;
+  handback: boolean;
+  sent_at: string | null;
+  delivered_at: string | null;
+  read_at: string | null;
+}
+
+/** `GET /sessions/{agent}/{id}/comms` e `GET /tasks/{id}/comms`. */
+export interface CommsView {
+  node: NodeRef;
+  parents: AgentLink[];
+  children: AgentLink[];
+  messages: AgentMessage[];
+}
+
+export interface CommsTreeNode {
+  node: NodeRef;
+  parent: NodeRef | null;
+  label: string | null;
+  depth: number;
+}
+
+/** `GET /comms/tree`: nós em largura a partir da raiz e as mensagens entre eles. */
+export interface CommsTree {
+  root: NodeRef;
+  nodes: CommsTreeNode[];
+  messages: AgentMessage[];
+  truncated: boolean;
+}
+
 /** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */
 export interface WebhookSettings {
   enabled: boolean;
@@ -959,6 +1024,13 @@ export const api = {
     request<SessionStats>(`/sessions/${agent}/${encodeURIComponent(id)}/stats`),
   activeSessions: (minutes = 5) => request<ActiveSession[]>(`/sessions/active?minutes=${minutes}`),
   scanSessions: () => request<{ files: number; updated: number }>("/sessions/scan", { method: "POST" }),
+  sessionComms: (agent: AgentKind, id: string) =>
+    request<CommsView>(`/sessions/${agent}/${encodeURIComponent(id)}/comms`),
+  taskComms: (id: string) => request<CommsView>(`/tasks/${id}/comms`),
+  commsTree: (node: NodeRef) =>
+    request<CommsTree>(`/comms/tree?${new URLSearchParams(node.kind === "task" ? { task: node.id } : { agent: node.agent, id: node.id })}`),
+  /** Mensagens que saíram e não chegaram (ou falharam) nos últimos `days` dias. */
+  commsPending: (days = 7) => request<AgentMessage[]>(`/comms/pending?days=${days}`),
   sessionConversation: (agent: AgentKind, id: string) =>
     request<ConversationEvent[]>(`/sessions/${agent}/${encodeURIComponent(id)}`),
   /** Busca de texto nas sessões locais (títulos e mensagens), mais recentes primeiro. */
