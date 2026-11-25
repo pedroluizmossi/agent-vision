@@ -1279,11 +1279,14 @@ impl Store {
         Ok(out)
     }
 
-    /// Uso de cada sessão por modelo; `only` restringe a uma sessão.
+    /// Uso de cada sessão por modelo; `only` restringe a uma sessão. Na lista, o uso dos filhos soma
+    /// no pai; uma sessão filha pedida sozinha traz o próprio uso (e o dos filhos dela).
     pub fn session_stat_rows(&self, only: Option<(AgentKind, &str)>) -> anyhow::Result<Vec<SessionStatRow>> {
         let conn = self.read();
-        let mut sql = String::from(
-            "SELECT u.agent, COALESCE(f.parent, u.id), u.model, SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
+        // `?2` é o id pedido: a sessão e os filhos diretos dela somam nele.
+        let owner = if only.is_some() { "?2" } else { "COALESCE(f.parent, u.id)" };
+        let mut sql = format!(
+            "SELECT u.agent, {owner}, u.model, SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
                     TOTAL(u.cost), MAX(u.has_cost), json_extract(f.state, '$.plan'),
                     SUM(u.messages), SUM(u.tool_calls), SUM(u.tool_errors), MIN(u.first_at), MAX(u.last_at)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
@@ -1291,12 +1294,12 @@ impl Store {
         );
         let mut args: Vec<Value> = Vec::new();
         if let Some((agent, id)) = only {
-            sql.push_str(" AND u.agent = ? AND COALESCE(f.parent, u.id) = ?");
+            sql.push_str(" AND u.agent = ?1 AND (u.id = ?2 OR f.parent = ?2)");
             args.push(agent.as_str().to_owned().into());
             args.push(id.to_owned().into());
         }
         // O uso dos subagentes soma na sessão que os criou.
-        sql.push_str(" GROUP BY u.agent, COALESCE(f.parent, u.id), u.model");
+        sql.push_str(&format!(" GROUP BY u.agent, {owner}, u.model"));
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(args), |r| {
             Ok((
