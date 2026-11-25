@@ -13,7 +13,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon } from "lucide-react";
+import { BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable";
 import { DAEMON_ADDR } from "@/api";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -51,8 +51,11 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { layoutStorage } from "@/lib/layout";
+import { panel, usePanel } from "@/lib/bottom-panel";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
+// O painel puxa o xterm (terminais): só carrega quando abre.
+const BottomPanel = lazy(() => import("@/components/BottomPanel").then((m) => ({ default: m.BottomPanel })));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
 const SearchView = lazyScreen(() => import("@/components/SearchView").then((m) => m.SearchView));
 const CompareView = lazyScreen(() => import("@/components/CompareView").then((m) => m.CompareView));
@@ -110,6 +113,23 @@ function AppShell() {
     setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL));
   };
   useCommand("toggle-sidebar", toggleSidebar);
+  const panelState = usePanel();
+  const fullscreen = panelState.open && panelState.maximized;
+  const docked = panelState.open && !panelState.maximized;
+  useCommand("toggle-panel", panel.toggle);
+  useCommand("new-chat", panel.newChat);
+  // Ctrl+J (⌘J no Mac) abre e fecha o painel, até com o foco num campo ou no terminal.
+  // Desligar os atalhos nas preferências desliga este também.
+  useEffect(() => {
+    if (!settings.keyboardShortcuts) return;
+    const listener = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "j") return;
+      event.preventDefault();
+      panel.toggle();
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [settings.keyboardShortcuts]);
   const completed = counts?.completed ?? 0;
   const failed = counts?.failed ?? 0;
 
@@ -156,6 +176,25 @@ function AppShell() {
         </div>
         <div className="ml-auto flex items-center gap-3">
           <ConnectionIndicator connection={connection} />
+          <Button
+            aria-label={t("panel.fullscreen")}
+            title={t("panel.fullscreenHint")}
+            aria-pressed={fullscreen}
+            onClick={panel.toggleFullscreen}
+            className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg gap-1.5 border-transparent bg-transparent px-2 shadow-none"
+          >
+            <SquareTerminalIcon aria-hidden />
+            <span className="hidden text-sm lg:inline">{t("panel.consoleLabel")}</span>
+          </Button>
+          <Button
+            aria-label={t("panel.toggle")}
+            title={t("panel.toggleHint")}
+            aria-pressed={docked}
+            onClick={panel.toggle}
+            className="text-muted-fg border-transparent bg-transparent px-1.5 shadow-none aria-pressed:text-fg"
+          >
+            <PanelBottomIcon aria-hidden />
+          </Button>
           <DndButton />
           <CommandPalette keyboardShortcuts={settings.keyboardShortcuts} />
           <SettingsDialog settings={settings} onPreview={setPreview} onSave={(next) => {
@@ -213,7 +252,31 @@ function AppShell() {
               minSize={wide ? "320px" : 25}
               className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0"
             >
-              <Outlet />
+              {docked ? (
+                <Resizable orientation="vertical" autoSaveId="bottom-panel" storage={layoutStorage} className="min-h-0 rounded-none border-0">
+                  <ResizablePanel id="main" minSize={20} className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0">
+                    <Outlet />
+                  </ResizablePanel>
+                  <ResizableHandle aria-label={t("panel.resize")} />
+                  <ResizablePanel id="panel" defaultSize={35} minSize={12} className="min-h-0 min-w-0 p-0">
+                    <Suspense fallback={null}>
+                      <BottomPanel />
+                    </Suspense>
+                  </ResizablePanel>
+                </Resizable>
+              ) : fullscreen ? (
+                <>
+                  {/* Em tela cheia o painel toma o lugar da tela atual, que continua montada e escondida. */}
+                  <div hidden inert className="hidden">
+                    <Outlet />
+                  </div>
+                  <Suspense fallback={null}>
+                    <BottomPanel />
+                  </Suspense>
+                </>
+              ) : (
+                <Outlet />
+              )}
             </ResizablePanel>
           </Resizable>
         </TaskWorkspaceProvider>

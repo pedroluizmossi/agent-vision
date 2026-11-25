@@ -1,6 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-export function usePersistentState<T>(key: string, initial: T) {
+const write = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Armazenamento indisponível (janela privada): segue só em memória.
+  }
+};
+
+/** `delayMs` adia a gravação (ex.: rascunho digitado); o último valor é gravado ao desmontar. */
+export function usePersistentState<T>(key: string, initial: T, delayMs = 0) {
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = localStorage.getItem(key);
@@ -9,12 +18,24 @@ export function usePersistentState<T>(key: string, initial: T) {
       return initial;
     }
   });
+  const pending = useRef<{ key: string; value: T } | null>(null);
   useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // Armazenamento indisponível (janela privada): segue só em memória.
+    if (delayMs <= 0) {
+      write(key, value);
+      return;
     }
-  }, [key, value]);
+    pending.current = { key, value };
+    const id = setTimeout(() => {
+      write(key, value);
+      pending.current = null;
+    }, delayMs);
+    return () => clearTimeout(id);
+  }, [key, value, delayMs]);
+  useEffect(
+    () => () => {
+      if (pending.current) write(pending.current.key, pending.current.value);
+    },
+    [],
+  );
   return [value, setValue] as const;
 }

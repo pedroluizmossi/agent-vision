@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { RotateCcwIcon, XIcon } from "lucide-react";
+import { RotateCcwIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -40,7 +40,7 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
   const reopen = useOpenTerminal();
   const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
   const [exitCode, setExitCode] = useState(terminal.exit_code);
-  const label = t("terminal.title", { agent: AGENT_LABEL[terminal.agent] });
+  const label = terminal.agent ? t("terminal.title", { agent: AGENT_LABEL[terminal.agent] }) : t("terminal.shellTitle");
 
   return (
     <section
@@ -49,7 +49,7 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
     >
       <header className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 md:px-8">
         <h1 id="terminal-title" className="sr-only">{label}</h1>
-        <AgentChip agent={terminal.agent} />
+        {terminal.agent ? <AgentChip agent={terminal.agent} /> : <SquareTerminalIcon aria-hidden className="text-muted-fg size-4" />}
         <code className="text-muted-fg min-w-0 truncate font-mono text-xs" title={terminal.cwd}>
           {terminal.cwd}
         </code>
@@ -92,7 +92,7 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
   );
 }
 
-function TerminalScreen({
+export function TerminalScreen({
   id,
   label,
   onExit,

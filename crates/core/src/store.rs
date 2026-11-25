@@ -2,11 +2,13 @@
 //! colunas extras só para o que precisa de índice/ordenação.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
 use crate::estimate::EstimateSample;
@@ -29,12 +31,16 @@ pub struct StoreFilter {
     pub since: Option<DateTime<Utc>>,
     /// Só tarefas com esta etiqueta (já normalizada).
     pub label: Option<String>,
+    /// `Some(false)`: sem os chats do painel; `Some(true)`: só eles.
+    pub chat: Option<bool>,
 }
 
 impl StoreFilter {
     /// Acrescenta as condições como `AND ...`. `columns` inclui `status` e `review`.
     fn push_where(&self, sql: &mut String, args: &mut Vec<Value>, columns: bool) {
-        // `cwd` igual à pasta ou dentro dela, sem LIKE (caminhos podem ter `%` e `_`).
+        // `cwd` igual à pasta ou dentro dela, sem LIKE (caminhos podem ter `%` e `_`). O intervalo
+        // [`pasta/`, `pasta0`) é tudo que começa com `pasta/` ('0' vem logo depois de '/'), e
+        // deixa o SQLite usar o índice `tasks_cwd`.
         let mut path_clause = |sql: &mut String, path: &str| {
             let path = path.trim_end_matches('/');
             if path.is_empty() {
@@ -42,12 +48,11 @@ impl StoreFilter {
                 return;
             }
             sql.push_str(
-                "(json_extract(data, '$.cwd') = ? OR substr(json_extract(data, '$.cwd'), 1, ?) = ?)",
+                "(json_extract(data, '$.cwd') = ? OR (json_extract(data, '$.cwd') >= ? AND json_extract(data, '$.cwd') < ?))",
             );
-            let prefix = format!("{path}/");
             args.push(path.to_owned().into());
-            args.push((prefix.chars().count() as i64).into());
-            args.push(prefix.into());
+            args.push(format!("{path}/").into());
+            args.push(format!("{path}0").into());
         };
         if let Some(path) = &self.within {
             sql.push_str(" AND ");
@@ -72,6 +77,10 @@ impl StoreFilter {
                 " AND EXISTS (SELECT 1 FROM json_each(ifnull(json_extract(data, '$.labels'), '[]')) WHERE value = ?)",
             );
             args.push(label.clone().into());
+        }
+        if let Some(chat) = self.chat {
+            sql.push_str(" AND ifnull(json_extract(data, '$.chat'), 0) = ?");
+            args.push(i64::from(chat).into());
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
@@ -168,8 +177,18 @@ pub fn fts_query(text: &str) -> Option<String> {
 pub const MARK_START: char = '\u{2}';
 pub const MARK_END: char = '\u{3}';
 
+/// Conexões só de leitura abertas ao lado da de escrita.
+const READERS: usize = 4;
+/// Quanto uma conexão espera um lock do SQLite antes de desistir com `SQLITE_BUSY`.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
 pub struct Store {
+    /// A única conexão que grava.
     conn: Mutex<Connection>,
+    /// Com WAL, leituras rodam em paralelo com a gravação; sem elas, uma busca ou um relatório
+    /// longo segura a gravação dos eventos. Vazio no banco em memória, que não é compartilhado.
+    readers: Vec<Mutex<Connection>>,
+    next_reader: AtomicUsize,
 }
 
 impl Store {
@@ -177,7 +196,14 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        Self::init(Connection::open(path)?)
+        let mut store = Self::init(Connection::open(path)?)?;
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI;
+        for _ in 0..READERS {
+            let reader = Connection::open_with_flags(path, flags)?;
+            reader.busy_timeout(BUSY_TIMEOUT)?;
+            store.readers.push(Mutex::new(reader));
+        }
+        Ok(store)
     }
 
     pub fn in_memory() -> anyhow::Result<Self> {
@@ -185,6 +211,7 @@ impl Store {
     }
 
     fn init(conn: Connection) -> anyhow::Result<Self> {
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
@@ -196,6 +223,9 @@ impl Store {
              );
              CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at);
              CREATE INDEX IF NOT EXISTS tasks_root ON tasks(json_extract(data, '$.root_id'));
+             CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status);
+             CREATE INDEX IF NOT EXISTS tasks_cwd ON tasks(json_extract(data, '$.cwd'));
+             CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE TABLE IF NOT EXISTS events (
                  task_id TEXT NOT NULL,
                  seq     INTEGER NOT NULL,
@@ -220,16 +250,70 @@ impl Store {
              CREATE TABLE IF NOT EXISTS settings (
                  key  TEXT PRIMARY KEY,
                  data TEXT NOT NULL
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS session_files (
+                 agent   TEXT NOT NULL,
+                 id      TEXT NOT NULL,
+                 path    TEXT NOT NULL,
+                 cwd     TEXT,
+                 title   TEXT,
+                 size    INTEGER NOT NULL,
+                 mtime   INTEGER NOT NULL,
+                 offset  INTEGER NOT NULL,
+                 state   TEXT NOT NULL,
+                 skipped INTEGER NOT NULL DEFAULT 0,
+                 PRIMARY KEY (agent, id)
+             );
+             CREATE INDEX IF NOT EXISTS session_files_mtime ON session_files(mtime);
+             CREATE TABLE IF NOT EXISTS session_usage (
+                 agent       TEXT NOT NULL,
+                 id          TEXT NOT NULL,
+                 hour        TEXT NOT NULL,
+                 model       TEXT NOT NULL,
+                 input       INTEGER NOT NULL,
+                 output      INTEGER NOT NULL,
+                 cached      INTEGER NOT NULL,
+                 cache_write INTEGER NOT NULL,
+                 cost        REAL NOT NULL,
+                 has_cost    INTEGER NOT NULL,
+                 messages    INTEGER NOT NULL,
+                 tool_calls  INTEGER NOT NULL,
+                 tool_errors INTEGER NOT NULL,
+                 first_at    TEXT,
+                 last_at     TEXT,
+                 PRIMARY KEY (agent, id, hour, model)
+             );
+             CREATE INDEX IF NOT EXISTS session_usage_hour ON session_usage(hour);",
         )?;
         init_search(&conn)?;
+        // Atualiza as estatísticas que o planejador usa para escolher os índices.
+        conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
             conn: Mutex::new(conn),
+            readers: Vec::new(),
+            next_reader: AtomicUsize::new(0),
         })
     }
 
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+    fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Uma conexão de leitura livre (ou a próxima da fila, se todas estiverem ocupadas).
+    fn read(&self) -> MutexGuard<'_, Connection> {
+        if self.readers.is_empty() {
+            return self.conn();
+        }
+        let start = self.next_reader.fetch_add(1, Ordering::Relaxed);
+        let n = self.readers.len();
+        for i in 0..n {
+            match self.readers[(start + i) % n].try_lock() {
+                Ok(guard) => return guard,
+                Err(std::sync::TryLockError::Poisoned(p)) => return p.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => {}
+            }
+        }
+        self.readers[start % n].lock().unwrap_or_else(|p| p.into_inner())
     }
 
     pub fn save_task(&self, task: &Task) -> anyhow::Result<()> {
@@ -248,7 +332,7 @@ impl Store {
 
     pub fn get_task(&self, id: Uuid) -> anyhow::Result<Option<Task>> {
         let data: Option<String> = self
-            .conn()
+            .read()
             .query_row(
                 "SELECT data FROM tasks WHERE id = ?1",
                 [id.to_string()],
@@ -265,7 +349,7 @@ impl Store {
         before: Option<&Task>,
         filter: &StoreFilter,
     ) -> anyhow::Result<Vec<Task>> {
-        let conn = self.conn();
+        let conn = self.read();
         let (created, id) = match before {
             Some(t) => (t.created_at.to_rfc3339(), t.id.to_string()),
             // Maior que qualquer data RFC 3339.
@@ -284,7 +368,7 @@ impl Store {
     /// Contagem por status do que o filtro deixa passar; `status` e `review` do filtro são ignorados.
     /// Chamadas de ferramenta por agent nas tarefas criadas a partir de `since`, das mais usadas.
     pub fn tool_usage(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<ToolUsage>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT json_extract(t.data, '$.agent'), json_extract(e.data, '$.name'), COUNT(*), COUNT(DISTINCT e.task_id)
              FROM events e JOIN tasks t ON t.id = e.task_id
@@ -309,7 +393,7 @@ impl Store {
 
     /// Tarefas, falhas e custo por preset desde `since`.
     pub fn preset_usage(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<crate::model::PresetUsage>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT json_extract(data, '$.preset_id'), COUNT(*), SUM(status = 'failed'), TOTAL(json_extract(data, '$.cost_usd'))
              FROM tasks
@@ -333,7 +417,7 @@ impl Store {
         if commits.is_empty() {
             return Ok(Vec::new());
         }
-        let conn = self.conn();
+        let conn = self.read();
         let marks = vec!["?"; commits.len()].join(",");
         let mut stmt = conn.prepare(&format!(
             "SELECT data FROM tasks WHERE json_extract(data, '$.worktree.commit') IN ({marks})"
@@ -344,7 +428,7 @@ impl Store {
 
     /// Custo somado das tarefas criadas a partir de `since`.
     pub fn cost_since(&self, since: DateTime<Utc>) -> anyhow::Result<f64> {
-        Ok(self.conn().query_row(
+        Ok(self.read().query_row(
             "SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)",
             [since.to_rfc3339()],
             |r| r.get(0),
@@ -354,7 +438,7 @@ impl Store {
     /// Custo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas).
     pub fn cost_since_in(&self, since: DateTime<Utc>, root: &str) -> anyhow::Result<f64> {
         let root = root.trim_end_matches('/');
-        Ok(self.conn().query_row(
+        Ok(self.read().query_row(
             "SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)
              AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?2) + 1) = ?2 || '/')",
             rusqlite::params![since.to_rfc3339(), root],
@@ -373,7 +457,7 @@ impl Store {
         preset_id: Option<Uuid>,
         limit: usize,
     ) -> anyhow::Result<Vec<EstimateSample>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut sql = String::from(
             "SELECT status = 'completed',
                     json_extract(data, '$.cost_usd'),
@@ -414,7 +498,7 @@ impl Store {
     /// Uso por dia (no fuso `tz_offset_minutes` em relação ao UTC), agent, modelo e pasta, das
     /// tarefas criadas a partir de `since`.
     pub fn usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<UsageRow>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT date(created_at, ?1) AS day,
                     json_extract(data, '$.agent') AS agent,
@@ -426,7 +510,8 @@ impl Store {
                     TOTAL(MAX(0, (julianday(json_extract(data, '$.finished_at'))
                                 - julianday(json_extract(data, '$.started_at'))) * 86400)),
                     TOTAL(json_extract(data, '$.tokens.input')),
-                    TOTAL(json_extract(data, '$.tokens.output'))
+                    TOTAL(json_extract(data, '$.tokens.output')),
+                    TOTAL(json_extract(data, '$.api_equivalent_usd'))
              FROM tasks
              WHERE julianday(created_at) >= julianday(?2)
              GROUP BY day, agent, model, cwd
@@ -445,11 +530,12 @@ impl Store {
                 r.get::<_, f64>(7)?,
                 r.get::<_, f64>(8)?,
                 r.get::<_, f64>(9)?,
+                r.get::<_, f64>(10)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out) = row?;
+            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd) = row?;
             // Agent desconhecido (banco de uma versão mais nova): fica de fora.
             let Ok(agent) = serde_json::from_value::<AgentKind>(serde_json::Value::String(agent)) else {
                 continue;
@@ -465,13 +551,15 @@ impl Store {
                 duration_s,
                 tokens_in: tokens_in as u64,
                 tokens_out: tokens_out as u64,
+                api_equivalent_usd,
+                source: crate::model::UsageSource::Task,
             });
         }
         Ok(out)
     }
 
     pub fn task_counts(&self, filter: &StoreFilter) -> anyhow::Result<TaskCounts> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut sql = format!("SELECT status, COUNT(*), TOTAL({IN_REVIEW}) FROM tasks WHERE 1");
         let mut args = Vec::new();
         filter.push_where(&mut sql, &mut args, false);
@@ -501,7 +589,7 @@ impl Store {
 
     /// Etiquetas em uso e quantas tarefas têm cada uma, das mais usadas às menos usadas.
     pub fn labels(&self) -> anyhow::Result<Vec<LabelCount>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT l.value, COUNT(*) FROM tasks, json_each(ifnull(json_extract(tasks.data, '$.labels'), '[]')) AS l
              GROUP BY l.value ORDER BY COUNT(*) DESC, l.value",
@@ -515,7 +603,7 @@ impl Store {
     /// Tarefas do usuário (sem pai) encerradas antes de `before`. As que aguardam revisão só
     /// entram com `include_review`.
     pub fn prune_candidates(&self, before: DateTime<Utc>, include_review: bool) -> anyhow::Result<Vec<Task>> {
-        let conn = self.conn();
+        let conn = self.read();
         let review = if include_review { String::new() } else { format!(" AND NOT {IN_REVIEW}") };
         let mut stmt = conn.prepare(&format!(
             "SELECT data FROM tasks
@@ -558,7 +646,7 @@ impl Store {
     /// Configuração guardada em JSON sob `key`; `None` se nunca foi salva.
     pub fn setting(&self, key: &str) -> anyhow::Result<Option<String>> {
         Ok(self
-            .conn()
+            .read()
             .query_row("SELECT data FROM settings WHERE key = ?1", [key], |r| r.get(0))
             .optional()?)
     }
@@ -572,7 +660,7 @@ impl Store {
     }
 
     pub fn list_projects(&self) -> anyhow::Result<Vec<Project>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT data FROM projects ORDER BY path")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
@@ -583,7 +671,7 @@ impl Store {
     }
 
     pub fn list_presets(&self) -> anyhow::Result<Vec<Preset>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT data FROM presets ORDER BY name COLLATE NOCASE")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
@@ -610,7 +698,7 @@ impl Store {
     }
 
     pub fn list_templates(&self) -> anyhow::Result<Vec<TaskTemplate>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT data FROM templates ORDER BY name COLLATE NOCASE")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
@@ -647,7 +735,7 @@ impl Store {
 
     /// A raiz e todas as tarefas delegadas a partir dela, das mais antigas para as mais novas.
     pub fn tree(&self, root: Uuid) -> anyhow::Result<Vec<Task>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT data FROM tasks WHERE id = ?1 OR json_extract(data, '$.root_id') = ?1
              ORDER BY created_at, id",
@@ -657,7 +745,7 @@ impl Store {
     }
 
     pub fn tasks_with_status(&self, status: TaskStatus) -> anyhow::Result<Vec<Task>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT data FROM tasks WHERE status = ?1")?;
         let rows = stmt.query_map([status.as_str()], |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
@@ -665,7 +753,7 @@ impl Store {
 
     /// Tarefas cuja worktree ainda existe, das mais antigas às mais novas.
     pub fn tasks_with_open_worktree(&self) -> anyhow::Result<Vec<Task>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT data FROM tasks WHERE json_extract(data, '$.worktree.state') = 'active' ORDER BY created_at",
         )?;
@@ -679,7 +767,7 @@ impl Store {
         let Some(query) = fts_query(text) else {
             return Ok(Vec::new());
         };
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?2, ?3, '…', 16), t.data
              FROM search s JOIN tasks t ON t.id = s.task_id
@@ -718,19 +806,36 @@ impl Store {
     }
 
     pub fn append_event(&self, event: &TaskEvent) -> anyhow::Result<()> {
-        self.conn().execute(
-            "INSERT OR REPLACE INTO events (task_id, seq, data) VALUES (?1, ?2, ?3)",
-            params![
-                event.task_id.to_string(),
-                event.seq as i64,
-                serde_json::to_string(event)?
-            ],
-        )?;
+        self.append_events(std::slice::from_ref(event))
+    }
+
+    /// Grava vários eventos numa transação só (um único fsync do WAL).
+    pub fn append_events(&self, events: &[TaskEvent]) -> anyhow::Result<()> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached("INSERT OR REPLACE INTO events (task_id, seq, data) VALUES (?1, ?2, ?3)")?;
+            for event in events {
+                stmt.execute(params![event.task_id.to_string(), event.seq as i64, serde_json::to_string(event)?])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
+    /// Tamanho do arquivo do banco (páginas × tamanho), sem o WAL.
+    pub fn size_bytes(&self) -> anyhow::Result<u64> {
+        let conn = self.read();
+        let pages: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+        let size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+        Ok((pages * size) as u64)
+    }
+
     pub fn last_seq(&self, task_id: Uuid) -> anyhow::Result<u64> {
-        let seq: Option<i64> = self.conn().query_row(
+        let seq: Option<i64> = self.read().query_row(
             "SELECT MAX(seq) FROM events WHERE task_id = ?1",
             [task_id.to_string()],
             |r| r.get(0),
@@ -740,7 +845,7 @@ impl Store {
 
     /// Os últimos `n` eventos, em ordem.
     pub fn tail_events(&self, task_id: Uuid, n: usize) -> anyhow::Result<Vec<TaskEvent>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT data FROM (SELECT seq, data FROM events WHERE task_id = ?1 ORDER BY seq DESC LIMIT ?2)
              ORDER BY seq",
@@ -751,7 +856,7 @@ impl Store {
 
     /// Eventos com `seq > after`, em ordem.
     pub fn events(&self, task_id: Uuid, after: Option<u64>) -> anyhow::Result<Vec<TaskEvent>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT data FROM events WHERE task_id = ?1 AND seq > ?2 ORDER BY seq",
         )?;
@@ -760,6 +865,285 @@ impl Store {
             r.get::<_, String>(0)
         })?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+}
+
+/// Arquivo de sessão já visto pelo indexador.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionFile {
+    pub path: String,
+    pub size: u64,
+    pub mtime: i64,
+    pub offset: u64,
+    pub state: crate::session_stats::ParseState,
+    /// Sessão de uma tarefa do av: já conta como tarefa.
+    pub skipped: bool,
+}
+
+/// Uso das sessões agregado por dia, agent, modelo e pasta (ainda sem preço).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionUsageRow {
+    pub day: String,
+    pub agent: AgentKind,
+    pub model: String,
+    pub cwd: String,
+    pub sessions: u64,
+    pub tokens: crate::model::TokenUsage,
+    /// Custo gravado pela CLI, quando `has_cost`.
+    pub cost: f64,
+    pub has_cost: bool,
+    pub plan: Option<String>,
+    pub duration_s: f64,
+}
+
+/// Uso de uma sessão num modelo (ainda sem preço).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionStatRow {
+    pub agent: AgentKind,
+    pub id: String,
+    pub model: String,
+    pub tokens: crate::model::TokenUsage,
+    pub cost: f64,
+    pub has_cost: bool,
+    pub plan: Option<String>,
+    pub messages: u64,
+    pub tool_calls: u64,
+    pub tool_errors: u64,
+    pub first_at: Option<DateTime<Utc>>,
+    pub last_at: Option<DateTime<Utc>>,
+}
+
+fn agent_of(text: &str) -> Option<AgentKind> {
+    serde_json::from_value(serde_json::Value::String(text.to_owned())).ok()
+}
+
+fn utc(text: Option<String>) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(&text?).ok().map(|t| t.with_timezone(&Utc))
+}
+
+impl Store {
+    pub fn session_file(&self, agent: AgentKind, id: &str) -> anyhow::Result<Option<SessionFile>> {
+        let conn = self.read();
+        let row = conn
+            .query_row(
+                "SELECT path, size, mtime, offset, state, skipped FROM session_files WHERE agent = ?1 AND id = ?2",
+                params![agent.as_str(), id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?, r.get::<_, bool>(5)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(path, size, mtime, offset, state, skipped)| SessionFile {
+            path,
+            size: size as u64,
+            mtime,
+            offset: offset as u64,
+            state: serde_json::from_str(&state).unwrap_or_default(),
+            skipped,
+        }))
+    }
+
+    /// Grava o trecho lido de uma sessão numa transação: soma os baldes e avança a posição. Com
+    /// `reset`, apaga o que havia da sessão antes (arquivo novo, trocado ou que encolheu).
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_session_chunk(
+        &self,
+        agent: AgentKind,
+        id: &str,
+        cwd: Option<&str>,
+        title: Option<&str>,
+        file: &SessionFile,
+        reset: bool,
+        buckets: &std::collections::HashMap<(String, String), crate::session_stats::UsageBucket>,
+    ) -> anyhow::Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        if reset || file.skipped {
+            tx.execute("DELETE FROM session_usage WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
+        }
+        if !file.skipped {
+            let mut upsert = tx.prepare_cached(
+                "INSERT INTO session_usage (agent, id, hour, model, input, output, cached, cache_write, cost, has_cost,
+                                            messages, tool_calls, tool_errors, first_at, last_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                 ON CONFLICT(agent, id, hour, model) DO UPDATE SET
+                     input = input + excluded.input, output = output + excluded.output,
+                     cached = cached + excluded.cached, cache_write = cache_write + excluded.cache_write,
+                     cost = cost + excluded.cost, has_cost = has_cost OR excluded.has_cost,
+                     messages = messages + excluded.messages, tool_calls = tool_calls + excluded.tool_calls,
+                     tool_errors = tool_errors + excluded.tool_errors,
+                     first_at = MIN(COALESCE(first_at, excluded.first_at), COALESCE(excluded.first_at, first_at)),
+                     last_at = MAX(COALESCE(last_at, excluded.last_at), COALESCE(excluded.last_at, last_at))",
+            )?;
+            for ((hour, model), b) in buckets {
+                upsert.execute(params![
+                    agent.as_str(),
+                    id,
+                    hour,
+                    model,
+                    b.tokens.input as i64,
+                    b.tokens.output as i64,
+                    b.tokens.cached as i64,
+                    b.tokens.cache_write as i64,
+                    b.cost,
+                    b.has_cost,
+                    b.messages as i64,
+                    b.tool_calls as i64,
+                    b.tool_errors as i64,
+                    b.first_at.map(|t| t.to_rfc3339()),
+                    b.last_at.map(|t| t.to_rfc3339()),
+                ])?;
+            }
+        }
+        tx.execute(
+            "INSERT INTO session_files (agent, id, path, cwd, title, size, mtime, offset, state, skipped)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(agent, id) DO UPDATE SET path = excluded.path, cwd = excluded.cwd, title = excluded.title,
+                 size = excluded.size, mtime = excluded.mtime, offset = excluded.offset, state = excluded.state,
+                 skipped = excluded.skipped",
+            params![
+                agent.as_str(),
+                id,
+                file.path,
+                cwd,
+                title,
+                file.size as i64,
+                file.mtime,
+                file.offset as i64,
+                serde_json::to_string(&file.state)?,
+                file.skipped,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Ids de sessão das CLIs que pertencem a tarefas do av.
+    pub fn task_session_ids(&self) -> anyhow::Result<std::collections::HashSet<String>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT json_extract(data, '$.session_id') FROM tasks WHERE json_extract(data, '$.session_id') IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Uso das sessões a partir de `since`, por dia (no fuso pedido), agent, modelo, pasta e plano.
+    pub fn session_usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<SessionUsageRow>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT date(u.hour || ':00:00', ?1) AS day, u.agent, u.model, COALESCE(f.cwd, ''),
+                    COUNT(DISTINCT u.id), SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
+                    TOTAL(u.cost), u.has_cost, json_extract(f.state, '$.plan') AS plan,
+                    TOTAL(MAX(0, (julianday(u.last_at) - julianday(u.first_at)) * 86400))
+             FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
+             WHERE f.skipped = 0 AND u.hour >= ?2
+             GROUP BY day, u.agent, u.model, f.cwd, u.has_cost, plan
+             ORDER BY day",
+        )?;
+        let modifier = format!("{tz_offset_minutes:+} minutes");
+        let rows = stmt.query_map(params![modifier, since.format("%Y-%m-%dT%H").to_string()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+                [r.get::<_, i64>(5)?, r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, r.get::<_, i64>(8)?],
+                r.get::<_, f64>(9)?,
+                r.get::<_, bool>(10)?,
+                r.get::<_, Option<String>>(11)?,
+                r.get::<_, f64>(12)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (day, agent, model, cwd, sessions, [input, output, cached, cache_write], cost, has_cost, plan, duration_s) = row?;
+            let Some(agent) = agent_of(&agent) else { continue };
+            out.push(SessionUsageRow {
+                day,
+                agent,
+                model,
+                cwd,
+                sessions: sessions as u64,
+                tokens: crate::model::TokenUsage { input: input as u64, output: output as u64, cached: cached as u64, cache_write: cache_write as u64 },
+                cost,
+                has_cost,
+                plan,
+                duration_s,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Uso de cada sessão por modelo; `only` restringe a uma sessão.
+    pub fn session_stat_rows(&self, only: Option<(AgentKind, &str)>) -> anyhow::Result<Vec<SessionStatRow>> {
+        let conn = self.read();
+        let mut sql = String::from(
+            "SELECT u.agent, u.id, u.model, SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
+                    TOTAL(u.cost), MAX(u.has_cost), json_extract(f.state, '$.plan'),
+                    SUM(u.messages), SUM(u.tool_calls), SUM(u.tool_errors), MIN(u.first_at), MAX(u.last_at)
+             FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
+             WHERE f.skipped = 0",
+        );
+        let mut args: Vec<Value> = Vec::new();
+        if let Some((agent, id)) = only {
+            sql.push_str(" AND u.agent = ? AND u.id = ?");
+            args.push(agent.as_str().to_owned().into());
+            args.push(id.to_owned().into());
+        }
+        sql.push_str(" GROUP BY u.agent, u.id, u.model");
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(args), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                [r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?],
+                r.get::<_, f64>(7)?,
+                r.get::<_, bool>(8)?,
+                r.get::<_, Option<String>>(9)?,
+                [r.get::<_, i64>(10)?, r.get::<_, i64>(11)?, r.get::<_, i64>(12)?],
+                r.get::<_, Option<String>>(13)?,
+                r.get::<_, Option<String>>(14)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (agent, id, model, [input, output, cached, cache_write], cost, has_cost, plan, [messages, calls, errors], first, last) = row?;
+            let Some(agent) = agent_of(&agent) else { continue };
+            out.push(SessionStatRow {
+                agent,
+                id,
+                model,
+                tokens: crate::model::TokenUsage { input: input as u64, output: output as u64, cached: cached as u64, cache_write: cache_write as u64 },
+                cost,
+                has_cost,
+                plan,
+                messages: messages as u64,
+                tool_calls: calls as u64,
+                tool_errors: errors as u64,
+                first_at: utc(first),
+                last_at: utc(last),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Sessões cujo arquivo mudou a partir de `since_mtime` (segundos desde a época).
+    pub fn recent_session_files(&self, since_mtime: i64) -> anyhow::Result<Vec<crate::session_stats::ActiveSession>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT agent, id, cwd, title, mtime FROM session_files WHERE skipped = 0 AND mtime >= ?1 ORDER BY mtime DESC",
+        )?;
+        let rows = stmt.query_map([since_mtime], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, i64>(4)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (agent, id, cwd, title, mtime) = row?;
+            let (Some(agent), Some(at)) = (agent_of(&agent), DateTime::from_timestamp(mtime, 0)) else { continue };
+            out.push(crate::session_stats::ActiveSession { agent, id, cwd, title, last_event_at: at });
+        }
+        Ok(out)
     }
 }
 
@@ -960,5 +1344,69 @@ mod tests {
         assert_eq!(store.estimate_samples(since, &claude, None, None, 1).unwrap().len(), 1);
         let elsewhere = StoreFilter { within: Some("/outro".into()), ..claude.clone() };
         assert!(store.estimate_samples(since, &elsewhere, None, None, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn filtro_de_pasta_pega_a_pasta_e_as_de_dentro_e_usa_o_indice() {
+        let store = Store::in_memory().unwrap();
+        let mut ids = Vec::new();
+        for (i, cwd) in ["/proj", "/proj/sub", "/proj-b", "/proj0", "/projeto", "/outra/proj", "/proj/50%_x"].into_iter().enumerate() {
+            let mut t = task(&format!("2026-11-24T10:0{i}:00Z"), "codex", None, "completed", 0.0);
+            t.spec.cwd = cwd.into();
+            store.save_task(&t).unwrap();
+            ids.push((cwd, t.id));
+        }
+        let within = |path: &str| {
+            let filter = StoreFilter { within: Some(path.into()), ..StoreFilter::default() };
+            let mut cwds: Vec<String> = store.list_tasks(50, None, &filter).unwrap().into_iter().map(|t| t.spec.cwd).collect();
+            cwds.sort();
+            cwds
+        };
+        assert_eq!(within("/proj"), vec!["/proj", "/proj/50%_x", "/proj/sub"]);
+        assert_eq!(within("/proj/"), vec!["/proj", "/proj/50%_x", "/proj/sub"]);
+        assert_eq!(within("/proj/50%_x"), vec!["/proj/50%_x"]);
+        let outside = StoreFilter { exclude: vec!["/proj".into()], ..StoreFilter::default() };
+        assert_eq!(store.task_counts(&outside).unwrap().completed, 4);
+
+        let conn = store.read();
+        let mut sql = String::from("SELECT data FROM tasks WHERE 1");
+        let mut args = Vec::new();
+        StoreFilter { within: Some("/proj".into()), ..StoreFilter::default() }.push_where(&mut sql, &mut args, true);
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map(params_from_iter(args), |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(plan.iter().any(|step| step.contains("tasks_cwd")), "{plan:?}");
+    }
+
+    #[test]
+    fn banco_em_arquivo_le_pelas_conexoes_de_leitura_o_que_acabou_de_ser_gravado() {
+        let dir = std::env::temp_dir().join(format!("av-store-{}", Uuid::new_v4()));
+        let store = Store::open(&dir.join("av.db")).unwrap();
+        assert_eq!(store.readers.len(), READERS);
+        let t = task("2026-11-24T10:00:00Z", "codex", None, "running", 0.0);
+        store.save_task(&t).unwrap();
+        let events: Vec<TaskEvent> = (1..=5)
+            .map(|seq| event(&t, seq, serde_json::json!({"type": "message", "text": format!("m{seq}")})))
+            .collect();
+        store.append_events(&events).unwrap();
+
+        // Várias leituras seguidas passam por conexões diferentes e todas enxergam a gravação.
+        for _ in 0..READERS * 2 {
+            assert_eq!(store.get_task(t.id).unwrap().map(|x| x.id), Some(t.id));
+            assert_eq!(store.last_seq(t.id).unwrap(), 5);
+        }
+        assert_eq!(store.events(t.id, Some(3)).unwrap().iter().map(|e| e.seq).collect::<Vec<_>>(), vec![4, 5]);
+        assert_eq!(store.search("m4", 10).unwrap().len(), 1);
+        assert!(store.size_bytes().unwrap() > 0);
+        // Uma leitura em andamento não impede a gravação.
+        let reading = store.read();
+        store.save_task(&task("2026-11-24T11:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+        drop(reading);
+        assert_eq!(store.task_counts(&StoreFilter::default()).unwrap().queued, 1);
+        std::fs::remove_dir_all(dir).ok();
     }
 }

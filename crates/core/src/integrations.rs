@@ -420,6 +420,21 @@ pub struct CliStatus {
     pub path: Option<String>,
 }
 
+/// Estado real de uma CLI de integração (`GET /api/system/tools`).
+#[derive(Debug, Clone, Serialize)]
+pub struct ToolCheck {
+    pub provider: Provider,
+    pub binary: String,
+    /// Caminho encontrado; `None`: não está instalada.
+    pub path: Option<String>,
+    pub version: Option<String>,
+    /// Conta logada. Sem ela e com `error`, o login falhou (ou a CLI não alcançou o serviço).
+    pub account: Option<String>,
+    /// Versão da extensão `azure-devops` do `az`; `None` quando não está instalada.
+    pub extension: Option<String>,
+    pub error: Option<String>,
+}
+
 /// Resultado de "Testar conexão".
 #[derive(Debug, Clone, Serialize)]
 pub struct ConnectionTest {
@@ -520,6 +535,53 @@ impl Integrations {
                 path: self.program(provider).map(|p| p.display().to_string()),
             })
             .collect()
+    }
+
+    /// Confere `gh` e `az` de verdade: versão, conta logada e (no `az`) a extensão do Azure DevOps.
+    pub async fn check(&self) -> Vec<ToolCheck> {
+        let (gh, az) = tokio::join!(self.check_one(Provider::Github), self.check_one(Provider::AzureDevops));
+        vec![gh, az]
+    }
+
+    async fn check_one(&self, provider: Provider) -> ToolCheck {
+        let mut check = ToolCheck {
+            provider,
+            binary: provider.binary().to_owned(),
+            path: None,
+            version: None,
+            account: None,
+            extension: None,
+            error: None,
+        };
+        let Some(program) = self.program(provider) else { return check };
+        check.path = Some(program.display().to_string());
+        let text = |r: Result<Vec<u8>>| r.map(|b| String::from_utf8_lossy(&b).trim().to_owned());
+        let account = match provider {
+            Provider::Github => {
+                let (version, account) =
+                    tokio::join!(run(&program, &["--version"]), run(&program, &["api", "user", "--jq", ".login"]));
+                // "gh version 2.63.0 (2024-11-27)"
+                check.version = text(version).ok().and_then(|v| v.split_whitespace().nth(2).map(str::to_owned));
+                text(account)
+            }
+            Provider::AzureDevops => {
+                let (version, account, extension) = tokio::join!(
+                    run(&program, &["version", "--query", "\"azure-cli\"", "-o", "tsv"]),
+                    run(&program, &["account", "show", "--query", "user.name", "-o", "tsv"]),
+                    run(&program, &["extension", "show", "--name", "azure-devops", "--query", "version", "-o", "tsv"]),
+                );
+                check.version = text(version).ok().filter(|v| !v.is_empty());
+                // Sem a extensão o `az boards` não existe; o app mostra como faltando.
+                check.extension = text(extension).ok().filter(|v| !v.is_empty());
+                text(account)
+            }
+        };
+        match account {
+            Ok(account) if !account.is_empty() => check.account = Some(account),
+            Ok(_) => {}
+            Err(e) => check.error = Some(e.to_string()),
+        }
+        check
     }
 
     /// Fontes de itens do projeto em `path`, sem chamar as CLIs.

@@ -370,7 +370,11 @@ pub fn task_detail(t: &Task, model_name: Option<&str>) {
         row("sessão", s.clone());
     }
     if let Some(c) = t.cost_usd {
-        row("custo", format!("US$ {c:.4}"));
+        let note = if t.cost_estimated { " (estimado pelos tokens)" } else { "" };
+        row("custo", format!("US$ {c:.4}{note}"));
+    }
+    if let Some(c) = t.api_equivalent_usd {
+        row("pela API", format!("~US$ {c:.4} (plano por assinatura, não é gasto)"));
     }
     if let Some(tokens) = t.tokens {
         row("tokens", format!("{} de entrada · {} de saída", tokens.input, tokens.output));
@@ -469,6 +473,8 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Stderr { line } => println!("{time} {}", line.yellow()),
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),
+        // Não vai para o log da tarefa (o `Runner` entrega ao `Manager`).
+        EventKind::RateLimit { .. } => {}
     }
 }
 
@@ -715,6 +721,8 @@ mod tests {
             exit_code: None,
             session_id: None,
             cost_usd: cost,
+            cost_estimated: false,
+            api_equivalent_usd: None,
             summary: None,
             retry_of: None,
             turns: 1,
@@ -1423,6 +1431,8 @@ mod cli_tests {
             duration_s: secs,
             tokens_in: 0,
             tokens_out: 0,
+            api_equivalent_usd: 0.0,
+            source: Default::default(),
         }
     }
 

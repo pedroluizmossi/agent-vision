@@ -7,6 +7,7 @@ import { AgentChip } from "@/components/StatusBadge";
 import { OpenTerminalButton } from "@/components/OpenTerminalButton";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { SessionExport } from "@/components/SessionExport";
+import { SessionStatsPanel } from "@/components/SessionStats";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
 import { useProjects } from "@/lib/daemon";
@@ -101,6 +102,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
             <dd className="font-mono wrap-break-word">{session.id}</dd>
           </div>
         </dl>
+        <SessionStatsPanel agent={session.agent} sessionId={session.id} />
       </header>
       <FilesSplit
         open={filesOpen && !!project}

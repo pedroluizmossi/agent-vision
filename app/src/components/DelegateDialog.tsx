@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { timeoutLabel } from "@/lib/timeout";
 import { TASK_TIMEOUTS } from "@/lib/user-settings";
 import { useNavigate, useParams } from "@tanstack/react-router";
@@ -45,7 +45,7 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, isAgentKind, isTerminal, type AgentKind, type TaskSpec, type Autonomy, type Project, type Task, type TaskTemplate, type WorkItemRef } from "@/api";
+import { AGENT_LABEL, isAgentKind, isTerminal, type AgentKind, type TaskSpec, type Autonomy, type Preset, type Project, type Task, type TaskTemplate, type WorkItem, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAgents, useFavoritePrompts, usePresets, useSetFavoritePrompts, useProjectGit, useProjects, useSaveTemplate, useSubmitTask, useTask, useTasks, useTemplates } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
@@ -62,12 +62,15 @@ import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "./ModelFields";
 import { EstimateHint } from "./EstimateHint";
+import { LimitWarning } from "./UsageLimits";
 import { BrandDot } from "./StatusBadge";
 import { WorkItemPicker, toWorkItemRef, workItemPrompt } from "./WorkItems";
 
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
 
 const NOW = "now";
+
+type Schedule = { at: string; daily: boolean };
 
 const isTask = (value: unknown): value is Task =>
   typeof value === "object" && value !== null && "prompt" in value && "agent" in value && "cwd" in value;
@@ -79,6 +82,19 @@ function defaultScheduleTime(): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+// Callback com identidade fixa que sempre chama a versão mais nova: as seções memoizadas não
+// renderizam de novo a cada tecla digitada nas instruções.
+function useStableCallback<A extends unknown[], R>(fn: (...args: A) => R) {
+  const ref = useRef(fn);
+  useLayoutEffect(() => {
+    ref.current = fn;
+  });
+  return useCallback((...args: A) => ref.current(...args), []);
+}
+
+const MemoWorkItemPicker = memo(WorkItemPicker);
+const MemoEstimateHint = memo(EstimateHint);
 
 export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defaults: UserSettings }) {
   const { t } = useTranslation();
@@ -103,7 +119,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [model, setModel] = useState<string | null>(null);
   const [effort, setEffort] = useState<string | null>(null);
   // O rascunho sobrevive a fechar o diálogo e a recarregar o app; some ao enviar.
-  const [prompt, setPrompt] = usePersistentState("av.delegateDraft", "");
+  const [prompt, setPrompt] = usePersistentState("av.delegateDraft", "", 400);
   // Posição no histórico de prompts (↑/↓ com o campo vazio ou já navegando); -1 = rascunho.
   const [historyIndex, setHistoryIndex] = useState(-1);
   // `@arquivo`: o seletor abre pelo botão ou ao digitar `@`; `mention` é a posição desse `@`.
@@ -127,7 +143,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [criteria, setCriteria] = useState("");
   const criteriaList = criteria.split("\n").map((c) => c.trim()).filter(Boolean);
   // Agendar: horário local (`datetime-local`) e se repete todo dia.
-  const [schedule, setSchedule] = useState<{ at: string; daily: boolean } | null>(null);
+  const [schedule, setSchedule] = useState<Schedule | null>(null);
   const scheduledAt = schedule && schedule.at ? new Date(schedule.at) : null;
   const scheduleInvalid = schedule != null && (!scheduledAt || Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() < Date.now() - 60_000);
   const [isolate, setIsolate] = usePersistentState("av.isolate", false);
@@ -136,28 +152,31 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const project = projects.find((p) => p.id === projectId);
   const cwd = project?.path ?? "";
   const { data: allTasks = [] } = useTasks();
-  const history = recentPrompts(allTasks);
+  const history = useMemo(() => recentPrompts(allTasks), [allTasks]);
   const favorites = useFavoritePrompts().data ?? [];
   const setFavorites = useSetFavoritePrompts();
   const favorite = isFavorite(favorites, prompt);
-  const waitable = project
-    ? allTasks.filter((task) => !task.parent_id && !isTerminal(task.status) && projectOf(task.cwd, projects)?.id === project.id)
-    : [];
+  const waitable = useMemo(
+    () => project
+      ? allTasks.filter((task) => !task.parent_id && !isTerminal(task.status) && projectOf(task.cwd, projects)?.id === project.id)
+      : [],
+    [allTasks, project, projects],
+  );
   // Pedido repetido: compara o prompt (com debounce) às tarefas que o app já tem.
-  const [typed, setTyped] = useState(prompt);
-  useEffect(() => {
-    const id = setTimeout(() => setTyped(prompt), 300);
-    return () => clearTimeout(id);
-  }, [prompt]);
-  const duplicate = open && defaults.warnDuplicatePrompt && project
-    ? findDuplicate(typed, allTasks, (dir) => projectOf(dir, projects)?.id === project.id, Date.now())
-    : null;
+  const typed = useDebounced(prompt, 300);
+  const duplicate = useMemo(
+    () => open && defaults.warnDuplicatePrompt && project
+      ? findDuplicate(typed, allTasks, (dir) => projectOf(dir, projects)?.id === project.id, Date.now())
+      : null,
+    [open, defaults.warnDuplicatePrompt, project, typed, allTasks, projects],
+  );
   // `null` = a pasta não é um repositório; sem commits não há de onde criar a branch.
   const git = useProjectGit(open ? project?.id : undefined).data;
   const canIsolate = git === undefined || git?.head != null;
-  const comparing = alsoTo.filter((kind) => kind !== agent).length > 0 && canIsolate && git != null;
+  const hasRepo = git != null;
+  const comparing = alsoTo.filter((kind) => kind !== agent).length > 0 && canIsolate && hasRepo;
   const isolated = comparing || ((presetIsolate ?? isolate) && canIsolate);
-  const changeRole = (value: string) => {
+  const changeRole = useStableCallback((value: string) => {
     setRole(value);
     const next = presets.find((p) => p.name.toLowerCase() === value.trim().toLowerCase());
     if (next?.id === preset?.id) return;
@@ -169,7 +188,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       setAutonomy(next.autonomy);
     }
     setPresetIsolate(next ? next.isolated : null);
-  };
+  });
   const autonomyLabel = t(`delegate.autonomy.${autonomy}`);
   const ompEdit = agent === "omp" && autonomy === "edit";
   const canSubmit =
@@ -299,6 +318,30 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     if (own.autonomy && own.autonomy !== "full") setAutonomy(own.autonomy);
     if (own.isolated != null) setPresetIsolate(own.isolated);
   };
+  const changeProject = useStableCallback((next: string | null) => {
+    if (next === projectId) return;
+    setSource(null);
+    setProjectId(next);
+    applyProjectDefaults(next);
+  });
+  const changeIsolate = useStableCallback((value: boolean) => (preset ? setPresetIsolate(value) : setIsolate(value)));
+  const changeAgent = useStableCallback((next: AgentKind) => {
+    if (next === agent) return;
+    setAgent(next);
+    setModel(defaults.defaultModels[next] ?? null);
+    setEffort(null);
+  });
+  const pickWorkItem = useStableCallback((item: WorkItem | null) => {
+    setSource(item && toWorkItemRef(item));
+    if (!item) return;
+    // Preenche as instruções; o que já estava escrito fica antes.
+    const text = workItemPrompt(item, t("workItems.sourceLabel"));
+    setPrompt((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+  });
+  const estimateQuery = useMemo(
+    () => ({ agent, model, preset_id: preset?.id ?? null, project: projectId }),
+    [agent, model, preset?.id, projectId],
+  );
 
   const change = (next: boolean) => {
     if (next) {
@@ -361,6 +404,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     if (origin) setProjectId(origin.id);
   };
 
+  const ghostButton = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none";
+
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogTrigger shortcut={defaults.keyboardShortcuts ? "n" : undefined} disabled={disabled || projects.length === 0}
@@ -368,16 +413,16 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         <PlusIcon /> {t("delegate.title")} <DialogShortcut className="opacity-70" />
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto">
+      <DialogContent className="h-[min(58rem,calc(100dvh-2rem))] w-[min(84rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0">
         <form
-          className="flex flex-col gap-5"
+          className="flex h-full min-h-0 flex-col"
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
           }}
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex flex-col gap-1">
+          <header className="border-line flex shrink-0 items-start justify-between gap-4 border-b px-6 py-4">
+            <div className="flex min-w-0 flex-col gap-1">
               <DialogTitle className="text-lg font-semibold">{t("delegate.title")}</DialogTitle>
               <DialogDescription className="text-muted-fg text-sm">
                 {t("delegate.description")}
@@ -401,446 +446,182 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 </MenuContent>
               </Menu>
             )}
-          </div>
+          </header>
 
-          {/* A raiz do Autocomplete não renderiza elemento; o div imita o layout do Field. */}
-          <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
-            <Autocomplete value={role} onValueChange={changeRole} openOnFocus>
-              <AutocompleteLabel>{t("delegate.role")}</AutocompleteLabel>
-              <AutocompleteInput placeholder={t("delegate.roleExample")} className="w-full" />
-              <AutocompleteContent>
-                <AutocompleteList>
-                  {presets.map((p) => (
-                    <AutocompleteItem
-                      key={p.id}
-                      value={p.name}
-                      keywords={[p.description, p.agent]}
-                      className="flex flex-col items-start gap-0.5"
-                    >
-                      <span className="flex w-full items-center gap-2">
-                        <BrandDot brand={AGENT_BRAND[p.agent]} />
-                        <span className="min-w-0 truncate font-medium">{p.name}</span>
-                      </span>
-                      {p.description && <span className="text-muted-fg text-xs">{p.description}</span>}
-                    </AutocompleteItem>
-                  ))}
-                </AutocompleteList>
-              </AutocompleteContent>
-            </Autocomplete>
-            <p data-slot="field-description" className="text-muted-fg text-sm">
-              {preset
-                ? t("delegate.presetHint", { name: preset.name })
-                : t(role.trim() ? "delegate.roleFreeHint" : "delegate.roleHint")}
-            </p>
-          </div>
-
-          <FieldSet>
-            <FieldLegend>{t("delegate.agent")}</FieldLegend>
-            <SegmentedControl
-              aria-label={t("delegate.agent")}
-              value={agent}
-              onValueChange={(v) => {
-                if (!isAgentKind(v) || v === agent) return;
-                setAgent(v);
-                setModel(defaults.defaultModels[v] ?? null);
-                setEffort(null);
-              }}
-              className="w-full"
-            >
-              <SegmentedControlIndicator />
-              {agents.map((a) => (
-                <SegmentedControlItem
-                  key={a.kind}
-                  value={a.kind}
-                  disabled={!a.available}
-                  className="h-auto flex-1 flex-col gap-0 py-1.5"
-                >
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <BrandDot brand={AGENT_BRAND[a.kind]} />
-                    {a.label}
-                  </span>
-                  <span className="text-muted-fg font-mono text-xs">
-                    {a.available ? a.binary : t("delegate.notInstalled")}
-                  </span>
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-          </FieldSet>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <ModelFields
-              agent={agent}
-              enabled={open && selected?.available === true}
-              model={model}
-              effort={effort}
-              onModelChange={setModel}
-              onEffortChange={setEffort}
-            />
-          </div>
-
-          <Field>
-            <FieldLabel>{t("delegate.project")}</FieldLabel>
-            <Select
-              value={projectId}
-              onValueChange={(value) => {
-                const next = typeof value === "string" ? value : null;
-                if (next !== projectId) setSource(null);
-                setProjectId(next);
-                if (next !== projectId) applyProjectDefaults(next);
-              }}
-              items={projects.map((p) => ({ value: p.id, label: p.name }))}
-              placeholder={t("delegate.chooseProject")}
-              required
-            >
-              <SelectTrigger className="w-full justify-between">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {projects.map((p) => (
-                  <SelectItem key={p.id} value={p.id} className="flex flex-col items-start gap-0">
-                    <span>{p.name}</span>
-                    <span className="text-muted-fg font-mono text-xs">{p.path}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <FieldDescription className="font-mono text-xs">{cwd || t("delegate.projectHint")}</FieldDescription>
-          </Field>
-
-          <Field>
-            <FieldLabel>{t("delegate.when")}</FieldLabel>
-            <SegmentedControl
-              value={schedule ? "later" : "now"}
-              onValueChange={(v) => setSchedule(v === "later" ? { at: defaultScheduleTime(), daily: false } : null)}
-            >
-              <SegmentedControlIndicator />
-              <SegmentedControlItem value="now">{t("delegate.whenNow")}</SegmentedControlItem>
-              <SegmentedControlItem value="later">{t("delegate.whenLater")}</SegmentedControlItem>
-            </SegmentedControl>
-            <FieldDescription>
-              {scheduleInvalid ? t("delegate.scheduleInvalid") : schedule ? t("delegate.scheduleHint") : t("delegate.whenNowHint")}
-            </FieldDescription>
-          </Field>
-          {schedule && (
-              <span className="flex flex-wrap items-center gap-3">
-                <Input
-                  type="datetime-local"
-                  aria-label={t("delegate.scheduleAt")}
-                  value={schedule.at}
-                  onChange={(e) => setSchedule({ ...schedule, at: e.currentTarget.value })}
-                  className="w-auto"
-                />
-                <label data-slot="label" className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={schedule.daily} onCheckedChange={(v) => setSchedule({ ...schedule, daily: v === true })}>
-                    <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
-                  </Checkbox>
-                  {t("delegate.repeatDaily")}
-                </label>
-              </span>
-            )}
-
-          {waitable.length > 0 && (
-            <Field>
-              <FieldLabel>{t("delegate.after")}</FieldLabel>
-              <Select
-                value={after ?? NOW}
-                onValueChange={(value) => setAfter(typeof value === "string" && value !== NOW ? value : null)}
-                items={[{ value: NOW, label: t("delegate.afterNow") }, ...waitable.map((w) => ({ value: w.id, label: taskTitle(w) }))]}
-              >
-                <SelectTrigger className="w-full justify-between">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NOW}>{t("delegate.afterNow")}</SelectItem>
-                  {waitable.map((w) => (
-                    <SelectItem key={w.id} value={w.id} className="flex flex-col items-start gap-0">
-                      <span className="max-w-full truncate">{taskTitle(w)}</span>
-                      <span className="text-muted-fg text-xs">{t(`task.status.${w.status}`)} · {shortId(w.id)}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldDescription>{t("delegate.afterHint")}</FieldDescription>
-            </Field>
-          )}
-
-          {project && (
-            <WorkItemPicker
-              key={project.id}
-              projectId={project.id}
-              value={source}
-              onChange={(item) => {
-                setSource(item && toWorkItemRef(item));
-                if (!item) return;
-                // Preenche as instruções; o que já estava escrito fica antes.
-                const text = workItemPrompt(item, t("workItems.sourceLabel"));
-                setPrompt((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
-              }}
-            />
-          )}
-
-          <Field>
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex min-w-0 flex-col gap-1">
-                <FieldLabel>{t("delegate.isolate")}</FieldLabel>
-                <FieldDescription>
-                  {t(canIsolate ? "delegate.isolateHint" : "delegate.isolateUnavailable")}
-                </FieldDescription>
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)] lg:overflow-hidden">
+            <div className="flex min-h-0 flex-col gap-5 px-6 py-5 lg:overflow-y-auto">
+              <div className="grid gap-4 md:grid-cols-2">
+                <RoleField role={role} preset={preset} presets={presets} onChange={changeRole} />
+                <ProjectField projects={projects} projectId={projectId} cwd={cwd} onChange={changeProject} />
               </div>
-              <Switch
-                checked={isolated}
-                onCheckedChange={(value) => (preset ? setPresetIsolate(value) : setIsolate(value))}
-                disabled={!canIsolate || comparing}
-              >
-                <SwitchThumb />
-              </Switch>
+
+              {project && (
+                <MemoWorkItemPicker key={project.id} projectId={project.id} value={source} onChange={pickWorkItem} />
+              )}
+
+              <Field invalid={error != null} className="flex min-h-80 flex-1 flex-col">
+                <span className="flex flex-wrap items-center justify-between gap-2">
+                  <FieldLabel>{t("delegate.instructions")}</FieldLabel>
+                  <span className="flex items-center gap-1">
+                    <FileReferencePicker
+                      projectId={project?.id}
+                      open={filePicker}
+                      onOpenChange={(next) => {
+                        setFilePicker(next);
+                        if (!next) setMention(null);
+                      }}
+                      onPick={(path) => {
+                        const result = insertReference(prompt, path, mention != null ? { mention } : { caret: caret.current });
+                        setPrompt(result.text);
+                        setMention(null);
+                        setFilePicker(false);
+                        requestAnimationFrame(() => {
+                          promptRef.current?.focus();
+                          promptRef.current?.setSelectionRange(result.caret, result.caret);
+                        });
+                      }}
+                    />
+                    {prompt.trim() && (
+                      <Button
+                        aria-pressed={favorite}
+                        aria-label={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
+                        title={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
+                        disabled={setFavorites.isPending}
+                        onClick={() => setFavorites.mutate(toggleFavorite(favorites, prompt), {
+                          onError: (e) => toast.error(t("delegate.favoriteError"), { description: e.message }),
+                        })}
+                        className={ghostButton}
+                      >
+                        <StarIcon aria-hidden className={cx("size-3.5", favorite && "fill-current text-primary")} />
+                      </Button>
+                    )}
+                    <PromptMenu
+                      prompts={favorites}
+                      icon={<StarIcon aria-hidden className="size-3.5" />}
+                      label={t("delegate.favorites")}
+                      className={ghostButton}
+                      onPick={(text) => setPrompt(text)}
+                    />
+                    <PromptMenu
+                      prompts={history}
+                      icon={<HistoryIcon aria-hidden className="size-3.5" />}
+                      label={t("delegate.recentPrompts")}
+                      className={ghostButton}
+                      onPick={(text, index) => {
+                        setPrompt(text);
+                        setHistoryIndex(index);
+                      }}
+                    />
+                  </span>
+                </span>
+                <Textarea
+                  autoFocus
+                  rows={10}
+                  value={prompt}
+                  ref={promptRef}
+                  onValueChange={(value) => {
+                    const at = project ? typedMention(prompt, value) : null;
+                    setPrompt(value);
+                    setHistoryIndex(-1);
+                    if (at != null) {
+                      setMention(at);
+                      setFilePicker(true);
+                    }
+                  }}
+                  // Guarda o cursor ao sair do campo: o botão de arquivo insere ali.
+                  onBlur={(event: React.FocusEvent<HTMLTextAreaElement>) => {
+                    caret.current = event.currentTarget.selectionStart;
+                  }}
+                  onKeyDown={(event) => {
+                    // ↑/↓ percorrem os prompts recentes só com o campo vazio ou já navegando no histórico.
+                    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    if (prompt.trim() && historyIndex === -1) return;
+                    const next = stepHistory(historyIndex, event.key === "ArrowUp" ? 1 : -1, history.length);
+                    if (next === historyIndex) return;
+                    event.preventDefault();
+                    setHistoryIndex(next);
+                    setPrompt(next === -1 ? "" : history[next]);
+                  }}
+                  submitShortcut="mod+enter"
+                  required
+                  placeholder={t("delegate.instructionsPlaceholder")}
+                  className="min-h-56 flex-1 resize-none font-mono text-sm leading-relaxed"
+                />
+                {error !== null ? (
+                  <FieldError match>
+                    {error ? t("projects.errorWithDetail", { message: t("delegate.submitError"), detail: error }) : t("delegate.submitError")}
+                  </FieldError>
+                ) : (
+                  <FieldDescription>{t("delegate.submitShortcut")}</FieldDescription>
+                )}
+              </Field>
+
+              {duplicate && (
+                <p role="status" className="text-muted-fg flex items-center gap-1.5 text-xs">
+                  <CopyIcon aria-hidden className="text-queued size-3.5 shrink-0" />
+                  <span>
+                    {duplicate.status === "completed"
+                      ? t("delegate.duplicate.completed", { when: relative(duplicate.finished_at ?? duplicate.created_at, Date.now()) })
+                      : t(`delegate.duplicate.${duplicate.status}`)}
+                  </span>
+                  <a href={`#/tasks/${duplicate.id}`} onClick={() => setOpen(false)} className="text-primary underline-offset-2 hover:underline">
+                    {t("delegate.duplicate.open", { id: shortId(duplicate.id) })}
+                  </a>
+                </p>
+              )}
+
+              <CriteriaField value={criteria} onChange={setCriteria} />
+
+              <SpecPreview spec={currentSpec} disabled={!prompt.trim() || !project} />
             </div>
-          </Field>
 
-          <Field>
-            <FieldLabel>{t("delegate.criteria")}</FieldLabel>
-            <Textarea rows={2} value={criteria} onValueChange={setCriteria} placeholder={t("delegate.criteriaPlaceholder")} />
-            <FieldDescription>{t("delegate.criteriaHint")}</FieldDescription>
-          </Field>
-
-          {isolated && presets.length > 0 && (
-            <Field>
-              <FieldLabel>{t("delegate.reviewWith")}</FieldLabel>
-              <Select
-                value={reviewWith ?? NOW}
-                onValueChange={(value) => setReviewWith(typeof value === "string" && value !== NOW ? value : null)}
-                items={[{ value: NOW, label: t("delegate.reviewNone") }, ...presets.map((p) => ({ value: p.id, label: p.name }))]}
-              >
-                <SelectTrigger className="w-full justify-between">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NOW}>{t("delegate.reviewNone")}</SelectItem>
-                  {presets.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <FieldDescription>{t("delegate.reviewHint")}</FieldDescription>
-            </Field>
-          )}
-
-          <Field>
-            <FieldLabel>{t("delegate.autoRetry")}</FieldLabel>
-            <SegmentedControl value={String(autoRetry)} onValueChange={(v) => v != null && setAutoRetry(Number(v))}>
-              <SegmentedControlIndicator />
-              {[0, 1, 2, 3].map((n) => (
-                <SegmentedControlItem key={n} value={String(n)}>
-                  {n === 0 ? t("delegate.autoRetryNo") : t("delegate.autoRetryTimes", { count: n })}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-            <FieldDescription>{t("delegate.autoRetryHint")}</FieldDescription>
-          </Field>
-
-          <Field>
-            <FieldLabel>{t("delegate.timeout")}</FieldLabel>
-            <SegmentedControl value={String(timeout)} onValueChange={(v) => v != null && setTimeoutMins(Number(v))}>
-              <SegmentedControlIndicator />
-              {TASK_TIMEOUTS.map((m) => (
-                <SegmentedControlItem key={m} value={m}>{timeoutLabel(Number(m), t)}</SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-            <FieldDescription>{t("delegate.timeoutHint")}</FieldDescription>
-          </Field>
-
-          {agents.filter((a) => a.available && a.kind !== agent).length > 0 && (
-            <fieldset className="flex flex-col gap-1.5">
-              <legend className="text-sm font-medium">{t("delegate.compareWith")}</legend>
-              <span className="flex flex-wrap gap-4">
-                {agents.filter((a) => a.available && a.kind !== agent).map((a) => (
-                  <label key={a.kind} data-slot="label" className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={alsoTo.includes(a.kind)}
-                      disabled={!canIsolate || git == null}
-                      onCheckedChange={(v) =>
-                        setAlsoTo((current) => (v === true ? [...current, a.kind] : current.filter((k) => k !== a.kind)))
-                      }
-                    >
-                      <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
-                    </Checkbox>
-                    {AGENT_LABEL[a.kind]}
-                  </label>
-                ))}
-              </span>
-              <p className="text-muted-fg text-xs">
-                {t(canIsolate && git != null ? (comparing ? "delegate.compareOn" : "delegate.compareHint") : "delegate.compareUnavailable")}
-              </p>
-            </fieldset>
-          )}
-
-          <FieldSet>
-            <FieldLegend>{t("delegate.autonomy")}</FieldLegend>
-            <SegmentedControl
-              aria-label={t("delegate.autonomy")}
-              value={autonomy}
-              onValueChange={(v) => v && setAutonomy(v as Autonomy)}
-              className="w-full"
-            >
-              <SegmentedControlIndicator />
-              {AUTONOMY.map((id) => (
-                <SegmentedControlItem key={id} value={id} className="flex-1">
-                  {t(`delegate.autonomy.${id}`)}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-            <FieldDescription
-              className={autonomy === "full" || ompEdit ? "text-cancelled flex items-center gap-1.5" : undefined}
-            >
-              {(autonomy === "full" || ompEdit) && <TriangleAlertIcon className="size-3.5" />}
-              {t(ompEdit ? "delegate.ompEditHint" : `delegate.autonomyHint.${autonomy}`)}
-            </FieldDescription>
-          </FieldSet>
-
-          <Field invalid={error != null}>
-            <span className="flex items-center justify-between gap-2">
-              <FieldLabel>{t("delegate.instructions")}</FieldLabel>
-              <span className="flex items-center gap-1">
-              <FileReferencePicker
-                projectId={project?.id}
-                open={filePicker}
-                onOpenChange={(next) => {
-                  setFilePicker(next);
-                  if (!next) setMention(null);
-                }}
-                onPick={(path) => {
-                  const result = insertReference(prompt, path, mention != null ? { mention } : { caret: caret.current });
-                  setPrompt(result.text);
-                  setMention(null);
-                  setFilePicker(false);
-                  requestAnimationFrame(() => {
-                    promptRef.current?.focus();
-                    promptRef.current?.setSelectionRange(result.caret, result.caret);
-                  });
-                }}
+            <aside className="border-line bg-muted/40 flex min-h-0 flex-col gap-6 border-t px-5 py-5 lg:overflow-y-auto lg:border-s lg:border-t-0">
+              <AgentSection
+                agent={agent}
+                onAgentChange={changeAgent}
+                catalogEnabled={open && selected?.available === true}
+                model={model}
+                effort={effort}
+                autonomy={autonomy}
+                onModelChange={setModel}
+                onEffortChange={setEffort}
+                onAutonomyChange={setAutonomy}
               />
-              {prompt.trim() && (
-                <Button
-                  aria-pressed={favorite}
-                  aria-label={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
-                  title={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
-                  disabled={setFavorites.isPending}
-                  onClick={() => setFavorites.mutate(toggleFavorite(favorites, prompt), {
-                    onError: (e) => toast.error(t("delegate.favoriteError"), { description: e.message }),
-                  })}
-                  className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none"
-                >
-                  <StarIcon aria-hidden className={cx("size-3.5", favorite && "fill-current text-primary")} />
-                </Button>
-              )}
-              {favorites.length > 0 && (
-                <Menu onAction={(value) => {
-                  const chosen = favorites[Number(value)];
-                  if (chosen != null) setPrompt(chosen);
-                }}>
-                  <MenuTrigger className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none">
-                    <StarIcon aria-hidden className="size-3.5" /> {t("delegate.favorites")}
-                  </MenuTrigger>
-                  <MenuContent className="max-w-[min(32rem,90vw)]">
-                    {favorites.map((text, i) => (
-                      <MenuItem key={text} value={String(i)} className="block max-w-full truncate">
-                        {text.split("\n", 1)[0]}
-                      </MenuItem>
-                    ))}
-                  </MenuContent>
-                </Menu>
-              )}
-              {history.length > 0 && (
-                <Menu onAction={(value) => {
-                  const chosen = history[Number(value)];
-                  if (chosen != null) {
-                    setPrompt(chosen);
-                    setHistoryIndex(Number(value));
-                  }
-                }}>
-                  <MenuTrigger className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none">
-                    <HistoryIcon aria-hidden className="size-3.5" /> {t("delegate.recentPrompts")}
-                  </MenuTrigger>
-                  <MenuContent className="max-w-[min(32rem,90vw)]">
-                    {history.map((text, i) => (
-                      <MenuItem key={text} value={String(i)} className="block max-w-full truncate">
-                        {text.split("\n", 1)[0]}
-                      </MenuItem>
-                    ))}
-                  </MenuContent>
-                </Menu>
-              )}
-              </span>
-            </span>
-            <Textarea
-              autoFocus
-              rows={6}
-              value={prompt}
-              ref={promptRef}
-              onValueChange={(value) => {
-                const at = project ? typedMention(prompt, value) : null;
-                setPrompt(value);
-                setHistoryIndex(-1);
-                if (at != null) {
-                  setMention(at);
-                  setFilePicker(true);
-                }
-              }}
-              // Guarda o cursor ao sair do campo: o botão de arquivo insere ali.
-              onBlur={(event: React.FocusEvent<HTMLTextAreaElement>) => {
-                caret.current = event.currentTarget.selectionStart;
-              }}
-              onKeyDown={(event) => {
-                // ↑/↓ percorrem os prompts recentes só com o campo vazio ou já navegando no histórico.
-                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                if (prompt.trim() && historyIndex === -1) return;
-                const next = stepHistory(historyIndex, event.key === "ArrowUp" ? 1 : -1, history.length);
-                if (next === historyIndex) return;
-                event.preventDefault();
-                setHistoryIndex(next);
-                setPrompt(next === -1 ? "" : history[next]);
-              }}
-              submitShortcut="mod+enter"
-              required
-              placeholder={t("delegate.instructionsPlaceholder")}
-              className="min-h-32"
-            />
-            {error !== null ? (
-              <FieldError match>
-                {error ? t("projects.errorWithDetail", { message: t("delegate.submitError"), detail: error }) : t("delegate.submitError")}
-              </FieldError>
-            ) : (
-              <FieldDescription>{t("delegate.submitShortcut")}</FieldDescription>
-            )}
-          </Field>
+              <RunSection
+                schedule={schedule}
+                scheduleInvalid={scheduleInvalid}
+                onScheduleChange={setSchedule}
+                waitable={waitable}
+                after={after}
+                onAfterChange={setAfter}
+                isolated={isolated}
+                canIsolate={canIsolate}
+                hasRepo={hasRepo}
+                comparing={comparing}
+                onIsolateChange={changeIsolate}
+                agent={agent}
+                alsoTo={alsoTo}
+                onAlsoToChange={setAlsoTo}
+                presets={presets}
+                reviewWith={reviewWith}
+                onReviewWithChange={setReviewWith}
+              />
+              <LimitsSection
+                autoRetry={autoRetry}
+                onAutoRetryChange={setAutoRetry}
+                timeout={timeout}
+                onTimeoutChange={setTimeoutMins}
+              />
+            </aside>
+          </div>
 
-          <EstimateHint
-            enabled={open}
-            timeoutSecs={timeout * 60}
-            query={{ agent, model, preset_id: preset?.id ?? null, project: projectId }}
-          />
-
-          <SpecPreview spec={currentSpec} disabled={!prompt.trim() || !project} />
-
-          {duplicate && (
-            <p role="status" className="text-muted-fg flex items-center justify-end gap-1.5 text-xs">
-              <CopyIcon aria-hidden className="text-queued size-3.5 shrink-0" />
-              <span>
-                {duplicate.status === "completed"
-                  ? t("delegate.duplicate.completed", { when: relative(duplicate.finished_at ?? duplicate.created_at, Date.now()) })
-                  : t(`delegate.duplicate.${duplicate.status}`)}
-              </span>
-              <a href={`#/tasks/${duplicate.id}`} onClick={() => setOpen(false)} className="text-primary underline-offset-2 hover:underline">
-                {t("delegate.duplicate.open", { id: shortId(duplicate.id) })}
-              </a>
-            </p>
-          )}
-
-          <div className="flex justify-end gap-2">
+          <footer className="border-line flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t px-6 py-3">
             <Popover open={saveOpen} onOpenChange={(next) => {
               if (next) setTemplateName(templates.find((tpl) => tpl.prompt === prompt)?.name ?? "");
               setSaveOpen(next);
             }}>
-              <PopoverTrigger disabled={!prompt.trim()} className="me-auto">
+              <PopoverTrigger disabled={!prompt.trim()}>
                 <BookmarkPlusIcon aria-hidden /> {t("templates.save")}
               </PopoverTrigger>
               <PopoverContent className="flex w-72 flex-col gap-3">
@@ -859,25 +640,431 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 </Button>
               </PopoverContent>
             </Popover>
-            <DialogClose>{t("projects.cancel")}</DialogClose>
-            <Button
-              type="submit"
-              disabled={!canSubmit}
-              className="bg-primary text-primary-fg border-primary"
-              data-agent-confirm={t(ompEdit ? "delegate.confirmUnsandboxedWrites" : "delegate.confirm", {
-                agent: selected?.label ?? t("delegate.defaultAgent"),
-                path: cwd,
-                autonomy: autonomyLabel,
-              })}
-            >
-              <SendIcon /> {t(submitTask.isPending ? "delegate.submitting" : "delegate.submit")}
-            </Button>
-          </div>
+            <div className="ms-auto flex min-w-0 flex-col items-end">
+              <MemoEstimateHint enabled={open} timeoutSecs={timeout * 60} query={estimateQuery} />
+              <LimitWarning agent={agent} />
+            </div>
+            <div className="flex gap-2">
+              <DialogClose>{t("projects.cancel")}</DialogClose>
+              <Button
+                type="submit"
+                disabled={!canSubmit}
+                className="bg-primary text-primary-fg border-primary"
+                data-agent-confirm={t(ompEdit ? "delegate.confirmUnsandboxedWrites" : "delegate.confirm", {
+                  agent: selected?.label ?? t("delegate.defaultAgent"),
+                  path: cwd,
+                  autonomy: autonomyLabel,
+                })}
+              >
+                <SendIcon /> {t(submitTask.isPending ? "delegate.submitting" : "delegate.submit")}
+              </Button>
+            </div>
+          </footer>
         </form>
       </DialogContent>
     </Dialog>
   );
 }
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return debounced;
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4">
+      <h3 className="text-muted-fg text-xs font-semibold tracking-wide uppercase">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+const PromptMenu = memo(function PromptMenu({ prompts, icon, label, className, onPick }: {
+  prompts: string[];
+  icon: ReactNode;
+  label: string;
+  className: string;
+  onPick: (text: string, index: number) => void;
+}) {
+  if (prompts.length === 0) return null;
+  return (
+    <Menu onAction={(value) => {
+      const index = Number(value);
+      const chosen = prompts[index];
+      if (chosen != null) onPick(chosen, index);
+    }}>
+      <MenuTrigger className={className}>
+        {icon} {label}
+      </MenuTrigger>
+      <MenuContent className="max-w-[min(36rem,90vw)]">
+        {prompts.map((text, i) => (
+          <MenuItem key={text} value={String(i)} className="block max-w-full truncate">
+            {text.split("\n", 1)[0]}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+});
+
+const RoleField = memo(function RoleField({ role, preset, presets, onChange }: {
+  role: string;
+  preset: Preset | undefined;
+  presets: Preset[];
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    // A raiz do Autocomplete não renderiza elemento; o div imita o layout do Field.
+    <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
+      <Autocomplete value={role} onValueChange={onChange} openOnFocus>
+        <AutocompleteLabel>{t("delegate.role")}</AutocompleteLabel>
+        <AutocompleteInput placeholder={t("delegate.roleExample")} className="w-full" />
+        <AutocompleteContent>
+          <AutocompleteList>
+            {presets.map((p) => (
+              <AutocompleteItem
+                key={p.id}
+                value={p.name}
+                // Sem `label`, o campo recebe o texto do item inteiro (nome + descrição) e o preset não casa.
+                label={p.name}
+                keywords={[p.description, p.agent]}
+                className="flex flex-col items-start gap-0.5"
+              >
+                <span className="flex w-full items-center gap-2">
+                  <BrandDot brand={AGENT_BRAND[p.agent]} />
+                  <span className="min-w-0 truncate font-medium">{p.name}</span>
+                </span>
+                {p.description && <span className="text-muted-fg text-xs">{p.description}</span>}
+              </AutocompleteItem>
+            ))}
+          </AutocompleteList>
+        </AutocompleteContent>
+      </Autocomplete>
+      <p data-slot="field-description" className="text-muted-fg text-sm">
+        {preset
+          ? t("delegate.presetHint", { name: preset.name })
+          : t(role.trim() ? "delegate.roleFreeHint" : "delegate.roleHint")}
+      </p>
+    </div>
+  );
+});
+
+const ProjectField = memo(function ProjectField({ projects, projectId, cwd, onChange }: {
+  projects: Project[];
+  projectId: string | null;
+  cwd: string;
+  onChange: (id: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Field>
+      <FieldLabel>{t("delegate.project")}</FieldLabel>
+      <Select
+        value={projectId}
+        onValueChange={(value) => onChange(typeof value === "string" ? value : null)}
+        items={projects.map((p) => ({ value: p.id, label: p.name }))}
+        placeholder={t("delegate.chooseProject")}
+        required
+      >
+        <SelectTrigger className="w-full justify-between">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {projects.map((p) => (
+            <SelectItem key={p.id} value={p.id} className="flex flex-col items-start gap-0">
+              <span>{p.name}</span>
+              <span className="text-muted-fg font-mono text-xs">{p.path}</span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <FieldDescription className="truncate font-mono text-xs" title={cwd || undefined}>
+        {cwd || t("delegate.projectHint")}
+      </FieldDescription>
+    </Field>
+  );
+});
+
+const CriteriaField = memo(function CriteriaField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <Field>
+      <FieldLabel>{t("delegate.criteria")}</FieldLabel>
+      <Textarea rows={3} value={value} onValueChange={onChange} placeholder={t("delegate.criteriaPlaceholder")} />
+      <FieldDescription>{t("delegate.criteriaHint")}</FieldDescription>
+    </Field>
+  );
+});
+
+const AgentSection = memo(function AgentSection({
+  agent, onAgentChange, catalogEnabled, model, effort, autonomy, onModelChange, onEffortChange, onAutonomyChange,
+}: {
+  agent: AgentKind;
+  onAgentChange: (agent: AgentKind) => void;
+  catalogEnabled: boolean;
+  model: string | null;
+  effort: string | null;
+  autonomy: Autonomy;
+  onModelChange: (model: string | null) => void;
+  onEffortChange: (effort: string | null) => void;
+  onAutonomyChange: (autonomy: Autonomy) => void;
+}) {
+  const { t } = useTranslation();
+  const { data: agents = [] } = useAgents();
+  const ompEdit = agent === "omp" && autonomy === "edit";
+  return (
+    <Section title={t("delegate.section.agent")}>
+      <FieldSet>
+        <FieldLegend>{t("delegate.agent")}</FieldLegend>
+        <SegmentedControl
+          aria-label={t("delegate.agent")}
+          value={agent}
+          onValueChange={(v) => isAgentKind(v) && onAgentChange(v)}
+          className="w-full"
+        >
+          <SegmentedControlIndicator />
+          {agents.map((a) => (
+            <SegmentedControlItem
+              key={a.kind}
+              value={a.kind}
+              disabled={!a.available}
+              className="h-auto min-w-0 flex-1 flex-col gap-0 py-1.5"
+            >
+              <span className="inline-flex max-w-full items-center gap-1.5 truncate font-medium">
+                <BrandDot brand={AGENT_BRAND[a.kind]} />
+                {a.label}
+              </span>
+              <span className="text-muted-fg max-w-full truncate font-mono text-xs">
+                {a.available ? a.binary : t("delegate.notInstalled")}
+              </span>
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      </FieldSet>
+
+      <ModelFields
+        agent={agent}
+        enabled={catalogEnabled}
+        model={model}
+        effort={effort}
+        onModelChange={onModelChange}
+        onEffortChange={onEffortChange}
+      />
+
+      <FieldSet>
+        <FieldLegend>{t("delegate.autonomy")}</FieldLegend>
+        <SegmentedControl
+          aria-label={t("delegate.autonomy")}
+          value={autonomy}
+          onValueChange={(v) => v && onAutonomyChange(v as Autonomy)}
+          className="w-full"
+        >
+          <SegmentedControlIndicator />
+          {AUTONOMY.map((id) => (
+            <SegmentedControlItem key={id} value={id} className="flex-1">
+              {t(`delegate.autonomy.${id}`)}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+        <FieldDescription
+          className={autonomy === "full" || ompEdit ? "text-cancelled flex items-center gap-1.5" : undefined}
+        >
+          {(autonomy === "full" || ompEdit) && <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />}
+          {t(ompEdit ? "delegate.ompEditHint" : `delegate.autonomyHint.${autonomy}`)}
+        </FieldDescription>
+      </FieldSet>
+    </Section>
+  );
+});
+
+const RunSection = memo(function RunSection({
+  schedule, scheduleInvalid, onScheduleChange, waitable, after, onAfterChange, isolated, canIsolate, hasRepo, comparing,
+  onIsolateChange, agent, alsoTo, onAlsoToChange, presets, reviewWith, onReviewWithChange,
+}: {
+  schedule: Schedule | null;
+  scheduleInvalid: boolean;
+  onScheduleChange: (schedule: Schedule | null) => void;
+  waitable: Task[];
+  after: string | null;
+  onAfterChange: (id: string | null) => void;
+  isolated: boolean;
+  canIsolate: boolean;
+  hasRepo: boolean;
+  comparing: boolean;
+  onIsolateChange: (value: boolean) => void;
+  agent: AgentKind;
+  alsoTo: AgentKind[];
+  onAlsoToChange: Dispatch<SetStateAction<AgentKind[]>>;
+  presets: Preset[];
+  reviewWith: string | null;
+  onReviewWithChange: (id: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const { data: agents = [] } = useAgents();
+  const others = agents.filter((a) => a.available && a.kind !== agent);
+  return (
+    <Section title={t("delegate.section.run")}>
+      <Field>
+        <FieldLabel>{t("delegate.when")}</FieldLabel>
+        <SegmentedControl
+          value={schedule ? "later" : "now"}
+          onValueChange={(v) => onScheduleChange(v === "later" ? { at: defaultScheduleTime(), daily: false } : null)}
+          className="w-full"
+        >
+          <SegmentedControlIndicator />
+          <SegmentedControlItem value="now" className="flex-1">{t("delegate.whenNow")}</SegmentedControlItem>
+          <SegmentedControlItem value="later" className="flex-1">{t("delegate.whenLater")}</SegmentedControlItem>
+        </SegmentedControl>
+        <FieldDescription className={scheduleInvalid ? "text-failed" : undefined}>
+          {scheduleInvalid ? t("delegate.scheduleInvalid") : schedule ? t("delegate.scheduleHint") : t("delegate.whenNowHint")}
+        </FieldDescription>
+      </Field>
+      {schedule && (
+        <span className="flex flex-wrap items-center gap-3">
+          <Input
+            type="datetime-local"
+            aria-label={t("delegate.scheduleAt")}
+            value={schedule.at}
+            onChange={(e) => onScheduleChange({ ...schedule, at: e.currentTarget.value })}
+            className="min-w-0 flex-1"
+          />
+          <label data-slot="label" className="flex items-center gap-2 text-sm">
+            <Checkbox checked={schedule.daily} onCheckedChange={(v) => onScheduleChange({ ...schedule, daily: v === true })}>
+              <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
+            </Checkbox>
+            {t("delegate.repeatDaily")}
+          </label>
+        </span>
+      )}
+
+      {waitable.length > 0 && (
+        <Field>
+          <FieldLabel>{t("delegate.after")}</FieldLabel>
+          <Select
+            value={after ?? NOW}
+            onValueChange={(value) => onAfterChange(typeof value === "string" && value !== NOW ? value : null)}
+            items={[{ value: NOW, label: t("delegate.afterNow") }, ...waitable.map((w) => ({ value: w.id, label: taskTitle(w) }))]}
+          >
+            <SelectTrigger className="w-full justify-between">
+              <SelectValue className="truncate" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NOW}>{t("delegate.afterNow")}</SelectItem>
+              {waitable.map((w) => (
+                <SelectItem key={w.id} value={w.id} className="flex flex-col items-start gap-0">
+                  <span className="max-w-full truncate">{taskTitle(w)}</span>
+                  <span className="text-muted-fg text-xs">{t(`task.status.${w.status}`)} · {shortId(w.id)}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldDescription>{t("delegate.afterHint")}</FieldDescription>
+        </Field>
+      )}
+
+      <Field>
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <FieldLabel>{t("delegate.isolate")}</FieldLabel>
+            <FieldDescription>
+              {t(canIsolate ? "delegate.isolateHint" : "delegate.isolateUnavailable")}
+            </FieldDescription>
+          </div>
+          <Switch checked={isolated} onCheckedChange={onIsolateChange} disabled={!canIsolate || comparing}>
+            <SwitchThumb />
+          </Switch>
+        </div>
+      </Field>
+
+      {isolated && presets.length > 0 && (
+        <Field>
+          <FieldLabel>{t("delegate.reviewWith")}</FieldLabel>
+          <Select
+            value={reviewWith ?? NOW}
+            onValueChange={(value) => onReviewWithChange(typeof value === "string" && value !== NOW ? value : null)}
+            items={[{ value: NOW, label: t("delegate.reviewNone") }, ...presets.map((p) => ({ value: p.id, label: p.name }))]}
+          >
+            <SelectTrigger className="w-full justify-between">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NOW}>{t("delegate.reviewNone")}</SelectItem>
+              {presets.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <FieldDescription>{t("delegate.reviewHint")}</FieldDescription>
+        </Field>
+      )}
+
+      {others.length > 0 && (
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1.5 text-sm font-medium">{t("delegate.compareWith")}</legend>
+          <span className="flex flex-wrap gap-x-4 gap-y-2">
+            {others.map((a) => (
+              <label key={a.kind} data-slot="label" className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={alsoTo.includes(a.kind)}
+                  disabled={!canIsolate || !hasRepo}
+                  onCheckedChange={(v) =>
+                    onAlsoToChange((current) => (v === true ? [...current, a.kind] : current.filter((k) => k !== a.kind)))
+                  }
+                >
+                  <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
+                </Checkbox>
+                {AGENT_LABEL[a.kind]}
+              </label>
+            ))}
+          </span>
+          <p className="text-muted-fg text-xs">
+            {t(canIsolate && hasRepo ? (comparing ? "delegate.compareOn" : "delegate.compareHint") : "delegate.compareUnavailable")}
+          </p>
+        </fieldset>
+      )}
+    </Section>
+  );
+});
+
+const LimitsSection = memo(function LimitsSection({ autoRetry, onAutoRetryChange, timeout, onTimeoutChange }: {
+  autoRetry: number;
+  onAutoRetryChange: (n: number) => void;
+  timeout: number;
+  onTimeoutChange: (minutes: number) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Section title={t("delegate.section.limits")}>
+      <Field>
+        <FieldLabel>{t("delegate.autoRetry")}</FieldLabel>
+        <SegmentedControl value={String(autoRetry)} onValueChange={(v) => v != null && onAutoRetryChange(Number(v))} className="w-full">
+          <SegmentedControlIndicator />
+          {[0, 1, 2, 3].map((n) => (
+            <SegmentedControlItem key={n} value={String(n)} className="flex-1 px-1">
+              {n === 0 ? t("delegate.autoRetryNo") : t("delegate.autoRetryTimes", { count: n })}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+        <FieldDescription>{t("delegate.autoRetryHint")}</FieldDescription>
+      </Field>
+
+      <Field>
+        <FieldLabel>{t("delegate.timeout")}</FieldLabel>
+        <SegmentedControl value={String(timeout)} onValueChange={(v) => v != null && onTimeoutChange(Number(v))} className="w-full">
+          <SegmentedControlIndicator />
+          {TASK_TIMEOUTS.map((m) => (
+            <SegmentedControlItem key={m} value={m} className="flex-1 px-1">{timeoutLabel(Number(m), t)}</SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+        <FieldDescription>{t("delegate.timeoutHint")}</FieldDescription>
+      </Field>
+    </Section>
+  );
+});
 
 function defaultProject(projects: Project[], taskCwd: string | null, last: string | null): string | null {
   return (

@@ -5,13 +5,20 @@ import { CodeIcon } from "lucide-react";
 import { api } from "@/api";
 
 /** Abre a pasta (da tarefa ou do projeto) no editor configurado no daemon. */
-export function OpenInEditor({ target }: { target: { task: string } | { project: string } }) {
+type EditorTarget = { task: string } | { project: string };
+
+export function useOpenInEditor(target: EditorTarget) {
   const { t } = useTranslation();
-  const open = () =>
+  return () =>
     ("task" in target ? api.openTaskInEditor(target.task) : api.openProjectInEditor(target.project)).then(
       (r) => toast.success(t("editor.opened"), { description: r.opened }),
       (e: Error) => toast.error(t("editor.error"), { description: e.message }),
     );
+}
+
+export function OpenInEditor({ target }: { target: EditorTarget }) {
+  const { t } = useTranslation();
+  const open = useOpenInEditor(target);
   return (
     <Button onClick={() => void open()} title={t("editor.hint")}>
       <CodeIcon aria-hidden /> {t("editor.open")}

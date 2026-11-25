@@ -40,6 +40,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `broadcast` de `BusMessage`.
 - `Task.pinned`/`Task.notes` são do usuário (`Manager::annotate`); `Runner::save` relê os dois do
   banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela rodava.
+- Chats do painel: `TaskSpec.chat`. `TaskFilter.chat`/`StoreFilter.chat` (o daemon usa `Some(false)` quando
+  a query não traz `chat`, então listas, contagens e CSV ficam sem eles); `Manager::promote_chat`
+  (`POST /api/tasks/{id}/promote`) desliga a marca e `Runner::save` relê a marca do banco.
 - Critérios de aceite: `TaskSpec.criteria`, normalizados e acrescentados às instruções no `submit_inner`
   (sem repetir no reenvio) e ao prompt da revisão automática.
 - Revisão automática: `TaskSpec.review_with` (preset). No fim do `Runner::run`, concluída com a
@@ -51,6 +54,14 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   (`WaitReason::Paused`) antes da vaga; subtarefas não param.
 - `Task.waiting` (`WaitReason`: schedule, dependency, slot, paused) é gravado pelo `Runner` antes de cada espera
   e limpo quando a CLI abre ou o estado muda; o app mostra com `components/WaitReason.tsx`.
+- Interrompidas: `build` marca como falha (com `interrupted`) o que rodava quando o daemon caiu e guarda as
+  tarefas do usuário em `Inner.interrupted`; com `Limits.resume_interrupted` (`AV_RESUME_INTERRUPTED`),
+  `serve` chama `resume_interrupted`, que faz `send_message` com `RESUME_MESSAGE`.
+- Eventos: `Runner::emit` junta em `pending` e `flush_events` grava numa transação (`Store::append_events`)
+  e só depois publica no bus. No `execute`, as linhas já prontas no stdout (até `EVENT_BATCH`) entram
+  na mesma transação; `save` sempre grava os pendentes antes.
+- `Manager::health` (`GET /api/health`: tarefas, ouvintes, `bus_lagged`, tamanho do banco) e
+  `active_seqs` (o `resync` do WebSocket leva o último `seq` das tarefas ativas).
 - `Task.failure` (`FailureKind::classify`, `model.rs`): no fim de um turno com falha, `Runner::failure_kind`
   lê stderr, erros e o resultado; o app mostra a ação sugerida em `components/FailureHint.tsx`.
 - Tempo máximo: `TaskSpec.timeout_secs`; `Runner::execute` encerra a CLI no prazo (mensagem com
@@ -105,6 +116,16 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   ligando delegação, preset e projeto por nome/caminho.
 - `export.rs`: conversa de uma tarefa em Markdown (`GET /api/tasks/{id}/export`, `av export`,
   menu Exportar da `TaskView` em `components/TaskExport.tsx`).
+- Limites dos planos por assinatura: `EventKind::RateLimit` (do `rate_limit_event` do Claude) não vai
+  para o log; `Runner::emit` entrega a `Manager::record_limits`, que guarda o último estado por agent
+  (chave `usage_limits` em `settings`) e publica `BusMessage::LimitsUpdated`. O Codex não manda no
+  stream: no fim do turno, `sessions::codex_limits` lê o fim da sessão da tarefa. `GET /api/limits`;
+  no app, `lib/limits.ts` + `components/UsageLimits.tsx` (bloco `limits`, tela de Uso e aviso no Delegar).
+- Custo estimado do Codex: `Runner::finish_codex_turn` lê plano e modelo da sessão (`sessions::codex_turn`)
+  e calcula com `ModelPrice::cost` pelos tokens do turno (`TokenUsage.cached` separa o cache). O preço vem
+  de `Manager::model_price`: chave `model_prices` em `settings`, catálogo do Oh My Pi (`catalog::codex_price_in`)
+  e a tabela embutida `catalog::OPENAI_PRICES` (atualize junto com a página de preços da OpenAI). Com plano
+  por assinatura vai para `Task.api_equivalent_usd`; senão soma em `cost_usd` com `cost_estimated`.
 - `estimate.rs`: estimativa de custo e duração do Delegar (`GET /api/stats/estimate`, `Manager::estimate`,
   amostras em `Store::estimate_samples`; no app, `lib/estimate.ts` + `components/EstimateHint.tsx`).
 - `store.rs`: SQLite (ver **Armazenamento**).
@@ -116,6 +137,13 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `search` (`GET /api/sessions/search`, seção "Sessões locais" da `SearchView`) procura o texto sem
   acentos nos títulos, mensagens e nomes de ferramentas, com limites de sessões, bytes e tempo; os
   trechos usam os marcadores `MARK_START`/`MARK_END` do `store.rs`.
+- `session_stats.rs`: indexação das sessões locais. `scan` lê só o que cada arquivo ganhou desde a última
+  passada (`session_files`: posição e `ParseState`; baldes por hora e modelo em `session_usage`), deixa de
+  fora as sessões de tarefas do av (`Store::task_session_ids`) e devolve leituras de limite do plano, que
+  `Manager::merge_limits` junta às guardadas. O daemon chama `Manager::scan_sessions` a cada
+  `AV_SESSION_SCAN_SECS`. O custo é calculado na consulta (`session_cost`: o gravado pelo Oh My Pi, ou o
+  preço do modelo; plano por assinatura vira equivalente em API). Rotas `/api/sessions/stats`, `/active`,
+  `/scan`, `/{agent}/{id}/stats` e `?source=` em `/api/stats/usage`.
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents
@@ -154,8 +182,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   (`Manager::load_setting`/`save_setting`, chave `webhook`); o core continua sem rede. A configuração
   filtra por `projects` e `labels`.
 - `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
-  `/api/projects/{id}/integrations` e `/work-items`.
-- `terminal.rs`: PTY (`portable-pty`) com a TUI interativa do agent, retomando a sessão
+  `/api/projects/{id}/integrations` e `/work-items`. `GET /api/system/tools` usa `Integrations::check`
+  (versão, conta e extensão do `az`, rodando as CLIs).
+- `terminal.rs`: PTY (`portable-pty`) com um shell solto (`TerminalSpec.agent` vazio: `$SHELL -l`, só em
+  pastas que `known_dir` aceita: projetos e worktrees) ou a TUI interativa do agent, retomando a sessão
   (`claude --resume`, `codex resume`, `omp --resume`). Mantém scrollback para reconectar.
   Rotas `/api/terminals*`.
 
@@ -216,6 +246,10 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   `lib/follow-up.ts`), aviso de pedido repetido no Delegar (`lib/duplicate-prompt.ts`),
   `LabelRulesSettings`, `SpecPreview` (prévia do envio, com as etiquetas automáticas), `lib/timeout.ts`
   (tempo máximo) e `summarizeTree` (`lib/task-tree.ts`, custo e progresso da árvore nos cartões do `Board`).
+- Painel inferior: `components/BottomPanel.tsx` (carregado com `lazy`, puxa o xterm) dentro de um `Resizable`
+  vertical no `router.tsx`; abas em `lib/bottom-panel.ts` (store com `useSyncExternalStore`, `av.layout.panel`),
+  comandos `toggle-panel`/`new-chat` e `Ctrl+J`. Chats usam `useChats`/`usePromoteChat`; `upsertTask` tira os
+  chats da lista e `matchesBoard` do quadro.
 - Layout ajustável: o shell (`router.tsx`) usa `Resizable` do ui-sdk com `layoutStorage`; a visão
   geral monta os blocos pelo `HomeLayout` e edita com o primitivo `blocks`
   (`components/board/blocks.ts`), que reordena dentro e entre zonas, inclusive pelo teclado.
@@ -250,11 +284,15 @@ Um agent novo passa por todas as camadas:
 ## Armazenamento
 
 - **Daemon (fonte da verdade):** SQLite via `rusqlite` (bundled, WAL) em
-  `crates/core/src/store.rs`. Caminho padrão `dirs::data_dir()/agent-vision/agent-vision.db`;
+  `crates/core/src/store.rs`. Uma conexão grava (`conn()`) e `READERS` conexões só de leitura
+  (`read()`) atendem as consultas em paralelo; use `read()` em todo método que só lê. As rotas que
+  consultam o banco chamam o `Manager` por `blocking` (`spawn_blocking`) no daemon. Caminho padrão `dirs::data_dir()/agent-vision/agent-vision.db`;
   `AV_DB` sobrescreve.
   - `tasks(id, status, created_at, data)`: `data` é o `Task` inteiro em JSON; as outras colunas
     existem só para índice e ordenação. Paginação por cursor (`before` = id da última tarefa).
-    O índice `tasks_root` (sobre `$.root_id`) atende a consulta da árvore de delegação.
+    O índice `tasks_root` (sobre `$.root_id`) atende a consulta da árvore de delegação; `tasks_status`,
+    `tasks_cwd` e `tasks_parent` atendem os filtros. O filtro de pasta usa o intervalo
+    [`pasta/`, `pasta0`) para o `tasks_cwd` valer (expressões precisam ser idênticas às do índice).
   - `events(task_id, seq, data)`: log de eventos por tarefa, só de inserção (`TaskEvent` em
     JSON), lido de forma incremental com `events(task_id, after)`.
   - `projects(id, path UNIQUE, data)`: diretórios que o usuário adicionou.
@@ -264,6 +302,8 @@ Um agent novo passa por todas as camadas:
   - `templates(id, name UNIQUE NOCASE, data)`: modelos de tarefa (`TaskTemplate` em JSON), CRUD e
     `run_template` no `Manager`.
   - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps).
+  - `session_files(agent, id, ...)` e `session_usage(agent, id, hour, model, ...)`: índice das sessões
+    locais das CLIs (`session_stats.rs`); dá para apagar as duas, o indexador refaz.
   - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. Bancos existentes precisam
     continuar abrindo.
 - **App:** `localStorage` só para preferências de UI (chaves `av.*`), via
@@ -339,8 +379,11 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
   `fireEvent` + `findByRole("menuitem")`.
 - `app/src/test/setup.ts` cobre lacunas do jsdom que o ui-sdk usa. Se um componente novo
   quebrar no jsdom, complete ali.
-- Ao mudar comportamento visível, atualize ou crie o teste correspondente e rode
-  `pnpm typecheck` + `pnpm test` (frontend) ou `cargo test` (Rust).
+- Ao mudar comportamento visível, atualize ou crie o teste correspondente e rode só os testes
+  relacionados à mudança: `pnpm typecheck` + `pnpm vitest run src/<arquivo>.agent.test.tsx`
+  (os que usam o componente ou a lib alterada) no frontend, ou `cargo test -p <crate> <filtro>`
+  no Rust. Não rode a suíte inteira (`pnpm test`, `cargo test`) a menos que o usuário peça; o
+  CI roda tudo.
 
 ## Convenções
 

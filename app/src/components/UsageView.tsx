@@ -5,12 +5,14 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import {
   Menu, MenuContent, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger,
 } from "@ui-sdk/react/menu";
-import { ChartColumnIcon, DownloadIcon, ListIcon, TableIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { ChartColumnIcon, DownloadIcon, ListIcon, RefreshCwIcon, TableIcon } from "lucide-react";
 import type { Project, UsageRow } from "@/api";
 import { useProjects, useSystem, useUsage } from "@/lib/daemon";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack } from "@ui-sdk/react/meter";
 import { count, cost, money } from "@/lib/format";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useScanSessions } from "@/lib/sessions";
 import {
   DEFAULT_MODEL,
   NO_PROJECT,
@@ -18,10 +20,12 @@ import {
   USAGE_GROUPS,
   USAGE_METRICS,
   USAGE_PERIODS,
+  USAGE_SOURCES,
   summarizeUsage,
   type UsageGroup,
   type UsageMetric,
   type UsagePeriod,
+  type UsageSource,
 } from "@/lib/usage";
 import {
   CSV_SEPARATORS,
@@ -33,16 +37,24 @@ import {
 } from "@/lib/usage-csv";
 import { cx } from "@/lib/cx";
 import { ToolUsagePanel } from "./ToolUsagePanel";
+import { UsageLimitsPanel } from "./UsageLimits";
 import i18n from "@/lib/i18n";
 
-type UsagePrefs = { period: UsagePeriod; group: UsageGroup; metric: UsageMetric; csvSeparator?: CsvSeparator };
-const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "cost" };
+type UsagePrefs = {
+  period: UsagePeriod;
+  group: UsageGroup;
+  metric: UsageMetric;
+  source: UsageSource;
+  csvSeparator?: CsvSeparator;
+};
+const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "cost", source: "tasks" };
 
 function validPrefs(value: Partial<UsagePrefs>): UsagePrefs {
   return {
     period: USAGE_PERIODS.includes(value.period as UsagePeriod) ? value.period! : DEFAULT_PREFS.period,
     group: USAGE_GROUPS.includes(value.group as UsageGroup) ? value.group! : DEFAULT_PREFS.group,
     metric: USAGE_METRICS.includes(value.metric as UsageMetric) ? value.metric! : DEFAULT_PREFS.metric,
+    source: USAGE_SOURCES.includes(value.source as UsageSource) ? value.source! : DEFAULT_PREFS.source,
     csvSeparator: CSV_SEPARATORS.includes(value.csvSeparator as CsvSeparator) ? value.csvSeparator : undefined,
   };
 }
@@ -52,7 +64,10 @@ export function UsageView() {
   const [saved, setSaved] = usePersistentState<Partial<UsagePrefs>>("av.usage", DEFAULT_PREFS);
   const prefs = validPrefs(saved ?? {});
   const set = (patch: Partial<UsagePrefs>) => setSaved({ ...prefs, ...patch });
-  const usage = useUsage(prefs.period);
+  const usage = useUsage(prefs.period, prefs.source);
+  const scan = useScanSessions();
+  // Nas sessões, a contagem é de sessões ativas no dia; com as duas origens, soma tudo.
+  const countLabel = t(`usage.count.${prefs.source}`);
   const system = useSystem(true).data;
   const dailyMax = system?.limits.max_daily_cost ?? null;
   const spent = system?.spent_last_day ?? 0;
@@ -80,6 +95,14 @@ export function UsageView() {
           <p className="text-muted-fg text-sm">{t("usage.subtitle")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <Segmented label={t("usage.source")} value={prefs.source}
+            options={USAGE_SOURCES.map((s) => [s, t(`usage.source.${s}`)])}
+            onChange={(v) => set({ source: v as UsageSource })} />
+          {prefs.source !== "tasks" && (
+            <Button onClick={() => scan.mutate()} disabled={scan.isPending}>
+              <RefreshCwIcon aria-hidden className={cx(scan.isPending && "animate-spin")} /> {t("usage.scanSessions")}
+            </Button>
+          )}
           <Segmented label={t("usage.period")} value={String(prefs.period)}
             options={USAGE_PERIODS.map((p) => [String(p), t("usage.days", { count: p })])}
             onChange={(v) => set({ period: Number(v) as UsagePeriod })} />
@@ -96,6 +119,7 @@ export function UsageView() {
       </header>
 
       {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
+      {scan.isError && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}
 
       {dailyMax != null && (
         <Meter value={Math.min(spent, dailyMax)} max={dailyMax} format={{ style: "currency", currency: "USD" }} className="flex max-w-md flex-col gap-1">
@@ -113,14 +137,21 @@ export function UsageView() {
 
       <dl aria-label={t("usage.totals")} className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label={t("usage.totalCost")} value={money(totals.cost)} />
-        <Stat label={t("usage.totalTasks")} value={count(totals.tasks)} />
+        <Stat label={countLabel} value={count(totals.tasks)} />
         <Stat label={t("usage.failureRate")}
           value={totals.tasks ? `${Math.round((totals.failed / totals.tasks) * 100)}%` : "—"} />
         <Stat label={t("usage.tokens")} value={totals.tokensIn + totals.tokensOut > 0
           ? t("usage.tokensValue", { input: count(totals.tokensIn), output: count(totals.tokensOut) })
           : "—"} />
         <Stat label={t("usage.runtime")} value={t("usage.hours", { value: hours.toLocaleString(i18n.resolvedLanguage, { maximumFractionDigits: 1 }) })} />
+        {totals.apiEquivalent > 0 && (
+          <Stat label={t("usage.apiEquivalent")} value={t("usage.apiEquivalentValue", { cost: money(totals.apiEquivalent) })} />
+        )}
       </dl>
+
+      <div className="max-w-xl">
+        <UsageLimitsPanel />
+      </div>
 
       <figure className="border-line flex flex-col gap-3 rounded-lg border p-4">
         <figcaption className="text-sm font-medium">
@@ -167,7 +198,7 @@ export function UsageView() {
           <thead className="text-muted-fg text-left text-xs">
             <tr className="border-line border-b">
               <th className="py-2 font-medium">{t(`usage.group.${prefs.group}`)}</th>
-              <th className="py-2 text-right font-medium">{t("usage.metric.tasks")}</th>
+              <th className="py-2 text-right font-medium">{countLabel}</th>
               <th className="py-2 text-right font-medium">{t("usage.failed")}</th>
               <th className="py-2 text-right font-medium">{t("usage.metric.cost")}</th>
               <th className="py-2 text-right font-medium">{t("usage.avgCost")}</th>

@@ -27,9 +27,9 @@ import {
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
 import { AGENT_LABEL, DAEMON_ADDR, api, isAgentKind, type AgentKind, type IntegrationSettings } from "@/api";
-import { useAgentVersion, useAgents, useIntegrationSettings, useSaveIntegrationSettings, useSystem } from "@/lib/daemon";
+import { useAgentVersion, useAgents, useHealth, useIntegrationSettings, useSaveIntegrationSettings, useSystem, useSystemTools } from "@/lib/daemon";
 import { IntegrationsSettings } from "./IntegrationsSettings";
-import { cost, dateTime, money } from "@/lib/format";
+import { bytes, cost, dateTime, money } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { notifyTest } from "@/lib/notify";
 import { timeoutLabel } from "@/lib/timeout";
@@ -40,6 +40,7 @@ import {
   SESSION_AGES,
   TASK_TIMEOUTS,
   STALL_MINUTES,
+  LIMIT_WARN_PERCENTS,
   SUMMARY_TIMES,
   SESSION_ACTIVITY,
   CODE_FONT_SIZES,
@@ -50,6 +51,7 @@ import {
   MOTIONS,
   NOTIFY_CHANNELS,
   PRESETS,
+  ACCENT_BLOCKS,
   RADII,
   THEMES,
   type UserSettings,
@@ -182,12 +184,29 @@ export function SettingsDialog({
                 options={[["system", t("settings.system")], ["light", t("settings.light")], ["dark", t("settings.dark")]]}
                 onChange={(v) => isOneOf(THEMES, v) && set("theme", v)}
               />
-              <Choice
-                label={t("settings.theme")}
-                value={draft.preset}
-                options={[["graphite", t("settings.graphite")], ["indigo", "Indigo"], ["contrast", t("settings.highContrast")]]}
-                onChange={(v) => isOneOf(PRESETS, v) && set("preset", v)}
-              />
+              <Field>
+                <FieldLabel>{t("settings.theme")}</FieldLabel>
+                <RadioGroup
+                  value={draft.preset}
+                  onValueChange={(v) => isOneOf(PRESETS, v) && set("preset", v)}
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                >
+                  {PRESETS.map((preset) => (
+                    <label
+                      key={preset}
+                      className="border-line flex flex-col gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
+                    >
+                      <ThemePreview preset={preset} />
+                      <span className="flex items-center gap-2">
+                        <Radio value={preset}>
+                          <RadioIndicator />
+                        </Radio>
+                        {PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : "Indigo"}
+                      </span>
+                    </label>
+                  ))}
+                </RadioGroup>
+              </Field>
               <Field>
                 <FieldLabel>{t("settings.accent")}</FieldLabel>
                 <RadioGroup
@@ -206,6 +225,12 @@ export function SettingsDialog({
                   ))}
                 </RadioGroup>
               </Field>
+              <Choice
+                label={t("settings.accentBlocks")}
+                value={draft.accentBlocks}
+                options={ACCENT_BLOCKS.map((level) => [level, t(`settings.accentBlocks.${level}`)] as const)}
+                onChange={(v) => isOneOf(ACCENT_BLOCKS, v) && set("accentBlocks", v)}
+              />
               <Choice
                 label={t("settings.fontSize")}
                 value={draft.fontSize}
@@ -306,6 +331,13 @@ export function SettingsDialog({
                 value={draft.stallMinutes}
                 options={STALL_MINUTES.map((m) => [m, m === "0" ? t("settings.stallOff") : timeoutLabel(Number(m), t)])}
                 onChange={(v) => isOneOf(STALL_MINUTES, v) && set("stallMinutes", v)}
+              />
+              <Choice
+                label={t("settings.limitWarn")}
+                description={t("settings.limitWarnDescription")}
+                value={draft.limitWarnPercent}
+                options={LIMIT_WARN_PERCENTS.map((p) => [p, p === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: p })])}
+                onChange={(v) => isOneOf(LIMIT_WARN_PERCENTS, v) && set("limitWarnPercent", v)}
               />
               <Choice
                 label={t("settings.taskTimeout")}
@@ -483,6 +515,35 @@ function Choice({
   );
 }
 
+// Indigo é nome próprio, igual nos dois idiomas.
+const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
+  graphite: "settings.graphite",
+  indigo: null,
+  slate: "settings.slate",
+  sand: "settings.sand",
+  paper: "settings.paper",
+  mist: "settings.mist",
+  dusk: "settings.dusk",
+  contrast: "settings.highContrast",
+};
+
+// Miniatura com as cores do tema: `data-av-preview` aplica os tokens do tema só neste elemento.
+function ThemePreview({ preset }: { preset: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-av-preview={preset}
+      className="border-line bg-bg flex h-12 items-end gap-1.5 rounded-sm border p-1.5"
+    >
+      <span className="border-line flex h-full flex-1 flex-col justify-center gap-1 rounded-xs border bg-[var(--av-surface,var(--ui-background))] px-1.5">
+        <span className="bg-fg h-1 w-3/4 rounded-pill" />
+        <span className="bg-muted-fg h-1 w-1/2 rounded-pill" />
+      </span>
+      <span className="size-3 shrink-0 rounded-pill bg-[var(--av-preset-primary)]" />
+    </span>
+  );
+}
+
 function Toggle({
   label,
   checked,
@@ -510,6 +571,7 @@ function Toggle({
 function SystemPanel({ active }: { active: boolean }) {
   const { t } = useTranslation();
   const system = useSystem(active);
+  const health = useHealth(active).data;
   const agents = useAgents().data ?? [];
   const info = system.data;
   const offline = system.isError;
@@ -520,7 +582,7 @@ function SystemPanel({ active }: { active: boolean }) {
       <p className="text-muted-fg text-sm">{t("settings.system.description")}</p>
       <section aria-labelledby="settings-system-daemon" className="flex flex-col gap-2">
         <h3 id="settings-system-daemon" className="text-sm font-medium">{t("settings.system.daemon")}</h3>
-        <dl className="border-line grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
+        <dl className="border-line grid grid-cols-[fit-content(14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
           <Row label={t("settings.system.status")}>
             <span className={cx("inline-flex items-center gap-1.5", offline ? "text-failed" : !info && "text-muted-fg")}>
               <span
@@ -541,6 +603,18 @@ function SystemPanel({ active }: { active: boolean }) {
                 {info.executable ?? "—"} · PID {info.pid}
               </Row>
               <Row label={t("settings.system.startedAt")}>{dateTime(info.started_at)}</Row>
+              {health?.tasks && (
+                <Row label={t("settings.system.activeTasks")}>
+                  {t("settings.system.activeTasksValue", { running: health.tasks.running, queued: health.tasks.queued })}
+                </Row>
+              )}
+              {health?.db_bytes != null && <Row label={t("settings.system.dbSize")}>{bytes(health.db_bytes)}</Row>}
+              {health?.subscribers != null && <Row label={t("settings.system.subscribers")}>{health.subscribers}</Row>}
+              {health?.bus_lagged != null && (
+                <Row label={t("settings.system.busLagged")}>
+                  <span className={cx(health.bus_lagged > 0 && "text-failed")}>{health.bus_lagged}</span>
+                </Row>
+              )}
               <Row label={t("settings.system.database")} mono>{info.db_path}</Row>
               <Row label={t("settings.system.worktrees")} mono>{info.worktrees}</Row>
             </>
@@ -553,7 +627,7 @@ function SystemPanel({ active }: { active: boolean }) {
           <h3 id="settings-system-orchestration" className="text-sm font-medium">
             {t("settings.system.orchestration")}
           </h3>
-          <dl className="border-line grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
+          <dl className="border-line grid grid-cols-[fit-content(14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
             <Row label={t("settings.system.mcp")} mono>{info.mcp_url ?? t("settings.system.mcpOff")}</Row>
             <Row label={t("settings.system.maxDepth")}>{limits.max_depth}</Row>
             <Row label={t("settings.system.maxActive")}>{limits.max_active}</Row>
@@ -575,6 +649,16 @@ function SystemPanel({ active }: { active: boolean }) {
             <Row label={t("settings.system.maxRunning")}>
               {limits.max_running != null ? limits.max_running : t("settings.system.noLimit")}
             </Row>
+            <Row label={t("settings.system.resumeInterrupted")}>
+              {t(limits.resume_interrupted ? "settings.system.yes" : "settings.system.no")}
+            </Row>
+            {info.session_scan_secs != null && (
+              <Row label={t("settings.system.sessionScan")}>
+                {info.session_scan_secs > 0
+                  ? t("settings.system.sessionScanEvery", { count: info.session_scan_secs })
+                  : t("settings.system.off")}
+              </Row>
+            )}
           </dl>
         </section>
       )}
@@ -599,7 +683,98 @@ function SystemPanel({ active }: { active: boolean }) {
           </ul>
         </section>
       )}
+
+      {info && <ToolsSection active={active} />}
     </>
+  );
+}
+
+/** `gh`, `az` e o editor como o daemon os enxerga: instalados, versão e login. */
+function ToolsSection({ active }: { active: boolean }) {
+  const { t } = useTranslation();
+  const tools = useSystemTools(active);
+  const checking = tools.isFetching;
+  return (
+    <section aria-labelledby="settings-system-tools" className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id="settings-system-tools" className="text-sm font-medium">{t("settings.system.tools")}</h3>
+        <Button
+          disabled={checking}
+          onClick={() => void tools.refetch()}
+          className="text-muted-fg h-auto gap-1.5 border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none"
+        >
+          <RefreshCwIcon aria-hidden className={cx("size-3", checking && "animate-spin")} />
+          {t("settings.system.toolsRecheck")}
+        </Button>
+      </div>
+      {tools.isPending ? (
+        <p className="text-muted-fg text-sm">{t("settings.system.toolsChecking")}</p>
+      ) : tools.isError ? (
+        <p className="text-failed text-sm">{t("settings.system.toolsError", { error: tools.error.message })}</p>
+      ) : (
+        <ul aria-labelledby="settings-system-tools" className="border-line flex flex-col gap-3 rounded-lg border p-3 text-sm">
+          {tools.data.integrations.map((tool) => (
+            <li key={tool.provider} className="flex min-w-0 items-start gap-3">
+              <ToolState ok={!!tool.path && !tool.error && (tool.provider !== "azure_devops" || !!tool.extension)} missing={!tool.path} />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="font-medium">
+                  {t(tool.provider === "github" ? "settings.system.toolGithub" : "settings.system.toolAzure")}{" "}
+                  <code className="text-muted-fg font-mono text-xs">{tool.binary}</code>
+                </span>
+                {!tool.path ? (
+                  <span className="text-failed">{t("settings.system.agentMissing", { binary: tool.binary })}</span>
+                ) : (
+                  <>
+                    <code className="min-w-0 truncate font-mono text-xs" title={tool.path}>{tool.path}</code>
+                    <span className="text-muted-fg text-xs">
+                      {tool.version ? t("settings.system.versionOf", { version: tool.version }) : t("settings.system.versionUnknown")}
+                    </span>
+                    {tool.account ? (
+                      <span className="text-xs">{t("settings.system.loggedAs", { account: tool.account })}</span>
+                    ) : (
+                      <span className="text-failed min-w-0 break-words text-xs">
+                        {t("settings.system.notLogged", { error: tool.error ?? t("settings.system.noAccount") })}
+                      </span>
+                    )}
+                    {tool.provider === "azure_devops" && (
+                      tool.extension ? (
+                        <span className="text-muted-fg text-xs">{t("settings.system.azExtension", { version: tool.extension })}</span>
+                      ) : (
+                        <span className="text-failed text-xs">{t("settings.system.azExtensionMissing")}</span>
+                      )
+                    )}
+                  </>
+                )}
+              </span>
+            </li>
+          ))}
+          <li className="flex min-w-0 items-start gap-3">
+            <ToolState ok={!!tools.data.editor.path} missing={!tools.data.editor.path} />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="font-medium">
+                {t("settings.system.toolEditor")}{" "}
+                <code className="text-muted-fg font-mono text-xs">{tools.data.editor.command}</code>
+              </span>
+              {tools.data.editor.path ? (
+                <code className="min-w-0 truncate font-mono text-xs" title={tools.data.editor.path}>{tools.data.editor.path}</code>
+              ) : (
+                <span className="text-failed">{t("settings.system.editorMissing")}</span>
+              )}
+            </span>
+          </li>
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ToolState({ ok, missing }: { ok: boolean; missing: boolean }) {
+  const { t } = useTranslation();
+  const label = t(ok ? "settings.system.toolOk" : missing ? "settings.system.toolMissing" : "settings.system.toolProblem");
+  return (
+    <span role="img" aria-label={label} title={label} className="mt-1.5 flex">
+      <span aria-hidden className={cx("size-2 rounded-pill", ok ? "bg-completed" : "bg-failed")} />
+    </span>
   );
 }
 
@@ -642,7 +817,7 @@ function Row({ label, mono, children }: { label: string; mono?: boolean; childre
   return (
     <>
       <dt className="text-muted-fg">{label}</dt>
-      <dd className={cx("min-w-0 break-all", mono && "font-mono text-xs leading-5")}>{children}</dd>
+      <dd className={cx("min-w-0", mono ? "font-mono text-xs leading-5 break-all" : "break-words")}>{children}</dd>
     </>
   );
 }

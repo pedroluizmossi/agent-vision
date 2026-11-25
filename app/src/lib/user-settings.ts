@@ -1,8 +1,9 @@
 import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "contrast"] as const;
+export const PRESETS = ["graphite", "indigo", "slate", "sand", "paper", "mist", "dusk", "contrast"] as const;
 export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", "amber", "pink", "violet"] as const;
+export const ACCENT_BLOCKS = ["off", "soft", "medium", "strong"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
 export const RADII = ["none", "sm", "md"] as const;
@@ -16,6 +17,9 @@ export type TaskTimeout = (typeof TASK_TIMEOUTS)[number];
 /** Minutos sem evento para uma tarefa rodando contar como parada; "0" desliga o alerta. */
 export const STALL_MINUTES = ["0", "5", "10", "20", "30"] as const;
 export type StallMinutes = (typeof STALL_MINUTES)[number];
+/** Porcentagem do limite do plano a partir da qual o app avisa ("0" desliga). */
+export const LIMIT_WARN_PERCENTS = ["0", "50", "70", "80", "90"] as const;
+export type LimitWarnPercent = (typeof LIMIT_WARN_PERCENTS)[number];
 /** Horário do resumo do dia como notificação; "off" desliga. */
 export const SUMMARY_TIMES = ["off", "09:00", "12:00", "17:00", "18:00", "20:00"] as const;
 export type SummaryTime = (typeof SUMMARY_TIMES)[number];
@@ -30,6 +34,7 @@ export const NOTIFY_CHANNELS = ["both", "app", "system"] as const;
 export type Theme = (typeof THEMES)[number];
 export type Preset = (typeof PRESETS)[number];
 export type Accent = (typeof ACCENTS)[number];
+export type AccentBlocks = (typeof ACCENT_BLOCKS)[number];
 export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Radius = (typeof RADII)[number];
@@ -47,6 +52,8 @@ export type UserSettings = {
   theme: Theme;
   preset: Preset;
   accent: Accent;
+  /** Quanto da cor de destaque o fundo e a borda dos blocos levam. */
+  accentBlocks: AccentBlocks;
   fontSize: FontSize;
   density: Density;
   radius: Radius;
@@ -56,6 +63,7 @@ export type UserSettings = {
   sessionMaxAge: SessionAge;
   taskTimeout: TaskTimeout;
   stallMinutes: StallMinutes;
+  limitWarnPercent: LimitWarnPercent;
   summaryTime: SummaryTime;
   sessionActivity: SessionActivity;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
@@ -97,6 +105,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   theme: "system",
   preset: "graphite",
   accent: "preset",
+  accentBlocks: "off",
   fontSize: "md",
   density: "comfortable",
   radius: "none",
@@ -106,6 +115,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sessionMaxAge: "0",
   taskTimeout: "0",
   stallMinutes: "10",
+  limitWarnPercent: "80",
   summaryTime: "off",
   sessionActivity: "recent",
   notifications: true,
@@ -164,6 +174,8 @@ export function loadUserSettings(): UserSettings {
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: oneOf(PRESETS, values.preset, d.preset),
     accent: oneOf(ACCENTS, values.accent, d.accent),
+    // `true` é o formato antigo (liga/desliga), que equivalia ao nível médio.
+    accentBlocks: values.accentBlocks === true ? "medium" : oneOf(ACCENT_BLOCKS, values.accentBlocks, d.accentBlocks),
     fontSize: oneOf(FONT_SIZES, values.fontSize, d.fontSize),
     density: oneOf(DENSITIES, values.density, d.density),
     radius: oneOf(RADII, values.radius, d.radius),
@@ -173,6 +185,7 @@ export function loadUserSettings(): UserSettings {
     sessionMaxAge: oneOf(SESSION_AGES, values.sessionMaxAge, d.sessionMaxAge),
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),
     stallMinutes: oneOf(STALL_MINUTES, values.stallMinutes, d.stallMinutes),
+    limitWarnPercent: oneOf(LIMIT_WARN_PERCENTS, values.limitWarnPercent, d.limitWarnPercent),
     summaryTime: oneOf(SUMMARY_TIMES, values.summaryTime, d.summaryTime),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
     notifications: bool(values.notifications, d.notifications),
@@ -217,6 +230,7 @@ const APPEARANCE_ATTRIBUTES = [
   "data-av-theme",
   "data-av-preset",
   "data-av-accent",
+  "data-av-accent-blocks",
   "data-av-font-size",
   "data-av-density",
   "data-av-radius",
@@ -229,6 +243,7 @@ export function applyAppearance(root: HTMLElement, settings: UserSettings) {
     settings.theme,
     settings.preset,
     settings.accent,
+    settings.accentBlocks,
     settings.fontSize,
     settings.density,
     settings.radius,

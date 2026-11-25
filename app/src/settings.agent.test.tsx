@@ -84,6 +84,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   await run(option("Autonomia padrão", "Somente leitura"));
   await run(option("Tempo máximo padrão", "2 h"));
   await run(option("Avisar de tarefa parada", "30 min"));
+  await run(option("Avisar dos limites do plano", "90%"));
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
   await run(option("Atalhos de uma tecla", "Desligado"));
@@ -93,6 +94,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   expect(JSON.parse(localStorage.getItem("av.settings")!).sessionMaxAge).toBe("30");
   expect(JSON.parse(localStorage.getItem("av.settings")!).taskTimeout).toBe("120");
   expect(JSON.parse(localStorage.getItem("av.settings")!).stallMinutes).toBe("30");
+  expect(JSON.parse(localStorage.getItem("av.settings")!).limitWarnPercent).toBe("90");
   expect(JSON.parse(localStorage.getItem("av.settings")!).openFiles).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
   expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
@@ -181,6 +183,16 @@ test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo
   fireEvent.click(dialog.getByRole("tab", { name: "Appearance" }));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Indigo" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("indigo"));
+  // Temas para telas LCD, com os blocos destacados do fundo da página.
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Slate" }));
+  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("slate"));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Sand" }));
+  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("sand"));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Dusk" }));
+  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("dusk"));
+  expect(root.getAttribute("data-av-accent-blocks")).toBe("off");
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Tint blocks" })).getByRole("radio", { name: "Strong" }));
+  await waitFor(() => expect(root.getAttribute("data-av-accent-blocks")).toBe("strong"));
   fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("graphite"));
   expect(localStorage.getItem("av.settings")).toBeNull();
@@ -202,7 +214,26 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     db_path: "/dados/agent-vision.db",
     worktrees: "/dados/worktrees",
     mcp_url: "http://127.0.0.1:7317/mcp",
-    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3, prune_days: 60 },
+    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3, prune_days: 60, resume_interrupted: true },
+    session_scan_secs: 60,
+  });
+  vi.spyOn(api, "health").mockResolvedValue({
+    ok: true,
+    version: "0.1.0",
+    tasks: { running: 2, queued: 1, processes: 3 },
+    subscribers: 2,
+    bus_lagged: 0,
+    db_bytes: 3_000_000,
+  });
+  const tools = vi.spyOn(api, "systemTools").mockResolvedValue({
+    integrations: [
+      { provider: "github", binary: "gh", path: "/usr/bin/gh", version: "2.63.0", account: "ana", extension: null, error: null },
+      {
+        provider: "azure_devops", binary: "az", path: "/usr/bin/az", version: "2.67.0", account: null, extension: null,
+        error: "Please run 'az login' to setup account.",
+      },
+    ],
+    editor: { command: "code", path: null },
   });
   const version = vi.spyOn(api, "agentVersion")
     .mockResolvedValueOnce({ version: "2.1.0 (Claude Code)" })
@@ -225,6 +256,26 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Teto de custo por árvore")).toBe("sem limite");
   expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
   expect(await value("Limpeza automática (AV_PRUNE_DAYS)")).toBe("todo dia, tarefas encerradas há mais de 60 dias");
+  expect(await value("Retomar interrompidas (AV_RESUME_INTERRUPTED)")).toBe("sim");
+  expect(await value("Tarefas ativas")).toBe("2 rodando, 1 na fila");
+  expect(await value("Clientes conectados")).toBe("2");
+  expect(await value("Atualizações perdidas")).toBe("0");
+  expect(await value("Tamanho do banco")).toBe("3 MB");
+
+  // As integrações dizem se estão instaladas, a versão e se há login.
+  const list = await within(dialog).findByRole("list", { name: "Ferramentas das integrações" });
+  const items = within(list).getAllByRole("listitem");
+  expect(within(items[0]!).getByRole("img", { name: "funcionando" })).toBeTruthy();
+  expect(items[0]!.textContent).toContain("versão 2.63.0");
+  expect(items[0]!.textContent).toContain("logado como ana");
+  expect(within(items[1]!).getByRole("img", { name: "precisa de atenção" })).toBeTruthy();
+  expect(items[1]!.textContent).toContain("sem login: Please run 'az login' to setup account.");
+  expect(items[1]!.textContent).toContain("sem a extensão azure-devops");
+  expect(within(items[2]!).getByRole("img", { name: "não instalada" })).toBeTruthy();
+  expect(items[2]!.textContent).toContain("não encontrado no PATH do daemon (defina AV_EDITOR)");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar de novo" }));
+  await waitFor(() => expect(tools).toHaveBeenCalledTimes(2));
+  expect(await value("Indexação das sessões locais (AV_SESSION_SCAN_SECS)")).toBe("a cada 60 s");
 
   const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
   expect(clis.textContent).toContain("/bin/claude");

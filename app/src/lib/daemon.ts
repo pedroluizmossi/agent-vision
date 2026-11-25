@@ -27,9 +27,10 @@ import {
   type Task,
   type TaskEvent,
   type TaskSpec,
+  type UsageSource,
 } from "@/api";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
-import type { LabelRule } from "@/api";
+import type { AgentLimits, LabelRule } from "@/api";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -50,9 +51,10 @@ export const keys = {
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
   templates: ["templates"] as const,
-  usage: (days: number) => ["usage", days] as const,
+  usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
   events: (id: string) => ["events", id] as const,
+  chats: ["chats"] as const,
   review: (id: string) => ["review", id] as const,
   git: (projectId: string) => ["git", projectId] as const,
   changes: (projectId: string) => ["project-changes", projectId] as const,
@@ -70,6 +72,7 @@ export const keys = {
   labels: ["labels"] as const,
   /** Árvore de delegação, pela tarefa raiz. */
   tree: (root: string) => ["tree", root] as const,
+  limits: ["limits"] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -157,6 +160,11 @@ export function useBoardCounts(filter: BoardFilter, enabled = true) {
 }
 
 /** Os eventos mais recentes da tarefa; o WebSocket acrescenta os novos. */
+/** Últimos limites de uso dos planos; o WebSocket troca a linha do agent que informou de novo. */
+export function useLimits() {
+  return useQuery({ queryKey: keys.limits, queryFn: api.limits, staleTime: Infinity });
+}
+
 export function useTaskActivity(id: string, enabled: boolean) {
   return useQuery({
     queryKey: keys.activity(id),
@@ -182,8 +190,12 @@ export function useToolUsage(days: number) {
   return useQuery({ queryKey: ["tool-usage", days], queryFn: () => api.toolUsage(days), placeholderData: (previous) => previous });
 }
 
-export function useUsage(days: number) {
-  return useQuery({ queryKey: keys.usage(days), queryFn: () => api.usage(days), placeholderData: (previous) => previous });
+export function useUsage(days: number, source: UsageSource = "tasks") {
+  return useQuery({
+    queryKey: keys.usage(days, source),
+    queryFn: () => (source === "tasks" ? api.usage(days) : api.usage(days, source)),
+    placeholderData: (previous) => previous,
+  });
 }
 
 export function useProjects() {
@@ -272,6 +284,16 @@ export function useSystem(enabled: boolean) {
   });
 }
 
+/** Saúde do daemon para a aba Sistema; relê enquanto ela estiver aberta. */
+export function useHealth(enabled: boolean) {
+  return useQuery({ queryKey: ["health"], queryFn: () => api.health(), enabled, retry: false, refetchInterval: 5000 });
+}
+
+/** Confere `gh`, `az` e o editor de verdade (chama as CLIs): só quando a aba abre ou ao pedir. */
+export function useSystemTools(enabled: boolean) {
+  return useQuery({ queryKey: ["system-tools"], queryFn: () => api.systemTools(), enabled, retry: false, staleTime: 5 * 60_000 });
+}
+
 /** Nome amigável de um modelo, se o catálogo da CLI já estiver em cache (não dispara a consulta). */
 export function useModelName(kind: AgentKind, id: string | null | undefined) {
   const { data } = useModels(kind, false);
@@ -291,8 +313,15 @@ export function useModels(kind: AgentKind, enabled: boolean) {
 
 function upsertTask(qc: QueryClient, task: Task) {
   const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
+  // Chats do painel ficam fora da lista (o daemon também os tira da lista e das contagens).
+  if (task.chat || before?.chat) {
+    qc.setQueryData<Task[]>(keys.chats, (old) =>
+      old && (task.chat ? [task, ...old.filter((t) => t.id !== task.id)] : old.filter((t) => t.id !== task.id)),
+    );
+  }
   qc.setQueryData<TaskPages>(keys.tasks, (old) => {
     if (!old) return old;
+    if (task.chat) return withoutTask(old, task.id);
     let found = false;
     const pages = old.pages.map((page) => {
       const i = page.tasks.findIndex((t) => t.id === task.id);
@@ -328,6 +357,7 @@ function removeTask(qc: QueryClient, id: string) {
     },
   );
   qc.setQueryData(keys.task(id), null);
+  qc.setQueryData<Task[]>(keys.chats, (old) => old?.filter((t) => t.id !== id));
   for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
     if (data) qc.setQueryData(key, withoutTask(data, id));
   }
@@ -384,6 +414,43 @@ function appendEvent(qc: QueryClient, event: TaskEvent) {
   else void qc.invalidateQueries({ queryKey: key });
 }
 
+/**
+ * Depois de perder mensagens do barramento: relê listas, contagens e tarefas, mas não as
+ * conversas inteiras. Das tarefas ativas com conversa em cache, busca só os eventos que faltam.
+ */
+function resync(qc: QueryClient, seqs: Record<string, number>) {
+  // Tarefas com conversa em cache que ainda não tinham terminado e saíram das ativas: terminaram
+  // durante o atraso, então também buscam o que falta (o fim da conversa e o resultado).
+  const finished: string[] = [];
+  for (const [key] of qc.getQueriesData<TaskEvent[]>({ queryKey: ["events"] })) {
+    const id = key[1] as string;
+    if (id in seqs) continue;
+    const task = qc.getQueryData<Task | null>(keys.task(id)) ?? cachedTask(qc, id);
+    if (!task || !isTerminal(task.status)) finished.push(id);
+  }
+  void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
+  const pending = [
+    ...Object.entries(seqs),
+    ...finished.map((id) => [id, Number.POSITIVE_INFINITY] as const),
+  ];
+  for (const [id, seq] of pending) {
+    const old = qc.getQueryData<TaskEvent[]>(keys.events(id));
+    if (!old) continue;
+    const last = old.at(-1)?.seq ?? 0;
+    if (seq <= last) continue;
+    api.events(id, last).then(
+      (missing) => {
+        const now = qc.getQueryData<TaskEvent[]>(keys.events(id)) ?? [];
+        const have = now.at(-1)?.seq ?? 0;
+        const fresh = missing.filter((e) => e.seq > have);
+        if (fresh.length && fresh[0].seq === have + 1) qc.setQueryData(keys.events(id), [...now, ...fresh]);
+        else if (fresh.length) void qc.invalidateQueries({ queryKey: keys.events(id) });
+      },
+      () => void qc.invalidateQueries({ queryKey: keys.events(id) }),
+    );
+  }
+}
+
 export type Connection = "connecting" | "online" | "offline";
 
 export function useDaemonSync(): Connection {
@@ -417,6 +484,11 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "projects_changed") void qc.invalidateQueries({ queryKey: keys.projects });
         else if (bus.kind === "presets_changed") void qc.invalidateQueries({ queryKey: keys.presets });
         else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });
+        else if (bus.kind === "limits_updated") {
+          qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
+            list ? [...list.filter((l) => l.agent !== bus.data.agent), bus.data] : list);
+        }
+        else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
         else void qc.invalidateQueries();
       };
       ws.onclose = () => {
@@ -598,6 +670,19 @@ export function useSubmitTask() {
   return useMutation({
     mutationFn: (spec: TaskSpec) => api.submit(spec),
     onSuccess: (task) => addTask(qc, task),
+  });
+}
+
+/** Chats do painel inferior, dos mais recentes. */
+export function useChats(enabled = true) {
+  return useQuery({ queryKey: keys.chats, queryFn: () => api.tasks(30, undefined, { chat: true }), enabled });
+}
+
+export function usePromoteChat() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.promoteChat(id),
+    onSuccess: (task) => upsertTask(qc, task),
   });
 }
 

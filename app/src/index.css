@@ -64,7 +64,9 @@
 
 /* Grafite é o tema padrão: vale também sem atributo, antes do primeiro render. */
 :root,
-:root[data-av-preset="graphite"] {
+:root[data-av-preset="graphite"],
+[data-av-preview="graphite"] {
+  --av-surface: initial;
   --ui-background: light-dark(oklch(0.995 0.002 265), oklch(0.16 0.005 265));
   --ui-foreground: light-dark(oklch(0.18 0.008 265), oklch(0.96 0.003 265));
   --ui-muted: light-dark(oklch(0.965 0.004 265), oklch(0.215 0.006 265));
@@ -76,7 +78,9 @@
   --av-preset-ring: light-dark(oklch(0.55 0.01 265), oklch(0.7 0.01 265));
 }
 
-:root[data-av-preset="indigo"] {
+:root[data-av-preset="indigo"],
+[data-av-preview="indigo"] {
+  --av-surface: initial;
   --ui-background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
   --ui-foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
   --ui-muted: light-dark(oklch(0.967 0 0), oklch(0.226 0 0));
@@ -88,7 +92,9 @@
   --av-preset-ring: var(--av-accent-indigo);
 }
 
-:root[data-av-preset="contrast"] {
+:root[data-av-preset="contrast"],
+[data-av-preview="contrast"] {
+  --av-surface: initial;
   --ui-background: light-dark(oklch(1 0 0), oklch(0 0 0));
   --ui-foreground: light-dark(oklch(0 0 0), oklch(1 0 0));
   --ui-muted: light-dark(oklch(0.95 0 0), oklch(0.2 0 0));
@@ -99,6 +105,122 @@
   --av-preset-primary: var(--ui-foreground);
   --av-preset-primary-foreground: var(--ui-background);
   --av-preset-ring: var(--ui-foreground);
+}
+
+/* Ardósia e Areia: para telas LCD. A página fica um tom abaixo dos blocos (--av-surface) e as
+   bordas são mais fortes, para os blocos se destacarem sem depender do preto do OLED. */
+:root[data-av-preset="slate"],
+[data-av-preview="slate"] {
+  --ui-background: light-dark(oklch(0.955 0.006 255), oklch(0.205 0.012 255));
+  --ui-foreground: light-dark(oklch(0.19 0.015 255), oklch(0.97 0.004 255));
+  --ui-muted: light-dark(oklch(0.92 0.009 255), oklch(0.3 0.015 255));
+  --ui-muted-foreground: light-dark(oklch(0.44 0.016 255), oklch(0.79 0.012 255));
+  --ui-border: light-dark(oklch(0.83 0.01 255), oklch(0.41 0.016 255));
+  --ui-input: light-dark(oklch(0.6 0.014 255), oklch(0.58 0.014 255));
+  --av-surface: light-dark(oklch(1 0 0), oklch(0.255 0.014 255));
+  --av-preset-primary: var(--av-accent-blue);
+  --av-preset-primary-foreground: var(--av-on-accent);
+  --av-preset-ring: var(--av-accent-blue);
+}
+
+:root[data-av-preset="sand"],
+[data-av-preview="sand"] {
+  --ui-background: light-dark(oklch(0.948 0.012 85), oklch(0.215 0.008 70));
+  --ui-foreground: light-dark(oklch(0.22 0.016 60), oklch(0.95 0.008 85));
+  --ui-muted: light-dark(oklch(0.912 0.015 85), oklch(0.305 0.01 70));
+  --ui-muted-foreground: light-dark(oklch(0.45 0.022 65), oklch(0.8 0.012 80));
+  --ui-border: light-dark(oklch(0.82 0.016 80), oklch(0.42 0.012 70));
+  --ui-input: light-dark(oklch(0.6 0.02 70), oklch(0.6 0.012 75));
+  --av-surface: light-dark(oklch(0.988 0.006 85), oklch(0.262 0.009 70));
+  --av-preset-primary: var(--av-accent-amber);
+  --av-preset-primary-foreground: var(--av-on-accent);
+  --av-preset-ring: var(--av-accent-amber);
+}
+
+/* Papel e Névoa foram pensados para o modo claro; Crepúsculo é um escuro de cores suaves. */
+:root[data-av-preset="paper"],
+[data-av-preview="paper"] {
+  --ui-background: light-dark(oklch(0.972 0.005 90), oklch(0.2 0.006 260));
+  --ui-foreground: light-dark(oklch(0.2 0.012 260), oklch(0.95 0.004 260));
+  --ui-muted: light-dark(oklch(0.945 0.007 90), oklch(0.29 0.008 260));
+  --ui-muted-foreground: light-dark(oklch(0.46 0.014 260), oklch(0.78 0.01 260));
+  --ui-border: light-dark(oklch(0.855 0.008 90), oklch(0.4 0.01 260));
+  --ui-input: light-dark(oklch(0.62 0.012 260), oklch(0.58 0.01 260));
+  --av-surface: light-dark(oklch(1 0 0), oklch(0.245 0.007 260));
+  --av-preset-primary: light-dark(oklch(0.45 0.13 262), oklch(0.76 0.11 260));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.03 262));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+:root[data-av-preset="mist"],
+[data-av-preview="mist"] {
+  --ui-background: light-dark(oklch(0.955 0.01 190), oklch(0.215 0.014 200));
+  --ui-foreground: light-dark(oklch(0.21 0.02 210), oklch(0.95 0.006 190));
+  --ui-muted: light-dark(oklch(0.925 0.014 190), oklch(0.3 0.016 200));
+  --ui-muted-foreground: light-dark(oklch(0.45 0.022 210), oklch(0.79 0.015 190));
+  --ui-border: light-dark(oklch(0.83 0.015 195), oklch(0.41 0.018 200));
+  --ui-input: light-dark(oklch(0.6 0.02 200), oklch(0.58 0.016 200));
+  --av-surface: light-dark(oklch(0.993 0.004 190), oklch(0.26 0.016 200));
+  --av-preset-primary: light-dark(oklch(0.5 0.09 195), oklch(0.78 0.09 190));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.22 0.03 200));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+:root[data-av-preset="dusk"],
+[data-av-preview="dusk"] {
+  --ui-background: light-dark(oklch(0.94 0.012 290), oklch(0.255 0.022 285));
+  --ui-foreground: light-dark(oklch(0.28 0.03 285), oklch(0.9 0.012 285));
+  --ui-muted: light-dark(oklch(0.905 0.016 290), oklch(0.335 0.024 285));
+  --ui-muted-foreground: light-dark(oklch(0.47 0.025 285), oklch(0.76 0.02 285));
+  --ui-border: light-dark(oklch(0.82 0.018 290), oklch(0.42 0.025 285));
+  --ui-input: light-dark(oklch(0.6 0.02 285), oklch(0.58 0.02 285));
+  --av-surface: light-dark(oklch(0.975 0.008 290), oklch(0.295 0.024 285));
+  --av-preset-primary: light-dark(oklch(0.5 0.12 295), oklch(0.78 0.08 300));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.25 0.03 285));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+/* Blocos com borda ganham o fundo de superfície do tema; :where zera a especificidade e a camada
+   components perde para qualquer bg-* do Tailwind. Nos temas sem --av-surface nada muda. */
+@layer components {
+  :where(.border.border-line:is(.rounded-lg, .rounded-xl):not(.border-dashed)) {
+    background-color: var(--av-surface, transparent);
+  }
+}
+
+/* "Tingir os blocos": o fundo (que ainda perde para um bg-* explícito) e a borda (que precisa vencer
+   o border-line, por isso fica fora do :where) levam um tom do destaque, conforme o nível.
+   O fundo entra sem croma (matiz `none`), então a mistura em oklch fica no matiz exato do destaque, sem
+   girar para o tom do tema; depois o croma é multiplicado, porque misturar com cinza apaga a cor. A
+   luminosidade, que decide o contraste do texto, vem da mistura e não muda. */
+:root[data-av-accent-blocks="soft"] {
+  --av-blocks-fill: 10%; --av-blocks-fill-boost: 2; --av-blocks-edge: 55%; --av-blocks-edge-boost: 1.2;
+}
+:root[data-av-accent-blocks="medium"] {
+  --av-blocks-fill: 18%; --av-blocks-fill-boost: 2.4; --av-blocks-edge: 80%; --av-blocks-edge-boost: 1.3;
+}
+:root[data-av-accent-blocks="strong"] {
+  --av-blocks-fill: 28%; --av-blocks-fill-boost: 2.6; --av-blocks-edge: 100%; --av-blocks-edge-boost: 1.35;
+}
+
+@layer components {
+  :root:is([data-av-accent-blocks="soft"], [data-av-accent-blocks="medium"], [data-av-accent-blocks="strong"])
+    :where(.border.border-line:is(.rounded-lg, .rounded-xl):not(.border-dashed)) {
+    background-color: oklch(
+      from color-mix(in oklch, var(--ui-primary) var(--av-blocks-fill), oklch(from var(--av-surface, var(--ui-background)) l 0 none))
+      l min(calc(c * var(--av-blocks-fill-boost)), 0.11) h
+    );
+  }
+}
+
+@layer utilities {
+  :root:is([data-av-accent-blocks="soft"], [data-av-accent-blocks="medium"], [data-av-accent-blocks="strong"])
+    .border.border-line:is(.rounded-lg, .rounded-xl):not(.border-dashed) {
+    border-color: oklch(
+      from color-mix(in oklch, var(--ui-primary) var(--av-blocks-edge), oklch(from var(--ui-border) l 0 none))
+      l min(calc(c * var(--av-blocks-edge-boost)), 0.24) h
+    );
+  }
 }
 
 :root[data-av-accent="neutral"] {

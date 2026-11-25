@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { api, type AgentKind, type EventKind } from "@/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, api, type AgentKind, type EventKind, type SessionStats } from "@/api";
 import { useProjects } from "@/lib/daemon";
 import { transcriptMessages } from "@/lib/transcript";
 
@@ -74,5 +74,66 @@ export function useSessionSearch(q: string) {
     enabled: text.length > 0 && projects.length > 0,
     placeholderData: (previous) => previous,
     staleTime: 15_000,
+  });
+}
+
+/** Chave de uma sessão nos mapas de estatísticas. */
+export const sessionKey = (agent: string, id: string) => `${agent}:${id}`;
+
+function statsMap(list: SessionStats[]) {
+  return new Map(list.map((stats) => [sessionKey(stats.agent, stats.id), stats]));
+}
+
+/** Estatísticas de todas as sessões indexadas, num mapa por `agent:id` (uma consulta só para as listas). */
+export function useSessionStatsMap() {
+  const { data: projects = [] } = useProjects();
+  return useQuery({
+    queryKey: ["session-stats"],
+    queryFn: api.sessionStats,
+    select: statsMap,
+    enabled: projects.length > 0,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** Estatísticas de uma sessão; `null` quando ainda não foi indexada (404). */
+export function useSessionStat(agent: AgentKind, id: string) {
+  return useQuery({
+    queryKey: ["session-stat", agent, id],
+    queryFn: async () => {
+      try {
+        return await api.sessionStat(agent, id);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** Sessões cujo arquivo mudou nos últimos `minutes` minutos, relidas a cada 30 s. */
+export function useActiveSessions(minutes = 5) {
+  return useQuery({
+    queryKey: ["active-sessions", minutes],
+    queryFn: () => api.activeSessions(minutes),
+    refetchInterval: 30_000,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/** Pede ao daemon para reindexar as sessões agora e revalida o que depende delas. */
+export function useScanSessions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.scanSessions,
+    onSuccess: () => {
+      for (const key of ["usage", "session-stats", "session-stat", "local-sessions", "active-sessions"]) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
+    },
   });
 }
