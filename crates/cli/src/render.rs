@@ -1432,6 +1432,7 @@ mod cli_tests {
             tokens_in: 0,
             tokens_out: 0,
             api_equivalent_usd: 0.0,
+            estimated_usd: 0.0,
             source: Default::default(),
         }
     }

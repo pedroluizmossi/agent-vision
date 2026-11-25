@@ -397,7 +397,7 @@ impl Manager {
         let mut prices = HashMap::new();
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let (spent, _, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
+            let (spent, estimated, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
             out.push(UsageRow {
                 day: row.day,
                 agent: row.agent,
@@ -410,6 +410,7 @@ impl Manager {
                 tokens_in: row.tokens.input,
                 tokens_out: row.tokens.output,
                 api_equivalent_usd: api.unwrap_or(0.0),
+                estimated_usd: if estimated { spent.unwrap_or(0.0) } else { 0.0 },
                 source: crate::model::UsageSource::Session,
             });
         }
@@ -751,6 +752,30 @@ impl Manager {
     pub fn usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
         let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
         Ok(self.inner.store.usage(usage_since(days, tz), tz)?)
+    }
+
+    /// Atividade por dia da semana e hora local nos últimos `days` dias, das tarefas e/ou das sessões.
+    pub fn hour_activity(&self, days: u32, tz_offset_minutes: i32, tasks: bool, sessions: bool) -> Result<Vec<crate::model::HourActivity>> {
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        let since = usage_since(days, tz);
+        let mut sum: std::collections::BTreeMap<(u8, u8), u64> = Default::default();
+        let mut rows = Vec::new();
+        if tasks {
+            rows.extend(self.inner.store.task_hours(since, tz)?);
+        }
+        if sessions {
+            rows.extend(self.inner.store.session_hours(since, tz)?);
+        }
+        for row in rows {
+            *sum.entry((row.weekday, row.hour)).or_default() += row.count;
+        }
+        Ok(sum.into_iter().map(|((weekday, hour), count)| crate::model::HourActivity { weekday, hour, count }).collect())
+    }
+
+    /// As `limit` tarefas mais caras dos últimos `days` dias (no fuso do cliente).
+    pub fn costliest_tasks(&self, days: u32, tz_offset_minutes: i32, limit: usize) -> Result<Vec<Task>> {
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        Ok(self.inner.store.costliest_tasks(usage_since(days, tz), limit.clamp(1, 50))?)
     }
 
     /// Contagem por status; `status` e `review` do filtro não se aplicam.

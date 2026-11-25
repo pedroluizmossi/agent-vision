@@ -447,8 +447,17 @@ export interface UsageRow {
   tokens_out?: number;
   /** Plano por assinatura: quanto custaria pela API (não é gasto). */
   api_equivalent_usd?: number | null;
+  /** Parte de `cost_usd` calculada pelo preço do modelo, e não informada pela CLI. */
+  estimated_usd?: number;
   /** Origem da linha; sem o campo, é `task`. Nas sessões, `tasks` conta as sessões ativas no dia. */
   source?: "task" | "session";
+}
+
+/** Atividade por dia da semana (0 = domingo) e hora local (`GET /stats/hours`). Espelha `HourActivity`. */
+export interface HourActivity {
+  weekday: number;
+  hour: number;
+  count: number;
 }
 
 /** De onde vêm as linhas de uso (`?source=`). */
@@ -827,6 +836,11 @@ export const api = {
   cancelAll: (project?: string | null) =>
     request<{ cancelled: number }>("/tasks/cancel-all", { method: "POST", body: JSON.stringify({ project: project ?? null }) }),
   toolUsage: (days: number) => request<ToolUsage[]>(`/stats/tools?days=${days}`),
+  hourActivity: (days: number, source: UsageSource = "tasks") =>
+    request<HourActivity[]>(`/stats/hours?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&source=${source}`),
+  /** As tarefas mais caras do período (gasto ou equivalente em API). */
+  costliestTasks: (days: number, limit = 5) =>
+    request<Task[]>(`/stats/top-tasks?days=${days}&limit=${limit}&tz_offset=${-new Date().getTimezoneOffset()}`),
   estimate: (query: EstimateQuery) => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);

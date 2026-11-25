@@ -12,7 +12,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_ite
 use uuid::Uuid;
 
 use crate::estimate::EstimateSample;
-use crate::model::{AgentKind, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate, ToolUsage};
+use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate, ToolUsage};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
@@ -511,7 +511,8 @@ impl Store {
                                 - julianday(json_extract(data, '$.started_at'))) * 86400)),
                     TOTAL(json_extract(data, '$.tokens.input')),
                     TOTAL(json_extract(data, '$.tokens.output')),
-                    TOTAL(json_extract(data, '$.api_equivalent_usd'))
+                    TOTAL(json_extract(data, '$.api_equivalent_usd')),
+                    TOTAL(CASE WHEN json_extract(data, '$.cost_estimated') THEN json_extract(data, '$.cost_usd') END)
              FROM tasks
              WHERE julianday(created_at) >= julianday(?2)
              GROUP BY day, agent, model, cwd
@@ -531,11 +532,12 @@ impl Store {
                 r.get::<_, f64>(8)?,
                 r.get::<_, f64>(9)?,
                 r.get::<_, f64>(10)?,
+                r.get::<_, f64>(11)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd) = row?;
+            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd) = row?;
             // Agent desconhecido (banco de uma versão mais nova): fica de fora.
             let Ok(agent) = serde_json::from_value::<AgentKind>(serde_json::Value::String(agent)) else {
                 continue;
@@ -552,10 +554,54 @@ impl Store {
                 tokens_in: tokens_in as u64,
                 tokens_out: tokens_out as u64,
                 api_equivalent_usd,
+                estimated_usd,
                 source: crate::model::UsageSource::Task,
             });
         }
         Ok(out)
+    }
+
+    /// Tarefas criadas a partir de `since` por dia da semana e hora (no fuso pedido).
+    pub fn task_hours(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<HourActivity>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT CAST(strftime('%w', created_at, ?1) AS INTEGER), CAST(strftime('%H', created_at, ?1) AS INTEGER), COUNT(*)
+             FROM tasks WHERE julianday(created_at) >= julianday(?2)
+             GROUP BY 1, 2 ORDER BY 1, 2",
+        )?;
+        let modifier = format!("{tz_offset_minutes:+} minutes");
+        let rows = stmt.query_map(params![modifier, since.to_rfc3339()], hour_activity)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Sessões locais com uso em cada dia da semana e hora (no fuso pedido) a partir de `since`.
+    pub fn session_hours(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<HourActivity>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT CAST(strftime('%w', u.hour || ':00:00', ?1) AS INTEGER),
+                    CAST(strftime('%H', u.hour || ':00:00', ?1) AS INTEGER),
+                    COUNT(DISTINCT u.agent || ' ' || u.id || ' ' || u.hour)
+             FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
+             WHERE f.skipped = 0 AND u.hour >= ?2
+             GROUP BY 1, 2 ORDER BY 1, 2",
+        )?;
+        let modifier = format!("{tz_offset_minutes:+} minutes");
+        let rows = stmt.query_map(params![modifier, since.format("%Y-%m-%dT%H").to_string()], hour_activity)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// As tarefas criadas a partir de `since` que mais custaram (gasto ou equivalente em API).
+    pub fn costliest_tasks(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<Task>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT data FROM tasks
+             WHERE julianday(created_at) >= julianday(?1)
+               AND COALESCE(json_extract(data, '$.cost_usd'), 0) + COALESCE(json_extract(data, '$.api_equivalent_usd'), 0) > 0
+             ORDER BY COALESCE(json_extract(data, '$.cost_usd'), 0) + COALESCE(json_extract(data, '$.api_equivalent_usd'), 0) DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since.to_rfc3339(), limit as i64], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
     pub fn task_counts(&self, filter: &StoreFilter) -> anyhow::Result<TaskCounts> {
@@ -1147,6 +1193,10 @@ impl Store {
     }
 }
 
+fn hour_activity(r: &rusqlite::Row) -> rusqlite::Result<HourActivity> {
+    Ok(HourActivity { weekday: r.get::<_, i64>(0)? as u8, hour: r.get::<_, i64>(1)? as u8, count: r.get::<_, i64>(2)? as u64 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1195,6 +1245,47 @@ mod tests {
 
         let utc = store.usage(since, 0).unwrap();
         assert_eq!(utc[0].day, "2026-11-24");
+    }
+
+    #[test]
+    fn uso_separa_o_custo_estimado() {
+        let store = Store::in_memory().unwrap();
+        let mut estimated = task("2026-11-24T15:00:00Z", "codex", None, "completed", 0.4);
+        estimated.cost_estimated = true;
+        store.save_task(&estimated).unwrap();
+        store.save_task(&task("2026-11-24T16:00:00Z", "codex", None, "completed", 0.1)).unwrap();
+        let rows = store.usage("2026-11-20T00:00:00Z".parse().unwrap(), 0).unwrap();
+        assert!((rows[0].cost_usd - 0.5).abs() < 1e-9);
+        assert!((rows[0].estimated_usd - 0.4).abs() < 1e-9);
+    }
+
+    #[test]
+    fn atividade_por_hora_usa_o_fuso_e_o_dia_da_semana() {
+        let store = Store::in_memory().unwrap();
+        // 2026-11-24 é terça; 02:30 UTC é segunda 23:30 em UTC-3.
+        store.save_task(&task("2026-11-24T02:30:00Z", "codex", None, "completed", 0.0)).unwrap();
+        store.save_task(&task("2026-11-24T02:50:00Z", "codex", None, "completed", 0.0)).unwrap();
+        store.save_task(&task("2026-11-24T15:00:00Z", "codex", None, "completed", 0.0)).unwrap();
+        let rows = store.task_hours("2026-11-20T00:00:00Z".parse().unwrap(), -180).unwrap();
+        assert_eq!(rows, vec![
+            HourActivity { weekday: 1, hour: 23, count: 2 },
+            HourActivity { weekday: 2, hour: 12, count: 1 },
+        ]);
+    }
+
+    #[test]
+    fn tarefas_mais_caras_somam_o_equivalente_em_api() {
+        let store = Store::in_memory().unwrap();
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "completed", 1.0)).unwrap();
+        let mut plan = task("2026-11-24T11:00:00Z", "claude_code", None, "completed", 0.0);
+        plan.api_equivalent_usd = Some(3.0);
+        store.save_task(&plan).unwrap();
+        store.save_task(&task("2026-11-24T12:00:00Z", "codex", None, "completed", 0.0)).unwrap();
+        store.save_task(&task("2026-10-01T12:00:00Z", "codex", None, "completed", 9.0)).unwrap();
+        let top = store.costliest_tasks("2026-11-20T00:00:00Z".parse().unwrap(), 5).unwrap();
+        assert_eq!(top.iter().map(|t| t.id).collect::<Vec<_>>(), vec![plan.id, top[1].id]);
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[1].cost_usd, Some(1.0));
     }
 
     fn event(task: &Task, seq: u64, kind: serde_json::Value) -> TaskEvent {

@@ -614,9 +614,22 @@ pub struct UsageRow {
     /// Quanto as tarefas feitas em planos por assinatura custariam pela API (estimado).
     #[serde(default)]
     pub api_equivalent_usd: f64,
+    /// Parte de `cost_usd` calculada pelo preço do modelo, e não informada pela CLI.
+    #[serde(default)]
+    pub estimated_usd: f64,
     /// De onde veio a linha: tarefas do av ou sessões locais das CLIs.
     #[serde(default)]
     pub source: UsageSource,
+}
+
+/// Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
+/// ou, nas sessões locais, sessões que tiveram uso nela.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HourActivity {
+    /// 0 = domingo.
+    pub weekday: u8,
+    pub hour: u8,
+    pub count: u64,
 }
 
 /// Origem de uma linha de uso (`GET /api/stats/usage?source=`).
