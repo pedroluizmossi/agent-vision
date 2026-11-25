@@ -1,6 +1,17 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { AgentMessage, NodeRef } from "@/api";
-import { buildCommsTree, direction, pendingReason, sortMessages, stages, treeSize } from "./comms";
+import {
+  buildCommsTree,
+  continuesPrevious,
+  direction,
+  initials,
+  participantColor,
+  participantNames,
+  pendingReason,
+  sortMessages,
+  stages,
+  treeSize,
+} from "./comms";
 
 const s = (id: string): NodeRef => ({ kind: "session", agent: "codex", id });
 const msg = (over: Partial<AgentMessage>): AgentMessage => ({
@@ -38,4 +49,36 @@ test("direção, etapas, pendência e ordem das mensagens", () => {
   expect(pendingReason({ ...m, status: "sent" })).toBe("undelivered");
   const later = msg({ id: "z", delivered_at: "2026-01-01T00:00:30Z" });
   expect(sortMessages([m, later]).map((x) => x.id)).toEqual(["m", "z"]);
+});
+
+describe("chat em grupo", () => {
+  const at = (iso: string, over: Partial<AgentMessage> = {}): AgentMessage => ({
+    id: iso, from: s("a"), from_name: null, to: s("b"), to_name: null, body: "oi", content: "text",
+    status: "read", confidence: "exact", handback: false, sent_at: iso, delivered_at: null, read_at: null, ...over,
+  });
+
+  test("nomes curtos vêm do que as mensagens dizem", () => {
+    const names = participantNames([at("2026-11-25T03:35:49Z", { from_name: "delta", to_name: "epsilon" })]);
+    expect(names.get("session:codex:a")).toBe("delta");
+    expect(names.get("session:codex:b")).toBe("epsilon");
+  });
+
+  test("cada participante tem sempre a mesma cor, e participantes diferentes cores diferentes", () => {
+    expect(participantColor("session:codex:a")).toBe(participantColor("session:codex:a"));
+    expect(participantColor("session:codex:a")).not.toBe(participantColor("session:codex:b"));
+  });
+
+  test("iniciais do avatar", () => {
+    expect(initials("team-lead")).toBe("TL");
+    expect(initials("delta")).toBe("DE");
+    expect(initials("")).toBe("?");
+  });
+
+  test("mensagens seguidas do mesmo remetente para o mesmo destino ficam juntas", () => {
+    const first = at("2026-11-25T03:35:49Z");
+    expect(continuesPrevious(first, at("2026-11-25T03:36:30Z"))).toBe(true);
+    expect(continuesPrevious(first, at("2026-11-25T03:45:00Z"))).toBe(false);
+    expect(continuesPrevious(first, at("2026-11-25T03:36:00Z", { to: s("c") }))).toBe(false);
+    expect(continuesPrevious(undefined, first)).toBe(false);
+  });
 });

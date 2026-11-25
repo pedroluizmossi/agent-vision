@@ -326,8 +326,10 @@ pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conve
 
 A aba **Comunicação** (na sessão local, ao lado de **Conversa**, e na tarefa) mostra quem criou
 aquele agent, os subagentes, teammates (agent teams do Claude Code) e subtarefas que ele criou (com o tipo, o rótulo e o tipo de agent), a
-árvore inteira com o agent de cada nó e quantas mensagens ele trocou, e o fio de mensagens em ordem
-de horário: enviada ou recebida, de quem para quem (com link quando o outro lado é uma sessão ou
+árvore inteira com o agent de cada nó e quantas mensagens ele trocou, e o fio de mensagens como um
+chat em grupo, em ordem de horário: cada participante com avatar e cor própria (por enquanto, um tom
+fixo tirado do nome), as mensagens do agent aberto à direita e as dos outros à esquerda, mensagens
+seguidas do mesmo remetente juntas, de quem para quem (com link quando o outro lado é uma sessão ou
 tarefa conhecida) e ícones de enviada, entregue e lida, com o horário de cada etapa ao passar o
 mouse. **Inferida** marca uma ligação feita por texto e horário parecidos, sem a chave da CLI
 (**Configurações → Tarefas → Mostrar mensagens inferidas** esconde essas mensagens); **Relatório

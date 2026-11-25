@@ -138,3 +138,52 @@ export function treeSize(item: CommsTreeItem): number {
 export function nodeAgent(node: NodeRef, taskAgents?: ReadonlyMap<string, AgentKind>): AgentKind | null {
   return node.kind === "session" ? node.agent : (taskAgents?.get(node.id) ?? null);
 }
+
+/** Quem fala numa mensagem: o nó, quando conhecido, ou só o nome que a CLI gravou. */
+export const participantKey = (node: NodeRef | null, name: string | null) =>
+  node ? nodeKey(node) : `name:${name ?? ""}`;
+
+/**
+ * Nome curto de cada participante no fio, tirado do que as próprias mensagens dizem (o `from_name` de
+ * quem enviou, o `to_name` com que o remetente chamou o destino, como `delta` ou `team-lead`).
+ */
+export function participantNames(messages: AgentMessage[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const m of messages) {
+    if (m.from && m.from_name && !names.has(nodeKey(m.from))) names.set(nodeKey(m.from), m.from_name);
+    if (m.to && m.to_name && !names.has(nodeKey(m.to))) names.set(nodeKey(m.to), m.to_name);
+  }
+  return names;
+}
+
+/**
+ * Cor de um participante no chat em grupo. Provisória: um tom tirado do hash da chave (sempre o mesmo
+ * para o mesmo participante), espalhado pela roda de cores. Usada via `--chat` com `color-mix`, para
+ * acompanhar o tema claro ou escuro.
+ */
+export function participantColor(key: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
+  const hue = Math.round(((hash >>> 0) * 137.508) % 360);
+  return `oklch(0.68 0.15 ${hue})`;
+}
+
+/** Iniciais para o avatar: duas letras ou dígitos do nome (`team-lead` → `TL`, `delta` → `DE`). */
+export function initials(name: string): string {
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const text = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2);
+  return text.toUpperCase();
+}
+
+/** Intervalo em que mensagens seguidas do mesmo remetente para o mesmo destino ficam juntas. */
+const GROUP_MS = 5 * 60_000;
+
+/** Continua a mensagem anterior (mesmo remetente e destino, pouco depois): o chat esconde o cabeçalho. */
+export function continuesPrevious(prev: AgentMessage | undefined, m: AgentMessage): boolean {
+  if (!prev) return false;
+  if (participantKey(prev.from, prev.from_name) !== participantKey(m.from, m.from_name)) return false;
+  if (participantKey(prev.to, prev.to_name) !== participantKey(m.to, m.to_name)) return false;
+  const a = messageTime(prev);
+  const b = messageTime(m);
+  return !!a && !!b && Date.parse(b) - Date.parse(a) <= GROUP_MS;
+}
