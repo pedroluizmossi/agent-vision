@@ -25,8 +25,19 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 ### `crates/core`
 
 - `model.rs`: `AgentKind`, `Autonomy`, `TaskSpec`, `Task`, `TaskStatus`, `EventKind`, `TaskEvent`,
-  `BusMessage`, `Project`. Serializados em `snake_case`. **Os tipos de `app/src/api.ts`
-  espelham esses à mão**, então qualquer mudança aqui precisa ser repetida lá.
+  `BusMessage`, `Project`. Serializados em `snake_case`.
+- **Tipos do TypeScript gerados (ts-rs):** os tipos que a API devolve levam `#[derive(ts_rs::TS)]` e
+  `#[ts(export, export_to = "core.ts")]`; o `cargo test` grava `app/src/bindings/core.ts` (configuração em
+  `.cargo/config.toml`), e o `app/src/api.ts` (e `lib/sessions.ts`) reexportam de lá. Mudou um desses tipos?
+  Rode `cargo test -p av-core export_bindings` e commite o arquivo gerado; o CI falha se ele ficar diferente.
+  Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também. Regras do
+  ts-rs: `skip_serializing_if` só vira campo opcional (`?:`) com `default` junto; sem `default`, use
+  `#[ts(optional)]`. `serde_json::Value` leva `#[ts(type = "unknown")]`; nomes diferentes no TS usam
+  `#[ts(rename = "...")]` (`Provider` → `IntegrationProvider`, `Session` → `LocalSession`). Só o core gera:
+  os testes de cada crate rodam num processo próprio e o export reescreve o arquivo, então tipos do daemon
+  (`TerminalInfo`, `WebhookSettings`, `SystemInfo`, `DaemonHealth`, os de query string como `TaskFilter`)
+  continuam escritos à mão no `api.ts`. Para envio, `TaskSpecInput` (só `agent`, `prompt` e `cwd`
+  obrigatórios) cobre os campos com `#[serde(default)]`.
 - `adapters.rs`: para cada CLI, `build_invocation` monta argv e stdin (autonomia, função, modelo e
   retomada de sessão em `Turn`) e `parse_line` normaliza o JSONL da CLI em `EventKind`. Testes
   unitários no fim do arquivo usam linhas JSONL reais.
@@ -35,9 +46,14 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `cache.rs`: `TtlCache`, cache com validade e um lock por chave (chamadas simultâneas carregam
   uma vez só). Usado no catálogo de modelos e no estado do git (5 s, limpo quando uma tarefa
   termina).
-- `manager.rs`: ciclo de vida das tarefas (submit, cancel via SIGTERM no grupo e depois SIGKILL,
-  retry, `send_message` que retoma a sessão num processo novo por turno), projetos e o
-  `broadcast` de `BusMessage`.
+- `manager/`: o `Manager`, com um `impl Manager` por assunto. `mod.rs` tem `Manager`, `Inner`, `Limits`,
+  `Health`, a construção e o `broadcast` de `BusMessage`; `runner.rs` o `Runner` (uma tarefa rodando:
+  esperas, execução da CLI, eventos, fim do turno); `tasks.rs` o ciclo de vida (submit, cancel via SIGTERM
+  no grupo e depois SIGKILL, retry, `send_message` que retoma a sessão num processo novo por turno);
+  `task_data.rs` consulta e manutenção das tarefas; `delegation.rs`, `projects.rs` (e worktrees),
+  `presets.rs` (e modelos de tarefa), `accounts.rs` (contas do Claude), `sessions.rs` (indexação e comms),
+  `limits.rs` (limites de uso e preços), `settings.rs` e `stats.rs`. Método usado por outro arquivo do
+  módulo fica `pub(super)`, não mais aberto que isso.
 - `Task.pinned`/`Task.notes` são do usuário (`Manager::annotate`); `Runner::save` relê os dois do
   banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela rodava.
 - Chats do painel: `TaskSpec.chat`. `TaskFilter.chat`/`StoreFilter.chat` (o daemon usa `Some(false)` quando
@@ -227,10 +243,15 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 
 ### `crates/daemon`
 
-- `lib.rs`: rotas em `router()`, `Config::from_env()` (`AV_ADDR`, `AV_DB`,
+- `lib.rs`: `router()` junta as rotas e aplica as camadas, `Config::from_env()` (`AV_ADDR`, `AV_DB`,
   `AV_ALLOWED_ORIGINS`) e a segurança: só `127.0.0.1`, `Host` local (contra DNS rebinding) e
   `Origin` numa lista permitida (Vite dev em `:1420` e Tauri). Não afrouxe essas checagens: o
   daemon executa processos com acesso ao disco.
+- `routes/`: handlers por assunto (`tasks`, `projects`, `sessions`, `stats`, `presets`, `settings`,
+  `system`, `terminals`, `ws`), cada um com `pub(crate) fn routes() -> Router<AppState>` e as structs de
+  query/body que só ele usa; `routes/mod.rs` tem os helpers comuns (`blocking`, `respond`, `error`,
+  `manager_error`). Rota nova vai no arquivo do assunto; as camadas (`guard`, CORS) são aplicadas no
+  `router()` depois dos `merge`, então valem para todas.
 - `mcp.rs`: servidor MCP (Streamable HTTP sem sessão) em `/mcp/{id da tarefa}`, só JSON-RPC por
   POST. O id no caminho identifica quem delega. `serve` liga a orquestração com
   `Manager::enable_orchestration`, e `adapters.rs` injeta o endpoint em cada CLI
@@ -260,7 +281,9 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
 
 ### `app/` (frontend)
 
-- `src/api.ts`: tipos, cliente HTTP (`api.*`), `AGENT_LABEL`.
+- `src/api.ts`: cliente HTTP (`api.*`), `AGENT_LABEL`, os tipos gerados do Rust reexportados de
+  `src/bindings/core.ts` (não edite esse arquivo; ver **Tipos do TypeScript gerados** acima) e os poucos
+  tipos que só o daemon ou o app conhecem.
 - `src/lib/daemon.ts`: hooks TanStack Query (`useTasks` paginado com `TASK_PAGE`,
   `useProjects`, mutations). O WebSocket do daemon **só atualiza o cache** do Query; não crie
   estado paralelo.
@@ -290,7 +313,12 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
 - `src/components/board/`: primitivo `board` feito com `createTransfer` do `@ui-sdk/core`
   (arrastar cartões entre colunas). As colunas são o estado das tarefas, que é do daemon: soltar
   um cartão só pede a ação por `onMove` (cancelar ou reenviar) e o cartão muda de coluna quando
-  o daemon avisa. Não guarde ordem ou coluna de cartão no app.
+  o daemon avisa. Não guarde ordem ou coluna de cartão no app. A pasta também guarda as peças da tela
+  do quadro (`TaskCard`, `ColumnsGrid`, lanes, `BulkBar`; o que elas compartilham em `board-view.ts`);
+  `components/Board.tsx` fica só com a tela.
+- `src/components/delegate/`: seções do Delegar (`AgentSection`, `PromptField`, `RunSection`...). O
+  estado do formulário fica no hook `useDelegateForm` (reducer), e as regras puras (montar o
+  `TaskSpecInput`, presets, agenda, comparação) em `lib/delegate-form.ts`, com testes.
 - Markdown com Streamdown e código com Shiki (`lib/highlighter.tsx`).
 
 ### `app/src-tauri`
@@ -417,6 +445,9 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
   `fireEvent` + `findByRole("menuitem")`.
 - `app/src/test/setup.ts` cobre lacunas do jsdom que o ui-sdk usa. Se um componente novo
   quebrar no jsdom, complete ali.
+- `app/src/test/fixtures.ts`: valores padrão dos campos que o daemon sempre envia (`taskDefaults`,
+  `usageRowDefaults`, `sessionDefaults`...). Fixture nova espalha o objeto (`{ ...taskDefaults, id, ... }`)
+  e define só o que importa para o caso; campo novo obrigatório num tipo gerado entra ali.
 - Ao mudar comportamento visível, atualize ou crie o teste correspondente e rode só os testes
   relacionados à mudança: `pnpm typecheck` + `pnpm vitest run src/<arquivo>.agent.test.tsx`
   (os que usam o componente ou a lib alterada) no frontend, ou `cargo test -p <crate> <filtro>`
