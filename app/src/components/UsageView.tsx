@@ -176,7 +176,8 @@ export function UsageView() {
         )}
       </dl>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      {/* Em telas largas o gráfico estica até a altura da coluna ao lado (limites de várias contas). */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <UsageChart summary={summary} metric={prefs.metric} hidden={hidden} focus={focus} onFocus={setFocus} onToggle={toggle}
         label={label} dayLabel={dayLabel} cap={dailyMax}
         title={t(`usage.chart.${prefs.metric}`, { unit: countLabel })}
