@@ -1,0 +1,588 @@
+//! Execução de um turno de uma tarefa ([`Runner`]).
+
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use chrono::Utc;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+use crate::adapters::{self, ParseState, Turn};
+use crate::model::{AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason, WorktreeState};
+
+use super::Manager;
+
+/// Executa um turno de uma tarefa, do início ao fim.
+struct Runner {
+    mgr: Manager,
+    task: Task,
+    seq: u64,
+    turn: Turn,
+    /// Eventos ainda não gravados; com `batching`, `emit` junta em vez de gravar um por um.
+    pending: Vec<TaskEvent>,
+    batching: bool,
+    /// Tokens e custo que a CLI informou neste turno (para estimar o custo de quem não informa).
+    turn_tokens: Option<crate::model::TokenUsage>,
+    turn_cost: Option<f64>,
+}
+
+/// Linhas da CLI já disponíveis que entram numa mesma transação.
+const EVENT_BATCH: usize = 64;
+
+/// O resultado do future se ele já estiver pronto, sem esperar.
+async fn ready_now<F: std::future::Future>(fut: F) -> Option<F::Output> {
+    let mut fut = std::pin::pin!(fut);
+    std::future::poll_fn(|cx| std::task::Poll::Ready(match fut.as_mut().poll(cx) {
+        std::task::Poll::Ready(v) => Some(v),
+        std::task::Poll::Pending => None,
+    }))
+    .await
+}
+
+impl Manager {
+    pub(super) fn start(&self, task: Task, program: PathBuf, mut turn: Turn, seq: u64) -> anyhow::Result<Task> {
+        turn.orchestration = self.orchestration_for(&task);
+        turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0));
+        self.inner.store.save_task(&task)?;
+        self.publish(BusMessage::TaskUpdated(task.clone()));
+
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        self.inner
+            .running
+            .lock()
+            .unwrap()
+            .insert(task.id, cancel_tx);
+
+        let runner = Runner {
+            mgr: self.clone(),
+            task: task.clone(),
+            seq,
+            turn,
+            pending: Vec::new(),
+            batching: false,
+            turn_tokens: None,
+            turn_cost: None,
+        };
+        tokio::spawn(runner.run(program, cancel_rx));
+        Ok(task)
+    }
+}
+
+impl Runner {
+    async fn run(mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
+        let id = self.task.id;
+        // Agendada: espera o horário (relendo o relógio a cada minuto, por causa de suspensões).
+        if let Some(at) = self.task.spec.start_at.filter(|at| *at > Utc::now()) {
+            self.set_waiting(Some(WaitReason::Schedule));
+            loop {
+                let left = (at - Utc::now()).to_std().unwrap_or_default();
+                if left.is_zero() || self.forced() {
+                    break;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(left.min(Duration::from_secs(60))) => {}
+                    _ = self.mgr.inner.force_wake.notified() => {}
+                    _ = &mut cancel => {
+                        self.mgr.inner.running.lock().unwrap().remove(&id);
+                        self.task.finished_at = Some(Utc::now());
+                        self.task.summary = Some("cancelada antes do horário agendado".into());
+                        self.set_status(TaskStatus::Cancelled);
+                        return;
+                    }
+                }
+            }
+            if self.task.spec.repeat_daily {
+                self.mgr.schedule_next(&self.task);
+            }
+        }
+        // Encadeada: espera a tarefa anterior terminar bem; se ela falhar, esta nem roda.
+        if self.task.spec.after.is_some() {
+            self.set_waiting(Some(WaitReason::Dependency));
+        }
+        if let Some(dep) = self.task.spec.after
+            && let Err(reason) = self.wait_dependency(dep, &mut cancel).await
+        {
+            self.mgr.inner.running.lock().unwrap().remove(&id);
+            self.task.finished_at = Some(Utc::now());
+            self.task.summary = Some(reason);
+            self.set_status(TaskStatus::Cancelled);
+            return;
+        }
+        // Projeto pausado: espera retomar (ou o cancelamento) antes de disputar a vaga.
+        if self.mgr.paused_for(&self.task) && !self.forced() {
+            self.set_waiting(Some(WaitReason::Paused));
+            let mut bus = self.mgr.subscribe();
+            while self.mgr.paused_for(&self.task) && !self.forced() {
+                tokio::select! {
+                    _ = bus.recv() => {}
+                    _ = self.mgr.inner.force_wake.notified() => {}
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    _ = &mut cancel => {
+                        self.mgr.inner.running.lock().unwrap().remove(&id);
+                        self.task.finished_at = Some(Utc::now());
+                        self.task.summary = Some("cancelada enquanto o projeto estava pausado".into());
+                        self.set_status(TaskStatus::Cancelled);
+                        return;
+                    }
+                }
+            }
+            self.set_waiting(None);
+        }
+        // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
+        let _permit = match self.mgr.slot_for(&self.task).filter(|_| !self.forced()) {
+            Some(slot) if slot.available_permits() == 0 => {
+                self.set_waiting(Some(WaitReason::Slot));
+                loop {
+                    tokio::select! {
+                        permit = slot.clone().acquire_owned() => break permit.ok(),
+                        // Mandada começar já: roda fora da fila, sem vaga.
+                        _ = self.mgr.inner.force_wake.notified() => {
+                            if self.forced() {
+                                break None;
+                            }
+                        }
+                        _ = &mut cancel => {
+                            self.mgr.inner.running.lock().unwrap().remove(&id);
+                            self.task.waiting = None;
+                            self.task.finished_at = Some(Utc::now());
+                            self.task.summary = Some("cancelada enquanto esperava na fila".into());
+                            self.set_status(TaskStatus::Cancelled);
+                            return;
+                        }
+                    }
+                }
+            }
+            Some(slot) => tokio::select! {
+                permit = slot.acquire_owned() => permit.ok(),
+                _ = &mut cancel => {
+                    self.mgr.inner.running.lock().unwrap().remove(&id);
+                    self.task.finished_at = Some(Utc::now());
+                    self.task.summary = Some("cancelada enquanto esperava na fila".into());
+                    self.set_status(TaskStatus::Cancelled);
+                    return;
+                }
+            },
+            None => None,
+        };
+        self.mgr.inner.forced.lock().unwrap().remove(&id);
+        self.task.failure = None;
+        self.mgr.inner.activity.lock().unwrap().insert(id, Utc::now());
+        let outcome = self.execute(program, &mut cancel).await;
+        self.mgr.inner.running.lock().unwrap().remove(&id);
+        self.mgr.inner.activity.lock().unwrap().remove(&id);
+        self.finish_turn().await;
+
+        let (status, exit_code, failure) = match outcome {
+            Ok(o) => o,
+            Err(e) => (TaskStatus::Failed, None, Some(format!("{e:#}"))),
+        };
+        if let Some(message) = failure {
+            self.emit(EventKind::Error {
+                message: message.clone(),
+            });
+            if self.task.summary.is_none() {
+                self.task.summary = Some(message);
+            }
+        }
+        self.task.exit_code = exit_code;
+        self.task.finished_at = Some(Utc::now());
+        if status == TaskStatus::Failed {
+            self.task.failure = self.failure_kind();
+        }
+        // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
+        self.mgr.inner.git.clear();
+        self.set_status(status);
+        // Revisão automática: concluída numa worktree, chama o preset revisor sobre o diff.
+        if status == TaskStatus::Completed
+            && self.task.spec.review_with.is_some()
+            && self.task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active)
+        {
+            self.mgr.start_review(&self.task);
+        }
+        // Falha (não cancelamento) com tentativas sobrando: reenvia sozinha depois de esperar.
+        if status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1 {
+            self.mgr.schedule_auto_retry(&self.task);
+        }
+    }
+
+    /// Fecha a conta do turno: soma os tokens no modelo usado (`usage_by_model`) e calcula o custo com
+    /// a mesma regra das sessões ([`crate::cost::usage_cost`]). O valor fica gravado na tarefa (ver o
+    /// README, "Custo"). O Codex não manda limites nem custo no stream: os limites, o plano e o modelo
+    /// vêm da sessão que ele grava, e o custo é estimado pelos tokens do turno.
+    async fn finish_turn(&mut self) {
+        let agent = self.task.spec.agent;
+        let tokens = self.turn_tokens.take();
+        let reported_usd = self.turn_cost.take();
+        let mut plan = None;
+        let mut session_model = None;
+        if agent == AgentKind::Codex {
+            let info = match self.task.session_id.clone() {
+                Some(thread) => {
+                    let mgr = self.mgr.clone();
+                    let started = self.task.created_at;
+                    tokio::task::spawn_blocking(move || mgr.codex_turn(&thread, started)).await.ok().flatten()
+                }
+                None => None,
+            }
+            .unwrap_or_default();
+            if let Some(limits) = info.limits {
+                self.mgr.record_limits(AgentKind::Codex, None, limits, info.plan.clone());
+            }
+            if let Some(model) = info.model.as_ref().filter(|m| !m.trim().is_empty()) {
+                self.task.model_used = Some(model.clone());
+                self.save();
+            }
+            plan = info.plan;
+            session_model = info.model;
+        }
+        if tokens.is_none() && reported_usd.is_none() {
+            return;
+        }
+        let tokens = tokens.unwrap_or_default();
+        let configured = self.task.spec.model.clone().filter(|m| !m.trim().is_empty());
+        // O Codex usa o modelo pedido (o da sessão quando vale o padrão); as outras CLIs dizem o modelo.
+        let model = match agent {
+            AgentKind::Codex => configured.or(session_model),
+            _ => self.task.model_used.clone().or(configured),
+        }
+        .unwrap_or_default();
+        let price = match reported_usd {
+            None if !model.is_empty() => self.mgr.model_price(agent, &model).await,
+            _ => None,
+        };
+        let subscription = self.mgr.subscription(agent, plan.as_deref());
+        let cost = crate::cost::usage_cost(&crate::cost::UsageInput {
+            agent,
+            model: &model,
+            tokens: &tokens,
+            reported_usd,
+            subscription,
+            price,
+        });
+        if let Some(usd) = cost.spent {
+            self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + usd);
+            self.task.cost_estimated |= cost.estimated;
+        }
+        if let Some(usd) = cost.api_equivalent {
+            self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + usd);
+        }
+        let usage = match self.task.usage_by_model.iter_mut().find(|u| u.model == model) {
+            Some(usage) => usage,
+            None => {
+                self.task.usage_by_model.push(crate::model::ModelUsage { model, ..Default::default() });
+                self.task.usage_by_model.last_mut().expect("acabou de entrar")
+            }
+        };
+        usage.tokens = usage.tokens + tokens;
+        if let Some(usd) = reported_usd {
+            usage.reported_usd = Some(usage.reported_usd.unwrap_or(0.0) + usd);
+        }
+        usage.turns += 1;
+        self.save();
+    }
+
+    /// Espera `dep` concluir. `Err` com o motivo se ela falhar, sumir ou esta for cancelada.
+    async fn wait_dependency(&self, dep: Uuid, cancel: &mut oneshot::Receiver<()>) -> std::result::Result<(), String> {
+        let mut bus = self.mgr.subscribe();
+        let short = &dep.simple().to_string()[..8];
+        loop {
+            if self.forced() {
+                return Ok(());
+            }
+            match self.mgr.inner.store.get_task(dep) {
+                Ok(Some(task)) => match task.status {
+                    TaskStatus::Completed => return Ok(()),
+                    TaskStatus::Failed | TaskStatus::Cancelled => {
+                        return Err(format!("não rodou: a tarefa anterior {short} não terminou com sucesso"));
+                    }
+                    TaskStatus::Queued | TaskStatus::Running => {}
+                },
+                Ok(None) => return Err(format!("não rodou: a tarefa anterior {short} foi apagada")),
+                Err(e) => tracing::warn!("falha ao ler a tarefa anterior {dep}: {e:#}"),
+            }
+            tokio::select! {
+                _ = bus.recv() => {}
+                _ = self.mgr.inner.force_wake.notified() => {}
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                _ = &mut *cancel => return Err("cancelada enquanto esperava a tarefa anterior".into()),
+            }
+        }
+    }
+
+    /// Retorna (status final, exit code, mensagem de falha).
+    async fn execute(
+        &mut self,
+        program: PathBuf,
+        cancel: &mut oneshot::Receiver<()>,
+    ) -> anyhow::Result<(TaskStatus, Option<i32>, Option<String>)> {
+        // Os adapters leem o diretório de `spec.cwd`; numa worktree ele é outro.
+        let mut spec = self.task.spec.clone();
+        spec.cwd = self.task.run_dir().to_owned();
+        let inv = adapters::build_invocation(&spec, program, &self.turn);
+        let mut cmd = Command::new(&inv.program);
+        cmd.args(&inv.args)
+            .envs(inv.env.iter().map(|(k, v)| (k, v)))
+            .current_dir(&spec.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            // Evita que a CLI filha ache que está aninhada numa sessão do Claude Code.
+            .env_remove("CLAUDECODE")
+            .env_remove("CLAUDE_CODE_ENTRYPOINT");
+        // Outra conta do Claude Code: a CLI lê login e histórico da pasta dela.
+        if spec.agent == AgentKind::ClaudeCode
+            && let Some(home) = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a))
+        {
+            cmd.env("CLAUDE_CONFIG_DIR", home);
+        }
+        #[cfg(unix)]
+        cmd.process_group(0);
+
+        self.emit(EventKind::UserMessage {
+            text: self.turn.prompt.clone(),
+        });
+        let mut child = cmd.spawn()?;
+        self.task.started_at = Some(Utc::now());
+        self.task.waiting = None;
+        self.set_status(TaskStatus::Running);
+
+        let mut stdin = child.stdin.take().expect("stdin piped");
+        let prompt = inv.stdin;
+        tokio::spawn(async move {
+            let _ = stdin.write_all(prompt.as_bytes()).await;
+            let _ = stdin.shutdown().await;
+        });
+
+        let mut stdout = BufReader::new(child.stdout.take().expect("stdout piped")).lines();
+        let mut stderr = BufReader::new(child.stderr.take().expect("stderr piped")).lines();
+        let agent = self.task.spec.agent;
+        let mut state = ParseState::default();
+        let (mut out_open, mut err_open) = (true, true);
+        let mut result_error: Option<bool> = None;
+        let limit = self.task.spec.timeout_secs;
+        let deadline = tokio::time::sleep(Duration::from_secs(u64::from(limit.unwrap_or(0))));
+        tokio::pin!(deadline);
+        let timed_out = |secs: u32| {
+            let span = if secs.is_multiple_of(60) { format!("{} min", secs / 60) } else { format!("{secs} s") };
+            Ok((TaskStatus::Failed, None, Some(format!("{} {span} atingido; a CLI foi encerrada", crate::model::TIMEOUT_MARK))))
+        };
+
+        while out_open || err_open {
+            tokio::select! {
+                _ = &mut *cancel => {
+                    terminate(&mut child).await;
+                    return Ok((TaskStatus::Cancelled, None, None));
+                }
+                _ = &mut deadline, if limit.is_some() => {
+                    terminate(&mut child).await;
+                    return timed_out(limit.unwrap_or_default());
+                }
+                line = stdout.next_line(), if out_open => match line? {
+                    Some(line) => {
+                        // Sob carga a CLI manda várias linhas de uma vez: grava todas numa transação.
+                        self.batching = true;
+                        let mut next = Some(line);
+                        let mut taken = 0;
+                        let mut failed = None;
+                        while let Some(line) = next.take() {
+                            for ev in adapters::parse_line(agent, &line, &mut state) {
+                                if let EventKind::Result { is_error, .. } = &ev {
+                                    result_error = Some(*is_error);
+                                }
+                                self.emit(ev);
+                            }
+                            taken += 1;
+                            if taken < EVENT_BATCH {
+                                match ready_now(stdout.next_line()).await {
+                                    Some(Ok(Some(line))) => next = Some(line),
+                                    Some(Ok(None)) => out_open = false,
+                                    Some(Err(e)) => failed = Some(e),
+                                    None => {}
+                                }
+                            }
+                        }
+                        self.batching = false;
+                        self.flush_events();
+                        self.mgr.note_formats(agent, crate::formats::FormatSource::Stream, std::mem::take(&mut state.tally));
+                        if let Some(e) = failed {
+                            return Err(e.into());
+                        }
+                    }
+                    None => out_open = false,
+                },
+                line = stderr.next_line(), if err_open => match line? {
+                    Some(line) if !line.trim().is_empty() => self.emit(EventKind::Stderr { line }),
+                    Some(_) => {}
+                    None => err_open = false,
+                },
+            }
+        }
+
+        let status = tokio::select! {
+            _ = &mut *cancel => {
+                terminate(&mut child).await;
+                return Ok((TaskStatus::Cancelled, None, None));
+            }
+            _ = &mut deadline, if limit.is_some() => {
+                terminate(&mut child).await;
+                return timed_out(limit.unwrap_or_default());
+            }
+            s = child.wait() => s?,
+        };
+        let code = status.code();
+        Ok(match (status.success(), result_error) {
+            (true, Some(true)) => (TaskStatus::Failed, code, None),
+            (true, _) => (TaskStatus::Completed, code, None),
+            (false, _) => (
+                TaskStatus::Failed,
+                code,
+                Some(format!("processo terminou com {status}")),
+            ),
+        })
+    }
+
+    fn emit(&mut self, kind: EventKind) {
+        if let EventKind::RateLimit { limits } = kind {
+            self.mgr.record_limits(self.task.spec.agent, self.task.spec.account.clone(), limits, None);
+            return;
+        }
+        if let Some(at) = self.mgr.inner.activity.lock().unwrap().get_mut(&self.task.id) {
+            *at = Utc::now();
+        }
+        let mut changed = false;
+        match &kind {
+            EventKind::SessionStarted { session_id, model } => {
+                self.task.session_id = Some(session_id.clone());
+                if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
+                    self.task.model_used = Some(model.clone());
+                }
+                changed = true;
+            }
+            EventKind::Result { text, cost_usd, tokens, model, .. } => {
+                if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
+                    self.task.model_used = Some(model.clone());
+                }
+                if let Some(turn) = tokens {
+                    self.turn_tokens = Some(self.turn_tokens.unwrap_or_default() + *turn);
+                }
+                if let Some(c) = cost_usd {
+                    self.turn_cost = Some(self.turn_cost.unwrap_or(0.0) + c);
+                }
+                if let Some(t) = text {
+                    self.task.summary = Some(t.clone());
+                }
+                if let Some(turn) = tokens {
+                    let sum = self.task.tokens.unwrap_or_default();
+                    self.task.tokens = Some(sum + *turn);
+                }
+                // O custo do turno é calculado no fim dele, em `finish_turn`.
+                changed = true;
+            }
+            _ => {}
+        }
+
+        self.seq += 1;
+        self.pending.push(TaskEvent {
+            task_id: self.task.id,
+            seq: self.seq,
+            ts: Utc::now(),
+            kind,
+        });
+        if changed {
+            self.save();
+        } else if !self.batching {
+            self.flush_events();
+        }
+    }
+
+    /// Grava os eventos pendentes numa transação e só então avisa os clientes, para quem buscar
+    /// `events?after=` ao receber o aviso já achar o evento no banco.
+    fn flush_events(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let events = std::mem::take(&mut self.pending);
+        if let Err(e) = self.mgr.inner.store.append_events(&events) {
+            tracing::error!(task = %self.task.id, "falha ao gravar {} evento(s): {e:#}", events.len());
+        }
+        for event in events {
+            self.mgr.publish(BusMessage::TaskEvent(event));
+        }
+    }
+
+    /// Procura a causa da falha nos erros deste turno (stderr, erros e o resultado com erro).
+    fn failure_kind(&self) -> Option<crate::model::FailureKind> {
+        let events = self.mgr.inner.store.events(self.task.id, None).ok()?;
+        let mut text = self.task.summary.clone().unwrap_or_default();
+        for event in events.iter().rev().take(200) {
+            match &event.kind {
+                EventKind::Stderr { line } => text.push_str(&format!("\n{line}")),
+                EventKind::Error { message } => text.push_str(&format!("\n{message}")),
+                EventKind::Result { text: Some(t), is_error: true, .. } => text.push_str(&format!("\n{t}")),
+                EventKind::Raw { line } => text.push_str(&format!("\n{line}")),
+                _ => {}
+            }
+        }
+        crate::model::FailureKind::classify(&text)
+    }
+
+    fn forced(&self) -> bool {
+        self.mgr.inner.forced.lock().unwrap().contains(&self.task.id)
+    }
+
+    fn set_waiting(&mut self, reason: Option<WaitReason>) {
+        if self.task.waiting != reason {
+            self.task.waiting = reason;
+            self.save();
+        }
+    }
+
+    fn set_status(&mut self, status: TaskStatus) {
+        self.task.status = status;
+        if status != TaskStatus::Queued {
+            self.task.waiting = None;
+        }
+        self.emit(EventKind::Status { status });
+        self.save();
+    }
+
+    fn save(&mut self) {
+        self.flush_events();
+        // Fixar e anotar acontecem por fora enquanto a tarefa roda: preserva o que está gravado.
+        if let Ok(Some(stored)) = self.mgr.inner.store.get_task(self.task.id) {
+            self.task.pinned = stored.pinned;
+            self.task.notes = stored.notes;
+            self.task.labels = stored.labels;
+            self.task.spec.chat = stored.spec.chat;
+        }
+        if let Err(e) = self.mgr.inner.store.save_task(&self.task) {
+            tracing::error!(task = %self.task.id, "falha ao gravar tarefa: {e:#}");
+        }
+        self.mgr.publish(BusMessage::TaskUpdated(self.task.clone()));
+    }
+}
+
+/// SIGTERM no grupo de processos (a CLI costuma ter filhos), SIGKILL após 5s.
+async fn terminate(child: &mut Child) {
+    #[cfg(unix)]
+    if let Some(pid) = child.id() {
+        // SAFETY: kill(2) com pid negativo sinaliza o grupo criado via process_group(0).
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGTERM);
+        }
+        if tokio::time::timeout(Duration::from_secs(5), child.wait())
+            .await
+            .is_ok()
+        {
+            return;
+        }
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGKILL);
+        }
+    }
+    let _ = child.kill().await;
+}

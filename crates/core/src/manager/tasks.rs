@@ -1,0 +1,521 @@
+//! Ciclo de vida das tarefas: envio, reenvio, mensagens, cancelamento e filas.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::Utc;
+use uuid::Uuid;
+
+use crate::adapters::{self, Turn};
+use crate::git;
+use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus, WorktreeState};
+
+use super::{Manager, ManagerError, Result, RESUME_MESSAGE, expand_home};
+
+impl Manager {
+    /// Agenda a próxima ocorrência de uma tarefa que repete todo dia.
+    pub(super) fn schedule_next(&self, task: &Task) {
+        let mut spec = task.spec.clone();
+        let Some(mut at) = spec.start_at else { return };
+        let now = Utc::now();
+        while at <= now {
+            at += chrono::Duration::days(1);
+        }
+        spec.start_at = Some(at);
+        if let Err(e) = self.submit_inner(spec, None, None, None) {
+            tracing::warn!(task = %task.id, "não deu para agendar a próxima repetição: {e}");
+        }
+    }
+
+    /// Com `AV_RESUME_INTERRUPTED`, continua pela sessão da CLI as tarefas do usuário que o
+    /// reinício interrompeu (as subtarefas ficam a cargo de quem as delegou). Vale uma vez.
+    pub fn resume_interrupted(&self) -> usize {
+        if !self.inner.limits.resume_interrupted {
+            return 0;
+        }
+        let ids = std::mem::take(&mut *self.inner.interrupted.lock().unwrap());
+        let mut resumed = 0;
+        for id in ids {
+            match self.send_message(id, RESUME_MESSAGE.to_owned()) {
+                Ok(_) => resumed += 1,
+                Err(e) => tracing::warn!(task = %id, "não deu para continuar a tarefa interrompida: {e}"),
+            }
+        }
+        resumed
+    }
+
+    /// Religa as tarefas agendadas que esperavam quando o daemon parou.
+    pub fn resume_scheduled(&self) -> Result<usize> {
+        let mut resumed = 0;
+        for task in self.inner.store.tasks_with_status(TaskStatus::Queued)? {
+            if task.spec.start_at.is_none() || task.started_at.is_some() {
+                continue;
+            }
+            let program = self.program_for(task.spec.agent)?;
+            let seq = self.inner.store.last_seq(task.id)?;
+            let turn = Turn::first(&task.spec);
+            self.start(task, program, turn, seq)?;
+            resumed += 1;
+        }
+        Ok(resumed)
+    }
+
+    /// Delega uma nova tarefa e começa a executá-la imediatamente.
+    pub fn submit(&self, spec: TaskSpec) -> Result<Task> {
+        self.submit_inner(spec, None, None, None)
+    }
+
+    /// Nova tarefa que retoma uma sessão local da CLI (feita fora do daemon): o primeiro turno
+    /// já roda com `--resume`/`resume`. Fica na pasta da sessão, sem worktree.
+    pub fn continue_session(&self, mut spec: TaskSpec, session_id: String) -> Result<Task> {
+        if session_id.trim().is_empty() {
+            return Err(ManagerError::Invalid("sessão sem id".into()));
+        }
+        spec.isolated = false;
+        self.submit_inner(spec, None, None, Some(session_id))
+    }
+
+    /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
+    pub fn retry(&self, id: Uuid) -> Result<Task> {
+        self.retry_inner(id, false)
+    }
+
+    /// Reenvio automático de uma tarefa que falhou: gasta uma das tentativas que ela tinha.
+    fn retry_inner(&self, id: Uuid, automatic: bool) -> Result<Task> {
+        let mut original = self.get_task(id)?;
+        if automatic {
+            original.spec.auto_retry = original.spec.auto_retry.saturating_sub(1);
+        }
+        // Se o preset foi apagado, o reenvio usa o que a tarefa copiou dele.
+        if original.spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
+            original.spec.preset_id = None;
+        }
+        // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
+        let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
+        // A espera e o horário já foram cumpridos (ou falharam) na tarefa original.
+        original.spec.after = None;
+        original.spec.start_at = None;
+        original.spec.repeat_daily = false;
+        self.submit_inner(original.spec, Some(id), parent.as_ref(), None)
+    }
+
+    /// Cria a subtarefa de revisão: o preset `review_with`, só leitura, na worktree da tarefa,
+    /// com o diff no prompt. A resposta fica na árvore da tarefa.
+    pub(super) fn start_review(&self, task: &Task) {
+        let (Some(preset_id), Some(wt)) = (task.spec.review_with, task.worktree.clone()) else { return };
+        let Ok(Some(preset)) = self.presets().map(|all| all.into_iter().find(|p| p.id == preset_id)) else {
+            tracing::warn!(task = %task.id, "preset de revisão {preset_id} não existe mais");
+            return;
+        };
+        let diff = match git::review(&wt) {
+            Ok(review) => review
+                .files
+                .iter()
+                .map(|f| format!("--- {} (+{} -{})\n{}", f.path, f.additions, f.deletions, f.patch))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Err(e) => {
+                tracing::warn!(task = %task.id, "sem diff para revisar: {e}");
+                return;
+            }
+        };
+        let diff: String = diff.chars().take(40_000).collect();
+        let criteria = if task.spec.criteria.is_empty() {
+            String::new()
+        } else {
+            let list: Vec<String> = task.spec.criteria.iter().map(|c| format!("- {c}")).collect();
+            format!("\n\nConfira cada critério de aceite (cumprido ou não, e por quê):\n{}", list.join("\n"))
+        };
+        let prompt = format!(
+            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; não edite arquivos.{}",
+            wt.branch, task.spec.prompt, diff, criteria
+        );
+        let spec = TaskSpec {
+            agent: preset.agent,
+            prompt,
+            cwd: task.run_dir().to_owned(),
+            role: None,
+            model: preset.model.clone(),
+            effort: preset.effort.clone(),
+            autonomy: Autonomy::ReadOnly,
+            isolated: false,
+            source: task.spec.source.clone(),
+            preset_id: Some(preset.id),
+            instructions: None,
+            delegates_to: None,
+            max_cost_usd: None,
+            after: None,
+            start_at: None,
+            repeat_daily: false,
+            auto_retry: 0,
+            review_with: None,
+            criteria: Vec::new(),
+            timeout_secs: None,
+            chat: false,
+            account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
+        };
+        if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
+            tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
+        }
+    }
+
+    /// Agenda o reenvio automático depois da espera configurada.
+    pub(super) fn schedule_auto_retry(&self, task: &Task) {
+        let attempt = 4u64.saturating_sub(u64::from(task.spec.auto_retry)).max(1);
+        let delay = Duration::from_secs(self.inner.limits.retry_delay_secs.saturating_mul(attempt));
+        let mgr = self.clone();
+        let id = task.id;
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            if let Err(e) = mgr.retry_inner(id, true) {
+                tracing::warn!(task = %id, "a tentativa automática não começou: {e}");
+            }
+        });
+    }
+
+    /// Continua a conversa de uma tarefa parada, retomando a sessão da CLI.
+    pub fn send_message(&self, id: Uuid, text: String) -> Result<Task> {
+        if text.trim().is_empty() {
+            return Err(ManagerError::Invalid("a mensagem não pode ser vazia".into()));
+        }
+        let mut task = self.get_task(id)?;
+        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
+            return Err(ManagerError::Busy(id));
+        }
+        if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
+            return Err(ManagerError::Invalid(
+                "a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova".into(),
+            ));
+        }
+        let session = task.session_id.clone().ok_or_else(|| {
+            ManagerError::Invalid("a tarefa não registrou sessão; não há como continuar".into())
+        })?;
+        let program = self.program_for(task.spec.agent)?;
+        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
+            return Err(ManagerError::Invalid(format!(
+                "a tarefa já atingiu o teto de custo de US$ {max:.2}"
+            )));
+        }
+
+        task.status = TaskStatus::Queued;
+        task.finished_at = None;
+        task.exit_code = None;
+        task.summary = None;
+        task.interrupted = false;
+        task.turns += 1;
+        let seq = self.inner.store.last_seq(id)?;
+        let turn = Turn {
+            prompt: text,
+            resume: Some(session),
+            orchestration: None,
+            budget_usd: None,
+        };
+        Ok(self.start(task, program, turn, seq)?)
+    }
+
+    /// Cancela todas as tarefas ativas do usuário (com as subtarefas), de um projeto ou de todos.
+    /// Devolve quantas tarefas do usuário foram canceladas.
+    pub fn cancel_all(&self, project: Option<Uuid>) -> Result<usize> {
+        let root = match project {
+            Some(id) => Some(
+                self.projects()?
+                    .into_iter()
+                    .find(|p| p.id == id)
+                    .ok_or(ManagerError::ProjectNotFound(id))?
+                    .path,
+            ),
+            None => None,
+        };
+        let mut cancelled = 0;
+        let active: Vec<Task> = [TaskStatus::Queued, TaskStatus::Running]
+            .into_iter()
+            .map(|status| self.inner.store.tasks_with_status(status))
+            .collect::<anyhow::Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .filter(|t| t.parent_id.is_none())
+            .filter(|t| {
+                root.as_deref().is_none_or(|r| {
+                    let r = r.trim_end_matches('/');
+                    t.spec.cwd == r || t.spec.cwd.starts_with(&format!("{r}/"))
+                })
+            })
+            .collect();
+        for task in active {
+            match self.cancel(task.id) {
+                Ok(()) => cancelled += 1,
+                // Terminou entre a leitura e o pedido.
+                Err(ManagerError::NotRunning(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(cancelled)
+    }
+
+    /// Faz uma tarefa na fila começar já: ignora o horário, a tarefa anterior, a pausa do projeto e a
+    /// vaga da fila.
+    pub fn start_now(&self, id: Uuid) -> Result<()> {
+        let task = self.get_task(id)?;
+        if task.status != TaskStatus::Queued || !self.inner.running.lock().unwrap().contains_key(&id) {
+            return Err(ManagerError::NotRunning(id));
+        }
+        self.inner.forced.lock().unwrap().insert(id);
+        self.inner.force_wake.notify_waiters();
+        Ok(())
+    }
+
+    /// Cancela a tarefa e, junto, todas as subtarefas que ainda rodam abaixo dela.
+    pub fn cancel(&self, id: Uuid) -> Result<()> {
+        let task = self.get_task(id)?;
+        let mut targets: Vec<Uuid> = self.descendants(&task)?.into_iter().map(|t| t.id).collect();
+        targets.push(id);
+        let mut running = self.inner.running.lock().unwrap();
+        let senders: Vec<_> = targets.into_iter().filter_map(|id| running.remove(&id)).collect();
+        if senders.is_empty() {
+            return Err(ManagerError::NotRunning(id));
+        }
+        for tx in senders {
+            let _ = tx.send(());
+        }
+        Ok(())
+    }
+
+    /// O que o envio faz com o pedido antes de abrir a CLI: copia o preset, acrescenta critérios
+    /// e instruções do projeto, normaliza a pasta. Usado no envio e na prévia.
+    fn prepare_spec(&self, mut spec: TaskSpec) -> Result<TaskSpec> {
+        if spec.prompt.trim().is_empty() {
+            return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
+        }
+        spec.criteria = spec.criteria.iter().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()).collect();
+        spec.account = spec.account.take().map(|a| a.trim().to_owned()).filter(|a| !a.is_empty());
+        if let Some(account) = &spec.account {
+            if spec.agent != AgentKind::ClaudeCode {
+                return Err(ManagerError::Invalid("só o Claude Code tem conta".into()));
+            }
+            if self.claude_home_for(account).is_none() {
+                return Err(ManagerError::Invalid(format!("conta do Claude Code desconhecida: {account}")));
+            }
+        }
+        if let Some(id) = spec.preset_id {
+            let preset = self
+                .presets()?
+                .into_iter()
+                .find(|p| p.id == id)
+                .ok_or(ManagerError::PresetNotFound(id))?;
+            spec.role = Some(preset.name);
+            spec.instructions = Some(preset.instructions).filter(|text| !text.is_empty());
+            spec.delegates_to = Some(preset.delegates_to);
+            spec.max_cost_usd = preset.max_cost_usd;
+        }
+        if !spec.criteria.is_empty() {
+            let list: Vec<String> = spec.criteria.iter().map(|c| format!("- {c}")).collect();
+            let block = format!(
+                "Critérios de aceite (a tarefa só está pronta quando todos forem cumpridos; termine dizendo como cada um foi atendido):\n{}",
+                list.join("\n")
+            );
+            spec.instructions = Some(match spec.instructions.take().filter(|i| !i.trim().is_empty()) {
+                Some(own) if own.contains(&block) => own,
+                Some(own) => format!("{own}\n\n{block}"),
+                None => block,
+            });
+        }
+        if spec.timeout_secs.is_some_and(|s| s == 0 || s > 86_400) {
+            return Err(ManagerError::Invalid("o tempo máximo precisa ficar entre 1 segundo e 24 horas".into()));
+        }
+        if spec.max_cost_usd.is_some_and(|max| !max.is_finite() || max <= 0.0) {
+            return Err(ManagerError::Invalid("o teto de custo precisa ser maior que zero".into()));
+        }
+        spec.effort = spec.effort.map(|e| e.trim().to_owned()).filter(|e| !e.is_empty());
+        if let Some(effort) = spec.effort.as_deref().filter(|e| !crate::model::valid_effort(e)) {
+            return Err(ManagerError::Invalid(format!("esforço inválido: {effort}")));
+        }
+        let cwd = expand_home(&spec.cwd);
+        if !cwd.is_dir() {
+            return Err(ManagerError::Invalid(format!(
+                "diretório de trabalho não existe: {}",
+                cwd.display()
+            )));
+        }
+        spec.cwd = cwd
+            .canonicalize()
+            .map_err(anyhow::Error::from)?
+            .display()
+            .to_string();
+        // Instruções do projeto (o mais específico que contém a pasta) vão junto, copiadas no envio.
+        if let Some(project) = self
+            .projects()?
+            .into_iter()
+            .filter(|p| {
+                let root = p.path.trim_end_matches('/');
+                spec.cwd == root || spec.cwd.starts_with(&format!("{root}/"))
+            })
+            .max_by_key(|p| p.path.len())
+            .filter(|p| !p.instructions.is_empty())
+        {
+            let block = format!("Instruções do projeto {}:\n{}", project.name, project.instructions);
+            spec.instructions = Some(match spec.instructions.take().filter(|i| !i.trim().is_empty()) {
+                Some(own) if own.contains(&block) => own,
+                Some(own) => format!("{own}\n\n{block}"),
+                None => block,
+            });
+        }
+        Ok(spec)
+    }
+
+    /// Como a tarefa seria enviada, sem criar nada: as instruções finais e o comando da CLI.
+    pub fn preview(&self, spec: TaskSpec) -> Result<crate::model::TaskPreview> {
+        let spec = self.prepare_spec(spec)?;
+        let program = self
+            .resolve_binary(spec.agent)
+            .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
+        let invocation = adapters::build_invocation(&spec, program, &Turn::first(&spec));
+        Ok(crate::model::TaskPreview {
+            instructions: spec.instructions.clone(),
+            role: spec.role.clone(),
+            cwd: spec.cwd.clone(),
+            program: invocation.program.display().to_string(),
+            args: invocation.args,
+            stdin: invocation.stdin,
+            labels: self.apply_label_rules(&spec, Vec::new()),
+        })
+    }
+
+    pub(super) fn submit_inner(
+        &self,
+        spec: TaskSpec,
+        retry_of: Option<Uuid>,
+        parent: Option<&Task>,
+        resume: Option<String>,
+    ) -> Result<Task> {
+        let spec = self.prepare_spec(spec)?;
+        // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
+        if parent.is_none()
+            && let Some(max) = self.inner.limits.max_daily_cost
+        {
+            let spent = self.spent_last_day()?;
+            if spent >= max {
+                return Err(ManagerError::Invalid(format!(
+                    "o teto de gasto diário de US$ {max:.2} foi atingido (US$ {spent:.2} nas últimas 24 h)"
+                )));
+            }
+        }
+        // Teto diário do projeto (o mais específico que contém a pasta), também só para o usuário.
+        if parent.is_none()
+            && let Some(project) = self.project_for(&spec.cwd)?
+            && let Some(max) = project.defaults.max_daily_cost
+        {
+            let spent = self.project_spent_last_day(&project)?;
+            if spent >= max {
+                return Err(ManagerError::Invalid(format!(
+                    "o teto diário do projeto {} (US$ {max:.2}) foi atingido (US$ {spent:.2} nas últimas 24 h)",
+                    project.name
+                )));
+            }
+        }
+        if let Some(id) = spec.review_with
+            && !self.presets()?.iter().any(|p| p.id == id)
+        {
+            return Err(ManagerError::PresetNotFound(id));
+        }
+        if spec.criteria.len() > 20 {
+            return Err(ManagerError::Invalid("no máximo 20 critérios de aceite".into()));
+        }
+        if spec.auto_retry > 3 {
+            return Err(ManagerError::Invalid("no máximo 3 tentativas automáticas".into()));
+        }
+        if spec.repeat_daily && spec.start_at.is_none() {
+            return Err(ManagerError::Invalid("repetir todo dia precisa de um horário".into()));
+        }
+        if let Some(at) = spec.start_at {
+            let now = Utc::now();
+            if at < now - chrono::Duration::minutes(1) || at > now + chrono::Duration::days(31) {
+                return Err(ManagerError::Invalid("o horário precisa estar nos próximos 31 dias".into()));
+            }
+        }
+        if let Some(dep) = spec.after {
+            let before = self.get_task(dep)?;
+            if matches!(before.status, TaskStatus::Failed | TaskStatus::Cancelled) {
+                return Err(ManagerError::Invalid(
+                    "a tarefa anterior não terminou com sucesso; escolha outra ou envie sem esperar".into(),
+                ));
+            }
+        }
+        let program = self.program_for(spec.agent)?;
+        let mut turn = Turn::first(&spec);
+        turn.resume = resume.clone();
+
+        let id = Uuid::new_v4();
+        let worktree = if spec.isolated {
+            let short = &id.simple().to_string()[..8];
+            let dest = self.inner.worktrees.join(format!("av-{short}"));
+            let wt = git::create_worktree(Path::new(&spec.cwd), &dest, short)?;
+            // A subpasta do projeto pode não ter nada rastreado e não existir na worktree.
+            std::fs::create_dir_all(&wt.dir).map_err(anyhow::Error::from)?;
+            Some(wt)
+        } else {
+            None
+        };
+
+        // As etiquetas são do usuário e acompanham o reenvio; nas tarefas do usuário (não nas
+        // subtarefas), as regras de etiqueta automática acrescentam as delas.
+        let inherited = retry_of
+            .and_then(|id| self.inner.store.get_task(id).ok().flatten())
+            .map(|original| original.labels)
+            .unwrap_or_default();
+        let labels = if parent.is_none() { self.apply_label_rules(&spec, inherited) } else { inherited };
+        let task = Task {
+            id,
+            spec,
+            status: TaskStatus::Queued,
+            created_at: Utc::now(),
+            started_at: None,
+            finished_at: None,
+            exit_code: None,
+            session_id: resume,
+            cost_usd: None,
+            cost_estimated: false,
+            api_equivalent_usd: None,
+            model_used: None,
+            summary: None,
+            retry_of,
+            turns: 1,
+            worktree,
+            parent_id: parent.map(|p| p.id),
+            root_id: parent.map(Task::root),
+            tokens: None,
+            usage_by_model: Vec::new(),
+            interrupted: false,
+            failure: None,
+            waiting: None,
+            pinned: false,
+            notes: String::new(),
+            labels,
+        };
+        Ok(self.start(task, program, turn, 0)?)
+    }
+
+    /// Vaga que a tarefa precisa esperar antes de rodar: só tarefas do usuário, com limite
+    /// configurado. Subtarefas não entram na fila (quem as espera ocupa uma vaga).
+    pub(super) fn slot_for(&self, task: &Task) -> Option<Arc<tokio::sync::Semaphore>> {
+        let limit = self.inner.limits.max_running?;
+        if task.parent_id.is_some() {
+            return None;
+        }
+        let key = self
+            .projects()
+            .ok()
+            .and_then(|all| {
+                all.into_iter()
+                    .filter(|p| {
+                        let root = p.path.trim_end_matches('/');
+                        task.spec.cwd == root || task.spec.cwd.starts_with(&format!("{root}/"))
+                    })
+                    .max_by_key(|p| p.path.len())
+                    .map(|p| p.path)
+            })
+            .unwrap_or_else(|| task.spec.cwd.clone());
+        let mut slots = self.inner.slots.lock().unwrap();
+        Some(slots.entry(key).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(limit))).clone())
+    }
+}
