@@ -46,7 +46,7 @@ async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|e| Err(ManagerError::Internal(anyhow::anyhow!("consulta interrompida: {e}"))))
 }
 
-fn respond<T: serde::Serialize>(r: Result<T, ManagerError>) -> Response {
+pub(crate) fn respond<T: serde::Serialize>(r: Result<T, ManagerError>) -> Response {
     match r {
         Ok(v) => Json(v).into_response(),
         Err(e) => manager_error(e),

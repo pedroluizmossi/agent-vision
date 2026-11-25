@@ -29,6 +29,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
 import { UsageLimitsPanel } from "./UsageLimits";
 import { CommsPendingPanel } from "./CommsPending";
+import { RepoStatusBlock } from "./RepoStatusBlock";
 import { modelBrand } from "@/lib/brands";
 import { runCommand } from "@/lib/commands";
 import { useAgents, useModelName, useProjects, useSubmitTask, useTaskCounts, useTasks, useUsage } from "@/lib/daemon";
@@ -116,6 +117,7 @@ export function Dashboard() {
     agentStats: <AgentPerformance />,
     limits: <UsageLimitsPanel />,
     commsPending: <CommsPendingPanel />,
+    repoStatus: <RepoStatusBlock />,
     active: (
       <Panel title={t("home.active")} total={active.length} empty={t("home.activeEmpty")}>
         {active.slice(0, ROWS).map((task) => (
@@ -243,6 +245,7 @@ export function Dashboard() {
     agentStats: t("home.perf"),
     limits: t("limits.title"),
     commsPending: t("home.commsPending"),
+    repoStatus: t("home.repoStatus"),
     active: t("home.active"),
     attention: t("home.attention"),
     recent: t("home.recent"),

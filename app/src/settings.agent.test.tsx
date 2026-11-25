@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
+import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
 
 const agent = createAgent();
@@ -140,6 +141,39 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   expect(dialog.getByText("/projetos/meu app", { selector: "[data-slot=field-description]" })).toBeTruthy();
 });
 
+test("preferências inválidas de repositórios voltam ao padrão", () => {
+  expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: true, repoStatusRefreshMinutes: 5 });
+  localStorage.setItem("av.settings", JSON.stringify({ repoStatusOnlyAttention: "false", repoStatusRefreshMinutes: -1 }));
+  expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: true, repoStatusRefreshMinutes: 5 });
+});
+
+test("a aba Integrações salva o filtro e o intervalo de repositórios", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "integrationSettings").mockResolvedValue({
+    settings: {
+      github: { enabled: true, assigned_to_me: true },
+      azure_devops: { enabled: false, organization: "", project: "", team: "", backlog: "all", assigned_to_me: false, current_sprint: false },
+    },
+    clis: [],
+  });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Integrações" }));
+  for (const step of [
+    { ref: "Mostrar só repositórios que precisam de atenção", action: "setValue", args: ["Desligado"] },
+    { ref: "Intervalo de atualização do GitHub", action: "setValue", args: ["15 min"] },
+    { ref: "Salvar configurações", action: "press" },
+  ] satisfies Parameters<typeof agent.act>[0]["steps"]) {
+    await act(async () => {
+      const result = await agent.act({ steps: [step] });
+      expect(result.ok, result.error?.message).toBe(true);
+    });
+  }
+  expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: false, repoStatusRefreshMinutes: 15 });
+});
+
 test("autonomia total legada não vira padrão e cancelar restauração mantém as preferências", async () => {
   setupDaemon();
   localStorage.setItem("av.agent", '"codex"');
@@ -231,7 +265,10 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     db_path: "/dados/agent-vision.db",
     worktrees: "/dados/worktrees",
     mcp_url: "http://127.0.0.1:7317/mcp",
-    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3, prune_days: 60, resume_interrupted: true },
+    limits: {
+      max_depth: 2, max_active: 4, max_cost: null, max_running: 3,
+      prune_days: 60, resume_interrupted: true, github_status_secs: 120,
+    },
     session_scan_secs: 60,
     session_watch_secs: 3,
     formats: [
@@ -277,6 +314,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Processo")).toBe("/usr/bin/av · PID 4242");
   expect(await value("Banco de dados")).toBe("/dados/agent-vision.db");
   expect(await value("Servidor MCP")).toBe("http://127.0.0.1:7317/mcp");
+  expect(await value("Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)")).toBe("120 s");
   expect(await value("Subtarefas simultâneas")).toBe("4");
   expect(await value("Teto de custo por árvore")).toBe("sem limite");
   expect(await value("Tarefas ao mesmo tempo por projeto (fila)")).toBe("3");
