@@ -11,7 +11,8 @@ pub const WINDOW_DAYS: i64 = 90;
 pub const MAX_SAMPLES: usize = 200;
 
 /// Critério que gerou a estimativa, do mais específico ao mais amplo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum EstimateBasis {
     /// Tarefas do mesmo preset.
@@ -31,7 +32,8 @@ pub struct EstimateSample {
 }
 
 /// Custo e duração típicos. Os valores são `None` quando nenhuma tarefa da conta os informa.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskEstimate {
     pub basis: EstimateBasis,
     /// Quantas tarefas entraram na conta.

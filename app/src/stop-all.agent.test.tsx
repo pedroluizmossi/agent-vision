@@ -4,8 +4,9 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
-const running: Task = {
+const running: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar", cwd: "/projetos/meu app", role: null, model: null,
   autonomy: "edit", status: "running", created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null, exit_code: null,
   session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,

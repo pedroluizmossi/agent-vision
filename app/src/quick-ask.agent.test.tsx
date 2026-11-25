@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -15,7 +16,7 @@ afterEach(() => {
 });
 
 test("pergunta rápida cria tarefa só leitura e mostra a resposta na visão do projeto", async () => {
-  const answered: Task = {
+  const answered: Task = { ...taskDefaults,
     id: "abcdef12-2222-3333-4444-555555555555", agent: "codex", prompt: "onde o login é validado?", cwd: "/projetos/meu app",
     role: "pergunta", model: null, autonomy: "read_only", status: "completed", created_at: "2026-11-24T00:00:00Z", started_at: null,
     finished_at: null, exit_code: 0, session_id: null, cost_usd: null, summary: "Em `src/auth.ts`, na função **validar**.", retry_of: null, turns: 1,

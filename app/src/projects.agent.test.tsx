@@ -9,11 +9,12 @@ import { SIDEBAR_PAGE } from "@/components/ProjectSidebar";
 import { TASK_PAGE } from "@/lib/daemon";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "app", path: "/home/dev/app", created_at: "2026-11-24T00:00:00Z" };
 
 function makeTask(i: number): Task {
-  return {
+  return { ...taskDefaults,
     id: `t${String(i).padStart(3, "0")}`,
     agent: "claude_code",
     prompt: `tarefa ${i}`,
@@ -319,6 +320,7 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
     project,
   ]);
   const session = {
+    task_id: null,
     id: "s1", agent: "claude_code" as const, title: "sessão local", cwd: `${project.path}/src`, updated_at_ms: 0, archived: false,
   };
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [session], unreadable: 0 });
@@ -357,7 +359,7 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
 test("sem repositório git, a sessão mostra o aviso e deixa navegar por Todos", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
-  const session = { id: "s1", agent: "claude_code" as const, title: null, cwd: project.path, updated_at_ms: 0, archived: false };
+  const session = { id: "s1", agent: "claude_code" as const, task_id: null, title: null, cwd: project.path, updated_at_ms: 0, archived: false };
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [session], unreadable: 0 });
   vi.spyOn(api, "sessionConversation").mockResolvedValue([]);
   vi.spyOn(api, "projectChanges").mockResolvedValue(null);

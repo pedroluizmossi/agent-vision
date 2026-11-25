@@ -5,8 +5,9 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Project, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
-const root: Task = {
+const root: Task = { ...taskDefaults,
   id: "raiz-0000",
   agent: "claude_code",
   prompt: "divida o trabalho",

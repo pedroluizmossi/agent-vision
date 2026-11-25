@@ -22,7 +22,8 @@ use tokio::process::Command;
 use crate::cache::TtlCache;
 
 /// Serviço de onde vêm os itens de trabalho.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "IntegrationProvider")]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
     Github,
@@ -178,7 +179,8 @@ pub fn detect(path: &Path) -> anyhow::Result<Option<Remote>> {
 }
 
 /// Issue do GitHub ou work item do Azure DevOps.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct WorkItem {
     pub provider: Provider,
     /// Número da issue ou id do work item.
@@ -201,7 +203,8 @@ pub struct WorkItem {
 }
 
 /// Uma fonte de itens disponível para um projeto, para a UI.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct IntegrationInfo {
     pub provider: Provider,
     /// `dono/repo` ou `org/projeto/time`.
@@ -214,7 +217,8 @@ pub struct IntegrationInfo {
 }
 
 /// Nível do backlog do Azure Boards: qual categoria de work item listar.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum BacklogLevel {
     /// Todos os tipos.
@@ -238,14 +242,16 @@ impl BacklogLevel {
 }
 
 /// Configuração das integrações, guardada pelo daemon e editada na tela de configurações.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(default)]
 pub struct IntegrationSettings {
     pub github: GithubSettings,
     pub azure_devops: AzureSettings,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(default)]
 pub struct GithubSettings {
     /// Lista as issues dos projetos cujo remote é do GitHub.
@@ -260,7 +266,8 @@ impl Default for GithubSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(default)]
 pub struct AzureSettings {
     pub enabled: bool,
@@ -412,7 +419,8 @@ fn sources(remote: Option<&Remote>, settings: &IntegrationSettings) -> Vec<Sourc
 }
 
 /// Situação da CLI de um serviço.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct CliStatus {
     pub provider: Provider,
     pub binary: String,
@@ -421,7 +429,8 @@ pub struct CliStatus {
 }
 
 /// Estado real de uma CLI de integração (`GET /api/system/tools`).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ToolCheck {
     pub provider: Provider,
     pub binary: String,
@@ -436,7 +445,8 @@ pub struct ToolCheck {
 }
 
 /// Resultado de "Testar conexão".
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ConnectionTest {
     /// Conta logada na CLI, quando ela informa (GitHub).
     pub account: Option<String>,

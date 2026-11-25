@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -15,7 +16,7 @@ afterEach(() => {
 });
 
 test("o tempo máximo padrão vem das configurações, vai no envio e aparece na tarefa", async () => {
-  const scheduled: Task = {
+  const scheduled: Task = { ...taskDefaults,
     id: "abcdef12-2222-3333-4444-555555555555", agent: "claude_code", prompt: "rodar os testes noturnos", cwd: "/projetos/meu app",
     role: null, model: null, autonomy: "edit", status: "queued", created_at: new Date().toISOString(), started_at: null,
     finished_at: null, exit_code: null, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,

@@ -5,6 +5,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 const other: Project = { id: "p2", name: "outro", path: "/home/dev/outro", created_at: "2026-11-24T00:00:00Z" };
@@ -20,7 +21,7 @@ const worktree: TaskWorktree = {
   state: "active",
 };
 
-const task: Task = {
+const task: Task = { ...taskDefaults,
   id: "11111111-2222-3333-4444-555555555555",
   agent: "claude_code",
   prompt: "troque o título",

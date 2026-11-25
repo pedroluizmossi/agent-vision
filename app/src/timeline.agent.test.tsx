@@ -5,11 +5,12 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type EventKind, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const start = Date.parse("2026-11-24T10:00:00Z");
 const at = (base: number, seconds: number) => new Date(base + seconds * 1000).toISOString();
 
-const task: Task = {
+const task: Task = { ...taskDefaults,
   id: "11111111-2222-3333-4444-555555555555",
   agent: "claude_code",
   prompt: "corrija o teste",

@@ -406,7 +406,8 @@ fn omp_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out: 
 }
 
 /// Estatísticas de uma sessão já indexada (`GET /api/sessions/stats`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct SessionStats {
     pub agent: AgentKind,
     pub id: String,
@@ -427,7 +428,8 @@ pub struct SessionStats {
 }
 
 /// Sessão com o arquivo mexido há pouco (`GET /api/sessions/active`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ActiveSession {
     pub agent: AgentKind,
     pub id: String,
@@ -452,7 +454,8 @@ pub struct ActiveSession {
 }
 
 /// Tipo de uma linha recente de uma sessão ativa.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum ActiveLineKind {
     User,
@@ -462,7 +465,8 @@ pub enum ActiveLineKind {
 }
 
 /// Linha recente de uma sessão ativa: texto curto, numa linha só.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ActiveLine {
     pub kind: ActiveLineKind,
     pub text: String,

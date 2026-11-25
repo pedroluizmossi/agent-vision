@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { Task, TaskEvent } from "@/api";
 import { eventsToMessages, turnOf } from "./transcript";
+import { taskDefaults } from "@/test/fixtures";
 
-const task: Task = {
+const task: Task = { ...taskDefaults,
   id: "t1",
   agent: "claude_code",
   prompt: "liste os arquivos",

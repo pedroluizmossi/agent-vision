@@ -15,7 +15,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use crate::model::AgentKind as Agent;
 use crate::store::{MARK_END, MARK_START};
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "LocalSession")]
 pub struct Session {
     id: String,
     agent: Agent,
@@ -27,13 +28,15 @@ pub struct Session {
     task_id: Option<String>,
     /// Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     account: Option<String>,
     /// Subagente do Codex: a sessão a que pertence ([`crate::comms::codex::owner`]).
     #[serde(skip)]
     parent: Option<String>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct SessionList {
     sessions: Vec<Session>,
     unreadable: usize,
@@ -44,26 +47,34 @@ pub struct SessionList {
 
 type SessionPaths = HashMap<(Agent, String), PathBuf>;
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ConversationEvent {
     ts: Option<String>,
     #[serde(flatten)]
     kind: ConversationKind,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ConversationKind {
     UserMessage { text: String },
     Message { text: String },
     Thinking { text: String },
-    ToolCall { id: String, name: String, input: Value },
+    ToolCall {
+        id: String,
+        name: String,
+        #[ts(type = "unknown")]
+        input: Value,
+    },
     ToolResult { id: String, output: String, is_error: bool },
 }
 
 /// Sessão que casou com uma busca, com até [`MAX_SNIPPETS`] trechos marcados entre
 /// [`MARK_START`] e [`MARK_END`].
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "SessionSearchHit")]
 pub struct SessionHit {
     session: Session,
     snippets: Vec<String>,

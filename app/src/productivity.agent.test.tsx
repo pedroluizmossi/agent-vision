@@ -6,6 +6,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -15,7 +16,7 @@ const at = (hour: number, minute = 0, second = 0) =>
 const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1, 12).toISOString();
 
 function makeTask(id: string, extra: Partial<Task> = {}): Task {
-  return {
+  return { ...taskDefaults,
     id,
     agent: "codex",
     prompt: `prompt de ${id.slice(0, 4)}`,

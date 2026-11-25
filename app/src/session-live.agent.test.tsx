@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type BusMessage } from "@/api";
 import type { ConversationEvent } from "@/lib/sessions";
 import { createAppRouter } from "@/router";
+import { sessionDefaults } from "@/test/fixtures";
 
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
 
@@ -34,7 +35,7 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "sessions").mockResolvedValue({
-    sessions: [{ agent: "codex", id: "s1", title: "Corrigir o login", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 60_000, archived: false }],
+    sessions: [{ ...sessionDefaults, agent: "codex", id: "s1", title: "Corrigir o login", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 60_000, archived: false }],
     unreadable: 0,
   });
   vi.spyOn(api, "sessionStat").mockRejectedValue(new ApiError("não indexada", 404));

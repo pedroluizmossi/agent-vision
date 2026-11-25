@@ -5,10 +5,11 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent({ allow: () => true });
 
-const running: Task = {
+const running: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555",
   agent: "codex",
   prompt: "migrar o banco",

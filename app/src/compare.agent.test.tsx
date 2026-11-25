@@ -5,9 +5,10 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TaskReview } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const wt = (id: string) => ({ repo: "/p", name: id, path: `/w/${id}`, dir: `/w/${id}`, branch: `av/${id}`, base: "abc", commit: null, state: "active" as const });
-const first: Task = {
+const first: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555",
   agent: "claude_code",
   prompt: "corrigir o login",

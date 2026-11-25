@@ -8,13 +8,14 @@ import { api, type AgentInfo, type Project, type Task, type TaskCounts, type Tas
 import { inReview } from "@/lib/board";
 import { projectOf } from "@/lib/projects";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 
 const now = new Date().toISOString();
 
 function makeTask(id: string, status: Task["status"], extra: Partial<Task> = {}): Task {
-  return {
+  return { ...taskDefaults,
     id,
     agent: "claude_code",
     prompt: `prompt de ${id}`,

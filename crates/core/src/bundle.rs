@@ -80,7 +80,8 @@ pub struct BundleTemplate {
 }
 
 /// O que a importação fez.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ImportReport {
     pub presets_created: usize,
     pub presets_updated: usize,
