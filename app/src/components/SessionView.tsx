@@ -1,10 +1,11 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Separator } from "@ui-sdk/react/separator";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useStickToBottom } from "@/hooks/use-stick-to-bottom";
 import { CommsPanel } from "@/components/CommsPanel";
 import type { AgentKind, Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
@@ -43,6 +44,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   // Os nomes de agents na conversa (`delta`, `team-lead`) viram link pela comunicação da sessão.
   const comms = useCommsView({ kind: "session", agent: (session?.agent ?? agent) as AgentKind, id: sessionId });
   const agentLink = useMemo(() => agentLinks(comms.data), [comms.data]);
+  // A conversa se atualiza sozinha (aviso `sessions_changed`): quem está no fim continua no fim.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  useStickToBottom(scroller, view === "conversation" ? conversation.data : undefined);
 
   if (!session) {
     const message = found.isLoading
@@ -55,7 +59,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
 
   const updatedAt = new Date(session.updated_at_ms);
   const conversationView = (
-    <div className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
+    <div ref={setScroller} className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
         <h2 className="sr-only">{t(`session.view.${view}`)}</h2>
         <SegmentedControl

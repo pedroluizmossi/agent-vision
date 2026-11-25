@@ -15,12 +15,14 @@ export type SidebarState = {
   pinnedOnly: boolean;
   /** Etiqueta escolhida no filtro das tarefas; `null` mostra todas. */
   label: string | null;
+  /** Tarefa principal → subtarefas abertas na lista. Só guarda as abertas: fechada é o padrão. */
+  subtasks: Record<string, boolean>;
   /** Última tela aberta (caminho + busca do router), para reabrir onde parou. */
   last: string | null;
 };
 
 const KEY = "av.sidebar";
-const DEFAULT: SidebarState = { open: {}, collapsed: {}, agent: "all", pinnedOnly: false, label: null, last: null };
+const DEFAULT: SidebarState = { open: {}, collapsed: {}, agent: "all", pinnedOnly: false, label: null, subtasks: {}, last: null };
 
 function record(value: unknown): Record<string, boolean> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -37,6 +39,7 @@ function load(): SidebarState {
       agent: typeof saved.agent === "string" ? saved.agent : DEFAULT.agent,
       pinnedOnly: saved.pinnedOnly === true,
       label: typeof saved.label === "string" && saved.label.trim() ? saved.label : null,
+      subtasks: record(saved.subtasks),
       last: typeof saved.last === "string" && saved.last.startsWith("/") ? saved.last : null,
     };
   } catch {
@@ -92,6 +95,14 @@ export function setSectionCollapsed(key: string, collapsed: boolean) {
     const { [key]: _, ...rest } = s.collapsed;
     // Só guarda as recolhidas: aberta é o padrão.
     return { ...s, collapsed: collapsed ? { ...rest, [key]: true } : rest };
+  });
+}
+
+export function setSubtasksOpen(taskId: string, open: boolean) {
+  updateSidebarState((s) => {
+    if (!!s.subtasks[taskId] === open) return s;
+    const { [taskId]: _, ...rest } = s.subtasks;
+    return { ...s, subtasks: open ? { ...rest, [taskId]: true } : rest };
   });
 }
 

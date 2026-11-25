@@ -170,11 +170,25 @@ export function SettingsDialog({
                 onChange={(v) => v && set("showCostToday", v === "on")}
               />
               <Choice
+                label={t("settings.countSubtasks")}
+                description={t("settings.countSubtasksDescription")}
+                value={draft.countSubtasks ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("countSubtasks", v === "on")}
+              />
+              <Choice
                 label={t("settings.boardTreeCost")}
                 description={t("settings.boardTreeCostDescription")}
                 value={draft.boardTreeCost ? "on" : "off"}
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("boardTreeCost", v === "on")}
+              />
+              <Choice
+                label={t("settings.boardSubtasks")}
+                description={t("settings.boardSubtasksDescription")}
+                value={draft.boardSubtasks ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("boardSubtasks", v === "on")}
               />
             </TabsPanel>
 
@@ -280,6 +294,13 @@ export function SettingsDialog({
                 value={draft.sessionMaxAge}
                 options={SESSION_AGES.map((age) => [age, age === "0" ? t("settings.sessionMaxAge.all") : t("settings.sessionMaxAge.days", { count: Number(age) })])}
                 onChange={(v) => isOneOf(SESSION_AGES, v) && set("sessionMaxAge", v)}
+              />
+              <Choice
+                label={t("settings.showTaskSessions")}
+                description={t("settings.showTaskSessionsDescription")}
+                value={draft.showTaskSessions ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("showTaskSessions", v === "on")}
               />
               <Choice
                 label={t("settings.sessionActivity")}
@@ -679,6 +700,13 @@ function SystemPanel({ active }: { active: boolean }) {
               <Row label={t("settings.system.sessionScan")}>
                 {info.session_scan_secs > 0
                   ? t("settings.system.sessionScanEvery", { count: info.session_scan_secs })
+                  : t("settings.system.off")}
+              </Row>
+            )}
+            {info.session_watch_secs != null && (
+              <Row label={t("settings.system.sessionWatch")}>
+                {info.session_watch_secs > 0
+                  ? t("settings.system.sessionScanEvery", { count: info.session_watch_secs })
                   : t("settings.system.off")}
               </Row>
             )}

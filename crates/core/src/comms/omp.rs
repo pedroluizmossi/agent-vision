@@ -924,4 +924,103 @@ mod tests {
         assert!(store.session_file(AGENT, "w-1").unwrap().unwrap().skipped);
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn omp_scan_soma_o_uso_do_neto_na_raiz_e_no_filho() {
+        use crate::session_stats::scan;
+        let root = std::env::temp_dir().join(format!("av-omp-netos-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("omp/sessions/-av-omp-proj");
+        let parent = "2026-11-23T03-00-00-000Z_pai-1";
+        std::fs::create_dir_all(dir.join(parent).join("Frontend")).unwrap();
+        // Cada sessão com um número de tokens de entrada diferente, para ver onde cada uma somou.
+        let answer = |at: &str, model: &str, input: u32| {
+            format!(r#"{{"type":"message","timestamp":"{at}","message":{{"role":"assistant","model":"{model}","content":[{{"type":"toolCall","id":"t-{input}","name":"read","arguments":{{}}}}],"usage":{{"input":{input},"output":1,"cacheRead":0,"cacheWrite":0,"cost":{{"total":0.01}}}}}}}}"#)
+        };
+        let session = |id: &str, at: &str| format!(r#"{{"type":"session","id":"{id}","timestamp":"{at}","cwd":"/av-omp/proj"}}"#);
+        let write = |path: std::path::PathBuf, lines: [String; 2]| std::fs::write(path, lines.join("\n") + "\n").unwrap();
+        write(dir.join(format!("{parent}.jsonl")), [session("pai-1", "2026-11-23T03:00:00Z"), answer("2026-11-23T03:00:10Z", "claude-opus-5-5", 10)]);
+        write(dir.join(parent).join("Frontend.jsonl"), [session("f-1", "2026-11-23T03:01:00Z"), answer("2026-11-23T03:01:10Z", "claude-opus-5-5", 20)]);
+        write(
+            dir.join(parent).join("Frontend/Frontend.Review.jsonl"),
+            [session("n-1", "2026-11-23T03:02:00Z"), answer("2026-11-23T03:02:10Z", "claude-haiku-5-5", 40)],
+        );
+        let homes = crate::sessions::Homes { claude: root.join("claude"), codex: root.join("codex"), omp: root.join("omp") };
+        let projects = vec!["/av-omp/proj".to_owned()];
+        let input = |rows: &[crate::store::SessionStatRow]| rows.iter().map(|r| r.tokens.input).sum::<u64>();
+
+        let store = crate::Store::in_memory().unwrap();
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
+        assert_eq!(report.files, 3);
+        let neto = store.session_file(AGENT, "n-1").unwrap().unwrap();
+        assert_eq!((neto.parent.as_deref(), neto.root.as_deref()), (Some("f-1"), Some("pai-1")));
+        assert_eq!(store.session_file(AGENT, "f-1").unwrap().unwrap().root.as_deref(), Some("pai-1"));
+        assert_eq!(store.session_file(AGENT, "pai-1").unwrap().unwrap().root, None);
+
+        // Na lista, o filho e o neto somam na raiz e não aparecem sozinhos.
+        let rows = store.session_stat_rows(None).unwrap();
+        assert!(rows.iter().all(|r| r.id == "pai-1"), "{rows:?}");
+        assert_eq!(input(&rows), 70);
+        // Aberta sozinha, cada sessão soma ela e todas as descendentes.
+        assert_eq!(input(&store.session_stat_rows(Some((AGENT, "pai-1"))).unwrap()), 70);
+        assert_eq!(input(&store.session_stat_rows(Some((AGENT, "f-1"))).unwrap()), 60);
+        assert_eq!(input(&store.session_stat_rows(Some((AGENT, "n-1"))).unwrap()), 40);
+        // Contagens da tela de Uso: uma sessão só.
+        let usage = store.session_usage("2026-11-23T00:00:00Z".parse().unwrap(), 0).unwrap();
+        assert!(usage.iter().all(|r| r.sessions == 1), "{usage:?}");
+        let tools = store.session_tool_usage("2026-11-23T00:00:00Z".parse().unwrap(), 10).unwrap();
+        assert_eq!((tools[0].calls, tools[0].tasks), (3, 1));
+        // Pai e filho diretos, usados pela aba Comunicação, não mudam.
+        assert_eq!(crate::comms::CommsSource::child_sessions(&store, AGENT, "pai-1").unwrap(), ["f-1"]);
+        assert_eq!(crate::comms::CommsSource::child_sessions(&store, AGENT, "f-1").unwrap(), ["n-1"]);
+
+        // Só a raiz mudou (arquivo igual): a passada regrava a linha sem reler, e o uso não dobra.
+        let db = root.join("av.db");
+        let store = crate::Store::open(&db).unwrap();
+        scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
+        rusqlite::Connection::open(&db).unwrap().execute("UPDATE session_files SET root = NULL WHERE id = 'n-1'", []).unwrap();
+        assert_eq!(input(&store.session_stat_rows(Some((AGENT, "f-1"))).unwrap()), 60);
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
+        assert_eq!(report.updated, 1);
+        assert_eq!(store.session_file(AGENT, "n-1").unwrap().unwrap().root.as_deref(), Some("pai-1"));
+        assert_eq!(input(&store.session_stat_rows(None).unwrap()), 70);
+        drop(store);
+
+        // O neto de uma sessão de tarefa do av fica de fora, como ela.
+        let store = crate::Store::in_memory().unwrap();
+        scan(&store, &homes, projects, &HashSet::from(["pai-1".to_owned()])).unwrap();
+        assert!(store.session_file(AGENT, "n-1").unwrap().unwrap().skipped);
+        assert!(store.session_stat_rows(None).unwrap().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn banco_antigo_ganha_a_raiz_das_sessoes_sem_reindexar() {
+        let dir = std::env::temp_dir().join(format!("av-omp-root-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("av.db");
+        drop(crate::Store::open(&path).unwrap());
+        // Como um banco de antes da coluna: só `parent`, com um ciclo para a subida não travar.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE session_files DROP COLUMN root;
+             INSERT INTO session_files (agent, id, path, size, mtime, offset, state, parent) VALUES
+                 ('omp', 'pai-1', '/p', 1, 1, 1, '{}', NULL),
+                 ('omp', 'f-1', '/f', 1, 1, 1, '{}', 'pai-1'),
+                 ('omp', 'n-1', '/n', 1, 1, 1, '{}', 'f-1'),
+                 ('omp', 'orfao', '/o', 1, 1, 1, '{}', 'sumiu'),
+                 ('omp', 'c-1', '/c1', 1, 1, 1, '{}', 'c-2'),
+                 ('omp', 'c-2', '/c2', 1, 1, 1, '{}', 'c-1');",
+        )
+        .unwrap();
+        drop(conn);
+        let store = crate::Store::open(&path).unwrap();
+        let root = |id: &str| store.session_file(AGENT, id).unwrap().unwrap().root;
+        assert_eq!(root("pai-1"), None);
+        assert_eq!(root("f-1").as_deref(), Some("pai-1"));
+        assert_eq!(root("n-1").as_deref(), Some("pai-1"));
+        assert_eq!(root("orfao").as_deref(), Some("sumiu"));
+        assert_eq!((root("c-1"), root("c-2")), (None, None), "num ciclo, a lista cai no `parent`");
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

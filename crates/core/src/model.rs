@@ -554,6 +554,18 @@ pub enum BusMessage {
     TemplatesChanged,
     /// Um agent informou novos limites de uso.
     LimitsUpdated(AgentLimits),
+    /// Sessões locais das CLIs que ganharam conteúdo na última passada do indexador.
+    SessionsChanged(Vec<SessionRef>),
+}
+
+/// Sessão local de uma CLI citada num aviso do barramento.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SessionRef {
+    pub agent: AgentKind,
+    pub id: String,
+    /// Sessão filha: o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
 }
 
 /// Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.
@@ -939,6 +951,8 @@ pub struct TaskFilter {
     pub label: Option<String>,
     /// `Some(false)`: sem os chats do painel; `Some(true)`: só eles.
     pub chat: Option<bool>,
+    /// `Some(true)`: só as tarefas principais (sem pai); `Some(false)`: só as subtarefas.
+    pub roots: Option<bool>,
 }
 
 /// Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).

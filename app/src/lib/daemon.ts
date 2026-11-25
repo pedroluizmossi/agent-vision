@@ -30,6 +30,8 @@ import {
   type UsageSource,
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
+import { invalidateSessions } from "@/lib/session-sync";
+import { useUserSettings } from "@/lib/settings-context";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
 import type { AgentLimits, LabelRule } from "@/api";
 
@@ -74,6 +76,8 @@ export const keys = {
   /** Árvore de delegação, pela tarefa raiz. */
   tree: (root: string) => ["tree", root] as const,
   limits: ["limits"] as const,
+  /** Subtarefas recentes, para o quadro saber quais cartões têm subtarefas sem carregá-las nas colunas. */
+  boardSubtasks: ["board-subtasks"] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -132,8 +136,17 @@ export function useTask(id: string) {
   });
 }
 
-export function useTaskCounts() {
-  return useQuery({ queryKey: keys.counts, queryFn: () => api.taskCounts() });
+/**
+ * Contagens do topo e da lateral: só as tarefas principais, a menos que `countSubtasks` peça todas.
+ * Fora do `UserSettingsContext` (o shell do app), quem chama passa a preferência.
+ */
+export function useTaskCounts(countSubtasks?: boolean) {
+  const fromContext = useUserSettings().countSubtasks;
+  const roots = !(countSubtasks ?? fromContext);
+  return useQuery({
+    queryKey: [...keys.counts, { roots }],
+    queryFn: () => api.taskCounts(roots ? { roots: true } : {}),
+  });
 }
 
 /** Uma coluna do quadro, paginada e filtrada pelo daemon. */
@@ -148,6 +161,18 @@ export function useBoardColumn(filter: BoardFilter, column: Column, pageSize = B
     getNextPageParam: (last, pages) =>
       last.more ? pages.findLast((p) => p.tasks.length > 0)?.tasks.at(-1)?.id : undefined,
     select: flatten,
+  });
+}
+
+/** Quantas subtarefas recentes o quadro lê para achar as mães (o resto aparece ao passar o mouse). */
+const BOARD_SUBTASKS = 200;
+
+/** Subtarefas recentes (`roots=false`); daemon antigo traz todas, e quem usa olha só as que têm pai. */
+export function useBoardSubtasks(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.boardSubtasks,
+    queryFn: () => api.tasks(BOARD_SUBTASKS, undefined, { roots: false }),
+    enabled,
   });
 }
 
@@ -363,6 +388,9 @@ function upsertTask(qc: QueryClient, task: Task) {
   const relabeled = !!before && (before.labels ?? []).join("\n") !== (task.labels ?? []).join("\n");
   if (relabeled) void qc.invalidateQueries({ queryKey: keys.labels });
   syncBoard(qc, task, !before || columnOf(before) !== columnOf(task) || relabeled);
+  if (task.parent_id) {
+    qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
+  }
   void qc.invalidateQueries({ queryKey: keys.counts });
   // Uma tarefa que terminou provavelmente mexeu nos arquivos.
   if (isTerminal(task.status)) {
@@ -381,6 +409,7 @@ function removeTask(qc: QueryClient, id: string) {
   );
   qc.setQueryData(keys.task(id), null);
   qc.setQueryData<Task[]>(keys.chats, (old) => old?.filter((t) => t.id !== id));
+  qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old?.filter((t) => t.id !== id));
   for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
     if (data) qc.setQueryData(key, withoutTask(data, id));
   }
@@ -511,6 +540,7 @@ export function useDaemonSync(): Connection {
           qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
             list ? [...list.filter((l) => l.agent !== bus.data.agent), bus.data] : list);
         }
+        else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
         else void qc.invalidateQueries();
       };

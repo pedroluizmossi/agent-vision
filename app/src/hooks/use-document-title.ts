@@ -23,8 +23,8 @@ function looking() {
 
 // O "visto" fica num ref, não em estado: o hook roda no shell, e re-renderizar o app inteiro a cada
 // foco da janela só para o título não vale a pena.
-export function useDocumentTitle(enabled = true) {
-  const { data: counts } = useTaskCounts();
+export function useDocumentTitle(enabled = true, countSubtasks?: boolean) {
+  const { data: counts } = useTaskCounts(countSubtasks);
   const failed = counts?.failed;
   const running = counts?.running ?? 0;
   const seen = useRef<number>(undefined);

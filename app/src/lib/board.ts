@@ -19,6 +19,8 @@ export interface BoardFilter {
   /** Só tarefas com esta etiqueta. */
   label?: string;
   period: Period;
+  /** Só as tarefas principais: as subtarefas ficam resumidas no cartão da mãe. */
+  roots?: boolean;
 }
 
 /** Concluída numa worktree que ainda não foi mesclada nem descartada. */
@@ -47,12 +49,14 @@ export function toTaskFilter(filter: BoardFilter, now = Date.now()): TaskFilter 
     q: filter.q?.trim() || undefined,
     since: periodStart(filter.period, now),
     label: filter.label || undefined,
+    roots: filter.roots || undefined,
   };
 }
 
 /** O mesmo critério do daemon, para o WebSocket saber em quais listas a tarefa cabe. */
 export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[], now = Date.now()): boolean {
   if (task.chat) return false;
+  if (filter.roots && task.parent_id) return false;
   if (filter.agent && task.agent !== filter.agent) return false;
   if (filter.project) {
     const project = projectOf(task.cwd, projects);

@@ -100,6 +100,12 @@ export type UserSettings = {
   showCostToday: boolean;
   /** Custo e progresso da árvore de delegação nos cartões do quadro. */
   boardTreeCost: boolean;
+  /** Subtarefas viram cartões próprios no quadro; desligado, ficam resumidas no cartão da mãe. */
+  boardSubtasks: boolean;
+  /** Contagens do topo e da lateral somam as subtarefas; desligado, só as tarefas principais. */
+  countSubtasks: boolean;
+  /** Sessões locais que pertencem a uma tarefa do av aparecem na lista de sessões da lateral. */
+  showTaskSessions: boolean;
   /** Aviso no Delegar quando já há tarefa parecida no mesmo projeto. */
   warnDuplicatePrompt: boolean;
   language: LanguagePreference;
@@ -146,6 +152,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   titleCounts: true,
   showCostToday: true,
   boardTreeCost: true,
+  boardSubtasks: false,
+  countSubtasks: false,
+  showTaskSessions: false,
   warnDuplicatePrompt: true,
   language: "en",
   agent: "claude_code",
@@ -222,6 +231,9 @@ export function loadUserSettings(): UserSettings {
     titleCounts: bool(values.titleCounts, d.titleCounts),
     showCostToday: bool(values.showCostToday, d.showCostToday),
     boardTreeCost: bool(values.boardTreeCost, d.boardTreeCost),
+    boardSubtasks: bool(values.boardSubtasks, d.boardSubtasks),
+    countSubtasks: bool(values.countSubtasks, d.countSubtasks),
+    showTaskSessions: bool(values.showTaskSessions, d.showTaskSessions),
     warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,

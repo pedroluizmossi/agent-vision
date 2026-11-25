@@ -65,6 +65,8 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   await run(option("Contagem no título da janela", "Desligado"));
   await run(option("Gasto de hoje no cabeçalho", "Desligado"));
   await run(option("Mostrar custo da árvore nos cartões", "Desligado"));
+  await run(option("Contar subtarefas", "Ligado"));
+  await run(option("Subtarefas como cartões no quadro", "Ligado"));
   openTab("Aparência");
   for (const [ref, label] of [
     ["Modo", "Escuro"],
@@ -79,6 +81,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   openTab("Lateral");
   await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
   await run(option("Sessões locais na lateral", "30 dias"));
+  await run(option("Sessões das tarefas do av", "Ligado"));
   openTab("Tarefas");
   await run(option("Agent padrão", "Oh My Pi"));
   await run(option("Autonomia padrão", "Somente leitura"));
@@ -108,6 +111,9 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   expect(JSON.parse(localStorage.getItem("av.settings")!).titleCounts).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).showCostToday).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).boardTreeCost).toBe(false);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).countSubtasks).toBe(true);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).boardSubtasks).toBe(true);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).showTaskSessions).toBe(true);
   const appearance = {
     "data-av-theme": "dark",
     "data-av-preset": "contrast",
@@ -222,6 +228,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     mcp_url: "http://127.0.0.1:7317/mcp",
     limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3, prune_days: 60, resume_interrupted: true },
     session_scan_secs: 60,
+    session_watch_secs: 3,
     formats: [
       { agent: "claude_code", source: "stream", lines: 120, unknown_lines: 0, unknown_types: [], last_unknown_at: null },
       {
@@ -289,6 +296,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   fireEvent.click(within(dialog).getByRole("button", { name: "Verificar de novo" }));
   await waitFor(() => expect(tools).toHaveBeenCalledTimes(2));
   expect(await value("Indexação das sessões locais (AV_SESSION_SCAN_SECS)")).toBe("a cada 60 s");
+  expect(await value("Atualização ao vivo das sessões recentes (AV_SESSION_WATCH_SECS)")).toBe("a cada 3 s");
 
   const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
   expect(clis.textContent).toContain("/bin/claude");

@@ -23,6 +23,8 @@ pub struct Session {
     cwd: Option<String>,
     updated_at_ms: u64,
     archived: bool,
+    /// Tarefa do av dona da sessão (ela ou uma ancestral é a sessão da tarefa); `null` nas demais.
+    task_id: Option<String>,
     /// Subagente do Codex: a sessão a que pertence ([`crate::comms::codex::owner`]).
     #[serde(skip)]
     parent: Option<String>,
@@ -240,6 +242,7 @@ fn read_session(
         cwd: None,
         updated_at_ms,
         archived,
+        task_id: None,
         parent: None,
     };
     if agent == Agent::ClaudeCode && let Some(labels) = index.get(id) {
@@ -1044,6 +1047,15 @@ fn claude_subagents(transcript: &Path, parent: &str, cwd: Option<&str>) -> Vec<I
     found
 }
 
+impl SessionList {
+    /// Marca as sessões que pertencem a tarefas do av ([`crate::Store::session_task_ids`]).
+    pub fn set_task_ids(&mut self, owners: &HashMap<String, String>) {
+        for session in &mut self.sessions {
+            session.task_id = owners.get(&session.id).cloned();
+        }
+    }
+}
+
 /// Lê as sessões e lembra onde está o arquivo de cada uma, para abrir a conversa sem varrer
 /// tudo de novo.
 pub struct SessionReader {
@@ -1169,6 +1181,25 @@ mod tests {
             "Retomando.",
         ]);
         assert!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "a1", false).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn lista_de_sessoes_marca_a_tarefa_dona_e_sempre_traz_a_chave() {
+        let session = |id: &str| Session {
+            id: id.into(),
+            agent: Agent::Codex,
+            title: None,
+            cwd: None,
+            updated_at_ms: 0,
+            archived: false,
+            task_id: None,
+            parent: None,
+        };
+        let mut list = SessionList { sessions: vec![session("da-tarefa"), session("solta")], ..Default::default() };
+        list.set_task_ids(&HashMap::from([("da-tarefa".to_owned(), "t-1".to_owned())]));
+        let json = serde_json::to_value(&list).unwrap();
+        assert_eq!(json["sessions"][0]["task_id"], "t-1");
+        assert!(json["sessions"][1].as_object().unwrap().get("task_id").is_some_and(Value::is_null));
     }
 
     #[test]

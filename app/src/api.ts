@@ -246,6 +246,13 @@ export type EventKind =
 
 export type TaskEvent = EventKind & { task_id: string; seq: number; ts: string };
 
+/** Sessão local citada num aviso do WebSocket; `root` é o ancestral da lista de uma sessão filha. */
+export interface SessionRef {
+  agent: AgentKind;
+  id: string;
+  root?: string | null;
+}
+
 export type BusMessage =
   | { kind: "task_updated"; data: Task }
   | { kind: "task_event"; data: TaskEvent }
@@ -254,6 +261,8 @@ export type BusMessage =
   | { kind: "presets_changed" }
   | { kind: "templates_changed" }
   | { kind: "limits_updated"; data: AgentLimits }
+  /** Sessões locais que ganharam conteúdo na última passada do indexador. */
+  | { kind: "sessions_changed"; data: SessionRef[] }
   /** O cliente perdeu mensagens; `seqs` traz o último evento gravado de cada tarefa ativa. */
   | { kind: "resync"; data?: { seqs: Record<string, number> } };
 
@@ -299,6 +308,8 @@ export interface TaskFilter {
   label?: string;
   /** Chats do painel: `true` só eles, `"all"` junto com as tarefas. Ausente: ficam de fora. */
   chat?: boolean | "all";
+  /** `true`: só as tarefas principais (sem `parent_id`). Daemon antigo ignora e traz todas. */
+  roots?: boolean;
 }
 
 function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
@@ -392,6 +403,8 @@ export interface SystemInfo {
   spent_last_day?: number | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
   session_scan_secs?: number;
+  /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
+  session_watch_secs?: number;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
 }
@@ -539,6 +552,8 @@ export interface ActiveSession {
   started_at?: string | null;
   /** Da mais antiga à mais nova. */
   recent?: ActiveLine[];
+  /** Tarefa do av dona da sessão (também nas sessões filhas dela). */
+  task_id?: string | null;
 }
 
 /** Sessão local de uma CLI ou tarefa do av (`NodeRef` em `comms/mod.rs`). */
