@@ -216,6 +216,13 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     mcp_url: "http://127.0.0.1:7317/mcp",
     limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3, prune_days: 60, resume_interrupted: true },
     session_scan_secs: 60,
+    formats: [
+      { agent: "claude_code", source: "stream", lines: 120, unknown_lines: 0, unknown_types: [], last_unknown_at: null },
+      {
+        agent: "omp", source: "session", lines: 4000, unknown_lines: 497,
+        unknown_types: [{ name: "model_usage", count: 497 }], last_unknown_at: "2026-11-24T05:10:00Z",
+      },
+    ],
   });
   vi.spyOn(api, "health").mockResolvedValue({
     ok: true,
@@ -285,6 +292,13 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   fireEvent.click(within(dialog).getByRole("button", { name: "Verificar o Claude Code de novo" }));
   await waitFor(() => expect(clis.textContent).toContain("não responde a --version: travou"));
   expect(version).toHaveBeenLastCalledWith("claude_code", true);
+
+  // Linhas de log que nenhum parser reconheceu, por agent e origem.
+  const formats = within(dialog).getByRole("list", { name: "Formato dos logs" });
+  const rows = within(formats).getAllByRole("listitem");
+  expect(rows[0]!.textContent).toContain("Saída das tarefas · 0 desconhecidas de 120 linhas");
+  expect(rows[1]!.textContent).toContain("Sessões locais · 497 desconhecidas de 4.000 linhas");
+  expect(rows[1]!.textContent).toContain("model_usage ×497");
 });
 
 test("a aba Sistema avisa quando o daemon não responde", async () => {

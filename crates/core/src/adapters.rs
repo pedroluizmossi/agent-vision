@@ -71,7 +71,48 @@ pub struct ParseState {
     omp_tokens: Option<crate::model::TokenUsage>,
     /// Modelo da última resposta do Oh My Pi (`message_end`).
     omp_model: Option<String>,
+    /// Linhas JSON lidas e as que nenhum parser reconheceu; o `Runner` entrega ao `Manager`.
+    pub tally: crate::formats::Tally,
 }
+
+/// Tipos da saída `stream-json` do Claude Code que não viram evento.
+const CLAUDE_IGNORED: &[&str] = &[
+    // Mensagens de sistema além do `init` (hooks, status, compactação, nova tentativa da API):
+    // informativas, sem resultado nem uso.
+    "system/*",
+    // Pedaços da resposta enquanto ela é gerada; só chegam com `--include-partial-messages`, que o
+    // av não passa, e a resposta completa vem em `assistant`.
+    "stream_event",
+];
+
+/// Tipos da saída `--json` do Codex que não viram evento (`tipo` ou `item.*/item.type`).
+const CODEX_IGNORED: &[&str] = &[
+    // Começo do turno: sem dados; o fim (`turn.completed`) traz o uso.
+    "turn.started",
+    // Itens que só interessam quando terminam (`item.completed`), e o andamento da lista de tarefas.
+    "item.started/*",
+    "item.updated/*",
+    // Lista de tarefas que o agent mantém: plano dele, não uma ação.
+    "item.completed/todo_list",
+];
+
+/// Tipos da saída `--mode json` do Oh My Pi que não viram evento.
+const OMP_IGNORED: &[&str] = &[
+    // Marcos do laço do agent; o resultado e o uso vêm de `message_end` e `agent_end`.
+    "agent_start",
+    "turn_start",
+    "turn_end",
+    // Começo e pedaços da mensagem enquanto ela é gerada; a completa vem em `message_end`.
+    "message_start",
+    "message_update",
+    // Saída parcial de uma ferramenta; a final vem em `tool_execution_end`.
+    "tool_execution_update",
+    // Compactação do contexto e nova tentativa automática: avisos da CLI, sem uso próprio.
+    "auto_compaction_start",
+    "auto_compaction_end",
+    "auto_retry_start",
+    "auto_retry_end",
+];
 
 pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<EventKind> {
     let line = line.trim();
@@ -83,10 +124,24 @@ pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<E
             line: line.to_string(),
         }];
     };
-    match agent {
-        AgentKind::ClaudeCode => parse_claude(&value),
-        AgentKind::Codex => parse_codex(&value, state),
-        AgentKind::Omp => parse_omp(&value, state),
+    let (events, ignored) = match agent {
+        AgentKind::ClaudeCode => (parse_claude(&value), CLAUDE_IGNORED),
+        AgentKind::Codex => (parse_codex(&value, state), CODEX_IGNORED),
+        AgentKind::Omp => (parse_omp(&value, state), OMP_IGNORED),
+    };
+    let unhandled = events.is_none().then(|| stream_name(agent, &value));
+    state.tally.line(unhandled, ignored);
+    events.unwrap_or_default()
+}
+
+/// Nome de uma linha do stream para a contagem de formato: o `type`, com o subtipo quando ele decide
+/// o que a linha é (`system/<subtype>` no Claude, `item.completed/<item.type>` no Codex).
+fn stream_name(agent: AgentKind, v: &Value) -> String {
+    let kind = crate::formats::type_name(&v["type"]);
+    match (agent, v["type"].as_str()) {
+        (AgentKind::ClaudeCode, Some("system")) => format!("{kind}/{}", crate::formats::type_name(&v["subtype"])),
+        (AgentKind::Codex, Some(t)) if t.starts_with("item.") => format!("{kind}/{}", crate::formats::type_name(&v["item"]["type"])),
+        _ => kind,
     }
 }
 
@@ -134,7 +189,8 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     }
 }
 
-fn parse_claude(v: &Value) -> Vec<EventKind> {
+/// `None` quando a linha não é de um tipo que o parser lê.
+fn parse_claude(v: &Value) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
     match v["type"].as_str() {
         Some("system") if v["subtype"] == "init" => {
@@ -185,10 +241,9 @@ fn parse_claude(v: &Value) -> Vec<EventKind> {
                 out.push(EventKind::RateLimit { limits });
             }
         }
-        // stream_event, outros subtipos de system: ruído para o painel.
-        _ => {}
+        _ => return None,
     }
-    out
+    Some(out)
 }
 
 // ---------------------------------------------------------------------- Codex
@@ -258,7 +313,8 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
     }
 }
 
-fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
+/// `None` quando a linha não é de um tipo que o parser lê.
+fn parse_codex(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
     let item = &v["item"];
     match v["type"].as_str() {
@@ -285,7 +341,7 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
                 ),
                 input: item["arguments"].clone(),
             }),
-            _ => {}
+            _ => return None,
         },
         Some("item.completed") => match item["type"].as_str() {
             Some("agent_message") => {
@@ -323,7 +379,7 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
             Some("error") => out.push(EventKind::Error {
                 message: item["message"].as_str().unwrap_or("erro").to_string(),
             }),
-            _ => {}
+            _ => return None,
         },
         Some("turn.completed") => out.push(EventKind::Result {
             text: state.last_message.clone(),
@@ -344,9 +400,9 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
         Some("error") => out.push(EventKind::Error {
             message: v["message"].as_str().unwrap_or("erro").to_string(),
         }),
-        _ => {}
+        _ => return None,
     }
-    out
+    Some(out)
 }
 
 fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
@@ -393,7 +449,8 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     Invocation { program, args, stdin, env }
 }
 
-fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
+/// `None` quando a linha não é de um tipo que o parser lê.
+fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
     match v["type"].as_str() {
         Some("session") => {
@@ -401,7 +458,9 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
                 out.push(EventKind::SessionStarted { session_id: id, model: None });
             }
         }
-        Some("message_end") if v["message"]["role"] == "assistant" => {
+        // Fim de mensagem do usuário ou de ferramenta: só a do assistente traz texto e uso.
+        Some("message_end") if v["message"]["role"] != "assistant" => {}
+        Some("message_end") => {
             let message = &v["message"];
             if let Some(model) = message["model"].as_str().filter(|m| !m.trim().is_empty()) {
                 state.omp_model = Some(model.to_owned());
@@ -449,7 +508,9 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
             output: truncate(&content_to_string(&v["result"])),
             is_error: v["isError"] == true,
         }),
-        Some("agent_end") if v["isTerminal"] != false => {
+        // Fim de um laço intermediário (o agent continua): o resultado vem no último.
+        Some("agent_end") if v["isTerminal"] == false => {}
+        Some("agent_end") => {
             let message = v["messages"].as_array().and_then(|messages| {
                 messages.iter().rev().find(|message| message["role"] == "assistant")
             });
@@ -466,9 +527,9 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
                 model: state.omp_model.clone(),
             });
         }
-        _ => {}
+        _ => return None,
     }
-    out
+    Some(out)
 }
 
 // -------------------------------------------------------------------- helpers
@@ -877,5 +938,72 @@ mod token_tests {
         assert_eq!(claude_tokens(&serde_json::Value::Null), None);
         let codex = serde_json::json!({"input_tokens": 200, "cached_input_tokens": 150, "output_tokens": 30});
         assert_eq!(codex_tokens(&codex), Some(crate::model::TokenUsage { input: 200, output: 30, cached: 150, cache_write: 0 }));
+    }
+
+    fn unknown_after(agent: AgentKind, lines: &[&str]) -> (u64, Vec<(String, u64)>) {
+        let mut state = ParseState::default();
+        for line in lines {
+            parse_line(agent, line, &mut state);
+        }
+        let mut list: Vec<_> = state.tally.unknown.into_iter().collect();
+        list.sort();
+        (state.tally.lines, list)
+    }
+
+    #[test]
+    fn stream_do_claude_conta_tipos_desconhecidos_e_ignora_o_ruido() {
+        let (lines, unknown) = unknown_after(
+            AgentKind::ClaudeCode,
+            &[
+                r#"{"type":"system","subtype":"init","session_id":"s1","model":"claude-opus-5-5","tools":[]}"#,
+                r#"{"type":"system","subtype":"hook_response","hook_name":"SessionStart:startup","exit_code":0,"session_id":"s1"}"#,
+                r#"{"type":"system","subtype":"compact_boundary","session_id":"s1"}"#,
+                r#"{"type":"stream_event","event":{"type":"content_block_delta"},"session_id":"s1"}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"oi"}]},"session_id":"s1"}"#,
+                r#"{"type":"tool_progress","tool_use_id":"tu1","session_id":"s1"}"#,
+                r#"{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.1,"session_id":"s1"}"#,
+                "texto solto",
+            ],
+        );
+        assert_eq!(lines, 7);
+        assert_eq!(unknown, [("tool_progress".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn stream_do_codex_nomeia_itens_desconhecidos_pelo_tipo_do_item() {
+        let (lines, unknown) = unknown_after(
+            AgentKind::Codex,
+            &[
+                r#"{"type":"thread.started","thread_id":"0199a213-81c0-7800-8aa1-bbab2a035a53"}"#,
+                r#"{"type":"turn.started"}"#,
+                r#"{"type":"item.started","item":{"id":"item_0","type":"agent_message","text":""}}"#,
+                r#"{"type":"item.updated","item":{"id":"item_1","type":"todo_list","items":[{"text":"ler","completed":true}]}}"#,
+                r#"{"type":"item.completed","item":{"id":"item_1","type":"todo_list","items":[]}}"#,
+                r#"{"type":"item.completed","item":{"id":"item_2","type":"image_view","path":"a.png"}}"#,
+                r#"{"type":"turn.completed","usage":{"input_tokens":24763,"cached_input_tokens":24448,"output_tokens":122}}"#,
+                r#"{"type":"turn.rate_limits","primary":{"used_percent":12.0}}"#,
+            ],
+        );
+        assert_eq!(lines, 8);
+        assert_eq!(unknown, [("item.completed/image_view".to_owned(), 1), ("turn.rate_limits".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn stream_do_omp_trata_fim_de_mensagem_do_usuario_e_laco_intermediario_como_conhecidos() {
+        let (lines, unknown) = unknown_after(
+            AgentKind::Omp,
+            &[
+                r#"{"type":"session","version":3,"id":"omp-1","timestamp":"2026-11-24T10:00:00Z","cwd":"/tmp"}"#,
+                r#"{"type":"agent_start"}"#,
+                r#"{"type":"turn_start"}"#,
+                r#"{"type":"message_start","message":{"role":"user","content":[]}}"#,
+                r#"{"type":"message_end","message":{"role":"user","content":[]}}"#,
+                r#"{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","delta":"Fe"}}"#,
+                r#"{"type":"agent_end","isTerminal":false,"messages":[]}"#,
+                r#"{"type":"queue_update","steering":[],"followUp":[]}"#,
+            ],
+        );
+        assert_eq!(lines, 8);
+        assert_eq!(unknown, [("queue_update".to_owned(), 1)]);
     }
 }

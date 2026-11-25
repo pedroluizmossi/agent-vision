@@ -731,6 +731,7 @@ mod tests {
             parent_id: parent.map(Uuid::from_u128),
             root_id: parent.map(|_| Uuid::from_u128(1)),
             tokens: None,
+            usage_by_model: Vec::new(),
             interrupted: false,
             failure: None,
             waiting: None,
