@@ -14,9 +14,9 @@ export function ToolUsagePanel({ days }: { days: number }) {
   for (const row of rows) byAgent.set(row.agent, [...(byAgent.get(row.agent) ?? []), row]);
   if (byAgent.size === 0) return null;
   return (
-    <section aria-labelledby="tool-usage" className="flex flex-col gap-3">
-      <h2 id="tool-usage" className="text-sm font-medium">{t("usage.tools.title")}</h2>
-      <div className="grid gap-4 md:grid-cols-3">
+    <section aria-labelledby="tool-usage" className="flex min-w-0 flex-col gap-2">
+      <h2 id="tool-usage" className="text-sm font-semibold">{t("usage.tools.title")}</h2>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-4">
         {[...byAgent.entries()].map(([agent, tools]) => {
           const max = tools[0]?.calls ?? 1;
           return (

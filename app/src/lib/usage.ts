@@ -2,7 +2,8 @@ import { AGENT_LABEL, type Project, type UsageRow } from "@/api";
 
 export const USAGE_PERIODS = [7, 30, 90] as const;
 export const USAGE_GROUPS = ["project", "agent", "model"] as const;
-export const USAGE_METRICS = ["cost", "tasks"] as const;
+/** `api` = equivalente em API dos planos por assinatura. */
+export const USAGE_METRICS = ["cost", "tasks", "tokens", "hours", "api"] as const;
 /** Origem das linhas: tarefas do av, sessões locais das CLIs ou as duas. */
 export const USAGE_SOURCES = ["tasks", "sessions", "all"] as const;
 export type UsagePeriod = (typeof USAGE_PERIODS)[number];
@@ -10,7 +11,9 @@ export type UsageGroup = (typeof USAGE_GROUPS)[number];
 export type UsageMetric = (typeof USAGE_METRICS)[number];
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
-/** Quanto as linhas custariam pela API (planos por assinatura); 0 quando nenhuma informa. */
+/** Dias buscados de uma vez: cobre o calendário do ano e o período anterior do maior período. */
+export const USAGE_FETCH_DAYS = 365;
+
 /** Grupos com cor própria no gráfico; o resto vira "outros". */
 export const MAX_SERIES = 5;
 export const OTHER = "\u0000other";
@@ -26,6 +29,8 @@ export interface UsageTotals {
   tokensOut: number;
   /** Quanto os planos por assinatura custariam pela API (não entra em `cost`). */
   apiEquivalent: number;
+  /** Parte de `cost` calculada pelo preço do modelo (a CLI não informou). */
+  estimated: number;
 }
 
 export interface UsageGroupRow extends UsageTotals {
@@ -77,6 +82,58 @@ export function periodDays(period: number, today: Date): string[] {
   return out;
 }
 
+/** Valor de uma linha na métrica escolhida. */
+export function metricValue(row: UsageRow, metric: UsageMetric): number {
+  switch (metric) {
+    case "cost": return row.cost_usd;
+    case "tasks": return row.tasks;
+    case "tokens": return (row.tokens_in ?? 0) + (row.tokens_out ?? 0);
+    case "hours": return row.duration_s / 3600;
+    case "api": return row.api_equivalent_usd ?? 0;
+  }
+}
+
+/** Valor de um total na métrica escolhida (o mesmo que somar `metricValue` das linhas). */
+export function totalValue(t: UsageTotals, metric: UsageMetric): number {
+  switch (metric) {
+    case "cost": return t.cost;
+    case "tasks": return t.tasks;
+    case "tokens": return t.tokensIn + t.tokensOut;
+    case "hours": return t.duration / 3600;
+    case "api": return t.apiEquivalent;
+  }
+}
+
+/** Linhas do período que termina hoje (`back = 0`) ou do período imediatamente anterior (`back = 1`). */
+export function rowsInPeriod(rows: UsageRow[], period: number, today: Date, back = 0): UsageRow[] {
+  const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back * period);
+  const days = new Set(periodDays(period, end));
+  return rows.filter((row) => days.has(row.day));
+}
+
+/** Variação relativa entre dois valores; `null` sem base de comparação. */
+export function change(current: number, previous: number): number | null {
+  if (previous <= 0) return null;
+  return (current - previous) / previous;
+}
+
+/** Soma da métrica por dia nos `period` dias até hoje (para o calendário). */
+export function dailyTotals(rows: UsageRow[], metric: UsageMetric, period: number, today: Date): { day: string; total: number }[] {
+  const sum = new Map<string, number>();
+  for (const row of rows) sum.set(row.day, (sum.get(row.day) ?? 0) + metricValue(row, metric));
+  return periodDays(period, today).map((day) => ({ day, total: sum.get(day) ?? 0 }));
+}
+
+/** Dias que ganham rótulo no eixo do gráfico: todos em 7 dias, as segundas em 30 e o dia 1 em 90. */
+export function axisTicks(days: string[]): number[] {
+  if (days.length <= 14) return days.map((_, i) => i);
+  const weekly = days.length <= 45;
+  return days.flatMap((day, i) => {
+    const date = new Date(`${day}T00:00:00Z`);
+    return (weekly ? date.getUTCDay() === 1 : date.getUTCDate() === 1) ? [i] : [];
+  });
+}
+
 export function summarizeUsage(
   rows: UsageRow[],
   projects: Project[],
@@ -85,27 +142,15 @@ export function summarizeUsage(
   period: number,
   today: Date,
 ): UsageSummary {
-  const value = (t: UsageTotals) => (metric === "cost" ? t.cost : t.tasks);
-  const totals: UsageTotals = { tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0 };
+  const value = (t: UsageTotals) => totalValue(t, metric);
+  const totals = emptyTotals();
   const byGroup = new Map<string, UsageGroupRow>();
   for (const row of rows) {
     const [key, label] = groupKey(row, group, projects);
-    const entry = byGroup.get(key) ?? { key, label, tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0, series: 0 };
-    entry.tasks += row.tasks;
-    entry.failed += row.failed;
-    entry.cost += row.cost_usd;
-    entry.duration += row.duration_s;
-    entry.tokensIn += row.tokens_in ?? 0;
-    entry.tokensOut += row.tokens_out ?? 0;
-    entry.apiEquivalent += row.api_equivalent_usd ?? 0;
+    const entry = byGroup.get(key) ?? { key, label, ...emptyTotals(), series: 0 };
+    addRow(entry, row);
     byGroup.set(key, entry);
-    totals.tasks += row.tasks;
-    totals.failed += row.failed;
-    totals.cost += row.cost_usd;
-    totals.duration += row.duration_s;
-    totals.tokensIn += row.tokens_in ?? 0;
-    totals.tokensOut += row.tokens_out ?? 0;
-    totals.apiEquivalent += row.api_equivalent_usd ?? 0;
+    addRow(totals, row);
   }
   const groups = [...byGroup.values()].sort((a, b) => value(b) - value(a) || b.tasks - a.tasks || a.label.localeCompare(b.label));
   groups.forEach((g, i) => (g.series = i < MAX_SERIES ? i + 1 : MAX_SERIES + 1));
@@ -116,7 +161,7 @@ export function summarizeUsage(
   for (const row of rows) {
     const i = index.get(row.day);
     if (i === undefined) continue;
-    const amount = metric === "cost" ? row.cost_usd : row.tasks;
+    const amount = metricValue(row, metric);
     const series = seriesOf.get(groupKey(row, group, projects)[0])!;
     days[i].parts[series - 1] += amount;
     days[i].total += amount;
@@ -125,4 +170,26 @@ export function summarizeUsage(
   const legend = groups.slice(0, MAX_SERIES).map((g) => ({ series: g.series, key: g.key, label: g.label }));
   if (groups.length > MAX_SERIES) legend.push({ series: MAX_SERIES + 1, key: OTHER, label: "" });
   return { totals, groups, days, legend };
+}
+
+export function emptyTotals(): UsageTotals {
+  return { tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0, estimated: 0 };
+}
+
+function addRow(t: UsageTotals, row: UsageRow) {
+  t.tasks += row.tasks;
+  t.failed += row.failed;
+  t.cost += row.cost_usd;
+  t.duration += row.duration_s;
+  t.tokensIn += row.tokens_in ?? 0;
+  t.tokensOut += row.tokens_out ?? 0;
+  t.apiEquivalent += row.api_equivalent_usd ?? 0;
+  t.estimated += row.estimated_usd ?? 0;
+}
+
+/** Totais de um conjunto de linhas. */
+export function sumUsage(rows: UsageRow[]): UsageTotals {
+  const totals = emptyTotals();
+  for (const row of rows) addRow(totals, row);
+  return totals;
 }

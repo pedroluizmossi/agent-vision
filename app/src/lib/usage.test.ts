@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import type { Project, UsageRow } from "@/api";
-import { NO_PROJECT, OTHER, periodDays, projectOf, summarizeUsage } from "@/lib/usage";
+import {
+  NO_PROJECT, OTHER, axisTicks, change, dailyTotals, metricValue, periodDays, projectOf, rowsInPeriod, sumUsage, summarizeUsage,
+} from "@/lib/usage";
 
 const projects: Project[] = [
   { id: "a", name: "app", path: "/p/app", created_at: "" },
@@ -40,6 +42,35 @@ test("agrupa por projeto, ordena pelo custo e empilha por dia", () => {
   const byTasks = summarizeUsage(rows, projects, "agent", "tasks", 7, today);
   expect(byTasks.groups.map((g) => [g.key, g.tasks])).toEqual([["claude_code", 3], ["codex", 1]]);
   expect(byTasks.days[5].total).toBe(1);
+});
+
+test("métricas novas: tokens, horas e equivalente em API", () => {
+  const r = row("2026-11-24", "/p/app", 1, { tokens_in: 100, tokens_out: 20, duration_s: 5400, api_equivalent_usd: 3 });
+  expect(metricValue(r, "tokens")).toBe(120);
+  expect(metricValue(r, "hours")).toBe(1.5);
+  expect(metricValue(r, "api")).toBe(3);
+  const s = summarizeUsage([r, row("2026-11-24", "/x", 0, { tokens_in: 500 })], projects, "project", "tokens", 1, new Date(2026, 10, 24));
+  expect(s.groups.map((g) => g.key)).toEqual([NO_PROJECT, "a"]);
+  expect(s.days[0].total).toBe(620);
+});
+
+test("período anterior, variação e custo estimado", () => {
+  const today = new Date(2026, 10, 24);
+  const rows = [row("2026-11-24", "/x", 1), row("2026-11-17", "/x", 2), row("2026-11-18", "/x", 4, { estimated_usd: 4 })];
+  expect(rowsInPeriod(rows, 7, today).map((r) => r.day)).toEqual(["2026-11-24", "2026-11-18"]);
+  expect(rowsInPeriod(rows, 7, today, 1).map((r) => r.day)).toEqual(["2026-11-17"]);
+  expect(sumUsage(rowsInPeriod(rows, 7, today)).estimated).toBe(4);
+  expect(change(15, 10)).toBe(0.5);
+  expect(change(3, 0)).toBeNull();
+  expect(dailyTotals(rows, "cost", 2, today)).toEqual([{ day: "2026-11-23", total: 0 }, { day: "2026-11-24", total: 1 }]);
+});
+
+test("eixo do gráfico: todo dia em 7, segundas em 30 e dia 1 em 90", () => {
+  expect(axisTicks(periodDays(7, new Date(2026, 10, 24)))).toHaveLength(7);
+  const month = periodDays(30, new Date(2026, 10, 24));
+  expect(axisTicks(month).map((i) => month[i])).toEqual(["2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23"]);
+  const quarter = periodDays(90, new Date(2026, 10, 24));
+  expect(axisTicks(quarter).map((i) => quarter[i])).toEqual(["2026-09-01", "2026-10-01", "2026-11-01"]);
 });
 
 test("a partir do sexto grupo tudo vira outros", () => {
