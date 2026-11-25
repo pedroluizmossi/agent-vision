@@ -57,6 +57,7 @@ export const keys = {
   templates: ["templates"] as const,
   usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
+  githubStatus: ["github-status"] as const,
   events: (id: string) => ["events", id] as const,
   chats: ["chats"] as const,
   review: (id: string) => ["review", id] as const,
@@ -534,7 +535,7 @@ export function useDaemonSync(): Connection {
         }
         else if (bus.kind === "task_event") appendEvent(qc, bus.data);
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
-        else if (bus.kind === "projects_changed") void qc.invalidateQueries({ queryKey: keys.projects });
+        else if (bus.kind === "projects_changed") void invalidateProjects(qc);
         else if (bus.kind === "presets_changed") void qc.invalidateQueries({ queryKey: keys.presets });
         else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });
         else if (bus.kind === "limits_updated") {
@@ -807,11 +808,16 @@ export function useDeleteTask() {
   });
 }
 
+function invalidateProjects(qc: QueryClient) {
+  void qc.cancelQueries({ queryKey: keys.githubStatus }).then(() => qc.invalidateQueries({ queryKey: keys.githubStatus }));
+  return qc.invalidateQueries({ queryKey: keys.projects });
+}
+
 export function useAddProject() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (path: string) => api.addProject(path),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.projects }),
+    onSuccess: () => invalidateProjects(qc),
   });
 }
 
@@ -820,7 +826,7 @@ export function useUpdateProject() {
   return useMutation({
     mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string; defaults?: ProjectDefaults }) =>
       api.updateProject(id, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.projects }),
+    onSuccess: () => invalidateProjects(qc),
   });
 }
 
@@ -828,7 +834,7 @@ export function useRemoveProject() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.removeProject(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.projects }),
+    onSuccess: () => invalidateProjects(qc),
   });
 }
 
