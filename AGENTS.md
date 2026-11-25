@@ -164,6 +164,11 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   As tarefas do av entram pela árvore de delegação. `sessions::indexable_sessions` inclui os subagentes do
   Claude (`SessionFile.parent`), cujo uso soma no pai. Rotas `/api/sessions/{agent}/{id}/comms`,
   `/api/tasks/{id}/comms`, `/api/comms/tree` e `/api/comms/pending`.
+  No app: tipos `NodeRef`, `AgentLink`, `AgentMessage`, `CommsView` e `CommsTree` em `api.ts`; hooks e regras
+  puras em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore de tarefas muda e ao reindexar
+  sessões); aba Comunicação em `components/CommsPanel.tsx` (`SessionView`, `av.sessionView`, e `TaskView`) e o
+  bloco `commsPending` da visão geral em `components/CommsPending.tsx`. Preferências `commsPendingDays` e
+  `commsShowInferred`.
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents

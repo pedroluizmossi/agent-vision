@@ -29,6 +29,7 @@ import {
   type TaskSpec,
   type UsageSource,
 } from "@/api";
+import { COMMS_KEY } from "@/lib/comms";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
 import type { AgentLimits, LabelRule } from "@/api";
 
@@ -353,7 +354,11 @@ function upsertTask(qc: QueryClient, task: Task) {
   });
   qc.setQueryData(keys.task(task.id), task);
   // Subtarefa nova ou que mudou: quem mostra a árvore relê.
-  if (task.root_id) void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
+  if (task.root_id) {
+    void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
+    // A comunicação das tarefas vem da árvore de delegação: muda junto com ela.
+    void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+  }
   // Etiquetas mudaram: a contagem das colunas filtradas por etiqueta e a lista de etiquetas mudam junto.
   const relabeled = !!before && (before.labels ?? []).join("\n") !== (task.labels ?? []).join("\n");
   if (relabeled) void qc.invalidateQueries({ queryKey: keys.labels });

@@ -141,7 +141,10 @@ o uso das janelas de 5 horas e semanal dos planos por assinatura e quando cada u
 último registro da sessão da tarefa em `~/.codex` (só leitura). Os valores são atualizados quando
 uma tarefa desses agents roda e ficam guardados no banco. O Delegar avisa quando o agent escolhido
 passou da porcentagem de **Avisar dos limites do plano** (Configurações → Tarefas) ou já está
-bloqueado. **Personalizar** move ou esconde qualquer bloco.
+bloqueado. **Mensagens pendentes entre agents** lista as mensagens entre sessões que falharam,
+não chegaram ou chegaram sem ser lidas (`GET /api/comms/pending`), dos últimos dias escolhidos em
+**Configurações → Tarefas → Mensagens pendentes entre agents** (padrão 7); cada linha abre a sessão
+de quem enviou. **Personalizar** move ou esconde qualquer bloco.
 O **Quadro** mostra as tarefas em colunas por estado. As tarefas isoladas que terminaram e ainda
 não foram mescladas ficam em **Em revisão**, com o resumo do diff. Arrastar um cartão para
 **Cancelada** interrompe a tarefa, para **Na fila** a reenvia como tarefa nova, e de **Em revisão**
@@ -187,8 +190,8 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   resultado**, no cabeçalho, rola até ele.
 - As ações menos usadas de uma tarefa parada ficam no menu **Mais**: Editar e reenviar, Comparar,
   Comentar na issue, Abrir no editor, Exportar e Excluir.
-- Ainda na tela da tarefa, **Conversa | Linha do tempo** alterna entre o chat e a linha do tempo
-  (a escolha fica em `av.taskView`). A linha do tempo mostra cada passo (mensagens, chamadas de
+- Ainda na tela da tarefa, **Conversa | Linha do tempo | Comunicação** alterna entre o chat, a linha
+  do tempo e a comunicação com outros agents (a escolha fica em `av.taskView`). A linha do tempo mostra cada passo (mensagens, chamadas de
   ferramenta, pensamentos, resultado e erros) com o horário relativo ao início, a duração e uma
   barra proporcional, mais o resumo: duração total, chamadas e tempo por ferramenta e a ferramenta
   mais lenta. **Só ferramentas** filtra os passos, e numa tarefa em execução o passo atual aparece
@@ -318,6 +321,16 @@ ser excluída com a conversa dela. Selecione uma sessão local para ler a conver
 expandir as chamadas de ferramenta. O botão **Arquivos** da sessão abre a pasta do projeto: a aba
 **Alterados** mostra o que mudou desde o último commit (com arquivos novos) e **Todos** navega pela
 pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conversa da sessão.
+
+A aba **Comunicação** (na sessão local, ao lado de **Conversa**, e na tarefa) mostra quem criou
+aquele agent, os subagentes e subtarefas que ele criou (com o tipo, o rótulo e o tipo de agent), a
+árvore inteira com o agent de cada nó e quantas mensagens ele trocou, e o fio de mensagens em ordem
+de horário: enviada ou recebida, de quem para quem (com link quando o outro lado é uma sessão ou
+tarefa conhecida) e ícones de enviada, entregue e lida, com o horário de cada etapa ao passar o
+mouse. **Inferida** marca uma ligação feita por texto e horário parecidos, sem a chave da CLI
+(**Configurações → Tarefas → Mostrar mensagens inferidas** esconde essas mensagens); **Relatório
+final** é a resposta de um subagente a quem o criou; **Conteúdo cifrado pelo Codex** não é erro: o
+Codex grava cifrado o que o pai manda ao filho, então o texto não pode ser lido.
 
 O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto, na lateral. Em
 **Anotações**, na tela da tarefa, você guarda decisões e o que falta; elas ficam no daemon, valem com
