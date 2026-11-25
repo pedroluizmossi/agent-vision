@@ -54,6 +54,7 @@ pub struct Config {
     /// Intervalo do laço quente, que relê só as sessões mexidas há pouco (`AV_SESSION_WATCH_SECS`,
     /// padrão 3; 0 desliga).
     pub session_watch_secs: u64,
+    pub limits: av_core::Limits,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -63,7 +64,7 @@ const DEFAULT_SESSION_SCAN_SECS: u64 = 60;
 const DEFAULT_SESSION_WATCH_SECS: u64 = 3;
 
 impl Config {
-    /// Lê `AV_ADDR`, `AV_DB` e `AV_ALLOWED_ORIGINS` (separadas por vírgula).
+    /// Lê as variáveis de ambiente do daemon e os limites do Manager.
     pub fn from_env() -> anyhow::Result<Self> {
         let addr = std::env::var("AV_ADDR")
             .unwrap_or_else(|_| DEFAULT_ADDR.into())
@@ -94,6 +95,7 @@ impl Config {
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(DEFAULT_SESSION_WATCH_SECS),
+            limits: av_core::Limits::from_env(),
         })
     }
 }
@@ -107,7 +109,7 @@ pub fn default_db_path() -> PathBuf {
 
 /// Sobe o daemon e atende até `shutdown` completar.
 pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
-    let manager = Manager::open(&config.db_path)?;
+    let manager = Manager::open_with_limits(&config.db_path, config.limits)?;
     let listener = tokio::net::TcpListener::bind(config.addr).await?;
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
@@ -217,9 +219,9 @@ pub fn router(manager: Manager, config: &Config) -> Router {
     // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
     let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
     let state = AppState {
+        integrations: manager.integrations(),
         manager,
         terminals: Terminals::default(),
-        integrations: Default::default(),
         allowed_origins: std::sync::Arc::new(config.allowed_origins.clone()),
         check_host: config.addr.ip().is_loopback(),
         system: std::sync::Arc::new(SystemStatic {
@@ -254,6 +256,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/health", get(health))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
+        .route("/api/github/status", get(integrations::github_status))
         .route("/api/agents", get(agents))
         .route("/api/agents/{kind}/models", get(agent_models))
         .route("/api/agents/{kind}/version", get(agent_version))
@@ -1680,6 +1683,151 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn github_status_app(dir: &std::path::Path, script: &str) -> (Router, Manager) {
+        use av_core::integrations::{Integrations, Provider};
+        use std::os::unix::fs::PermissionsExt;
+
+        let gh = dir.join("gh");
+        std::fs::write(&gh, format!("#!/bin/sh\n[ \"$1 $2\" = 'api graphql' ] || exit 1\n{script}")).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
+            session_scan_secs: 0,
+            session_watch_secs: 0,
+            limits: av_core::Limits { github_status_secs: 42, ..av_core::Limits::default() },
+        };
+        let manager = Manager::with_integrations(av_core::Store::in_memory().unwrap(), config.limits, integrations).unwrap();
+        (router(manager.clone(), &config), manager)
+    }
+
+    #[cfg(unix)]
+    fn repo_com_remote(path: PathBuf, remote: &str) -> PathBuf {
+        std::fs::create_dir(&path).unwrap();
+        for args in [&["init", "--quiet"][..], &["remote", "add", "origin", remote]] {
+            let output = std::process::Command::new("git").args(args).current_dir(&path).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        }
+        path
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn github_status_filtra_projetos_e_atualiza_o_cache() {
+        use tower::ServiceExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("gh.log");
+        let script = format!(
+            "echo consulta >> '{}'\ncat <<'JSON'\n{}\nJSON\n",
+            log.display(),
+            json!({ "data": {
+                "viewer": { "login": "alguem" },
+                "r0": { "defaultBranchRef": { "name": "main", "target": { "statusCheckRollup": { "state": "SUCCESS" } } },
+                        "pullRequests": { "totalCount": 3 }, "issues": { "totalCount": 0 } },
+                "r0_mine": { "issueCount": 0 },
+                "r0_failing": { "issueCount": 0 },
+                "r0_review": { "issueCount": 0 },
+                "r1": null
+            } })
+        );
+        let (app, manager) = github_status_app(dir.path(), &script);
+        let sem_remote = dir.path().join("sem-remote");
+        std::fs::create_dir(&sem_remote).unwrap();
+        manager.add_project(sem_remote.to_str().unwrap(), None).unwrap();
+        let azure = repo_com_remote(dir.path().join("azure"), "https://dev.azure.com/org/projeto/_git/repo");
+        manager.add_project(azure.to_str().unwrap(), None).unwrap();
+        let consultas = || std::fs::read_to_string(&log).unwrap_or_default().lines().count();
+        let rota = "/api/github/status";
+        let refresh = "/api/github/status?refresh=true";
+        assert_eq!(call(&app, Method::GET, rota, None).await, (StatusCode::OK, json!([])));
+        assert_eq!(consultas(), 0);
+
+        let projeto = repo_com_remote(dir.path().join("primeiro"), "https://github.com/org/primeiro.git");
+        let primeiro = manager.add_project(projeto.to_str().unwrap(), None).unwrap();
+        let outro = repo_com_remote(dir.path().join("outro"), "https://github.com/org/outro.git");
+        for (header, value) in [(header::HOST, "example.com"), (header::ORIGIN, "https://example.com")] {
+            let req = Request::builder().uri(rota).header(header, value).body(axum::body::Body::empty()).unwrap();
+            assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+        }
+        assert_eq!(consultas(), 0);
+
+        let (status, body) = call(&app, Method::GET, rota, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert_eq!(body[0]["project"]["id"], json!(primeiro.id));
+        assert_eq!(body[0]["git"]["root"], primeiro.path);
+        assert_eq!(body[0]["github"]["repo"], "org/primeiro");
+        assert_eq!(body[0]["github"]["project_id"], json!(primeiro.id));
+        assert_eq!(body[0]["github"]["ci"], "success");
+        assert_eq!(body[0]["github"]["open_prs"], 3);
+        assert_eq!(call(&app, Method::GET, rota, None).await, (status, body.clone()));
+        assert_eq!(consultas(), 1);
+
+        let (a, b) = tokio::join!(call(&app, Method::GET, refresh, None), call(&app, Method::GET, refresh, None));
+        assert_eq!(a, (status, body));
+        assert_eq!(b, a);
+        assert_eq!(consultas(), 2);
+
+        let segundo = manager.add_project(outro.to_str().unwrap(), None).unwrap();
+        let (_, body) = call(&app, Method::GET, rota, None).await;
+        let projetos = body.as_array().unwrap();
+        assert_eq!(projetos.len(), 2);
+        assert!(projetos.iter().any(|p| p["project"]["id"] == json!(segundo.id)));
+        assert_eq!(projetos.iter().filter(|p| p["github"]["error"].is_string()).count(), 1);
+        assert_eq!(call(&app, Method::GET, rota, None).await, (StatusCode::OK, body));
+        assert_eq!(consultas(), 3);
+        manager.remove_project(primeiro.id).unwrap();
+        let (_, body) = call(&app, Method::GET, rota, None).await;
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert_eq!(body[0]["project"]["id"], json!(segundo.id));
+        assert_eq!(consultas(), 4);
+
+        let (status, system) = call(&app, Method::GET, "/api/system", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(system["limits"]["github_status_secs"], 42);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn github_status_recupera_de_falha_geral_sem_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, manager) = github_status_app(dir.path(), r#"
+if [ ! -f "$0.consultado" ]; then
+    touch "$0.consultado"
+    echo 'gh auth login' >&2
+    exit 1
+fi
+cat <<'JSON'
+{"data":{
+    "viewer":{"login":"alguem"},
+    "r0":{"pullRequests":{"totalCount":3},"issues":{"totalCount":0}},
+    "r0_mine":{"issueCount":0},
+    "r0_failing":{"issueCount":0},
+    "r0_review":{"issueCount":0}
+}}
+JSON
+"#);
+        let projeto = repo_com_remote(dir.path().join("projeto"), "https://github.com/org/projeto.git");
+        manager.add_project(projeto.to_str().unwrap(), None).unwrap();
+        let rota = "/api/github/status";
+
+        let (status, body) = call(&app, Method::GET, rota, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert!(body[0]["github"]["error"].is_string());
+
+        let (status, body) = call(&app, Method::GET, rota, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert!(body[0]["github"]["error"].is_null());
+        assert_eq!(body[0]["github"]["open_prs"], 3);
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn abrir_no_editor_usa_o_editor_configurado_e_so_pastas_conhecidas() {
         use std::os::unix::fs::PermissionsExt;
@@ -1697,6 +1845,7 @@ mod tests {
             editor: vec![script.display().to_string(), "-n".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
+            limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
         let project_dir = dir.canonicalize().unwrap().display().to_string();
@@ -1752,6 +1901,7 @@ mod tests {
             editor: vec!["code".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
+            limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/search?q=login", None).await, (StatusCode::OK, json!([])));
@@ -1827,6 +1977,7 @@ mod tests {
             editor: vec!["code".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
+            limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
         let body = json!({ "name": "Poeta", "agent": "codex", "instructions": "Em versos." });
@@ -1860,6 +2011,7 @@ mod tests {
             editor: vec!["code".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
+            limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
         let dir = std::env::temp_dir().canonicalize().unwrap().display().to_string();
@@ -1959,6 +2111,7 @@ mod tests {
             editor: vec!["code".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
+            limits: av_core::Limits::default(),
         };
         let app = router(Manager::new(store).unwrap(), &config);
         let completed = |uri: &'static str| {
@@ -1995,6 +2148,7 @@ mod tests {
             editor: vec!["code".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
+            limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
         let ids = |body: &serde_json::Value| body.as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
@@ -2034,6 +2188,7 @@ mod tests {
             editor: vec!["code".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
+            limits: av_core::Limits::default(),
         };
         let app = router(manager.clone(), &config);
         let _listening = manager.subscribe();
@@ -2071,6 +2226,7 @@ mod tests {
             editor: vec!["code".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
+            limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
         let uri = format!("/mcp/{}", Uuid::new_v4());
@@ -2150,7 +2306,7 @@ mod tests {
             store.save_task(&task).unwrap();
         }
         let manager = Manager::new(store).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0 };
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0, limits: av_core::Limits::default() };
         let app = router(manager, &config);
         let (status, labels) = call(&app, Method::GET, "/api/labels", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -2193,7 +2349,7 @@ mod tests {
         // Chegou e ainda não foi lida: também é pendente.
         let unread = CommsEvent::Received { key: Some("m3".into()), from: Some("c".into()), from_session: None, handback: false, body: Some("ei".into()), delivered_at: at, read_at: None, delivery: Some("d3".into()), encrypted: false };
         store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got, unread]).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0 };
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0, limits: av_core::Limits::default() };
         let manager = Manager::new(store).unwrap();
         manager.add_project(project, None).unwrap();
         let app = router(manager, &config);
@@ -2238,6 +2394,7 @@ mod tests {
             editor: vec!["code".into()],
             session_scan_secs: 0,
             session_watch_secs: 0,
+            limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/label-rules", None).await, (StatusCode::OK, json!([])));

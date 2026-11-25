@@ -12,7 +12,17 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::{AppState, error, manager_error};
+use crate::{AppState, error, manager_error, respond};
+
+#[derive(Deserialize)]
+pub(crate) struct GithubStatusQuery {
+    #[serde(default)]
+    refresh: bool,
+}
+
+pub(crate) async fn github_status(State(s): State<AppState>, Query(q): Query<GithubStatusQuery>) -> Response {
+    respond(s.manager.github_status(q.refresh).await)
+}
 
 /// Pasta do projeto, ou a resposta de erro pronta.
 fn project_path(s: &AppState, id: Uuid) -> Result<PathBuf, Box<Response>> {
