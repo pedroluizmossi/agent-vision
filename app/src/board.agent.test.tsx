@@ -172,6 +172,10 @@ test("a tela inicial resume o dia e separa o que está rodando do que precisa de
   const active = within(screen.getByRole("region", { name: "Em andamento" }));
   expect(active.getAllByRole("listitem")).toHaveLength(1);
   expect(active.getByRole("link", { name: "Abrir migrador" })).toBeTruthy();
+  // O botão de parar usa o ícone de parar, não um quadrado vazio que parece caixa de seleção.
+  const stop = active.getByRole("button", { name: "Cancelar migrador" });
+  expect(stop.querySelector("svg.lucide-circle-stop")).toBeTruthy();
+  expect(stop.querySelector("svg.lucide-square")).toBeNull();
 
   const attention = within(screen.getByRole("region", { name: "Precisa de atenção" }));
   expect(attention.getAllByRole("listitem")).toHaveLength(1);
