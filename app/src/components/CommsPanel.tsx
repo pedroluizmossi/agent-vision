@@ -363,11 +363,13 @@ function MessageItem({ message, names, short, continued }: {
   const DirIcon = DIRECTION_ICON[dir];
   const at = messageTime(message);
   const mine = dir === "sent";
-  const from = participantKey(message.from, message.from_name);
-  const to = participantKey(message.to, message.to_name);
-  const avatarName = sameNode(message.from, names.current)
-    ? (short.get(from) ?? names.title(names.current) ?? "")
-    : ((message.from && short.get(from)) || message.from_name || (message.from && names.title(message.from)) || "");
+  // A cor segue o nome curto (`delta`), o mesmo que a aba Conversa usa; sem nome, a chave do nó.
+  const colorOf = (node: NodeRef | null, name: string | null) =>
+    (node && short.get(nodeKey(node))) || name || participantKey(node, name);
+  const from = colorOf(message.from, message.from_name);
+  const to = colorOf(message.to, message.to_name);
+  const fromShort = (message.from && short.get(nodeKey(message.from))) || message.from_name;
+  const avatarName = fromShort || (message.from && names.title(message.from)) || "";
   return (
     <li
       aria-label={t(`comms.direction.${dir}`)}

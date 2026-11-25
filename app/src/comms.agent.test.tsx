@@ -200,6 +200,42 @@ test("a opção Árvore inteira lista também as mensagens entre outros agents d
   expect(localStorage.getItem("av.commsScope")).toBe('"tree"');
 });
 
+test("na aba Conversa, as mensagens de agent teams aparecem como do agent, não do usuário", async () => {
+  setup();
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([
+    { type: "user_message", text: "Teste o agent teams.", ts: "2026-11-25T03:35:00Z" },
+    { type: "tool_call", id: "t1", name: "Agent", input: { name: "delta", description: "Teammate que conta toc toc", prompt: "Conte a piada." }, ts: "2026-11-25T03:35:25Z" },
+    { type: "tool_result", id: "t1", output: "teammate_spawned", is_error: false, ts: "2026-11-25T03:35:26Z" },
+    { type: "tool_call", id: "t2", name: "SendMessage", input: { to: "delta", message: "Pode começar." }, ts: "2026-11-25T03:35:30Z" },
+    { type: "tool_result", id: "t2", output: "{\"success\":true}", is_error: false, ts: "2026-11-25T03:35:31Z" },
+    { type: "user_message", text: "Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\" summary=\"Avisa\">\nA piada terminou.\n</teammate-message>", ts: "2026-11-25T03:36:04Z" },
+    { type: "user_message", text: "Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\">\n{\"type\":\"idle_notification\",\"from\":\"delta\",\"result\":\"Avisei o team-lead.\"}\n</teammate-message>", ts: "2026-11-25T03:36:07Z" },
+  ] as never);
+  vi.spyOn(api, "sessionComms").mockResolvedValue({
+    node: s("s0"),
+    parents: [],
+    children: [{ parent: s("s0"), child: s("s2"), kind: "subagent", confidence: "exact", label: "Teammate que conta toc toc", agent_type: "delta", prompt: null, prompt_state: "missing", created_at: null }],
+    messages: [],
+  });
+  vi.spyOn(api, "commsTree").mockResolvedValue(sessionTree);
+  const router = renderAt("/sessions/claude_code/s0");
+
+  const transcript = await screen.findByRole("list", { name: "Conversa com o agent" });
+  await within(transcript).findByText("A piada terminou.");
+  // Nada das tags nem do JSON do aviso aparece como texto do usuário.
+  expect(transcript.textContent).not.toContain("teammate-message");
+  expect(transcript.textContent).not.toContain("idle_notification");
+
+  const received = within(transcript).getByLabelText("Mensagem de delta");
+  expect(received.textContent).toContain("A piada terminou.");
+  expect(within(transcript).getByText(/ficou ocioso/).textContent).toContain("Avisei o team-lead.");
+  expect(within(transcript).getByLabelText("Mensagem para delta").textContent).toContain("Pode começar.");
+  expect(transcript.textContent).toContain("Criou o teammate");
+
+  fireEvent.click(within(received).getByRole("link", { name: "delta" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/s2"));
+});
+
 test("sem a preferência, as mensagens inferidas ficam ocultas e a aba avisa quantas", async () => {
   setup();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, commsShowInferred: false }));

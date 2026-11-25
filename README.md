@@ -339,6 +339,13 @@ mensagens, **Só deste agent | Árvore inteira** escolhe entre as mensagens do a
 toda a árvore, inclusive as trocadas entre outros agents (marcadas **Entre outros**), como a conversa
 entre dois teammates vista da sessão do líder; a escolha fica lembrada.
 
+Na aba **Conversa** de uma sessão, o que outros agents mandaram (agent teams, `SendMessage` entre
+sessões, mensagem do agent pai) aparece como mensagem do agent, com o avatar e a cor dele, e não como
+texto do usuário com as tags da CLI; o aviso de que um teammate ficou ocioso vira uma linha discreta
+com o resumo. Os envios (`SendMessage`) aparecem como "Para epsilon" com o texto, e a criação de um
+subagente ou teammate (`Agent`) como "Criou o teammate delta", com o pedido e o resultado ao abrir.
+Os nomes levam à sessão do agent quando ela é conhecida.
+
 O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto, na lateral. Em
 **Anotações**, na tela da tarefa, você guarda decisões e o que falta; elas ficam no daemon, valem com
 a tarefa rodando e não vão para o agent.
