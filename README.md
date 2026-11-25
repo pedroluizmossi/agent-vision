@@ -139,20 +139,52 @@ o tempo médio por tarefa de cada agent e dos cinco modelos mais usados. **Limit
 o uso das janelas de 5 horas e semanal dos planos por assinatura e quando cada uma renova
 (`GET /api/limits`). O Claude Code informa os limites no próprio stream; do Codex, o daemon lê o
 último registro da sessão da tarefa em `~/.codex` (só leitura). Os valores são atualizados quando
-uma tarefa desses agents roda e ficam guardados no banco. O Delegar avisa quando o agent escolhido
+uma tarefa desses agents roda e ficam guardados no banco. Com mais de uma conta do Claude Code
+(uma pasta de configuração por conta, como `CLAUDE_CONFIG_DIR=~/.claude-work claude`), cada conta
+tem o próprio cartão, com o nome da pasta ou o apelido; o daemon lê as sessões de todas. As pastas
+ficam em **Configurações → Contas**: por padrão o daemon acha sozinho `~/.claude` e as `~/.claude-*`
+que têm conversas; desligando a busca automática, dá para escolher outras pastas, tirar contas e dar
+apelidos (`GET`/`PUT /api/accounts/claude`, guardado no banco). Ao tirar uma conta, as conversas e os
+limites dela deixam de contar.
+Continuar uma sessão (ou abrir no terminal) usa a conta dela, e a API aceita `account` no envio
+de uma tarefa do Claude Code; com mais de uma conta, o Delegar mostra o seletor **Conta do Claude Code**
+(`GET /api/agents` traz as contas em `accounts`). Fora das tarefas, a sessão só registra o limite quando bloqueia: o Claude Code entrega a
+porcentagem do plano só ao statusline. Em **Configurações → Contas**, **Mostrar o uso desta conta**
+põe no `settings.json` da conta um script do av (`<AV_LIMITS_DIR>/statusline.sh`) que grava os
+limites para o daemon e repassa a entrada ao statusline que já existia, que continua aparecendo;
+**Parar de repassar** volta o `statusLine` ao que era (`POST`/`DELETE
+/api/accounts/claude/{conta}/statusline`). É a única escrita do app nas pastas do Claude, e só com o
+botão. Quem preferir fazer à mão, no próprio script do statusline:
+
+```bash
+# no script do statusLine, com a entrada do Claude Code em $input
+av_dir="${XDG_DATA_HOME:-$HOME/.local/share}/agent-vision/limits/claude_code"
+av_acct=$(basename "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"); av_acct=${av_acct#.}
+mkdir -p "$av_dir" && printf '%s' "$input" | jq -c '{rate_limits}' > "$av_dir/.$av_acct.tmp" \
+  && mv -f "$av_dir/.$av_acct.tmp" "$av_dir/$av_acct.json"
+```
+
+O Delegar avisa quando o agent escolhido
 passou da porcentagem de **Avisar dos limites do plano** (Configurações → Tarefas) ou já está
-bloqueado. **Personalizar** move ou esconde qualquer bloco.
+bloqueado. **Mensagens pendentes entre agents** lista as mensagens entre sessões que falharam,
+não chegaram ou chegaram sem ser lidas (`GET /api/comms/pending`), dos últimos dias escolhidos em
+**Configurações → Tarefas → Mensagens pendentes entre agents** (padrão 7); cada linha abre a sessão
+de quem enviou. **Personalizar** move ou esconde qualquer bloco.
 O **Quadro** mostra as tarefas em colunas por estado. As tarefas isoladas que terminaram e ainda
 não foram mescladas ficam em **Em revisão**, com o resumo do diff. Arrastar um cartão para
 **Cancelada** interrompe a tarefa, para **Na fila** a reenvia como tarefa nova, e de **Em revisão**
 para **Concluída** mescla a worktree na branch do projeto. As mesmas ações, e a revisão do diff,
 estão no menu `…` de cada cartão. Os cartões mostram modelo e esforço, a branch da worktree, custo,
 quantas mensagens a tarefa recebeu, o resultado ou motivo da falha e, enquanto rodam, a ferramenta
-ou mensagem mais recente do agent. O cartão de uma tarefa que delegou subtarefas mostra o custo da
-árvore inteira e quantas subtarefas já foram concluídas, com uma barra de progresso; passar o mouse
-mostra quantas estão rodando, concluídas, com falha e canceladas. A árvore é buscada logo quando
-alguma subtarefa está carregada no quadro e, quando não está, só ao passar o mouse ou focar o
-cartão. **Mostrar custo da árvore nos cartões** (Configurações → Geral) desliga isso. No modo de seleção, **Mensagem** manda o mesmo texto (ex.: "rode os testes") para todas as tarefas paradas selecionadas que têm sessão, continuando a conversa de cada uma.
+ou mensagem mais recente do agent. As subtarefas delegadas pelos agents não viram cartões nem entram
+nas contagens das colunas: o cartão da tarefa mãe mostra um chip por subtarefa (agent e estado) e
+quantas já foram concluídas, e um clique abre a lista com o link de cada uma. **Subtarefas como
+cartões no quadro** (Configurações → Geral) volta a mostrar cada subtarefa como um cartão próprio. O
+cartão de quem delegou também mostra o custo da árvore inteira, com uma barra de progresso; passar o
+mouse mostra quantas estão rodando, concluídas, com falha e canceladas. A árvore é buscada logo
+quando o quadro sabe que a tarefa tem subtarefas (pelas subtarefas recentes) e, senão, só ao passar o
+mouse ou focar o cartão. **Mostrar custo da árvore nos cartões** (Configurações → Geral) desliga o
+custo e a barra. No modo de seleção, **Mensagem** manda o mesmo texto (ex.: "rode os testes") para todas as tarefas paradas selecionadas que têm sessão, continuando a conversa de cada uma.
 
 Para agir em várias tarefas de uma vez, **Selecionar** liga o modo de seleção: cada cartão ganha uma
 caixa de marcar, Shift+clique marca um intervalo dentro da coluna e o botão no topo de cada coluna
@@ -187,8 +219,8 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
   resultado**, no cabeçalho, rola até ele.
 - As ações menos usadas de uma tarefa parada ficam no menu **Mais**: Editar e reenviar, Comparar,
   Comentar na issue, Abrir no editor, Exportar e Excluir.
-- Ainda na tela da tarefa, **Conversa | Linha do tempo** alterna entre o chat e a linha do tempo
-  (a escolha fica em `av.taskView`). A linha do tempo mostra cada passo (mensagens, chamadas de
+- Ainda na tela da tarefa, **Conversa | Linha do tempo | Comunicação** alterna entre o chat, a linha
+  do tempo e a comunicação com outros agents (a escolha fica em `av.taskView`). A linha do tempo mostra cada passo (mensagens, chamadas de
   ferramenta, pensamentos, resultado e erros) com o horário relativo ao início, a duração e uma
   barra proporcional, mais o resumo: duração total, chamadas e tempo por ferramenta e a ferramenta
   mais lenta. **Só ferramentas** filtra os passos, e numa tarefa em execução o passo atual aparece
@@ -256,7 +288,12 @@ no formato RFC 4180 com BOM: `;` e vírgula decimal em português, `,` e ponto e
 
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, um cartão por
 tarefa rodando ou na fila com as últimas mensagens, ferramentas e erros do agent, atualizados pelo
-WebSocket, mais tempo e custo. Dá para esconder as subtarefas (a escolha fica em `av.live.subtasks`).
+WebSocket, mais tempo e custo. Na mesma grade entram as sessões locais das CLIs mexidas há pouco
+(**Janela de sessão ativa no Ao vivo**, Configurações → Tarefas; padrão 5 min), com as últimas linhas,
+o projeto, o modelo e há quanto tempo estão abertas; a sessão de uma tarefa do av fica de fora, porque
+a tarefa já está no mural. Quando há subtarefas ativas, dá para escondê-las (a escolha fica em
+`av.live.subtasks`). Sem nada rodando, o mural oferece **Delegar tarefa** e lista as últimas tarefas
+concluídas ou com falha.
 
 A tela **Uso** (`#/usage`, no cabeçalho) mostra custo, número de tarefas, taxa de falha (só com
 tarefas), tokens e tempo de execução dos últimos 7, 30 ou 90 dias, cada um com a variação contra o
@@ -280,7 +317,11 @@ do Claude Code num plano por assinatura são preço de lista e viram equivalente
 custo é calculado no fim de cada turno e **fica gravado**, junto com os tokens por modelo
 (`usage_by_model`): mudar o preço de um modelo depois não muda o custo de tarefas antigas, e os tetos,
 o Uso e as tarefas mais caras somam o valor gravado. As sessões locais não guardam custo e são
-calculadas na consulta, com o preço atual. A tela de Uso também mostra os **Limites do plano**. O **calendário de atividade** cobre sempre o último ano, com uma coluna por semana (segunda a domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
+calculadas na consulta, com o preço atual. Os subagentes do Claude Code (`<sessão>/subagents/agent-*.jsonl`)
+e do Codex (rollouts com `thread_source: "subagent"`) e os do Oh My Pi (ferramenta `task` e workers do
+`vibe_spawn`, em `<sessão>/<nome>.jsonl`) também são indexados e o uso deles soma na sessão que os criou,
+sem contar como outra sessão nem aparecer na lista de sessões; os de tarefas do av ficam de fora, como a
+tarefa. A tela de Uso também mostra os **Limites do plano**. O **calendário de atividade** cobre sempre o último ano, com uma coluna por semana (segunda a domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
 e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,
@@ -317,6 +358,32 @@ expandir as chamadas de ferramenta. O botão **Arquivos** da sessão abre a past
 **Alterados** mostra o que mudou desde o último commit (com arquivos novos) e **Todos** navega pela
 pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conversa da sessão.
 
+A aba **Comunicação** (na sessão local, ao lado de **Conversa**, e na tarefa) mostra quem criou
+aquele agent, os subagentes, teammates (agent teams do Claude Code) e subtarefas que ele criou (com o tipo, o rótulo e o tipo de agent), a
+árvore inteira com o agent de cada nó e quantas mensagens ele trocou, e o fio de mensagens como um
+chat em grupo, em ordem de horário: cada participante com avatar e cor própria (por enquanto, um tom
+fixo tirado do nome), as mensagens do agent aberto à direita e as dos outros à esquerda, mensagens
+seguidas do mesmo remetente juntas, de quem para quem (com link quando o outro lado é uma sessão ou
+tarefa conhecida) e ícones de enviada, entregue e lida, com o horário de cada etapa ao passar o
+mouse. **Inferida** marca uma ligação feita por texto e horário parecidos, sem a chave da CLI
+(**Configurações → Tarefas → Mostrar mensagens inferidas** esconde essas mensagens); **Relatório
+final** é a resposta de um subagente a quem o criou; **Conteúdo cifrado pelo Codex** não é erro: o
+Codex grava cifrado o que o pai manda ao filho, então o texto não pode ser lido. Acima das
+mensagens, **Só deste agent | Árvore inteira** escolhe entre as mensagens do agent aberto e as de
+toda a árvore, inclusive as trocadas entre outros agents (marcadas **Entre outros**), como a conversa
+entre dois teammates vista da sessão do líder; a escolha fica lembrada.
+
+Na aba **Conversa** de uma sessão, o que outros agents mandaram aparece como mensagem do agent, com o
+avatar e a cor dele, e não como texto do usuário com as tags da CLI: agent teams, `SendMessage` entre
+sessões e a mensagem do agent pai no Claude Code, `agent_message` no Codex (o relatório final do
+subagente, e o pedido do pai, que o Codex grava cifrado) e o IRC e os relatórios dos subagentes e
+workers no Oh My Pi. O aviso de que um teammate ficou ocioso vira uma linha discreta com o resumo. Os
+envios (`SendMessage`, `send_message`, `vibe_send`, `write` em `agent://`) aparecem como "Para epsilon"
+com o texto, e a criação de agents (`Agent`, `spawn_agent`, `task`, `vibe_spawn`) como "Criou o
+teammate delta" ou "Abriu o worker", com o pedido e o resultado ao abrir. Os nomes levam à sessão do
+agent quando ela é conhecida, e as sessões filhas, que a lista de sessões não mostra, abrem pelo
+índice do daemon.
+
 O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto, na lateral. Em
 **Anotações**, na tela da tarefa, você guarda decisões e o que falta; elas ficam no daemon, valem com
 a tarefa rodando e não vão para o agent.
@@ -335,9 +402,20 @@ daemon (`GET`/`PUT /api/label-rules`), até 50 regras.
 
 Em **Configurações → Lateral → Sessões locais na lateral**, dá para esconder as sessões sem uso há
 mais de 7, 30 ou 90 dias (a sessão aberta continua visível e a busca ainda encontra as escondidas).
+As sessões das próprias tarefas do av (e as sessões filhas delas) não aparecem em **Sessões**, porque
+a tarefa já está na lista; **Sessões das tarefas do av** (Configurações → Lateral) as mostra, com um
+selo **Tarefa** que abre a tarefa dona.
 
-Na lateral, além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas** restringem as tarefas
-de cada projeto (a escolha fica em `av.sidebar`). O título da janela mostra quantas tarefas rodam e
+Na lateral, as subtarefas ficam dentro da tarefa mãe, recolhidas: abaixo dela, uma linha **↳ N** com
+a cor do estado do grupo (rodando, senão falhou, senão concluída) abre e fecha a lista, e a escolha
+fica em `av.sidebar`. Uma subtarefa cuja mãe não está carregada aparece solta, e **Tarefas · N**
+conta só as tarefas principais. Além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas**
+restringem as tarefas de cada projeto (a escolha também fica em `av.sidebar`).
+
+As contagens do cabeçalho (rodando, concluídas, com falha), dos filtros da lateral e do título da
+janela contam só as tarefas principais, não as subtarefas que os agents delegaram (um pedido que
+delegou a outros dois agents conta uma vez); **Contar subtarefas** (Configurações → Geral) soma as
+subtarefas também. O título da janela mostra quantas tarefas rodam e
 quantas falharam desde a última vez que você olhou, ex. `(2 ▶ · 1 ✕) agent-vision` (desligue em
 **Configurações → Geral**). **Exportar → Copiar link** (em **Mais**, numa tarefa parada) copia o endereço da tarefa.
 O cabeçalho soma o custo das tarefas carregadas criadas hoje, ex. `US$ 1,23 hoje` (desligue em
@@ -388,9 +466,10 @@ Os botões de copiar ao lado do id e no cartão **Resultado**/**Motivo** copiam 
 **Exportar**, numa sessão local, copia ou baixa a conversa dela em Markdown, no mesmo formato das
 tarefas.
 
-**Continuar como tarefa**, numa sessão local de um projeto cadastrado, cria uma tarefa do daemon
-que retoma aquela sessão (`--resume`) com uma nova instrução, na pasta da sessão e sem worktree.
-Daí em diante ela é uma tarefa como as outras: ao vivo, com custo, mensagens e notificações.
+**Continuar sessão**, numa sessão local de um projeto cadastrado, retoma aquela sessão (`--resume`)
+com uma nova instrução, na pasta da sessão e sem worktree, como **chat do painel** (abre embaixo, sem
+sair da tela) ou como **tarefa** do quadro. A escolha fica lembrada. Daí em diante é uma tarefa como
+as outras: ao vivo, com custo, mensagens e notificações (o chat pode ser promovido a tarefa depois).
 
 **Abrir no terminal** (numa tarefa encerrada ou numa sessão local) abre a TUI interativa do
 agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex resume <id>`).
@@ -760,7 +839,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/labels`                  | etiquetas em uso, das mais usadas às menos: `[{label, count}]` |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
 | GET    | `/tasks/{id}/export?tools=&thinking=` | a conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não) |
-| POST   | `/sessions/{agent}/{id}/continue` | continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?}`, retomando a sessão no primeiro turno |
+| POST   | `/sessions/{agent}/{id}/continue` | continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?, chat?}` (`chat: true` vira chat do painel), retomando a sessão no primeiro turno |
 | GET    | `/tasks/{id}/tree`         | a tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`) |
 | GET    | `/tasks/{id}/events?after=`| eventos normalizados; `?tail=N` traz só os últimos N |
 | POST   | `/tasks/{id}/cancel`       | cancela a tarefa e as subtarefas (SIGTERM no grupo, SIGKILL após 5s) |
@@ -786,13 +865,18 @@ Base: `http://127.0.0.1:7317/api`
 | DELETE | `/projects/{id}`           | remove o projeto da lista                   |
 | GET    | `/projects/{id}/git`       | branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório) |
 | GET    | `/projects/{id}/base?path=` | texto do arquivo no HEAD do projeto (`null` se não existia) |
-| GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}` |
+| GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}`; `task_id` é a tarefa do av dona da sessão (a sessão da tarefa ou uma descendente dela), ou `null` |
 | GET    | `/sessions/search?q=&limit=` | busca de texto nas sessões locais dos projetos cadastrados (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200 |
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
 | GET    | `/sessions/stats`          | estatísticas das sessões locais já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros |
 | GET    | `/sessions/{agent}/{id}/stats` | as mesmas estatísticas de uma sessão; 404 se ainda não foi indexada |
-| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5) |
+| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5), com o último modelo (`model`), o começo (`started_at`) e até 5 linhas recentes (`recent`: `kind` `user`/`agent`/`tool`/`error`, `text` curto, `at`) lidas do fim do arquivo, e `task_id` como em `/sessions` |
 | POST   | `/sessions/scan`           | indexa as sessões locais agora: `{files, updated}` |
+| GET    | `/sessions/{agent}/{id}/info` | dados de uma sessão indexada no formato da lista, com `parent`: abre as sessões filhas (subagentes, teammates, workers), que `/sessions` não mostra; 404 se ainda não foi indexada |
+| GET    | `/sessions/{agent}/{id}/comms` | comunicação da sessão: `{node, parents, children, messages}`. `parents`/`children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`; `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`, com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved` |
+| GET    | `/tasks/{id}/comms`        | a mesma visão para uma tarefa do av (pai e subtarefas da árvore de delegação) |
+| GET    | `/comms/tree?agent=&id=` ou `?task=` | árvore inteira do nó (sobe até a raiz e desce pelos filhos): `{root, nodes: [{node, parent, label, depth}], messages, truncated}`, até 500 nós |
+| GET    | `/comms/pending?days=`     | mensagens entre agents dos últimos N dias (padrão 7) que falharam, não chegaram ou chegaram e não foram lidas, da mais nova à mais velha (`status` `failed`, `sent` ou `delivered`) |
 | GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
 | POST   | `/projects/{id}/pause`     | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila |
 | GET    | `/projects/{id}/commits?limit=` | commits recentes da branch atual, cada um com a tarefa que o mesclou (`task`), ou `null` fora do git |
@@ -818,6 +902,7 @@ Filtros de `/tasks` e `/tasks/counts`, todos opcionais:
 - `since`: data RFC 3339; esconde as tarefas paradas que terminaram antes (as ativas e as que
   aguardam revisão sempre aparecem).
 - `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
+- `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
 
 ### Segurança
 
@@ -872,7 +957,10 @@ eventos que faltam (`events?after=`), sem baixar as conversas de novo.
 | `AV_MAX_DAILY_COST`   | (vazio = sem teto; em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h já custaram isso. Aparece em **Sistema** e numa barra na tela **Uso**) |
 | `AV_RETRY_DELAY`      | `10` (segundos de espera antes de uma tentativa automática, vezes o número da tentativa) |
 | `AV_EDITOR`           | `code` (programa e argumentos do **Abrir no editor**, ex. `zed`, `code -n`, `idea`) |
+| `AV_CLAUDE_HOMES` | pastas das contas do Claude Code, separadas por `:`, além da principal (`CLAUDE_CONFIG_DIR` ou `~/.claude`, a que as tarefas usam). Sem a variável, o daemon acha `~/.claude` e `~/.claude-*` que têm a pasta `projects` |
+| `AV_LIMITS_DIR` | `limits` ao lado do banco (onde o statusline do Claude Code deixa os limites de cada conta, em `claude_code/<conta>.json`) |
 | `AV_SESSION_SCAN_SECS` | `60` (intervalo da indexação das sessões locais, em segundos; `0` desliga) |
+| `AV_SESSION_WATCH_SECS` | `3` (intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga) |
 | `AV_PRUNE_DAYS`       | (vazio = desligado; apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam) |
 | `AV_RESUME_INTERRUPTED` | (vazio = desligado; `1`/`true` continua sozinho, ao subir, as tarefas do usuário que um reinício do daemon interrompeu, pela sessão da CLI) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |

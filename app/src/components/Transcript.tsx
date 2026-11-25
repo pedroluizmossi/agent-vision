@@ -1,8 +1,15 @@
+import type { CSSProperties } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangleIcon,
+  BotIcon,
   BrainIcon,
+  FileCheckIcon,
+  LockIcon,
+  MoonIcon,
+  SendIcon,
   CheckCircle2Icon,
   FilePenIcon,
   GlobeIcon,
@@ -11,7 +18,11 @@ import {
   WrenchIcon,
   XCircleIcon,
 } from "lucide-react";
+import { Avatar, AvatarFallback } from "@ui-sdk/react/avatar";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import type { NodeRef } from "@/api";
+import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@/lib/agent-messages";
+import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
 import { cost, timeOfDay, toolSummary } from "@/lib/format";
 import { turnOf, type TechnicalLine } from "@/lib/transcript";
@@ -43,11 +54,18 @@ interface Props {
   running: boolean;
   showTechnical: boolean;
   result?: TaskResult | null;
+  /** Sessão ou tarefa de um agent pelo nome que as mensagens usam (`delta`, `team-lead`), para virar link. */
+  agentLink?: AgentLink;
 }
+
+type AgentLink = (name: string) => NodeRef | null;
+
+/** Cor do agent pelo nome, a mesma da aba Comunicação. */
+const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as CSSProperties;
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, showTechnical, result }: Props) {
+export function Transcript({ messages, running, showTechnical, result, agentLink }: Props) {
   const { t } = useTranslation();
   const last = messages.findLast((m) => m.role === "assistant");
   // O resumo costuma ser a última resposta do agent: ela vira o cartão, sem repetir o texto.
@@ -59,12 +77,13 @@ export function Transcript({ messages, running, showTechnical, result }: Props) 
       {messages.map((m) => (
         <li key={m.id}>
           {m.role === "user" ? (
-            <UserMessage message={m} />
+            <UserMessage message={m} agentLink={agentLink} />
           ) : (
             <AssistantMessage
               message={m}
               running={running && m.id === last?.id}
               showTechnical={showTechnical}
+              agentLink={agentLink}
               result={m.id === last?.id && resultPart >= 0 ? { part: resultPart, value: result! } : null}
             />
           )}
@@ -106,8 +125,17 @@ function ResultCard({ result }: { result: TaskResult }) {
   );
 }
 
-function UserMessage({ message }: { message: UIMessage }) {
+function UserMessage({ message, agentLink }: { message: UIMessage; agentLink?: AgentLink }) {
   const text = message.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
+  // Mensagem de outro agent gravada como se fosse do usuário: aparece como do agent que mandou.
+  const notes = agentNotes(text);
+  if (notes) {
+    return (
+      <div className="flex flex-col gap-2">
+        {notes.map((note, i) => <AgentNoteView key={i} note={note} agentLink={agentLink} />)}
+      </div>
+    );
+  }
   return (
     <div className="flex justify-end">
       <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
@@ -117,16 +145,147 @@ function UserMessage({ message }: { message: UIMessage }) {
   );
 }
 
+/** Nome de um agent na cor dele, com link para a sessão ou tarefa quando ela é conhecida. */
+function AgentName({ name, agentLink }: { name: string; agentLink?: AgentLink }) {
+  const { t } = useTranslation();
+  const node = agentLink?.(name) ?? null;
+  const shown = name === "coordinator" ? t("transcript.agent.coordinator") : name;
+  const className = "font-semibold text-[color-mix(in_oklab,var(--chat)_75%,var(--color-fg))]";
+  if (!node) return <span style={agentColor(name)} className={className}>{shown}</span>;
+  return node.kind === "task"
+    ? <Link to="/tasks/$taskId" params={{ taskId: node.id }} search={(s) => s} style={agentColor(name)} className={className}>{shown}</Link>
+    : <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} style={agentColor(name)} className={className}>{shown}</Link>;
+}
+
+function AgentAvatar({ name }: { name: string }) {
+  return (
+    <Avatar className="size-7 shrink-0 overflow-hidden rounded-pill" style={agentColor(name)}>
+      <AvatarFallback className="flex size-7 items-center justify-center rounded-pill text-[0.65rem] leading-none font-semibold text-white" style={{ background: "var(--chat)" }}>
+        <span aria-hidden="true">{initials(name)}</span>
+      </AvatarFallback>
+    </Avatar>
+  );
+}
+
+/** Mensagem de outro agent recebida nesta conversa, ou o aviso de que um teammate ficou ocioso. */
+function AgentNoteView({ note, agentLink }: { note: AgentNote; agentLink?: AgentLink }) {
+  const { t } = useTranslation();
+  if (note.kind === "idle") {
+    return (
+      <p className="text-muted-fg flex items-center gap-2 text-xs" title={note.summary ?? undefined}>
+        <MoonIcon aria-hidden className="size-3.5 shrink-0" />
+        <span>
+          <AgentName name={note.from} agentLink={agentLink} /> {t("transcript.agent.idle")}
+          {note.summary && <span className="opacity-80"> · {note.summary}</span>}
+        </span>
+      </p>
+    );
+  }
+  return (
+    <div className="flex items-start gap-2" style={agentColor(note.from)} aria-label={t("transcript.agent.from", { name: note.from })}>
+      <AgentAvatar name={note.from} />
+      <div className="flex max-w-[85%] min-w-0 flex-col gap-1">
+        <span className="inline-flex items-center gap-2 text-sm">
+          <AgentName name={note.from} agentLink={agentLink} />
+          {note.report && (
+            <span className="text-completed border-completed/40 inline-flex items-center gap-1 rounded-pill border px-2 py-px text-xs">
+              <FileCheckIcon aria-hidden className="size-3" /> {t("comms.handback")}
+            </span>
+          )}
+        </span>
+        <div className="rounded-2xl rounded-tl-md border border-[color-mix(in_oklab,var(--chat)_35%,transparent)] bg-[color-mix(in_oklab,var(--chat)_12%,transparent)] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+          {note.encrypted ? <EncryptedText /> : note.report ? <Markdown text={note.body} /> : note.body}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Texto que a CLI gravou cifrado (Codex, do pai para o filho): não é erro, só não dá para ler. */
+function EncryptedText() {
+  const { t } = useTranslation();
+  return (
+    <span className="text-muted-fg inline-flex items-start gap-1.5 text-xs">
+      <LockIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span><span className="text-fg font-medium">{t("comms.encrypted")}</span> · {t("comms.encryptedHint")}</span>
+    </span>
+  );
+}
+
+/** O agent falou com outro agent (`SendMessage`, `send_message`, `vibe_send`, `write` em `agent://`). */
+function SentMessage({ send, result, agentLink }: { send: Extract<AgentToolCall, { kind: "send" }>; result?: ToolResult; agentLink?: AgentLink }) {
+  const { t } = useTranslation();
+  const failed = result?.state === "error";
+  return (
+    <div className="flex flex-col items-end gap-1" style={agentColor(send.to)} aria-label={t("transcript.agent.to", { name: send.to })}>
+      <span className="text-muted-fg inline-flex items-center gap-1.5 text-xs">
+        <SendIcon aria-hidden className="size-3" />
+        {t("transcript.agent.toPrefix")} <AgentName name={send.to} agentLink={agentLink} />
+      </span>
+      <div className={cx(
+        "max-w-[85%] rounded-2xl rounded-tr-md border px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap",
+        "border-[color-mix(in_oklab,var(--chat)_35%,transparent)] bg-[color-mix(in_oklab,var(--chat)_8%,transparent)]",
+        failed && "border-failed/60",
+      )}>
+        {send.encrypted ? <EncryptedText /> : send.body}
+      </div>
+      {failed && <span className="text-failed text-xs">{t("transcript.agent.sendFailed")}</span>}
+    </div>
+  );
+}
+
+/** O agent criou subagentes, teammates ou workers. O pedido e o resultado ficam ao abrir. */
+function SpawnActivity({ call, spawn, result, running, agentLink }: {
+  call: ToolCall;
+  spawn: Extract<AgentToolCall, { kind: "spawn" }>;
+  result?: ToolResult;
+  running: boolean;
+  agentLink?: AgentLink;
+}) {
+  const { t } = useTranslation();
+  const output = typeof result?.content === "string" ? result.content : result?.content == null ? "" : JSON.stringify(result.content);
+  const label = spawn.worker
+    ? t("transcript.agent.createdWorker", { count: spawn.names.length })
+    : call.name === "Agent" && spawn.names.length > 0
+      ? t("transcript.agent.createdTeammate")
+      : t("transcript.agent.createdSubagent", { count: Math.max(spawn.names.length, 1) });
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="flex flex-wrap items-center gap-1.5 text-sm">
+        <BotIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+        {label}
+        {spawn.names.map((name, i) => (
+          <span key={`${i}:${name}`} style={agentColor(name)}>
+            <AgentName name={name} agentLink={agentLink} />{i < spawn.names.length - 1 ? "," : ""}
+          </span>
+        ))}
+        {spawn.agentType && <span className="text-muted-fg font-mono text-xs">{spawn.agentType}</span>}
+        {spawn.description && <span className="text-muted-fg">· {spawn.description}</span>}
+      </p>
+      <Activity
+        icon={<WrenchIcon />}
+        title={t("transcript.agent.details")}
+        tone={result?.state === "error" ? "error" : running && !result ? "running" : undefined}
+      >
+        {spawn.encrypted ? <EncryptedText /> : spawn.prompt && <Markdown text={spawn.prompt} className="text-muted-fg" />}
+        {result && <CodeBlock label={t("transcript.toolOutput", { name: call.name })} value={output || t("transcript.emptyOutput")} language="ansi" error={result.state === "error"} />}
+      </Activity>
+    </div>
+  );
+}
+
 function AssistantMessage({
   message,
   running,
   showTechnical,
   result,
+  agentLink,
 }: {
   message: UIMessage;
   running: boolean;
   showTechnical: boolean;
   result: { part: number; value: TaskResult } | null;
+  agentLink?: AgentLink;
 }) {
   const { t } = useTranslation();
   const results = new Map<string, ToolResult>();
@@ -152,10 +311,18 @@ function AssistantMessage({
                 <Markdown text={part.content} className="text-muted-fg" />
               </Activity>
             );
-          case "tool-call":
+          case "tool-call": {
+            const comms = agentToolCall(part.name, part.input);
+            if (comms?.kind === "send") {
+              return <SentMessage key={key} send={comms} result={results.get(part.id)} agentLink={agentLink} />;
+            }
+            if (comms?.kind === "spawn") {
+              return <SpawnActivity key={key} call={part} spawn={comms} result={results.get(part.id)} running={running} agentLink={agentLink} />;
+            }
             return (
               <ToolActivity key={key} call={part} result={results.get(part.id)} running={running} />
             );
+          }
           case "tool-result":
             return calls.has(part.toolCallId) ? null : (
               <ToolActivity key={key} result={part} running={false} />

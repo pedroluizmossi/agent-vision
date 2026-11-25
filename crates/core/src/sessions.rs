@@ -23,12 +23,23 @@ pub struct Session {
     cwd: Option<String>,
     updated_at_ms: u64,
     archived: bool,
+    /// Tarefa do av dona da sessão (ela ou uma ancestral é a sessão da tarefa); `null` nas demais.
+    task_id: Option<String>,
+    /// Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account: Option<String>,
+    /// Subagente do Codex: a sessão a que pertence ([`crate::comms::codex::owner`]).
+    #[serde(skip)]
+    parent: Option<String>,
 }
 
 #[derive(Default, Serialize)]
 pub struct SessionList {
     sessions: Vec<Session>,
     unreadable: usize,
+    /// Subagentes do Codex (rollouts soltos): fora da lista, só para o indexador.
+    #[serde(skip)]
+    children: Vec<Session>,
 }
 
 type SessionPaths = HashMap<(Agent, String), PathBuf>;
@@ -234,6 +245,9 @@ fn read_session(
         cwd: None,
         updated_at_ms,
         archived,
+        task_id: None,
+        account: None,
+        parent: None,
     };
     if agent == Agent::ClaudeCode && let Some(labels) = index.get(id) {
         session.title.clone_from(&labels.title);
@@ -262,6 +276,7 @@ fn read_session(
                     if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
                         return Ok(None);
                     }
+                    session.parent = crate::comms::codex::owner(payload);
                     session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
                 } else if session.title.is_none() && row["type"] == "event_msg" && payload["type"] == "user_message" {
                     session.title = payload["message"].as_str().and_then(preview);
@@ -301,25 +316,36 @@ fn read_session(
     Ok(Some(session))
 }
 
-fn collect_sessions(claude: &Path, codex: &Path, omp: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
+fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
     let mut list = SessionList::default();
     if roots.0.is_empty() {
         return (list, HashMap::new());
     }
-    let claude_index = read_index(&claude.join("history.jsonl"), Agent::ClaudeCode, roots, &mut list.unreadable);
+    // Uma pasta por conta do Claude Code, cada uma com o próprio índice de títulos.
+    let claude_indexes: Vec<_> = claude
+        .iter()
+        .map(|home| (home, read_index(&home.join("history.jsonl"), Agent::ClaudeCode, roots, &mut list.unreadable)))
+        .collect();
     let codex_index = read_index(&codex.join("session_index.jsonl"), Agent::Codex, roots, &mut list.unreadable);
     let no_index = HashMap::new();
     let mut sessions = HashMap::<_, (Session, PathBuf)>::new();
 
-    for (root, agent, archived, index) in [
-        (claude.join("projects"), Agent::ClaudeCode, false, &claude_index),
-        (codex.join("archived_sessions"), Agent::Codex, true, &codex_index),
-        (codex.join("sessions"), Agent::Codex, false, &codex_index),
-        (omp.join("sessions"), Agent::Omp, false, &no_index),
-    ] {
+    // (pasta, agent, arquivada, índice de títulos, conta do Claude)
+    type Source<'a> = (PathBuf, Agent, bool, &'a HashMap<String, Labels>, Option<String>);
+    let mut sources: Vec<Source> = claude_indexes
+        .iter()
+        .map(|(home, index)| (home.join("projects"), Agent::ClaudeCode, false, index, Some(claude_account(home))))
+        .collect();
+    sources.extend([
+        (codex.join("archived_sessions"), Agent::Codex, true, &codex_index, None),
+        (codex.join("sessions"), Agent::Codex, false, &codex_index, None),
+        (omp.join("sessions"), Agent::Omp, false, &no_index, None),
+    ]);
+    for (root, agent, archived, index, account) in sources {
         for path in session_files(&root, agent, roots, &mut list.unreadable) {
             match read_session(&path, agent, archived, index, roots) {
-                Ok(Some(session)) => {
+                Ok(Some(mut session)) => {
+                    session.account.clone_from(&account);
                     let key = (agent, session.id.clone());
                     let replace = sessions.get(&key).is_none_or(|(previous, _)| {
                         (previous.archived && !session.archived)
@@ -339,7 +365,11 @@ fn collect_sessions(claude: &Path, codex: &Path, omp: &Path, roots: &Roots) -> (
     list.sessions.reserve(sessions.len());
     for (key, (session, path)) in sessions {
         paths.insert(key, path);
-        list.sessions.push(session);
+        if session.parent.is_some() {
+            list.children.push(session);
+        } else {
+            list.sessions.push(session);
+        }
     }
     list.sessions.sort_unstable_by(|a, b| {
         b.updated_at_ms.cmp(&a.updated_at_ms).then_with(|| a.id.cmp(&b.id))
@@ -348,10 +378,217 @@ fn collect_sessions(claude: &Path, codex: &Path, omp: &Path, roots: &Roots) -> (
 }
 
 fn conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
-    parse_conversation(BufReader::new(File::open(path)?), agent, id)
+    // Subagente do Claude: as linhas trazem o `sessionId` do pai e `isSidechain`; o arquivo é só dele.
+    let child = agent == Agent::ClaudeCode && path.parent().and_then(Path::file_name).is_some_and(|n| n == "subagents");
+    parse_conversation(BufReader::new(File::open(path)?), agent, id, child)
 }
 
-fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
+/// Conversa de uma sessão já indexada, pelo arquivo que o índice guardou (sessões filhas, que a lista
+/// de sessões não mostra). O caminho vem do banco do daemon, nunca do cliente.
+pub fn indexed_conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
+    conversation(path, agent, id)
+}
+
+/// Quantas linhas recentes cada sessão ativa leva ([`recent_lines`]).
+pub const ACTIVE_LINES: usize = 5;
+/// Quanto do fim do arquivo é lido para achar as linhas recentes.
+const ACTIVE_TAIL_BYTES: u64 = 64 * 1024;
+/// Tamanho máximo do texto de cada linha recente, em caracteres.
+const ACTIVE_TEXT_CHARS: usize = 200;
+
+/// Últimas [`ACTIVE_LINES`] linhas da conversa (mensagens, ferramentas e erros), lidas só do fim do
+/// arquivo (a primeira linha, cortada no meio, é descartada). Sessão fora dos projetos cadastrados ou
+/// que não dá para ler devolve a lista vazia.
+pub fn recent_lines(
+    path: &Path,
+    agent: Agent,
+    id: &str,
+    cwd: Option<&str>,
+    projects: &[String],
+) -> Vec<crate::session_stats::ActiveLine> {
+    if !cwd.is_some_and(|cwd| Roots::new(projects.to_vec()).contains(cwd)) {
+        return Vec::new();
+    }
+    let Ok(tail) = read_tail(path, ACTIVE_TAIL_BYTES) else { return Vec::new() };
+    let child = agent == Agent::ClaudeCode && path.parent().and_then(Path::file_name).is_some_and(|n| n == "subagents");
+    let Ok(events) = parse_conversation(io::Cursor::new(tail), agent, id, child) else { return Vec::new() };
+    let mut lines: Vec<_> = events.into_iter().filter_map(active_line).collect();
+    lines.drain(..lines.len().saturating_sub(ACTIVE_LINES));
+    lines
+}
+
+/// Horário da primeira linha com `timestamp` no começo do arquivo (até 16 KiB), para sessões que o
+/// índice ainda não tem uso. Fora dos projetos cadastrados devolve `None`.
+pub fn first_timestamp(path: &Path, cwd: Option<&str>, projects: &[String]) -> Option<chrono::DateTime<chrono::Utc>> {
+    if !cwd.is_some_and(|cwd| Roots::new(projects.to_vec()).contains(cwd)) {
+        return None;
+    }
+    let mut head = Vec::new();
+    File::open(path).ok()?.take(16 * 1024).read_to_end(&mut head).ok()?;
+    head.split(|b| *b == b'\n').find_map(|line| {
+        let row: Value = serde_json::from_slice(line).ok()?;
+        let ts = row["timestamp"].as_str()?;
+        chrono::DateTime::parse_from_rfc3339(ts).ok().map(|t| t.with_timezone(&chrono::Utc))
+    })
+}
+
+/// Os últimos `max` bytes do arquivo, a partir da primeira linha inteira.
+fn read_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let start = len.saturating_sub(max);
+    file.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::with_capacity((len - start) as usize);
+    file.take(max).read_to_end(&mut buf)?;
+    if start > 0 {
+        let cut = buf.iter().position(|b| *b == b'\n').map_or(buf.len(), |i| i + 1);
+        buf.drain(..cut);
+    }
+    Ok(buf)
+}
+
+/// Evento da conversa como linha curta do mural; raciocínio, resultados sem erro e avisos internos
+/// (texto do usuário que começa com uma tag, como `<command-name>`) ficam de fora.
+fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveLine> {
+    use crate::session_stats::{ActiveLine, ActiveLineKind as Kind};
+    let (kind, text) = match event.kind {
+        ConversationKind::UserMessage { text } => {
+            let text = text.trim();
+            if let Some(rest) = text.strip_prefix("<agent-message from=\"") {
+                let (from, rest) = rest.split_once('"')?;
+                let body = rest.split_once('>')?.1.trim_end().trim_end_matches("</agent-message>");
+                (Kind::User, format!("{from}: {}", body.trim()))
+            } else if text.starts_with('<') {
+                return None;
+            } else {
+                (Kind::User, text.to_owned())
+            }
+        }
+        ConversationKind::Message { text } => (Kind::Agent, text),
+        ConversationKind::ToolCall { name, input, .. } => {
+            let text = match tool_summary(&input) {
+                Some(arg) => format!("{name} {arg}"),
+                None => name,
+            };
+            (Kind::Tool, text)
+        }
+        ConversationKind::ToolResult { output, is_error: true, .. } => (Kind::Error, output),
+        ConversationKind::ToolResult { .. } | ConversationKind::Thinking { .. } => return None,
+    };
+    let text = short_line(&text);
+    if text.is_empty() {
+        return None;
+    }
+    let at = event.ts.and_then(|ts| chrono::DateTime::parse_from_rfc3339(&ts).ok()).map(|t| t.with_timezone(&chrono::Utc));
+    Some(ActiveLine { kind, text, at })
+}
+
+/// Argumento principal de uma ferramenta (comando, arquivo, padrão...), se houver um óbvio.
+fn tool_summary(input: &Value) -> Option<String> {
+    const KEYS: [&str; 12] =
+        ["command", "cmd", "file_path", "path", "pattern", "query", "url", "description", "prompt", "message", "name", "to"];
+    let value = match input {
+        Value::String(_) => input,
+        Value::Object(map) => KEYS.iter().find_map(|key| map.get(*key).filter(|v| !v.is_null()))?,
+        _ => return None,
+    };
+    let text = match value {
+        Value::String(text) => text.clone(),
+        // Codex `shell`: `["bash", "-lc", "comando"]`; o último item é o comando.
+        Value::Array(parts) => match parts.last()?.as_str() {
+            Some(last) if parts.len() == 3 && parts[1] == "-lc" => last.to_owned(),
+            _ => parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
+        },
+        other => other.to_string(),
+    };
+    Some(text).filter(|t| !t.trim().is_empty())
+}
+
+/// Texto numa linha só (espaços e quebras viram um espaço), cortado em [`ACTIVE_TEXT_CHARS`].
+fn short_line(text: &str) -> String {
+    let mut out = String::new();
+    for (i, word) in text.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(word);
+        if out.chars().count() > ACTIVE_TEXT_CHARS {
+            break;
+        }
+    }
+    if out.chars().count() > ACTIVE_TEXT_CHARS {
+        out = out.chars().take(ACTIVE_TEXT_CHARS - 1).collect::<String>().trim_end().to_owned();
+        out.push('…');
+    }
+    out
+}
+
+/// Mensagem de outro agent na conversa, num envelope único que o app mostra como mensagem daquele agent
+/// (`kind` `report` é o relatório final). As CLIs gravam cada uma de um jeito; o texto cifrado (Codex)
+/// fica vazio com `encrypted="true"`.
+fn agent_message(from: &str, kind: &str, body: &str, encrypted: bool) -> ConversationKind {
+    let from: String = from.chars().filter(|c| *c != '"' && *c != '<' && *c != '>').collect();
+    let encrypted = if encrypted { " encrypted=\"true\"" } else { "" };
+    ConversationKind::UserMessage {
+        text: format!("<agent-message from=\"{from}\" kind=\"{kind}\"{encrypted}>\n{}\n</agent-message>", body.trim()),
+    }
+}
+
+/// Codex: `agent_message` (pai ↔ subagente). O cabeçalho é texto (`Message Type`, `Sender`, `Payload:`);
+/// do pai para o filho o conteúdo vem cifrado.
+fn codex_agent_message(payload: &Value) -> Option<ConversationKind> {
+    let parts = payload["content"].as_array()?;
+    let text: String = parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n");
+    let encrypted = parts.iter().any(|p| p["type"] == "encrypted_content");
+    let body = text.split_once("Payload:").map_or(text.as_str(), |(_, rest)| rest);
+    let report = text.contains("Message Type: FINAL_ANSWER");
+    let from = payload["author"].as_str().unwrap_or("?");
+    Some(agent_message(from, if report { "report" } else { "message" }, body, encrypted && body.trim().is_empty()))
+}
+
+/// Oh My Pi: mensagens de outros agents que chegam como `custom_message`: IRC (`irc:incoming`) e o
+/// resultado de um subagente ou worker (`async-result` com `<task-result>` ou `<vibe-turn>`). Os outros
+/// avisos do Oh My Pi (jobs em segundo plano, ferramentas, diagnósticos) ficam de fora, como antes.
+fn omp_custom_message(row: &Value) -> Option<ConversationKind> {
+    let content = row["content"].as_str()?;
+    match row["customType"].as_str()? {
+        "irc:incoming" => {
+            let from = row["details"]["from"].as_str().map(str::to_owned).or_else(|| {
+                let start = content.find("from agent `")? + "from agent `".len();
+                Some(content[start..].split('`').next()?.to_owned())
+            })?;
+            let body = row["details"]["message"].as_str().map(str::to_owned).unwrap_or_else(|| {
+                let text = content.trim().trim_start_matches("<irc>").trim_end_matches("</irc>");
+                text.split_once("\n\n").map_or(text, |(_, rest)| rest).to_owned()
+            });
+            // O texto repete o remetente no começo ("SemanticPipeline: …").
+            let body = body.trim().strip_prefix(&format!("{from}: ")).unwrap_or(body.trim()).to_owned();
+            Some(agent_message(&from, "message", &body, false))
+        }
+        "async-result" => {
+            let (tag, name, inner) = if content.contains("<task-result") {
+                ("<task-result", "id", "output")
+            } else if content.contains("<vibe-turn") {
+                ("<vibe-turn", "session", "response")
+            } else {
+                return None;
+            };
+            let open = &content[content.find(tag)?..];
+            let attr = format!(" {name}=\"");
+            let start = open.find(&attr)? + attr.len();
+            let from = &open[start..start + open[start..].find('"')?];
+            let body_start = open.find(&format!("<{inner}"))?;
+            let body = &open[body_start..];
+            let body = &body[body.find('>')? + 1..];
+            let body = body.split(&format!("</{inner}>")).next().unwrap_or(body);
+            Some(agent_message(from, "report", body, false))
+        }
+        _ => None,
+    }
+}
+
+fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
     let mut events = Vec::new();
     for line in reader.lines() {
         let Ok(row) = serde_json::from_str::<Value>(&line?) else {
@@ -361,7 +598,9 @@ fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str) -> io::Resul
         let timestamp = |kind| ConversationEvent { ts: ts.map(str::to_owned), kind };
         match agent {
             Agent::ClaudeCode => {
-                if row["sessionId"] != id || row["isSidechain"] == true || row["isMeta"] == true {
+                // `isMeta` de outro agent (outra sessão, o pai do subagente) é mensagem; as demais são internas.
+                let from_agent = matches!(row["origin"]["kind"].as_str(), Some("peer" | "coordinator"));
+                if (!child && (row["sessionId"] != id || row["isSidechain"] == true)) || (row["isMeta"] == true && !from_agent) {
                     continue;
                 }
                 let role = row["type"].as_str();
@@ -390,6 +629,7 @@ fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str) -> io::Resul
             Agent::Codex if row["type"] == "response_item" => {
                 let payload = &row["payload"];
                 let kind = match payload["type"].as_str() {
+                    Some("agent_message") => codex_agent_message(payload),
                     Some("message") => {
                         let user = payload["role"] == "user";
                         if !user && payload["role"] != "assistant" {
@@ -416,6 +656,11 @@ fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str) -> io::Resul
                     _ => None,
                 };
                 if let Some(kind) = kind {
+                    events.push(timestamp(kind));
+                }
+            }
+            Agent::Omp if row["type"] == "custom_message" => {
+                if let Some(kind) = omp_custom_message(&row) {
                     events.push(timestamp(kind));
                 }
             }
@@ -607,7 +852,7 @@ fn searchable_texts(events: Vec<ConversationEvent>) -> impl Iterator<Item = Stri
 
 fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Result<Option<Vec<String>>> {
     let reader = BufReader::new(File::open(path)?.take(SEARCH_MAX_BYTES));
-    let events = parse_conversation(reader, session.agent, &session.id)?;
+    let events = parse_conversation(reader, session.agent, &session.id, false)?;
     let mut found = vec![false; terms.len()];
     let mut snippets = Vec::new();
     for text in session.title.clone().into_iter().chain(searchable_texts(events)) {
@@ -722,11 +967,13 @@ pub(crate) fn parse_codex_limits(v: &Value) -> Option<Vec<crate::model::UsageLim
     (!limits.is_empty()).then_some(limits)
 }
 
-/// Pastas de histórico das CLIs: `~/.claude` (ou `CLAUDE_CONFIG_DIR`), `~/.codex` (ou
-/// `CODEX_HOME`) e `~/.omp/agent`.
+/// Pastas de histórico das CLIs: as do Claude Code (uma por conta, ver [`Homes::from_env`]),
+/// `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`.
 #[derive(Debug, Clone)]
 pub struct Homes {
-    pub claude: PathBuf,
+    /// Pastas de configuração do Claude Code, uma por conta. A primeira é a que o daemon (e as
+    /// tarefas) usa: `CLAUDE_CONFIG_DIR` ou `~/.claude`.
+    pub claude: Vec<PathBuf>,
     pub codex: PathBuf,
     pub omp: PathBuf,
 }
@@ -737,12 +984,57 @@ impl Homes {
         let dir = |var: &str, default: PathBuf| {
             std::env::var_os(var).filter(|d| !d.is_empty()).map_or(default, PathBuf::from)
         };
+        let primary = dir("CLAUDE_CONFIG_DIR", home.join(".claude"));
+        let others = match std::env::var_os("AV_CLAUDE_HOMES").filter(|v| !v.is_empty()) {
+            Some(list) => std::env::split_paths(&list).collect(),
+            None => discover_claude_homes(&home),
+        };
         Some(Self {
-            claude: dir("CLAUDE_CONFIG_DIR", home.join(".claude")),
+            claude: claude_homes(primary, others),
             codex: dir("CODEX_HOME", home.join(".codex")),
             omp: home.join(".omp").join("agent"),
         })
     }
+}
+
+/// Pastas das CLIs compartilhadas entre o [`crate::Manager`] e o [`SessionReader`] do daemon.
+pub type SharedHomes = std::sync::Arc<std::sync::RwLock<Option<Homes>>>;
+
+/// Outras contas do Claude Code na pasta do usuário: `~/.claude` e `~/.claude-*` (como a
+/// `~/.claude-work` de um `CLAUDE_CONFIG_DIR=~/.claude-work claude`) que têm a pasta `projects`.
+fn discover_claude_homes(home: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(home) else { return Vec::new() };
+    let mut found: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n == ".claude" || n.starts_with(".claude-")))
+        .map(|e| e.path())
+        .filter(|p| p.join("projects").is_dir())
+        .collect();
+    found.sort();
+    found
+}
+
+/// A pasta principal primeiro e as outras sem repetir (compara o caminho resolvido).
+pub fn claude_homes(primary: PathBuf, others: Vec<PathBuf>) -> Vec<PathBuf> {
+    let key = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut seen = std::collections::HashSet::new();
+    std::iter::once(primary).chain(others).filter(|p| seen.insert(key(p))).collect()
+}
+
+/// Nome da conta do Claude Code de uma pasta de configuração: o nome da pasta sem o ponto
+/// (`~/.claude` → `claude`, `~/.claude-work` → `claude-work`).
+pub fn claude_account(home: &Path) -> String {
+    let name = home.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    match name.trim_start_matches('.') {
+        "" => home.display().to_string(),
+        trimmed => trimmed.to_owned(),
+    }
+}
+
+/// Conta do Claude Code dona de um transcript (`<pasta>/projects/<projeto>/…`): a pasta acima de
+/// `projects`, a mais próxima do arquivo.
+pub fn claude_account_of(path: &Path) -> Option<String> {
+    path.ancestors().skip(1).find(|a| a.file_name().is_some_and(|n| n == "projects")).and_then(Path::parent).map(claude_account)
 }
 
 /// Sessão dentro de um projeto cadastrado, com o arquivo, para o indexador de estatísticas.
@@ -753,35 +1045,104 @@ pub struct IndexableSession {
     pub path: PathBuf,
     pub cwd: Option<String>,
     pub title: Option<String>,
+    /// Sessão filha (subagente): o id da sessão que a criou.
+    pub parent: Option<String>,
 }
 
-/// As sessões das CLIs dentro de `projects` (as mesmas que a lista de sessões mostra).
+/// As sessões das CLIs dentro de `projects` (as mesmas que a lista de sessões mostra) e, logo
+/// depois de cada uma, os subagentes dela, que a lista não mostra.
 pub fn indexable_sessions(homes: &Homes, projects: Vec<String>) -> Vec<IndexableSession> {
     let (list, mut paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
-    list.sessions
+    let mut out = Vec::with_capacity(list.sessions.len() + list.children.len());
+    // Subagentes do Codex: a lista já os separou pelo `session_meta` de cada rollout.
+    let mut codex_children: HashMap<String, Vec<Session>> = HashMap::new();
+    for child in list.children {
+        codex_children.entry(child.parent.clone().unwrap_or_default()).or_default().push(child);
+    }
+    let indexable = |s: Session, paths: &mut SessionPaths| {
+        let path = paths.remove(&(s.agent, s.id.clone()))?;
+        Some(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title, parent: s.parent })
+    };
+    for s in list.sessions {
+        let Some(path) = paths.remove(&(s.agent, s.id.clone())) else { continue };
+        let children = match s.agent {
+            Agent::ClaudeCode => claude_subagents(&path, &s.id, s.cwd.as_deref()),
+            Agent::Codex => {
+                let mut found = codex_children.remove(&s.id).unwrap_or_default();
+                found.sort_by(|a, b| a.id.cmp(&b.id));
+                found.into_iter().filter_map(|c| indexable(c, &mut paths)).collect()
+            }
+            Agent::Omp => crate::comms::omp::children(&path, &s.id, s.cwd.as_deref()),
+        };
+        out.push(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title, parent: None });
+        out.extend(children);
+    }
+    // Subagentes cuja sessão dona não está na lista (arquivada fora do projeto, apagada): o uso
+    // ainda soma nela.
+    for child in codex_children.into_values().flatten() {
+        out.extend(indexable(child, &mut paths));
+    }
+    out
+}
+
+/// Subagentes de uma sessão do Claude Code: `<projeto>/<sessão>/subagents/agent-<agentId>.jsonl`.
+/// O id da sessão filha é o `agentId`; o título vem do `description` do `.meta.json`.
+fn claude_subagents(transcript: &Path, parent: &str, cwd: Option<&str>) -> Vec<IndexableSession> {
+    let dir = transcript.with_extension("").join("subagents");
+    let mut unreadable = 0;
+    let mut found: Vec<IndexableSession> = directories(&dir, &mut unreadable)
         .into_iter()
-        .filter_map(|s| {
-            let path = paths.remove(&(s.agent, s.id.clone()))?;
-            Some(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title })
+        .filter(|(path, kind)| kind.is_file() && path.extension().is_some_and(|ext| ext == "jsonl"))
+        .filter_map(|(path, _)| {
+            let id = path.file_stem()?.to_str()?.strip_prefix("agent-")?.to_owned();
+            if id.is_empty() {
+                return None;
+            }
+            let title = fs::read_to_string(path.with_extension("meta.json"))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|meta| meta["description"].as_str().and_then(preview));
+            Some(IndexableSession { agent: Agent::ClaudeCode, id, path, cwd: cwd.map(str::to_owned), title, parent: Some(parent.to_owned()) })
         })
-        .collect()
+        .collect();
+    found.sort_by(|a, b| a.id.cmp(&b.id));
+    found
+}
+
+impl SessionList {
+    /// Marca as sessões que pertencem a tarefas do av ([`crate::Store::session_task_ids`]).
+    pub fn set_task_ids(&mut self, owners: &HashMap<String, String>) {
+        for session in &mut self.sessions {
+            session.task_id = owners.get(&session.id).cloned();
+        }
+    }
 }
 
 /// Lê as sessões e lembra onde está o arquivo de cada uma, para abrir a conversa sem varrer
 /// tudo de novo.
 pub struct SessionReader {
-    homes: Option<Homes>,
+    homes: SharedHomes,
     paths: Mutex<SessionPaths>,
 }
 
 impl SessionReader {
     pub fn new(homes: Option<Homes>) -> Self {
+        Self::shared(std::sync::Arc::new(std::sync::RwLock::new(homes)))
+    }
+
+    /// Lê as pastas de um estado compartilhado (o do [`crate::Manager`]), que muda quando o usuário
+    /// troca as contas do Claude Code nas Configurações.
+    pub fn shared(homes: SharedHomes) -> Self {
         Self { homes, paths: Mutex::default() }
+    }
+
+    fn homes(&self) -> Option<Homes> {
+        self.homes.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Sessões cujo diretório fica dentro de um dos `projects`.
     pub fn list(&self, projects: Vec<String>) -> SessionList {
-        let Some(homes) = &self.homes else {
+        let Some(homes) = &self.homes() else {
             return SessionList::default();
         };
         let (list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
@@ -789,20 +1150,18 @@ impl SessionReader {
         list
     }
 
-    /// Pasta de uma sessão que está num projeto cadastrado (para continuá-la como tarefa).
-    pub fn session_cwd(&self, projects: Vec<String>, agent: Agent, id: &str) -> Option<String> {
-        self.list(projects)
-            .sessions
-            .into_iter()
-            .find(|s| s.agent == agent && s.id == id)
-            .and_then(|s| s.cwd)
+    /// Pasta e conta (Claude Code) de uma sessão que está num projeto cadastrado, para continuá-la
+    /// como tarefa ou no terminal.
+    pub fn session_place(&self, projects: Vec<String>, agent: Agent, id: &str) -> Option<(String, Option<String>)> {
+        let session = self.list(projects).sessions.into_iter().find(|s| s.agent == agent && s.id == id)?;
+        Some((session.cwd?, session.account))
     }
 
     /// Sessões (as [`SEARCH_MAX_SESSIONS`] mais recentes) cujo título ou conversa têm todas as
     /// palavras de `query`, sem diferenciar maiúsculas nem acentos. Mais recentes primeiro.
     pub fn search(&self, projects: Vec<String>, query: &str, limit: usize) -> Vec<SessionHit> {
         let terms = search_terms(query);
-        let Some(homes) = self.homes.as_ref().filter(|_| !terms.is_empty() && limit > 0) else {
+        let Some(homes) = self.homes().filter(|_| !terms.is_empty() && limit > 0) else {
             return Vec::new();
         };
         let (list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
@@ -843,6 +1202,145 @@ impl SessionReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn texts(events: Vec<ConversationEvent>) -> Vec<String> {
+        events
+            .into_iter()
+            .filter_map(|e| match e.kind {
+                ConversationKind::UserMessage { text } | ConversationKind::Message { text } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn conversa_mostra_as_mensagens_de_outros_agents_num_envelope_unico() {
+        // Linhas reais (encurtadas) do Codex: relatório do filho no pai e pedido cifrado no filho.
+        let codex = [
+            r#"{"timestamp":"2026-11-24T23:09:04Z","type":"response_item","payload":{"type":"agent_message","author":"/root/eco","recipient":"/root","content":[{"type":"input_text","text":"Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/eco\nPayload:\nPRONTO-1"}]}}"#,
+            r#"{"timestamp":"2026-11-24T23:09:02Z","type":"response_item","payload":{"type":"agent_message","author":"/root","recipient":"/root/eco","content":[{"type":"input_text","text":"Message Type: NEW_TASK\nTask name: /root/eco\nSender: /root\nPayload:\n"},{"type":"encrypted_content","encrypted_content":"gAAAAABrBkM-"}]}}"#,
+        ]
+        .join("\n");
+        assert_eq!(texts(parse_conversation(codex.as_bytes(), Agent::Codex, "x", false).unwrap()), [
+            "<agent-message from=\"/root/eco\" kind=\"report\">\nPRONTO-1\n</agent-message>",
+            "<agent-message from=\"/root\" kind=\"message\" encrypted=\"true\">\n\n</agent-message>",
+        ]);
+
+        // Oh My Pi: IRC e relatório de subagente chegam como `custom_message`; os avisos ficam de fora.
+        let omp = [
+            r#"{"type":"custom_message","customType":"irc:incoming","content":"<irc>\nIncoming IRC message from agent `SemanticPipeline`:\n\nSemanticPipeline: Posso mexer no teste?\n</irc>","timestamp":"2026-11-23T02:00:00Z"}"#,
+            r#"{"type":"custom_message","customType":"async-result","content":"<system-notice>\nBackground job LlmQueue has completed.\n<task-result id=\"LlmQueue\" agent=\"fable\" status=\"completed\">\n\n<output>\nA fila F4 está pronta.\n</output>\n</task-result>","timestamp":"2026-11-23T02:01:00Z"}"#,
+            r#"{"type":"custom_message","customType":"async-result","content":"<system-notice>\nBackground job bg_25 (python3 x.py) has completed.\n</system-notice>","timestamp":"2026-11-23T02:02:00Z"}"#,
+            r#"{"type":"custom_message","customType":"tool-roster-notice","content":"<system-notice>Tool availability changed.</system-notice>"}"#,
+        ]
+        .join("\n");
+        assert_eq!(texts(parse_conversation(omp.as_bytes(), Agent::Omp, "x", false).unwrap()), [
+            "<agent-message from=\"SemanticPipeline\" kind=\"message\">\nPosso mexer no teste?\n</agent-message>",
+            "<agent-message from=\"LlmQueue\" kind=\"report\">\nA fila F4 está pronta.\n</agent-message>",
+        ]);
+
+        // Claude: o filho tem o `sessionId` do pai e `isSidechain`; a mensagem do pai é `isMeta`.
+        let claude = [
+            r#"{"sessionId":"pai","isSidechain":true,"type":"user","isMeta":true,"timestamp":"2026-11-23T20:01:53Z","origin":{"kind":"coordinator"},"message":{"role":"user","content":"The coordinator sent a message while you were working:\nRetome o lote 1."}}"#,
+            r#"{"sessionId":"pai","isSidechain":true,"type":"assistant","timestamp":"2026-11-23T20:01:54Z","message":{"role":"assistant","content":[{"type":"text","text":"Retomando."}]}}"#,
+            r#"{"sessionId":"pai","isSidechain":true,"type":"user","isMeta":true,"timestamp":"2026-11-23T20:01:55Z","message":{"role":"user","content":"<system-reminder>interno</system-reminder>"}}"#,
+        ]
+        .join("\n");
+        assert_eq!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "a1", true).unwrap()), [
+            "The coordinator sent a message while you were working:\nRetome o lote 1.",
+            "Retomando.",
+        ]);
+        assert!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "a1", false).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn lista_de_sessoes_marca_a_tarefa_dona_e_sempre_traz_a_chave() {
+        let session = |id: &str| Session {
+            id: id.into(),
+            agent: Agent::Codex,
+            title: None,
+            cwd: None,
+            updated_at_ms: 0,
+            archived: false,
+            task_id: None,
+            account: None,
+            parent: None,
+        };
+        let mut list = SessionList { sessions: vec![session("da-tarefa"), session("solta")], ..Default::default() };
+        list.set_task_ids(&HashMap::from([("da-tarefa".to_owned(), "t-1".to_owned())]));
+        let json = serde_json::to_value(&list).unwrap();
+        assert_eq!(json["sessions"][0]["task_id"], "t-1");
+        assert!(json["sessions"][1].as_object().unwrap().get("task_id").is_some_and(Value::is_null));
+    }
+
+    #[test]
+    fn linhas_recentes_leem_so_o_fim_do_arquivo_e_ficam_curtas() {
+        use crate::session_stats::ActiveLineKind as Kind;
+        let root = std::env::temp_dir().join(format!("agent-vision-recent-test-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let projects = vec!["/projeto".to_owned()];
+        let kinds = |lines: &[crate::session_stats::ActiveLine]| lines.iter().map(|l| (l.kind, l.text.clone())).collect::<Vec<_>>();
+
+        // Claude: um começo enorme (fora dos 64 KiB lidos), avisos internos e ferramenta com erro.
+        let filler = r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T09:00:00Z","message":{"role":"user","content":"antigo"}}"#;
+        let mut claude = std::iter::repeat_n(filler, 1000).collect::<Vec<_>>().join("\n");
+        claude.push('\n');
+        claude.push_str(&[
+            r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T10:00:00Z","message":{"role":"user","content":"Corrija o\nteste   do mural"}}"#,
+            r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T10:00:01Z","message":{"role":"user","content":"<command-name>/clear</command-name>"}}"#,
+            r#"{"type":"assistant","sessionId":"c1","timestamp":"2026-11-25T10:00:02Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"pensando"},{"type":"text","text":"Vou rodar os testes."}]}}"#,
+            r#"{"type":"assistant","sessionId":"c1","timestamp":"2026-11-25T10:00:03Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cargo test -p av-core","description":"Roda os testes"}}]}}"#,
+            r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T10:00:04Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"error[E0425]: cannot find value\n  --> src/lib.rs","is_error":true}]}}"#,
+            r#"{"type":"assistant","sessionId":"c1","timestamp":"2026-11-25T10:00:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/projeto/src/lib.rs"}}]}}"#,
+            r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T10:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"ok"}]}}"#,
+        ].join("\n"));
+        let path = root.join("c1.jsonl");
+        fs::write(&path, &claude).unwrap();
+        assert!(claude.len() as u64 > ACTIVE_TAIL_BYTES);
+        let lines = recent_lines(&path, Agent::ClaudeCode, "c1", Some("/projeto/sub"), &projects);
+        assert_eq!(kinds(&lines), [
+            (Kind::User, "Corrija o teste do mural".to_owned()),
+            (Kind::Agent, "Vou rodar os testes.".to_owned()),
+            (Kind::Tool, "Bash cargo test -p av-core".to_owned()),
+            (Kind::Error, "error[E0425]: cannot find value --> src/lib.rs".to_owned()),
+            (Kind::Tool, "Read /projeto/src/lib.rs".to_owned()),
+        ]);
+        assert_eq!(lines[0].at.unwrap().to_rfc3339(), "2026-11-25T10:00:00+00:00");
+        // Fora dos projetos cadastrados (ou sem pasta), nada é lido.
+        assert!(recent_lines(&path, Agent::ClaudeCode, "c1", Some("/outro"), &projects).is_empty());
+        assert!(recent_lines(&path, Agent::ClaudeCode, "c1", None, &projects).is_empty());
+        assert!(recent_lines(&root.join("nao-existe.jsonl"), Agent::ClaudeCode, "c1", Some("/projeto"), &projects).is_empty());
+        assert_eq!(first_timestamp(&path, Some("/projeto"), &projects).unwrap().to_rfc3339(), "2026-11-25T09:00:00+00:00");
+        assert_eq!(first_timestamp(&path, Some("/outro"), &projects), None);
+
+        // Codex: `shell` com argv, `exec_command`, `apply_patch` (texto) e mensagem de outro agent.
+        let long = "x".repeat(400);
+        let codex = [
+            r#"{"timestamp":"2026-11-25T11:00:00Z","type":"session_meta","payload":{"id":"x1","cwd":"/projeto"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>cwd</environment_context>"},{"type":"input_text","text":"Ajuste o README"}]}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:02Z","type":"response_item","payload":{"type":"reasoning","summary":[]}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:03Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"rg -n mural README.md\"],\"workdir\":\"/projeto\"}","call_id":"call_1"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":"{\"output\":\"12: mural\"}"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:05Z","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"call_2","name":"apply_patch","input":"*** Begin Patch\n*** Update File: README.md\n@@\n-a\n+b\n*** End Patch"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:06Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"cargo fmt\"}","call_id":"call_3"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:07Z","type":"response_item","payload":{"type":"agent_message","author":"/root/eco","recipient":"/root","content":[{"type":"input_text","text":"Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/eco\nPayload:\nPRONTO"}]}}"#,
+            &format!(r#"{{"timestamp":"2026-11-25T11:00:08Z","type":"response_item","payload":{{"type":"message","role":"assistant","content":[{{"type":"output_text","text":"{long}"}}]}}}}"#),
+        ].join("\n");
+        let path = root.join("x1.jsonl");
+        fs::write(&path, &codex).unwrap();
+        let lines = recent_lines(&path, Agent::Codex, "x1", Some("/projeto"), &projects);
+        assert_eq!(kinds(&lines[..4]), [
+            (Kind::Tool, "shell rg -n mural README.md".to_owned()),
+            (Kind::Tool, "apply_patch *** Begin Patch *** Update File: README.md @@ -a +b *** End Patch".to_owned()),
+            (Kind::Tool, "exec_command cargo fmt".to_owned()),
+            (Kind::User, "/root/eco: PRONTO".to_owned()),
+        ]);
+        assert_eq!(lines[4].kind, Kind::Agent);
+        assert_eq!(lines[4].text.chars().count(), ACTIVE_TEXT_CHARS);
+        assert!(lines[4].text.ends_with('…'));
+        assert_eq!(lines.len(), ACTIVE_LINES);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn limites_do_codex_vem_do_ultimo_token_count_da_sessao() {
@@ -941,14 +1439,14 @@ mod tests {
         );
 
         let reader = SessionReader::new(Some(Homes {
-            claude: root.join("claude"),
+            claude: vec![root.join("claude")],
             codex: root.join("codex"),
             omp: root.join("omp"),
         }));
         assert!(reader.conversation(vec!["/projeto".into()], Agent::Omp, "outside-omp").unwrap().is_none());
         assert!(reader.conversation(vec!["/projeto".into()], Agent::Omp, "omp-id").unwrap().is_some());
         assert!(SessionReader::new(None).list(vec!["/projeto".into()]).sessions.is_empty());
-        let homes = |roots| collect_sessions(&root.join("claude"), &root.join("codex"), &root.join("omp"), &Roots::new(roots));
+        let homes = |roots| collect_sessions(&[root.join("claude")], &root.join("codex"), &root.join("omp"), &Roots::new(roots));
         let (none, _) = homes(Vec::new());
         assert!(none.sessions.is_empty());
         let (output, paths) = homes(vec!["/projeto/".into()]);
@@ -1019,7 +1517,7 @@ mod tests {
 {"type":"message","message":{"role":"user","content":"migração fora do projeto"}}"#,
         );
         let reader = SessionReader::new(Some(Homes {
-            claude: root.join("claude"),
+            claude: vec![root.join("claude")],
             codex: root.join("codex"),
             omp: root.join("omp"),
         }));
@@ -1059,5 +1557,32 @@ mod tests {
         assert!(out.starts_with('…') && out.ends_with('…'));
         assert!(out.contains("\u{2}alvo\u{3}"));
         assert_eq!(out.chars().count(), 1 + SNIPPET_BEFORE + SNIPPET_AFTER + 2 + 1);
+    }
+}
+
+#[cfg(test)]
+mod contas_claude {
+    use super::*;
+
+    #[test]
+    fn conta_vem_da_pasta_acima_de_projects() {
+        assert_eq!(claude_account(Path::new("/home/u/.claude")), "claude");
+        assert_eq!(claude_account(Path::new("/home/u/.claude-work")), "claude-work");
+        let sub = Path::new("/home/u/.claude-work/projects/-home-u-proj/sess/subagents/agent-1.jsonl");
+        assert_eq!(claude_account_of(sub).as_deref(), Some("claude-work"));
+        assert_eq!(claude_account_of(Path::new("/home/u/.claude/projects/-p/s.jsonl")).as_deref(), Some("claude"));
+        assert_eq!(claude_account_of(Path::new("/tmp/solto.jsonl")), None);
+    }
+
+    #[test]
+    fn descobre_as_pastas_do_claude_sem_repetir_a_principal() {
+        let home = std::env::temp_dir().join(format!("av-homes-{}", uuid::Uuid::new_v4()));
+        for dir in [".claude/projects", ".claude-work/projects", ".claude-vazia", ".claudex/projects"] {
+            std::fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        let found = discover_claude_homes(&home);
+        assert_eq!(found, [home.join(".claude"), home.join(".claude-work")]);
+        // Com CLAUDE_CONFIG_DIR=~/.claude-work, ela vem primeiro e a ~/.claude continua na lista.
+        assert_eq!(claude_homes(home.join(".claude-work"), found), [home.join(".claude-work"), home.join(".claude")]);
     }
 }

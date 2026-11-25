@@ -29,8 +29,12 @@ import {
   type TaskSpec,
   type UsageSource,
 } from "@/api";
+import { COMMS_KEY } from "@/lib/comms";
+import { invalidateSessions } from "@/lib/session-sync";
+import { useUserSettings } from "@/lib/settings-context";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
-import type { AgentLimits, LabelRule } from "@/api";
+import { upsertLimits } from "@/lib/limits";
+import type { AgentLimits, ClaudeAccountsSetting, LabelRule } from "@/api";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -73,6 +77,8 @@ export const keys = {
   /** Árvore de delegação, pela tarefa raiz. */
   tree: (root: string) => ["tree", root] as const,
   limits: ["limits"] as const,
+  /** Subtarefas recentes, para o quadro saber quais cartões têm subtarefas sem carregá-las nas colunas. */
+  boardSubtasks: ["board-subtasks"] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -131,8 +137,17 @@ export function useTask(id: string) {
   });
 }
 
-export function useTaskCounts() {
-  return useQuery({ queryKey: keys.counts, queryFn: () => api.taskCounts() });
+/**
+ * Contagens do topo e da lateral: só as tarefas principais, a menos que `countSubtasks` peça todas.
+ * Fora do `UserSettingsContext` (o shell do app), quem chama passa a preferência.
+ */
+export function useTaskCounts(countSubtasks?: boolean) {
+  const fromContext = useUserSettings().countSubtasks;
+  const roots = !(countSubtasks ?? fromContext);
+  return useQuery({
+    queryKey: [...keys.counts, { roots }],
+    queryFn: () => api.taskCounts(roots ? { roots: true } : {}),
+  });
 }
 
 /** Uma coluna do quadro, paginada e filtrada pelo daemon. */
@@ -147,6 +162,18 @@ export function useBoardColumn(filter: BoardFilter, column: Column, pageSize = B
     getNextPageParam: (last, pages) =>
       last.more ? pages.findLast((p) => p.tasks.length > 0)?.tasks.at(-1)?.id : undefined,
     select: flatten,
+  });
+}
+
+/** Quantas subtarefas recentes o quadro lê para achar as mães (o resto aparece ao passar o mouse). */
+const BOARD_SUBTASKS = 200;
+
+/** Subtarefas recentes (`roots=false`); daemon antigo traz todas, e quem usa olha só as que têm pai. */
+export function useBoardSubtasks(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.boardSubtasks,
+    queryFn: () => api.tasks(BOARD_SUBTASKS, undefined, { roots: false }),
+    enabled,
   });
 }
 
@@ -353,11 +380,18 @@ function upsertTask(qc: QueryClient, task: Task) {
   });
   qc.setQueryData(keys.task(task.id), task);
   // Subtarefa nova ou que mudou: quem mostra a árvore relê.
-  if (task.root_id) void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
+  if (task.root_id) {
+    void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
+    // A comunicação das tarefas vem da árvore de delegação: muda junto com ela.
+    void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+  }
   // Etiquetas mudaram: a contagem das colunas filtradas por etiqueta e a lista de etiquetas mudam junto.
   const relabeled = !!before && (before.labels ?? []).join("\n") !== (task.labels ?? []).join("\n");
   if (relabeled) void qc.invalidateQueries({ queryKey: keys.labels });
   syncBoard(qc, task, !before || columnOf(before) !== columnOf(task) || relabeled);
+  if (task.parent_id) {
+    qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
+  }
   void qc.invalidateQueries({ queryKey: keys.counts });
   // Uma tarefa que terminou provavelmente mexeu nos arquivos.
   if (isTerminal(task.status)) {
@@ -376,6 +410,7 @@ function removeTask(qc: QueryClient, id: string) {
   );
   qc.setQueryData(keys.task(id), null);
   qc.setQueryData<Task[]>(keys.chats, (old) => old?.filter((t) => t.id !== id));
+  qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old?.filter((t) => t.id !== id));
   for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
     if (data) qc.setQueryData(key, withoutTask(data, id));
   }
@@ -504,8 +539,9 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });
         else if (bus.kind === "limits_updated") {
           qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
-            list ? [...list.filter((l) => l.agent !== bus.data.agent), bus.data] : list);
+            list ? upsertLimits(list, bus.data) : list);
         }
+        else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
         else void qc.invalidateQueries();
       };
@@ -661,8 +697,8 @@ export function useRunTemplate() {
 export function useContinueSession() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ agent, sessionId, prompt, autonomy }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy }) =>
-      api.continueSession(agent, sessionId, { prompt, autonomy }),
+    mutationFn: ({ agent, sessionId, prompt, autonomy, chat }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy; chat: boolean }) =>
+      api.continueSession(agent, sessionId, { prompt, autonomy, chat }),
     onSuccess: (task) => addTask(qc, task),
   });
 }
@@ -797,6 +833,35 @@ export function useRemoveProject() {
 }
 
 export { upsertTask };
+
+/** Contas do Claude Code em uso (pastas de configuração), guardadas no daemon. */
+export function useClaudeAccounts() {
+  return useQuery({ queryKey: ["claude-accounts"], queryFn: () => api.claudeAccounts() });
+}
+
+/** Troca as contas: a lista de agents (Delegar), os limites, as sessões e o uso mudam junto. */
+export function useSetClaudeAccounts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (setting: ClaudeAccountsSetting) => api.setClaudeAccounts(setting),
+    onSuccess: (accounts) => {
+      qc.setQueryData(["claude-accounts"], accounts);
+      // As sessões da conta que saiu somem do índice já; as da conta nova chegam pela releitura.
+      for (const key of ["agents", "limits", "system", "usage", "hour-activity", "tool-usage", "session-stats", "session-stat", "local-sessions", "active-sessions", "comms"]) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
+    },
+  });
+}
+
+/** Liga ou desliga o repasse dos limites do plano pelo statusline de uma conta do Claude Code. */
+export function useSetClaudeStatusline() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ account, on }: { account: string; on: boolean }) => api.setClaudeStatusline(account, on),
+    onSuccess: (accounts) => qc.setQueryData(["claude-accounts"], accounts),
+  });
+}
 
 /** Regras de etiqueta automática, guardadas no daemon. */
 export function useLabelRules() {

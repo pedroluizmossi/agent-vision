@@ -107,7 +107,7 @@ test("revisa o diff da worktree e mescla só depois de confirmar", async () => {
     .spyOn(api, "mergeWorktree")
     .mockResolvedValue({ ...task, worktree: { ...worktree, state: "merged", commit: "def" } });
   renderApp();
-  await screen.findByRole("heading", { name: "implementador" });
+  await screen.findByRole("heading", { name: "troque o título" });
   expect(screen.getByText("av/av-11111111")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Revisar mudanças" }));
@@ -141,7 +141,7 @@ test("comentários por linha no diff viram uma mensagem para o agent", async () 
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   const send = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...task, status: "queued" });
   renderApp();
-  await screen.findByRole("heading", { name: "implementador" });
+  await screen.findByRole("heading", { name: "troque o título" });
   fireEvent.click(screen.getByRole("button", { name: "Revisar mudanças" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" }));
   // A linha 1 aparece duas vezes: removida (arquivo antigo) e adicionada (arquivo novo).
@@ -195,7 +195,7 @@ test("avisa pelo sistema quando a tarefa termina com a janela fora de foco", asy
   vi.spyOn(api, "tasks").mockResolvedValue([running]);
   vi.spyOn(api, "task").mockResolvedValue(running);
   renderApp();
-  await screen.findByRole("heading", { name: "implementador" });
+  await screen.findByRole("heading", { name: "troque o título" });
   await screen.findByText("conectado");
   const send = (data: Task) => act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data }) }));
 

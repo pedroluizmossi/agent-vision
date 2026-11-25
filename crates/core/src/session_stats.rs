@@ -26,6 +26,9 @@ pub struct ParseState {
     /// Plano da assinatura, quando a CLI informa (Codex).
     #[serde(default)]
     pub plan: Option<String>,
+    /// Comunicação entre agents: o que espera a outra metade num trecho seguinte.
+    #[serde(default)]
+    pub comms: crate::comms::CommsState,
 }
 
 /// Soma de uma sessão numa hora (UTC) e num modelo.
@@ -68,6 +71,10 @@ fn codex_tool(kind: &str, name: Option<&str>) -> String {
     }
 }
 
+/// Agent e conta de uma leitura de limite: a conta separa as pastas do Claude Code
+/// ([`crate::sessions::claude_account_of`]); `None` nas outras CLIs.
+pub type LimitKey = (AgentKind, Option<String>);
+
 /// Limites do plano vistos numa sessão.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitReading {
@@ -83,6 +90,8 @@ pub struct Parsed {
     pub limits: Option<LimitReading>,
     /// Linhas lidas e as que nenhum parser reconheceu (ver [`crate::formats`]).
     pub tally: crate::formats::Tally,
+    /// Subagentes e mensagens entre agents vistos no trecho (ver [`crate::comms`]).
+    pub comms: Vec<crate::comms::CommsEvent>,
 }
 
 impl Parsed {
@@ -215,6 +224,7 @@ pub fn parse_lines(agent: AgentKind, text: &str, state: &mut ParseState) -> Pars
     for line in text.lines() {
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
         let at = timestamp(&row);
+        crate::comms::extract(agent, &row, at, &mut state.comms, &mut out.comms);
         let (unhandled, ignored) = match agent {
             AgentKind::ClaudeCode => (claude_row(&row, at, state, &mut out), CLAUDE_IGNORED),
             AgentKind::Codex => (codex_row(&row, at, state, &mut out), CODEX_IGNORED),
@@ -424,15 +434,52 @@ pub struct ActiveSession {
     pub cwd: Option<String>,
     pub title: Option<String>,
     pub last_event_at: DateTime<Utc>,
+    /// Último modelo usado na sessão (pelo índice).
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Primeiro evento da sessão (pelo índice).
+    #[serde(default)]
+    pub started_at: Option<DateTime<Utc>>,
+    /// Até [`crate::sessions::ACTIVE_LINES`] últimas linhas da conversa, em ordem cronológica.
+    #[serde(default)]
+    pub recent: Vec<ActiveLine>,
+    /// Tarefa do av dona da sessão ([`crate::Store::session_task_ids`]).
+    #[serde(default)]
+    pub task_id: Option<String>,
+    /// Arquivo da sessão, para ler as últimas linhas; não sai na API.
+    #[serde(skip)]
+    pub path: Option<String>,
+}
+
+/// Tipo de uma linha recente de uma sessão ativa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActiveLineKind {
+    User,
+    Agent,
+    Tool,
+    Error,
+}
+
+/// Linha recente de uma sessão ativa: texto curto, numa linha só.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActiveLine {
+    pub kind: ActiveLineKind,
+    pub text: String,
+    #[serde(default)]
+    pub at: Option<DateTime<Utc>>,
 }
 
 /// Resultado de uma passada do indexador (`POST /api/sessions/scan`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ScanReport {
     /// Sessões dentro dos projetos que o indexador olhou.
     pub files: usize,
     /// Sessões com conteúdo novo nesta passada.
     pub updated: usize,
+    /// Quais sessões ganharam conteúdo (o aviso [`crate::BusMessage::SessionsChanged`]); não sai na API.
+    #[serde(skip)]
+    pub changed: Vec<crate::model::SessionRef>,
 }
 
 /// Maior trecho lido de uma vez; arquivos grandes são lidos em vários.
@@ -447,42 +494,104 @@ pub fn scan(
     homes: &crate::sessions::Homes,
     projects: Vec<String>,
     task_sessions: &std::collections::HashSet<String>,
-) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+    let sessions = crate::sessions::indexable_sessions(homes, projects);
+    let parents: HashMap<(AgentKind, &str), &str> = sessions
+        .iter()
+        .filter_map(|s| Some(((s.agent, s.id.as_str()), s.parent.as_deref()?)))
+        .collect();
+    let roots: Vec<Option<String>> = sessions.iter().map(|s| root_of(&parents, s.agent, s.parent.as_deref())).collect();
+    index(store, sessions.into_iter().zip(roots), task_sessions)
+}
+
+/// Passada curta do laço quente: só as sessões já indexadas com o arquivo mexido a partir de
+/// `since_mtime` e as filhas delas ([`crate::Store::hot_session_files`]). Faz um `stat` de cada uma e
+/// relê (pelo mesmo caminho do [`scan`]) só as que mudaram de tamanho ou horário; `task_sessions` só
+/// é chamado quando alguma mudou. Sessão nova fica para a passada completa, que acha os arquivos.
+#[allow(clippy::type_complexity)]
+pub fn scan_hot(
+    store: &crate::Store,
+    projects: &[String],
+    since_mtime: i64,
+    task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
+) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+    let in_projects = |cwd: Option<&str>| cwd.is_none_or(|c| projects.iter().any(|p| std::path::Path::new(c).starts_with(p)));
+    let changed: Vec<_> = store
+        .hot_session_files(since_mtime)?
+        .into_iter()
+        .filter(|f| in_projects(f.cwd.as_deref()))
+        .filter(|f| std::fs::metadata(&f.path).is_ok_and(|m| m.len() != f.size || mtime_secs(&m) != f.mtime))
+        .collect();
+    if changed.is_empty() {
+        return Ok(Default::default());
+    }
+    let task_sessions = task_sessions()?;
+    let sessions = changed.into_iter().map(|f| {
+        let session = crate::sessions::IndexableSession { agent: f.agent, id: f.id, path: f.path, cwd: f.cwd, title: f.title, parent: f.parent };
+        (session, f.root)
+    });
+    index(store, sessions, &task_sessions)
+}
+
+/// Horário de modificação em segundos desde a época (0 quando o sistema não informa).
+fn mtime_secs(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Lê o que cada sessão (com a raiz dela) ganhou desde a última leitura e grava.
+#[allow(clippy::type_complexity)]
+fn index(
+    store: &crate::Store,
+    sessions: impl IntoIterator<Item = (crate::sessions::IndexableSession, Option<String>)>,
+    task_sessions: &std::collections::HashSet<String>,
+) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     use std::io::{Read, Seek, SeekFrom};
 
     let mut report = ScanReport::default();
-    let mut limits: HashMap<AgentKind, LimitReading> = HashMap::new();
+    let mut limits: HashMap<LimitKey, LimitReading> = HashMap::new();
     let mut tallies: HashMap<AgentKind, crate::formats::Tally> = HashMap::new();
-    for session in crate::sessions::indexable_sessions(homes, projects) {
+    for (session, root) in sessions {
         report.files += 1;
         let Ok(meta) = std::fs::metadata(&session.path) else { continue };
         let size = meta.len();
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs() as i64);
+        let mtime = mtime_secs(&meta);
         let path = session.path.display().to_string();
-        let skipped = task_sessions.contains(&session.id);
+        // O subagente (e o neto) de uma tarefa do av já conta na tarefa, como ela.
+        let skipped = [Some(&session.id), session.parent.as_ref(), root.as_ref()]
+            .into_iter()
+            .any(|id| id.is_some_and(|id| task_sessions.contains(id)));
+        let parent = session.parent.clone();
         let previous = store.session_file(session.agent, &session.id)?;
-        if previous.as_ref().is_some_and(|p| p.path == path && p.size == size && p.mtime == mtime && p.skipped == skipped) {
+        let unchanged = |p: &SessionFile| p.path == path && p.size == size && p.mtime == mtime && p.skipped == skipped && p.parent == parent;
+        if previous.as_ref().is_some_and(|p| unchanged(p) && p.root == root) {
             continue;
         }
+        // Só a raiz mudou (o pai apareceu ou sumiu da lista): regrava a linha sem reler o arquivo.
+        let root_only = previous.as_ref().is_some_and(unchanged);
         let (cwd, title) = (session.cwd.as_deref(), session.title.as_deref());
         if skipped {
-            let file = SessionFile { path, size, mtime, offset: size, state: ParseState::default(), skipped: true };
-            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, true, &HashMap::new())?;
+            let file = SessionFile { path, size, mtime, offset: size, state: ParseState::default(), skipped: true, parent, root };
+            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, true, &HashMap::new(), &[])?;
             continue;
         }
-        let mut reset = previous.as_ref().is_none_or(|p| p.path != path || p.skipped || size < p.offset);
+        let mut reset = previous.as_ref().is_none_or(|p| p.path != path || p.skipped || size < p.offset || p.parent != parent);
         let mut file = match previous {
-            Some(p) if !reset => SessionFile { size, mtime, ..p },
-            _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped: false },
+            Some(p) if !reset => SessionFile { size, mtime, root, ..p },
+            _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped: false, parent: parent.clone(), root },
         };
+        // Os arquivos ao lado do transcript de um filho (o `.meta.json` do Claude) mudam junto com
+        // ele; relidos a cada mudança (a chave única de `child_of` em `comms_events` evita repetir).
+        let mut sidecar = parent.as_deref().map(|p| crate::comms::sidecar(session.agent, &session.path, p)).unwrap_or_default();
+        // Arquivo novo (ou relido do zero) e os arquivos ao lado mudam o que as telas mostram mesmo sem linha nova.
+        let news = reset || !sidecar.is_empty();
         let mut handle = std::fs::File::open(&session.path)?;
         handle.seek(SeekFrom::Start(file.offset))?;
         let mut pending: Vec<u8> = Vec::new();
         let mut buf = vec![0; CHUNK_BYTES];
+        let mut saved = false;
         loop {
             let read = handle.read(&mut buf)?;
             if read == 0 {
@@ -496,24 +605,48 @@ pub fn scan(
             let mut parsed = parse_lines(session.agent, &text, &mut file.state);
             tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
             file.offset += (end + 1) as u64;
-            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets)?;
+            sidecar.append(&mut parsed.comms);
+            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets, &sidecar)?;
+            sidecar.clear();
             reset = false;
-            if let Some(reading) = parsed.limits
-                && limits.get(&session.agent).is_none_or(|old| old.at < reading.at)
-            {
-                limits.insert(session.agent, reading);
+            saved = true;
+            if let Some(reading) = parsed.limits {
+                let account = (session.agent == AgentKind::ClaudeCode).then(|| crate::sessions::claude_account_of(&session.path)).flatten();
+                let key = (session.agent, account);
+                if limits.get(&key).is_none_or(|old| old.at < reading.at) {
+                    limits.insert(key, reading);
+                }
             }
         }
-        if reset {
-            // Nada completo para ler ainda; registra o arquivo para não começar de novo.
-            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, true, &HashMap::new())?;
+        if reset || !sidecar.is_empty() || (root_only && !saved) {
+            // Nada completo para ler ainda; registra o arquivo para não começar de novo (ou a raiz nova).
+            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &HashMap::new(), &sidecar)?;
         }
         report.updated += 1;
+        // Só a raiz trocou ou só chegou um pedaço de linha: não há o que avisar.
+        if saved || news {
+            report.changed.push(crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: file.root.clone() });
+        }
     }
     Ok((report, limits, tallies))
 }
 
 use crate::store::SessionFile;
+
+/// Raiz de uma sessão filha: sobe pelos pais da passada até o ancestral mais alto conhecido (um pai
+/// fora da lista para a subida nele). `None` quando a sessão não tem pai; num ciclo, fica no pai.
+fn root_of(parents: &HashMap<(AgentKind, &str), &str>, agent: AgentKind, parent: Option<&str>) -> Option<String> {
+    let first = parent?;
+    let mut top = first;
+    let mut seen = std::collections::HashSet::from([first]);
+    while let Some(&up) = parents.get(&(agent, top)) {
+        if !seen.insert(up) {
+            return Some(first.to_owned());
+        }
+        top = up;
+    }
+    Some(top.to_owned())
+}
 
 #[cfg(test)]
 mod tests {
@@ -602,6 +735,150 @@ mod tests {
         assert_eq!(bucket.tokens, TokenUsage { input: 35747, output: 145, cached: 18787, cache_write: 16958 });
         assert_eq!((bucket.tool_calls, bucket.tool_errors), (1, 1));
         assert_eq!(bucket.tools, HashMap::from([("read".to_owned(), 1)]));
+    }
+
+    /// Pasta `~/.claude` falsa com o projeto `/av-comms/proj`: a sessão A cria um subagente e manda
+    /// uma mensagem para a sessão B, que a recebe no meio do turno e lê.
+    fn claude_home() -> (std::path::PathBuf, crate::sessions::Homes) {
+        let root = std::env::temp_dir().join(format!("av-comms-scan-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("claude/projects/-av-comms-proj");
+        std::fs::create_dir_all(dir.join("aaaa/subagents")).unwrap();
+        let row = |session: &str, rest: &str| format!(r#"{{"sessionId":"{session}","cwd":"/av-comms/proj",{rest}}}"#);
+        let a = [
+            row("aaaa", r#""type":"user","timestamp":"2026-11-25T01:00:00Z","message":{"role":"user","content":"coordene"}"#),
+            row("aaaa", r#""type":"assistant","timestamp":"2026-11-25T01:00:01Z","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_spawn","name":"Agent","input":{"description":"Ler docs","subagent_type":"web-fetch","prompt":"Leia a página."}}],"usage":{"input_tokens":10,"output_tokens":5}}"#),
+            row("aaaa", r#""type":"assistant","timestamp":"2026-11-25T01:00:02Z","message":{"id":"m2","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_send","name":"SendMessage","input":{"to":"sessao-b","message":"Pode revisar?"}}],"usage":{"input_tokens":10,"output_tokens":5}}"#),
+            row("aaaa", r#""type":"user","timestamp":"2026-11-25T01:00:03Z","message":{"role":"user","content":[{"tool_use_id":"toolu_send","type":"tool_result","content":[{"type":"text","text":"{\"success\":true,\"msg_id\":\"msg-1\"}"}]}]},"toolUseResult":{"success":true,"msg_id":"msg-1"}"#),
+        ];
+        std::fs::write(dir.join("aaaa.jsonl"), a.join("\n") + "\n").unwrap();
+        let child = [
+            r#"{"sessionId":"aaaa","agentId":"a1b2","isSidechain":true,"type":"user","timestamp":"2026-11-25T01:00:01Z","message":{"role":"user","content":"Leia a página."}}"#,
+            r#"{"sessionId":"aaaa","agentId":"a1b2","isSidechain":true,"type":"assistant","timestamp":"2026-11-25T01:00:05Z","message":{"id":"s1","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":100,"output_tokens":50}}}"#,
+        ];
+        std::fs::write(dir.join("aaaa/subagents/agent-a1b2.jsonl"), child.join("\n") + "\n").unwrap();
+        std::fs::write(
+            dir.join("aaaa/subagents/agent-a1b2.meta.json"),
+            r#"{"agentType":"web-fetch","description":"Ler docs","toolUseId":"toolu_spawn","spawnDepth":1,"finished":true}"#,
+        )
+        .unwrap();
+        let envelope = r#"<cross-session-message from=\"uds:/x.sock\" from-name=\"sessao-a\" from-mode=\"prompting\">\nPode revisar?\n</cross-session-message>"#;
+        let b = [
+            row("bbbb", r#""type":"user","timestamp":"2026-11-25T00:59:00Z","message":{"role":"user","content":"revise"}"#),
+            row("bbbb", &format!(r#""type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T01:00:02.500Z","content":"{envelope}""#)),
+            row("bbbb", &format!(r#""type":"attachment","timestamp":"2026-11-25T01:00:02.600Z","attachment":{{"type":"queued_command","prompt":"{envelope}","delivery_id":"d-1","origin":{{"kind":"peer","msg_id":"msg-1","name":"sessao-a","body":"Pode revisar?"}}}}"#)),
+            row("bbbb", r#""type":"queue-operation","operation":"remove","timestamp":"2026-11-25T01:00:04Z","reason":"absorbed_mid_turn","deliveryId":"d-1""#),
+        ];
+        std::fs::write(dir.join("bbbb.jsonl"), b.join("\n") + "\n").unwrap();
+        let homes = crate::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
+        (root, homes)
+    }
+
+    #[test]
+    fn scan_liga_subagente_e_mensagem_entre_sessoes_do_claude() {
+        use crate::comms::{Confidence, MessageStatus, NodeRef};
+        let (root, homes) = claude_home();
+        let store = crate::Store::in_memory().unwrap();
+        let projects = vec!["/av-comms/proj".to_owned()];
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
+        // Duas sessões e o subagente, que a lista de sessões não mostra.
+        assert_eq!(report.files, 3);
+
+        let a = crate::comms::session_view(&store, AgentKind::ClaudeCode, "aaaa").unwrap();
+        let [child] = &a.children[..] else { panic!("{:?}", a.children) };
+        assert_eq!(child.child, Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: "a1b2".into() }));
+        assert_eq!((child.confidence, child.label.as_deref(), child.prompt.as_deref()), (Confidence::Exact, Some("Ler docs"), Some("Leia a página.")));
+        let [sent] = &a.messages[..] else { panic!("{:?}", a.messages) };
+        assert_eq!(sent.to, Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: "bbbb".into() }));
+        assert_eq!((sent.status, sent.confidence), (MessageStatus::Read, Confidence::Exact));
+        assert_eq!(sent.sent_at.unwrap().to_rfc3339(), "2026-11-25T01:00:02+00:00");
+        assert_eq!(sent.delivered_at.unwrap().to_rfc3339(), "2026-11-25T01:00:02.500+00:00");
+        assert_eq!(sent.read_at.unwrap().to_rfc3339(), "2026-11-25T01:00:04+00:00");
+
+        let b = crate::comms::session_view(&store, AgentKind::ClaudeCode, "bbbb").unwrap();
+        let [got] = &b.messages[..] else { panic!("{:?}", b.messages) };
+        assert_eq!((got.id.as_str(), got.from.clone(), got.status), ("msg-1", Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: "aaaa".into() }), MessageStatus::Read));
+
+        let sub = crate::comms::session_view(&store, AgentKind::ClaudeCode, "a1b2").unwrap();
+        assert_eq!(sub.parents[0].parent, NodeRef::Session { agent: AgentKind::ClaudeCode, id: "aaaa".into() });
+        let tree = crate::comms::session_tree(&store, AgentKind::ClaudeCode, "a1b2").unwrap();
+        assert_eq!(tree.root, NodeRef::Session { agent: AgentKind::ClaudeCode, id: "aaaa".into() });
+        assert_eq!(tree.nodes.len(), 2);
+
+        // O uso do subagente soma na sessão que o criou, e ele não conta como outra sessão.
+        let stats = store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap();
+        let tokens: u64 = stats.iter().map(|r| r.tokens.input).sum();
+        assert_eq!(tokens, 120);
+        assert!(stats.iter().any(|r| r.model == "claude-haiku-5-5"));
+        let usage = store.session_usage("2026-11-24T00:00:00Z".parse().unwrap(), 0).unwrap();
+        let sessions: u64 = usage.iter().map(|r| r.sessions).sum();
+        assert_eq!(sessions, 2, "aaaa conta uma vez em cada modelo e bbbb não tem uso: {usage:?}");
+        let active = store.recent_session_files(0).unwrap();
+        assert!(active.iter().all(|s| s.id != "a1b2"));
+        // Modelo e começo vêm do índice (o primeiro balde de uso: a primeira resposta); o modelo é o
+        // último da própria sessão, não o do subagente.
+        let a = active.iter().find(|s| s.id == "aaaa").unwrap();
+        assert_eq!(a.model.as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(a.started_at.unwrap().to_rfc3339(), "2026-11-25T01:00:01+00:00");
+        assert!(a.path.as_deref().is_some_and(|p| p.ends_with("aaaa.jsonl")));
+        let b = active.iter().find(|s| s.id == "bbbb").unwrap();
+        assert_eq!((b.model.as_deref(), b.started_at), (None, None), "bbbb não tem uso indexado");
+
+        // Uma segunda passada sem mudanças não repete nada.
+        scan(&store, &homes, projects, &Default::default()).unwrap();
+        assert_eq!(crate::comms::session_view(&store, AgentKind::ClaudeCode, "aaaa").unwrap().messages.len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn passada_avisa_so_as_sessoes_que_mudaram_e_o_laco_quente_ve_a_mudanca() {
+        use crate::model::SessionRef;
+        let (root, homes) = claude_home();
+        let store = crate::Store::in_memory().unwrap();
+        let projects = vec!["/av-comms/proj".to_owned()];
+        let tasks = std::collections::HashSet::new();
+        let sref = |id: &str, root: Option<&str>| SessionRef { agent: AgentKind::ClaudeCode, id: id.into(), root: root.map(Into::into) };
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &tasks).unwrap();
+        let mut changed = report.changed.clone();
+        changed.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(changed, [sref("a1b2", Some("aaaa")), sref("aaaa", None), sref("bbbb", None)]);
+        // Sem mudança: a passada completa e o laço quente não avisam nada (nem leem a lista de tarefas).
+        assert!(scan(&store, &homes, projects.clone(), &tasks).unwrap().0.changed.is_empty());
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || panic!("nada mudou")).unwrap();
+        assert_eq!((hot.updated, hot.changed.len()), (0, 0));
+
+        // O subagente ganha uma resposta: o laço quente relê só ele e avisa com a raiz.
+        let child = root.join("claude/projects/-av-comms-proj/aaaa/subagents/agent-a1b2.jsonl");
+        let mut file = std::fs::OpenOptions::new().append(true).open(&child).unwrap();
+        std::io::Write::write_all(&mut file, br#"{"sessionId":"aaaa","agentId":"a1b2","isSidechain":true,"type":"assistant","timestamp":"2026-11-25T01:00:09Z","message":{"id":"s2","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":7,"output_tokens":1}}}"#).unwrap();
+        std::io::Write::write_all(&mut file, b"\n").unwrap();
+        drop(file);
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
+        assert_eq!(hot.changed, [sref("a1b2", Some("aaaa"))]);
+        let tokens: u64 = store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap().iter().map(|r| r.tokens.input).sum();
+        assert_eq!(tokens, 127, "a linha nova soma no pai");
+        // A passada completa não relê o que o laço quente já leu.
+        assert!(scan(&store, &homes, projects.clone(), &tasks).unwrap().0.changed.is_empty());
+        // Fora da janela (arquivos mexidos antes de `since`) ou de um projeto, o laço quente nem olha.
+        assert_eq!(store.hot_session_files(i64::MAX).unwrap(), []);
+        // A sessão principal ganha só um pedaço de linha (a CLI ainda está escrevendo).
+        let main = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
+        std::fs::OpenOptions::new().append(true).open(&main).unwrap().set_len(std::fs::metadata(&main).unwrap().len() + 1).unwrap();
+        let (hot, _, _) = scan_hot(&store, &["/outro".to_owned()], 0, || panic!("fora dos projetos")).unwrap();
+        assert!(hot.changed.is_empty());
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
+        assert_eq!((hot.updated, hot.changed.len()), (1, 0), "um pedaço de linha não vira aviso");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn subagente_de_tarefa_do_av_fica_de_fora_como_a_tarefa() {
+        let (root, homes) = claude_home();
+        let store = crate::Store::in_memory().unwrap();
+        let tasks = std::collections::HashSet::from(["aaaa".to_owned()]);
+        scan(&store, &homes, vec!["/av-comms/proj".to_owned()], &tasks).unwrap();
+        assert!(store.session_file(AgentKind::ClaudeCode, "a1b2").unwrap().unwrap().skipped);
+        assert!(store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     fn unknown(parsed: &Parsed) -> Vec<(&str, u64)> {

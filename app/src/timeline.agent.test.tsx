@@ -92,7 +92,7 @@ function renderApp() {
 }
 
 async function openTimeline() {
-  await screen.findByRole("heading", { name: "corretor" });
+  await screen.findByRole("heading", { name: "corrija o teste" });
   const view = screen.getByRole("radiogroup", { name: "Visualização da tarefa" });
   await act(async () => {
     fireEvent.click(within(view).getByRole("radio", { name: "Linha do tempo" }));
@@ -142,7 +142,7 @@ test("a linha do tempo mostra os passos, a duração de cada um e o resumo por f
 
 test("um agent alterna para a linha do tempo pelos controles nomeados", async () => {
   renderApp();
-  await screen.findByRole("heading", { name: "corretor" });
+  await screen.findByRole("heading", { name: "corrija o teste" });
   const labels = agent.snapshot().map((entry) => entry.label);
   expect(labels).toContain("Visualização da tarefa");
 

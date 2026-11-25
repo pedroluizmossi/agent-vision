@@ -4,9 +4,9 @@ import { GaugeIcon } from "lucide-react";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/react/meter";
 import { AGENT_LABEL, type AgentKind, type AgentLimits } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
-import { useLimits } from "@/lib/daemon";
+import { useAgents, useLimits } from "@/lib/daemon";
 import { dateTime, relative, timeOfDay } from "@/lib/format";
-import { limitAlert, limitView, type LimitView } from "@/lib/limits";
+import { accountLabel, limitAlert, limitView, type LimitView } from "@/lib/limits";
 import { useUserSettings } from "@/lib/settings-context";
 import { useNow } from "@/hooks/use-now";
 import { BrandDot } from "./StatusBadge";
@@ -30,6 +30,9 @@ export function UsageLimitsPanel() {
   const limits = useLimits();
   const now = useNow(60_000);
   const list = limits.data ?? [];
+  // Apelidos das contas do Claude Code (Configurações → Contas).
+  const agents = useAgents().data;
+  const labels = new Map((agents?.find((a) => a.kind === "claude_code")?.accounts ?? []).flatMap((a) => (a.label ? [[a.name, a.label] as const] : [])));
   return (
     <section aria-label={t("limits.title")} className="min-w-0">
       <h2 className="text-sm font-semibold">{t("limits.title")}</h2>
@@ -44,7 +47,7 @@ export function UsageLimitsPanel() {
       ) : (
         <ul className="mt-2 flex flex-col gap-1.5">
           {list.map((entry) => (
-            <AgentLimitsRow key={entry.agent} entry={entry} now={now} />
+            <AgentLimitsRow key={`${entry.agent}:${entry.account ?? ""}`} entry={entry} account={accountLabel(list, entry, labels)} now={now} />
           ))}
         </ul>
       )}
@@ -52,15 +55,16 @@ export function UsageLimitsPanel() {
   );
 }
 
-function AgentLimitsRow({ entry, now }: { entry: AgentLimits; now: number }) {
+function AgentLimitsRow({ entry, account, now }: { entry: AgentLimits; account: string | null; now: number }) {
   const { t } = useTranslation();
   const warn = Number(useUserSettings().limitWarnPercent);
   const label = AGENT_LABEL[entry.agent];
   return (
-    <li aria-label={label} className="border-line flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm">
+    <li aria-label={account ? `${label} · ${account}` : label} className="border-line flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm">
       <div className="flex min-w-0 items-center gap-2">
         <BrandDot brand={AGENT_BRAND[entry.agent]} />
         <span className="min-w-0 truncate font-medium">{label}</span>
+        {account && <span className="text-muted-fg min-w-0 truncate text-xs">{account}</span>}
         {entry.plan && <span className="text-muted-fg shrink-0 text-xs">{t("limits.plan", { plan: entry.plan })}</span>}
         <span className="text-muted-fg ml-auto shrink-0 text-xs">
           {t("limits.updated", { when: relative(entry.updated_at, now) })}

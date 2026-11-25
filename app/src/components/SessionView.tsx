@@ -1,8 +1,13 @@
-import { useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import type { Project } from "@/api";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { Separator } from "@ui-sdk/react/separator";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useStickToBottom } from "@/hooks/use-stick-to-bottom";
+import { CommsPanel } from "@/components/CommsPanel";
+import type { AgentKind, Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { OpenTerminalButton } from "@/components/OpenTerminalButton";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
@@ -10,8 +15,9 @@ import { SessionExport } from "@/components/SessionExport";
 import { SessionStatsPanel } from "@/components/SessionStats";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
+import { agentLinks, useCommsView } from "@/lib/comms";
 import { useProjects } from "@/lib/daemon";
-import { useProjectSessions, useSessionConversation } from "@/lib/sessions";
+import { useLocalSession, useSessionConversation } from "@/lib/sessions";
 
 /** Projeto cadastrado que contém `cwd` (o mais específico, se houver projetos aninhados). */
 export function projectOfDir(projects: Project[] | undefined, cwd: string | null) {
@@ -20,10 +26,12 @@ export function projectOfDir(projects: Project[] | undefined, cwd: string | null
   return projects.filter((p) => inside(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
 }
 
+type SessionViewMode = "conversation" | "comms";
+
 export function SessionView({ agent, sessionId }: { agent: string; sessionId: string }) {
   const { t, i18n } = useTranslation();
-  const list = useProjectSessions();
-  const session = list.data?.sessions.find((item) => item.id === sessionId && item.agent === agent);
+  const found = useLocalSession(agent as AgentKind, sessionId);
+  const { list, session } = found;
   const conversation = useSessionConversation(session);
   const projects = useProjects();
   const project = projectOfDir(projects.data, session?.cwd ?? null);
@@ -31,9 +39,17 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const files = useProjectFiles(project);
   const { workspace: { filesOpen }, update } = files;
   const filesTrigger = useRef<HTMLButtonElement>(null);
+  const [storedView, setView] = usePersistentState<SessionViewMode>("av.sessionView", "conversation");
+  const view: SessionViewMode = storedView === "comms" ? "comms" : "conversation";
+  // Os nomes de agents na conversa (`delta`, `team-lead`) viram link pela comunicação da sessão.
+  const comms = useCommsView({ kind: "session", agent: (session?.agent ?? agent) as AgentKind, id: sessionId });
+  const agentLink = useMemo(() => agentLinks(comms.data), [comms.data]);
+  // A conversa se atualiza sozinha (aviso `sessions_changed`): quem está no fim continua no fim.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  useStickToBottom(scroller, view === "conversation" ? conversation.data : undefined);
 
   if (!session) {
-    const message = list.isLoading
+    const message = found.isLoading
       ? t("session.loading")
       : list.isError
         ? t("session.historyError")
@@ -43,9 +59,23 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
 
   const updatedAt = new Date(session.updated_at_ms);
   const conversationView = (
-    <div className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
+    <div ref={setScroller} className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
-        <h2 className="text-sm font-semibold">{t("task.conversation")}</h2>
+        <h2 className="sr-only">{t(`session.view.${view}`)}</h2>
+        <SegmentedControl
+          aria-label={t("session.view")}
+          value={view}
+          onValueChange={(value) => value && setView(value as SessionViewMode)}
+          className="text-xs"
+        >
+          <SegmentedControlIndicator />
+          <SegmentedControlItem value="conversation">{t("session.view.conversation")}</SegmentedControlItem>
+          <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
+        </SegmentedControl>
+        <Separator decorative />
+        {view === "comms" ? (
+          <CommsPanel node={{ kind: "session", agent: session.agent, id: session.id }} />
+        ) : <>
         {conversation.isPending && <p role="status" className="text-muted-fg text-sm">{t("session.conversationLoading")}</p>}
         {conversation.isError && (
           <div className="flex flex-wrap items-center gap-3">
@@ -56,8 +86,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           </div>
         )}
         {conversation.data && (conversation.data.length > 0
-          ? <Transcript messages={conversation.data} running={false} showTechnical={false} />
+          ? <Transcript messages={conversation.data} running={false} showTechnical={false} agentLink={agentLink} />
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
+        </>}
       </div>
     </div>
   );

@@ -13,15 +13,12 @@ type LocaleFormatters = {
   dateTime: Intl.DateTimeFormat;
   relative: Intl.RelativeTimeFormat;
   usd: Intl.NumberFormat;
-  fractionalUsd: Intl.NumberFormat;
+  centFractionUsd: Intl.NumberFormat;
 };
 
 function createFormatters(locale: string): LocaleFormatters {
   const unit = (unit: string) => new Intl.NumberFormat(locale, {
     style: "unit", unit, unitDisplay: "narrow",
-  });
-  const usd = (digits: number) => new Intl.NumberFormat(locale, {
-    style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits,
   });
   return {
     locale,
@@ -36,8 +33,12 @@ function createFormatters(locale: string): LocaleFormatters {
     date: new Intl.DateTimeFormat(locale),
     dateTime: new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }),
     relative: new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" }),
-    usd: usd(2),
-    fractionalUsd: usd(4),
+    usd: new Intl.NumberFormat(locale, {
+      style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2,
+    }),
+    centFractionUsd: new Intl.NumberFormat(locale, {
+      style: "currency", currency: "USD", maximumSignificantDigits: 1,
+    }),
   };
 }
 
@@ -102,14 +103,20 @@ export const count = (n: number) => n.toLocaleString(i18n.resolvedLanguage);
 
 export const shortId = (id: string) => id.slice(0, 8);
 
-export function cost(usd: number | null): string | null {
-  if (usd == null) return null;
+/**
+ * Valor em dólar: dois decimais, e só abaixo de um centavo mais casas (um algarismo
+ * significativo), para um custo pequeno não aparecer como zero.
+ */
+export function money(usd: number): string {
   const format = getFormatters();
-  return (usd < 1 ? format.fractionalUsd : format.usd).format(usd);
+  const small = usd !== 0 && Math.abs(usd) < 0.005;
+  return (small ? format.centFractionUsd : format.usd).format(usd);
 }
 
-/** Total em dólar com dois decimais, para somas (o `cost` detalha valores abaixo de US$ 1). */
-export const money = (usd: number) => getFormatters().usd.format(usd);
+/** O mesmo que `money`, para campos que podem não ter custo. */
+export function cost(usd: number | null): string | null {
+  return usd == null ? null : money(usd);
+}
 
 export function toolSummary(input: unknown): string {
   if (input == null) return "";

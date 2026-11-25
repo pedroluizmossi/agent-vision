@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Project, Task, TaskEvent } from "@/api";
-import { columnOf, columnQuery, currentActivity, dropAction, groupByLabel, matchesBoard, moveCursor, periodStart, rootsWithSubtasks } from "@/lib/board";
+import { columnOf, columnQuery, currentActivity, dropAction, groupByLabel, matchesBoard, moveCursor, periodStart, rootsWithSubtasks, toTaskFilter } from "@/lib/board";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 const nested: Project = { id: "p2", name: "sub", path: "/home/dev/projeto/sub", created_at: "2026-11-24T00:00:00Z" };
@@ -131,4 +131,14 @@ test("rootsWithSubtasks acha as raízes pelas subtarefas carregadas", () => {
     task({ id: "orfa", root_id: "outra" }),
   ]);
   expect([...roots].sort()).toEqual(["outra", "raiz"]);
+});
+
+test("só as principais: o filtro vai ao daemon e o WebSocket não põe subtarefa nas colunas", () => {
+  const sub = task({ id: "s1", parent_id: "t1", root_id: "t1", finished_at: new Date().toISOString() });
+  const mother = task({ finished_at: new Date().toISOString() });
+  expect(toTaskFilter({ period: "all", roots: true }).roots).toBe(true);
+  expect(toTaskFilter({ period: "all" }).roots).toBeUndefined();
+  expect(matchesBoard(sub, { period: "all", roots: true }, [project])).toBe(false);
+  expect(matchesBoard(mother, { period: "all", roots: true }, [project])).toBe(true);
+  expect(matchesBoard(sub, { period: "all" }, [project])).toBe(true);
 });

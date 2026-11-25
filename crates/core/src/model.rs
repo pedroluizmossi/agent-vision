@@ -148,6 +148,10 @@ pub struct TaskSpec {
     /// peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
+    /// `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -554,6 +558,18 @@ pub enum BusMessage {
     TemplatesChanged,
     /// Um agent informou novos limites de uso.
     LimitsUpdated(AgentLimits),
+    /// Sessões locais das CLIs que ganharam conteúdo na última passada do indexador.
+    SessionsChanged(Vec<SessionRef>),
+}
+
+/// Sessão local de uma CLI citada num aviso do barramento.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SessionRef {
+    pub agent: AgentKind,
+    pub id: String,
+    /// Sessão filha: o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
 }
 
 /// Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.
@@ -846,6 +862,9 @@ pub struct UsageLimit {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentLimits {
     pub agent: AgentKind,
+    /// Conta do Claude Code (nome da pasta de configuração, como `claude-work`); `None` nas outras CLIs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     pub limits: Vec<UsageLimit>,
     /// Plano da assinatura, quando a CLI informa (`plus`, `pro`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -939,6 +958,8 @@ pub struct TaskFilter {
     pub label: Option<String>,
     /// `Some(false)`: sem os chats do painel; `Some(true)`: só eles.
     pub chat: Option<bool>,
+    /// `Some(true)`: só as tarefas principais (sem pai); `Some(false)`: só as subtarefas.
+    pub roots: Option<bool>,
 }
 
 /// Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).
@@ -978,6 +999,74 @@ pub struct AgentInfo {
     /// Caminho resolvido no PATH, se encontrado.
     pub path: Option<String>,
     pub available: bool,
+    /// Contas do Claude Code que o daemon conhece (nomes das pastas de configuração), a principal
+    /// primeiro; vazio nas outras CLIs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<AccountInfo>,
+}
+
+/// Uma conta do Claude Code para escolher (Delegar) ou mostrar (limites).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountInfo {
+    /// Nome da pasta de configuração sem o ponto (`claude-work`): é o que vai em `TaskSpec.account`.
+    pub name: String,
+    /// Apelido dado nas Configurações ("Trabalho").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// Pastas das contas do Claude Code como o usuário configurou (chave `claude_accounts` em `settings`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClaudeAccountsSetting {
+    /// `true`: as pastas são as achadas sozinhas (`~/.claude-*` ou `AV_CLAUDE_HOMES`) e `folders` só
+    /// dá apelidos; `false`: as pastas são exatamente `folders` (além da principal, sempre presente).
+    #[serde(default = "yes")]
+    pub automatic: bool,
+    #[serde(default)]
+    pub folders: Vec<ClaudeFolder>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for ClaudeAccountsSetting {
+    fn default() -> Self {
+        Self { automatic: true, folders: Vec::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClaudeFolder {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// Contas do Claude Code em uso (`GET /api/accounts/claude`).
+#[derive(Debug, Clone, Serialize)]
+pub struct ClaudeAccounts {
+    pub automatic: bool,
+    pub accounts: Vec<ClaudeAccount>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClaudeAccount {
+    pub name: String,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// A conta do daemon (`CLAUDE_CONFIG_DIR` ou `~/.claude`): não sai da lista.
+    pub primary: bool,
+    /// Achada sozinha (`~/.claude-*` ou `AV_CLAUDE_HOMES`).
+    pub detected: bool,
+    /// A pasta tem `projects/` (onde o Claude Code guarda as conversas).
+    pub has_sessions: bool,
+    /// O statusline da conta repassa os limites do plano ao av ([`crate::statusline`]).
+    pub statusline: crate::statusline::StatuslineState,
+    /// Última leitura de limites que o statusline gravou.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limits_at: Option<DateTime<Utc>>,
 }
 
 #[cfg(test)]

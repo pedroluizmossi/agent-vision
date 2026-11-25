@@ -111,7 +111,7 @@ test("a sessão mostra modelos, custo estimado, equivalente em API, tokens e fer
   const value = (label: string) =>
     panel.getByText(label, { selector: "dt" }).nextElementSibling?.textContent?.replace(/\u00a0/g, " ");
   expect(value("Modelos")).toBe("gpt-5.5, gpt-5.5-mini");
-  expect(value("Custo")).toBe("~US$ 0,4200 (estimado pelos tokens)");
+  expect(value("Custo")).toBe("~US$ 0,42 (estimado pelos tokens)");
   expect(value("Equivalente em API")).toBe("US$ 1,50 (assinatura, não é gasto)");
   expect(value("Tokens (entrada / cache / saída)")).toBe("12.000 / 3.000 / 800");
   expect(value("Mensagens")).toBe("14");
@@ -140,8 +140,8 @@ test("a lista de sessões mostra o custo de quem tem, com uma consulta só", asy
 
   const list = await screen.findByRole("listbox", { name: /sessões/i });
   const item = within(list).getByRole("option", { name: /Corrigir o login/ });
-  expect(await within(item).findByLabelText("Custo da sessão: ~US$ 0,4200 (estimado pelos tokens)")).toBeTruthy();
-  expect(within(item).getByText("~US$ 0,4200")).toBeTruthy();
+  expect(await within(item).findByLabelText("Custo da sessão: ~US$ 0,42 (estimado pelos tokens)")).toBeTruthy();
+  expect(within(item).getByText("~US$ 0,42")).toBeTruthy();
   const other = within(list).getByRole("option", { name: /Sem custo/ });
   expect(within(other).queryByText(/US\$/)).toBeNull();
   expect(all).toHaveBeenCalledTimes(1);
@@ -158,12 +158,13 @@ test("o ao vivo lista as sessões ativas e abre a sessão ao clicar", async () =
   ]);
   const router = renderAt("/live");
 
-  const list = await screen.findByRole("list", { name: "Sessões ativas" });
+  const list = await screen.findByRole("list", { name: "Mural ao vivo" });
   const first = await within(list).findByRole("link", { name: /Corrigir o login/ });
   expect(first.textContent).toContain("Codex");
-  expect(first.textContent).toContain("meu app");
-  expect(first.textContent).toContain("há 3 min");
-  const second = within(list).getByRole("link", { name: /Sessão sem título/ });
+  const card = within(list).getByRole("listitem", { name: "Corrigir o login" });
+  expect(card.textContent).toContain("meu app");
+  expect(card.textContent).toContain("há 3 min");
+  const second = within(list).getByRole("listitem", { name: "Sessão sem título" });
   expect(second.textContent).toContain("agora");
   expect(active).toHaveBeenCalledWith(5);
 

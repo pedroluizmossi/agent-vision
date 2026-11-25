@@ -1,0 +1,1150 @@
+//! Rastreio de comunicação entre agents: quem criou quem (subagentes, subtarefas) e quem falou com
+//! quem (mensagens entre sessões), com o estado de cada mensagem (enviada, entregue, lida).
+//!
+//! Duas etapas, separadas de propósito:
+//! 1. **Extração** ([`extract`], [`sidecar`]; um submódulo por CLI): o indexador de sessões
+//!    ([`crate::session_stats`]) lê cada arquivo aos poucos e grava em `comms_events` só o que viu
+//!    da sua ponta (um envio, um recebimento, um subagente criado, um "sou filho de").
+//! 2. **Resolução** ([`view`], [`tree`]): na consulta, liga as duas pontas pela chave nativa
+//!    (`msg_id` e `toolUseId` do Claude), que ficam em arquivos diferentes lidos em momentos
+//!    diferentes. As consultas são por chave indexada, então nunca percorrem a base inteira.
+//!
+//! As tarefas do av não passam pela extração: `parent_id`/`root_id` já estão na tabela `tasks`, e a
+//! resolução junta as duas origens no mesmo modelo.
+//!
+//! **Somente leitura** nas pastas das CLIs, como o resto do indexador.
+
+use std::collections::{HashMap, HashSet};
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::model::{AgentKind, Task};
+
+pub mod claude;
+pub mod codex;
+pub mod omp;
+
+/// Maior texto guardado de uma mensagem ou de um pedido a um subagente.
+const MAX_BODY: usize = 4000;
+/// Quantos envios sem resposta e chegadas na fila o estado guarda entre trechos.
+const MAX_PENDING: usize = 64;
+/// Versão do índice de comunicação. Mudar o que os extratores gravam exige subir este número: o
+/// `Store::open` apaga o índice de sessões quando ela muda, e o indexador relê tudo.
+pub const INDEX_VERSION: u32 = 5;
+/// Limite de nós da árvore ([`tree`]); uma árvore maior vem cortada.
+pub const MAX_TREE_NODES: usize = 500;
+
+/// Uma sessão de agent ou uma tarefa do av.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NodeRef {
+    Session { agent: AgentKind, id: String },
+    Task { id: Uuid },
+}
+
+/// O que se sabe do conteúdo de uma mensagem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentState {
+    Text,
+    /// A CLI gravou o texto cifrado (Codex, do pai para o filho): não dá para ler localmente.
+    Encrypted,
+    Missing,
+}
+
+/// Como a ligação entre as pontas foi feita.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Confidence {
+    /// Pela chave nativa (`msg_id`, `toolUseId`) ou pelo banco do av.
+    Exact,
+    /// Por texto e horário parecidos.
+    Inferred,
+    /// Só uma ponta foi vista.
+    Unresolved,
+}
+
+/// Tipo da ligação pai → filho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkKind {
+    /// Subagente criado pela própria CLI (ferramenta `Agent` do Claude Code).
+    Subagent,
+    /// Subtarefa delegada pelo av (`delegate`).
+    Delegate,
+    /// Processo de outra CLI aberto por ferramenta (Oh My Pi: `vibe_spawn`).
+    Worker,
+}
+
+/// O que um extrator viu numa linha. Só da ponta do arquivo que está sendo lido; quem liga as
+/// pontas é a resolução.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CommsEvent {
+    /// No pai: criou um subagente. `key` é o id da chamada de ferramenta.
+    Spawned {
+        key: String,
+        #[serde(default)]
+        agent_type: Option<String>,
+        #[serde(default)]
+        label: Option<String>,
+        #[serde(default)]
+        prompt: Option<String>,
+        /// O texto foi gravado cifrado pela CLI (Codex, do pai para o filho): `body`/`prompt` fica vazio.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        encrypted: bool,
+        at: DateTime<Utc>,
+    },
+    /// No filho: foi criado pela chamada `key` da sessão `parent`.
+    ChildOf {
+        key: String,
+        parent: String,
+        #[serde(default)]
+        agent_type: Option<String>,
+        #[serde(default)]
+        label: Option<String>,
+        #[serde(default)]
+        at: Option<DateTime<Utc>>,
+    },
+    /// No remetente: mandou uma mensagem. `key` é o id da mensagem (`msg_id`) quando a CLI confirma
+    /// o envio; sem ele (`failed`), a mensagem não saiu.
+    Sent {
+        #[serde(default)]
+        key: Option<String>,
+        to: String,
+        #[serde(default)]
+        body: Option<String>,
+        #[serde(default)]
+        failed: bool,
+        /// O texto foi gravado cifrado pela CLI (Codex, do pai para o filho): `body`/`prompt` fica vazio.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        encrypted: bool,
+        at: DateTime<Utc>,
+    },
+    /// No destinatário: a mensagem chegou. `read_at` quando a mesma linha já mostra que o modelo leu;
+    /// `delivery` liga com o [`CommsEvent::Read`] que vem depois.
+    Received {
+        /// `msg_id` de uma mensagem entre sessões; num relatório final de subagente (`handback`), o
+        /// id da chamada que o criou.
+        #[serde(default)]
+        key: Option<String>,
+        #[serde(default)]
+        from: Option<String>,
+        /// Sessão do remetente, quando a linha diz (relatório final: o `agentId` do subagente).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_session: Option<String>,
+        /// Relatório final de um subagente para quem o criou.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        handback: bool,
+        #[serde(default)]
+        body: Option<String>,
+        delivered_at: DateTime<Utc>,
+        #[serde(default)]
+        read_at: Option<DateTime<Utc>>,
+        #[serde(default)]
+        delivery: Option<String>,
+        /// O texto foi gravado cifrado pela CLI (Codex, do pai para o filho): `body`/`prompt` fica vazio.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        encrypted: bool,
+    },
+    /// No destinatário: a mensagem da entrega `delivery` saiu da fila para o modelo.
+    Read { delivery: String, at: DateTime<Utc> },
+    /// No pai: a chamada `key` que criou um filho devolveu o id da sessão dele (Claude: `agentId` no
+    /// resultado do `Agent`). Liga o "criei" ao filho quando o filho não cita a chamada (teammates).
+    Bound { key: String, child: String, at: DateTime<Utc> },
+}
+
+impl CommsEvent {
+    /// Nome gravado na coluna `kind` de `comms_events`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Spawned { .. } => "spawned",
+            Self::ChildOf { .. } => "child_of",
+            Self::Sent { .. } => "sent",
+            Self::Received { .. } => "received",
+            Self::Read { .. } => "read",
+            Self::Bound { .. } => "bound",
+        }
+    }
+
+    /// Chave usada para ligar as pontas (coluna `key`, indexada e única por sessão e tipo).
+    pub fn key(&self) -> Option<&str> {
+        match self {
+            Self::Spawned { key, .. } | Self::ChildOf { key, .. } => Some(key),
+            Self::Sent { key, .. } | Self::Received { key, .. } => key.as_deref(),
+            Self::Read { delivery, .. } => Some(delivery),
+            Self::Bound { key, .. } => Some(key),
+        }
+    }
+
+    /// Chave secundária (coluna `aux`): a entrega de um recebimento.
+    pub fn aux(&self) -> Option<&str> {
+        match self {
+            Self::Received { delivery, .. } => delivery.as_deref(),
+            Self::Bound { child, .. } => Some(child),
+            _ => None,
+        }
+    }
+
+    pub fn at(&self) -> Option<DateTime<Utc>> {
+        match self {
+            Self::Spawned { at, .. } | Self::Sent { at, .. } | Self::Read { at, .. } | Self::Bound { at, .. } => Some(*at),
+            Self::ChildOf { at, .. } => *at,
+            Self::Received { delivered_at, .. } => Some(*delivered_at),
+        }
+    }
+}
+
+/// Um [`CommsEvent`] gravado, com a sessão de onde veio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredEvent {
+    pub agent: AgentKind,
+    pub session: String,
+    pub seq: i64,
+    pub event: CommsEvent,
+}
+
+/// O que precisa sobreviver entre um trecho e o próximo do mesmo arquivo (vai dentro do
+/// [`crate::session_stats::ParseState`]). Um campo por agent; o do Claude fica no nível de cima.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommsState {
+    #[serde(flatten)]
+    pub claude: claude::State,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub codex: codex::State,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub omp: omp::State,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Ponto de entrada da extração: lê uma linha do transcript do `agent` e acrescenta em `out` o que
+/// ela diz sobre comunicação. Chamado por [`crate::session_stats::parse_lines`].
+pub fn extract(agent: AgentKind, row: &Value, at: Option<DateTime<Utc>>, state: &mut CommsState, out: &mut Vec<CommsEvent>) {
+    match agent {
+        AgentKind::ClaudeCode => claude::line(row, at, &mut state.claude, out),
+        AgentKind::Codex => codex::line(row, at, &mut state.codex, out),
+        AgentKind::Omp => omp::line(row, at, &mut state.omp, out),
+    }
+}
+
+/// Arquivos ao lado do transcript de uma sessão filha (`parent` é a sessão que a criou), relidos
+/// sempre que o transcript muda. A chave única de `child_of` em `comms_events` evita repetir.
+pub fn sidecar(agent: AgentKind, transcript: &std::path::Path, parent: &str) -> Vec<CommsEvent> {
+    match agent {
+        AgentKind::ClaudeCode => vec![claude::sidecar(transcript, parent)],
+        AgentKind::Codex => codex::sidecar(transcript, parent),
+        AgentKind::Omp => omp::sidecar(transcript, parent),
+    }
+}
+
+pub(crate) fn push_capped<T>(list: &mut Vec<T>, item: T) {
+    if list.len() >= MAX_PENDING {
+        list.remove(0);
+    }
+    list.push(item);
+}
+
+pub(crate) fn clip(text: &str) -> String {
+    if text.len() <= MAX_BODY {
+        return text.to_owned();
+    }
+    let mut end = MAX_BODY;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &text[..end])
+}
+
+pub(crate) fn text(value: &Value) -> Option<String> {
+    value.as_str().map(str::trim).filter(|t| !t.is_empty()).map(clip)
+}
+
+/// FNV-1a: hash estável entre versões do Rust (o estado vai para o banco).
+pub(crate) fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+// --- Resolução ---------------------------------------------------------------------------------
+
+/// Ligação pai → filho resolvida.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentLink {
+    pub parent: NodeRef,
+    /// `None` quando o filho ainda não foi visto (o arquivo dele não foi indexado).
+    pub child: Option<NodeRef>,
+    pub kind: LinkKind,
+    pub confidence: Confidence,
+    /// Descrição curta (Claude: `description`; av: título da tarefa).
+    pub label: Option<String>,
+    /// Tipo do subagente (Claude: `subagent_type`) ou agent da subtarefa.
+    pub agent_type: Option<String>,
+    pub prompt: Option<String>,
+    /// O que se sabe do pedido (`encrypted` no Codex).
+    pub prompt_state: ContentState,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+/// Estado de uma mensagem, do mais fraco ao mais forte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageStatus {
+    Failed,
+    Sent,
+    Delivered,
+    Read,
+}
+
+/// Mensagem entre agents resolvida.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentMessage {
+    /// Chave nativa ou `<agent>:<sessão>:<seq>` quando só uma ponta tem a mensagem sem chave.
+    pub id: String,
+    pub from: Option<NodeRef>,
+    pub from_name: Option<String>,
+    pub to: Option<NodeRef>,
+    pub to_name: Option<String>,
+    pub body: Option<String>,
+    pub content: ContentState,
+    pub status: MessageStatus,
+    pub confidence: Confidence,
+    /// Relatório final de um subagente para quem o criou (Claude Code, subagente assíncrono).
+    pub handback: bool,
+    pub sent_at: Option<DateTime<Utc>>,
+    pub delivered_at: Option<DateTime<Utc>>,
+    pub read_at: Option<DateTime<Utc>>,
+}
+
+/// Comunicação de um nó (`GET /api/sessions/{agent}/{id}/comms`, `GET /api/tasks/{id}/comms`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommsView {
+    pub node: NodeRef,
+    pub parents: Vec<AgentLink>,
+    pub children: Vec<AgentLink>,
+    /// Enviadas e recebidas, por horário.
+    pub messages: Vec<AgentMessage>,
+}
+
+/// O que a resolução precisa ler do banco. Separado do [`crate::Store`] para testar a regra sem SQL.
+pub trait CommsSource {
+    /// Eventos gravados de uma sessão.
+    fn session_events(&self, agent: AgentKind, session: &str) -> anyhow::Result<Vec<StoredEvent>>;
+    /// Eventos de um tipo com uma das chaves, de qualquer sessão do agent.
+    fn events_by_key(&self, agent: AgentKind, kind: &str, keys: &[String]) -> anyhow::Result<Vec<StoredEvent>>;
+    /// Sessões filhas de `parent` gravadas no índice (pelo caminho).
+    fn child_sessions(&self, agent: AgentKind, parent: &str) -> anyhow::Result<Vec<String>>;
+}
+
+/// O que se sabe do conteúdo de um texto gravado.
+pub(crate) fn content_state(body: &Option<String>, encrypted: bool) -> ContentState {
+    match (encrypted, body) {
+        (true, _) => ContentState::Encrypted,
+        (false, Some(_)) => ContentState::Text,
+        (false, None) => ContentState::Missing,
+    }
+}
+
+fn session(agent: AgentKind, id: &str) -> NodeRef {
+    NodeRef::Session { agent, id: id.to_owned() }
+}
+
+fn status(failed: bool, delivered: bool, read: bool) -> MessageStatus {
+    match (failed, delivered, read) {
+        (_, _, true) => MessageStatus::Read,
+        (_, true, _) => MessageStatus::Delivered,
+        (true, _, _) => MessageStatus::Failed,
+        _ => MessageStatus::Sent,
+    }
+}
+
+/// Quanto depois do envio um recebimento sem chave ainda pode ser dele.
+const INFER_WINDOW_SECS: i64 = 10 * 60;
+/// Quantos caracteres do começo do texto precisam bater num recebimento sem chave.
+const INFER_PREFIX: usize = 200;
+
+/// Texto sem diferença de espaços, cortado no começo, para comparar envio e recebimento.
+pub(crate) fn normalized(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(INFER_PREFIX).collect()
+}
+
+/// Liga envios e recebimentos sem chave (Claude: pai → subagente) por texto e horário: o recebimento
+/// tem de começar com o mesmo texto e chegar até [`INFER_WINDOW_SECS`] depois do envio. Cada envio,
+/// na ordem, fica com o recebimento livre mais próximo no tempo. Devolve pares (envio, recebimento)
+/// pela posição nas listas.
+pub(crate) fn infer_pairs(sends: &[&StoredEvent], receives: &[&StoredEvent]) -> Vec<(usize, usize)> {
+    let mut order: Vec<usize> = (0..sends.len()).collect();
+    order.sort_by_key(|&i| sends[i].event.at());
+    let mut used = vec![false; receives.len()];
+    let mut pairs = Vec::new();
+    for i in order {
+        let CommsEvent::Sent { body: Some(body), at, failed: false, .. } = &sends[i].event else { continue };
+        let text = normalized(body);
+        let best = receives
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| !used[*j])
+            .filter_map(|(j, r)| {
+                let CommsEvent::Received { body: Some(got), delivered_at, .. } = &r.event else { return None };
+                let delay = (*delivered_at - *at).num_seconds();
+                let got = normalized(got);
+                let same = got.starts_with(&text) || text.starts_with(&got);
+                // Alguns segundos antes: os relógios das linhas vêm de processos diferentes.
+                (same && (-5..=INFER_WINDOW_SECS).contains(&delay)).then_some((j, delay.abs()))
+            })
+            .min_by_key(|(_, delay)| *delay);
+        if let Some((j, _)) = best {
+            used[j] = true;
+            pairs.push((i, j));
+        }
+    }
+    pairs
+}
+
+
+/// Um "sou filho de" pelo caminho (`path:<pai>`) que outro, com a chamada, já substitui. O
+/// `.meta.json` do Claude pode aparecer depois do transcript: a releitura grava a ligação pela
+/// chamada, e a gravada antes pelo caminho continua no banco.
+pub(crate) fn stale_child_of(own: &[StoredEvent], e: &StoredEvent) -> bool {
+    let CommsEvent::ChildOf { key, parent, .. } = &e.event else { return false };
+    key.starts_with("path:")
+        && own.iter().any(|o| matches!(&o.event, CommsEvent::ChildOf { key: k, parent: p, .. } if p == parent && !k.starts_with("path:")))
+}
+
+/// Monta a comunicação de uma sessão de CLI, ligando as pontas que estão em outras sessões.
+pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> anyhow::Result<CommsView> {
+    let mut own = source.session_events(agent, id)?;
+    let stale: Vec<bool> = own.iter().map(|e| stale_child_of(&own, e)).collect();
+    let mut stale = stale.into_iter();
+    own.retain(|_| !stale.next().unwrap_or(false));
+    let node = session(agent, id);
+    let keys = |kind: &str| -> Vec<String> {
+        own.iter().filter(|e| e.event.kind() == kind).filter_map(|e| e.event.key().map(str::to_owned)).collect()
+    };
+
+    // Pais: o "sou filho de" desta sessão, confirmado pelo "criei" do pai com a mesma chave.
+    let spawns_of_parent = source.events_by_key(agent, "spawned", &keys("child_of"))?;
+    let mut parents = Vec::new();
+    for e in &own {
+        let CommsEvent::ChildOf { key, parent, agent_type, label, at } = &e.event else { continue };
+        let mut spawn = spawns_of_parent.iter().find(|s| s.event.key() == Some(key) && s.session == *parent).cloned();
+        if spawn.is_none() {
+            // Sem a chamada no `.meta.json` (teammate): o pai guardou o id deste filho no resultado dela.
+            let theirs = source.session_events(agent, parent)?;
+            let call = theirs.iter().find_map(|b| match &b.event {
+                CommsEvent::Bound { key, child, .. } if child == id => Some(key.clone()),
+                _ => None,
+            });
+            spawn = call.and_then(|call| theirs.into_iter().find(|s| s.event.kind() == "spawned" && s.event.key() == Some(call.as_str())));
+        }
+        let (prompt, prompt_state, created) = match spawn.as_ref().map(|s| &s.event) {
+            Some(CommsEvent::Spawned { prompt, at, encrypted, .. }) => (prompt.clone(), content_state(prompt, *encrypted), Some(*at)),
+            _ => (None, ContentState::Missing, *at),
+        };
+        parents.push(AgentLink {
+            parent: session(agent, parent),
+            child: Some(node.clone()),
+            kind: LinkKind::Subagent,
+            // O caminho do arquivo já liga com certeza; a chamada confirma e traz o pedido.
+            confidence: Confidence::Exact,
+            label: label.clone(),
+            agent_type: agent_type.clone(),
+            prompt,
+            prompt_state,
+            created_at: created,
+        });
+    }
+
+    // Filhos: cada "criei" ligado ao "sou filho de" com a mesma chave; filhos indexados sem
+    // chamada conhecida (sem `.meta.json`) entram pelo caminho.
+    let child_ofs = source.events_by_key(agent, "child_of", &keys("spawned"))?;
+    let mut children = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for e in &own {
+        let CommsEvent::Spawned { key, agent_type, label, prompt, at, encrypted } = &e.event else { continue };
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        // Pelo "sou filho de" com a mesma chamada ou pelo id que o resultado da chamada devolveu.
+        let child = child_ofs.iter().find(|c| c.event.key() == Some(key.as_str())).map(|c| c.session.clone()).or_else(|| {
+            own.iter().find_map(|b| match &b.event {
+                CommsEvent::Bound { key: k, child, .. } if k == key => Some(child.clone()),
+                _ => None,
+            })
+        });
+        if let Some(c) = &child {
+            seen.insert(c.clone());
+        }
+        children.push(AgentLink {
+            parent: node.clone(),
+            child: child.as_deref().map(|c| session(agent, c)),
+            kind: LinkKind::Subagent,
+            confidence: if child.is_some() { Confidence::Exact } else { Confidence::Unresolved },
+            label: label.clone(),
+            agent_type: agent_type.clone(),
+            prompt: prompt.clone(),
+            prompt_state: content_state(prompt, *encrypted),
+            created_at: Some(*at),
+        });
+    }
+    for child in source.child_sessions(agent, id)? {
+        if seen.insert(child.clone()) {
+            children.push(AgentLink {
+                parent: node.clone(),
+                child: Some(session(agent, &child)),
+                kind: LinkKind::Subagent,
+                confidence: Confidence::Exact,
+                label: None,
+                agent_type: None,
+                prompt: None,
+                prompt_state: ContentState::Missing,
+                created_at: None,
+            });
+        }
+    }
+
+    // Mensagens enviadas: ligadas ao recebimento com o mesmo `msg_id`.
+    let received = source.events_by_key(agent, "received", &keys("sent"))?;
+    let deliveries: Vec<String> = received.iter().filter_map(|r| r.event.aux().map(str::to_owned)).collect();
+    let own_deliveries: Vec<String> = own.iter().filter_map(|e| e.event.aux().map(str::to_owned)).collect();
+    let reads = source.events_by_key(agent, "read", &[deliveries, own_deliveries].concat())?;
+    let read_at = |agent_session: &str, delivery: Option<&str>| -> Option<DateTime<Utc>> {
+        let delivery = delivery?;
+        reads.iter().filter(|r| r.session == agent_session && r.event.key() == Some(delivery)).filter_map(|r| r.event.at()).min()
+    };
+    let senders = source.events_by_key(agent, "sent", &keys("received"))?;
+
+    // Envios que não acharam o recebimento pela chave: ligados por nome, texto e horário (Claude:
+    // pai → subagente e teammates do agent teams).
+    let answered: HashSet<String> = received.iter().filter_map(|r| r.event.key().map(str::to_owned)).collect();
+    let (inferred_out, inferred_in) = match agent {
+        AgentKind::ClaudeCode => claude::infer(source, agent, id, &own, &answered)?,
+        _ => (HashMap::new(), HashMap::new()),
+    };
+    // O primeiro pedido a um teammate chega como mensagem do `team-lead`, mas é o pedido da criação.
+    let spawn_prompt = parents.first().and_then(|p| p.prompt.as_deref()).map(normalized);
+    let older_idle = older_idle_reports(&own);
+
+    let mut messages = Vec::new();
+    let mut seen_messages: HashSet<String> = HashSet::new();
+    for e in &own {
+        match &e.event {
+            CommsEvent::Sent { key, to, body, failed, at, encrypted } => {
+                let id = key.clone().unwrap_or_else(|| format!("{}:{}:{}", agent.as_str(), e.session, e.seq));
+                if !seen_messages.insert(id.clone()) {
+                    continue;
+                }
+                let inferred = inferred_out.get(&e.seq);
+                let got = key.as_deref().and_then(|k| received.iter().find(|r| r.event.key() == Some(k))).or(inferred);
+                let (delivered_at, mut read) = match got.map(|r| &r.event) {
+                    Some(CommsEvent::Received { delivered_at, read_at, .. }) => (Some(*delivered_at), *read_at),
+                    _ => (None, None),
+                };
+                if read.is_none()
+                    && let Some(r) = got
+                {
+                    read = read_at(&r.session, r.event.aux());
+                }
+                messages.push(AgentMessage {
+                    id,
+                    from: Some(node.clone()),
+                    from_name: None,
+                    to: got.map(|r| session(agent, &r.session)),
+                    to_name: Some(to.clone()),
+                    content: content_state(body, *encrypted),
+                    body: body.clone(),
+                    status: status(*failed, delivered_at.is_some(), read.is_some()),
+                    handback: false,
+                    confidence: match (got.is_some(), inferred.is_some()) {
+                        (_, true) => Confidence::Inferred,
+                        (true, false) => Confidence::Exact,
+                        (false, false) => Confidence::Unresolved,
+                    },
+                    sent_at: Some(*at),
+                    delivered_at,
+                    read_at: read,
+                });
+            }
+            CommsEvent::Received { handback: true, .. } => {
+                if older_idle.contains(&(e.session.as_str(), e.seq)) {
+                    continue;
+                }
+                let message = handback_message(agent, e, &reads);
+                if seen_messages.insert(message.id.clone()) {
+                    messages.push(message);
+                }
+            }
+            CommsEvent::Received { key, from, body, delivered_at, read_at: read, delivery, encrypted, .. } => {
+                let inferred = inferred_in.get(&e.seq);
+                if inferred.is_none()
+                    && from.as_deref() == Some("team-lead")
+                    && let (Some(prompt), Some(body)) = (&spawn_prompt, body)
+                    && (normalized(body).starts_with(prompt.as_str()) || prompt.starts_with(&normalized(body)))
+                {
+                    continue;
+                }
+                // Um par inferido usa o id do envio, o mesmo que a sessão do remetente mostra.
+                let origin = inferred.unwrap_or(e);
+                let id = key
+                    .clone()
+                    .or_else(|| origin.event.key().filter(|_| origin.event.kind() == "sent").map(str::to_owned))
+                    .unwrap_or_else(|| format!("{}:{}:{}", agent.as_str(), origin.session, origin.seq));
+                if !seen_messages.insert(id.clone()) {
+                    continue;
+                }
+                let sender = key.as_deref().and_then(|k| senders.iter().find(|s| s.event.key() == Some(k))).or(inferred);
+                let sent_at = sender.and_then(|s| s.event.at());
+                let read = read.or_else(|| read_at(&e.session, delivery.as_deref()));
+                messages.push(AgentMessage {
+                    id,
+                    from: sender.map(|s| session(agent, &s.session)),
+                    from_name: from.clone(),
+                    to: Some(node.clone()),
+                    to_name: None,
+                    content: content_state(body, *encrypted),
+                    body: body.clone(),
+                    status: status(false, true, read.is_some()),
+                    handback: false,
+                    confidence: match (sender.is_some(), inferred.is_some()) {
+                        (_, true) => Confidence::Inferred,
+                        (true, false) => Confidence::Exact,
+                        (false, false) => Confidence::Unresolved,
+                    },
+                    sent_at,
+                    delivered_at: Some(*delivered_at),
+                    read_at: read,
+                });
+            }
+            _ => {}
+        }
+    }
+    // Relatórios finais que esta sessão (um subagente) entregou a quem a criou.
+    let handbacks = source.events_by_key(agent, "received", &[id.to_owned(), format!("{}{id}", claude::IDLE_KEY)])?;
+    let delivered: Vec<String> = handbacks.iter().filter_map(|r| r.event.aux().map(str::to_owned)).collect();
+    let handback_reads = source.events_by_key(agent, "read", &delivered)?;
+    let older = older_idle_reports(&handbacks);
+    for r in &handbacks {
+        if older.contains(&(r.session.as_str(), r.seq)) {
+            continue;
+        }
+        if matches!(&r.event, CommsEvent::Received { handback: true, from_session: Some(from), .. } if from == id) {
+            let message = handback_message(agent, r, &handback_reads);
+            if seen_messages.insert(message.id.clone()) {
+                messages.push(message);
+            }
+        }
+    }
+    let mut view = CommsView { node, parents, children, messages };
+    // Resolução própria de cada CLI (endereços por nome, conteúdo cifrado, ligações inferidas).
+    match agent {
+        AgentKind::ClaudeCode => {}
+        AgentKind::Codex => codex::resolve(source, id, &own, &mut view)?,
+        AgentKind::Omp => omp::resolve(source, id, &own, &mut view)?,
+    }
+    view.messages.sort_by_key(|m| m.sent_at.or(m.delivered_at));
+    Ok(view)
+}
+
+/// Resumos de teammate ocioso (chave `idle:<agentId>`) que não são o último daquele teammate: o líder
+/// recebe um a cada pausa, e só o último vale como relatório final. Devolve (sessão, seq) dos antigos.
+fn older_idle_reports(events: &[StoredEvent]) -> HashSet<(&str, i64)> {
+    let mut last: HashMap<(&str, &str), i64> = HashMap::new();
+    for e in events {
+        if let Some(key) = e.event.key().filter(|k| k.starts_with(claude::IDLE_KEY) && e.event.kind() == "received") {
+            let seq = last.entry((e.session.as_str(), key)).or_insert(e.seq);
+            *seq = (*seq).max(e.seq);
+        }
+    }
+    events
+        .iter()
+        .filter(|e| e.event.key().is_some_and(|k| last.get(&(e.session.as_str(), k)).is_some_and(|s| *s != e.seq)))
+        .map(|e| (e.session.as_str(), e.seq))
+        .collect()
+}
+
+/// Relatório final de um subagente, gravado na sessão de quem o recebeu (`r`). O id é o do
+/// recebimento, igual nas duas pontas.
+fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) -> AgentMessage {
+    let CommsEvent::Received { from, from_session, body, delivered_at, read_at, delivery, encrypted, .. } = &r.event else {
+        unreachable!("handback_message só recebe recebimentos")
+    };
+    let read = read_at.or_else(|| {
+        let delivery = delivery.as_deref()?;
+        reads.iter().filter(|x| x.session == r.session && x.event.key() == Some(delivery)).filter_map(|x| x.event.at()).min()
+    });
+    AgentMessage {
+        id: format!("{}:{}:{}", agent.as_str(), r.session, r.seq),
+        from: from_session.as_deref().map(|s| session(agent, s)),
+        from_name: from.clone(),
+        to: Some(session(agent, &r.session)),
+        to_name: None,
+        content: content_state(body, *encrypted),
+        body: body.clone(),
+        status: status(false, true, read.is_some()),
+        confidence: if from_session.is_some() { Confidence::Exact } else { Confidence::Unresolved },
+        handback: true,
+        // O subagente entrega quando termina: a chegada é o envio.
+        sent_at: Some(*delivered_at),
+        delivered_at: Some(*delivered_at),
+        read_at: read,
+    }
+}
+
+/// Rótulo de uma tarefa do av para a árvore: a primeira linha do pedido.
+fn task_label(task: &Task) -> String {
+    let line = task.spec.prompt.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
+    let mut label: String = line.chars().take(120).collect();
+    if line.chars().count() > 120 {
+        label.push('…');
+    }
+    label
+}
+
+fn task_link(parent: &Task, child: &Task) -> AgentLink {
+    AgentLink {
+        parent: NodeRef::Task { id: parent.id },
+        child: Some(NodeRef::Task { id: child.id }),
+        kind: LinkKind::Delegate,
+        confidence: Confidence::Exact,
+        label: Some(task_label(child)),
+        agent_type: Some(child.spec.agent.as_str().to_owned()),
+        prompt: Some(clip(&child.spec.prompt)),
+        prompt_state: ContentState::Text,
+        created_at: Some(child.created_at),
+    }
+}
+
+/// Comunicação de uma tarefa do av: pai e filhos vêm da árvore de delegação (`tree` é a árvore
+/// inteira da tarefa, como `Manager::tree` devolve).
+pub fn task_view(task: &Task, tree: &[Task]) -> CommsView {
+    let parents = task
+        .parent_id
+        .and_then(|p| tree.iter().find(|t| t.id == p))
+        .map(|p| vec![task_link(p, task)])
+        .unwrap_or_default();
+    let children = tree.iter().filter(|t| t.parent_id == Some(task.id)).map(|c| task_link(task, c)).collect();
+    CommsView { node: NodeRef::Task { id: task.id }, parents, children, messages: Vec::new() }
+}
+
+/// Nó da árvore de comunicação.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TreeNode {
+    pub node: NodeRef,
+    pub parent: Option<NodeRef>,
+    pub label: Option<String>,
+    pub depth: u32,
+}
+
+/// Árvore inteira de um nó (`GET /api/comms/tree`): sobe até a raiz e desce por todos os filhos.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommsTree {
+    pub root: NodeRef,
+    /// Em largura, a partir da raiz.
+    pub nodes: Vec<TreeNode>,
+    /// Mensagens entre nós da árvore.
+    pub messages: Vec<AgentMessage>,
+    /// A árvore passou de [`MAX_TREE_NODES`] e veio cortada.
+    pub truncated: bool,
+}
+
+/// Árvore de uma sessão: sobe pelos pais e desce pelos filhos, com as mensagens trocadas dentro dela.
+pub fn session_tree(source: &impl CommsSource, agent: AgentKind, id: &str) -> anyhow::Result<CommsTree> {
+    let mut root = id.to_owned();
+    let mut visited = HashSet::from([root.clone()]);
+    loop {
+        let view = session_view(source, agent, &root)?;
+        let Some(NodeRef::Session { id: parent, .. }) = view.parents.first().map(|p| p.parent.clone()) else { break };
+        if !visited.insert(parent.clone()) {
+            break;
+        }
+        root = parent;
+    }
+    let mut nodes: Vec<TreeNode> = Vec::new();
+    let mut messages: HashMap<String, AgentMessage> = HashMap::new();
+    let mut queue = std::collections::VecDeque::from([(root.clone(), None::<NodeRef>, None::<String>, 0u32)]);
+    let mut seen = HashSet::from([root.clone()]);
+    let mut truncated = false;
+    while let Some((current, parent, label, depth)) = queue.pop_front() {
+        if nodes.len() >= MAX_TREE_NODES {
+            truncated = true;
+            break;
+        }
+        let view = session_view(source, agent, &current)?;
+        for link in &view.children {
+            if let Some(NodeRef::Session { id: child, .. }) = &link.child
+                && seen.insert(child.clone())
+            {
+                queue.push_back((child.clone(), Some(view.node.clone()), link.label.clone(), depth + 1));
+            }
+        }
+        for m in view.messages {
+            messages.entry(m.id.clone()).or_insert(m);
+        }
+        nodes.push(TreeNode { node: view.node, parent, label, depth });
+    }
+    let mut messages: Vec<AgentMessage> = messages.into_values().collect();
+    messages.sort_by_key(|m| m.sent_at.or(m.delivered_at));
+    Ok(CommsTree { root: session(agent, &root), nodes, messages, truncated })
+}
+
+/// Árvore de uma tarefa do av, a partir da árvore de delegação inteira.
+pub fn task_tree(tree: &[Task]) -> Option<CommsTree> {
+    let root = tree.iter().find(|t| t.parent_id.is_none()).or(tree.first())?;
+    let mut nodes = Vec::new();
+    let mut queue = std::collections::VecDeque::from([(root, 0u32)]);
+    let mut truncated = false;
+    while let Some((task, depth)) = queue.pop_front() {
+        if nodes.len() >= MAX_TREE_NODES {
+            truncated = true;
+            break;
+        }
+        nodes.push(TreeNode {
+            node: NodeRef::Task { id: task.id },
+            parent: task.parent_id.map(|id| NodeRef::Task { id }),
+            label: Some(task_label(task)),
+            depth,
+        });
+        queue.extend(tree.iter().filter(|t| t.parent_id == Some(task.id)).map(|c| (c, depth + 1)));
+    }
+    Some(CommsTree { root: NodeRef::Task { id: root.id }, nodes, messages: Vec::new(), truncated })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(text: &[&str], state: &mut claude::State) -> Vec<CommsEvent> {
+        let mut out = Vec::new();
+        for line in text {
+            let row: Value = serde_json::from_str(line).unwrap();
+            let at = row["timestamp"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc));
+            claude::line(&row, at, state, &mut out);
+        }
+        out
+    }
+
+    fn ts(text: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&Utc)
+    }
+
+    // Linhas reais do Claude Code 2.1.331 (encurtadas; caminhos e textos trocados).
+    const SEND_USE: &str = r#"{"type":"assistant","timestamp":"2026-11-25T01:47:57.414Z","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_01MN","name":"SendMessage","input":{"to":"agent-vision-8c","message":"Oi, pode me avisar quando terminar?"}}]}}"#;
+    const SEND_RESULT: &str = r#"{"type":"user","timestamp":"2026-11-25T01:47:57.602Z","message":{"role":"user","content":[{"tool_use_id":"toolu_01MN","type":"tool_result","content":[{"type":"text","text":"{\"success\":true,\"message\":\"enviado\",\"msg_id\":\"c1886378-cdca-49c1-a1b6-3ab80d537eea\"}"}]}]},"toolUseResult":{"success":true,"msg_id":"c1886378-cdca-49c1-a1b6-3ab80d537eea"}}"#;
+    const ENQUEUE: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T01:47:57.574Z","sessionId":"63b5991b","content":"<cross-session-message from=\"uds:/run/user/1000/cc-socks/1.sock\" from-name=\"projetos-e7\" from-mode=\"prompting\">\nOi, pode me avisar quando terminar?\n</cross-session-message>"}"#;
+    const ATTACHMENT: &str = r#"{"type":"attachment","timestamp":"2026-11-25T01:47:57.590Z","isSidechain":false,"attachment":{"type":"queued_command","prompt":"<cross-session-message from=\"uds:/run/user/1000/cc-socks/1.sock\" from-name=\"projetos-e7\" from-mode=\"prompting\">\nOi, pode me avisar quando terminar?\n</cross-session-message>","delivery_id":"9de7c9ba-2660-4dba-9792-ed3d19c08582","commandMode":"prompt","origin":{"kind":"peer","from":"uds:/run/user/1000/cc-socks/1.sock","msg_id":"c1886378-cdca-49c1-a1b6-3ab80d537eea","name":"projetos-e7","fromMode":"prompting","body":"Oi, pode me avisar quando terminar?"}}}"#;
+    const REMOVE: &str = r#"{"type":"queue-operation","operation":"remove","timestamp":"2026-11-25T01:47:58.227Z","sessionId":"63b5991b","reason":"absorbed_mid_turn","deliveryId":"9de7c9ba-2660-4dba-9792-ed3d19c08582"}"#;
+    const PEER_PROMPT: &str = r#"{"type":"user","timestamp":"2026-11-25T01:50:08.915Z","isMeta":true,"message":{"role":"user","content":"Another Claude session sent a message:\n<cross-session-message from=\"uds:/run/user/1000/cc-socks/2.sock\" from-name=\"agent-vision-8c\" from-mode=\"prompting\">\nTerminei.\n</cross-session-message>"},"origin":{"kind":"peer","msg_id":"255fa0ca-884b-4e32-a7f5-15bf88216c29","name":"agent-vision-8c","fromMode":"prompting","body":"Terminei.","verifiedLocal":true}}"#;
+    const PEER_ENQUEUE: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T01:50:08.900Z","content":"<cross-session-message from=\"uds:/run/user/1000/cc-socks/2.sock\" from-name=\"agent-vision-8c\" from-mode=\"prompting\">\nTerminei.\n</cross-session-message>"}"#;
+    const SPAWN: &str = r#"{"type":"assistant","timestamp":"2026-11-24T02:40:51.900Z","message":{"id":"m2","content":[{"type":"tool_use","id":"toolu_01MddPUvCYiK4MdW61NaJQP8","name":"Agent","input":{"description":"Ler ui-sdk.dev","subagent_type":"web-fetch","prompt":"Leia https://ui-sdk.dev/ e resuma."}}]}}"#;
+
+    #[test]
+    fn claude_envio_sai_com_o_msg_id_do_resultado() {
+        let mut state = claude::State::default();
+        let out = lines(&[SEND_USE, SEND_RESULT], &mut state);
+        assert_eq!(
+            out,
+            [CommsEvent::Sent {
+                key: Some("c1886378-cdca-49c1-a1b6-3ab80d537eea".into()),
+                to: "agent-vision-8c".into(),
+                body: Some("Oi, pode me avisar quando terminar?".into()),
+                failed: false,
+                encrypted: false,
+                at: ts("2026-11-25T01:47:57.414Z"),
+            }]
+        );
+        assert!(state.sends.is_empty());
+    }
+
+    #[test]
+    fn claude_envio_espera_o_resultado_no_trecho_seguinte() {
+        let mut state = claude::State::default();
+        assert!(lines(&[SEND_USE], &mut state).is_empty());
+        // O estado vai para o banco entre um trecho e o outro.
+        let mut state: claude::State = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        let failed = r#"{"type":"user","timestamp":"2026-11-25T01:47:58Z","message":{"content":[{"tool_use_id":"toolu_01MN","type":"tool_result","is_error":true,"content":"sessão não encontrada"}]}}"#;
+        let out = lines(&[failed], &mut state);
+        assert!(matches!(&out[..], [CommsEvent::Sent { key: None, failed: true, .. }]));
+    }
+
+    #[test]
+    fn claude_recebimento_no_meio_do_turno_usa_a_fila_e_a_retirada() {
+        let mut state = claude::State::default();
+        let out = lines(&[ENQUEUE, ATTACHMENT, REMOVE], &mut state);
+        assert_eq!(
+            out,
+            [
+                CommsEvent::Received {
+                    key: Some("c1886378-cdca-49c1-a1b6-3ab80d537eea".into()),
+                    from: Some("projetos-e7".into()),
+                    from_session: None,
+                    handback: false,
+                    body: Some("Oi, pode me avisar quando terminar?".into()),
+                    delivered_at: ts("2026-11-25T01:47:57.574Z"),
+                    read_at: None,
+                    delivery: Some("9de7c9ba-2660-4dba-9792-ed3d19c08582".into()),
+                    encrypted: false,
+                },
+                CommsEvent::Read { delivery: "9de7c9ba-2660-4dba-9792-ed3d19c08582".into(), at: ts("2026-11-25T01:47:58.227Z") },
+            ]
+        );
+        assert!(state.queued.is_empty());
+    }
+
+    #[test]
+    fn claude_recebimento_como_prompt_ja_conta_como_lido() {
+        let mut state = claude::State::default();
+        let out = lines(&[PEER_ENQUEUE, PEER_PROMPT], &mut state);
+        let [CommsEvent::Received { delivered_at, read_at, from, .. }] = &out[..] else { panic!("{out:?}") };
+        assert_eq!(*delivered_at, ts("2026-11-25T01:50:08.900Z"));
+        assert_eq!(*read_at, Some(ts("2026-11-25T01:50:08.915Z")));
+        assert_eq!(from.as_deref(), Some("agent-vision-8c"));
+    }
+
+    #[test]
+    fn claude_subagente_pelo_tool_use_e_pelo_meta() {
+        let out = lines(&[SPAWN], &mut claude::State::default());
+        assert!(matches!(&out[..], [CommsEvent::Spawned { key, agent_type: Some(t), label: Some(l), .. }]
+            if key == "toolu_01MddPUvCYiK4MdW61NaJQP8" && t == "web-fetch" && l == "Ler ui-sdk.dev"));
+
+        let dir = std::env::temp_dir().join(format!("av-comms-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let transcript = dir.join("agent-a47a8ff1acd9fc00d.jsonl");
+        std::fs::write(
+            dir.join("agent-a47a8ff1acd9fc00d.meta.json"),
+            r#"{"agentType":"web-fetch","description":"Ler ui-sdk.dev","toolUseId":"toolu_01MddPUvCYiK4MdW61NaJQP8","spawnDepth":1,"finished":true}"#,
+        )
+        .unwrap();
+        let CommsEvent::ChildOf { key, parent, .. } = claude::sidecar(&transcript, "b69f1b3e") else { panic!() };
+        assert_eq!((key.as_str(), parent.as_str()), ("toolu_01MddPUvCYiK4MdW61NaJQP8", "b69f1b3e"));
+        // Sem o .meta.json, liga só pelo caminho.
+        let CommsEvent::ChildOf { key, .. } = claude::sidecar(&dir.join("agent-outro.jsonl"), "b69f1b3e") else { panic!() };
+        assert_eq!(key, "path:b69f1b3e");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Banco falso: eventos por sessão e o pai de cada sessão filha.
+    #[derive(Default)]
+    struct Fake {
+        events: Vec<StoredEvent>,
+        parents: Vec<(String, String)>,
+    }
+
+    impl Fake {
+        fn add(&mut self, session: &str, event: CommsEvent) {
+            let seq = self.events.iter().filter(|e| e.session == session).count() as i64 + 1;
+            self.events.push(StoredEvent { agent: AgentKind::ClaudeCode, session: session.into(), seq, event });
+        }
+    }
+
+    impl CommsSource for Fake {
+        fn session_events(&self, _: AgentKind, session: &str) -> anyhow::Result<Vec<StoredEvent>> {
+            Ok(self.events.iter().filter(|e| e.session == session).cloned().collect())
+        }
+        fn events_by_key(&self, _: AgentKind, kind: &str, keys: &[String]) -> anyhow::Result<Vec<StoredEvent>> {
+            Ok(self.events.iter().filter(|e| e.event.kind() == kind && e.event.key().is_some_and(|k| keys.iter().any(|x| x == k))).cloned().collect())
+        }
+        fn child_sessions(&self, _: AgentKind, parent: &str) -> anyhow::Result<Vec<String>> {
+            Ok(self.parents.iter().filter(|(_, p)| p == parent).map(|(c, _)| c.clone()).collect())
+        }
+    }
+
+    fn sent(to: &str, body: &str, at: &str) -> CommsEvent {
+        CommsEvent::Sent { key: None, to: to.into(), body: Some(body.into()), failed: false, encrypted: false, at: ts(at) }
+    }
+
+    fn from_parent(body: &str, at: &str) -> CommsEvent {
+        CommsEvent::Received {
+            key: None,
+            from: Some("coordinator".into()),
+            from_session: None,
+            handback: false,
+            body: Some(body.into()),
+            delivered_at: ts(at),
+            read_at: Some(ts(at)),
+            delivery: None,
+            encrypted: false,
+        }
+    }
+
+    #[test]
+    fn meta_json_que_chega_depois_nao_duplica_o_pai() {
+        let mut db = Fake::default();
+        db.parents.push(("filho".into(), "pai".into()));
+        // Primeira leitura sem o `.meta.json`, depois com ele: os dois "sou filho de" ficam no banco.
+        db.add("filho", CommsEvent::ChildOf { key: "path:pai".into(), parent: "pai".into(), agent_type: None, label: None, at: None });
+        db.add("filho", CommsEvent::ChildOf { key: "toolu_1".into(), parent: "pai".into(), agent_type: Some("revisor".into()), label: None, at: None });
+        let filho = session_view(&db, AgentKind::ClaudeCode, "filho").unwrap();
+        let [link] = &filho.parents[..] else { panic!("{:#?}", filho.parents) };
+        assert_eq!(link.agent_type.as_deref(), Some("revisor"));
+    }
+
+    #[test]
+    fn mensagem_para_subagente_liga_por_texto_e_horario() {
+        let mut db = Fake::default();
+        db.parents.push(("filho".into(), "pai".into()));
+        db.add("filho", CommsEvent::ChildOf { key: "path:pai".into(), parent: "pai".into(), agent_type: None, label: None, at: None });
+        // Dois envios com o mesmo texto: cada um fica com o recebimento mais próximo no tempo.
+        db.add("pai", sent("filho", "Retome o lote 1.", "2026-11-23T20:00:00Z"));
+        db.add("pai", sent("filho", "Retome o lote 1.", "2026-11-23T20:05:00Z"));
+        db.add("pai", sent("filho", "Outro texto", "2026-11-23T20:06:00Z"));
+        db.add("filho", from_parent("Retome o lote 1.", "2026-11-23T20:05:01Z"));
+        db.add("filho", from_parent("Retome o lote 1.", "2026-11-23T20:00:01Z"));
+
+        let pai = session_view(&db, AgentKind::ClaudeCode, "pai").unwrap();
+        let got: Vec<_> = pai.messages.iter().map(|m| (m.confidence, m.delivered_at.map(|t| t.to_rfc3339()))).collect();
+        assert_eq!(
+            got,
+            [
+                (Confidence::Inferred, Some("2026-11-23T20:00:01+00:00".into())),
+                (Confidence::Inferred, Some("2026-11-23T20:05:01+00:00".into())),
+                (Confidence::Unresolved, None),
+            ]
+        );
+        assert_eq!(pai.messages[0].to, Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: "filho".into() }));
+
+        // Do lado do filho, a mesma mensagem com o mesmo id (a árvore junta as duas pontas).
+        let filho = session_view(&db, AgentKind::ClaudeCode, "filho").unwrap();
+        assert_eq!(filho.messages.len(), 2);
+        let first = &filho.messages[0];
+        assert_eq!((first.id.as_str(), first.confidence), ("claude_code:pai:1", Confidence::Inferred));
+        assert_eq!(first.from, Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: "pai".into() }));
+        assert_eq!(pai.messages[0].id, first.id);
+    }
+
+    #[test]
+    fn recebimento_fora_da_janela_nao_liga() {
+        let mut db = Fake::default();
+        db.parents.push(("filho".into(), "pai".into()));
+        db.add("pai", sent("filho", "Retome.", "2026-11-23T20:00:00Z"));
+        db.add("filho", from_parent("Retome.", "2026-11-23T20:30:00Z"));
+        let pai = session_view(&db, AgentKind::ClaudeCode, "pai").unwrap();
+        assert_eq!((pai.messages[0].confidence, pai.messages[0].status), (Confidence::Unresolved, MessageStatus::Sent));
+    }
+
+    #[test]
+    fn claude_mensagem_do_pai_para_o_subagente() {
+        // Linhas reais (encurtadas) de um `SendMessage` com o `agentId` e da chegada no subagente.
+        let mut state = claude::State::default();
+        let out = lines(
+            &[
+                r#"{"type":"assistant","timestamp":"2026-11-23T20:01:53.607Z","message":{"content":[{"type":"tool_use","id":"toolu_016E","name":"SendMessage","input":{"to":"ac567771102a7a7e0","summary":"Retomar os lotes","message":"Retome a indexação a partir do lote 1."}}]}}"#,
+                r#"{"type":"user","timestamp":"2026-11-23T20:01:53.700Z","message":{"content":[{"tool_use_id":"toolu_016E","type":"tool_result","content":[{"type":"text","text":"{\"success\":true,\"message\":\"Resuming agent ac56777\",\"resumedAgentId\":\"ac567771102a7a7e0\"}"}]}]},"toolUseResult":{"success":true,"resumedAgentId":"ac567771102a7a7e0"}}"#,
+                r#"{"isSidechain":true,"agentId":"ac567771102a7a7e0","type":"user","isMeta":true,"timestamp":"2026-11-23T20:01:53.752Z","origin":{"kind":"coordinator"},"message":{"role":"user","content":"The coordinator sent a message while you were working:\nRetome a indexação a partir do lote 1."}}"#,
+            ],
+            &mut state,
+        );
+        assert!(matches!(&out[0], CommsEvent::Sent { key: None, failed: false, to, .. } if to == "ac567771102a7a7e0"));
+        assert!(matches!(&out[1], CommsEvent::Received { key: None, body: Some(b), .. } if b == "Retome a indexação a partir do lote 1."));
+    }
+
+    #[test]
+    fn relatorio_final_do_subagente_liga_pelo_agent_id() {
+        // Linha real (encurtada) da entrega do relatório de um subagente assíncrono ao pai.
+        let handback = r#"{"type":"attachment","timestamp":"2026-11-23T14:25:27.370Z","attachment":{"type":"queued_command","prompt":"…","delivery_id":"d-9","origin":{"kind":"peer","from":"ada9aee52bab026d0","senderTaskId":"ada9aee52bab026d0","name":"web-fetch","body":"[Subagent hand-back] The text below is the final report…","handback":true,"handbackReportText":"Relatório: conectores do CocoIndex","handbackToolUseId":"toolu_014X"}}}"#;
+        let remove = r#"{"type":"queue-operation","operation":"remove","timestamp":"2026-11-23T14:25:28Z","deliveryId":"d-9"}"#;
+        let mut db = Fake::default();
+        db.parents.push(("ada9aee52bab026d0".into(), "pai".into()));
+        for event in lines(&[handback, remove], &mut claude::State::default()) {
+            db.add("pai", event);
+        }
+        db.add("ada9aee52bab026d0", CommsEvent::ChildOf { key: "toolu_0162".into(), parent: "pai".into(), agent_type: None, label: None, at: None });
+
+        let pai = session_view(&db, AgentKind::ClaudeCode, "pai").unwrap();
+        let [m] = &pai.messages[..] else { panic!("{:?}", pai.messages) };
+        assert!(m.handback);
+        assert_eq!(m.from, Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: "ada9aee52bab026d0".into() }));
+        assert_eq!((m.status, m.confidence, m.body.as_deref()), (MessageStatus::Read, Confidence::Exact, Some("Relatório: conectores do CocoIndex")));
+
+        // O subagente mostra o mesmo relatório como enviado por ele.
+        let filho = session_view(&db, AgentKind::ClaudeCode, "ada9aee52bab026d0").unwrap();
+        assert_eq!(filho.messages, pai.messages);
+    }
+
+    #[test]
+    fn agent_teams_liga_teammates_pelo_agent_id_e_mensagens_por_nome() {
+        // Linhas reais (encurtadas) de uma sessão com agent teams: o líder cria `delta` e `epsilon`, eles
+        // conversam pelo SendMessage e o `delta` avisa o líder.
+        let lead = [
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:35:23.135Z","message":{"content":[{"type":"tool_use","id":"toolu_eps","name":"Agent","input":{"name":"epsilon","description":"Teammate que responde toc toc","prompt":"Espere a mensagem do delta."}}]}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:35:25.592Z","message":{"content":[{"type":"tool_use","id":"toolu_del","name":"Agent","input":{"name":"delta","description":"Teammate que conta toc toc","prompt":"Você conta a piada."}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.770Z","message":{"content":[{"tool_use_id":"toolu_eps","type":"tool_result","content":"ok"}]},"toolUseResult":{"status":"teammate_spawned","agentId":"aepsilon-5d6b","name":"epsilon","teammate_id":"epsilon@session-fc4f"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.793Z","message":{"content":[{"tool_use_id":"toolu_del","type":"tool_result","content":"ok"}]},"toolUseResult":{"status":"teammate_spawned","agentId":"adelta-9252","name":"delta","teammate_id":"delta@session-fc4f"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:53.522Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\">\n{\"type\":\"idle_notification\",\"from\":\"delta\"}\n</teammate-message>"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:36:05.100Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\" summary=\"Avisa\">\nA piada terminou.\n</teammate-message>\n\nThis came from another Claude session."}}"#,
+            // Cada pausa do teammate manda um resumo; só o último vale como relatório final.
+            r#"{"type":"user","timestamp":"2026-11-25T03:36:06.000Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\">\n{\"type\":\"idle_notification\",\"from\":\"delta\",\"idleReason\":\"available\",\"result\":\"Mandei o Toc toc.\"}\n</teammate-message>"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:36:07.000Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\">\n{\"type\":\"idle_notification\",\"from\":\"delta\",\"idleReason\":\"available\",\"result\":\"A piada terminou e avisei o team-lead.\"}\n</teammate-message>"}}"#,
+        ];
+        let delta = [
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.744Z","message":{"role":"user","content":"<teammate-message teammate_id=\"team-lead\" summary=\"Teammate que conta toc toc\">\nVocê conta a piada.\n</teammate-message>"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:35:49.564Z","message":{"content":[{"type":"tool_use","id":"toolu_d1","name":"SendMessage","input":{"to":"epsilon","message":"Toc toc!"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:49.700Z","message":{"content":[{"tool_use_id":"toolu_d1","type":"tool_result","content":"ok"}]},"toolUseResult":{"success":true,"msg_id":"8d2b7a1b"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:52.865Z","message":{"role":"user","content":"<teammate-message teammate_id=\"epsilon\" color=\"green\">\nQuem é?\n</teammate-message>"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:36:04.409Z","message":{"content":[{"type":"tool_use","id":"toolu_d2","name":"SendMessage","input":{"to":"team-lead","message":"A piada terminou."}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:36:04.500Z","message":{"content":[{"tool_use_id":"toolu_d2","type":"tool_result","content":"ok"}]},"toolUseResult":{"success":true,"msg_id":"26b75ab8"}}"#,
+        ];
+        let epsilon = [
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:49.861Z","message":{"role":"user","content":"<teammate-message teammate_id=\"delta\" color=\"yellow\">\nToc toc!\n</teammate-message>"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:35:51.483Z","message":{"content":[{"type":"tool_use","id":"toolu_e1","name":"SendMessage","input":{"to":"delta","message":"Quem é?"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:51.600Z","message":{"content":[{"tool_use_id":"toolu_e1","type":"tool_result","content":"ok"}]},"toolUseResult":{"success":true,"msg_id":"ae56da20"}}"#,
+        ];
+        let mut db = Fake::default();
+        for (session, rows) in [("lider", &lead[..]), ("adelta-9252", &delta[..]), ("aepsilon-5d6b", &epsilon[..])] {
+            for event in lines(rows, &mut claude::State::default()) {
+                db.add(session, event);
+            }
+        }
+        for (child, name, label) in [("adelta-9252", "delta", "Teammate que conta toc toc"), ("aepsilon-5d6b", "epsilon", "Teammate que responde toc toc")] {
+            db.parents.push((child.into(), "lider".into()));
+            // O `.meta.json` do teammate não traz `toolUseId`: a chave fica pelo caminho.
+            db.add(child, CommsEvent::ChildOf { key: "path:lider".into(), parent: "lider".into(), agent_type: Some(name.into()), label: Some(label.into()), at: None });
+        }
+        let node = |id: &str| Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: id.into() });
+
+        let lider = session_view(&db, AgentKind::ClaudeCode, "lider").unwrap();
+        let kids: Vec<_> = lider.children.iter().map(|c| (c.child.clone(), c.confidence, c.agent_type.clone())).collect();
+        assert_eq!(kids, [
+            (node("aepsilon-5d6b"), Confidence::Exact, Some("epsilon".into())),
+            (node("adelta-9252"), Confidence::Exact, Some("delta".into())),
+        ]);
+        // O aviso de ociosidade sem `result` não é mensagem; o aviso do delta liga ao envio dele, com o
+        // mesmo id, e o último resumo do delta vira o relatório final dele.
+        let [aviso, relatorio] = &lider.messages[..] else { panic!("{:?}", lider.messages) };
+        assert_eq!((aviso.id.as_str(), aviso.from.clone(), aviso.confidence), ("26b75ab8", node("adelta-9252"), Confidence::Inferred));
+        assert!(relatorio.handback);
+        assert_eq!((relatorio.from.clone(), relatorio.confidence), (node("adelta-9252"), Confidence::Exact));
+        assert_eq!(relatorio.body.as_deref(), Some("A piada terminou e avisei o team-lead."));
+
+        let d = session_view(&db, AgentKind::ClaudeCode, "adelta-9252").unwrap();
+        let got: Vec<_> = d.messages.iter().map(|m| (m.id.as_str(), m.from.clone(), m.to.clone(), m.confidence)).collect();
+        // O pedido da criação (do `team-lead`) não aparece como mensagem.
+        assert_eq!(got[..3], [
+            ("8d2b7a1b", node("adelta-9252"), node("aepsilon-5d6b"), Confidence::Inferred),
+            ("ae56da20", node("aepsilon-5d6b"), node("adelta-9252"), Confidence::Inferred),
+            ("26b75ab8", node("adelta-9252"), node("lider"), Confidence::Inferred),
+        ]);
+        // O teammate mostra o mesmo relatório final, uma vez só.
+        assert_eq!(d.messages.len(), 4);
+        assert_eq!(d.messages[3], *relatorio);
+        let e = session_view(&db, AgentKind::ClaudeCode, "aepsilon-5d6b").unwrap();
+        assert_eq!(e.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["8d2b7a1b", "ae56da20"]);
+    }
+
+    #[test]
+    fn linhas_desconhecidas_nao_geram_nada() {
+        let out = lines(
+            &[
+                r#"{"type":"assistant","timestamp":"2026-11-25T01:00:00Z","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}"#,
+                r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T01:00:00Z","content":"texto digitado"}"#,
+                r#"{"type":"futuro","timestamp":"2026-11-25T01:00:00Z"}"#,
+                r#"{"type":"user","message":{"content":"sem horário"},"origin":{"kind":"peer"}}"#,
+            ],
+            &mut claude::State::default(),
+        );
+        assert!(out.is_empty());
+    }
+}

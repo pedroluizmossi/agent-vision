@@ -692,6 +692,7 @@ mod tests {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            account: None,
         }
     }
 

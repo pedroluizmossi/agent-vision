@@ -140,7 +140,7 @@ test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório"
     { type: "message", text: "Relatório encontrado.", ts: null },
   ]);
   renderApp();
-  await screen.findByRole("heading", { name: "revisor" });
+  await screen.findByRole("heading", { name: "liste os arquivos" });
   const tasks = screen.getByRole("listbox", { name: "Tarefas — projeto" });
   const history = await screen.findByRole("listbox", { name: "Sessões — projeto" });
   expect(within(history).getAllByRole("option")).toHaveLength(2);
@@ -169,7 +169,7 @@ test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório"
   expect(await screen.findByText("coverage.txt")).toBeTruthy();
 
   fireEvent.click(within(tasks).getByRole("option"));
-  await screen.findByRole("heading", { name: "revisor" });
+  await screen.findByRole("heading", { name: "liste os arquivos" });
   const refreshed = await agent.act({ steps: [{ ref: "Atualizar sessões", action: "press" }] });
   expect(refreshed.ok, refreshed.error?.message).toBe(true);
   await waitFor(() => expect(sessions.mock.calls.length).toBeGreaterThan(1));
@@ -177,7 +177,7 @@ test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório"
 
 test("um agent encontra cada controle da tarefa e continua a conversa só com aprovação", async () => {
   renderApp();
-  await screen.findByRole("heading", { name: "revisor" });
+  await screen.findByRole("heading", { name: "liste os arquivos" });
   await screen.findByText("conectado");
 
   const components = visible();

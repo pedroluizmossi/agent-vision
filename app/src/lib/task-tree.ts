@@ -12,6 +12,39 @@ export interface TaskTreeNode {
 export type StatusCounts = Record<TaskStatus, number>;
 
 /**
+ * Estado de um grupo de subtarefas visto de fora: rodando se alguma ainda roda ou espera,
+ * senão falhou se alguma falhou, senão concluído se todas concluíram; o resto é cancelado.
+ */
+export function aggregateStatus(tasks: readonly Task[]): TaskStatus | null {
+  if (tasks.length === 0) return null;
+  if (tasks.some((t) => t.status === "running" || t.status === "queued")) return "running";
+  if (tasks.some((t) => t.status === "failed")) return "failed";
+  return tasks.every((t) => t.status === "completed") ? "completed" : "cancelled";
+}
+
+/** Uma tarefa principal na lista e as subtarefas da árvore dela que estão na mesma lista. */
+export interface NestedTask {
+  task: Task;
+  subtasks: Task[];
+}
+
+/**
+ * Põe cada subtarefa dentro da raiz da árvore dela (ou do pai, se a raiz não está na lista),
+ * na ordem da lista. A subtarefa cujos ancestrais não estão na lista continua no nível de cima.
+ */
+export function nestSubtasks(tasks: readonly Task[]): NestedTask[] {
+  const ids = new Set(tasks.map((t) => t.id));
+  const owner = (t: Task) =>
+    t.root_id && t.root_id !== t.id && ids.has(t.root_id) ? t.root_id : t.parent_id && ids.has(t.parent_id) ? t.parent_id : null;
+  const byOwner = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const key = owner(task);
+    if (key) byOwner.set(key, [...(byOwner.get(key) ?? []), task]);
+  }
+  return tasks.filter((t) => !owner(t)).map((task) => ({ task, subtasks: byOwner.get(task.id) ?? [] }));
+}
+
+/**
  * Monta a árvore de delegação a que `current` pertence a partir da lista plana de
  * `GET /tasks/{id}/tree`. A versão de `current` vence a da lista, que pode chegar atrasada.
  * Tarefas cujo pai não veio na lista ficam penduradas na raiz, para não sumirem.
