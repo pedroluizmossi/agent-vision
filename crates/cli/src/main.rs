@@ -426,6 +426,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 criteria: Vec::new(),
                 timeout_secs: timeout,
                 chat: false,
+                account: None,
             };
             let task = client.submit(&spec).await?;
             if also.is_empty() {

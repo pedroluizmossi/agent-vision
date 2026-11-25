@@ -42,6 +42,8 @@ export interface TaskSpec {
   criteria?: string[];
   /** Conversa do painel inferior: fica fora do quadro e das listas até virar tarefa. */
   chat?: boolean;
+  /** Conta do Claude Code (nome da pasta de configuração, como `claude-work`); vazio: a do daemon. */
+  account?: string | null;
 }
 
 export type IntegrationProvider = "github" | "azure_devops";
@@ -405,6 +407,10 @@ export interface SystemInfo {
   session_scan_secs?: number;
   /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
   session_watch_secs?: number;
+  /** Pastas do Claude Code lidas, uma por conta, a principal primeiro (`AV_CLAUDE_HOMES`). */
+  claude_homes?: string[];
+  /** Pasta onde o statusline do Claude Code deixa os limites de cada conta (`AV_LIMITS_DIR`). */
+  limits_dir?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
 }
@@ -469,6 +475,51 @@ export interface AgentInfo {
   binary: string;
   path: string | null;
   available: boolean;
+  /** Contas do Claude Code, a principal primeiro. */
+  accounts?: AccountInfo[];
+}
+
+/** Espelha `AccountInfo`: uma conta do Claude Code para escolher ou mostrar. */
+export interface AccountInfo {
+  /** Nome da pasta de configuração sem o ponto (`claude-work`); é o que vai em `TaskSpec.account`. */
+  name: string;
+  /** Apelido dado nas Configurações. */
+  label?: string | null;
+}
+
+/** Espelha `ClaudeFolder`: uma pasta de conta do Claude Code, como o usuário configurou. */
+export interface ClaudeFolder {
+  path: string;
+  label?: string | null;
+}
+
+/** Espelha `ClaudeAccountsSetting` (`PUT /accounts/claude`). */
+export interface ClaudeAccountsSetting {
+  /** `true`: as pastas são as achadas sozinhas e `folders` só dá apelidos. */
+  automatic: boolean;
+  folders: ClaudeFolder[];
+}
+
+/** Espelha `ClaudeAccount` (`GET /accounts/claude`). */
+export interface ClaudeAccount {
+  name: string;
+  path: string;
+  label?: string | null;
+  /** A conta do daemon: não sai da lista. */
+  primary: boolean;
+  /** Achada sozinha (`~/.claude-*` ou `AV_CLAUDE_HOMES`). */
+  detected: boolean;
+  /** A pasta tem `projects/`, onde o Claude Code guarda as conversas. */
+  has_sessions: boolean;
+  /** O statusline da conta repassa os limites do plano ao av (`installed`), tem outro (`other`) ou nenhum. */
+  statusline: "none" | "other" | "installed";
+  /** Última leitura de limites que o statusline gravou. */
+  limits_at?: string | null;
+}
+
+export interface ClaudeAccounts {
+  automatic: boolean;
+  accounts: ClaudeAccount[];
 }
 
 export interface TerminalTarget {
@@ -680,6 +731,8 @@ export interface UsageLimit {
 /** Espelha `AgentLimits`: últimos limites que um agent informou (`GET /limits`). */
 export interface AgentLimits {
   agent: AgentKind;
+  /** Conta do Claude Code (nome da pasta de configuração, como `claude-work`). */
+  account?: string | null;
   limits: UsageLimit[];
   /** Plano da assinatura, quando a CLI informa (`plus`, `pro`). */
   plan?: string | null;
@@ -1072,6 +1125,13 @@ export const api = {
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
   terminalWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/terminals/${id}/ws`,
+  claudeAccounts: () => request<ClaudeAccounts>("/accounts/claude"),
+  /** Troca as pastas das contas do Claude Code; o daemon valida e devolve as contas em uso. */
+  setClaudeAccounts: (setting: ClaudeAccountsSetting) =>
+    request<ClaudeAccounts>("/accounts/claude", { method: "PUT", body: JSON.stringify(setting) }),
+  /** Põe (`on`) ou tira o repasse dos limites do plano no statusline da conta. */
+  setClaudeStatusline: (account: string, on: boolean) =>
+    request<ClaudeAccounts>(`/accounts/claude/${encodeURIComponent(account)}/statusline`, { method: on ? "POST" : "DELETE" }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>

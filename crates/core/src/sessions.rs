@@ -25,6 +25,9 @@ pub struct Session {
     archived: bool,
     /// Tarefa do av dona da sessão (ela ou uma ancestral é a sessão da tarefa); `null` nas demais.
     task_id: Option<String>,
+    /// Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account: Option<String>,
     /// Subagente do Codex: a sessão a que pertence ([`crate::comms::codex::owner`]).
     #[serde(skip)]
     parent: Option<String>,
@@ -243,6 +246,7 @@ fn read_session(
         updated_at_ms,
         archived,
         task_id: None,
+        account: None,
         parent: None,
     };
     if agent == Agent::ClaudeCode && let Some(labels) = index.get(id) {
@@ -312,25 +316,36 @@ fn read_session(
     Ok(Some(session))
 }
 
-fn collect_sessions(claude: &Path, codex: &Path, omp: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
+fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
     let mut list = SessionList::default();
     if roots.0.is_empty() {
         return (list, HashMap::new());
     }
-    let claude_index = read_index(&claude.join("history.jsonl"), Agent::ClaudeCode, roots, &mut list.unreadable);
+    // Uma pasta por conta do Claude Code, cada uma com o próprio índice de títulos.
+    let claude_indexes: Vec<_> = claude
+        .iter()
+        .map(|home| (home, read_index(&home.join("history.jsonl"), Agent::ClaudeCode, roots, &mut list.unreadable)))
+        .collect();
     let codex_index = read_index(&codex.join("session_index.jsonl"), Agent::Codex, roots, &mut list.unreadable);
     let no_index = HashMap::new();
     let mut sessions = HashMap::<_, (Session, PathBuf)>::new();
 
-    for (root, agent, archived, index) in [
-        (claude.join("projects"), Agent::ClaudeCode, false, &claude_index),
-        (codex.join("archived_sessions"), Agent::Codex, true, &codex_index),
-        (codex.join("sessions"), Agent::Codex, false, &codex_index),
-        (omp.join("sessions"), Agent::Omp, false, &no_index),
-    ] {
+    // (pasta, agent, arquivada, índice de títulos, conta do Claude)
+    type Source<'a> = (PathBuf, Agent, bool, &'a HashMap<String, Labels>, Option<String>);
+    let mut sources: Vec<Source> = claude_indexes
+        .iter()
+        .map(|(home, index)| (home.join("projects"), Agent::ClaudeCode, false, index, Some(claude_account(home))))
+        .collect();
+    sources.extend([
+        (codex.join("archived_sessions"), Agent::Codex, true, &codex_index, None),
+        (codex.join("sessions"), Agent::Codex, false, &codex_index, None),
+        (omp.join("sessions"), Agent::Omp, false, &no_index, None),
+    ]);
+    for (root, agent, archived, index, account) in sources {
         for path in session_files(&root, agent, roots, &mut list.unreadable) {
             match read_session(&path, agent, archived, index, roots) {
-                Ok(Some(session)) => {
+                Ok(Some(mut session)) => {
+                    session.account.clone_from(&account);
                     let key = (agent, session.id.clone());
                     let replace = sessions.get(&key).is_none_or(|(previous, _)| {
                         (previous.archived && !session.archived)
@@ -952,11 +967,13 @@ pub(crate) fn parse_codex_limits(v: &Value) -> Option<Vec<crate::model::UsageLim
     (!limits.is_empty()).then_some(limits)
 }
 
-/// Pastas de histórico das CLIs: `~/.claude` (ou `CLAUDE_CONFIG_DIR`), `~/.codex` (ou
-/// `CODEX_HOME`) e `~/.omp/agent`.
+/// Pastas de histórico das CLIs: as do Claude Code (uma por conta, ver [`Homes::from_env`]),
+/// `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`.
 #[derive(Debug, Clone)]
 pub struct Homes {
-    pub claude: PathBuf,
+    /// Pastas de configuração do Claude Code, uma por conta. A primeira é a que o daemon (e as
+    /// tarefas) usa: `CLAUDE_CONFIG_DIR` ou `~/.claude`.
+    pub claude: Vec<PathBuf>,
     pub codex: PathBuf,
     pub omp: PathBuf,
 }
@@ -967,12 +984,57 @@ impl Homes {
         let dir = |var: &str, default: PathBuf| {
             std::env::var_os(var).filter(|d| !d.is_empty()).map_or(default, PathBuf::from)
         };
+        let primary = dir("CLAUDE_CONFIG_DIR", home.join(".claude"));
+        let others = match std::env::var_os("AV_CLAUDE_HOMES").filter(|v| !v.is_empty()) {
+            Some(list) => std::env::split_paths(&list).collect(),
+            None => discover_claude_homes(&home),
+        };
         Some(Self {
-            claude: dir("CLAUDE_CONFIG_DIR", home.join(".claude")),
+            claude: claude_homes(primary, others),
             codex: dir("CODEX_HOME", home.join(".codex")),
             omp: home.join(".omp").join("agent"),
         })
     }
+}
+
+/// Pastas das CLIs compartilhadas entre o [`crate::Manager`] e o [`SessionReader`] do daemon.
+pub type SharedHomes = std::sync::Arc<std::sync::RwLock<Option<Homes>>>;
+
+/// Outras contas do Claude Code na pasta do usuário: `~/.claude` e `~/.claude-*` (como a
+/// `~/.claude-work` de um `CLAUDE_CONFIG_DIR=~/.claude-work claude`) que têm a pasta `projects`.
+fn discover_claude_homes(home: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(home) else { return Vec::new() };
+    let mut found: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n == ".claude" || n.starts_with(".claude-")))
+        .map(|e| e.path())
+        .filter(|p| p.join("projects").is_dir())
+        .collect();
+    found.sort();
+    found
+}
+
+/// A pasta principal primeiro e as outras sem repetir (compara o caminho resolvido).
+pub fn claude_homes(primary: PathBuf, others: Vec<PathBuf>) -> Vec<PathBuf> {
+    let key = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut seen = std::collections::HashSet::new();
+    std::iter::once(primary).chain(others).filter(|p| seen.insert(key(p))).collect()
+}
+
+/// Nome da conta do Claude Code de uma pasta de configuração: o nome da pasta sem o ponto
+/// (`~/.claude` → `claude`, `~/.claude-work` → `claude-work`).
+pub fn claude_account(home: &Path) -> String {
+    let name = home.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    match name.trim_start_matches('.') {
+        "" => home.display().to_string(),
+        trimmed => trimmed.to_owned(),
+    }
+}
+
+/// Conta do Claude Code dona de um transcript (`<pasta>/projects/<projeto>/…`): a pasta acima de
+/// `projects`, a mais próxima do arquivo.
+pub fn claude_account_of(path: &Path) -> Option<String> {
+    path.ancestors().skip(1).find(|a| a.file_name().is_some_and(|n| n == "projects")).and_then(Path::parent).map(claude_account)
 }
 
 /// Sessão dentro de um projeto cadastrado, com o arquivo, para o indexador de estatísticas.
@@ -1059,18 +1121,28 @@ impl SessionList {
 /// Lê as sessões e lembra onde está o arquivo de cada uma, para abrir a conversa sem varrer
 /// tudo de novo.
 pub struct SessionReader {
-    homes: Option<Homes>,
+    homes: SharedHomes,
     paths: Mutex<SessionPaths>,
 }
 
 impl SessionReader {
     pub fn new(homes: Option<Homes>) -> Self {
+        Self::shared(std::sync::Arc::new(std::sync::RwLock::new(homes)))
+    }
+
+    /// Lê as pastas de um estado compartilhado (o do [`crate::Manager`]), que muda quando o usuário
+    /// troca as contas do Claude Code nas Configurações.
+    pub fn shared(homes: SharedHomes) -> Self {
         Self { homes, paths: Mutex::default() }
+    }
+
+    fn homes(&self) -> Option<Homes> {
+        self.homes.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Sessões cujo diretório fica dentro de um dos `projects`.
     pub fn list(&self, projects: Vec<String>) -> SessionList {
-        let Some(homes) = &self.homes else {
+        let Some(homes) = &self.homes() else {
             return SessionList::default();
         };
         let (list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
@@ -1078,20 +1150,18 @@ impl SessionReader {
         list
     }
 
-    /// Pasta de uma sessão que está num projeto cadastrado (para continuá-la como tarefa).
-    pub fn session_cwd(&self, projects: Vec<String>, agent: Agent, id: &str) -> Option<String> {
-        self.list(projects)
-            .sessions
-            .into_iter()
-            .find(|s| s.agent == agent && s.id == id)
-            .and_then(|s| s.cwd)
+    /// Pasta e conta (Claude Code) de uma sessão que está num projeto cadastrado, para continuá-la
+    /// como tarefa ou no terminal.
+    pub fn session_place(&self, projects: Vec<String>, agent: Agent, id: &str) -> Option<(String, Option<String>)> {
+        let session = self.list(projects).sessions.into_iter().find(|s| s.agent == agent && s.id == id)?;
+        Some((session.cwd?, session.account))
     }
 
     /// Sessões (as [`SEARCH_MAX_SESSIONS`] mais recentes) cujo título ou conversa têm todas as
     /// palavras de `query`, sem diferenciar maiúsculas nem acentos. Mais recentes primeiro.
     pub fn search(&self, projects: Vec<String>, query: &str, limit: usize) -> Vec<SessionHit> {
         let terms = search_terms(query);
-        let Some(homes) = self.homes.as_ref().filter(|_| !terms.is_empty() && limit > 0) else {
+        let Some(homes) = self.homes().filter(|_| !terms.is_empty() && limit > 0) else {
             return Vec::new();
         };
         let (list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
@@ -1193,6 +1263,7 @@ mod tests {
             updated_at_ms: 0,
             archived: false,
             task_id: None,
+            account: None,
             parent: None,
         };
         let mut list = SessionList { sessions: vec![session("da-tarefa"), session("solta")], ..Default::default() };
@@ -1368,14 +1439,14 @@ mod tests {
         );
 
         let reader = SessionReader::new(Some(Homes {
-            claude: root.join("claude"),
+            claude: vec![root.join("claude")],
             codex: root.join("codex"),
             omp: root.join("omp"),
         }));
         assert!(reader.conversation(vec!["/projeto".into()], Agent::Omp, "outside-omp").unwrap().is_none());
         assert!(reader.conversation(vec!["/projeto".into()], Agent::Omp, "omp-id").unwrap().is_some());
         assert!(SessionReader::new(None).list(vec!["/projeto".into()]).sessions.is_empty());
-        let homes = |roots| collect_sessions(&root.join("claude"), &root.join("codex"), &root.join("omp"), &Roots::new(roots));
+        let homes = |roots| collect_sessions(&[root.join("claude")], &root.join("codex"), &root.join("omp"), &Roots::new(roots));
         let (none, _) = homes(Vec::new());
         assert!(none.sessions.is_empty());
         let (output, paths) = homes(vec!["/projeto/".into()]);
@@ -1446,7 +1517,7 @@ mod tests {
 {"type":"message","message":{"role":"user","content":"migração fora do projeto"}}"#,
         );
         let reader = SessionReader::new(Some(Homes {
-            claude: root.join("claude"),
+            claude: vec![root.join("claude")],
             codex: root.join("codex"),
             omp: root.join("omp"),
         }));
@@ -1486,5 +1557,32 @@ mod tests {
         assert!(out.starts_with('…') && out.ends_with('…'));
         assert!(out.contains("\u{2}alvo\u{3}"));
         assert_eq!(out.chars().count(), 1 + SNIPPET_BEFORE + SNIPPET_AFTER + 2 + 1);
+    }
+}
+
+#[cfg(test)]
+mod contas_claude {
+    use super::*;
+
+    #[test]
+    fn conta_vem_da_pasta_acima_de_projects() {
+        assert_eq!(claude_account(Path::new("/home/u/.claude")), "claude");
+        assert_eq!(claude_account(Path::new("/home/u/.claude-work")), "claude-work");
+        let sub = Path::new("/home/u/.claude-work/projects/-home-u-proj/sess/subagents/agent-1.jsonl");
+        assert_eq!(claude_account_of(sub).as_deref(), Some("claude-work"));
+        assert_eq!(claude_account_of(Path::new("/home/u/.claude/projects/-p/s.jsonl")).as_deref(), Some("claude"));
+        assert_eq!(claude_account_of(Path::new("/tmp/solto.jsonl")), None);
+    }
+
+    #[test]
+    fn descobre_as_pastas_do_claude_sem_repetir_a_principal() {
+        let home = std::env::temp_dir().join(format!("av-homes-{}", uuid::Uuid::new_v4()));
+        for dir in [".claude/projects", ".claude-work/projects", ".claude-vazia", ".claudex/projects"] {
+            std::fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        let found = discover_claude_homes(&home);
+        assert_eq!(found, [home.join(".claude"), home.join(".claude-work")]);
+        // Com CLAUDE_CONFIG_DIR=~/.claude-work, ela vem primeiro e a ~/.claude continua na lista.
+        assert_eq!(claude_homes(home.join(".claude-work"), found), [home.join(".claude-work"), home.join(".claude")]);
     }
 }

@@ -1273,6 +1273,29 @@ impl Store {
     }
 
     /// Ids de sessão das CLIs que pertencem a tarefas do av.
+    /// Apaga do índice as sessões do Claude Code que não estão em nenhuma das `homes` (conta que
+    /// saiu das Configurações): uso, ferramentas e comunicação delas deixam de contar.
+    pub fn forget_claude_sessions_outside(&self, homes: &[std::path::PathBuf]) -> anyhow::Result<usize> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let stale: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT id, path FROM session_files WHERE agent = 'claude_code'")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            rows.filter_map(|r| r.ok())
+                .filter(|(_, path)| !homes.iter().any(|h| std::path::Path::new(path).starts_with(h)))
+                .map(|(id, _)| id)
+                .collect()
+        };
+        for id in &stale {
+            tx.execute("DELETE FROM session_usage WHERE agent = 'claude_code' AND id = ?1", params![id])?;
+            tx.execute("DELETE FROM session_tools WHERE agent = 'claude_code' AND id = ?1", params![id])?;
+            tx.execute("DELETE FROM comms_events WHERE agent = 'claude_code' AND session = ?1", params![id])?;
+            tx.execute("DELETE FROM session_files WHERE agent = 'claude_code' AND id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(stale.len())
+    }
+
     pub fn task_session_ids(&self) -> anyhow::Result<std::collections::HashSet<String>> {
         let conn = self.read();
         let mut stmt = conn.prepare(

@@ -33,7 +33,8 @@ import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { useUserSettings } from "@/lib/settings-context";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
-import type { AgentLimits, LabelRule } from "@/api";
+import { upsertLimits } from "@/lib/limits";
+import type { AgentLimits, ClaudeAccountsSetting, LabelRule } from "@/api";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -538,7 +539,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });
         else if (bus.kind === "limits_updated") {
           qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
-            list ? [...list.filter((l) => l.agent !== bus.data.agent), bus.data] : list);
+            list ? upsertLimits(list, bus.data) : list);
         }
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
@@ -832,6 +833,35 @@ export function useRemoveProject() {
 }
 
 export { upsertTask };
+
+/** Contas do Claude Code em uso (pastas de configuração), guardadas no daemon. */
+export function useClaudeAccounts() {
+  return useQuery({ queryKey: ["claude-accounts"], queryFn: () => api.claudeAccounts() });
+}
+
+/** Troca as contas: a lista de agents (Delegar), os limites, as sessões e o uso mudam junto. */
+export function useSetClaudeAccounts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (setting: ClaudeAccountsSetting) => api.setClaudeAccounts(setting),
+    onSuccess: (accounts) => {
+      qc.setQueryData(["claude-accounts"], accounts);
+      // As sessões da conta que saiu somem do índice já; as da conta nova chegam pela releitura.
+      for (const key of ["agents", "limits", "system", "usage", "hour-activity", "tool-usage", "session-stats", "session-stat", "local-sessions", "active-sessions", "comms"]) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
+    },
+  });
+}
+
+/** Liga ou desliga o repasse dos limites do plano pelo statusline de uma conta do Claude Code. */
+export function useSetClaudeStatusline() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ account, on }: { account: string; on: boolean }) => api.setClaudeStatusline(account, on),
+    onSuccess: (accounts) => qc.setQueryData(["claude-accounts"], accounts),
+  });
+}
 
 /** Regras de etiqueta automática, guardadas no daemon. */
 export function useLabelRules() {

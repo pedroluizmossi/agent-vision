@@ -49,6 +49,7 @@ fn spec() -> TaskSpec {
         criteria: Vec::new(),
         timeout_secs: None,
         chat: false,
+        account: None,
     }
 }
 
@@ -2241,11 +2242,11 @@ async fn indexador_de_sessoes_soma_o_uso_aos_poucos_e_deixa_de_fora_as_das_taref
     std::fs::create_dir_all(&project_dir).unwrap();
     let project_dir = project_dir.canonicalize().unwrap();
     let project = project_dir.display().to_string();
-    let homes = av_core::sessions::Homes { claude: root.join("claude"), codex: root.join("codex"), omp: root.join("omp") };
+    let homes = av_core::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
 
     // Claude: uma sessão do usuário e uma de tarefa do av (mesmo id da sessão da tarefa).
     let encoded: String = project.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    let claude_dir = homes.claude.join("projects").join(&encoded);
+    let claude_dir = homes.claude[0].join("projects").join(&encoded);
     std::fs::create_dir_all(&claude_dir).unwrap();
     let claude_line = |id: &str, msg: &str, ts: &str| {
         format!(r#"{{"type":"assistant","sessionId":"{id}","cwd":"{project}","timestamp":"{ts}","message":{{"id":"{msg}","model":"claude-opus-5-5","content":[{{"type":"tool_use","id":"t","name":"Bash","input":{{}}}}],"usage":{{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":5}}}}}}"#)
@@ -2374,4 +2375,187 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total
     assert!((mgr.spent_last_day().unwrap() - 0.4).abs() < 1e-9);
     let err = mgr.send_message(task.id, "mais".into()).unwrap_err();
     assert!(err.to_string().contains("teto de custo"), "{err}");
+}
+
+#[tokio::test]
+async fn limites_do_claude_ficam_separados_por_conta() {
+    let root = std::env::temp_dir().join(format!("av-contas-{}", Uuid::new_v4()));
+    let project_dir = root.join("proj");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project = project_dir.canonicalize().unwrap().display().to_string();
+    let encoded: String = project.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let (main, work) = (root.join(".claude"), root.join(".claude-work"));
+    // Cada conta bloqueou uma janela diferente; uma não pode apagar nem misturar a da outra.
+    for (home, id, window, ts) in [(&main, "s-main", "five_hour", "2026-11-24T10:00:00Z"), (&work, "s-work", "seven_day", "2026-11-24T11:00:00Z")] {
+        let dir = home.join("projects").join(&encoded);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{id}.jsonl")), format!(
+            "{}\n{}\n",
+            format_args!(r#"{{"type":"user","sessionId":"{id}","cwd":"{project}","timestamp":"{ts}","message":{{"content":"oi"}}}}"#),
+            format_args!(r#"{{"type":"assistant","sessionId":"{id}","cwd":"{project}","timestamp":"{ts}","message":{{"id":"m","model":"<synthetic>","content":[]}},"quotaLimits":{{"status":"rejected","resetsAt":1795511400,"rateLimitType":"{window}"}}}}"#),
+        )).unwrap();
+    }
+
+    let store = Store::in_memory().unwrap();
+    // Limites gravados antes de existir conta: passam para a conta principal.
+    store.set_setting("usage_limits", r#"[{"agent":"claude_code","limits":[],"updated_at":"2026-11-01T00:00:00Z"}]"#).unwrap();
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main.clone(), work.clone()], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.add_project(&project, None).unwrap();
+    mgr.scan_sessions().await.unwrap();
+
+    let limits = mgr.usage_limits();
+    let accounts: Vec<_> = limits.iter().map(|l| (l.agent, l.account.as_deref(), l.limits.iter().map(|w| w.window.as_str()).collect::<Vec<_>>())).collect();
+    assert_eq!(accounts, [
+        (AgentKind::ClaudeCode, Some("claude"), vec!["five_hour"]),
+        (AgentKind::ClaudeCode, Some("claude-work"), vec!["weekly"]),
+    ]);
+
+    // A lista de sessões diz de que conta é cada uma.
+    let reader = av_core::sessions::SessionReader::new(Some(av_core::sessions::Homes { claude: vec![main, work], codex: root.join("codex"), omp: root.join("omp") }));
+    let list = serde_json::to_value(reader.list(vec![project])).unwrap();
+    let mut seen: Vec<_> = list["sessions"].as_array().unwrap().iter().map(|s| (s["id"].as_str().unwrap().to_owned(), s["account"].as_str().unwrap().to_owned())).collect();
+    seen.sort();
+    assert_eq!(seen, [("s-main".to_owned(), "claude".to_owned()), ("s-work".to_owned(), "claude-work".to_owned())]);
+}
+
+#[tokio::test]
+async fn limites_do_statusline_entram_na_conta_do_arquivo() {
+    let root = std::env::temp_dir().join(format!("av-statusline-{}", Uuid::new_v4()));
+    let spool = root.join("limits/claude_code");
+    std::fs::create_dir_all(&spool).unwrap();
+    std::fs::write(
+        spool.join("claude-work.json"),
+        r#"{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":1795511400},"seven_day":{"used_percentage":3,"resets_at":1795900000}}}"#,
+    )
+    .unwrap();
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![root.join(".claude"), root.join(".claude-work")], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.set_limits_dir(root.join("limits"));
+    // Sem projeto nenhum: os limites do statusline não dependem das sessões.
+    mgr.scan_sessions().await.unwrap();
+    let limits = mgr.usage_limits();
+    assert_eq!(limits.len(), 1);
+    assert_eq!(limits[0].account.as_deref(), Some("claude-work"));
+    let mut used: Vec<_> = limits[0].limits.iter().map(|l| (l.window.as_str(), l.used_percent)).collect();
+    used.sort_by(|a, b| a.0.cmp(b.0));
+    assert_eq!(used, [("five_hour", Some(12.0)), ("weekly", Some(3.0))]);
+
+    // A passada curta também lê: o arquivo novo troca a leitura.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(spool.join("claude-work.json"), r#"{"rate_limits":{"five_hour":{"used_percentage":30,"resets_at":1795511400}}}"#).unwrap();
+    mgr.scan_hot_sessions().await.unwrap();
+    let five = mgr.usage_limits()[0].limits.iter().find(|l| l.window == "five_hour").unwrap().used_percent;
+    assert_eq!(five, Some(30.0));
+}
+
+#[tokio::test]
+async fn tarefa_de_outra_conta_roda_com_a_pasta_dela() {
+    let root = std::env::temp_dir().join(format!("av-conta-tarefa-{}", Uuid::new_v4()));
+    let (main, work) = (root.join(".claude"), root.join(".claude-work"));
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"s1","model":"fake"}'
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":1795584600,"status":"allowed"}}}}'
+printf '{"type":"result","subtype":"success","is_error":false,"result":"config=%s"}\n' "$CLAUDE_CONFIG_DIR""#,
+    );
+    let mgr = manager(claude);
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp") });
+
+    // Conta que o daemon não conhece, ou em outra CLI: recusa no envio.
+    assert!(mgr.submit(TaskSpec { account: Some("outra".into()), ..spec() }).is_err());
+    assert!(mgr.submit(TaskSpec { agent: AgentKind::Codex, account: Some("claude-work".into()), ..spec() }).is_err());
+
+    let task = mgr.submit(TaskSpec { account: Some("claude-work".into()), ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.summary.as_deref(), Some(format!("config={}", work.display()).as_str()));
+    // Os limites do stream ficam na conta da tarefa, não na principal.
+    let limits = mgr.usage_limits();
+    assert_eq!(limits.iter().map(|l| l.account.as_deref()).collect::<Vec<_>>(), [Some("claude-work")]);
+}
+
+#[tokio::test]
+async fn contas_do_claude_escolhidas_nas_configuracoes() {
+    use av_core::model::{ClaudeAccountsSetting, ClaudeFolder};
+
+    let root = std::env::temp_dir().join(format!("av-contas-cfg-{}", Uuid::new_v4()));
+    let project_dir = root.join("proj");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project = project_dir.canonicalize().unwrap().display().to_string();
+    let encoded: String = project.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let (main, work, other) = (root.join(".claude"), root.join(".claude-work"), root.join("contas/claude2"));
+    for (home, id) in [(&main, "s-main"), (&work, "s-work"), (&other, "s-other")] {
+        let dir = home.join("projects").join(&encoded);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{id}.jsonl")), format!(
+            "{}\n{}\n",
+            format_args!(r#"{{"type":"user","sessionId":"{id}","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z","message":{{"content":"oi"}}}}"#),
+            format_args!(r#"{{"type":"assistant","sessionId":"{id}","cwd":"{project}","timestamp":"2026-11-24T10:00:01Z","message":{{"id":"m","model":"claude-opus-5-5","content":[],"usage":{{"input_tokens":1,"output_tokens":1}}}},"quotaLimits":{{"status":"rejected","resetsAt":1795511400,"rateLimitType":"five_hour"}}}}"#),
+        )).unwrap();
+    }
+    let store = Store::in_memory().unwrap();
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+    // Detecção automática achou a principal e a `.claude-work`; a `contas/claude2` fica de fora.
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main.clone(), work.clone()], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.add_project(&project, None).unwrap();
+    let auto = mgr.claude_accounts();
+    assert!(auto.automatic);
+    assert_eq!(auto.accounts.iter().map(|a| (a.name.as_str(), a.primary, a.detected)).collect::<Vec<_>>(), [("claude", true, true), ("claude-work", false, true)]);
+
+    // Pasta inexistente, caminho relativo e duas pastas com o mesmo nome são recusados.
+    let folder = |path: &std::path::Path, label: Option<&str>| ClaudeFolder { path: path.display().to_string(), label: label.map(str::to_owned) };
+    assert!(mgr.set_claude_accounts(ClaudeAccountsSetting { automatic: false, folders: vec![folder(&root.join("nao"), None)] }).is_err());
+    assert!(mgr.set_claude_accounts(ClaudeAccountsSetting { automatic: false, folders: vec![ClaudeFolder { path: "relativa".into(), label: None }] }).is_err());
+    std::fs::create_dir_all(root.join("x/.claude")).unwrap();
+    assert!(mgr.set_claude_accounts(ClaudeAccountsSetting { automatic: false, folders: vec![folder(&root.join("x/.claude"), None)] }).is_err());
+
+    mgr.scan_sessions().await.unwrap();
+    assert_eq!(mgr.usage_limits().len(), 2);
+
+    // Lista própria: tira a `.claude-work`, põe a `contas/claude2` e dá apelidos.
+    let saved = mgr
+        .set_claude_accounts(ClaudeAccountsSetting { automatic: false, folders: vec![folder(&main, Some("Pessoal")), folder(&other, Some(" Trabalho "))] })
+        .unwrap();
+    assert!(!saved.automatic);
+    assert_eq!(
+        saved.accounts.iter().map(|a| (a.name.as_str(), a.label.as_deref(), a.detected)).collect::<Vec<_>>(),
+        [("claude", Some("Pessoal"), true), ("claude2", Some("Trabalho"), false)]
+    );
+    let claude = mgr.agents().into_iter().find(|a| a.kind == AgentKind::ClaudeCode).unwrap();
+    assert_eq!(claude.accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["claude", "claude2"]);
+    // A conta que saiu perde sessões e limites; a nova entra na próxima passada.
+    let accounts = |mgr: &Manager| mgr.usage_limits().into_iter().map(|l| l.account.unwrap_or_default()).collect::<Vec<_>>();
+    assert_eq!(accounts(&mgr), ["claude"]);
+    mgr.scan_sessions().await.unwrap();
+    assert_eq!(accounts(&mgr), ["claude", "claude2"]);
+    let mut ids: Vec<_> = mgr.session_stats(None).await.unwrap().into_iter().map(|s| s.id).collect();
+    ids.sort();
+    assert_eq!(ids, ["s-main", "s-other"]);
+    // Tarefa só aceita conta da lista.
+    assert!(mgr.submit(TaskSpec { account: Some("claude-work".into()), ..spec() }).is_err());
+
+    // De volta ao automático: valem as pastas achadas sozinhas.
+    assert!(mgr.set_claude_accounts(ClaudeAccountsSetting { automatic: true, folders: vec![] }).unwrap().automatic);
+    assert_eq!(mgr.claude_accounts().accounts.len(), 2);
+}
+
+#[tokio::test]
+async fn botao_do_statusline_so_mexe_em_conta_conhecida() {
+    use av_core::statusline::StatuslineState;
+
+    let root = std::env::temp_dir().join(format!("av-sl-mgr-{}", Uuid::new_v4()));
+    let (main, work) = (root.join(".claude"), root.join(".claude-work"));
+    std::fs::create_dir_all(&main).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.set_limits_dir(root.join("limits"));
+    assert!(mgr.set_claude_statusline("outra", true).is_err());
+
+    let accounts = mgr.set_claude_statusline("claude-work", true).unwrap();
+    let state = |list: &av_core::model::ClaudeAccounts, name: &str| list.accounts.iter().find(|a| a.name == name).unwrap().statusline;
+    assert_eq!((state(&accounts, "claude"), state(&accounts, "claude-work")), (StatuslineState::None, StatuslineState::Installed));
+    assert!(std::fs::read_to_string(work.join("settings.json")).unwrap().contains("statusline.sh"));
+    let accounts = mgr.set_claude_statusline("claude-work", false).unwrap();
+    assert_eq!(state(&accounts, "claude-work"), StatuslineState::None);
 }

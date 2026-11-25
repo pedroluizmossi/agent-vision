@@ -139,7 +139,32 @@ o tempo médio por tarefa de cada agent e dos cinco modelos mais usados. **Limit
 o uso das janelas de 5 horas e semanal dos planos por assinatura e quando cada uma renova
 (`GET /api/limits`). O Claude Code informa os limites no próprio stream; do Codex, o daemon lê o
 último registro da sessão da tarefa em `~/.codex` (só leitura). Os valores são atualizados quando
-uma tarefa desses agents roda e ficam guardados no banco. O Delegar avisa quando o agent escolhido
+uma tarefa desses agents roda e ficam guardados no banco. Com mais de uma conta do Claude Code
+(uma pasta de configuração por conta, como `CLAUDE_CONFIG_DIR=~/.claude-work claude`), cada conta
+tem o próprio cartão, com o nome da pasta ou o apelido; o daemon lê as sessões de todas. As pastas
+ficam em **Configurações → Contas**: por padrão o daemon acha sozinho `~/.claude` e as `~/.claude-*`
+que têm conversas; desligando a busca automática, dá para escolher outras pastas, tirar contas e dar
+apelidos (`GET`/`PUT /api/accounts/claude`, guardado no banco). Ao tirar uma conta, as conversas e os
+limites dela deixam de contar.
+Continuar uma sessão (ou abrir no terminal) usa a conta dela, e a API aceita `account` no envio
+de uma tarefa do Claude Code; com mais de uma conta, o Delegar mostra o seletor **Conta do Claude Code**
+(`GET /api/agents` traz as contas em `accounts`). Fora das tarefas, a sessão só registra o limite quando bloqueia: o Claude Code entrega a
+porcentagem do plano só ao statusline. Em **Configurações → Contas**, **Mostrar o uso desta conta**
+põe no `settings.json` da conta um script do av (`<AV_LIMITS_DIR>/statusline.sh`) que grava os
+limites para o daemon e repassa a entrada ao statusline que já existia, que continua aparecendo;
+**Parar de repassar** volta o `statusLine` ao que era (`POST`/`DELETE
+/api/accounts/claude/{conta}/statusline`). É a única escrita do app nas pastas do Claude, e só com o
+botão. Quem preferir fazer à mão, no próprio script do statusline:
+
+```bash
+# no script do statusLine, com a entrada do Claude Code em $input
+av_dir="${XDG_DATA_HOME:-$HOME/.local/share}/agent-vision/limits/claude_code"
+av_acct=$(basename "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"); av_acct=${av_acct#.}
+mkdir -p "$av_dir" && printf '%s' "$input" | jq -c '{rate_limits}' > "$av_dir/.$av_acct.tmp" \
+  && mv -f "$av_dir/.$av_acct.tmp" "$av_dir/$av_acct.json"
+```
+
+O Delegar avisa quando o agent escolhido
 passou da porcentagem de **Avisar dos limites do plano** (Configurações → Tarefas) ou já está
 bloqueado. **Mensagens pendentes entre agents** lista as mensagens entre sessões que falharam,
 não chegaram ou chegaram sem ser lidas (`GET /api/comms/pending`), dos últimos dias escolhidos em
@@ -932,6 +957,8 @@ eventos que faltam (`events?after=`), sem baixar as conversas de novo.
 | `AV_MAX_DAILY_COST`   | (vazio = sem teto; em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h já custaram isso. Aparece em **Sistema** e numa barra na tela **Uso**) |
 | `AV_RETRY_DELAY`      | `10` (segundos de espera antes de uma tentativa automática, vezes o número da tentativa) |
 | `AV_EDITOR`           | `code` (programa e argumentos do **Abrir no editor**, ex. `zed`, `code -n`, `idea`) |
+| `AV_CLAUDE_HOMES` | pastas das contas do Claude Code, separadas por `:`, além da principal (`CLAUDE_CONFIG_DIR` ou `~/.claude`, a que as tarefas usam). Sem a variável, o daemon acha `~/.claude` e `~/.claude-*` que têm a pasta `projects` |
+| `AV_LIMITS_DIR` | `limits` ao lado do banco (onde o statusline do Claude Code deixa os limites de cada conta, em `claude_code/<conta>.json`) |
 | `AV_SESSION_SCAN_SECS` | `60` (intervalo da indexação das sessões locais, em segundos; `0` desliga) |
 | `AV_SESSION_WATCH_SECS` | `3` (intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga) |
 | `AV_PRUNE_DAYS`       | (vazio = desligado; apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam) |

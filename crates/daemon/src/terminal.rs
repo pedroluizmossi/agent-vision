@@ -30,6 +30,10 @@ pub struct TerminalSpec {
     pub session_id: Option<String>,
     pub cols: u16,
     pub rows: u16,
+    /// Pasta de configuração da conta do Claude Code dona da sessão (`CLAUDE_CONFIG_DIR`). O daemon
+    /// preenche pela sessão; nunca vem do cliente.
+    #[serde(skip)]
+    pub config_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -159,6 +163,9 @@ impl Terminals {
         cmd.cwd(&spec.cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        if let Some(dir) = &spec.config_dir {
+            cmd.env("CLAUDE_CONFIG_DIR", dir);
+        }
 
         let pair = native_pty_system().openpty(size(spec.cols, spec.rows))?;
         let mut child = pair.slave.spawn_command(cmd)?;
@@ -275,6 +282,7 @@ mod tests {
                     session_id: Some("abc".into()),
                     cols: 80,
                     rows: 24,
+                    config_dir: None,
                 },
             )
             .unwrap();
@@ -294,6 +302,40 @@ mod tests {
     }
 
     #[test]
+    fn sessao_de_outra_conta_abre_com_a_pasta_dela() {
+        let terms = Terminals::default();
+        let dir = std::env::temp_dir().join(format!("av-term-conta-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // CLI falsa: mostra a pasta de configuração que recebeu.
+        let script = dir.join("claude");
+        std::fs::write(&script, "#!/bin/sh\necho \"config=$CLAUDE_CONFIG_DIR\"\n").unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let info = terms
+            .spawn(
+                script,
+                TerminalSpec {
+                    agent: Some(AgentKind::ClaudeCode),
+                    cwd: dir.display().to_string(),
+                    session_id: Some("abc".into()),
+                    cols: 80,
+                    rows: 24,
+                    config_dir: Some(PathBuf::from("/home/u/.claude-work")),
+                },
+            )
+            .unwrap();
+        let term = terms.get(info.id).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if let Attach::Exited(scrollback, _) = term.attach() {
+                assert!(String::from_utf8_lossy(&scrollback).contains("config=/home/u/.claude-work"));
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "processo não terminou");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[test]
     fn shell_solto_roda_como_shell_de_login_sem_retomar_sessao() {
         let terms = Terminals::default();
         let info = terms
@@ -305,6 +347,7 @@ mod tests {
                     session_id: Some("ignorada".into()),
                     cols: 80,
                     rows: 24,
+                    config_dir: None,
                 },
             )
             .unwrap();
@@ -334,6 +377,7 @@ mod tests {
                 session_id: Some("--dangerously-bypass".into()),
                 cols: 80,
                 rows: 24,
+                config_dir: None,
             },
         );
         assert!(matches!(err, Err(TerminalError::Invalid(_))));

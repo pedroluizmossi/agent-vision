@@ -13,6 +13,22 @@ export interface LimitView {
   renewed: boolean;
 }
 
+/** Troca (ou acrescenta) a entrada do mesmo agent e conta, mantendo a ordem do daemon. */
+export function upsertLimits(list: AgentLimits[], entry: AgentLimits): AgentLimits[] {
+  const same = (l: AgentLimits) => l.agent === entry.agent && (l.account ?? null) === (entry.account ?? null);
+  return list.some(same) ? list.map((l) => (same(l) ? entry : l)) : [...list, entry];
+}
+
+/**
+ * Nome da conta para mostrar (o apelido das Configurações, ou o nome da pasta): só quando o mesmo
+ * agent tem mais de uma.
+ */
+export function accountLabel(all: AgentLimits[], entry: AgentLimits, labels: ReadonlyMap<string, string> = new Map()): string | null {
+  if (!entry.account) return null;
+  if (all.filter((l) => l.agent === entry.agent).length < 2) return null;
+  return labels.get(entry.account) ?? entry.account;
+}
+
 const LEVEL_ORDER: Record<LimitLevel, number> = { ok: 0, warning: 1, blocked: 2 };
 
 /**
