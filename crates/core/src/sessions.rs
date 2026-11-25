@@ -23,12 +23,18 @@ pub struct Session {
     cwd: Option<String>,
     updated_at_ms: u64,
     archived: bool,
+    /// Subagente do Codex: a sessão a que pertence ([`crate::comms::codex::owner`]).
+    #[serde(skip)]
+    parent: Option<String>,
 }
 
 #[derive(Default, Serialize)]
 pub struct SessionList {
     sessions: Vec<Session>,
     unreadable: usize,
+    /// Subagentes do Codex (rollouts soltos): fora da lista, só para o indexador.
+    #[serde(skip)]
+    children: Vec<Session>,
 }
 
 type SessionPaths = HashMap<(Agent, String), PathBuf>;
@@ -234,6 +240,7 @@ fn read_session(
         cwd: None,
         updated_at_ms,
         archived,
+        parent: None,
     };
     if agent == Agent::ClaudeCode && let Some(labels) = index.get(id) {
         session.title.clone_from(&labels.title);
@@ -262,6 +269,7 @@ fn read_session(
                     if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
                         return Ok(None);
                     }
+                    session.parent = crate::comms::codex::owner(payload);
                     session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
                 } else if session.title.is_none() && row["type"] == "event_msg" && payload["type"] == "user_message" {
                     session.title = payload["message"].as_str().and_then(preview);
@@ -339,7 +347,11 @@ fn collect_sessions(claude: &Path, codex: &Path, omp: &Path, roots: &Roots) -> (
     list.sessions.reserve(sessions.len());
     for (key, (session, path)) in sessions {
         paths.insert(key, path);
-        list.sessions.push(session);
+        if session.parent.is_some() {
+            list.children.push(session);
+        } else {
+            list.sessions.push(session);
+        }
     }
     list.sessions.sort_unstable_by(|a, b| {
         b.updated_at_ms.cmp(&a.updated_at_ms).then_with(|| a.id.cmp(&b.id))
@@ -761,16 +773,34 @@ pub struct IndexableSession {
 /// depois de cada uma, os subagentes dela, que a lista não mostra.
 pub fn indexable_sessions(homes: &Homes, projects: Vec<String>) -> Vec<IndexableSession> {
     let (list, mut paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
-    let mut out = Vec::with_capacity(list.sessions.len());
+    let mut out = Vec::with_capacity(list.sessions.len() + list.children.len());
+    // Subagentes do Codex: a lista já os separou pelo `session_meta` de cada rollout.
+    let mut codex_children: HashMap<String, Vec<Session>> = HashMap::new();
+    for child in list.children {
+        codex_children.entry(child.parent.clone().unwrap_or_default()).or_default().push(child);
+    }
+    let indexable = |s: Session, paths: &mut SessionPaths| {
+        let path = paths.remove(&(s.agent, s.id.clone()))?;
+        Some(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title, parent: s.parent })
+    };
     for s in list.sessions {
         let Some(path) = paths.remove(&(s.agent, s.id.clone())) else { continue };
         let children = match s.agent {
             Agent::ClaudeCode => claude_subagents(&path, &s.id, s.cwd.as_deref()),
-            Agent::Codex => crate::comms::codex::children(&path, &s.id, s.cwd.as_deref()),
+            Agent::Codex => {
+                let mut found = codex_children.remove(&s.id).unwrap_or_default();
+                found.sort_by(|a, b| a.id.cmp(&b.id));
+                found.into_iter().filter_map(|c| indexable(c, &mut paths)).collect()
+            }
             Agent::Omp => crate::comms::omp::children(&path, &s.id, s.cwd.as_deref()),
         };
         out.push(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title, parent: None });
         out.extend(children);
+    }
+    // Subagentes cuja sessão dona não está na lista (arquivada fora do projeto, apagada): o uso
+    // ainda soma nela.
+    for child in codex_children.into_values().flatten() {
+        out.extend(indexable(child, &mut paths));
     }
     out
 }
