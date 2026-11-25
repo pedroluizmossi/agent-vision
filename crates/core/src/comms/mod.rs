@@ -33,7 +33,7 @@ const MAX_BODY: usize = 4000;
 const MAX_PENDING: usize = 64;
 /// Versão do índice de comunicação. Mudar o que os extratores gravam exige subir este número: o
 /// `Store::open` apaga o índice de sessões quando ela muda, e o indexador relê tudo.
-pub const INDEX_VERSION: u32 = 2;
+pub const INDEX_VERSION: u32 = 3;
 /// Limite de nós da árvore ([`tree`]); uma árvore maior vem cortada.
 pub const MAX_TREE_NODES: usize = 500;
 
@@ -515,6 +515,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
     };
     // O primeiro pedido a um teammate chega como mensagem do `team-lead`, mas é o pedido da criação.
     let spawn_prompt = parents.first().and_then(|p| p.prompt.as_deref()).map(normalized);
+    let older_idle = older_idle_reports(&own);
 
     let mut messages = Vec::new();
     let mut seen_messages: HashSet<String> = HashSet::new();
@@ -557,6 +558,9 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                 });
             }
             CommsEvent::Received { handback: true, .. } => {
+                if older_idle.contains(&(e.session.as_str(), e.seq)) {
+                    continue;
+                }
                 let message = handback_message(agent, e, &reads);
                 if seen_messages.insert(message.id.clone()) {
                     messages.push(message);
@@ -607,10 +611,14 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
         }
     }
     // Relatórios finais que esta sessão (um subagente) entregou a quem a criou.
-    let handbacks = source.events_by_key(agent, "received", &[id.to_owned()])?;
+    let handbacks = source.events_by_key(agent, "received", &[id.to_owned(), format!("{}{id}", claude::IDLE_KEY)])?;
     let delivered: Vec<String> = handbacks.iter().filter_map(|r| r.event.aux().map(str::to_owned)).collect();
     let handback_reads = source.events_by_key(agent, "read", &delivered)?;
+    let older = older_idle_reports(&handbacks);
     for r in &handbacks {
+        if older.contains(&(r.session.as_str(), r.seq)) {
+            continue;
+        }
         if matches!(&r.event, CommsEvent::Received { handback: true, from_session: Some(from), .. } if from == id) {
             let message = handback_message(agent, r, &handback_reads);
             if seen_messages.insert(message.id.clone()) {
@@ -627,6 +635,23 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
     }
     view.messages.sort_by_key(|m| m.sent_at.or(m.delivered_at));
     Ok(view)
+}
+
+/// Resumos de teammate ocioso (chave `idle:<agentId>`) que não são o último daquele teammate: o líder
+/// recebe um a cada pausa, e só o último vale como relatório final. Devolve (sessão, seq) dos antigos.
+fn older_idle_reports(events: &[StoredEvent]) -> HashSet<(&str, i64)> {
+    let mut last: HashMap<(&str, &str), i64> = HashMap::new();
+    for e in events {
+        if let Some(key) = e.event.key().filter(|k| k.starts_with(claude::IDLE_KEY) && e.event.kind() == "received") {
+            let seq = last.entry((e.session.as_str(), key)).or_insert(e.seq);
+            *seq = (*seq).max(e.seq);
+        }
+    }
+    events
+        .iter()
+        .filter(|e| e.event.key().is_some_and(|k| last.get(&(e.session.as_str(), k)).is_some_and(|s| *s != e.seq)))
+        .map(|e| (e.session.as_str(), e.seq))
+        .collect()
 }
 
 /// Relatório final de um subagente, gravado na sessão de quem o recebeu (`r`). O id é o do
@@ -1022,10 +1047,13 @@ mod tests {
         let lead = [
             r#"{"type":"assistant","timestamp":"2026-11-25T03:35:23.135Z","message":{"content":[{"type":"tool_use","id":"toolu_eps","name":"Agent","input":{"name":"epsilon","description":"Teammate que responde toc toc","prompt":"Espere a mensagem do delta."}}]}}"#,
             r#"{"type":"assistant","timestamp":"2026-11-25T03:35:25.592Z","message":{"content":[{"type":"tool_use","id":"toolu_del","name":"Agent","input":{"name":"delta","description":"Teammate que conta toc toc","prompt":"Você conta a piada."}}]}}"#,
-            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.770Z","message":{"content":[{"tool_use_id":"toolu_eps","type":"tool_result","content":"ok"}]},"toolUseResult":{"status":"teammate_spawned","agentId":"aepsilon-5d6b","teammate_id":"epsilon@session-fc4f"}}"#,
-            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.793Z","message":{"content":[{"tool_use_id":"toolu_del","type":"tool_result","content":"ok"}]},"toolUseResult":{"status":"teammate_spawned","agentId":"adelta-9252","teammate_id":"delta@session-fc4f"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.770Z","message":{"content":[{"tool_use_id":"toolu_eps","type":"tool_result","content":"ok"}]},"toolUseResult":{"status":"teammate_spawned","agentId":"aepsilon-5d6b","name":"epsilon","teammate_id":"epsilon@session-fc4f"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.793Z","message":{"content":[{"tool_use_id":"toolu_del","type":"tool_result","content":"ok"}]},"toolUseResult":{"status":"teammate_spawned","agentId":"adelta-9252","name":"delta","teammate_id":"delta@session-fc4f"}}"#,
             r#"{"type":"user","timestamp":"2026-11-25T03:35:53.522Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\">\n{\"type\":\"idle_notification\",\"from\":\"delta\"}\n</teammate-message>"}}"#,
             r#"{"type":"user","timestamp":"2026-11-25T03:36:05.100Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\" summary=\"Avisa\">\nA piada terminou.\n</teammate-message>\n\nThis came from another Claude session."}}"#,
+            // Cada pausa do teammate manda um resumo; só o último vale como relatório final.
+            r#"{"type":"user","timestamp":"2026-11-25T03:36:06.000Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\">\n{\"type\":\"idle_notification\",\"from\":\"delta\",\"idleReason\":\"available\",\"result\":\"Mandei o Toc toc.\"}\n</teammate-message>"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:36:07.000Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\">\n{\"type\":\"idle_notification\",\"from\":\"delta\",\"idleReason\":\"available\",\"result\":\"A piada terminou e avisei o team-lead.\"}\n</teammate-message>"}}"#,
         ];
         let delta = [
             r#"{"type":"user","timestamp":"2026-11-25T03:35:25.744Z","message":{"role":"user","content":"<teammate-message teammate_id=\"team-lead\" summary=\"Teammate que conta toc toc\">\nVocê conta a piada.\n</teammate-message>"}}"#,
@@ -1059,18 +1087,25 @@ mod tests {
             (node("aepsilon-5d6b"), Confidence::Exact, Some("epsilon".into())),
             (node("adelta-9252"), Confidence::Exact, Some("delta".into())),
         ]);
-        // O aviso de ociosidade não é mensagem; o aviso do delta liga ao envio dele, com o mesmo id.
-        let [aviso] = &lider.messages[..] else { panic!("{:?}", lider.messages) };
+        // O aviso de ociosidade sem `result` não é mensagem; o aviso do delta liga ao envio dele, com o
+        // mesmo id, e o último resumo do delta vira o relatório final dele.
+        let [aviso, relatorio] = &lider.messages[..] else { panic!("{:?}", lider.messages) };
         assert_eq!((aviso.id.as_str(), aviso.from.clone(), aviso.confidence), ("26b75ab8", node("adelta-9252"), Confidence::Inferred));
+        assert!(relatorio.handback);
+        assert_eq!((relatorio.from.clone(), relatorio.confidence), (node("adelta-9252"), Confidence::Exact));
+        assert_eq!(relatorio.body.as_deref(), Some("A piada terminou e avisei o team-lead."));
 
         let d = session_view(&db, AgentKind::ClaudeCode, "adelta-9252").unwrap();
         let got: Vec<_> = d.messages.iter().map(|m| (m.id.as_str(), m.from.clone(), m.to.clone(), m.confidence)).collect();
         // O pedido da criação (do `team-lead`) não aparece como mensagem.
-        assert_eq!(got, [
+        assert_eq!(got[..3], [
             ("8d2b7a1b", node("adelta-9252"), node("aepsilon-5d6b"), Confidence::Inferred),
             ("ae56da20", node("aepsilon-5d6b"), node("adelta-9252"), Confidence::Inferred),
             ("26b75ab8", node("adelta-9252"), node("lider"), Confidence::Inferred),
         ]);
+        // O teammate mostra o mesmo relatório final, uma vez só.
+        assert_eq!(d.messages.len(), 4);
+        assert_eq!(d.messages[3], *relatorio);
         let e = session_view(&db, AgentKind::ClaudeCode, "aepsilon-5d6b").unwrap();
         assert_eq!(e.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["8d2b7a1b", "ae56da20"]);
     }
