@@ -20,7 +20,7 @@ import {
   RotateCcwIcon,
   SendIcon,
   SlidersHorizontalIcon,
-  SquareIcon,
+  CircleStopIcon,
 } from "lucide-react";
 import { AGENT_LABEL, isTerminal, type Project, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
@@ -132,7 +132,7 @@ export function Dashboard() {
                 onClick={() => actions.cancel(task)}
                 className="text-failed"
               >
-                <SquareIcon aria-hidden />
+                <CircleStopIcon aria-hidden />
               </Button>
             }
           />
