@@ -167,7 +167,11 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `session_tree`, `task_view`) liga as pontas na consulta pela chave nativa (`msg_id`, `toolUseId`, o
   `agentId` do relatório final) ou, sem chave (pai → subagente), por texto e horário (`Confidence::Inferred`).
   As tarefas do av entram pela árvore de delegação. `sessions::indexable_sessions` inclui os subagentes do
-  Claude, do Codex e do Oh My Pi (`SessionFile.parent`), cujo uso soma no pai. No Oh My Pi (`omp.rs`), os filhos
+  Claude, do Codex e do Oh My Pi (`SessionFile.parent`), cujo uso soma no pai. No Claude, os teammates do
+  agent teams não citam a chamada no `.meta.json`: o pai liga pelo `agentId` do resultado do `Agent`
+  (`CommsEvent::Bound`), e as mensagens `<teammate-message>` ligam por nome, texto e horário em
+  `claude::infer` (`team-lead` é o pai, os outros nomes vêm do `agentType` de cada filho). Mudou o que
+  um extrator grava? Suba `comms::INDEX_VERSION`, e o `Store::open` reindexa as sessões. No Oh My Pi (`omp.rs`), os filhos
   (`task` e workers do `vibe_spawn`, `LinkKind::Worker`) ficam em `<pasta-do-pai>/<nome>.jsonl` (netos em
   `<nome>/<nome>.<filho>.jsonl`) e ligam pelo caminho (chave `<pai>/<nome>`); `vibe_send`, o IRC
   (`write` em `agent://<nome>`) e o relatório final (`async-result`) não têm id, e `omp::resolve` acha a
