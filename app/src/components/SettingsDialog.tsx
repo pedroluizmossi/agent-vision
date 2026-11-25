@@ -41,6 +41,7 @@ import {
   TASK_TIMEOUTS,
   STALL_MINUTES,
   LIMIT_WARN_PERCENTS,
+  COMMS_PENDING_DAYS,
   SUMMARY_TIMES,
   SESSION_ACTIVITY,
   CODE_FONT_SIZES,
@@ -373,6 +374,20 @@ export function SettingsDialog({
                 value={draft.warnDuplicatePrompt ? "on" : "off"}
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("warnDuplicatePrompt", v === "on")}
+              />
+              <Choice
+                label={t("settings.commsPendingDays")}
+                description={t("settings.commsPendingDaysDescription")}
+                value={draft.commsPendingDays}
+                options={COMMS_PENDING_DAYS.map((d) => [d, t("settings.commsPendingDaysValue", { count: Number(d) })])}
+                onChange={(v) => isOneOf(COMMS_PENDING_DAYS, v) && set("commsPendingDays", v)}
+              />
+              <Choice
+                label={t("settings.commsShowInferred")}
+                description={t("settings.commsShowInferredDescription")}
+                value={draft.commsShowInferred ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("commsShowInferred", v === "on")}
               />
               <LabelRulesSettings />
             </TabsPanel>

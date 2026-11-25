@@ -1,0 +1,396 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import {
+  ArrowDownLeftIcon,
+  ArrowRightIcon,
+  ArrowUpRightIcon,
+  CheckCheckIcon,
+  ChevronDownIcon,
+  CircleXIcon,
+  EyeIcon,
+  FileCheckIcon,
+  LockIcon,
+  MessagesSquareIcon,
+  SendIcon,
+  ShuffleIcon,
+} from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
+import { AGENT_LABEL, type AgentKind, type AgentLink, type AgentMessage, type NodeRef } from "@/api";
+import { AGENT_BRAND } from "@/lib/brands";
+import {
+  buildCommsTree,
+  direction,
+  messageTime,
+  nodeAgent,
+  nodeKey,
+  sameNode,
+  sortMessages,
+  stages,
+  treeBranches,
+  treeSize,
+  useCommsTree,
+  useCommsView,
+  type CommsTreeItem,
+  type Stage,
+} from "@/lib/comms";
+import { cx } from "@/lib/cx";
+import { count, dateTime, shortId } from "@/lib/format";
+import { useProjectSessions } from "@/lib/sessions";
+import { useUserSettings } from "@/lib/settings-context";
+import { BrandDot } from "./StatusBadge";
+
+/** Como mostrar um nó: título da sessão (da lista local) e agent das tarefas conhecidas. */
+interface Names {
+  current: NodeRef;
+  title: (node: NodeRef) => string | null;
+  agent: (node: NodeRef) => AgentKind | null;
+}
+
+/**
+ * Aba Comunicação de uma sessão ou tarefa: quem criou o nó, quem ele criou, a árvore inteira e as
+ * mensagens trocadas com outros agents. `taskAgents` diz o agent das tarefas da árvore.
+ */
+export function CommsPanel({ node, taskAgents }: { node: NodeRef; taskAgents?: ReadonlyMap<string, AgentKind> }) {
+  const { t } = useTranslation();
+  const view = useCommsView(node);
+  const tree = useCommsTree(node);
+  const sessions = useProjectSessions().data?.sessions;
+  const { commsShowInferred } = useUserSettings();
+
+  const names = useMemo<Names>(() => {
+    const titles = new Map((sessions ?? []).map((s) => [`${s.agent}:${s.id}`, s.title]));
+    return {
+      current: node,
+      title: (n) => (n.kind === "session" ? (titles.get(`${n.agent}:${n.id}`) ?? null) : null),
+      agent: (n) => nodeAgent(n, taskAgents),
+    };
+  }, [sessions, taskAgents, node]);
+
+  if (view.isPending) return <p role="status" className="text-muted-fg text-sm">{t("comms.loading")}</p>;
+  if (view.isError) {
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <p role="alert" className="text-failed text-sm">{t("comms.error")}</p>
+        <Button onClick={() => void view.refetch()} disabled={view.isFetching}>{t("session.retry")}</Button>
+      </div>
+    );
+  }
+
+  const { parents, children } = view.data;
+  const all = sortMessages(view.data.messages);
+  const messages = commsShowInferred ? all : all.filter((m) => m.confidence !== "inferred");
+  const hidden = all.length - messages.length;
+  const root = tree.data ? buildCommsTree(tree.data) : null;
+  const showTree = !!root && treeSize(root) > 1;
+
+  if (parents.length === 0 && children.length === 0 && all.length === 0 && !showTree) {
+    return (
+      <div className="border-line text-muted-fg flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-8 text-center text-sm">
+        <MessagesSquareIcon aria-hidden className="size-5" />
+        <p className="text-fg font-medium">{t("comms.empty")}</p>
+        <p className="max-w-md text-xs">{t("comms.emptyHint")}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <section aria-labelledby="comms-parents" className="flex flex-col gap-2">
+        <h3 id="comms-parents" className="text-sm font-semibold">{t("comms.parents")}</h3>
+        {parents.length === 0 ? (
+          <p className="text-muted-fg text-sm">{t("comms.noParent")}</p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {parents.map((link) => (
+              <LinkRow key={nodeKey(link.parent)} link={link} other={link.parent} names={names} />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {children.length > 0 && (
+        <section aria-labelledby="comms-children" className="flex flex-col gap-2">
+          <h3 id="comms-children" className="flex items-baseline gap-2 text-sm font-semibold">
+            {t("comms.children")}
+            <span className="text-muted-fg font-normal tabular-nums">{count(children.length)}</span>
+          </h3>
+          <ul className="flex flex-col gap-1.5">
+            {children.map((link, i) => (
+              <LinkRow
+                key={link.child ? nodeKey(link.child) : `${link.created_at ?? ""}:${link.label ?? ""}:${i}`}
+                link={link}
+                other={link.child}
+                names={names}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {showTree && (
+        <CommsTreeSection root={root} truncated={tree.data!.truncated} names={names} />
+      )}
+
+      <section aria-labelledby="comms-messages" className="flex flex-col gap-2">
+        <h3 id="comms-messages" className="flex items-baseline gap-2 text-sm font-semibold">
+          {t("comms.messages")}
+          {messages.length > 0 && <span className="text-muted-fg font-normal tabular-nums">{count(messages.length)}</span>}
+        </h3>
+        {messages.length === 0 ? (
+          <p className="text-muted-fg text-sm">{t("comms.noMessages")}</p>
+        ) : (
+          <ol className="flex flex-col gap-2">
+            {messages.map((m) => <MessageItem key={m.id} message={m} names={names} />)}
+          </ol>
+        )}
+        {hidden > 0 && <p className="text-muted-fg text-xs">{t("comms.inferredHidden", { count: hidden })}</p>}
+      </section>
+    </div>
+  );
+}
+
+/** Link para a sessão ou tarefa; o próprio nó aparece como texto. */
+function NodeName({ node, name, label, names }: {
+  node: NodeRef | null;
+  name?: string | null;
+  label?: string | null;
+  names: Names;
+}) {
+  const { t } = useTranslation();
+  if (!node) {
+    return <span className="min-w-0 truncate">{name || t("comms.unknown")}</span>;
+  }
+  const agent = names.agent(node);
+  const text = names.title(node) || label || name
+    || t(node.kind === "task" ? "comms.task" : "comms.session", { id: shortId(node.id) });
+  const dot = agent && <BrandDot brand={AGENT_BRAND[agent]} />;
+  const agentName = agent && <span className="sr-only">{AGENT_LABEL[agent]}: </span>;
+  if (sameNode(node, names.current)) {
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        {dot}
+        <span className="truncate font-medium">{t("comms.thisNode")}</span>
+      </span>
+    );
+  }
+  const link = node.kind === "task"
+    ? <Link to="/tasks/$taskId" params={{ taskId: node.id }} search={(s) => s} className="min-w-0 truncate" title={text}>{agentName}{text}</Link>
+    : <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} className="min-w-0 truncate" title={text}>{agentName}{text}</Link>;
+  return <span className="inline-flex min-w-0 items-center gap-1.5">{dot}{link}</span>;
+}
+
+function Tag({ children, className, title }: { children: ReactNode; className?: string; title?: string }) {
+  return (
+    <span title={title} className={cx("border-line inline-flex items-center gap-1 rounded-pill border px-2 py-px text-xs whitespace-nowrap", className)}>
+      {children}
+    </span>
+  );
+}
+
+function ConfidenceTag({ confidence }: { confidence: AgentLink["confidence"] }) {
+  const { t } = useTranslation();
+  if (confidence === "exact") return null;
+  return (
+    <Tag className="text-queued border-queued/40" title={t(`comms.confidence.${confidence}Hint`)}>
+      <ShuffleIcon aria-hidden className="size-3" />
+      {t(`comms.confidence.${confidence}`)}
+    </Tag>
+  );
+}
+
+function EncryptedNote() {
+  const { t } = useTranslation();
+  return (
+    <div className="border-line bg-muted flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs">
+      <LockIcon aria-hidden className="text-muted-fg mt-0.5 size-3.5 shrink-0" />
+      <p>
+        <span className="font-medium">{t("comms.encrypted")}</span>
+        <span className="text-muted-fg"> · {t("comms.encryptedHint")}</span>
+      </p>
+    </div>
+  );
+}
+
+function LinkRow({ link, other, names }: { link: AgentLink; other: NodeRef | null; names: Names }) {
+  const { t } = useTranslation();
+  return (
+    <li className="border-line flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-sm">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <NodeName node={other} label={link.label} names={names} />
+        <Tag>{t(`comms.kind.${link.kind}`)}</Tag>
+        {link.agent_type && <Tag className="text-muted-fg">{t("comms.agentType", { type: link.agent_type })}</Tag>}
+        <ConfidenceTag confidence={link.confidence} />
+        {!other && <span className="text-muted-fg text-xs">{t("comms.childPending")}</span>}
+        {link.created_at && (
+          <time dateTime={link.created_at} className="text-muted-fg ms-auto text-xs tabular-nums">{dateTime(link.created_at)}</time>
+        )}
+      </div>
+      {other && link.label && names.title(other) && link.label !== names.title(other) && (
+        <p className="text-muted-fg truncate text-xs">{link.label}</p>
+      )}
+      {link.prompt_state === "encrypted" ? (
+        <EncryptedNote />
+      ) : link.prompt && link.prompt !== link.label ? (
+        <p className="text-muted-fg line-clamp-2 text-xs whitespace-pre-wrap" title={link.prompt}>{link.prompt}</p>
+      ) : null}
+    </li>
+  );
+}
+
+const STAGE_ICON = { sent: SendIcon, delivered: CheckCheckIcon, read: EyeIcon } as const;
+
+function stageText(stage: Stage, t: TFunction) {
+  const name = t(`comms.stage.${stage.stage}`);
+  if (!stage.reached) return t("comms.stageNotYet", { stage: name });
+  return stage.at ? t("comms.stageAt", { stage: name, when: dateTime(stage.at) }) : t("comms.stageNoTime", { stage: name });
+}
+
+function MessageStages({ message }: { message: AgentMessage }) {
+  const { t } = useTranslation();
+  if (message.status === "failed") {
+    const text = message.sent_at
+      ? t("comms.stageAt", { stage: t("comms.stage.failed"), when: dateTime(message.sent_at) })
+      : t("comms.stage.failed");
+    return (
+      <span className="text-failed inline-flex items-center gap-1 text-xs font-medium" title={text}>
+        <CircleXIcon aria-hidden className="size-3.5" />
+        <span className="sr-only">{text}</span>
+        <span aria-hidden>{t("comms.stage.failed")}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5" role="group" aria-label={t("comms.status")}>
+      {stages(message).map((stage) => {
+        const Icon = STAGE_ICON[stage.stage];
+        const text = stageText(stage, t);
+        return (
+          <span key={stage.stage} title={text} className={cx("inline-flex", stage.reached ? "text-completed" : "text-muted-fg opacity-50")}>
+            <Icon aria-hidden className="size-3.5" />
+            <span className="sr-only">{text}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+const DIRECTION_ICON = { sent: ArrowUpRightIcon, received: ArrowDownLeftIcon, other: ArrowRightIcon } as const;
+
+function MessageItem({ message, names }: { message: AgentMessage; names: Names }) {
+  const { t } = useTranslation();
+  const dir = direction(message, names.current);
+  const DirIcon = DIRECTION_ICON[dir];
+  const at = messageTime(message);
+  return (
+    <li
+      aria-label={t(`comms.direction.${dir}`)}
+      className={cx(
+        "border-line flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-sm",
+        dir === "sent" && "ms-6",
+        dir === "received" && "me-6",
+        message.status === "failed" && "border-failed/50",
+      )}
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-muted-fg inline-flex items-center gap-1 text-xs font-medium">
+          <DirIcon aria-hidden className="size-3.5" />
+          {t(`comms.direction.${dir}`)}
+        </span>
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <NodeName node={message.from} name={message.from_name} names={names} />
+          <ArrowRightIcon aria-hidden className="text-muted-fg size-3 shrink-0" />
+          <span className="sr-only"> {t("comms.to")} </span>
+          <NodeName node={message.to} name={message.to_name} names={names} />
+        </span>
+        {message.handback && (
+          <Tag className="text-completed border-completed/40" title={t("comms.handbackHint")}>
+            <FileCheckIcon aria-hidden className="size-3" /> {t("comms.handback")}
+          </Tag>
+        )}
+        <ConfidenceTag confidence={message.confidence} />
+        <span className="ms-auto inline-flex items-center gap-2">
+          {at && <time dateTime={at} className="text-muted-fg text-xs tabular-nums">{dateTime(at)}</time>}
+          <MessageStages message={message} />
+        </span>
+      </div>
+      {message.content === "encrypted" ? (
+        <EncryptedNote />
+      ) : message.body ? (
+        <p className="line-clamp-6 text-sm whitespace-pre-wrap wrap-break-word" title={message.body.length > 400 ? message.body : undefined}>
+          {message.body}
+        </p>
+      ) : (
+        <p className="text-muted-fg text-xs">{t("comms.missing")}</p>
+      )}
+    </li>
+  );
+}
+
+function CommsTreeSection({ root, truncated, names }: { root: CommsTreeItem; truncated: boolean; names: Names }) {
+  const { t } = useTranslation();
+  const branches = useMemo(() => treeBranches(root), [root]);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  return (
+    <section aria-labelledby="comms-tree" className="flex flex-col gap-2">
+      <h3 id="comms-tree" className="flex items-baseline gap-2 text-sm font-semibold">
+        {t("comms.tree")}
+        <span className="text-muted-fg font-normal tabular-nums">{count(treeSize(root))}</span>
+      </h3>
+      {truncated && <p className="text-queued text-xs">{t("comms.treeTruncated")}</p>}
+      <div className="border-line max-h-80 overflow-y-auto rounded-lg border p-1">
+        <Tree
+          aria-label={t("comms.tree")}
+          mode="none"
+          current={nodeKey(names.current)}
+          expanded={branches.filter((key) => !collapsed.has(key))}
+          onExpandedChange={(next) => setCollapsed(new Set(branches.filter((key) => !next.includes(key))))}
+          className="max-w-none"
+        >
+          <CommsTreeNodeItem item={root} names={names} />
+        </Tree>
+      </div>
+    </section>
+  );
+}
+
+function CommsTreeNodeItem({ item, names }: { item: CommsTreeItem; names: Names }) {
+  const { t } = useTranslation();
+  const current = sameNode(item.node, names.current);
+  const agent = names.agent(item.node);
+  const text = names.title(item.node) || item.label
+    || t(item.node.kind === "task" ? "comms.task" : "comms.session", { id: shortId(item.node.id) });
+  const branch = item.children.length > 0;
+  const target = item.node.kind === "task"
+    ? <Link to="/tasks/$taskId" params={{ taskId: item.node.id }} search={(s) => s} />
+    : <Link to="/sessions/$agent/$sessionId" params={{ agent: item.node.agent, sessionId: item.node.id }} />;
+  return (
+    <TreeItem value={item.key} label={text}>
+      <TreeItemLabel className="min-w-0 text-sm" title={text} render={current ? undefined : target}>
+        {branch && (
+          <TreeItemIndicator>
+            <ChevronDownIcon aria-hidden />
+          </TreeItemIndicator>
+        )}
+        {agent ? <BrandDot brand={AGENT_BRAND[agent]} /> : <span aria-hidden className="bg-muted-fg size-2 shrink-0 rounded-pill" />}
+        {agent && <span className="text-muted-fg shrink-0 text-xs">{AGENT_LABEL[agent]}</span>}
+        <span className="min-w-0 flex-1 truncate">{text}</span>
+        {current && <span className="text-muted-fg text-xs">{t("task.tree.current")}</span>}
+        {item.messages > 0 && (
+          <span className="text-muted-fg inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">
+            <MessagesSquareIcon aria-hidden className="size-3" />
+            {t("comms.treeMessages", { count: item.messages })}
+          </span>
+        )}
+      </TreeItemLabel>
+      {branch && (
+        <TreeGroup>
+          {item.children.map((child) => <CommsTreeNodeItem key={child.key} item={child} names={names} />)}
+        </TreeGroup>
+      )}
+    </TreeItem>
+  );
+}
