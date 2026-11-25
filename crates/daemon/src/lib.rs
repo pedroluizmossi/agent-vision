@@ -577,7 +577,10 @@ async fn top_task_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) 
 }
 
 async fn tool_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
-    respond(blocking(&s.manager, move |m| m.tool_usage(q.days.unwrap_or(30))).await)
+    let Some((tasks, sessions)) = usage_sources(q.source.as_deref()) else {
+        return unknown_source(q.source.as_deref());
+    };
+    respond(blocking(&s.manager, move |m| m.tool_usage(q.days.unwrap_or(30), tasks, sessions)).await)
 }
 
 async fn preset_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
@@ -1545,6 +1548,8 @@ mod tests {
         assert_eq!(call(&app, Method::GET, "/api/sessions/codex/x/stats", None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7&source=all", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/tools?source=x", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::GET, "/api/stats/hours?days=7&source=all", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/hours?source=x", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::GET, "/api/stats/top-tasks?days=30&limit=3", None).await, (StatusCode::OK, json!([])));

@@ -723,6 +723,7 @@ mod tests {
             cost_usd: cost,
             cost_estimated: false,
             api_equivalent_usd: None,
+            model_used: None,
             summary: None,
             retry_of: None,
             turns: 1,

@@ -302,8 +302,9 @@ Um agent novo passa por todas as camadas:
   - `templates(id, name UNIQUE NOCASE, data)`: modelos de tarefa (`TaskTemplate` em JSON), CRUD e
     `run_template` no `Manager`.
   - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps).
-  - `session_files(agent, id, ...)` e `session_usage(agent, id, hour, model, ...)`: índice das sessões
-    locais das CLIs (`session_stats.rs`); dá para apagar as duas, o indexador refaz.
+  - `session_files(agent, id, ...)`, `session_usage(agent, id, hour, model, ...)` e
+    `session_tools(agent, id, hour, tool, calls)`: índice das sessões locais das CLIs (`session_stats.rs`);
+    dá para apagar as três, o indexador refaz (o `open` apaga as duas primeiras quando cria `session_tools`).
   - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. Bancos existentes precisam
     continuar abrindo.
 - **App:** `localStorage` só para preferências de UI (chaves `av.*`), via

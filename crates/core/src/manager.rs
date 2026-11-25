@@ -727,9 +727,27 @@ impl Manager {
     }
 
     /// Ferramentas mais chamadas por agent nos últimos `days` dias.
-    pub fn tool_usage(&self, days: u32) -> Result<Vec<crate::model::ToolUsage>> {
+    /// Ferramentas mais chamadas por agent nos últimos `days` dias, nas tarefas e/ou nas sessões locais.
+    /// Com as duas origens, soma por (agent, ferramenta); `tasks` passa a contar tarefas e sessões.
+    pub fn tool_usage(&self, days: u32, tasks: bool, sessions: bool) -> Result<Vec<crate::model::ToolUsage>> {
         let since = Utc::now() - chrono::Duration::days(i64::from(days.clamp(1, 366)));
-        Ok(self.inner.store.tool_usage(since, 200)?)
+        let mut rows = Vec::new();
+        if tasks {
+            rows.extend(self.inner.store.tool_usage(since, 200)?);
+        }
+        if sessions {
+            rows.extend(self.inner.store.session_tool_usage(since, 200)?);
+        }
+        let mut sum: HashMap<(AgentKind, String), crate::model::ToolUsage> = HashMap::new();
+        for row in rows {
+            let entry = sum.entry((row.agent, row.tool.clone())).or_insert(crate::model::ToolUsage { calls: 0, tasks: 0, ..row.clone() });
+            entry.calls += row.calls;
+            entry.tasks += row.tasks;
+        }
+        let mut out: Vec<_> = sum.into_values().collect();
+        out.sort_by(|a, b| b.calls.cmp(&a.calls).then_with(|| a.tool.cmp(&b.tool)));
+        out.truncate(200);
+        Ok(out)
     }
 
     /// O projeto mais específico que contém a pasta.
@@ -2208,6 +2226,7 @@ impl Manager {
             cost_usd: None,
             cost_estimated: false,
             api_equivalent_usd: None,
+            model_used: None,
             summary: None,
             retry_of,
             turns: 1,
@@ -2560,6 +2579,10 @@ impl Runner {
         if let Some(limits) = info.limits {
             self.mgr.record_limits(AgentKind::Codex, limits, info.plan.clone());
         }
+        if let Some(model) = info.model.as_ref().filter(|m| !m.trim().is_empty()) {
+            self.task.model_used = Some(model.clone());
+            self.save();
+        }
         let Some(tokens) = tokens.filter(|_| !reported) else { return };
         let model = self.task.spec.model.clone().filter(|m| !m.trim().is_empty()).or(info.model);
         let Some(model) = model else { return };
@@ -2738,11 +2761,17 @@ impl Runner {
         }
         let mut changed = false;
         match &kind {
-            EventKind::SessionStarted { session_id, .. } => {
+            EventKind::SessionStarted { session_id, model } => {
                 self.task.session_id = Some(session_id.clone());
+                if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
+                    self.task.model_used = Some(model.clone());
+                }
                 changed = true;
             }
-            EventKind::Result { text, cost_usd, tokens, .. } => {
+            EventKind::Result { text, cost_usd, tokens, model, .. } => {
+                if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
+                    self.task.model_used = Some(model.clone());
+                }
                 if let Some(turn) = tokens {
                     self.turn_tokens = Some(self.turn_tokens.unwrap_or_default() + *turn);
                 }

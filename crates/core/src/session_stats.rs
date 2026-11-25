@@ -38,6 +38,8 @@ pub struct UsageBucket {
     pub messages: u64,
     pub tool_calls: u64,
     pub tool_errors: u64,
+    /// Chamadas por nome de ferramenta (os nomes do Codex são os mesmos das tarefas, ver [`codex_tool`]).
+    pub tools: HashMap<String, u64>,
     pub first_at: Option<DateTime<Utc>>,
     pub last_at: Option<DateTime<Utc>>,
 }
@@ -46,6 +48,23 @@ impl UsageBucket {
     fn touch(&mut self, at: DateTime<Utc>) {
         self.first_at = Some(self.first_at.map_or(at, |f| f.min(at)));
         self.last_at = Some(self.last_at.map_or(at, |l| l.max(at)));
+    }
+
+    fn tool(&mut self, name: &str) {
+        self.tool_calls += 1;
+        *self.tools.entry(name.to_owned()).or_default() += 1;
+    }
+}
+
+/// Nome de uma ferramenta do Codex no log da sessão, trocado pelo que o `codex exec` mostra nas
+/// tarefas (`shell`, `file_change`, `web_search`), para as duas origens somarem juntas.
+fn codex_tool(kind: &str, name: Option<&str>) -> String {
+    match (kind, name) {
+        ("local_shell_call", _) | (_, Some("exec" | "shell" | "exec_command" | "local_shell")) => "shell".into(),
+        (_, Some("apply_patch")) => "file_change".into(),
+        ("web_search_call", _) => "web_search".into(),
+        (_, Some(name)) if !name.is_empty() => name.into(),
+        _ => kind.into(),
     }
 }
 
@@ -111,13 +130,12 @@ fn claude_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut 
                 state.model = Some(model);
             }
             let model = state.model.clone();
-            let calls = message["content"].as_array().map_or(0, |parts| {
-                parts.iter().filter(|p| p["type"] == "tool_use").count() as u64
-            });
             let id = message["id"].as_str().map(str::to_owned);
             let new_message = id.is_none() || id != state.last_message_id;
             let bucket = out.bucket(at, model.as_deref());
-            bucket.tool_calls += calls;
+            for part in message["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "tool_use") {
+                bucket.tool(part["name"].as_str().unwrap_or("tool"));
+            }
             if new_message && let Some(tokens) = claude_tokens(&message["usage"]) {
                 bucket.tokens = bucket.tokens + tokens;
                 bucket.messages += 1;
@@ -205,9 +223,9 @@ fn codex_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut P
             let model = state.model.clone();
             out.bucket(at, model.as_deref()).tool_errors += 1;
         }
-        (Some("response_item"), Some("function_call" | "custom_tool_call" | "local_shell_call" | "web_search_call")) => {
+        (Some("response_item"), Some(kind @ ("function_call" | "custom_tool_call" | "local_shell_call" | "web_search_call"))) => {
             let model = state.model.clone();
-            out.bucket(at, model.as_deref()).tool_calls += 1;
+            out.bucket(at, model.as_deref()).tool(&codex_tool(kind, payload["name"].as_str()));
         }
         _ => {}
     }
@@ -225,11 +243,10 @@ fn omp_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut Par
             }
             let model = state.model.clone();
             let usage = &message["usage"];
-            let calls = message["content"].as_array().map_or(0, |parts| {
-                parts.iter().filter(|p| p["type"] == "toolCall").count() as u64
-            });
             let bucket = out.bucket(at, model.as_deref());
-            bucket.tool_calls += calls;
+            for part in message["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "toolCall") {
+                bucket.tool(part["name"].as_str().unwrap_or("tool"));
+            }
             bucket.messages += 1;
             if let Some(input) = usage["input"].as_u64() {
                 let cached = usage["cacheRead"].as_u64().unwrap_or(0);
@@ -401,6 +418,7 @@ mod tests {
         assert_eq!((sum.messages, sum.tool_calls, sum.tool_errors), (2, 1, 1));
         let opus = &parsed.buckets[&("2026-11-24T10".to_owned(), "claude-opus-5-5".to_owned())];
         assert_eq!(opus.tokens.input, 152);
+        assert_eq!(opus.tools, HashMap::from([("Bash".to_owned(), 1)]));
         assert!(parsed.buckets.contains_key(&("2026-11-24T11".to_owned(), "claude-haiku-5-5".to_owned())));
         let limits = parsed.limits.unwrap();
         assert_eq!(limits.limits[0].status, crate::model::LimitStatus::Rejected);
@@ -415,6 +433,8 @@ mod tests {
         let text = [
             r#"{"timestamp":"2026-11-24T10:00:00Z","type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#,
             r#"{"timestamp":"2026-11-24T10:00:01Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"c1","name":"exec"}}"#,
+            r#"{"timestamp":"2026-11-24T10:00:01Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"c2","name":"apply_patch"}}"#,
+            r#"{"timestamp":"2026-11-24T10:00:01Z","type":"response_item","payload":{"type":"function_call","call_id":"c3","name":"spawn_agent"}}"#,
             r#"{"timestamp":"2026-11-24T10:00:02Z","type":"event_msg","payload":{"type":"exec_command_end","exit_code":1}}"#,
             r#"{"timestamp":"2026-11-24T10:00:03Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":800,"output_tokens":50}},"rate_limits":{"primary":{"used_percent":12.0,"window_minutes":300,"resets_at":1795504593},"plan_type":"plus"}}}"#,
             r#"{"timestamp":"2026-11-24T10:00:04Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":800,"output_tokens":50}},"rate_limits":null}}"#,
@@ -424,7 +444,11 @@ mod tests {
         let parsed = parse_lines(AgentKind::Codex, &text, &mut state);
         let sum = total(&parsed);
         assert_eq!(sum.tokens, TokenUsage { input: 1000, output: 50, cached: 800, cache_write: 0 });
-        assert_eq!((sum.messages, sum.tool_calls, sum.tool_errors), (1, 1, 1));
+        assert_eq!((sum.messages, sum.tool_calls, sum.tool_errors), (1, 3, 1));
+        // Mesmos nomes das tarefas (`codex exec`): `exec` vira `shell` e `apply_patch` vira `file_change`.
+        let bucket = &parsed.buckets[&("2026-11-24T10".to_owned(), "gpt-6.2-sol".to_owned())];
+        let names = [("shell", 1), ("file_change", 1), ("spawn_agent", 1)].map(|(n, c)| (n.to_owned(), c));
+        assert_eq!(bucket.tools, HashMap::from(names));
         assert_eq!(state.plan.as_deref(), Some("plus"));
         assert_eq!(parsed.limits.unwrap().limits[0].used_percent, Some(12.0));
 
@@ -436,7 +460,7 @@ mod tests {
     #[test]
     fn omp_usa_o_custo_gravado_pela_cli() {
         let text = [
-            r#"{"type":"message","timestamp":"2026-11-24T10:00:00Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"toolCall","id":"a"}],"usage":{"input":2,"output":145,"cacheRead":18787,"cacheWrite":16958,"cost":{"total":0.1423294}}}}"#,
+            r#"{"type":"message","timestamp":"2026-11-24T10:00:00Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"toolCall","id":"a","name":"read"}],"usage":{"input":2,"output":145,"cacheRead":18787,"cacheWrite":16958,"cost":{"total":0.1423294}}}}"#,
             r#"{"type":"message","timestamp":"2026-11-24T10:00:01Z","message":{"role":"toolResult","isError":true}}"#,
         ]
         .join("\n");
@@ -446,5 +470,6 @@ mod tests {
         assert!((bucket.cost - 0.1423294).abs() < 1e-12);
         assert_eq!(bucket.tokens, TokenUsage { input: 35747, output: 145, cached: 18787, cache_write: 16958 });
         assert_eq!((bucket.tool_calls, bucket.tool_errors), (1, 1));
+        assert_eq!(bucket.tools, HashMap::from([("read".to_owned(), 1)]));
     }
 }

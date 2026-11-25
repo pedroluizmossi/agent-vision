@@ -86,6 +86,9 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total
 
     assert_eq!(done.status, TaskStatus::Completed);
     assert_eq!(done.session_id.as_deref(), Some("sess-1"));
+    // Sem modelo no envio, a tarefa guarda o que a CLI disse ter usado.
+    assert_eq!(done.spec.model, None);
+    assert_eq!(done.model_used.as_deref(), Some("fake"));
     assert_eq!(done.summary.as_deref(), Some("ok"));
     assert_eq!(done.cost_usd, Some(0.5));
     assert_eq!(done.exit_code, Some(0));

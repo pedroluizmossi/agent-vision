@@ -186,8 +186,12 @@ export function useSearch(q: string) {
   });
 }
 
-export function useToolUsage(days: number) {
-  return useQuery({ queryKey: ["tool-usage", days], queryFn: () => api.toolUsage(days), placeholderData: (previous) => previous });
+export function useToolUsage(days: number, source: UsageSource = "tasks") {
+  return useQuery({
+    queryKey: ["tool-usage", days, source],
+    queryFn: () => (source === "tasks" ? api.toolUsage(days) : api.toolUsage(days, source)),
+    placeholderData: (previous) => previous,
+  });
 }
 
 export function useHourActivity(days: number, source: UsageSource = "tasks") {

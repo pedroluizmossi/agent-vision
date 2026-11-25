@@ -346,6 +346,10 @@ pub struct Task {
     /// mas conta nos tetos de gasto (ver [`Task::consumed_usd`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_equivalent_usd: Option<f64>,
+    /// Modelo que a CLI informou ter usado no último turno (pode diferir de `spec.model`, que fica
+    /// vazio quando vale o padrão da CLI).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_used: Option<String>,
     /// Última mensagem final do agent ou motivo da falha.
     pub summary: Option<String>,
     /// Tarefa de origem quando esta é um reenvio.
@@ -502,6 +506,9 @@ pub enum EventKind {
         /// Tokens do turno, quando a CLI informa.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tokens: Option<TokenUsage>,
+        /// Modelo que respondeu no turno, quando a CLI informa só no fim (Oh My Pi).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     Stderr {
         line: String,

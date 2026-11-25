@@ -174,6 +174,8 @@ export interface Task extends TaskSpec {
   cost_estimated?: boolean;
   /** Quanto os turnos feitos num plano por assinatura custariam pela API; não é gasto. */
   api_equivalent_usd?: number | null;
+  /** Modelo que a CLI disse ter usado (pode diferir de `model`, vazio quando vale o padrão da CLI). */
+  model_used?: string | null;
   summary: string | null;
   retry_of: string | null;
   turns: number;
@@ -835,7 +837,9 @@ export const api = {
   /** Cancela as tarefas ativas do usuário (com subtarefas), de um projeto ou de todos. */
   cancelAll: (project?: string | null) =>
     request<{ cancelled: number }>("/tasks/cancel-all", { method: "POST", body: JSON.stringify({ project: project ?? null }) }),
-  toolUsage: (days: number) => request<ToolUsage[]>(`/stats/tools?days=${days}`),
+  /** Nas sessões, `tasks` de cada linha conta sessões. */
+  toolUsage: (days: number, source: UsageSource = "tasks") =>
+    request<ToolUsage[]>(`/stats/tools?days=${days}${source === "tasks" ? "" : `&source=${source}`}`),
   hourActivity: (days: number, source: UsageSource = "tasks") =>
     request<HourActivity[]>(`/stats/hours?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&source=${source}`),
   /** As tarefas mais caras do período (gasto ou equivalente em API). */
