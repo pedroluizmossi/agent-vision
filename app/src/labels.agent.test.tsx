@@ -6,13 +6,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task, type TaskFilter } from "@/api";
 import { inReview } from "@/lib/board";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 const project: Project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
 const now = new Date().toISOString();
 
 function makeTask(id: string, role: string, extra: Partial<Task> = {}): Task {
-  return {
+  return { ...taskDefaults,
     id,
     agent: "codex",
     prompt: `prompt de ${role}`,

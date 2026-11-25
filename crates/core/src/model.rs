@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// CLI de agent que o orquestrador sabe dirigir.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum AgentKind {
     ClaudeCode,
@@ -54,7 +55,8 @@ impl std::str::FromStr for AgentKind {
 
 /// Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
 /// A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum Autonomy {
     /// Só lê e planeja; não altera arquivos.
@@ -87,7 +89,8 @@ pub fn valid_effort(effort: &str) -> bool {
 }
 
 /// O que foi delegado: qual agent, com qual papel, fazendo o quê, onde.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskSpec {
     pub agent: AgentKind,
     pub prompt: String,
@@ -160,7 +163,8 @@ fn is_zero(n: &u8) -> bool {
 
 /// Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
 /// pelo app, pela CLI ou por outro agent.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct Preset {
     pub id: Uuid,
     /// Único, sem diferenciar maiúsculas. É por ele que agents e a CLI escolhem o preset.
@@ -190,7 +194,8 @@ pub struct Preset {
 }
 
 /// O que o usuário edita num preset; o daemon cuida de id e datas.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct PresetInput {
     pub name: String,
     #[serde(default)]
@@ -214,7 +219,8 @@ pub struct PresetInput {
 
 /// Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo
 /// para rodar de novo com um clique.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskTemplate {
     pub id: Uuid,
     /// Inclui o nome, único sem diferenciar maiúsculas.
@@ -225,7 +231,8 @@ pub struct TaskTemplate {
 }
 
 /// O que o usuário edita num modelo de tarefa.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TemplateInput {
     #[serde(default)]
     pub name: String,
@@ -249,7 +256,8 @@ pub struct TemplateInput {
 }
 
 /// Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct WorkItemRef {
     pub provider: crate::integrations::Provider,
     pub id: String,
@@ -257,7 +265,8 @@ pub struct WorkItemRef {
     pub url: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum WorktreeState {
     /// A pasta e a branch existem; dá para revisar, mesclar ou descartar.
@@ -267,7 +276,8 @@ pub enum WorktreeState {
 }
 
 /// Cópia de trabalho isolada de uma tarefa (`git worktree` numa branch `av/…`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskWorktree {
     /// Raiz do repositório de origem.
     pub repo: String,
@@ -286,7 +296,8 @@ pub struct TaskWorktree {
     pub state: WorktreeState,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum TaskStatus {
     Queued,
@@ -330,7 +341,8 @@ impl std::str::FromStr for TaskStatus {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct Task {
     pub id: Uuid,
     #[serde(flatten)]
@@ -459,7 +471,8 @@ pub fn normalize_labels(labels: &[String]) -> Result<Vec<String>, String> {
 /// Regra de etiqueta automática: a tarefa enviada pelo usuário ganha `label` quando todas as
 /// condições presentes casam. O texto é comparado sem acento e sem maiúsculas; `project` é a
 /// pasta de um projeto (vale para ela e as subpastas).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct LabelRule {
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -471,7 +484,8 @@ pub struct LabelRule {
 }
 
 /// Evento normalizado, independente da CLI que o produziu.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventKind {
     Status {
@@ -498,6 +512,7 @@ pub enum EventKind {
         #[serde(default)]
         id: Option<String>,
         name: String,
+        #[ts(type = "unknown")]
         input: serde_json::Value,
     },
     ToolResult {
@@ -535,7 +550,8 @@ pub enum EventKind {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskEvent {
     pub task_id: Uuid,
     pub seq: u64,
@@ -545,7 +561,8 @@ pub struct TaskEvent {
 }
 
 /// Mensagem do barramento consumida pela API/WebSocket.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
 // `TaskUpdated` é a mensagem mais comum; uma indireção ali não compensa.
 #[allow(clippy::large_enum_variant)]
@@ -563,7 +580,8 @@ pub enum BusMessage {
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct SessionRef {
     pub agent: AgentKind,
     pub id: String,
@@ -573,7 +591,8 @@ pub struct SessionRef {
 }
 
 /// Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct Project {
     pub id: Uuid,
     pub name: String,
@@ -592,7 +611,8 @@ pub struct Project {
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ProjectDefaults {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentKind>,
@@ -613,7 +633,8 @@ impl ProjectDefaults {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskCounts {
     pub queued: u64,
     pub running: u64,
@@ -627,7 +648,8 @@ pub struct TaskCounts {
 
 /// Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
 /// e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct UsageRow {
     /// Dia no fuso pedido, `AAAA-MM-DD`.
     pub day: String,
@@ -657,7 +679,8 @@ pub struct UsageRow {
 
 /// Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
 /// ou, nas sessões locais, sessões que tiveram uso nela.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct HourActivity {
     /// 0 = domingo.
     pub weekday: u8,
@@ -666,7 +689,8 @@ pub struct HourActivity {
 }
 
 /// Origem de uma linha de uso (`GET /api/stats/usage?source=`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "UsageRowSource")]
 #[serde(rename_all = "snake_case")]
 pub enum UsageSource {
     #[default]
@@ -675,7 +699,8 @@ pub enum UsageSource {
 }
 
 /// Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ProjectCommit {
     #[serde(flatten)]
     pub commit: crate::git::GitCommit,
@@ -683,7 +708,8 @@ pub struct ProjectCommit {
 }
 
 /// Quantas vezes um agent chamou uma ferramenta (`GET /api/stats/tools`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ToolUsage {
     pub agent: AgentKind,
     pub tool: String,
@@ -693,7 +719,8 @@ pub struct ToolUsage {
 }
 
 /// Uso de um preset num período (`GET /api/stats/presets`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct PresetUsage {
     pub preset_id: Uuid,
     pub tasks: u64,
@@ -702,14 +729,16 @@ pub struct PresetUsage {
 }
 
 /// Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskActivity {
     pub id: Uuid,
     pub last_event_at: DateTime<Utc>,
 }
 
 /// Prévia de um envio (`POST /api/tasks/preview`): o que o agent recebe, sem criar a tarefa.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskPreview {
     /// Instruções de sistema finais: preset, critérios de aceite e instruções do projeto.
     pub instructions: Option<String>,
@@ -728,7 +757,8 @@ pub struct TaskPreview {
 pub const TIMEOUT_MARK: &str = "tempo máximo de";
 
 /// Causa provável de uma falha, reconhecida no texto de erro da CLI.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum FailureKind {
     /// Limite de uso ou de taxa do provedor, ou serviço sobrecarregado: tentar mais tarde.
@@ -765,7 +795,8 @@ impl FailureKind {
 }
 
 /// Uso de uma tarefa num modelo (`Task::usage_by_model`).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ModelUsage {
     /// Modelo do turno; vazio quando a CLI não disse.
     pub model: String,
@@ -778,7 +809,8 @@ pub struct ModelUsage {
 }
 
 /// Tokens de um turno ou somados na tarefa. A entrada inclui o que veio do cache.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TokenUsage {
     pub input: u64,
     pub output: u64,
@@ -808,7 +840,8 @@ impl std::ops::Add for TokenUsage {
 }
 
 /// Preço de um modelo em dólares por milhão de tokens.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ModelPrice {
     pub input: f64,
     pub output: f64,
@@ -835,7 +868,8 @@ impl ModelPrice {
 }
 
 /// Situação de uma janela de limite de uso.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum LimitStatus {
     Allowed,
@@ -846,7 +880,8 @@ pub enum LimitStatus {
 }
 
 /// Uma janela de limite de um plano por assinatura (ex.: 5 horas, semanal).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct UsageLimit {
     /// `five_hour`, `weekly` ou o nome que a CLI usar para outra janela.
     pub window: String,
@@ -859,7 +894,8 @@ pub struct UsageLimit {
 }
 
 /// Últimos limites de uso informados por um agent (`GET /api/limits`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct AgentLimits {
     pub agent: AgentKind,
     /// Conta do Claude Code (nome da pasta de configuração, como `claude-work`); `None` nas outras CLIs.
@@ -873,7 +909,8 @@ pub struct AgentLimits {
 }
 
 /// Motivo da espera de uma tarefa na fila.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum WaitReason {
     /// Agendada: espera `spec.start_at`.
@@ -887,7 +924,8 @@ pub enum WaitReason {
 }
 
 /// Worktree aberta de uma tarefa, com o espaço que ocupa (`GET /api/worktrees`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct OpenWorktree {
     pub task: Task,
     /// Bytes dos arquivos da worktree; `None` se a pasta sumiu.
@@ -897,14 +935,16 @@ pub struct OpenWorktree {
 }
 
 /// Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct WorktreeReport {
     pub open: Vec<OpenWorktree>,
     pub orphans: Vec<String>,
 }
 
 /// Resultado da limpeza de tarefas antigas (`POST /api/tasks/prune`).
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct PruneReport {
     /// Tarefas do usuário apagadas (ou que seriam, num ensaio).
     pub tasks: usize,
@@ -916,13 +956,15 @@ pub struct PruneReport {
 }
 
 /// Uma tarefa encontrada pela busca (`GET /api/search`), com os trechos que casaram.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct SearchResult {
     pub task: Task,
     pub hits: Vec<SearchHit>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct SearchHit {
     /// 0 quando o texto é da própria tarefa (prompt, função ou resultado); senão, o evento.
     pub seq: u64,
@@ -963,14 +1005,16 @@ pub struct TaskFilter {
 }
 
 /// Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct LabelCount {
     pub label: String,
     pub count: u64,
 }
 
 /// Um modelo que a CLI aceita. `id` é o que vai para `--model`; o resto é só para exibir.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ModelInfo {
     pub id: String,
     /// Nome amigável da CLI (`Opus 5.5`, `GPT-6.2-Sol`); cai no `id` se ela não informar.
@@ -991,7 +1035,8 @@ pub struct ModelInfo {
     pub price: Option<ModelPrice>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct AgentInfo {
     pub kind: AgentKind,
     pub label: String,
@@ -1006,7 +1051,8 @@ pub struct AgentInfo {
 }
 
 /// Uma conta do Claude Code para escolher (Delegar) ou mostrar (limites).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct AccountInfo {
     /// Nome da pasta de configuração sem o ponto (`claude-work`): é o que vai em `TaskSpec.account`.
     pub name: String,
@@ -1016,7 +1062,8 @@ pub struct AccountInfo {
 }
 
 /// Pastas das contas do Claude Code como o usuário configurou (chave `claude_accounts` em `settings`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ClaudeAccountsSetting {
     /// `true`: as pastas são as achadas sozinhas (`~/.claude-*` ou `AV_CLAUDE_HOMES`) e `folders` só
     /// dá apelidos; `false`: as pastas são exatamente `folders` (além da principal, sempre presente).
@@ -1036,7 +1083,8 @@ impl Default for ClaudeAccountsSetting {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ClaudeFolder {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1044,17 +1092,20 @@ pub struct ClaudeFolder {
 }
 
 /// Contas do Claude Code em uso (`GET /api/accounts/claude`).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ClaudeAccounts {
     pub automatic: bool,
     pub accounts: Vec<ClaudeAccount>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ClaudeAccount {
     pub name: String,
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub label: Option<String>,
     /// A conta do daemon (`CLAUDE_CONFIG_DIR` ou `~/.claude`): não sai da lista.
     pub primary: bool,
@@ -1066,6 +1117,7 @@ pub struct ClaudeAccount {
     pub statusline: crate::statusline::StatuslineState,
     /// Última leitura de limites que o statusline gravou.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub limits_at: Option<DateTime<Utc>>,
 }
 

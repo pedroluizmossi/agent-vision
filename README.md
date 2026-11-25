@@ -981,3 +981,7 @@ cd app && pnpm build       # typecheck + build do frontend
 
 `cargo build` na raiz ignora o crate Tauri (`default-members`); use
 `cargo build -p agent-vision-app` ou `pnpm tauri build` para o app.
+
+Os tipos do TypeScript em `app/src/bindings/` saem dos tipos Rust do core (ts-rs) e são regravados pelo
+`cargo test`. Depois de mudar um tipo que a API devolve, rode `cargo test -p av-core export_bindings` e
+commite o arquivo gerado; o CI falha se ele ficar diferente.

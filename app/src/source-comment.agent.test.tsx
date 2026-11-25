@@ -5,8 +5,9 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
-const task: Task = {
+const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555",
   agent: "codex",
   prompt: "corrigir o login",

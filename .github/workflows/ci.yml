@@ -32,6 +32,12 @@ jobs:
       # `default-members` deixa o crate Tauri de fora; ele tem um job próprio.
       - run: cargo clippy --locked --all-targets
       - run: cargo test --locked
+      # O `cargo test` regrava `app/src/bindings/` (tipos do TypeScript gerados pelo ts-rs). Se mudou,
+      # alguém alterou um tipo Rust sem rodar os testes e commitar o arquivo gerado.
+      - name: Tipos do TypeScript em dia
+        run: |
+          git status --porcelain app/src/bindings
+          test -z "$(git status --porcelain app/src/bindings)"
 
   app:
     name: App (typecheck, testes, build)

@@ -6,12 +6,13 @@ import { api, type Project, type Task, type TaskCounts } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import type { LocalSession } from "@/lib/sessions";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const app: Project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
 const now = new Date().toISOString();
 
 function makeTask(id: string, prompt: string, extra: Partial<Task> = {}): Task {
-  return {
+  return { ...taskDefaults,
     id, agent: "claude_code", prompt, cwd: app.path, role: null, model: null, autonomy: "edit", status: "completed",
     created_at: now, started_at: now, finished_at: now, exit_code: 0, session_id: null, cost_usd: null, summary: null,
     retry_of: null, turns: 1, ...extra,
@@ -26,7 +27,7 @@ const omp = makeTask("cccccccc-1111-3333-4444-555555555555", "parte do omp", {
 // A mãe desta não está carregada: continua solta na lista.
 const orphan = makeTask("dddddddd-1111-3333-4444-555555555555", "subtarefa órfã", { parent_id: "eeeeeeee", root_id: "eeeeeeee" });
 
-const session = (id: string, title: string, task_id?: string): LocalSession =>
+const session = (id: string, title: string, task_id: string | null = null): LocalSession =>
   ({ id, agent: "codex", title, cwd: app.path, updated_at_ms: Date.now() - 60 * 60_000, archived: false, task_id });
 
 beforeEach(() => {

@@ -4,6 +4,8 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentMessage, type CommsTree, type CommsView, type Project, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
+import { sessionDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
 const s = (id: string, agent: "claude_code" | "codex" | "omp" = "claude_code") => ({ kind: "session" as const, agent, id });
@@ -79,9 +81,9 @@ function setup() {
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({
     sessions: [
-      { agent: "claude_code", id: "s0", title: "Sessão principal", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false },
-      { agent: "claude_code", id: "s1", title: "Revisar o login", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false },
-      { agent: "claude_code", id: "s2", title: "Rodar os testes", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false },
+      { ...sessionDefaults, agent: "claude_code", id: "s0", title: "Sessão principal", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false },
+      { ...sessionDefaults, agent: "claude_code", id: "s1", title: "Revisar o login", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false },
+      { ...sessionDefaults, agent: "claude_code", id: "s2", title: "Rodar os testes", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false },
     ],
     unreadable: 0,
   });
@@ -248,7 +250,7 @@ test("na aba Conversa do Codex, criação, envio cifrado e relatório do subagen
   vi.spyOn(api, "sessionComms").mockResolvedValue({ node: s("s0", "codex"), parents: [], children: [], messages: [] });
   vi.spyOn(api, "commsTree").mockResolvedValue({ root: s("s0", "codex"), nodes: [], messages: [], truncated: false });
   vi.spyOn(api, "sessions").mockResolvedValue({
-    sessions: [{ agent: "codex", id: "s0", title: "Teste multi-agent", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    sessions: [{ ...sessionDefaults, agent: "codex", id: "s0", title: "Teste multi-agent", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
     unreadable: 0,
   });
   renderAt("/sessions/codex/s0");
@@ -266,7 +268,7 @@ test("na aba Conversa do Codex, criação, envio cifrado e relatório do subagen
 test("a sessão filha, fora da lista, abre pelo índice do daemon", async () => {
   setup();
   const info = vi.spyOn(api, "sessionInfo").mockResolvedValue({
-    agent: "codex", id: "filho", title: "eco", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false, parent: "s0",
+    agent: "codex", id: "filho", title: "eco", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false, task_id: null, parent: "s0",
   });
   vi.spyOn(api, "sessionConversation").mockResolvedValue([
     { type: "user_message", text: "<agent-message from=\"/root\" kind=\"message\" encrypted=\"true\">\n\n</agent-message>", ts: "2026-11-24T23:09:02Z" },
@@ -298,7 +300,7 @@ test("na aba Conversa do Oh My Pi, workers, vibe_send, IRC e relatórios aparece
   vi.spyOn(api, "sessionComms").mockResolvedValue({ node: s("s0", "omp"), parents: [], children: [], messages: [] });
   vi.spyOn(api, "commsTree").mockResolvedValue({ root: s("s0", "omp"), nodes: [], messages: [], truncated: false });
   vi.spyOn(api, "sessions").mockResolvedValue({
-    sessions: [{ agent: "omp", id: "s0", title: "Integrador", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    sessions: [{ ...sessionDefaults, agent: "omp", id: "s0", title: "Integrador", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
     unreadable: 0,
   });
   renderAt("/sessions/omp/s0");
@@ -339,7 +341,7 @@ test("a sessão sem comunicação mostra o estado vazio", async () => {
   expect(screen.queryByRole("tree", { name: "Árvore de comunicação" })).toBeNull();
 });
 
-const parent: Task = {
+const parent: Task = { ...taskDefaults,
   id: "aaaaaaaa-0000-0000-0000-000000000000",
   agent: "claude_code",
   prompt: "organize o trabalho",

@@ -21,6 +21,7 @@ import {
   type DelegateFields,
   type SpecContext,
 } from "@/lib/delegate-form";
+import { taskDefaults } from "@/test/fixtures";
 
 const DEFAULTS: DelegateDefaults = {
   agent: "claude_code",
@@ -53,7 +54,7 @@ function project(extra: Partial<Project> = {}): Project {
 }
 
 function task(extra: Partial<Task> = {}): Task {
-  return {
+  return { ...taskDefaults,
     id: "t1",
     agent: "claude_code",
     prompt: "Corrigir o login",

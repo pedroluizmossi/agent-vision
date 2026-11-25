@@ -1,6 +1,6 @@
 // Regras puras do formulário do Delegar: os campos, o que cada escolha preenche e o pedido que
 // vai para o daemon. O estado mora em `useDelegateForm` (`components/delegate/use-delegate-form.ts`).
-import { isTerminal, type AgentKind, type Autonomy, type Preset, type Project, type Task, type TaskSpec, type TaskTemplate, type TemplateInput, type WorkItemRef } from "@/api";
+import { isTerminal, type AgentKind, type Autonomy, type Preset, type Project, type Task, type TaskSpecInput, type TaskTemplate, type TemplateInput, type WorkItemRef } from "@/api";
 import { projectOf } from "@/lib/projects";
 import type { UserSettings } from "@/lib/user-settings";
 
@@ -252,7 +252,7 @@ export interface SpecContext {
 }
 
 /** O pedido como vai para o daemon; a prévia usa o mesmo. */
-export function buildSpec(fields: DelegateFields, { prompt, cwd, preset, presets, isolated, waitable }: SpecContext): TaskSpec {
+export function buildSpec(fields: DelegateFields, { prompt, cwd, preset, presets, isolated, waitable }: SpecContext): TaskSpecInput {
   const { agent, role, model, effort, autonomy, source, after, schedule, autoRetry, timeout, reviewWith, account } = fields;
   const scheduledAt = scheduleDate(schedule);
   const criteriaList = parseCriteria(fields.criteria);
@@ -279,7 +279,7 @@ export function buildSpec(fields: DelegateFields, { prompt, cwd, preset, presets
 }
 
 /** Os outros agents recebem o mesmo pedido, sem o modelo e o esforço (são de outra CLI). */
-export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string): TaskSpec[] {
+export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string): TaskSpecInput[] {
   return compareTargets(fields).map((kind) => ({
     agent: kind,
     prompt,

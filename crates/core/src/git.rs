@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{TaskWorktree, WorktreeState};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct GitInfo {
     /// Raiz do repositório (pode ficar acima da pasta do projeto).
     pub root: String,
@@ -33,7 +34,8 @@ pub struct GitInfo {
     pub conflicted: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct GitCommit {
     pub id: String,
     pub short_id: String,
@@ -174,7 +176,8 @@ impl From<std::io::Error> for GitError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum FileChange {
     Added,
@@ -183,7 +186,8 @@ pub enum FileChange {
     Renamed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct FileDiff {
     pub path: String,
     /// Caminho anterior, quando o arquivo foi renomeado.
@@ -199,7 +203,8 @@ pub struct FileDiff {
 }
 
 /// O que a tarefa mudou em relação ao commit de onde partiu.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskReview {
     pub files: Vec<FileDiff>,
     /// Arquivos além de `MAX_FILES`, que ficaram de fora.

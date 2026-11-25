@@ -1,12 +1,13 @@
 import { expect, test } from "vitest";
 import type { Project, Task, TaskEvent } from "@/api";
 import { columnOf, columnQuery, currentActivity, dropAction, groupByLabel, matchesBoard, moveCursor, periodStart, rootsWithSubtasks, toTaskFilter } from "@/lib/board";
+import { taskDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 const nested: Project = { id: "p2", name: "sub", path: "/home/dev/projeto/sub", created_at: "2026-11-24T00:00:00Z" };
 
 function task(extra: Partial<Task> = {}): Task {
-  return {
+  return { ...taskDefaults,
     id: "t1",
     agent: "claude_code",
     prompt: "Corrigir o login",

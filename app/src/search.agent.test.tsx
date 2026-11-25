@@ -5,8 +5,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { snippetParts } from "@/lib/search";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
-const task: Task = {
+const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555",
   agent: "codex",
   prompt: "corrigir o login quebrado",
@@ -86,6 +87,7 @@ test("busca pela paleta abre a tela de resultados e leva à tarefa", async () =>
 test("busca mostra as sessões locais das CLIs e leva à sessão", async () => {
   const project = { id: "p1", name: "meu app", path: "/projetos/meu-app", created_at: "2026-11-24T00:00:00Z" };
   const session = {
+    task_id: null,
     id: "sessao-1",
     agent: "claude_code" as const,
     title: "migrar o banco",

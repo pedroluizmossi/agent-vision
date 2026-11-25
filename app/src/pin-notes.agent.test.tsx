@@ -5,10 +5,11 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
-const older: Task = {
+const older: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555",
   agent: "codex",
   prompt: "tarefa antiga",

@@ -1,33 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, api, type AgentKind, type EventKind, type SessionStats } from "@/api";
+import { ApiError, api, type AgentKind, type SessionStats } from "@/api";
 import { useProjects } from "@/lib/daemon";
 import { transcriptMessages } from "@/lib/transcript";
 
-export interface LocalSession {
-  id: string;
-  agent: AgentKind;
-  title: string | null;
-  cwd: string | null;
-  updated_at_ms: number;
-  archived: boolean;
-  /** Tarefa do av dona da sessão (também nas sessões filhas dela); falta em daemon antigo. */
-  task_id?: string | null;
-}
+// Tipos gerados de `crates/core/src/sessions.rs` (ver `app/src/bindings/core.ts`).
+import type { ConversationEvent, LocalSession, SessionList, SessionSearchHit } from "@/bindings/core";
 
-export interface SessionList {
-  sessions: LocalSession[];
-  unreadable: number;
-}
-
-export type ConversationEvent = Extract<EventKind, {
-  type: "user_message" | "message" | "thinking" | "tool_call" | "tool_result";
-}> & { ts: string | null };
-
-/** Sessão que casou com a busca; os trechos marcam o termo entre `\u0002` e `\u0003`. */
-export interface SessionSearchHit {
-  session: LocalSession;
-  snippets: string[];
-}
+export type { ConversationEvent, LocalSession, SessionList, SessionSearchHit };
 
 function* timestampEvents(events: ConversationEvent[], fallback: string) {
   for (const [seq, event] of events.entries()) {

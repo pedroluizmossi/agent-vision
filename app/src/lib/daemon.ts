@@ -26,7 +26,7 @@ import {
   type Project,
   type Task,
   type TaskEvent,
-  type TaskSpec,
+  type TaskSpecInput,
   type UsageSource,
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
@@ -722,7 +722,7 @@ export function useLabels() {
 export function useSubmitTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (spec: TaskSpec) => api.submit(spec),
+    mutationFn: (spec: TaskSpecInput) => api.submit(spec),
     onSuccess: (task) => addTask(qc, task),
   });
 }

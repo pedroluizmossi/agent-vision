@@ -16,6 +16,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
+# Gera `app/src/bindings/core.ts` nos testes; o app reexporta os tipos em `app/src/api.ts`.
+ts-rs = { version = "12", features = ["chrono-impl", "uuid-impl"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 which = "8"
 

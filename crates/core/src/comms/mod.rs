@@ -38,7 +38,8 @@ pub const INDEX_VERSION: u32 = 5;
 pub const MAX_TREE_NODES: usize = 500;
 
 /// Uma sessão de agent ou uma tarefa do av.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NodeRef {
     Session { agent: AgentKind, id: String },
@@ -46,7 +47,8 @@ pub enum NodeRef {
 }
 
 /// O que se sabe do conteúdo de uma mensagem.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "CommsContent")]
 #[serde(rename_all = "snake_case")]
 pub enum ContentState {
     Text,
@@ -56,7 +58,8 @@ pub enum ContentState {
 }
 
 /// Como a ligação entre as pontas foi feita.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "CommsConfidence")]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
     /// Pela chave nativa (`msg_id`, `toolUseId`) ou pelo banco do av.
@@ -68,7 +71,8 @@ pub enum Confidence {
 }
 
 /// Tipo da ligação pai → filho.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum LinkKind {
     /// Subagente criado pela própria CLI (ferramenta `Agent` do Claude Code).
@@ -273,7 +277,8 @@ pub(crate) fn fnv(text: &str) -> u64 {
 // --- Resolução ---------------------------------------------------------------------------------
 
 /// Ligação pai → filho resolvida.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct AgentLink {
     pub parent: NodeRef,
     /// `None` quando o filho ainda não foi visto (o arquivo dele não foi indexado).
@@ -291,7 +296,8 @@ pub struct AgentLink {
 }
 
 /// Estado de uma mensagem, do mais fraco ao mais forte.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum MessageStatus {
     Failed,
@@ -301,7 +307,8 @@ pub enum MessageStatus {
 }
 
 /// Mensagem entre agents resolvida.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct AgentMessage {
     /// Chave nativa ou `<agent>:<sessão>:<seq>` quando só uma ponta tem a mensagem sem chave.
     pub id: String,
@@ -321,7 +328,8 @@ pub struct AgentMessage {
 }
 
 /// Comunicação de um nó (`GET /api/sessions/{agent}/{id}/comms`, `GET /api/tasks/{id}/comms`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct CommsView {
     pub node: NodeRef,
     pub parents: Vec<AgentLink>,
@@ -731,7 +739,8 @@ pub fn task_view(task: &Task, tree: &[Task]) -> CommsView {
 }
 
 /// Nó da árvore de comunicação.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "CommsTreeNode")]
 pub struct TreeNode {
     pub node: NodeRef,
     pub parent: Option<NodeRef>,
@@ -740,7 +749,8 @@ pub struct TreeNode {
 }
 
 /// Árvore inteira de um nó (`GET /api/comms/tree`): sobe até a raiz e desce por todos os filhos.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct CommsTree {
     pub root: NodeRef,
     /// Em largura, a partir da raiz.

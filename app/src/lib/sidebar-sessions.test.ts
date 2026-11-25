@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { recentSessions } from "@/lib/sidebar-sessions";
 
-const s = (id: string, daysAgo: number) => ({ id, agent: "codex" as const, title: id, cwd: "/p", updated_at_ms: 100 * 86_400_000 - daysAgo * 86_400_000, archived: false });
+const s = (id: string, daysAgo: number) => ({ id, agent: "codex" as const, title: id, cwd: "/p", task_id: null, updated_at_ms: 100 * 86_400_000 - daysAgo * 86_400_000, archived: false });
 
 test("esconde sessões antigas mas mantém a aberta", () => {
   const now = 100 * 86_400_000;

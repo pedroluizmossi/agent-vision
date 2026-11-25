@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import type { AgentKind, Autonomy, Task, TaskSpec, TaskTemplate, WorkItem } from "@/api";
+import type { AgentKind, Autonomy, Task, TaskSpecInput, TaskTemplate, WorkItem } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAgents, usePresets, useProjectGit, useProjects, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
 import { recentPrompts } from "@/lib/prompt-history";
@@ -150,7 +150,7 @@ export function useDelegateForm(defaults: UserSettings) {
   );
 
   // O pedido como vai para o daemon; a prévia usa o mesmo.
-  const currentSpec = (): TaskSpec => buildSpec(fields, { prompt, cwd, preset, presets, isolated, waitable });
+  const currentSpec = (): TaskSpecInput => buildSpec(fields, { prompt, cwd, preset, presets, isolated, waitable });
 
   const submit = async () => {
     if (!canSubmit) return;
