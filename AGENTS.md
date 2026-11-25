@@ -38,6 +38,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `manager.rs`: ciclo de vida das tarefas (submit, cancel via SIGTERM no grupo e depois SIGKILL,
   retry, `send_message` que retoma a sessão num processo novo por turno), projetos e o
   `broadcast` de `BusMessage`.
+  `Manager::github_status` tem cache independente do git local, com validade em segundos definida por
+  `Limits.github_status_secs` (`AV_GITHUB_STATUS_SECS`, padrão 180). Adicionar ou remover um projeto
+  invalida o cache do GitHub. Terminar uma tarefa invalida o cache do git local.
 - `Task.pinned`/`Task.notes` são do usuário (`Manager::annotate`); `Runner::save` relê os dois do
   banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela rodava.
 - Chats do painel: `TaskSpec.chat`. `TaskFilter.chat`/`StoreFilter.chat` (o daemon usa `Some(false)` quando
@@ -222,6 +225,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   usuário; o daemon não guarda tokens. Leem issues/work items (`TaskSpec.source` guarda a origem) e
   comentam neles (`Integration::comment`, `POST /api/tasks/{id}/source/comment`, `SourceCommentDialog`). Um serviço novo é uma variante em `Provider`/`Source` e uma implementação de
   `Integration`.
+  `Integrations::github_status` consulta os remotes GitHub dos projetos cadastrados em lotes de até
+  50 repositórios por host com `gh api graphql --hostname <host>`.
 - `tests/manager.rs`: testes de integração com uma CLI falsa (script shell) via
   `Manager::with_binaries` e `Store::in_memory()`.
 
