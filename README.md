@@ -421,9 +421,10 @@ Os botões de copiar ao lado do id e no cartão **Resultado**/**Motivo** copiam 
 **Exportar**, numa sessão local, copia ou baixa a conversa dela em Markdown, no mesmo formato das
 tarefas.
 
-**Continuar como tarefa**, numa sessão local de um projeto cadastrado, cria uma tarefa do daemon
-que retoma aquela sessão (`--resume`) com uma nova instrução, na pasta da sessão e sem worktree.
-Daí em diante ela é uma tarefa como as outras: ao vivo, com custo, mensagens e notificações.
+**Continuar sessão**, numa sessão local de um projeto cadastrado, retoma aquela sessão (`--resume`)
+com uma nova instrução, na pasta da sessão e sem worktree, como **chat do painel** (abre embaixo, sem
+sair da tela) ou como **tarefa** do quadro. A escolha fica lembrada. Daí em diante é uma tarefa como
+as outras: ao vivo, com custo, mensagens e notificações (o chat pode ser promovido a tarefa depois).
 
 **Abrir no terminal** (numa tarefa encerrada ou numa sessão local) abre a TUI interativa do
 agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex resume <id>`).
@@ -793,7 +794,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/labels`                  | etiquetas em uso, das mais usadas às menos: `[{label, count}]` |
 | DELETE | `/tasks/{id}`              | apaga a tarefa, as subtarefas e os eventos (409 se alguma roda) |
 | GET    | `/tasks/{id}/export?tools=&thinking=` | a conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não) |
-| POST   | `/sessions/{agent}/{id}/continue` | continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?}`, retomando a sessão no primeiro turno |
+| POST   | `/sessions/{agent}/{id}/continue` | continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?, chat?}` (`chat: true` vira chat do painel), retomando a sessão no primeiro turno |
 | GET    | `/tasks/{id}/tree`         | a tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`) |
 | GET    | `/tasks/{id}/events?after=`| eventos normalizados; `?tail=N` traz só os últimos N |
 | POST   | `/tasks/{id}/cancel`       | cancela a tarefa e as subtarefas (SIGTERM no grupo, SIGKILL após 5s) |
