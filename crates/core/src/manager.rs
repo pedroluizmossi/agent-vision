@@ -100,6 +100,8 @@ struct Inner {
     interrupted: Mutex<Vec<Uuid>>,
     /// Mensagens do barramento que algum ouvinte perdeu por ficar para trás.
     bus_lagged: std::sync::atomic::AtomicU64,
+    /// Linhas de log que nenhum parser reconheceu, por agent e origem, desde a subida.
+    formats: crate::formats::FormatWatch,
     /// Últimos limites de uso de cada agent (gravados em `settings`, chave `usage_limits`).
     usage_limits: Mutex<HashMap<AgentKind, crate::model::AgentLimits>>,
     /// `~/.codex` (ou `CODEX_HOME`), de onde vêm os limites do Codex. Vazio nos testes.
@@ -130,6 +132,8 @@ pub struct Health {
     /// Mensagens perdidas por ouvintes lentos desde a subida.
     pub bus_lagged: u64,
     pub db_bytes: Option<u64>,
+    /// Linhas de log das CLIs que nenhum parser reconheceu, por agent e origem.
+    pub formats: Vec<crate::formats::FormatStats>,
 }
 
 /// Freios da delegação entre agents, por árvore (a tarefa do usuário e tudo o que saiu dela).
@@ -285,6 +289,7 @@ impl Manager {
                 slots: Mutex::new(HashMap::new()),
                 interrupted: Mutex::new(interrupted),
                 bus_lagged: Default::default(),
+                formats: Default::default(),
                 usage_limits: Mutex::new(usage_limits),
                 codex_home: OnceLock::new(),
                 session_homes: OnceLock::new(),
@@ -319,7 +324,7 @@ impl Manager {
         let _guard = self.inner.scan_lock.lock().await;
         let projects: Vec<String> = self.inner.store.list_projects()?.into_iter().map(|p| p.path).collect();
         let mgr = self.clone();
-        let (report, readings) = tokio::task::spawn_blocking(move || {
+        let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
             let store = &mgr.inner.store;
             let tasks = store.task_session_ids()?;
             crate::session_stats::scan(store, &homes, projects, &tasks)
@@ -328,6 +333,9 @@ impl Manager {
         .map_err(anyhow::Error::from)??;
         for (agent, reading) in readings {
             self.merge_limits(agent, reading);
+        }
+        for (agent, tally) in tallies {
+            self.note_formats(agent, crate::formats::FormatSource::Session, tally);
         }
         Ok(report)
     }
@@ -356,12 +364,10 @@ impl Manager {
         Ok(self.inner.store.recent_session_files(since.timestamp())?)
     }
 
+    /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API), pela mesma regra das
+    /// tarefas ([`crate::cost::usage_cost`]). As sessões não guardam custo: ele é calculado a cada
+    /// consulta com o preço atual. `prices` guarda o preço de cada modelo durante uma consulta.
     #[allow(clippy::too_many_arguments)]
-    /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API). O custo que o Oh My Pi
-    /// grava é o preço de lista dos tokens, calculado mesmo com login por assinatura (OAuth), então vale
-    /// como equivalente em API, não como gasto. O resto é estimado pelo preço do modelo; num plano por
-    /// assinatura (o Codex grava o plano; para o Claude, ter limites de plano registrados) também vira
-    /// equivalente em API.
     async fn session_cost(
         &self,
         prices: &mut HashMap<(AgentKind, String), Option<crate::model::ModelPrice>>,
@@ -372,33 +378,32 @@ impl Manager {
         has_cost: bool,
         plan: Option<&str>,
     ) -> (Option<f64>, bool, Option<f64>) {
-        if has_cost {
-            return (None, false, Some(cost));
-        }
-        let key = (agent, model.to_owned());
-        let price = match prices.get(&key) {
-            Some(price) => *price,
+        let reported_usd = has_cost.then_some(cost);
+        let price = match reported_usd {
+            Some(_) => None,
             None => {
-                let price = if model.is_empty() { None } else { self.model_price(agent, model).await };
-                prices.insert(key, price);
-                price
+                let key = (agent, model.to_owned());
+                match prices.get(&key) {
+                    Some(price) => *price,
+                    None => {
+                        let price = if model.is_empty() { None } else { self.model_price(agent, model).await };
+                        prices.insert(key, price);
+                        price
+                    }
+                }
             }
         };
-        let Some(price) = price else { return (None, false, None) };
-        let usd = price.cost(tokens);
-        let subscription = plan.is_some() || self.reported_cost_is_list_price(agent);
-        if subscription { (None, false, Some(usd)) } else { (Some(usd), true, None) }
+        let subscription = self.subscription(agent, plan);
+        let cost = crate::cost::usage_cost(&crate::cost::UsageInput { agent, model, tokens, reported_usd, subscription, price });
+        (cost.spent, cost.estimated, cost.api_equivalent)
     }
 
-    /// O custo que a CLI do `agent` informa é só o preço de lista dos tokens, não o que foi cobrado:
-    /// o Oh My Pi calcula sempre assim, e o Claude Code também no plano por assinatura (que se
-    /// reconhece por ter limites de plano registrados). O Codex não informa custo.
-    fn reported_cost_is_list_price(&self, agent: AgentKind) -> bool {
-        match agent {
-            AgentKind::Omp => true,
-            AgentKind::ClaudeCode => self.inner.usage_limits.lock().unwrap().contains_key(&AgentKind::ClaudeCode),
-            AgentKind::Codex => false,
-        }
+    /// A conta do `agent` é um plano por assinatura: o Codex grava o plano (`plan`) na sessão; o Claude
+    /// Code não grava, e o plano se reconhece por ter limites de plano registrados. O Oh My Pi não
+    /// informa o plano, mas o custo dele é sempre o preço de lista (ver [`crate::cost`]).
+    fn subscription(&self, agent: AgentKind, plan: Option<&str>) -> bool {
+        plan.is_some()
+            || (agent == AgentKind::ClaudeCode && self.inner.usage_limits.lock().unwrap().contains_key(&AgentKind::ClaudeCode))
     }
 
     /// Uso das sessões locais no mesmo formato do das tarefas (`source: session`).
@@ -1014,7 +1019,18 @@ impl Manager {
             subscribers: self.inner.bus.receiver_count(),
             bus_lagged: self.inner.bus_lagged.load(std::sync::atomic::Ordering::Relaxed),
             db_bytes: self.inner.store.size_bytes().ok(),
+            formats: self.formats(),
         }
+    }
+
+    /// Soma uma contagem de linhas lidas de `agent` (o indexador e o `Runner` chamam).
+    pub fn note_formats(&self, agent: AgentKind, source: crate::formats::FormatSource, tally: crate::formats::Tally) {
+        self.inner.formats.record(agent, source, tally);
+    }
+
+    /// Linhas de log lidas por agent e origem e as que nenhum parser reconheceu (formato novo da CLI).
+    pub fn formats(&self) -> Vec<crate::formats::FormatStats> {
+        self.inner.formats.report()
     }
 
     /// Religa as tarefas agendadas que esperavam quando o daemon parou.
@@ -2234,6 +2250,7 @@ impl Manager {
             parent_id: parent.map(|p| p.id),
             root_id: parent.map(Task::root),
             tokens: None,
+            usage_by_model: Vec::new(),
             interrupted: false,
             failure: None,
             waiting: None,
@@ -2524,9 +2541,7 @@ impl Runner {
         let outcome = self.execute(program, &mut cancel).await;
         self.mgr.inner.running.lock().unwrap().remove(&id);
         self.mgr.inner.activity.lock().unwrap().remove(&id);
-        if self.task.spec.agent == AgentKind::Codex {
-            self.finish_codex_turn().await;
-        }
+        self.finish_turn().await;
 
         let (status, exit_code, failure) = match outcome {
             Ok(o) => o,
@@ -2561,39 +2576,79 @@ impl Runner {
         }
     }
 
-    /// O Codex não manda limites nem custo no stream: os limites, o plano e o modelo vêm da sessão
-    /// que ele grava, e o custo é estimado pelos tokens do turno. Num plano por assinatura, a estimativa
-    /// vai para `api_equivalent_usd` e não conta como gasto.
-    async fn finish_codex_turn(&mut self) {
+    /// Fecha a conta do turno: soma os tokens no modelo usado (`usage_by_model`) e calcula o custo com
+    /// a mesma regra das sessões ([`crate::cost::usage_cost`]). O valor fica gravado na tarefa (ver o
+    /// README, "Custo"). O Codex não manda limites nem custo no stream: os limites, o plano e o modelo
+    /// vêm da sessão que ele grava, e o custo é estimado pelos tokens do turno.
+    async fn finish_turn(&mut self) {
+        let agent = self.task.spec.agent;
         let tokens = self.turn_tokens.take();
-        let reported = self.turn_cost.take().is_some();
-        let info = match self.task.session_id.clone() {
-            Some(thread) => {
-                let mgr = self.mgr.clone();
-                let started = self.task.created_at;
-                tokio::task::spawn_blocking(move || mgr.codex_turn(&thread, started)).await.ok().flatten()
+        let reported_usd = self.turn_cost.take();
+        let mut plan = None;
+        let mut session_model = None;
+        if agent == AgentKind::Codex {
+            let info = match self.task.session_id.clone() {
+                Some(thread) => {
+                    let mgr = self.mgr.clone();
+                    let started = self.task.created_at;
+                    tokio::task::spawn_blocking(move || mgr.codex_turn(&thread, started)).await.ok().flatten()
+                }
+                None => None,
             }
-            None => None,
+            .unwrap_or_default();
+            if let Some(limits) = info.limits {
+                self.mgr.record_limits(AgentKind::Codex, limits, info.plan.clone());
+            }
+            if let Some(model) = info.model.as_ref().filter(|m| !m.trim().is_empty()) {
+                self.task.model_used = Some(model.clone());
+                self.save();
+            }
+            plan = info.plan;
+            session_model = info.model;
+        }
+        if tokens.is_none() && reported_usd.is_none() {
+            return;
+        }
+        let tokens = tokens.unwrap_or_default();
+        let configured = self.task.spec.model.clone().filter(|m| !m.trim().is_empty());
+        // O Codex usa o modelo pedido (o da sessão quando vale o padrão); as outras CLIs dizem o modelo.
+        let model = match agent {
+            AgentKind::Codex => configured.or(session_model),
+            _ => self.task.model_used.clone().or(configured),
         }
         .unwrap_or_default();
-        if let Some(limits) = info.limits {
-            self.mgr.record_limits(AgentKind::Codex, limits, info.plan.clone());
-        }
-        if let Some(model) = info.model.as_ref().filter(|m| !m.trim().is_empty()) {
-            self.task.model_used = Some(model.clone());
-            self.save();
-        }
-        let Some(tokens) = tokens.filter(|_| !reported) else { return };
-        let model = self.task.spec.model.clone().filter(|m| !m.trim().is_empty()).or(info.model);
-        let Some(model) = model else { return };
-        let Some(price) = self.mgr.model_price(AgentKind::Codex, &model).await else { return };
-        let usd = price.cost(&tokens);
-        if info.plan.is_some() {
-            self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + usd);
-        } else {
+        let price = match reported_usd {
+            None if !model.is_empty() => self.mgr.model_price(agent, &model).await,
+            _ => None,
+        };
+        let subscription = self.mgr.subscription(agent, plan.as_deref());
+        let cost = crate::cost::usage_cost(&crate::cost::UsageInput {
+            agent,
+            model: &model,
+            tokens: &tokens,
+            reported_usd,
+            subscription,
+            price,
+        });
+        if let Some(usd) = cost.spent {
             self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + usd);
-            self.task.cost_estimated = true;
+            self.task.cost_estimated |= cost.estimated;
         }
+        if let Some(usd) = cost.api_equivalent {
+            self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + usd);
+        }
+        let usage = match self.task.usage_by_model.iter_mut().find(|u| u.model == model) {
+            Some(usage) => usage,
+            None => {
+                self.task.usage_by_model.push(crate::model::ModelUsage { model, ..Default::default() });
+                self.task.usage_by_model.last_mut().expect("acabou de entrar")
+            }
+        };
+        usage.tokens = usage.tokens + tokens;
+        if let Some(usd) = reported_usd {
+            usage.reported_usd = Some(usage.reported_usd.unwrap_or(0.0) + usd);
+        }
+        usage.turns += 1;
         self.save();
     }
 
@@ -2714,6 +2769,7 @@ impl Runner {
                         }
                         self.batching = false;
                         self.flush_events();
+                        self.mgr.note_formats(agent, crate::formats::FormatSource::Stream, std::mem::take(&mut state.tally));
                         if let Some(e) = failed {
                             return Err(e.into());
                         }
@@ -2785,15 +2841,7 @@ impl Runner {
                     let sum = self.task.tokens.unwrap_or_default();
                     self.task.tokens = Some(sum + *turn);
                 }
-                // Cada turno é um processo novo e reporta o próprio custo. Quando ele é só o preço de
-                // lista (assinatura), vai para o equivalente em API e não conta como gasto.
-                if let Some(c) = cost_usd {
-                    if self.mgr.reported_cost_is_list_price(self.task.spec.agent) {
-                        self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + c);
-                    } else {
-                        self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + c);
-                    }
-                }
+                // O custo do turno é calculado no fim dele, em `finish_turn`.
                 changed = true;
             }
             _ => {}

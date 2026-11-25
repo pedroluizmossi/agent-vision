@@ -368,6 +368,10 @@ pub struct Task {
     /// Tokens somados dos turnos, quando a CLI informa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<TokenUsage>,
+    /// Tokens e custo informado pela CLI por modelo, somados dos turnos. Guardam o que entrou no
+    /// cálculo de `cost_usd`/`api_equivalent_usd` (ver [`crate::cost`]). Vazio nas tarefas antigas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub usage_by_model: Vec<ModelUsage>,
     /// Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interrupted: bool,
@@ -742,6 +746,19 @@ impl FailureKind {
             None
         }
     }
+}
+
+/// Uso de uma tarefa num modelo (`Task::usage_by_model`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ModelUsage {
+    /// Modelo do turno; vazio quando a CLI não disse.
+    pub model: String,
+    pub tokens: TokenUsage,
+    /// Soma do custo que a CLI informou nesses turnos (Claude Code, Oh My Pi); `None` no Codex.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported_usd: Option<f64>,
+    /// Turnos que usaram o modelo.
+    pub turns: u32,
 }
 
 /// Tokens de um turno ou somados na tarefa. A entrada inclui o que veio do cache.

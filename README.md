@@ -274,7 +274,13 @@ CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` do período escolhido: **Por dia** 
 com tarefas, falhas, custo em dólares e horas) ou **Detalhado** (as linhas do daemon, com o projeto
 ao lado da pasta). O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em
 inglês) e pode ser trocado no próprio menu. Período, agrupamento, métrica e separador ficam no
-navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas ou sessões, conforme a origem escolhida (os nomes do Codex nas sessões são trocados pelos das tarefas: `exec` vira `shell` e `apply_patch` vira `file_change`). No agrupamento por modelo, uma tarefa enviada sem modelo conta pelo modelo que a CLI disse ter usado (`model_used` da tarefa; nas antigas, o do início da sessão), como as sessões locais. As três CLIs informam os tokens; os de entrada (incluindo cache) e de saída são somados por tarefa e aparecem na tela da tarefa e no total do Uso. O Codex não informa custo: no fim de cada turno o daemon estima pelos tokens (separando a entrada lida do cache) e pelo preço do modelo, que vem do catálogo do Oh My Pi ou, sem ele, de uma tabela embutida com os preços Standard da OpenAI. Num plano por assinatura (a sessão do Codex informa o plano), a estimativa aparece como **Equivalente em API** e não conta como gasto nem para os tetos; com chave de API, ela entra no custo marcada como estimada (`~US$`). Modelos sem preço conhecido ficam sem estimativa. A tela de Uso também mostra os **Limites do plano**. O **calendário de atividade** cobre sempre o último ano, com uma coluna por semana (segunda a domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
+navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas ou sessões, conforme a origem escolhida (os nomes do Codex nas sessões são trocados pelos das tarefas: `exec` vira `shell` e `apply_patch` vira `file_change`). No agrupamento por modelo, uma tarefa enviada sem modelo conta pelo modelo que a CLI disse ter usado (`model_used` da tarefa; nas antigas, o do início da sessão), como as sessões locais. As três CLIs informam os tokens; os de entrada (incluindo cache) e de saída são somados por tarefa e aparecem na tela da tarefa e no total do Uso. O Codex não informa custo: no fim de cada turno o daemon estima pelos tokens (separando a entrada lida do cache) e pelo preço do modelo, que vem do catálogo do Oh My Pi ou, sem ele, de uma tabela embutida com os preços Standard da OpenAI. Num plano por assinatura (a sessão do Codex informa o plano), a estimativa aparece como **Equivalente em API** e não conta como gasto nem para os tetos; com chave de API, ela entra no custo marcada como estimada (`~US$`). Modelos sem preço conhecido ficam sem estimativa. A regra de custo é uma só para tarefas e sessões
+locais (`crates/core/src/cost.rs`): o custo que a CLI informa vale quando existe; o do Oh My Pi e o
+do Claude Code num plano por assinatura são preço de lista e viram equivalente em API. Nas tarefas o
+custo é calculado no fim de cada turno e **fica gravado**, junto com os tokens por modelo
+(`usage_by_model`): mudar o preço de um modelo depois não muda o custo de tarefas antigas, e os tetos,
+o Uso e as tarefas mais caras somam o valor gravado. As sessões locais não guardam custo e são
+calculadas na consulta, com o preço atual. A tela de Uso também mostra os **Limites do plano**. O **calendário de atividade** cobre sempre o último ano, com uma coluna por semana (segunda a domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
 e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,
@@ -715,8 +721,8 @@ Base: `http://127.0.0.1:7317/api`
 
 | Método | Rota                       | Descrição                                   |
 | ------ | -------------------------- | ------------------------------------------- |
-| GET    | `/health`                  | status do daemon                            |
-| GET    | `/system`                  | como o daemon está rodando: versão, endereço, PID, executável, início, banco, pasta de worktrees, endpoint MCP e limites de orquestração |
+| GET    | `/health`                  | status do daemon; `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu |
+| GET    | `/system`                  | como o daemon está rodando: versão, endereço, PID, executável, início, banco, pasta de worktrees, endpoint MCP, limites de orquestração e `formats` (linhas de log lidas e desconhecidas por agent e origem) |
 | GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
 | GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
 | GET    | `/agents/{kind}/version?refresh=` | primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu |
@@ -840,6 +846,12 @@ banco, clientes conectados e quantas atualizações clientes lentos perderam. Em
 integrações** (`GET /api/system/tools`), o daemon roda de verdade o `gh` e o `az` e mostra se
 estão instalados, a versão e a conta logada (no `az`, também a extensão `azure-devops`), e se
 acha o editor do **Abrir no editor**. **Verificar de novo** repete a checagem.
+
+**Formato dos logs** conta, por agent, as linhas JSON que o daemon leu desde que subiu, na saída das
+tarefas e nos logs das sessões locais, e quantas nenhum parser reconheceu, com os tipos mais
+frequentes. Os tipos que não trazem uso (títulos, anexos, estado da interface) ficam numa lista de
+ignorados com o motivo de cada um (`session_stats.rs` e `adapters.rs`) e não entram na conta. Um
+tipo novo aqui costuma ser mudança de formato da CLI, e o uso dela pode estar subcontado.
 
 Quando um cliente fica para trás no WebSocket, o daemon manda `{"kind":"resync"}` com o último
 evento gravado de cada tarefa ativa (`data.seqs`); o app relê listas e contagens e busca só os
