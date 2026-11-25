@@ -202,6 +202,11 @@ test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("sand"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Dusk" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("dusk"));
+  // Temas criados pelos agents: Oliva (Codex), Orquídea (Oh My Pi) e Argila (Claude).
+  for (const [name, id] of [["Olive", "olive"], ["Orchid", "orchid"], ["Clay", "clay"]]) {
+    fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name }));
+    await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe(id));
+  }
   expect(root.getAttribute("data-av-accent-blocks")).toBe("off");
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Tint blocks" })).getByRole("radio", { name: "Strong" }));
   await waitFor(() => expect(root.getAttribute("data-av-accent-blocks")).toBe("strong"));

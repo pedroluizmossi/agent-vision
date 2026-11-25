@@ -568,6 +568,9 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   paper: "settings.paper",
   mist: "settings.mist",
   dusk: "settings.dusk",
+  olive: "settings.olive",
+  orchid: "settings.orchid",
+  clay: "settings.clay",
   contrast: "settings.highContrast",
 };
 
