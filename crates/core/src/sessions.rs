@@ -753,18 +753,49 @@ pub struct IndexableSession {
     pub path: PathBuf,
     pub cwd: Option<String>,
     pub title: Option<String>,
+    /// Sessão filha (subagente): o id da sessão que a criou.
+    pub parent: Option<String>,
 }
 
-/// As sessões das CLIs dentro de `projects` (as mesmas que a lista de sessões mostra).
+/// As sessões das CLIs dentro de `projects` (as mesmas que a lista de sessões mostra) e, logo
+/// depois de cada uma, os subagentes dela, que a lista não mostra.
 pub fn indexable_sessions(homes: &Homes, projects: Vec<String>) -> Vec<IndexableSession> {
     let (list, mut paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
-    list.sessions
+    let mut out = Vec::with_capacity(list.sessions.len());
+    for s in list.sessions {
+        let Some(path) = paths.remove(&(s.agent, s.id.clone())) else { continue };
+        let children = match s.agent {
+            Agent::ClaudeCode => claude_subagents(&path, &s.id, s.cwd.as_deref()),
+            _ => Vec::new(),
+        };
+        out.push(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title, parent: None });
+        out.extend(children);
+    }
+    out
+}
+
+/// Subagentes de uma sessão do Claude Code: `<projeto>/<sessão>/subagents/agent-<agentId>.jsonl`.
+/// O id da sessão filha é o `agentId`; o título vem do `description` do `.meta.json`.
+fn claude_subagents(transcript: &Path, parent: &str, cwd: Option<&str>) -> Vec<IndexableSession> {
+    let dir = transcript.with_extension("").join("subagents");
+    let mut unreadable = 0;
+    let mut found: Vec<IndexableSession> = directories(&dir, &mut unreadable)
         .into_iter()
-        .filter_map(|s| {
-            let path = paths.remove(&(s.agent, s.id.clone()))?;
-            Some(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title })
+        .filter(|(path, kind)| kind.is_file() && path.extension().is_some_and(|ext| ext == "jsonl"))
+        .filter_map(|(path, _)| {
+            let id = path.file_stem()?.to_str()?.strip_prefix("agent-")?.to_owned();
+            if id.is_empty() {
+                return None;
+            }
+            let title = fs::read_to_string(path.with_extension("meta.json"))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|meta| meta["description"].as_str().and_then(preview));
+            Some(IndexableSession { agent: Agent::ClaudeCode, id, path, cwd: cwd.map(str::to_owned), title, parent: Some(parent.to_owned()) })
         })
-        .collect()
+        .collect();
+    found.sort_by(|a, b| a.id.cmp(&b.id));
+    found
 }
 
 /// Lê as sessões e lembra onde está o arquivo de cada uma, para abrir a conversa sem varrer

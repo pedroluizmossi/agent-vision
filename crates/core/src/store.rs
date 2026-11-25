@@ -306,6 +306,41 @@ impl Store {
         if !had_tools {
             conn.execute_batch("DELETE FROM session_usage; DELETE FROM session_files;")?;
         }
+        // Comunicação entre agents (`comms.rs`) e o pai das sessões filhas (subagentes). Num banco
+        // de antes, apaga o índice para o indexador reler as sessões e achar o que já tinham.
+        let had_comms: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'comms_events'",
+            [],
+            |r| r.get(0),
+        )?;
+        let has_parent: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('session_files') WHERE name = 'parent'",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_parent {
+            conn.execute_batch("ALTER TABLE session_files ADD COLUMN parent TEXT;")?;
+        }
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS session_files_parent ON session_files(agent, parent) WHERE parent IS NOT NULL;
+             CREATE TABLE IF NOT EXISTS comms_events (
+                 agent   TEXT NOT NULL,
+                 session TEXT NOT NULL,
+                 seq     INTEGER NOT NULL,
+                 kind    TEXT NOT NULL,
+                 key     TEXT,
+                 aux     TEXT,
+                 at      TEXT,
+                 data    TEXT NOT NULL,
+                 PRIMARY KEY (agent, session, seq)
+             );
+             CREATE UNIQUE INDEX IF NOT EXISTS comms_events_once ON comms_events(agent, session, key) WHERE kind = 'child_of';
+             CREATE INDEX IF NOT EXISTS comms_events_key ON comms_events(agent, kind, key);
+             CREATE INDEX IF NOT EXISTS comms_events_at ON comms_events(kind, at);",
+        )?;
+        if !had_comms {
+            conn.execute_batch("DELETE FROM session_usage; DELETE FROM session_tools; DELETE FROM session_files;")?;
+        }
         init_search(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
@@ -416,7 +451,7 @@ impl Store {
     pub fn session_tool_usage(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<ToolUsage>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
-            "SELECT t.agent, t.tool, SUM(t.calls), COUNT(DISTINCT t.id)
+            "SELECT t.agent, t.tool, SUM(t.calls), COUNT(DISTINCT COALESCE(f.parent, t.id))
              FROM session_tools t JOIN session_files f ON f.agent = t.agent AND f.id = t.id
              WHERE f.skipped = 0 AND t.hour >= ?1
              GROUP BY 1, 2
@@ -633,7 +668,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT CAST(strftime('%w', u.hour || ':00:00', ?1) AS INTEGER),
                     CAST(strftime('%H', u.hour || ':00:00', ?1) AS INTEGER),
-                    COUNT(DISTINCT u.agent || ' ' || u.id || ' ' || u.hour)
+                    COUNT(DISTINCT u.agent || ' ' || COALESCE(f.parent, u.id) || ' ' || u.hour)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
              WHERE f.skipped = 0 AND u.hour >= ?2
              GROUP BY 1, 2 ORDER BY 1, 2",
@@ -977,6 +1012,8 @@ pub struct SessionFile {
     pub state: crate::session_stats::ParseState,
     /// Sessão de uma tarefa do av: já conta como tarefa.
     pub skipped: bool,
+    /// Sessão filha (subagente): o id da sessão que a criou. O uso dela soma no pai.
+    pub parent: Option<String>,
 }
 
 /// Uso das sessões agregado por dia, agent, modelo e pasta (ainda sem preço).
@@ -1025,23 +1062,30 @@ impl Store {
         let conn = self.read();
         let row = conn
             .query_row(
-                "SELECT path, size, mtime, offset, state, skipped FROM session_files WHERE agent = ?1 AND id = ?2",
+                "SELECT path, size, mtime, offset, state, skipped, parent FROM session_files WHERE agent = ?1 AND id = ?2",
                 params![agent.as_str(), id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?, r.get::<_, bool>(5)?)),
+                |r| {
+                    Ok((
+                        (r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?),
+                        (r.get::<_, String>(4)?, r.get::<_, bool>(5)?, r.get::<_, Option<String>>(6)?),
+                    ))
+                },
             )
             .optional()?;
-        Ok(row.map(|(path, size, mtime, offset, state, skipped)| SessionFile {
+        Ok(row.map(|((path, size, mtime, offset), (state, skipped, parent))| SessionFile {
             path,
             size: size as u64,
             mtime,
             offset: offset as u64,
             state: serde_json::from_str(&state).unwrap_or_default(),
             skipped,
+            parent,
         }))
     }
 
-    /// Grava o trecho lido de uma sessão numa transação: soma os baldes e avança a posição. Com
-    /// `reset`, apaga o que havia da sessão antes (arquivo novo, trocado ou que encolheu).
+    /// Grava o trecho lido de uma sessão numa transação: soma os baldes, acrescenta os eventos de
+    /// comunicação e avança a posição. Com `reset`, apaga o que havia da sessão antes (arquivo novo,
+    /// trocado ou que encolheu).
     #[allow(clippy::too_many_arguments)]
     pub fn save_session_chunk(
         &self,
@@ -1052,12 +1096,38 @@ impl Store {
         file: &SessionFile,
         reset: bool,
         buckets: &std::collections::HashMap<(String, String), crate::session_stats::UsageBucket>,
+        comms: &[crate::comms::CommsEvent],
     ) -> anyhow::Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         if reset || file.skipped {
             tx.execute("DELETE FROM session_usage WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
             tx.execute("DELETE FROM session_tools WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
+            tx.execute("DELETE FROM comms_events WHERE agent = ?1 AND session = ?2", params![agent.as_str(), id])?;
+        }
+        if !file.skipped && !comms.is_empty() {
+            let next: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM comms_events WHERE agent = ?1 AND session = ?2",
+                params![agent.as_str(), id],
+                |r| r.get(0),
+            )?;
+            // O "sou filho de" vem do `.meta.json`, relido a cada mudança do transcript: uma vez só.
+            let mut insert = tx.prepare_cached(
+                "INSERT OR IGNORE INTO comms_events (agent, session, seq, kind, key, aux, at, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for (i, event) in comms.iter().enumerate() {
+                insert.execute(params![
+                    agent.as_str(),
+                    id,
+                    next + i as i64,
+                    event.kind(),
+                    event.key(),
+                    event.aux(),
+                    event.at().map(|t| t.to_rfc3339()),
+                    serde_json::to_string(event)?,
+                ])?;
+            }
         }
         if !file.skipped {
             let mut upsert = tx.prepare_cached(
@@ -1103,11 +1173,11 @@ impl Store {
             }
         }
         tx.execute(
-            "INSERT INTO session_files (agent, id, path, cwd, title, size, mtime, offset, state, skipped)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            "INSERT INTO session_files (agent, id, path, cwd, title, size, mtime, offset, state, skipped, parent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(agent, id) DO UPDATE SET path = excluded.path, cwd = excluded.cwd, title = excluded.title,
                  size = excluded.size, mtime = excluded.mtime, offset = excluded.offset, state = excluded.state,
-                 skipped = excluded.skipped",
+                 skipped = excluded.skipped, parent = excluded.parent",
             params![
                 agent.as_str(),
                 id,
@@ -1119,6 +1189,7 @@ impl Store {
                 file.offset as i64,
                 serde_json::to_string(&file.state)?,
                 file.skipped,
+                file.parent,
             ],
         )?;
         tx.commit()?;
@@ -1140,9 +1211,9 @@ impl Store {
         let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT date(u.hour || ':00:00', ?1) AS day, u.agent, u.model, COALESCE(f.cwd, ''),
-                    COUNT(DISTINCT u.id), SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
+                    COUNT(DISTINCT COALESCE(f.parent, u.id)), SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
                     TOTAL(u.cost), u.has_cost, json_extract(f.state, '$.plan') AS plan,
-                    TOTAL(MAX(0, (julianday(u.last_at) - julianday(u.first_at)) * 86400))
+                    TOTAL(CASE WHEN f.parent IS NULL THEN MAX(0, (julianday(u.last_at) - julianday(u.first_at)) * 86400) ELSE 0 END)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
              WHERE f.skipped = 0 AND u.hour >= ?2
              GROUP BY day, u.agent, u.model, f.cwd, u.has_cost, plan
@@ -1187,7 +1258,7 @@ impl Store {
     pub fn session_stat_rows(&self, only: Option<(AgentKind, &str)>) -> anyhow::Result<Vec<SessionStatRow>> {
         let conn = self.read();
         let mut sql = String::from(
-            "SELECT u.agent, u.id, u.model, SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
+            "SELECT u.agent, COALESCE(f.parent, u.id), u.model, SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
                     TOTAL(u.cost), MAX(u.has_cost), json_extract(f.state, '$.plan'),
                     SUM(u.messages), SUM(u.tool_calls), SUM(u.tool_errors), MIN(u.first_at), MAX(u.last_at)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
@@ -1195,11 +1266,12 @@ impl Store {
         );
         let mut args: Vec<Value> = Vec::new();
         if let Some((agent, id)) = only {
-            sql.push_str(" AND u.agent = ? AND u.id = ?");
+            sql.push_str(" AND u.agent = ? AND COALESCE(f.parent, u.id) = ?");
             args.push(agent.as_str().to_owned().into());
             args.push(id.to_owned().into());
         }
-        sql.push_str(" GROUP BY u.agent, u.id, u.model");
+        // O uso dos subagentes soma na sessão que os criou.
+        sql.push_str(" GROUP BY u.agent, COALESCE(f.parent, u.id), u.model");
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(args), |r| {
             Ok((
@@ -1241,7 +1313,8 @@ impl Store {
     pub fn recent_session_files(&self, since_mtime: i64) -> anyhow::Result<Vec<crate::session_stats::ActiveSession>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
-            "SELECT agent, id, cwd, title, mtime FROM session_files WHERE skipped = 0 AND mtime >= ?1 ORDER BY mtime DESC",
+            "SELECT agent, id, cwd, title, mtime FROM session_files
+             WHERE skipped = 0 AND parent IS NULL AND mtime >= ?1 ORDER BY mtime DESC",
         )?;
         let rows = stmt.query_map([since_mtime], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, i64>(4)?))
@@ -1251,6 +1324,95 @@ impl Store {
             let (agent, id, cwd, title, mtime) = row?;
             let (Some(agent), Some(at)) = (agent_of(&agent), DateTime::from_timestamp(mtime, 0)) else { continue };
             out.push(crate::session_stats::ActiveSession { agent, id, cwd, title, last_event_at: at });
+        }
+        Ok(out)
+    }
+}
+
+/// Leitura dos eventos de comunicação para a resolução ([`crate::comms`]).
+impl crate::comms::CommsSource for Store {
+    fn session_events(&self, agent: AgentKind, session: &str) -> anyhow::Result<Vec<crate::comms::StoredEvent>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "SELECT session, seq, data FROM comms_events WHERE agent = ?1 AND session = ?2 ORDER BY seq",
+        )?;
+        let rows = stmt.query_map(params![agent.as_str(), session], comms_row)?;
+        stored_events(agent, rows)
+    }
+
+    fn events_by_key(&self, agent: AgentKind, kind: &str, keys: &[String]) -> anyhow::Result<Vec<crate::comms::StoredEvent>> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "SELECT session, seq, data FROM comms_events
+             WHERE agent = ?1 AND kind = ?2 AND key IN (SELECT value FROM json_each(?3))
+             ORDER BY at, session, seq",
+        )?;
+        let rows = stmt.query_map(params![agent.as_str(), kind, serde_json::to_string(keys)?], comms_row)?;
+        stored_events(agent, rows)
+    }
+
+    fn child_sessions(&self, agent: AgentKind, parent: &str) -> anyhow::Result<Vec<String>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "SELECT id FROM session_files WHERE agent = ?1 AND parent = ?2 AND skipped = 0 ORDER BY mtime",
+        )?;
+        let rows = stmt.query_map(params![agent.as_str(), parent], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
+fn comms_row(r: &rusqlite::Row) -> rusqlite::Result<(String, i64, String)> {
+    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+}
+
+/// Eventos gravados; os que esta versão não entende (gravados por uma mais nova) ficam de fora.
+fn stored_events(
+    agent: AgentKind,
+    rows: impl Iterator<Item = rusqlite::Result<(String, i64, String)>>,
+) -> anyhow::Result<Vec<crate::comms::StoredEvent>> {
+    let mut out = Vec::new();
+    for row in rows {
+        let (session, seq, data) = row?;
+        if let Ok(event) = serde_json::from_str(&data) {
+            out.push(crate::comms::StoredEvent { agent, session, seq, event });
+        }
+    }
+    Ok(out)
+}
+
+impl Store {
+    /// Título e pasta de uma sessão indexada (para rotular os nós da árvore de comunicação).
+    pub fn session_label(&self, agent: AgentKind, id: &str) -> anyhow::Result<Option<(Option<String>, Option<String>)>> {
+        let conn = self.read();
+        Ok(conn
+            .query_row(
+                "SELECT title, cwd FROM session_files WHERE agent = ?1 AND id = ?2",
+                params![agent.as_str(), id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    /// Mensagens que saíram a partir de `since` e ainda não têm recebimento (`GET /api/comms/pending`).
+    pub fn comms_unanswered(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<crate::comms::StoredEvent>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT s.agent, s.session, s.seq, s.data FROM comms_events s
+             WHERE s.kind = 'sent' AND s.at >= ?1
+               AND NOT EXISTS (SELECT 1 FROM comms_events r WHERE r.agent = s.agent AND r.kind = 'received' AND r.key = s.key)
+             ORDER BY s.at DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since.to_rfc3339(), limit as i64], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (agent, session, seq, data) = row?;
+            let (Some(agent), Ok(event)) = (agent_of(&agent), serde_json::from_str(&data)) else { continue };
+            out.push(crate::comms::StoredEvent { agent, session, seq, event });
         }
         Ok(out)
     }
@@ -1420,7 +1582,7 @@ mod tests {
     }
 
     fn session_file() -> SessionFile {
-        SessionFile { path: "/s.jsonl".into(), size: 10, mtime: 1, offset: 10, state: Default::default(), skipped: false }
+        SessionFile { path: "/s.jsonl".into(), size: 10, mtime: 1, offset: 10, state: Default::default(), skipped: false, parent: None }
     }
 
     #[test]
@@ -1435,19 +1597,19 @@ mod tests {
             std::collections::HashMap::from([((hour.to_owned(), "opus".to_owned()), bucket(tools))])
         };
         let file = session_file();
-        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 2), ("Read", 1)])).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 2), ("Read", 1)]), &[]).unwrap();
         // O trecho seguinte soma na mesma hora.
-        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 1)])).unwrap();
-        store.save_session_chunk(AgentKind::ClaudeCode, "b", None, None, &file, false, &chunk("2026-11-24T12", &[("Bash", 4)])).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 1)]), &[]).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "b", None, None, &file, false, &chunk("2026-11-24T12", &[("Bash", 4)]), &[]).unwrap();
         // Antes do período: fica de fora.
-        store.save_session_chunk(AgentKind::ClaudeCode, "c", None, None, &file, false, &chunk("2026-10-01T12", &[("Grep", 9)])).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "c", None, None, &file, false, &chunk("2026-10-01T12", &[("Grep", 9)]), &[]).unwrap();
         let rows = store.session_tool_usage("2026-11-20T00:00:00Z".parse().unwrap(), 10).unwrap();
         assert_eq!(rows, vec![
             ToolUsage { agent: AgentKind::ClaudeCode, tool: "Bash".into(), calls: 7, tasks: 2 },
             ToolUsage { agent: AgentKind::ClaudeCode, tool: "Read".into(), calls: 1, tasks: 1 },
         ]);
         // Reler a sessão do zero apaga as ferramentas dela.
-        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, true, &Default::default()).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, true, &Default::default(), &[]).unwrap();
         let rows = store.session_tool_usage("2026-11-20T00:00:00Z".parse().unwrap(), 10).unwrap();
         assert_eq!(rows.iter().map(|r| (r.tool.as_str(), r.calls)).collect::<Vec<_>>(), vec![("Bash", 4)]);
     }

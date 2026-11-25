@@ -153,6 +153,14 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `AV_SESSION_SCAN_SECS`. O custo é calculado na consulta (`session_cost`: o gravado pelo Oh My Pi, ou o
   preço do modelo; plano por assinatura vira equivalente em API). Rotas `/api/sessions/stats`, `/active`,
   `/scan`, `/{agent}/{id}/stats` e `?source=` em `/api/stats/usage`.
+- `comms.rs`: comunicação entre agents (quem criou quem, quem falou com quem). O indexador
+  (`session_stats::parse_lines`) chama o extrator de cada CLI (`claude_line`; `claude_sidecar` lê o
+  `.meta.json` dos subagentes) e grava só a ponta vista em `comms_events`; a resolução (`session_view`,
+  `session_tree`, `task_view`) liga as pontas na consulta pela chave nativa (`msg_id`, `toolUseId`, o
+  `agentId` do relatório final) ou, sem chave (pai → subagente), por texto e horário (`Confidence::Inferred`).
+  As tarefas do av entram pela árvore de delegação. `sessions::indexable_sessions` inclui os subagentes do
+  Claude (`SessionFile.parent`), cujo uso soma no pai. Rotas `/api/sessions/{agent}/{id}/comms`,
+  `/api/tasks/{id}/comms`, `/api/comms/tree` e `/api/comms/pending`.
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents
@@ -314,6 +322,9 @@ Um agent novo passa por todas as camadas:
   - `session_files(agent, id, ...)`, `session_usage(agent, id, hour, model, ...)` e
     `session_tools(agent, id, hour, tool, calls)`: índice das sessões locais das CLIs (`session_stats.rs`);
     dá para apagar as três, o indexador refaz (o `open` apaga as duas primeiras quando cria `session_tools`).
+  - `comms_events(agent, session, seq, kind, key, aux, at, data)`: o que cada sessão viu da comunicação
+    entre agents (`CommsEvent` em JSON), apagado junto quando a sessão é relida do zero; `session_files.parent`
+    marca as sessões filhas. O `open` apaga o índice de sessões quando cria `comms_events`, para reler tudo.
   - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. Bancos existentes precisam
     continuar abrindo.
 - **App:** `localStorage` só para preferências de UI (chaves `av.*`), via

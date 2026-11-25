@@ -279,6 +279,10 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/sessions/active", get(active_sessions))
         .route("/api/sessions/scan", post(scan_sessions))
         .route("/api/sessions/{agent}/{id}/stats", get(session_stats))
+        .route("/api/sessions/{agent}/{id}/comms", get(session_comms))
+        .route("/api/tasks/{id}/comms", get(task_comms))
+        .route("/api/comms/tree", get(comms_tree))
+        .route("/api/comms/pending", get(comms_pending))
         .route("/api/sessions/{agent}/{id}", get(session_conversation))
         .route("/api/sessions/{agent}/{id}/continue", post(continue_session))
         .route("/api/projects/{id}/base", get(project_file_base))
@@ -942,6 +946,47 @@ async fn session_stats(
         Ok(_) => error(StatusCode::NOT_FOUND, "sessão ainda não indexada"),
         Err(e) => manager_error(e),
     }
+}
+
+/// Quem criou a sessão, os subagentes dela e as mensagens trocadas com outras sessões.
+async fn session_comms(
+    State(s): State<AppState>,
+    Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
+) -> Response {
+    respond(blocking(&s.manager, move |m| m.session_comms(agent, &id)).await)
+}
+
+async fn task_comms(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.task_comms(id)).await)
+}
+
+#[derive(Deserialize)]
+struct CommsTreeQuery {
+    agent: Option<av_core::model::AgentKind>,
+    id: Option<String>,
+    task: Option<Uuid>,
+}
+
+/// Árvore de comunicação de uma sessão (`?agent=&id=`) ou de uma tarefa (`?task=`).
+async fn comms_tree(State(s): State<AppState>, Query(q): Query<CommsTreeQuery>) -> Response {
+    use av_core::comms::NodeRef;
+    let node = match (q.task, q.agent, q.id) {
+        (Some(id), _, _) => NodeRef::Task { id },
+        (None, Some(agent), Some(id)) => NodeRef::Session { agent, id },
+        _ => return error(StatusCode::BAD_REQUEST, "informe task ou agent e id"),
+    };
+    respond(blocking(&s.manager, move |m| m.comms_tree(&node)).await)
+}
+
+#[derive(Deserialize)]
+struct PendingQuery {
+    /// Envios dos últimos N dias (padrão 7).
+    days: Option<u32>,
+}
+
+/// Mensagens entre agents que saíram e não chegaram.
+async fn comms_pending(State(s): State<AppState>, Query(q): Query<PendingQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.comms_pending(q.days.unwrap_or(7))).await)
 }
 
 #[derive(Deserialize)]
@@ -1901,6 +1946,54 @@ mod tests {
         assert_eq!(counts["completed"], json!(2));
         let (status, _) = call(&app, Method::GET, "/api/tasks?label=a/b", None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn rotas_de_comunicacao_entre_agents() {
+        use av_core::comms::CommsEvent;
+        let store = av_core::Store::in_memory().unwrap();
+        let (root, child) = (Uuid::new_v4(), Uuid::new_v4());
+        for (id, parent, prompt) in [(root, None, "Coordene a revisão"), (child, Some(root), "Revise o módulo de custo\nmais detalhes")] {
+            let task: av_core::Task = serde_json::from_value(json!({
+                "id": id, "agent": "claude_code", "prompt": prompt, "cwd": "/proj",
+                "status": "completed", "created_at": "2026-11-24T10:00:00Z",
+                "started_at": null, "finished_at": null, "exit_code": 0, "session_id": null,
+                "cost_usd": null, "summary": null, "retry_of": null,
+                "parent_id": parent, "root_id": parent.map(|_| root),
+            }))
+            .unwrap();
+            store.save_task(&task).unwrap();
+        }
+        let at = chrono::Utc::now();
+        let file = av_core::store::SessionFile { path: "/s.jsonl".into(), size: 1, mtime: 1, offset: 1, state: Default::default(), skipped: false, parent: None };
+        let sent = CommsEvent::Sent { key: Some("m1".into()), to: "b".into(), body: Some("oi".into()), failed: false, at };
+        let lost = CommsEvent::Sent { key: Some("m2".into()), to: "c".into(), body: Some("alô".into()), failed: false, at };
+        let got = CommsEvent::Received { key: Some("m1".into()), from: Some("a".into()), from_session: None, handback: false, body: Some("oi".into()), delivered_at: at, read_at: Some(at), delivery: None };
+        let claude = av_core::model::AgentKind::ClaudeCode;
+        store.save_session_chunk(claude, "a", None, Some("Sessão A"), &file, false, &Default::default(), &[sent, lost]).unwrap();
+        store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got]).unwrap();
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0 };
+        let app = router(Manager::new(store).unwrap(), &config);
+
+        let (status, view) = call(&app, Method::GET, &format!("/api/tasks/{child}/comms"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(view["parents"][0]["parent"], json!({ "kind": "task", "id": root }));
+        assert_eq!(view["parents"][0]["label"], json!("Revise o módulo de custo"));
+        let (_, tree) = call(&app, Method::GET, &format!("/api/comms/tree?task={child}"), None).await;
+        assert_eq!(tree["nodes"].as_array().map(Vec::len), Some(2));
+        assert_eq!(tree["root"]["id"], json!(root));
+
+        let (_, view) = call(&app, Method::GET, "/api/sessions/claude_code/a/comms", None).await;
+        let statuses: Vec<_> = view["messages"].as_array().unwrap().iter().map(|m| (m["id"].clone(), m["status"].clone(), m["to"]["id"].clone())).collect();
+        assert!(statuses.contains(&(json!("m1"), json!("read"), json!("b"))), "{statuses:?}");
+        let (_, pending) = call(&app, Method::GET, "/api/comms/pending", None).await;
+        assert_eq!(pending.as_array().unwrap().iter().map(|m| m["id"].clone()).collect::<Vec<_>>(), [json!("m2")]);
+        let (_, tree) = call(&app, Method::GET, "/api/comms/tree?agent=claude_code&id=a", None).await;
+        assert_eq!(tree["nodes"][0]["label"], json!("Sessão A"));
+
+        assert_eq!(call(&app, Method::GET, "/api/comms/tree", None).await.0, StatusCode::BAD_REQUEST);
+        let missing = format!("/api/tasks/{}/comms", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &missing, None).await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

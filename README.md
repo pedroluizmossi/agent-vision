@@ -280,7 +280,9 @@ do Claude Code num plano por assinatura são preço de lista e viram equivalente
 custo é calculado no fim de cada turno e **fica gravado**, junto com os tokens por modelo
 (`usage_by_model`): mudar o preço de um modelo depois não muda o custo de tarefas antigas, e os tetos,
 o Uso e as tarefas mais caras somam o valor gravado. As sessões locais não guardam custo e são
-calculadas na consulta, com o preço atual. A tela de Uso também mostra os **Limites do plano**. O **calendário de atividade** cobre sempre o último ano, com uma coluna por semana (segunda a domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
+calculadas na consulta, com o preço atual. Os subagentes do Claude Code (`<sessão>/subagents/agent-*.jsonl`)
+também são indexados e o uso deles soma na sessão que os criou, sem contar como outra sessão; os de
+tarefas do av ficam de fora, como a tarefa. A tela de Uso também mostra os **Limites do plano**. O **calendário de atividade** cobre sempre o último ano, com uma coluna por semana (segunda a domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
 e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,
@@ -793,6 +795,10 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/sessions/{agent}/{id}/stats` | as mesmas estatísticas de uma sessão; 404 se ainda não foi indexada |
 | GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5) |
 | POST   | `/sessions/scan`           | indexa as sessões locais agora: `{files, updated}` |
+| GET    | `/sessions/{agent}/{id}/comms` | comunicação da sessão: `{node, parents, children, messages}`. `parents`/`children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`; `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`, com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved` |
+| GET    | `/tasks/{id}/comms`        | a mesma visão para uma tarefa do av (pai e subtarefas da árvore de delegação) |
+| GET    | `/comms/tree?agent=&id=` ou `?task=` | árvore inteira do nó (sobe até a raiz e desce pelos filhos): `{root, nodes: [{node, parent, label, depth}], messages, truncated}`, até 500 nós |
+| GET    | `/comms/pending?days=`     | mensagens entre agents dos últimos N dias (padrão 7) que saíram e não chegaram, ou falharam |
 | GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
 | POST   | `/projects/{id}/pause`     | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila |
 | GET    | `/projects/{id}/commits?limit=` | commits recentes da branch atual, cada um com a tarefa que o mesclou (`task`), ou `null` fora do git |
