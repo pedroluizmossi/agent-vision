@@ -26,7 +26,8 @@ export function limitView(limit: UsageLimit, warnPercent: number, now: number): 
   }
   const percent = limit.used_percent == null ? null : Math.round(Math.min(100, Math.max(0, limit.used_percent)));
   const level: LimitLevel =
-    limit.status === "rejected" || percent === 100 ? "blocked"
+    // Compara o valor sem arredondar: 99,6% ainda deixa usar.
+    limit.status === "rejected" || (limit.used_percent ?? 0) >= 100 ? "blocked"
     : warnPercent > 0 && (limit.status === "warning" || (percent != null && percent >= warnPercent)) ? "warning"
     : "ok";
   return { window: limit.window, percent, resetsAt: limit.resets_at, level, renewed: false };
