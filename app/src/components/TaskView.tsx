@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
@@ -81,8 +81,10 @@ import { timeoutLabel } from "@/lib/timeout";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
+import { CommsPanel } from "./CommsPanel";
 
-type TaskViewMode = "conversation" | "timeline";
+type TaskViewMode = "conversation" | "timeline" | "comms";
+const VIEW_MODES: readonly TaskViewMode[] = ["conversation", "timeline", "comms"];
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
@@ -107,7 +109,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 
   const [technical, setTechnical] = usePersistentState("av.showTechnical", false);
   const [storedView, setView] = usePersistentState<TaskViewMode>("av.taskView", "conversation");
-  const view: TaskViewMode = storedView === "timeline" ? "timeline" : "conversation";
+  const view: TaskViewMode = VIEW_MODES.includes(storedView) ? storedView : "conversation";
   // Recolher os detalhes deixa mais espaço para a conversa; vale para todas as tarefas.
   const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
   const modelName = useModelName(task.agent, task.model);
@@ -116,7 +118,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
   const chatErrorKey = taskChatErrorKey(chat.error);
-  const tree = useTaskTree(task).data ?? [];
+  const treeQuery = useTaskTree(task);
+  const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
+  const taskAgents = useMemo(() => new Map([...tree, task].map((other) => [other.id, other.agent])), [tree, task]);
   const compareWith = compareCandidates(task, useTasks().data ?? []);
   const below = descendants(tree, task.id);
   // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
@@ -266,6 +270,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                     <SegmentedControlIndicator />
                     <SegmentedControlItem value="conversation">{t("task.view.conversation")}</SegmentedControlItem>
                     <SegmentedControlItem value="timeline">{t("task.view.timeline")}</SegmentedControlItem>
+                    <SegmentedControlItem value="comms">{t("task.view.comms")}</SegmentedControlItem>
                   </SegmentedControl>
                   {view === "conversation" && (
                     <label className="text-muted-fg flex items-center gap-2 text-xs">
@@ -277,7 +282,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   )}
                 </div>
                 <Separator decorative />
-                {view === "timeline" ? (
+                {view === "comms" ? (
+                  <CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} />
+                ) : view === "timeline" ? (
                   <TaskTimeline task={task} events={events} />
                 ) : (
                   <Transcript messages={chat.messages} running={running} showTechnical={technical} result={result} />

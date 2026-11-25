@@ -131,7 +131,7 @@ export function useScanSessions() {
   return useMutation({
     mutationFn: api.scanSessions,
     onSuccess: () => {
-      for (const key of ["usage", "hour-activity", "tool-usage", "session-stats", "session-stat", "local-sessions", "active-sessions"]) {
+      for (const key of ["usage", "hour-activity", "tool-usage", "session-stats", "session-stat", "local-sessions", "active-sessions", "comms"]) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
     },

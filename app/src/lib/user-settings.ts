@@ -23,6 +23,9 @@ export type LimitWarnPercent = (typeof LIMIT_WARN_PERCENTS)[number];
 /** Horário do resumo do dia como notificação; "off" desliga. */
 export const SUMMARY_TIMES = ["off", "09:00", "12:00", "17:00", "18:00", "20:00"] as const;
 export type SummaryTime = (typeof SUMMARY_TIMES)[number];
+/** Quantos dias para trás o aviso de mensagens entre agents pendentes olha. */
+export const COMMS_PENDING_DAYS = ["1", "3", "7", "30"] as const;
+export type CommsPendingDays = (typeof COMMS_PENDING_DAYS)[number];
 export const SESSION_AGES = ["0", "7", "30", "90"] as const;
 export type SessionAge = (typeof SESSION_AGES)[number];
 export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
@@ -66,6 +69,9 @@ export type UserSettings = {
   limitWarnPercent: LimitWarnPercent;
   summaryTime: SummaryTime;
   sessionActivity: SessionActivity;
+  commsPendingDays: CommsPendingDays;
+  /** Mensagens ligadas por texto e horário (sem a chave da CLI) na aba Comunicação. */
+  commsShowInferred: boolean;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
   notifyCompleted: boolean;
@@ -118,6 +124,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   limitWarnPercent: "80",
   summaryTime: "off",
   sessionActivity: "recent",
+  commsPendingDays: "7",
+  commsShowInferred: true,
   notifications: true,
   notifyCompleted: true,
   notifyFailed: true,
@@ -188,6 +196,8 @@ export function loadUserSettings(): UserSettings {
     limitWarnPercent: oneOf(LIMIT_WARN_PERCENTS, values.limitWarnPercent, d.limitWarnPercent),
     summaryTime: oneOf(SUMMARY_TIMES, values.summaryTime, d.summaryTime),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
+    commsPendingDays: oneOf(COMMS_PENDING_DAYS, values.commsPendingDays, d.commsPendingDays),
+    commsShowInferred: bool(values.commsShowInferred, d.commsShowInferred),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),
