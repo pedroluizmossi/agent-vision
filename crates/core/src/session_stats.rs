@@ -71,6 +71,10 @@ fn codex_tool(kind: &str, name: Option<&str>) -> String {
     }
 }
 
+/// Agent e conta de uma leitura de limite: a conta separa as pastas do Claude Code
+/// ([`crate::sessions::claude_account_of`]); `None` nas outras CLIs.
+pub type LimitKey = (AgentKind, Option<String>);
+
 /// Limites do plano vistos numa sessão.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitReading {
@@ -490,7 +494,7 @@ pub fn scan(
     homes: &crate::sessions::Homes,
     projects: Vec<String>,
     task_sessions: &std::collections::HashSet<String>,
-) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     let sessions = crate::sessions::indexable_sessions(homes, projects);
     let parents: HashMap<(AgentKind, &str), &str> = sessions
         .iter()
@@ -510,7 +514,7 @@ pub fn scan_hot(
     projects: &[String],
     since_mtime: i64,
     task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
-) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     let in_projects = |cwd: Option<&str>| cwd.is_none_or(|c| projects.iter().any(|p| std::path::Path::new(c).starts_with(p)));
     let changed: Vec<_> = store
         .hot_session_files(since_mtime)?
@@ -543,11 +547,11 @@ fn index(
     store: &crate::Store,
     sessions: impl IntoIterator<Item = (crate::sessions::IndexableSession, Option<String>)>,
     task_sessions: &std::collections::HashSet<String>,
-) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     use std::io::{Read, Seek, SeekFrom};
 
     let mut report = ScanReport::default();
-    let mut limits: HashMap<AgentKind, LimitReading> = HashMap::new();
+    let mut limits: HashMap<LimitKey, LimitReading> = HashMap::new();
     let mut tallies: HashMap<AgentKind, crate::formats::Tally> = HashMap::new();
     for (session, root) in sessions {
         report.files += 1;
@@ -606,10 +610,12 @@ fn index(
             sidecar.clear();
             reset = false;
             saved = true;
-            if let Some(reading) = parsed.limits
-                && limits.get(&session.agent).is_none_or(|old| old.at < reading.at)
-            {
-                limits.insert(session.agent, reading);
+            if let Some(reading) = parsed.limits {
+                let account = (session.agent == AgentKind::ClaudeCode).then(|| crate::sessions::claude_account_of(&session.path)).flatten();
+                let key = (session.agent, account);
+                if limits.get(&key).is_none_or(|old| old.at < reading.at) {
+                    limits.insert(key, reading);
+                }
             }
         }
         if reset || !sidecar.is_empty() || (root_only && !saved) {
@@ -763,7 +769,7 @@ mod tests {
             row("bbbb", r#""type":"queue-operation","operation":"remove","timestamp":"2026-11-25T01:00:04Z","reason":"absorbed_mid_turn","deliveryId":"d-1""#),
         ];
         std::fs::write(dir.join("bbbb.jsonl"), b.join("\n") + "\n").unwrap();
-        let homes = crate::sessions::Homes { claude: root.join("claude"), codex: root.join("codex"), omp: root.join("omp") };
+        let homes = crate::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
         (root, homes)
     }
 

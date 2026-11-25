@@ -898,7 +898,7 @@ mod tests {
         ];
         std::fs::write(dir.join(parent).join("tests.jsonl"), filho.join("\n") + "\n").unwrap();
         std::fs::write(dir.join(parent).join("changes.jsonl"), "{\"type\":\"change\"}\n").unwrap();
-        let homes = crate::sessions::Homes { claude: root.join("claude"), codex: root.join("codex"), omp: root.join("omp") };
+        let homes = crate::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
         let projects = vec!["/av-omp/proj".to_owned()];
         let store = crate::Store::in_memory().unwrap();
         let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
@@ -944,7 +944,7 @@ mod tests {
             dir.join(parent).join("Frontend/Frontend.Review.jsonl"),
             [session("n-1", "2026-11-23T03:02:00Z"), answer("2026-11-23T03:02:10Z", "claude-haiku-5-5", 40)],
         );
-        let homes = crate::sessions::Homes { claude: root.join("claude"), codex: root.join("codex"), omp: root.join("omp") };
+        let homes = crate::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
         let projects = vec!["/av-omp/proj".to_owned()];
         let input = |rows: &[crate::store::SessionStatRow]| rows.iter().map(|r| r.tokens.input).sum::<u64>();
 

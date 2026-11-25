@@ -17,6 +17,7 @@ pub mod model;
 pub mod orchestration;
 pub mod session_stats;
 pub mod sessions;
+pub mod statusline;
 mod presets;
 pub mod store;
 pub mod template_vars;

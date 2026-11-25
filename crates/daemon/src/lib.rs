@@ -214,6 +214,8 @@ struct SystemStatic {
 }
 
 pub fn router(manager: Manager, config: &Config) -> Router {
+    // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
+    let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
     let state = AppState {
         manager,
         terminals: Terminals::default(),
@@ -228,7 +230,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
         }),
-        sessions: std::sync::Arc::new(av_core::sessions::SessionReader::new(av_core::sessions::Homes::from_env())),
+        sessions,
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -327,6 +329,8 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/webhook", get(webhook::get_settings).post(webhook::save_settings))
         .route("/api/prompts/favorites", get(favorite_prompts).put(set_favorite_prompts))
         .route("/api/label-rules", get(label_rules).put(set_label_rules))
+        .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
+        .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/webhook/test", post(webhook::test))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
@@ -418,6 +422,8 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "editor": s.system.editor.join(" "),
         "session_scan_secs": s.system.session_scan_secs,
         "session_watch_secs": s.system.session_watch_secs,
+        "claude_homes": s.manager.claude_homes(),
+        "limits_dir": s.manager.limits_dir().map(|p| p.display().to_string()),
         "spent_last_day": s.manager.spent_last_day().ok(),
         "formats": s.manager.formats(),
     }))
@@ -1163,8 +1169,9 @@ async fn continue_session(
     };
     let reader = s.sessions.clone();
     let session = id.clone();
-    let cwd = match tokio::task::spawn_blocking(move || reader.session_cwd(projects, agent, &session)).await {
-        Ok(Some(cwd)) => cwd,
+    // A sessão continua na pasta e na conta (Claude Code) em que nasceu.
+    let (cwd, account) = match tokio::task::spawn_blocking(move || reader.session_place(projects, agent, &session)).await {
+        Ok(Some(place)) => place,
         Ok(None) => return error(StatusCode::NOT_FOUND, "sessão não encontrada nos projetos cadastrados"),
         Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
@@ -1190,6 +1197,7 @@ async fn continue_session(
         criteria: Vec::new(),
         timeout_secs: None,
         chat: body.chat,
+        account,
     };
     match s.manager.continue_session(spec, id) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
@@ -1241,6 +1249,34 @@ async fn label_rules(State(s): State<AppState>) -> Response {
 
 async fn set_label_rules(State(s): State<AppState>, Json(list): Json<Vec<av_core::LabelRule>>) -> Response {
     respond(s.manager.set_label_rules(list))
+}
+
+async fn claude_accounts(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| Ok(m.claude_accounts())).await)
+}
+
+/// Troca as pastas das contas do Claude Code e relê as sessões em segundo plano.
+async fn set_claude_accounts(State(s): State<AppState>, Json(input): Json<av_core::model::ClaudeAccountsSetting>) -> Response {
+    let result = blocking(&s.manager, move |m| m.set_claude_accounts(input)).await;
+    if result.is_ok() {
+        let manager = s.manager.clone();
+        tokio::spawn(async move {
+            if let Err(e) = manager.scan_sessions().await {
+                tracing::warn!("falha ao reler as sessões depois de trocar as contas: {e:#}");
+            }
+        });
+    }
+    respond(result)
+}
+
+/// Põe o repasse dos limites no statusline da conta (escreve no `settings.json` dela).
+async fn install_claude_statusline(State(s): State<AppState>, Path(account): Path<String>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_claude_statusline(&account, true)).await)
+}
+
+/// Volta o statusline da conta ao que era.
+async fn remove_claude_statusline(State(s): State<AppState>, Path(account): Path<String>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_claude_statusline(&account, false)).await)
 }
 
 async fn favorite_prompts(State(s): State<AppState>) -> Response {
@@ -1425,7 +1461,23 @@ async fn list_terminals(State(s): State<AppState>) -> Response {
     Json(s.terminals.list()).into_response()
 }
 
-async fn create_terminal(State(s): State<AppState>, Json(spec): Json<TerminalSpec>) -> Response {
+async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<TerminalSpec>) -> Response {
+    // Sessão do Claude Code de outra conta: o `--resume` só acha a sessão na pasta dela.
+    if spec.agent == Some(AgentKind::ClaudeCode)
+        && let Some(id) = spec.session_id.clone().filter(|id| !id.trim().is_empty())
+    {
+        let projects = match project_paths(&s) {
+            Ok(projects) => projects,
+            Err(err) => return manager_error(err),
+        };
+        let reader = s.sessions.clone();
+        let account = tokio::task::spawn_blocking(move || reader.session_place(projects, AgentKind::ClaudeCode, id.trim()))
+            .await
+            .ok()
+            .flatten()
+            .and_then(|(_, account)| account);
+        spec.config_dir = account.and_then(|a| s.manager.claude_home_for(&a));
+    }
     let program = match spec.agent {
         Some(agent) => match agent_program(&s.manager, agent) {
             Some(program) => program,

@@ -3,6 +3,7 @@ import { useCommand } from "@/lib/commands";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { WebhookSettings } from "@/components/WebhookSettings";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
+import { ClaudeAccountsSettings } from "@/components/ClaudeAccountsSettings";
 import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon, RefreshCwIcon, SettingsIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -59,7 +60,7 @@ import {
   type UserSettings,
 } from "@/lib/user-settings";
 
-const TABS = ["general", "appearance", "sidebar", "tasks", "notifications", "integrations", "maintenance", "system"] as const;
+const TABS = ["general", "appearance", "sidebar", "tasks", "notifications", "accounts", "integrations", "maintenance", "system"] as const;
 type SettingsTab = (typeof TABS)[number];
 
 export function SettingsDialog({
@@ -488,6 +489,10 @@ export function SettingsDialog({
               <WebhookSettings />
             </TabsPanel>
 
+            <TabsPanel value="accounts" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+              <ClaudeAccountsSettings />
+            </TabsPanel>
+
             <TabsPanel value="integrations"className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
               {integrationsValue ? (
                 <IntegrationsSettings
@@ -711,6 +716,18 @@ function SystemPanel({ active }: { active: boolean }) {
                 {info.session_watch_secs > 0
                   ? t("settings.system.sessionScanEvery", { count: info.session_watch_secs })
                   : t("settings.system.off")}
+              </Row>
+            )}
+            {info.claude_homes && info.claude_homes.length > 0 && (
+              <Row label={t("settings.system.claudeHomes")}>
+                <span className="flex flex-col font-mono text-xs">
+                  {info.claude_homes.map((home) => <span key={home} className="break-all">{home}</span>)}
+                </span>
+              </Row>
+            )}
+            {info.limits_dir && (
+              <Row label={t("settings.system.limitsDir")}>
+                <span className="font-mono text-xs break-all">{info.limits_dir}</span>
               </Row>
             )}
           </dl>

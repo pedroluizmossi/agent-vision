@@ -528,7 +528,7 @@ mod tests {
         std::fs::create_dir_all(&day).unwrap();
         std::fs::write(day.join(format!("rollout-2026-11-24T23-08-58-{PARENT_ID}.jsonl")), PARENT).unwrap();
         std::fs::write(day.join(format!("rollout-2026-11-24T23-09-02-{CHILD_ID}.jsonl")), CHILD).unwrap();
-        let homes = crate::sessions::Homes { claude: root.join("claude"), codex: root.join("codex"), omp: root.join("omp") };
+        let homes = crate::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
         (root, homes)
     }
 
