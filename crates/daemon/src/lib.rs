@@ -1971,7 +1971,9 @@ mod tests {
         let got = CommsEvent::Received { key: Some("m1".into()), from: Some("a".into()), from_session: None, handback: false, body: Some("oi".into()), delivered_at: at, read_at: Some(at), delivery: None, encrypted: false };
         let claude = av_core::model::AgentKind::ClaudeCode;
         store.save_session_chunk(claude, "a", None, Some("Sessão A"), &file, false, &Default::default(), &[sent, lost]).unwrap();
-        store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got]).unwrap();
+        // Chegou e ainda não foi lida: também é pendente.
+        let unread = CommsEvent::Received { key: Some("m3".into()), from: Some("c".into()), from_session: None, handback: false, body: Some("ei".into()), delivered_at: at, read_at: None, delivery: Some("d3".into()), encrypted: false };
+        store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got, unread]).unwrap();
         let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0 };
         let app = router(Manager::new(store).unwrap(), &config);
 
@@ -1987,7 +1989,9 @@ mod tests {
         let statuses: Vec<_> = view["messages"].as_array().unwrap().iter().map(|m| (m["id"].clone(), m["status"].clone(), m["to"]["id"].clone())).collect();
         assert!(statuses.contains(&(json!("m1"), json!("read"), json!("b"))), "{statuses:?}");
         let (_, pending) = call(&app, Method::GET, "/api/comms/pending", None).await;
-        assert_eq!(pending.as_array().unwrap().iter().map(|m| m["id"].clone()).collect::<Vec<_>>(), [json!("m2")]);
+        let mut pending: Vec<_> = pending.as_array().unwrap().iter().map(|m| (m["id"].clone(), m["status"].clone(), m["to"]["id"].clone())).collect();
+        pending.sort_by_key(|p| p.0.to_string());
+        assert_eq!(pending, [(json!("m2"), json!("sent"), json!(null)), (json!("m3"), json!("delivered"), json!("b"))]);
         let (_, tree) = call(&app, Method::GET, "/api/comms/tree?agent=claude_code&id=a", None).await;
         assert_eq!(tree["nodes"][0]["label"], json!("Sessão A"));
 

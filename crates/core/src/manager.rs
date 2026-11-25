@@ -62,6 +62,9 @@ impl From<GitError> for ManagerError {
 
 pub type Result<T> = std::result::Result<T, ManagerError>;
 
+/// Quantas sessões com comunicação recente `comms_pending` resolve, das mais recentes.
+const PENDING_SESSIONS: usize = 200;
+
 /// Chave da tabela `settings` com os prompts favoritos.
 const FAVORITES_KEY: &str = "favorite_prompts";
 const LABEL_RULES_KEY: &str = "label_rules";
@@ -396,28 +399,24 @@ impl Manager {
         }
     }
 
-    /// Mensagens dos últimos `days` dias que saíram e não chegaram (ou falharam), da mais nova à mais velha.
+    /// Mensagens dos últimos `days` dias que falharam, não chegaram ou chegaram e não foram lidas, da
+    /// mais nova à mais velha. Cada sessão com comunicação no período é resolvida uma vez (a ligação
+    /// sem chave, por texto e horário, só a resolução sabe), e o destinatário vem como nó quando é
+    /// conhecido.
     pub fn comms_pending(&self, days: u32) -> Result<Vec<crate::comms::AgentMessage>> {
+        use crate::comms::MessageStatus;
         let since = Utc::now() - chrono::Duration::days(days.clamp(1, 365).into());
-        let events = self.inner.store.comms_unanswered(since, 200)?;
-        // Sem chave (pai → subagente) a ligação é por texto e horário: só a visão do remetente sabe.
-        let mut views: HashMap<(AgentKind, String), crate::comms::CommsView> = HashMap::new();
+        let mut seen = std::collections::HashSet::new();
         let mut out = Vec::new();
-        for e in &events {
-            let Some(message) = crate::comms::unanswered(e) else { continue };
-            if message.status == crate::comms::MessageStatus::Sent && e.event.key().is_none() {
-                let view = match views.entry((e.agent, e.session.clone())) {
-                    std::collections::hash_map::Entry::Occupied(v) => v.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(v) => {
-                        v.insert(crate::comms::session_view(&self.inner.store, e.agent, &e.session)?)
-                    }
-                };
-                if view.messages.iter().any(|m| m.id == message.id && m.status != crate::comms::MessageStatus::Sent) {
-                    continue;
+        for (agent, session) in self.inner.store.comms_sessions_since(since, PENDING_SESSIONS)? {
+            for m in crate::comms::session_view(&self.inner.store, agent, &session)?.messages {
+                let at = m.sent_at.or(m.delivered_at);
+                if m.status != MessageStatus::Read && at.is_some_and(|at| at >= since) && seen.insert(m.id.clone()) {
+                    out.push(m);
                 }
             }
-            out.push(message);
         }
+        out.sort_by_key(|m| std::cmp::Reverse(m.sent_at.or(m.delivered_at)));
         Ok(out)
     }
 
