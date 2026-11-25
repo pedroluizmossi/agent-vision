@@ -1396,23 +1396,21 @@ impl Store {
             .optional()?)
     }
 
-    /// Mensagens que saíram a partir de `since` e ainda não têm recebimento (`GET /api/comms/pending`).
-    pub fn comms_unanswered(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<crate::comms::StoredEvent>> {
+    /// Sessões com mensagens enviadas ou recebidas a partir de `since`, da mais recente à mais velha.
+    pub fn comms_sessions_since(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<(AgentKind, String)>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
-            "SELECT s.agent, s.session, s.seq, s.data FROM comms_events s
-             WHERE s.kind = 'sent' AND s.at >= ?1
-               AND NOT EXISTS (SELECT 1 FROM comms_events r WHERE r.agent = s.agent AND r.kind = 'received' AND r.key = s.key)
-             ORDER BY s.at DESC LIMIT ?2",
+            "SELECT agent, session FROM comms_events
+             WHERE kind IN ('sent', 'received') AND at >= ?1
+             GROUP BY agent, session ORDER BY MAX(at) DESC LIMIT ?2",
         )?;
-        let rows = stmt.query_map(params![since.to_rfc3339(), limit as i64], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))
-        })?;
+        let rows = stmt.query_map(params![since.to_rfc3339(), limit as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         let mut out = Vec::new();
         for row in rows {
-            let (agent, session, seq, data) = row?;
-            let (Some(agent), Ok(event)) = (agent_of(&agent), serde_json::from_str(&data)) else { continue };
-            out.push(crate::comms::StoredEvent { agent, session, seq, event });
+            let (agent, session) = row?;
+            if let Some(agent) = agent_of(&agent) {
+                out.push((agent, session));
+            }
         }
         Ok(out)
     }

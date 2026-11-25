@@ -653,26 +653,6 @@ fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) ->
     }
 }
 
-/// Uma mensagem que saiu e não tem recebimento ([`crate::Store::comms_unanswered`]).
-pub fn unanswered(e: &StoredEvent) -> Option<AgentMessage> {
-    let CommsEvent::Sent { key, to, body, failed, at, encrypted } = &e.event else { return None };
-    Some(AgentMessage {
-        id: key.clone().unwrap_or_else(|| format!("{}:{}:{}", e.agent.as_str(), e.session, e.seq)),
-        from: Some(session(e.agent, &e.session)),
-        from_name: None,
-        to: None,
-        to_name: Some(to.clone()),
-        content: content_state(body, *encrypted),
-        body: body.clone(),
-        status: status(*failed, false, false),
-        confidence: Confidence::Unresolved,
-        handback: false,
-        sent_at: Some(*at),
-        delivered_at: None,
-        read_at: None,
-    })
-}
-
 /// Rótulo de uma tarefa do av para a árvore: a primeira linha do pedido.
 fn task_label(task: &Task) -> String {
     let line = task.spec.prompt.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
