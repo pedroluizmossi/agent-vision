@@ -174,8 +174,8 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
         <DialogTrigger shortcut="mod+k" aria-label={t("palette.open")} title={t("palette.open")}
           className="text-muted-fg gap-2">
           <SearchIcon aria-hidden />
-          <span className="hidden lg:inline">{t("palette.search")}</span>
-          <DialogShortcut className="hidden text-xs opacity-70 lg:inline" />
+          <span className="hidden 2xl:inline">{t("palette.search")}</span>
+          <DialogShortcut className="hidden text-xs opacity-70 2xl:inline" />
         </DialogTrigger>
         <DialogBackdrop />
         <DialogContent className="flex max-h-[min(36rem,calc(100dvh-4rem))] w-[min(40rem,calc(100vw-2rem))] flex-col gap-3 self-start mt-[10vh]">
