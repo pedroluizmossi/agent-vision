@@ -49,7 +49,12 @@ pub struct Config {
     pub allowed_origins: Vec<String>,
     /// Editor de "Abrir no editor" (`AV_EDITOR`, padrão `code`): programa e argumentos.
     pub editor: Vec<String>,
+    /// Intervalo da indexação das sessões locais (`AV_SESSION_SCAN_SECS`, padrão 60; 0 desliga).
+    pub session_scan_secs: u64,
 }
+
+/// Intervalo padrão da indexação das sessões locais.
+const DEFAULT_SESSION_SCAN_SECS: u64 = 60;
 
 impl Config {
     /// Lê `AV_ADDR`, `AV_DB` e `AV_ALLOWED_ORIGINS` (separadas por vírgula).
@@ -75,6 +80,10 @@ impl Config {
             db_path,
             allowed_origins,
             editor: editor::editor_command(std::env::var("AV_EDITOR").ok()),
+            session_scan_secs: std::env::var("AV_SESSION_SCAN_SECS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(DEFAULT_SESSION_SCAN_SECS),
         })
     }
 }
@@ -94,6 +103,7 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
     spawn_auto_prune(manager.clone());
+    spawn_session_scan(manager.clone(), config.session_scan_secs);
     match manager.resume_scheduled() {
         Ok(0) => {}
         Ok(n) => tracing::info!("{n} tarefa(s) agendada(s) voltaram a esperar o horário"),
@@ -112,6 +122,25 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
         .with_graceful_shutdown(shutdown)
         .await?;
     Ok(())
+}
+
+/// Indexa as sessões locais das CLIs ao subir e depois a cada `secs` segundos (0 desliga).
+fn spawn_session_scan(manager: Manager, secs: u64) {
+    if secs == 0 {
+        return;
+    }
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(secs));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            match manager.scan_sessions().await {
+                Ok(report) if report.updated > 0 => tracing::debug!(?report, "sessões locais indexadas"),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("falha ao indexar as sessões locais: {e}"),
+            }
+        }
+    });
 }
 
 /// Com `AV_PRUNE_DAYS`, apaga as tarefas antigas ao subir e depois uma vez por dia (sem as que
@@ -146,6 +175,7 @@ struct AppState {
 
 struct SystemStatic {
     editor: Vec<String>,
+    session_scan_secs: u64,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -160,6 +190,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         check_host: config.addr.ip().is_loopback(),
         system: std::sync::Arc::new(SystemStatic {
             editor: config.editor.clone(),
+            session_scan_secs: config.session_scan_secs,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
@@ -242,6 +273,10 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions/search", get(search_sessions))
+        .route("/api/sessions/stats", get(sessions_stats))
+        .route("/api/sessions/active", get(active_sessions))
+        .route("/api/sessions/scan", post(scan_sessions))
+        .route("/api/sessions/{agent}/{id}/stats", get(session_stats))
         .route("/api/sessions/{agent}/{id}", get(session_conversation))
         .route("/api/sessions/{agent}/{id}/continue", post(continue_session))
         .route("/api/projects/{id}/base", get(project_file_base))
@@ -338,6 +373,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "mcp_url": s.manager.orchestration_url(),
         "limits": s.manager.limits(),
         "editor": s.system.editor.join(" "),
+        "session_scan_secs": s.system.session_scan_secs,
         "spent_last_day": s.manager.spent_last_day().ok(),
     }))
 }
@@ -506,6 +542,9 @@ struct UsageQuery {
     /// Minutos do fuso do cliente em relação ao UTC (UTC-3 = -180).
     #[serde(default)]
     tz_offset: i32,
+    /// `tasks` (padrão), `sessions` ou `all`; só `GET /api/stats/usage` usa.
+    #[serde(default)]
+    source: Option<String>,
 }
 
 async fn tool_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
@@ -517,7 +556,27 @@ async fn preset_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) ->
 }
 
 async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
-    respond(blocking(&s.manager, move |m| m.usage(q.days.unwrap_or(30), q.tz_offset)).await)
+    let days = q.days.unwrap_or(30);
+    let (tasks, sessions) = match q.source.as_deref().unwrap_or("tasks") {
+        "tasks" => (true, false),
+        "sessions" => (false, true),
+        "all" => (true, true),
+        other => return error(StatusCode::BAD_REQUEST, &format!("origem desconhecida: {other} (use tasks, sessions ou all)")),
+    };
+    let mut rows = Vec::new();
+    if tasks {
+        match blocking(&s.manager, move |m| m.usage(days, q.tz_offset)).await {
+            Ok(list) => rows.extend(list),
+            Err(e) => return manager_error(e),
+        }
+    }
+    if sessions {
+        match s.manager.session_usage(days, q.tz_offset).await {
+            Ok(list) => rows.extend(list),
+            Err(e) => return manager_error(e),
+        }
+    }
+    Json(rows).into_response()
 }
 
 /// Parâmetros de `GET /api/stats/estimate`; vazios não filtram.
@@ -834,6 +893,37 @@ async fn search_sessions(State(s): State<AppState>, Query(q): Query<SessionSearc
         Ok(hits) => Json(hits).into_response(),
         Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
+}
+
+/// Estatísticas das sessões locais já indexadas.
+async fn sessions_stats(State(s): State<AppState>) -> Response {
+    respond(s.manager.session_stats(None).await)
+}
+
+async fn session_stats(
+    State(s): State<AppState>,
+    Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
+) -> Response {
+    match s.manager.session_stats(Some((agent, &id))).await {
+        Ok(mut list) if !list.is_empty() => Json(list.remove(0)).into_response(),
+        Ok(_) => error(StatusCode::NOT_FOUND, "sessão ainda não indexada"),
+        Err(e) => manager_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ActiveQuery {
+    /// Arquivo mexido nos últimos N minutos (padrão 5).
+    minutes: Option<u32>,
+}
+
+async fn active_sessions(State(s): State<AppState>, Query(q): Query<ActiveQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.active_sessions(q.minutes.unwrap_or(5))).await)
+}
+
+/// Indexa as sessões locais agora, sem esperar a próxima passada.
+async fn scan_sessions(State(s): State<AppState>) -> Response {
+    respond(s.manager.scan_sessions().await)
 }
 
 async fn session_conversation(
@@ -1358,6 +1448,7 @@ mod tests {
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
             editor: vec![script.display().to_string(), "-n".into()],
+            session_scan_secs: 0,
         };
         let app = router(manager, &config);
         let project_dir = dir.canonicalize().unwrap().display().to_string();
@@ -1411,6 +1502,7 @@ mod tests {
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
+            session_scan_secs: 0,
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/search?q=login", None).await, (StatusCode::OK, json!([])));
@@ -1419,6 +1511,12 @@ mod tests {
         assert_eq!(call(&app, Method::GET, "/api/sessions/search", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?days=7&tz_offset=-180", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/limits", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/usage?source=all", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/usage?source=x", None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::GET, "/api/sessions/stats", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/sessions/active?minutes=5", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::POST, "/api/sessions/scan", None).await, (StatusCode::OK, json!({ "files": 0, "updated": 0 })));
+        assert_eq!(call(&app, Method::GET, "/api/sessions/codex/x/stats", None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/presets?days=30", None).await, (StatusCode::OK, json!([])));
@@ -1473,6 +1571,7 @@ mod tests {
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
+            session_scan_secs: 0,
         };
         let app = router(manager, &config);
         let body = json!({ "name": "Poeta", "agent": "codex", "instructions": "Em versos." });
@@ -1504,6 +1603,7 @@ mod tests {
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
+            session_scan_secs: 0,
         };
         let app = router(manager, &config);
         let dir = std::env::temp_dir().canonicalize().unwrap().display().to_string();
@@ -1599,6 +1699,7 @@ mod tests {
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
+            session_scan_secs: 0,
         };
         let app = router(manager, &config);
         let ids = |body: &serde_json::Value| body.as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
@@ -1636,6 +1737,7 @@ mod tests {
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
+            session_scan_secs: 0,
         };
         let app = router(manager.clone(), &config);
         let _listening = manager.subscribe();
@@ -1660,6 +1762,7 @@ mod tests {
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
+            session_scan_secs: 0,
         };
         let app = router(manager, &config);
         let uri = format!("/mcp/{}", Uuid::new_v4());
@@ -1738,7 +1841,7 @@ mod tests {
             store.save_task(&task).unwrap();
         }
         let manager = Manager::new(store).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()] };
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0 };
         let app = router(manager, &config);
         let (status, labels) = call(&app, Method::GET, "/api/labels", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -1759,6 +1862,7 @@ mod tests {
             db_path: PathBuf::new(),
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
+            session_scan_secs: 0,
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/label-rules", None).await, (StatusCode::OK, json!([])));

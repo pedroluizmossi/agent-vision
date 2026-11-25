@@ -137,6 +137,13 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `search` (`GET /api/sessions/search`, seção "Sessões locais" da `SearchView`) procura o texto sem
   acentos nos títulos, mensagens e nomes de ferramentas, com limites de sessões, bytes e tempo; os
   trechos usam os marcadores `MARK_START`/`MARK_END` do `store.rs`.
+- `session_stats.rs`: indexação das sessões locais. `scan` lê só o que cada arquivo ganhou desde a última
+  passada (`session_files`: posição e `ParseState`; baldes por hora e modelo em `session_usage`), deixa de
+  fora as sessões de tarefas do av (`Store::task_session_ids`) e devolve leituras de limite do plano, que
+  `Manager::merge_limits` junta às guardadas. O daemon chama `Manager::scan_sessions` a cada
+  `AV_SESSION_SCAN_SECS`. O custo é calculado na consulta (`session_cost`: o gravado pelo Oh My Pi, ou o
+  preço do modelo; plano por assinatura vira equivalente em API). Rotas `/api/sessions/stats`, `/active`,
+  `/scan`, `/{agent}/{id}/stats` e `?source=` em `/api/stats/usage`.
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents
@@ -295,6 +302,8 @@ Um agent novo passa por todas as camadas:
   - `templates(id, name UNIQUE NOCASE, data)`: modelos de tarefa (`TaskTemplate` em JSON), CRUD e
     `run_template` no `Manager`.
   - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps).
+  - `session_files(agent, id, ...)` e `session_usage(agent, id, hour, model, ...)`: índice das sessões
+    locais das CLIs (`session_stats.rs`); dá para apagar as duas, o indexador refaz.
   - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. Bancos existentes precisam
     continuar abrindo.
 - **App:** `localStorage` só para preferências de UI (chaves `av.*`), via

@@ -694,7 +694,7 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
 }
 
 /// `rate_limits` de um `token_count` do Codex: janelas `primary` e `secondary`.
-fn parse_codex_limits(v: &Value) -> Option<Vec<crate::model::UsageLimit>> {
+pub(crate) fn parse_codex_limits(v: &Value) -> Option<Vec<crate::model::UsageLimit>> {
     use crate::model::{LimitStatus, UsageLimit};
     let limits: Vec<_> = ["primary", "secondary"]
         .iter()
@@ -743,6 +743,28 @@ impl Homes {
             omp: home.join(".omp").join("agent"),
         })
     }
+}
+
+/// Sessão dentro de um projeto cadastrado, com o arquivo, para o indexador de estatísticas.
+#[derive(Debug, Clone)]
+pub struct IndexableSession {
+    pub agent: Agent,
+    pub id: String,
+    pub path: PathBuf,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
+}
+
+/// As sessões das CLIs dentro de `projects` (as mesmas que a lista de sessões mostra).
+pub fn indexable_sessions(homes: &Homes, projects: Vec<String>) -> Vec<IndexableSession> {
+    let (list, mut paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
+    list.sessions
+        .into_iter()
+        .filter_map(|s| {
+            let path = paths.remove(&(s.agent, s.id.clone()))?;
+            Some(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title })
+        })
+        .collect()
 }
 
 /// Lê as sessões e lembra onde está o arquivo de cada uma, para abrir a conversa sem varrer

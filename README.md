@@ -734,7 +734,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/stats/presets?days=30`   | `[{preset_id, tasks, failed, cost_usd}]` das tarefas enviadas com cada preset (aparece na lista de presets) |
 | GET    | `/stats/tools?days=`       | ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` |
 | GET    | `/stats/estimate?agent=&model=&preset_id=&project=` | custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, duration_p50_s, duration_p90_s, success_rate}`. Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id` |
-| GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
+| GET    | `/stats/usage?days=&tz_offset=&source=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, source}`. `days` padrão 30, máximo 366. `source`: `tasks` (padrão), `sessions` (sessões locais; `tasks` conta sessões) ou `all` |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?, auto_retry?, review_with?, criteria?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | POST   | `/tasks/{id}/source/comment` | comenta `{body}` na issue/work item de onde a tarefa saiu (`gh`/`az`) |
@@ -772,6 +772,10 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}` |
 | GET    | `/sessions/search?q=&limit=` | busca de texto nas sessões locais dos projetos cadastrados (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200 |
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
+| GET    | `/sessions/stats`          | estatísticas das sessões locais já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros |
+| GET    | `/sessions/{agent}/{id}/stats` | as mesmas estatísticas de uma sessão; 404 se ainda não foi indexada |
+| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5) |
+| POST   | `/sessions/scan`           | indexa as sessões locais agora: `{files, updated}` |
 | GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
 | POST   | `/projects/{id}/pause`     | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila |
 | GET    | `/projects/{id}/commits?limit=` | commits recentes da branch atual, cada um com a tarefa que o mesclou (`task`), ou `null` fora do git |
@@ -845,6 +849,7 @@ eventos que faltam (`events?after=`), sem baixar as conversas de novo.
 | `AV_MAX_DAILY_COST`   | (vazio = sem teto; em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h já custaram isso. Aparece em **Sistema** e numa barra na tela **Uso**) |
 | `AV_RETRY_DELAY`      | `10` (segundos de espera antes de uma tentativa automática, vezes o número da tentativa) |
 | `AV_EDITOR`           | `code` (programa e argumentos do **Abrir no editor**, ex. `zed`, `code -n`, `idea`) |
+| `AV_SESSION_SCAN_SECS` | `60` (intervalo da indexação das sessões locais, em segundos; `0` desliga) |
 | `AV_PRUNE_DAYS`       | (vazio = desligado; apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam) |
 | `AV_RESUME_INTERRUPTED` | (vazio = desligado; `1`/`true` continua sozinho, ao subir, as tarefas do usuário que um reinício do daemon interrompeu, pela sessão da CLI) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |

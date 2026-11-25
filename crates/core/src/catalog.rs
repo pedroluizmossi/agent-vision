@@ -239,6 +239,12 @@ pub fn codex_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPric
     })
 }
 
+/// Preço de um modelo do Claude no catálogo do Oh My Pi.
+pub fn claude_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPrice> {
+    let id = format!("anthropic/{model}");
+    omp_models.iter().find(|m| m.provider.as_deref() == Some("anthropic") && m.id == id).and_then(|m| m.price)
+}
+
 /// Preços Standard (contexto até 272 mil tokens) da página de preços da OpenAI em 24/11/2026,
 /// para quem não tem o Oh My Pi. Entrada, entrada em cache e saída por milhão de tokens.
 const OPENAI_PRICES: &[(&str, f64, f64, f64)] = &[

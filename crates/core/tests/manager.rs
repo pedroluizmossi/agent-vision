@@ -2202,3 +2202,96 @@ async fn codex_com_chave_de_api_tem_custo_estimado_pelo_preco_do_modelo() {
     assert_eq!(done.cost_usd, None);
     assert!(!done.cost_estimated);
 }
+
+#[tokio::test]
+async fn indexador_de_sessoes_soma_o_uso_aos_poucos_e_deixa_de_fora_as_das_tarefas() {
+    use std::io::Write;
+
+    let root = std::env::temp_dir().join(format!("av-sessions-{}", Uuid::new_v4()));
+    let project_dir = root.join("proj");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project_dir = project_dir.canonicalize().unwrap();
+    let project = project_dir.display().to_string();
+    let homes = av_core::sessions::Homes { claude: root.join("claude"), codex: root.join("codex"), omp: root.join("omp") };
+
+    // Claude: uma sessão do usuário e uma de tarefa do av (mesmo id da sessão da tarefa).
+    let encoded: String = project.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let claude_dir = homes.claude.join("projects").join(&encoded);
+    std::fs::create_dir_all(&claude_dir).unwrap();
+    let claude_line = |id: &str, msg: &str, ts: &str| {
+        format!(r#"{{"type":"assistant","sessionId":"{id}","cwd":"{project}","timestamp":"{ts}","message":{{"id":"{msg}","model":"claude-opus-5-5","content":[{{"type":"tool_use","id":"t","name":"Bash","input":{{}}}}],"usage":{{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":5}}}}}}"#)
+    };
+    let user_session = claude_dir.join("sess-user.jsonl");
+    std::fs::write(&user_session, format!(
+        "{}\n{}\n",
+        format_args!(r#"{{"type":"user","sessionId":"sess-user","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z","message":{{"content":"oi"}}}}"#),
+        claude_line("sess-user", "m1", "2026-11-24T10:00:01Z"),
+    )).unwrap();
+    std::fs::write(claude_dir.join("sess-task.jsonl"), format!(
+        "{}\n{}\n",
+        format_args!(r#"{{"type":"user","sessionId":"sess-task","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z","message":{{"content":"tarefa"}}}}"#),
+        claude_line("sess-task", "m9", "2026-11-24T10:00:01Z"),
+    )).unwrap();
+
+    // Codex: plano por assinatura e limites mais novos que nada.
+    let codex_day = homes.codex.join("sessions/2026/11/24");
+    std::fs::create_dir_all(&codex_day).unwrap();
+    std::fs::write(codex_day.join("rollout-2026-11-24T10-00-00-cx-1.jsonl"), [
+        format!(r#"{{"timestamp":"2026-11-24T10:00:00Z","type":"session_meta","payload":{{"id":"cx-1","cwd":"{project}"}}}}"#),
+        r#"{"timestamp":"2026-11-24T10:00:01Z","type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#.to_owned(),
+        r#"{"timestamp":"2026-11-24T10:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000000,"cached_input_tokens":800000,"output_tokens":100000}},"rate_limits":{"primary":{"used_percent":55.0,"window_minutes":300,"resets_at":1795504593},"plan_type":"plus"}}}"#.to_owned(),
+        String::new(),
+    ].join("\n")).unwrap();
+
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-task","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let bins = HashMap::from([(AgentKind::ClaudeCode, claude), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    mgr.set_session_homes(homes.clone());
+    mgr.add_project(&project, None).unwrap();
+    let task = mgr.submit(TaskSpec { cwd: project.clone(), ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+
+    let report = mgr.scan_sessions().await.unwrap();
+    assert_eq!(report.files, 3);
+    let stats = mgr.session_stats(None).await.unwrap();
+    assert_eq!(stats.len(), 2, "a sessão da tarefa fica de fora: {stats:?}");
+    let user = stats.iter().find(|s| s.id == "sess-user").unwrap();
+    assert_eq!((user.messages, user.tool_calls), (1, 1));
+    assert_eq!(user.tokens.cached, 90);
+    assert_eq!(user.models, ["claude-opus-5-5"]);
+    // Sem o Oh My Pi não há preço do Claude.
+    assert_eq!((user.cost_usd, user.api_equivalent_usd), (None, None));
+    let codex = stats.iter().find(|s| s.id == "cx-1").unwrap();
+    assert_eq!(codex.plan.as_deref(), Some("plus"));
+    assert_eq!(codex.cost_usd, None);
+    assert!((codex.api_equivalent_usd.unwrap() - 1.48).abs() < 1e-9);
+    let limits = mgr.usage_limits();
+    let codex_limits = limits.iter().find(|l| l.agent == AgentKind::Codex).unwrap();
+    assert_eq!(codex_limits.plan.as_deref(), Some("plus"));
+    assert_eq!(codex_limits.limits[0].used_percent, Some(55.0));
+
+    // Sem mudança no arquivo, a passada não lê nada; com uma linha nova, soma só ela.
+    assert_eq!(mgr.scan_sessions().await.unwrap().updated, 0);
+    let mut file = std::fs::OpenOptions::new().append(true).open(&user_session).unwrap();
+    writeln!(file, "{}", claude_line("sess-user", "m2", "2026-11-24T12:00:00Z")).unwrap();
+    file.write_all(br#"{"type":"assistant","sessionId":"sess-user","timestamp":"2026-11-24T12:00:01Z","message":{"id":"m3""#).unwrap();
+    drop(file);
+    assert_eq!(mgr.scan_sessions().await.unwrap().updated, 1);
+    let user = mgr.session_stats(Some((AgentKind::ClaudeCode, "sess-user"))).await.unwrap().remove(0);
+    assert_eq!(user.messages, 2, "a linha incompleta espera a próxima passada");
+    assert_eq!(user.tokens.input, 200);
+
+    let usage = mgr.session_usage(3650, 0).await.unwrap();
+    assert!(usage.iter().all(|row| row.source == av_core::UsageSource::Session));
+    assert_eq!(usage.iter().filter(|r| r.agent == AgentKind::ClaudeCode).map(|r| r.tokens_in).sum::<u64>(), 200);
+    assert!(usage.iter().any(|r| r.agent == AgentKind::Codex && (r.api_equivalent_usd - 1.48).abs() < 1e-9));
+
+    let active = mgr.active_sessions(5).unwrap();
+    assert!(active.iter().any(|s| s.id == "sess-user"));
+    assert!(!active.iter().any(|s| s.id == "sess-task"));
+    std::fs::remove_dir_all(root).ok();
+}

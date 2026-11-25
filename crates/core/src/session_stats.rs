@@ -1,0 +1,450 @@
+//! Estatísticas das sessões locais das CLIs (Claude Code, Codex, Oh My Pi): tokens, custo que a CLI
+//! informa, mensagens, ferramentas e limites do plano. O arquivo de cada sessão é lido aos poucos (só o
+//! que foi acrescentado desde a última leitura) e o resultado vai para o SQLite em baldes por hora e
+//! modelo. **Somente leitura** nas pastas das CLIs.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::model::{AgentKind, TokenUsage, UsageLimit};
+
+/// O que precisa sobreviver entre uma leitura e a próxima do mesmo arquivo.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParseState {
+    /// Claude: cada bloco da resposta vira uma linha com o mesmo `message.id` e o mesmo `usage`.
+    #[serde(default)]
+    last_message_id: Option<String>,
+    /// Codex: `total_token_usage` é acumulado; guarda o último para tirar a diferença.
+    #[serde(default)]
+    codex_total: Option<TokenUsage>,
+    /// Modelo em uso (Codex: do `turn_context`; Claude e Oh My Pi: da última resposta).
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Plano da assinatura, quando a CLI informa (Codex).
+    #[serde(default)]
+    pub plan: Option<String>,
+}
+
+/// Soma de uma sessão numa hora (UTC) e num modelo.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct UsageBucket {
+    pub tokens: TokenUsage,
+    /// Custo que a própria CLI gravou (Oh My Pi).
+    pub cost: f64,
+    pub has_cost: bool,
+    pub messages: u64,
+    pub tool_calls: u64,
+    pub tool_errors: u64,
+    pub first_at: Option<DateTime<Utc>>,
+    pub last_at: Option<DateTime<Utc>>,
+}
+
+impl UsageBucket {
+    fn touch(&mut self, at: DateTime<Utc>) {
+        self.first_at = Some(self.first_at.map_or(at, |f| f.min(at)));
+        self.last_at = Some(self.last_at.map_or(at, |l| l.max(at)));
+    }
+}
+
+/// Limites do plano vistos numa sessão.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LimitReading {
+    pub at: DateTime<Utc>,
+    pub limits: Vec<UsageLimit>,
+    pub plan: Option<String>,
+}
+
+/// Resultado de um trecho lido: baldes por (hora `AAAA-MM-DDTHH`, modelo) e a leitura de limite mais recente.
+#[derive(Debug, Default)]
+pub struct Parsed {
+    pub buckets: HashMap<(String, String), UsageBucket>,
+    pub limits: Option<LimitReading>,
+}
+
+impl Parsed {
+    fn bucket(&mut self, at: DateTime<Utc>, model: Option<&str>) -> &mut UsageBucket {
+        let key = (at.format("%Y-%m-%dT%H").to_string(), model.unwrap_or_default().to_owned());
+        let bucket = self.buckets.entry(key).or_default();
+        bucket.touch(at);
+        bucket
+    }
+
+    fn limits(&mut self, reading: LimitReading) {
+        if self.limits.as_ref().is_none_or(|old| old.at <= reading.at) {
+            self.limits = Some(reading);
+        }
+    }
+}
+
+fn timestamp(row: &Value) -> Option<DateTime<Utc>> {
+    let ts = row["timestamp"].as_str()?;
+    DateTime::parse_from_rfc3339(ts).ok().map(|t| t.with_timezone(&Utc))
+}
+
+fn model_name(value: &Value) -> Option<String> {
+    value.as_str().map(str::trim).filter(|m| !m.is_empty() && !m.starts_with('<')).map(str::to_owned)
+}
+
+/// Lê as linhas completas de `text` (o trecho novo do arquivo) e atualiza `state`.
+pub fn parse_lines(agent: AgentKind, text: &str, state: &mut ParseState) -> Parsed {
+    let mut out = Parsed::default();
+    for line in text.lines() {
+        let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
+        let Some(at) = timestamp(&row) else { continue };
+        match agent {
+            AgentKind::ClaudeCode => claude_row(&row, at, state, &mut out),
+            AgentKind::Codex => codex_row(&row, at, state, &mut out),
+            AgentKind::Omp => omp_row(&row, at, state, &mut out),
+        }
+    }
+    out
+}
+
+fn claude_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut Parsed) {
+    let message = &row["message"];
+    match row["type"].as_str() {
+        Some("assistant") => {
+            if let Some(model) = model_name(&message["model"]) {
+                state.model = Some(model);
+            }
+            let model = state.model.clone();
+            let calls = message["content"].as_array().map_or(0, |parts| {
+                parts.iter().filter(|p| p["type"] == "tool_use").count() as u64
+            });
+            let id = message["id"].as_str().map(str::to_owned);
+            let new_message = id.is_none() || id != state.last_message_id;
+            let bucket = out.bucket(at, model.as_deref());
+            bucket.tool_calls += calls;
+            if new_message && let Some(tokens) = claude_tokens(&message["usage"]) {
+                bucket.tokens = bucket.tokens + tokens;
+                bucket.messages += 1;
+            }
+            if id.is_some() {
+                state.last_message_id = id;
+            }
+            let quota = if row["quotaLimits"].is_object() { &row["quotaLimits"] } else { &row["apiErrorParams"]["rate_limit_info"] };
+            if quota.is_object() {
+                let limits = crate::adapters::claude_limits(quota);
+                if !limits.is_empty() {
+                    out.limits(LimitReading { at, limits, plan: None });
+                }
+            }
+        }
+        Some("user") => {
+            let errors = message["content"].as_array().map_or(0, |parts| {
+                parts.iter().filter(|p| p["type"] == "tool_result" && p["is_error"] == true).count() as u64
+            });
+            if errors > 0 {
+                let model = state.model.clone();
+                out.bucket(at, model.as_deref()).tool_errors += errors;
+            }
+        }
+        _ => {}
+    }
+}
+
+fn claude_tokens(usage: &Value) -> Option<TokenUsage> {
+    let input = usage["input_tokens"].as_u64()?;
+    let cached = usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
+    let cache_write = usage["cache_creation_input_tokens"].as_u64().unwrap_or(0);
+    Some(TokenUsage { input: input + cached + cache_write, output: usage["output_tokens"].as_u64().unwrap_or(0), cached, cache_write })
+}
+
+fn codex_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut Parsed) {
+    let payload = &row["payload"];
+    match (row["type"].as_str(), payload["type"].as_str()) {
+        (Some("turn_context"), _) => {
+            if let Some(model) = model_name(&payload["model"]) {
+                state.model = Some(model);
+            }
+        }
+        (Some("event_msg"), Some("token_count")) => {
+            let total = &payload["info"]["total_token_usage"];
+            if let Some(input) = total["input_tokens"].as_u64() {
+                let now = TokenUsage {
+                    input,
+                    output: total["output_tokens"].as_u64().unwrap_or(0),
+                    cached: total["cached_input_tokens"].as_u64().unwrap_or(0),
+                    cache_write: total["cache_write_input_tokens"].as_u64().unwrap_or(0),
+                };
+                // O total só cresce; se diminuir, a contagem recomeçou.
+                let before = state.codex_total.filter(|b| b.input <= now.input && b.output <= now.output).unwrap_or_default();
+                let delta = TokenUsage {
+                    input: now.input - before.input,
+                    output: now.output - before.output,
+                    cached: now.cached.saturating_sub(before.cached),
+                    cache_write: now.cache_write.saturating_sub(before.cache_write),
+                };
+                state.codex_total = Some(now);
+                if delta != TokenUsage::default() {
+                    let model = state.model.clone();
+                    let bucket = out.bucket(at, model.as_deref());
+                    bucket.tokens = bucket.tokens + delta;
+                    bucket.messages += 1;
+                }
+            }
+            let limits = &payload["rate_limits"];
+            if limits.is_object() {
+                let plan = limits["plan_type"].as_str().filter(|p| !p.is_empty()).map(str::to_owned);
+                if plan.is_some() {
+                    state.plan.clone_from(&plan);
+                }
+                if let Some(list) = crate::sessions::parse_codex_limits(limits) {
+                    out.limits(LimitReading { at, limits: list, plan });
+                }
+            }
+        }
+        (Some("event_msg"), Some("exec_command_end")) if payload["exit_code"].as_i64().is_some_and(|c| c != 0) => {
+            let model = state.model.clone();
+            out.bucket(at, model.as_deref()).tool_errors += 1;
+        }
+        (Some("event_msg"), Some("patch_apply_end")) if payload["success"] == false => {
+            let model = state.model.clone();
+            out.bucket(at, model.as_deref()).tool_errors += 1;
+        }
+        (Some("response_item"), Some("function_call" | "custom_tool_call" | "local_shell_call" | "web_search_call")) => {
+            let model = state.model.clone();
+            out.bucket(at, model.as_deref()).tool_calls += 1;
+        }
+        _ => {}
+    }
+}
+
+fn omp_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut Parsed) {
+    if row["type"] != "message" {
+        return;
+    }
+    let message = &row["message"];
+    match message["role"].as_str() {
+        Some("assistant") => {
+            if let Some(model) = model_name(&message["model"]) {
+                state.model = Some(model);
+            }
+            let model = state.model.clone();
+            let usage = &message["usage"];
+            let calls = message["content"].as_array().map_or(0, |parts| {
+                parts.iter().filter(|p| p["type"] == "toolCall").count() as u64
+            });
+            let bucket = out.bucket(at, model.as_deref());
+            bucket.tool_calls += calls;
+            bucket.messages += 1;
+            if let Some(input) = usage["input"].as_u64() {
+                let cached = usage["cacheRead"].as_u64().unwrap_or(0);
+                let cache_write = usage["cacheWrite"].as_u64().unwrap_or(0);
+                bucket.tokens = bucket.tokens
+                    + TokenUsage { input: input + cached + cache_write, output: usage["output"].as_u64().unwrap_or(0), cached, cache_write };
+            }
+            if let Some(cost) = usage["cost"]["total"].as_f64() {
+                bucket.cost += cost;
+                bucket.has_cost = true;
+            }
+        }
+        Some("toolResult") if message["isError"] == true => {
+            let model = state.model.clone();
+            out.bucket(at, model.as_deref()).tool_errors += 1;
+        }
+        _ => {}
+    }
+}
+
+/// Estatísticas de uma sessão já indexada (`GET /api/sessions/stats`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionStats {
+    pub agent: AgentKind,
+    pub id: String,
+    /// Do mais usado (mais tokens) ao menos usado.
+    pub models: Vec<String>,
+    pub tokens: TokenUsage,
+    /// Gasto: informado pela CLI ou estimado pelos tokens.
+    pub cost_usd: Option<f64>,
+    pub cost_estimated: bool,
+    /// Plano por assinatura: quanto custaria pela API. Não é gasto.
+    pub api_equivalent_usd: Option<f64>,
+    pub plan: Option<String>,
+    pub messages: u64,
+    pub tool_calls: u64,
+    pub tool_errors: u64,
+    pub first_at: Option<DateTime<Utc>>,
+    pub last_at: Option<DateTime<Utc>>,
+}
+
+/// Sessão com o arquivo mexido há pouco (`GET /api/sessions/active`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActiveSession {
+    pub agent: AgentKind,
+    pub id: String,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
+    pub last_event_at: DateTime<Utc>,
+}
+
+/// Resultado de uma passada do indexador (`POST /api/sessions/scan`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct ScanReport {
+    /// Sessões dentro dos projetos que o indexador olhou.
+    pub files: usize,
+    /// Sessões com conteúdo novo nesta passada.
+    pub updated: usize,
+}
+
+/// Maior trecho lido de uma vez; arquivos grandes são lidos em vários.
+const CHUNK_BYTES: usize = 8 * 1024 * 1024;
+
+/// Uma passada do indexador: lê o que cada sessão dos `projects` ganhou desde a última vez e grava.
+/// Sessões de tarefas do av (`task_sessions`) ficam de fora, porque já contam como tarefa. Devolve
+/// a leitura de limite mais recente de cada agent.
+pub fn scan(
+    store: &crate::Store,
+    homes: &crate::sessions::Homes,
+    projects: Vec<String>,
+    task_sessions: &std::collections::HashSet<String>,
+) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>)> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut report = ScanReport::default();
+    let mut limits: HashMap<AgentKind, LimitReading> = HashMap::new();
+    for session in crate::sessions::indexable_sessions(homes, projects) {
+        report.files += 1;
+        let Ok(meta) = std::fs::metadata(&session.path) else { continue };
+        let size = meta.len();
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64);
+        let path = session.path.display().to_string();
+        let skipped = task_sessions.contains(&session.id);
+        let previous = store.session_file(session.agent, &session.id)?;
+        if previous.as_ref().is_some_and(|p| p.path == path && p.size == size && p.mtime == mtime && p.skipped == skipped) {
+            continue;
+        }
+        let (cwd, title) = (session.cwd.as_deref(), session.title.as_deref());
+        if skipped {
+            let file = SessionFile { path, size, mtime, offset: size, state: ParseState::default(), skipped: true };
+            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, true, &HashMap::new())?;
+            continue;
+        }
+        let mut reset = previous.as_ref().is_none_or(|p| p.path != path || p.skipped || size < p.offset);
+        let mut file = match previous {
+            Some(p) if !reset => SessionFile { size, mtime, ..p },
+            _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped: false },
+        };
+        let mut handle = std::fs::File::open(&session.path)?;
+        handle.seek(SeekFrom::Start(file.offset))?;
+        let mut pending: Vec<u8> = Vec::new();
+        let mut buf = vec![0; CHUNK_BYTES];
+        loop {
+            let read = handle.read(&mut buf)?;
+            if read == 0 {
+                break;
+            }
+            pending.extend_from_slice(&buf[..read]);
+            // Só linhas completas: a última pode estar sendo escrita agora.
+            let Some(end) = pending.iter().rposition(|b| *b == b'\n') else { continue };
+            let text = String::from_utf8_lossy(&pending[..=end]).into_owned();
+            pending.drain(..=end);
+            let parsed = parse_lines(session.agent, &text, &mut file.state);
+            file.offset += (end + 1) as u64;
+            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets)?;
+            reset = false;
+            if let Some(reading) = parsed.limits
+                && limits.get(&session.agent).is_none_or(|old| old.at < reading.at)
+            {
+                limits.insert(session.agent, reading);
+            }
+        }
+        if reset {
+            // Nada completo para ler ainda; registra o arquivo para não começar de novo.
+            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, true, &HashMap::new())?;
+        }
+        report.updated += 1;
+    }
+    Ok((report, limits))
+}
+
+use crate::store::SessionFile;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn total(parsed: &Parsed) -> UsageBucket {
+        let mut sum = UsageBucket::default();
+        for b in parsed.buckets.values() {
+            sum.tokens = sum.tokens + b.tokens;
+            sum.cost += b.cost;
+            sum.messages += b.messages;
+            sum.tool_calls += b.tool_calls;
+            sum.tool_errors += b.tool_errors;
+        }
+        sum
+    }
+
+    #[test]
+    fn claude_conta_cada_resposta_uma_vez_e_os_erros_de_ferramenta() {
+        let text = [
+            r#"{"type":"assistant","timestamp":"2026-11-24T10:00:00Z","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"text","text":"oi"}],"usage":{"input_tokens":2,"cache_read_input_tokens":100,"cache_creation_input_tokens":50,"output_tokens":10}}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-24T10:00:01Z","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}],"usage":{"input_tokens":2,"cache_read_input_tokens":100,"cache_creation_input_tokens":50,"output_tokens":10}}}"#,
+            r#"{"type":"user","timestamp":"2026-11-24T10:00:02Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"falhou"}]}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-24T11:30:00Z","isSidechain":true,"message":{"id":"m2","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":5,"output_tokens":1}}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-24T11:31:00Z","message":{"id":"m3","model":"<synthetic>","content":[]},"quotaLimits":{"status":"rejected","resetsAt":1795511400,"rateLimitType":"five_hour"}}"#,
+            "linha quebrada",
+        ]
+        .join("\n");
+        let mut state = ParseState::default();
+        let parsed = parse_lines(AgentKind::ClaudeCode, &text, &mut state);
+        let sum = total(&parsed);
+        assert_eq!(sum.tokens, TokenUsage { input: 157, output: 11, cached: 100, cache_write: 50 });
+        assert_eq!((sum.messages, sum.tool_calls, sum.tool_errors), (2, 1, 1));
+        let opus = &parsed.buckets[&("2026-11-24T10".to_owned(), "claude-opus-5-5".to_owned())];
+        assert_eq!(opus.tokens.input, 152);
+        assert!(parsed.buckets.contains_key(&("2026-11-24T11".to_owned(), "claude-haiku-5-5".to_owned())));
+        let limits = parsed.limits.unwrap();
+        assert_eq!(limits.limits[0].status, crate::model::LimitStatus::Rejected);
+
+        // O trecho seguinte repete a última resposta (mesmo id): não soma de novo.
+        let again = r#"{"type":"assistant","timestamp":"2026-11-24T11:31:05Z","message":{"id":"m3","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":5,"output_tokens":1}}}"#;
+        assert_eq!(total(&parse_lines(AgentKind::ClaudeCode, again, &mut state)).messages, 0);
+    }
+
+    #[test]
+    fn codex_soma_a_diferenca_do_total_e_le_plano_e_limites() {
+        let text = [
+            r#"{"timestamp":"2026-11-24T10:00:00Z","type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#,
+            r#"{"timestamp":"2026-11-24T10:00:01Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"c1","name":"exec"}}"#,
+            r#"{"timestamp":"2026-11-24T10:00:02Z","type":"event_msg","payload":{"type":"exec_command_end","exit_code":1}}"#,
+            r#"{"timestamp":"2026-11-24T10:00:03Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":800,"output_tokens":50}},"rate_limits":{"primary":{"used_percent":12.0,"window_minutes":300,"resets_at":1795504593},"plan_type":"plus"}}}"#,
+            r#"{"timestamp":"2026-11-24T10:00:04Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":800,"output_tokens":50}},"rate_limits":null}}"#,
+        ]
+        .join("\n");
+        let mut state = ParseState::default();
+        let parsed = parse_lines(AgentKind::Codex, &text, &mut state);
+        let sum = total(&parsed);
+        assert_eq!(sum.tokens, TokenUsage { input: 1000, output: 50, cached: 800, cache_write: 0 });
+        assert_eq!((sum.messages, sum.tool_calls, sum.tool_errors), (1, 1, 1));
+        assert_eq!(state.plan.as_deref(), Some("plus"));
+        assert_eq!(parsed.limits.unwrap().limits[0].used_percent, Some(12.0));
+
+        let more = r#"{"timestamp":"2026-11-24T12:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1500,"cached_input_tokens":1000,"output_tokens":80}}}}"#;
+        let next = total(&parse_lines(AgentKind::Codex, more, &mut state));
+        assert_eq!(next.tokens, TokenUsage { input: 500, output: 30, cached: 200, cache_write: 0 });
+    }
+
+    #[test]
+    fn omp_usa_o_custo_gravado_pela_cli() {
+        let text = [
+            r#"{"type":"message","timestamp":"2026-11-24T10:00:00Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"toolCall","id":"a"}],"usage":{"input":2,"output":145,"cacheRead":18787,"cacheWrite":16958,"cost":{"total":0.1423294}}}}"#,
+            r#"{"type":"message","timestamp":"2026-11-24T10:00:01Z","message":{"role":"toolResult","isError":true}}"#,
+        ]
+        .join("\n");
+        let parsed = parse_lines(AgentKind::Omp, &text, &mut ParseState::default());
+        let bucket = &parsed.buckets[&("2026-11-24T10".to_owned(), "claude-opus-5-5".to_owned())];
+        assert!(bucket.has_cost);
+        assert!((bucket.cost - 0.1423294).abs() < 1e-12);
+        assert_eq!(bucket.tokens, TokenUsage { input: 35747, output: 145, cached: 18787, cache_write: 16958 });
+        assert_eq!((bucket.tool_calls, bucket.tool_errors), (1, 1));
+    }
+}
