@@ -361,10 +361,27 @@ impl Manager {
         self.store_limits(merged);
     }
 
-    /// Sessões com o arquivo mexido nos últimos `minutes` minutos.
+    /// Sessões com o arquivo mexido nos últimos `minutes` minutos, com o último modelo, o começo e as
+    /// últimas linhas da conversa (lidas do fim do arquivo, só nos projetos cadastrados). Faz I/O de
+    /// disco: no daemon, chame por `blocking`.
     pub fn active_sessions(&self, minutes: u32) -> Result<Vec<crate::session_stats::ActiveSession>> {
         let since = Utc::now() - chrono::Duration::minutes(minutes.clamp(1, 24 * 60).into());
-        Ok(self.inner.store.recent_session_files(since.timestamp())?)
+        let mut sessions = self.inner.store.recent_session_files(since.timestamp())?;
+        let projects: Vec<String> = self.projects()?.into_iter().map(|p| p.path).collect();
+        for session in &mut sessions {
+            let Some(path) = session.path.as_deref() else { continue };
+            if session.started_at.is_none() {
+                session.started_at = crate::sessions::first_timestamp(std::path::Path::new(path), session.cwd.as_deref(), &projects);
+            }
+            session.recent = crate::sessions::recent_lines(
+                std::path::Path::new(path),
+                session.agent,
+                &session.id,
+                session.cwd.as_deref(),
+                &projects,
+            );
+        }
+        Ok(sessions)
     }
 
     /// Sessão indexada pelo daemon, inclusive as filhas (subagentes, teammates, workers), que a lista de

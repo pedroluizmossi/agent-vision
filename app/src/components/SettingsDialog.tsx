@@ -40,6 +40,7 @@ import {
   SESSION_AGES,
   TASK_TIMEOUTS,
   STALL_MINUTES,
+  LIVE_SESSION_MINUTES,
   LIMIT_WARN_PERCENTS,
   COMMS_PENDING_DAYS,
   SUMMARY_TIMES,
@@ -332,6 +333,13 @@ export function SettingsDialog({
                 value={draft.stallMinutes}
                 options={STALL_MINUTES.map((m) => [m, m === "0" ? t("settings.stallOff") : timeoutLabel(Number(m), t)])}
                 onChange={(v) => isOneOf(STALL_MINUTES, v) && set("stallMinutes", v)}
+              />
+              <Choice
+                label={t("settings.liveSessionMinutes")}
+                description={t("settings.liveSessionMinutesDescription")}
+                value={draft.liveSessionMinutes}
+                options={LIVE_SESSION_MINUTES.map((m) => [m, timeoutLabel(Number(m), t)])}
+                onChange={(v) => isOneOf(LIVE_SESSION_MINUTES, v) && set("liveSessionMinutes", v)}
               />
               <Choice
                 label={t("settings.limitWarn")}

@@ -521,13 +521,24 @@ export interface SessionStats {
   last_at: string | null;
 }
 
-/** Sessão local cujo arquivo mudou há pouco (`GET /sessions/active`). */
+/** Linha curta do que uma sessão ativa disse ou fez por último. */
+export interface ActiveLine {
+  kind: "user" | "agent" | "tool" | "error";
+  text: string;
+  at: string | null;
+}
+
+/** Sessão local cujo arquivo mudou há pouco (`GET /sessions/active`). Os opcionais faltam em daemon antigo. */
 export interface ActiveSession {
   agent: AgentKind;
   id: string;
   cwd: string | null;
   title: string | null;
   last_event_at: string;
+  model?: string | null;
+  started_at?: string | null;
+  /** Da mais antiga à mais nova. */
+  recent?: ActiveLine[];
 }
 
 /** Sessão local de uma CLI ou tarefa do av (`NodeRef` em `comms/mod.rs`). */

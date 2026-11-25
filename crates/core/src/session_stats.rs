@@ -430,6 +430,37 @@ pub struct ActiveSession {
     pub cwd: Option<String>,
     pub title: Option<String>,
     pub last_event_at: DateTime<Utc>,
+    /// Último modelo usado na sessão (pelo índice).
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Primeiro evento da sessão (pelo índice).
+    #[serde(default)]
+    pub started_at: Option<DateTime<Utc>>,
+    /// Até [`crate::sessions::ACTIVE_LINES`] últimas linhas da conversa, em ordem cronológica.
+    #[serde(default)]
+    pub recent: Vec<ActiveLine>,
+    /// Arquivo da sessão, para ler as últimas linhas; não sai na API.
+    #[serde(skip)]
+    pub path: Option<String>,
+}
+
+/// Tipo de uma linha recente de uma sessão ativa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActiveLineKind {
+    User,
+    Agent,
+    Tool,
+    Error,
+}
+
+/// Linha recente de uma sessão ativa: texto curto, numa linha só.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActiveLine {
+    pub kind: ActiveLineKind,
+    pub text: String,
+    #[serde(default)]
+    pub at: Option<DateTime<Utc>>,
 }
 
 /// Resultado de uma passada do indexador (`POST /api/sessions/scan`).
@@ -692,7 +723,16 @@ mod tests {
         let usage = store.session_usage("2026-11-24T00:00:00Z".parse().unwrap(), 0).unwrap();
         let sessions: u64 = usage.iter().map(|r| r.sessions).sum();
         assert_eq!(sessions, 2, "aaaa conta uma vez em cada modelo e bbbb não tem uso: {usage:?}");
-        assert!(store.recent_session_files(0).unwrap().iter().all(|s| s.id != "a1b2"));
+        let active = store.recent_session_files(0).unwrap();
+        assert!(active.iter().all(|s| s.id != "a1b2"));
+        // Modelo e começo vêm do índice (o primeiro balde de uso: a primeira resposta); o modelo é o
+        // último da própria sessão, não o do subagente.
+        let a = active.iter().find(|s| s.id == "aaaa").unwrap();
+        assert_eq!(a.model.as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(a.started_at.unwrap().to_rfc3339(), "2026-11-25T01:00:01+00:00");
+        assert!(a.path.as_deref().is_some_and(|p| p.ends_with("aaaa.jsonl")));
+        let b = active.iter().find(|s| s.id == "bbbb").unwrap();
+        assert_eq!((b.model.as_deref(), b.started_at), (None, None), "bbbb não tem uso indexado");
 
         // Uma segunda passada sem mudanças não repete nada.
         scan(&store, &homes, projects, &Default::default()).unwrap();

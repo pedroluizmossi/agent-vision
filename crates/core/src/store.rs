@@ -1337,21 +1337,40 @@ impl Store {
         Ok(out)
     }
 
-    /// Sessões cujo arquivo mudou a partir de `since_mtime` (segundos desde a época).
+    /// Sessões cujo arquivo mudou a partir de `since_mtime` (segundos desde a época), com o último
+    /// modelo e o primeiro evento tirados de `session_usage`. As linhas recentes ficam vazias.
     pub fn recent_session_files(&self, since_mtime: i64) -> anyhow::Result<Vec<crate::session_stats::ActiveSession>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
-            "SELECT agent, id, cwd, title, mtime FROM session_files
-             WHERE skipped = 0 AND parent IS NULL AND mtime >= ?1 ORDER BY mtime DESC",
+            "SELECT f.agent, f.id, f.cwd, f.title, f.mtime, f.path,
+                    (SELECT model FROM session_usage u
+                      WHERE u.agent = f.agent AND u.id = f.id AND u.model <> '' AND u.model NOT LIKE '<%'
+                      ORDER BY u.last_at DESC, u.hour DESC LIMIT 1),
+                    (SELECT MIN(u.first_at) FROM session_usage u WHERE u.agent = f.agent AND u.id = f.id)
+             FROM session_files f
+             WHERE f.skipped = 0 AND f.parent IS NULL AND f.mtime >= ?1 ORDER BY f.mtime DESC",
         )?;
         let rows = stmt.query_map([since_mtime], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, i64>(4)?))
+            Ok((
+                (r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?),
+                (r.get::<_, i64>(4)?, r.get::<_, String>(5)?, r.get::<_, Option<String>>(6)?, r.get::<_, Option<String>>(7)?),
+            ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (agent, id, cwd, title, mtime) = row?;
+            let ((agent, id, cwd, title), (mtime, path, model, first)) = row?;
             let (Some(agent), Some(at)) = (agent_of(&agent), DateTime::from_timestamp(mtime, 0)) else { continue };
-            out.push(crate::session_stats::ActiveSession { agent, id, cwd, title, last_event_at: at });
+            out.push(crate::session_stats::ActiveSession {
+                agent,
+                id,
+                cwd,
+                title,
+                last_event_at: at,
+                model,
+                started_at: utc(first),
+                recent: Vec::new(),
+                path: Some(path),
+            });
         }
         Ok(out)
     }

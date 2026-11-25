@@ -24,6 +24,9 @@ export type LimitWarnPercent = (typeof LIMIT_WARN_PERCENTS)[number];
 export const SUMMARY_TIMES = ["off", "09:00", "12:00", "17:00", "18:00", "20:00"] as const;
 export type SummaryTime = (typeof SUMMARY_TIMES)[number];
 /** Quantos dias para trás o aviso de mensagens entre agents pendentes olha. */
+/** Janela, em minutos, em que uma sessão local conta como ativa no Ao vivo. */
+export const LIVE_SESSION_MINUTES = ["1", "2", "5", "10", "15", "30", "60"] as const;
+export type LiveSessionMinutes = (typeof LIVE_SESSION_MINUTES)[number];
 export const COMMS_PENDING_DAYS = ["1", "3", "7", "30"] as const;
 export type CommsPendingDays = (typeof COMMS_PENDING_DAYS)[number];
 export const SESSION_AGES = ["0", "7", "30", "90"] as const;
@@ -66,6 +69,7 @@ export type UserSettings = {
   sessionMaxAge: SessionAge;
   taskTimeout: TaskTimeout;
   stallMinutes: StallMinutes;
+  liveSessionMinutes: LiveSessionMinutes;
   limitWarnPercent: LimitWarnPercent;
   summaryTime: SummaryTime;
   sessionActivity: SessionActivity;
@@ -121,6 +125,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sessionMaxAge: "0",
   taskTimeout: "0",
   stallMinutes: "10",
+  liveSessionMinutes: "5",
   limitWarnPercent: "80",
   summaryTime: "off",
   sessionActivity: "recent",
@@ -193,6 +198,7 @@ export function loadUserSettings(): UserSettings {
     sessionMaxAge: oneOf(SESSION_AGES, values.sessionMaxAge, d.sessionMaxAge),
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),
     stallMinutes: oneOf(STALL_MINUTES, values.stallMinutes, d.stallMinutes),
+    liveSessionMinutes: oneOf(LIVE_SESSION_MINUTES, values.liveSessionMinutes, d.liveSessionMinutes),
     limitWarnPercent: oneOf(LIMIT_WARN_PERCENTS, values.limitWarnPercent, d.limitWarnPercent),
     summaryTime: oneOf(SUMMARY_TIMES, values.summaryTime, d.summaryTime),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
