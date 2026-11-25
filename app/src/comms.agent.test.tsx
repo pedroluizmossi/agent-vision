@@ -147,6 +147,9 @@ test("a aba Comunicação da sessão mostra o pai, os filhos, a árvore e o fio 
   expect(within(treeView).getByText("Sessão principal")).toBeTruthy();
   expect(nodes[1].textContent).toContain("5 mensagens");
   expect(nodes[2].textContent).toContain("3 mensagens");
+  // O nó aberto é uma sessão: a árvore marca "esta sessão", não "esta tarefa".
+  expect(within(treeView).getByText("esta sessão")).toBeTruthy();
+  expect(within(treeView).queryByText("esta tarefa")).toBeNull();
 
   const thread = screen.getByRole("region", { name: /Mensagens/ });
   const messages = within(thread).getAllByRole("listitem");
@@ -262,6 +265,7 @@ test("a aba Comunicação da tarefa liga pai e filhos com o agent de cada nó", 
   const treeView = await screen.findByRole("tree", { name: "Árvore de comunicação" });
   expect(within(treeView).getByText("Codex")).toBeTruthy();
   expect(within(treeView).getByText("Claude Code")).toBeTruthy();
+  expect(within(treeView).getByText("esta tarefa")).toBeTruthy();
   expect(screen.getByText("Nenhuma mensagem trocada com outros agents.")).toBeTruthy();
 
   fireEvent.click(within(children).getByRole("link", { name: /escreva os testes/ }));

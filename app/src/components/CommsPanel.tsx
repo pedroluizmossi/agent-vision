@@ -378,7 +378,11 @@ function CommsTreeNodeItem({ item, names }: { item: CommsTreeItem; names: Names 
         {agent ? <BrandDot brand={AGENT_BRAND[agent]} /> : <span aria-hidden className="bg-muted-fg size-2 shrink-0 rounded-pill" />}
         {agent && <span className="text-muted-fg shrink-0 text-xs">{AGENT_LABEL[agent]}</span>}
         <span className="min-w-0 flex-1 truncate">{text}</span>
-        {current && <span className="text-muted-fg text-xs">{t("task.tree.current")}</span>}
+        {current && (
+          <span className="text-muted-fg text-xs">
+            {t(item.node.kind === "task" ? "task.tree.current" : "comms.currentSession")}
+          </span>
+        )}
         {item.messages > 0 && (
           <span className="text-muted-fg inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">
             <MessagesSquareIcon aria-hidden className="size-3" />

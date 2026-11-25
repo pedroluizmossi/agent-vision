@@ -1,11 +1,14 @@
 //! Extrator do Claude Code (`~/.claude/projects/<projeto>/<sessão>.jsonl` e
 //! `<sessão>/subagents/agent-<agentId>.jsonl` + `.meta.json`). Formatos vistos no Claude Code 2.1.33x.
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{clip, fnv, push_capped, text, CommsEvent};
+use super::{clip, fnv, infer_pairs, push_capped, text, CommsEvent, CommsSource, StoredEvent};
+use crate::model::AgentKind;
 
 /// Estado do Claude entre trechos do mesmo arquivo.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -57,6 +60,155 @@ fn send_result(row: &Value, part: &Value) -> Value {
     texts.into_iter().find_map(|t| serde_json::from_str::<Value>(t).ok().filter(Value::is_object)).unwrap_or(Value::Null)
 }
 
+const TEAMMATE_START: &str = "<teammate-message";
+const TEAMMATE_END: &str = "</teammate-message>";
+
+/// Mensagens de agent teams numa linha do usuário: `<teammate-message teammate_id="delta" …>texto
+/// </teammate-message>`, no teammate e no líder (este com um aviso antes). Não têm id: ligam por nome,
+/// texto e horário ([`infer`]). Os avisos de ociosidade (`idle_notification`) não são mensagens.
+fn teammate_messages(content: &Value, at: DateTime<Utc>, out: &mut Vec<CommsEvent>) {
+    let texts: Vec<&str> = match content {
+        Value::String(s) => vec![s.as_str()],
+        Value::Array(parts) => parts.iter().filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str()).collect(),
+        _ => Vec::new(),
+    };
+    for mut rest in texts {
+        while let Some(start) = rest.find(TEAMMATE_START) {
+            let tag = &rest[start..];
+            let (Some(open_end), Some(close)) = (tag.find('>'), tag.find(TEAMMATE_END)) else { break };
+            rest = &tag[close + TEAMMATE_END.len()..];
+            if open_end > close {
+                continue;
+            }
+            let from = attribute(&tag[..open_end], "teammate_id");
+            let body = tag[open_end + 1..close].trim();
+            if body.is_empty() || (body.starts_with('{') && body.contains("\"idle_notification\"")) {
+                continue;
+            }
+            out.push(CommsEvent::Received {
+                key: None,
+                from,
+                from_session: None,
+                handback: false,
+                body: Some(clip(body)),
+                delivered_at: at,
+                read_at: Some(at),
+                delivery: None,
+                encrypted: false,
+            });
+        }
+    }
+}
+
+/// Valor de `nome="…"` numa tag.
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let start = tag.find(&format!("{name}=\""))? + name.len() + 2;
+    let end = tag[start..].find('"')? + start;
+    Some(tag[start..end].to_owned()).filter(|v| !v.is_empty())
+}
+
+/// Liga, por nome, texto e horário, as mensagens sem chave entre a sessão `me` e a família dela (o pai
+/// e os outros filhos dele): do pai para um subagente (`to` é o `agentId`; o filho recebe de
+/// `coordinator`) e entre teammates (`to` e `teammate_id` são nomes; `team-lead` é o pai). Os nomes vêm do
+/// `agentType` do `.meta.json` de cada filho. Devolve (envios desta sessão → recebimento, recebimentos
+/// desta sessão → envio), pelo `seq` do evento desta sessão. Envios em `answered` já ligaram pela chave.
+#[allow(clippy::type_complexity)]
+pub(super) fn infer(
+    source: &impl CommsSource,
+    agent: AgentKind,
+    me: &str,
+    own: &[StoredEvent],
+    answered: &HashSet<String>,
+) -> anyhow::Result<(HashMap<i64, StoredEvent>, HashMap<i64, StoredEvent>)> {
+    let mut out = HashMap::new();
+    let mut inn = HashMap::new();
+    let pending_sends: Vec<&StoredEvent> = own
+        .iter()
+        .filter(|e| matches!(&e.event, CommsEvent::Sent { failed: false, key, .. } if key.as_ref().is_none_or(|k| !answered.contains(k))))
+        .collect();
+    let receives: Vec<&StoredEvent> =
+        own.iter().filter(|e| matches!(&e.event, CommsEvent::Received { key: None, handback: false, from: Some(_), .. })).collect();
+    if pending_sends.is_empty() && receives.is_empty() {
+        return Ok((out, inn));
+    }
+
+    let child_of = |events: &[StoredEvent]| {
+        events.iter().find_map(|e| match &e.event {
+            CommsEvent::ChildOf { parent, agent_type, .. } => Some((parent.clone(), agent_type.clone())),
+            _ => None,
+        })
+    };
+    let (parent, my_name) = child_of(own).map_or((None, None), |(p, n)| (Some(p), n));
+    let root = parent.clone().unwrap_or_else(|| me.to_owned());
+    // Membros da família com o nome; os eventos de cada um ficam guardados para a ligação.
+    let mut events: HashMap<String, Vec<StoredEvent>> = HashMap::new();
+    let mut members: Vec<(String, Option<String>)> = Vec::new();
+    if root != me {
+        members.push((root.clone(), None));
+    }
+    for child in source.child_sessions(agent, &root)?.into_iter().chain(source.child_sessions(agent, me)?) {
+        if child == me || members.iter().any(|(id, _)| *id == child) {
+            continue;
+        }
+        let theirs = source.session_events(agent, &child)?;
+        let name = child_of(&theirs).and_then(|(_, n)| n);
+        events.insert(child.clone(), theirs);
+        members.push((child, name));
+    }
+    let lookup = |name: &str| -> Option<String> {
+        if matches!(name, "team-lead" | "coordinator") {
+            return (root != me).then(|| root.clone());
+        }
+        members.iter().find(|(id, n)| id == name || n.as_deref() == Some(name)).map(|(id, _)| id.clone())
+    };
+    // Como os outros chamam esta sessão: como destino (`to`) e como remetente (`from`).
+    let i_am_root = root == me;
+    let as_target = |to: &str| to == me || my_name.as_deref() == Some(to) || (i_am_root && to == "team-lead");
+    let as_sender = |from: &str| my_name.as_deref() == Some(from) || (i_am_root && matches!(from, "team-lead" | "coordinator"));
+    let load = |id: &str| -> anyhow::Result<Vec<StoredEvent>> {
+        Ok(match events.get(id) {
+            Some(e) => e.clone(),
+            None => source.session_events(agent, id)?,
+        })
+    };
+
+    let mut by_target: HashMap<String, Vec<&StoredEvent>> = HashMap::new();
+    for e in pending_sends {
+        if let CommsEvent::Sent { to, .. } = &e.event
+            && let Some(target) = lookup(to)
+        {
+            by_target.entry(target).or_default().push(e);
+        }
+    }
+    for (target, sends) in by_target {
+        let theirs = load(&target)?;
+        let got: Vec<&StoredEvent> = theirs
+            .iter()
+            .filter(|e| matches!(&e.event, CommsEvent::Received { key: None, from: Some(f), .. } if as_sender(f)))
+            .collect();
+        for (i, j) in infer_pairs(&sends, &got) {
+            out.insert(sends[i].seq, got[j].clone());
+        }
+    }
+    let mut by_sender: HashMap<String, Vec<&StoredEvent>> = HashMap::new();
+    for e in receives {
+        if let CommsEvent::Received { from: Some(from), .. } = &e.event
+            && let Some(sender) = lookup(from)
+        {
+            by_sender.entry(sender).or_default().push(e);
+        }
+    }
+    for (sender, got) in by_sender {
+        let theirs = load(&sender)?;
+        let sends: Vec<&StoredEvent> =
+            theirs.iter().filter(|e| matches!(&e.event, CommsEvent::Sent { to, failed: false, .. } if as_target(to))).collect();
+        for (i, j) in infer_pairs(&sends, &got) {
+            inn.insert(got[j].seq, sends[i].clone());
+        }
+    }
+    Ok((out, inn))
+}
+
 /// Cabeçalho que o Claude Code põe antes de uma mensagem do pai para um subagente.
 const COORDINATOR_HEADER: &str = "The coordinator sent a message";
 
@@ -91,7 +243,8 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
                     // `Task` é o nome antigo da ferramenta de subagente.
                     Some("Agent" | "Task") => out.push(CommsEvent::Spawned {
                         key: id.to_owned(),
-                        agent_type: text(&input["subagent_type"]),
+                        // Teammate (agent teams): sem `subagent_type`, com o `name` no time.
+                        agent_type: text(&input["subagent_type"]).or_else(|| text(&input["name"])),
                         label: text(&input["description"]),
                         prompt: text(&input["prompt"]),
                         encrypted: false,
@@ -132,6 +285,17 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
                 let delivered = queued_at(state, message["content"].as_str()).unwrap_or(at);
                 // Chegou como prompt de um turno novo: o modelo lê nesta mesma linha.
                 out.push(peer(origin, delivered, Some(at), None));
+            } else if origin["kind"] != "coordinator" {
+                teammate_messages(&message["content"], at, out);
+            }
+            // O `Agent` devolve o id da sessão filha (`agentId`); o teammate não cita a chamada no `.meta.json`.
+            let result = &row["toolUseResult"];
+            if let (Some(child), Some("teammate_spawned" | "async_launched" | "completed")) = (text(&result["agentId"]), result["status"].as_str()) {
+                for part in message["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "tool_result") {
+                    if let Some(tool) = text(&part["tool_use_id"]) {
+                        out.push(CommsEvent::Bound { key: tool, child: child.clone(), at });
+                    }
+                }
             }
             for part in message["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "tool_result") {
                 let Some(tool) = part["tool_use_id"].as_str() else { continue };

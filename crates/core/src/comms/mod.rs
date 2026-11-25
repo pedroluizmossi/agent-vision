@@ -31,6 +31,9 @@ pub mod omp;
 const MAX_BODY: usize = 4000;
 /// Quantos envios sem resposta e chegadas na fila o estado guarda entre trechos.
 const MAX_PENDING: usize = 64;
+/// Versão do índice de comunicação. Mudar o que os extratores gravam exige subir este número: o
+/// `Store::open` apaga o índice de sessões quando ela muda, e o indexador relê tudo.
+pub const INDEX_VERSION: u32 = 2;
 /// Limite de nós da árvore ([`tree`]); uma árvore maior vem cortada.
 pub const MAX_TREE_NODES: usize = 500;
 
@@ -149,6 +152,9 @@ pub enum CommsEvent {
     },
     /// No destinatário: a mensagem da entrega `delivery` saiu da fila para o modelo.
     Read { delivery: String, at: DateTime<Utc> },
+    /// No pai: a chamada `key` que criou um filho devolveu o id da sessão dele (Claude: `agentId` no
+    /// resultado do `Agent`). Liga o "criei" ao filho quando o filho não cita a chamada (teammates).
+    Bound { key: String, child: String, at: DateTime<Utc> },
 }
 
 impl CommsEvent {
@@ -160,6 +166,7 @@ impl CommsEvent {
             Self::Sent { .. } => "sent",
             Self::Received { .. } => "received",
             Self::Read { .. } => "read",
+            Self::Bound { .. } => "bound",
         }
     }
 
@@ -169,6 +176,7 @@ impl CommsEvent {
             Self::Spawned { key, .. } | Self::ChildOf { key, .. } => Some(key),
             Self::Sent { key, .. } | Self::Received { key, .. } => key.as_deref(),
             Self::Read { delivery, .. } => Some(delivery),
+            Self::Bound { key, .. } => Some(key),
         }
     }
 
@@ -176,13 +184,14 @@ impl CommsEvent {
     pub fn aux(&self) -> Option<&str> {
         match self {
             Self::Received { delivery, .. } => delivery.as_deref(),
+            Self::Bound { child, .. } => Some(child),
             _ => None,
         }
     }
 
     pub fn at(&self) -> Option<DateTime<Utc>> {
         match self {
-            Self::Spawned { at, .. } | Self::Sent { at, .. } | Self::Read { at, .. } => Some(*at),
+            Self::Spawned { at, .. } | Self::Sent { at, .. } | Self::Read { at, .. } | Self::Bound { at, .. } => Some(*at),
             Self::ChildOf { at, .. } => *at,
             Self::Received { delivered_at, .. } => Some(*delivered_at),
         }
@@ -359,7 +368,7 @@ const INFER_WINDOW_SECS: i64 = 10 * 60;
 const INFER_PREFIX: usize = 200;
 
 /// Texto sem diferença de espaços, cortado no começo, para comparar envio e recebimento.
-fn normalized(text: &str) -> String {
+pub(crate) fn normalized(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(INFER_PREFIX).collect()
 }
 
@@ -367,7 +376,7 @@ fn normalized(text: &str) -> String {
 /// tem de começar com o mesmo texto e chegar até [`INFER_WINDOW_SECS`] depois do envio. Cada envio,
 /// na ordem, fica com o recebimento livre mais próximo no tempo. Devolve pares (envio, recebimento)
 /// pela posição nas listas.
-fn infer_pairs(sends: &[&StoredEvent], receives: &[&StoredEvent]) -> Vec<(usize, usize)> {
+pub(crate) fn infer_pairs(sends: &[&StoredEvent], receives: &[&StoredEvent]) -> Vec<(usize, usize)> {
     let mut order: Vec<usize> = (0..sends.len()).collect();
     order.sort_by_key(|&i| sends[i].event.at());
     let mut used = vec![false; receives.len()];
@@ -396,9 +405,6 @@ fn infer_pairs(sends: &[&StoredEvent], receives: &[&StoredEvent]) -> Vec<(usize,
     pairs
 }
 
-fn without_key(e: &&StoredEvent) -> bool {
-    e.event.key().is_none()
-}
 
 /// Monta a comunicação de uma sessão de CLI, ligando as pontas que estão em outras sessões.
 pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> anyhow::Result<CommsView> {
@@ -413,8 +419,17 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
     let mut parents = Vec::new();
     for e in &own {
         let CommsEvent::ChildOf { key, parent, agent_type, label, at } = &e.event else { continue };
-        let spawn = spawns_of_parent.iter().find(|s| s.event.key() == Some(key) && s.session == *parent);
-        let (prompt, prompt_state, created) = match spawn.map(|s| &s.event) {
+        let mut spawn = spawns_of_parent.iter().find(|s| s.event.key() == Some(key) && s.session == *parent).cloned();
+        if spawn.is_none() {
+            // Sem a chamada no `.meta.json` (teammate): o pai guardou o id deste filho no resultado dela.
+            let theirs = source.session_events(agent, parent)?;
+            let call = theirs.iter().find_map(|b| match &b.event {
+                CommsEvent::Bound { key, child, .. } if child == id => Some(key.clone()),
+                _ => None,
+            });
+            spawn = call.and_then(|call| theirs.into_iter().find(|s| s.event.kind() == "spawned" && s.event.key() == Some(call.as_str())));
+        }
+        let (prompt, prompt_state, created) = match spawn.as_ref().map(|s| &s.event) {
             Some(CommsEvent::Spawned { prompt, at, encrypted, .. }) => (prompt.clone(), content_state(prompt, *encrypted), Some(*at)),
             _ => (None, ContentState::Missing, *at),
         };
@@ -442,13 +457,19 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
         if !seen.insert(key.clone()) {
             continue;
         }
-        let child = child_ofs.iter().find(|c| c.event.key() == Some(key.as_str()));
-        if let Some(c) = child {
-            seen.insert(c.session.clone());
+        // Pelo "sou filho de" com a mesma chamada ou pelo id que o resultado da chamada devolveu.
+        let child = child_ofs.iter().find(|c| c.event.key() == Some(key.as_str())).map(|c| c.session.clone()).or_else(|| {
+            own.iter().find_map(|b| match &b.event {
+                CommsEvent::Bound { key: k, child, .. } if k == key => Some(child.clone()),
+                _ => None,
+            })
+        });
+        if let Some(c) = &child {
+            seen.insert(c.clone());
         }
         children.push(AgentLink {
             parent: node.clone(),
-            child: child.map(|c| session(agent, &c.session)),
+            child: child.as_deref().map(|c| session(agent, c)),
             kind: LinkKind::Subagent,
             confidence: if child.is_some() { Confidence::Exact } else { Confidence::Unresolved },
             label: label.clone(),
@@ -485,42 +506,15 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
     };
     let senders = source.events_by_key(agent, "sent", &keys("received"))?;
 
-    // Sem chave: do pai para um subagente (`to` é o id do filho) e, no filho, do pai.
-    let child_ids: HashSet<String> = children.iter().filter_map(|c| match &c.child {
-        Some(NodeRef::Session { id, .. }) => Some(id.clone()),
-        _ => None,
-    }).collect();
-    let mut inferred_out: HashMap<i64, StoredEvent> = HashMap::new();
-    let targets: HashSet<&str> = own
-        .iter()
-        .filter_map(|e| match &e.event {
-            CommsEvent::Sent { key: None, to, failed: false, .. } if child_ids.contains(to) => Some(to.as_str()),
-            _ => None,
-        })
-        .collect();
-    for target in targets {
-        let sends: Vec<&StoredEvent> =
-            own.iter().filter(without_key).filter(|e| matches!(&e.event, CommsEvent::Sent { to, .. } if to == target)).collect();
-        let theirs = source.session_events(agent, target)?;
-        let receives: Vec<&StoredEvent> = theirs.iter().filter(without_key).filter(|e| e.event.kind() == "received").collect();
-        for (i, j) in infer_pairs(&sends, &receives) {
-            inferred_out.insert(sends[i].seq, receives[j].clone());
-        }
-    }
-    let mut inferred_in: HashMap<i64, StoredEvent> = HashMap::new();
-    let receives: Vec<&StoredEvent> = own
-        .iter()
-        .filter(without_key)
-        .filter(|e| matches!(&e.event, CommsEvent::Received { from: Some(f), .. } if f == "coordinator"))
-        .collect();
-    if let (false, Some(NodeRef::Session { id: parent, .. })) = (receives.is_empty(), parents.first().map(|p| &p.parent)) {
-        let theirs = source.session_events(agent, parent)?;
-        let sends: Vec<&StoredEvent> =
-            theirs.iter().filter(without_key).filter(|e| matches!(&e.event, CommsEvent::Sent { to, .. } if to == id)).collect();
-        for (i, j) in infer_pairs(&sends, &receives) {
-            inferred_in.insert(receives[j].seq, sends[i].clone());
-        }
-    }
+    // Envios que não acharam o recebimento pela chave: ligados por nome, texto e horário (Claude:
+    // pai → subagente e teammates do agent teams).
+    let answered: HashSet<String> = received.iter().filter_map(|r| r.event.key().map(str::to_owned)).collect();
+    let (inferred_out, inferred_in) = match agent {
+        AgentKind::ClaudeCode => claude::infer(source, agent, id, &own, &answered)?,
+        _ => (HashMap::new(), HashMap::new()),
+    };
+    // O primeiro pedido a um teammate chega como mensagem do `team-lead`, mas é o pedido da criação.
+    let spawn_prompt = parents.first().and_then(|p| p.prompt.as_deref()).map(normalized);
 
     let mut messages = Vec::new();
     let mut seen_messages: HashSet<String> = HashSet::new();
@@ -570,9 +564,19 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
             }
             CommsEvent::Received { key, from, body, delivered_at, read_at: read, delivery, encrypted, .. } => {
                 let inferred = inferred_in.get(&e.seq);
+                if inferred.is_none()
+                    && from.as_deref() == Some("team-lead")
+                    && let (Some(prompt), Some(body)) = (&spawn_prompt, body)
+                    && (normalized(body).starts_with(prompt.as_str()) || prompt.starts_with(&normalized(body)))
+                {
+                    continue;
+                }
                 // Um par inferido usa o id do envio, o mesmo que a sessão do remetente mostra.
                 let origin = inferred.unwrap_or(e);
-                let id = key.clone().unwrap_or_else(|| format!("{}:{}:{}", agent.as_str(), origin.session, origin.seq));
+                let id = key
+                    .clone()
+                    .or_else(|| origin.event.key().filter(|_| origin.event.kind() == "sent").map(str::to_owned))
+                    .unwrap_or_else(|| format!("{}:{}:{}", agent.as_str(), origin.session, origin.seq));
                 if !seen_messages.insert(id.clone()) {
                     continue;
                 }
@@ -1009,6 +1013,66 @@ mod tests {
         // O subagente mostra o mesmo relatório como enviado por ele.
         let filho = session_view(&db, AgentKind::ClaudeCode, "ada9aee52bab026d0").unwrap();
         assert_eq!(filho.messages, pai.messages);
+    }
+
+    #[test]
+    fn agent_teams_liga_teammates_pelo_agent_id_e_mensagens_por_nome() {
+        // Linhas reais (encurtadas) de uma sessão com agent teams: o líder cria `delta` e `epsilon`, eles
+        // conversam pelo SendMessage e o `delta` avisa o líder.
+        let lead = [
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:35:23.135Z","message":{"content":[{"type":"tool_use","id":"toolu_eps","name":"Agent","input":{"name":"epsilon","description":"Teammate que responde toc toc","prompt":"Espere a mensagem do delta."}}]}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:35:25.592Z","message":{"content":[{"type":"tool_use","id":"toolu_del","name":"Agent","input":{"name":"delta","description":"Teammate que conta toc toc","prompt":"Você conta a piada."}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.770Z","message":{"content":[{"tool_use_id":"toolu_eps","type":"tool_result","content":"ok"}]},"toolUseResult":{"status":"teammate_spawned","agentId":"aepsilon-5d6b","teammate_id":"epsilon@session-fc4f"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.793Z","message":{"content":[{"tool_use_id":"toolu_del","type":"tool_result","content":"ok"}]},"toolUseResult":{"status":"teammate_spawned","agentId":"adelta-9252","teammate_id":"delta@session-fc4f"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:53.522Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\">\n{\"type\":\"idle_notification\",\"from\":\"delta\"}\n</teammate-message>"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:36:05.100Z","message":{"role":"user","content":"Another Claude session sent a message:\n<teammate-message teammate_id=\"delta\" color=\"yellow\" summary=\"Avisa\">\nA piada terminou.\n</teammate-message>\n\nThis came from another Claude session."}}"#,
+        ];
+        let delta = [
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:25.744Z","message":{"role":"user","content":"<teammate-message teammate_id=\"team-lead\" summary=\"Teammate que conta toc toc\">\nVocê conta a piada.\n</teammate-message>"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:35:49.564Z","message":{"content":[{"type":"tool_use","id":"toolu_d1","name":"SendMessage","input":{"to":"epsilon","message":"Toc toc!"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:49.700Z","message":{"content":[{"tool_use_id":"toolu_d1","type":"tool_result","content":"ok"}]},"toolUseResult":{"success":true,"msg_id":"8d2b7a1b"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:52.865Z","message":{"role":"user","content":"<teammate-message teammate_id=\"epsilon\" color=\"green\">\nQuem é?\n</teammate-message>"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:36:04.409Z","message":{"content":[{"type":"tool_use","id":"toolu_d2","name":"SendMessage","input":{"to":"team-lead","message":"A piada terminou."}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:36:04.500Z","message":{"content":[{"tool_use_id":"toolu_d2","type":"tool_result","content":"ok"}]},"toolUseResult":{"success":true,"msg_id":"26b75ab8"}}"#,
+        ];
+        let epsilon = [
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:49.861Z","message":{"role":"user","content":"<teammate-message teammate_id=\"delta\" color=\"yellow\">\nToc toc!\n</teammate-message>"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-25T03:35:51.483Z","message":{"content":[{"type":"tool_use","id":"toolu_e1","name":"SendMessage","input":{"to":"delta","message":"Quem é?"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-25T03:35:51.600Z","message":{"content":[{"tool_use_id":"toolu_e1","type":"tool_result","content":"ok"}]},"toolUseResult":{"success":true,"msg_id":"ae56da20"}}"#,
+        ];
+        let mut db = Fake::default();
+        for (session, rows) in [("lider", &lead[..]), ("adelta-9252", &delta[..]), ("aepsilon-5d6b", &epsilon[..])] {
+            for event in lines(rows, &mut claude::State::default()) {
+                db.add(session, event);
+            }
+        }
+        for (child, name, label) in [("adelta-9252", "delta", "Teammate que conta toc toc"), ("aepsilon-5d6b", "epsilon", "Teammate que responde toc toc")] {
+            db.parents.push((child.into(), "lider".into()));
+            // O `.meta.json` do teammate não traz `toolUseId`: a chave fica pelo caminho.
+            db.add(child, CommsEvent::ChildOf { key: "path:lider".into(), parent: "lider".into(), agent_type: Some(name.into()), label: Some(label.into()), at: None });
+        }
+        let node = |id: &str| Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: id.into() });
+
+        let lider = session_view(&db, AgentKind::ClaudeCode, "lider").unwrap();
+        let kids: Vec<_> = lider.children.iter().map(|c| (c.child.clone(), c.confidence, c.agent_type.clone())).collect();
+        assert_eq!(kids, [
+            (node("aepsilon-5d6b"), Confidence::Exact, Some("epsilon".into())),
+            (node("adelta-9252"), Confidence::Exact, Some("delta".into())),
+        ]);
+        // O aviso de ociosidade não é mensagem; o aviso do delta liga ao envio dele, com o mesmo id.
+        let [aviso] = &lider.messages[..] else { panic!("{:?}", lider.messages) };
+        assert_eq!((aviso.id.as_str(), aviso.from.clone(), aviso.confidence), ("26b75ab8", node("adelta-9252"), Confidence::Inferred));
+
+        let d = session_view(&db, AgentKind::ClaudeCode, "adelta-9252").unwrap();
+        let got: Vec<_> = d.messages.iter().map(|m| (m.id.as_str(), m.from.clone(), m.to.clone(), m.confidence)).collect();
+        // O pedido da criação (do `team-lead`) não aparece como mensagem.
+        assert_eq!(got, [
+            ("8d2b7a1b", node("adelta-9252"), node("aepsilon-5d6b"), Confidence::Inferred),
+            ("ae56da20", node("aepsilon-5d6b"), node("adelta-9252"), Confidence::Inferred),
+            ("26b75ab8", node("adelta-9252"), node("lider"), Confidence::Inferred),
+        ]);
+        let e = session_view(&db, AgentKind::ClaudeCode, "aepsilon-5d6b").unwrap();
+        assert_eq!(e.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["8d2b7a1b", "ae56da20"]);
     }
 
     #[test]

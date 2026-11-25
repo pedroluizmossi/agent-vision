@@ -338,8 +338,20 @@ impl Store {
              CREATE INDEX IF NOT EXISTS comms_events_key ON comms_events(agent, kind, key);
              CREATE INDEX IF NOT EXISTS comms_events_at ON comms_events(kind, at);",
         )?;
-        if !had_comms {
-            conn.execute_batch("DELETE FROM session_usage; DELETE FROM session_tools; DELETE FROM session_files;")?;
+        // Os extratores mudaram (`comms::INDEX_VERSION`): relê as sessões para gravar o que faltava.
+        let version: Option<u32> = conn
+            .query_row("SELECT data FROM settings WHERE key = 'comms_index_version'", [], |r| r.get::<_, String>(0))
+            .optional()?
+            .and_then(|v| v.parse().ok());
+        if !had_comms || version != Some(crate::comms::INDEX_VERSION) {
+            conn.execute_batch(
+                "DELETE FROM session_usage; DELETE FROM session_tools; DELETE FROM comms_events; DELETE FROM session_files;",
+            )?;
+            conn.execute(
+                "INSERT INTO settings (key, data) VALUES ('comms_index_version', ?1)
+                 ON CONFLICT(key) DO UPDATE SET data = excluded.data",
+                [crate::comms::INDEX_VERSION.to_string()],
+            )?;
         }
         init_search(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.

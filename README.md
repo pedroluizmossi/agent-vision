@@ -325,7 +325,7 @@ expandir as chamadas de ferramenta. O botão **Arquivos** da sessão abre a past
 pasta. Os arquivos abrem no mesmo editor da tarefa, dividindo a tela com a conversa da sessão.
 
 A aba **Comunicação** (na sessão local, ao lado de **Conversa**, e na tarefa) mostra quem criou
-aquele agent, os subagentes e subtarefas que ele criou (com o tipo, o rótulo e o tipo de agent), a
+aquele agent, os subagentes, teammates (agent teams do Claude Code) e subtarefas que ele criou (com o tipo, o rótulo e o tipo de agent), a
 árvore inteira com o agent de cada nó e quantas mensagens ele trocou, e o fio de mensagens em ordem
 de horário: enviada ou recebida, de quem para quem (com link quando o outro lado é uma sessão ou
 tarefa conhecida) e ícones de enviada, entregue e lida, com o horário de cada etapa ao passar o
