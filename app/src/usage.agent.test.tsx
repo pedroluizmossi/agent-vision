@@ -291,6 +291,7 @@ test("nas sessões a tela de uso esconde a taxa de falha e marca o custo estimad
     sessions: [{ id: "s1", agent: "claude_code", title: "migrar o banco", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
     unreadable: 0,
   });
+  const tools = vi.spyOn(api, "toolUsage").mockResolvedValue([{ agent: "claude_code", tool: "Bash", calls: 40, tasks: 3 }]);
   localStorage.setItem("av.usage", JSON.stringify({ source: "sessions" }));
   renderUsage();
   const totals = within((await screen.findByText("Custo total")).closest("dl")!);
@@ -307,6 +308,10 @@ test("nas sessões a tela de uso esconde a taxa de falha e marca o custo estimad
   expect(links.map((l) => l.textContent)).toEqual(["migrar o banco", "Sessão sem título"]);
   expect(links[0].getAttribute("href")).toContain("/sessions/claude_code/s1");
   expect(top.getByText("~US$ 12,00")).toBeTruthy();
+  // As ferramentas também seguem a origem: nas sessões, a contagem é de sessões.
+  const claude = within(await screen.findByRole("region", { name: "Ferramentas do Claude Code" }));
+  expect(claude.getByText("40 chamadas em 3 sessões")).toBeTruthy();
+  expect(tools).toHaveBeenCalledWith(30, "sessions");
 });
 
 test("a tela de uso mostra a atividade por hora e as tarefas mais caras", async () => {
