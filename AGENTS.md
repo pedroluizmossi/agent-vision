@@ -24,227 +24,49 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 
 ### `crates/core`
 
-- `model.rs`: `AgentKind`, `Autonomy`, `TaskSpec`, `Task`, `TaskStatus`, `EventKind`, `TaskEvent`,
-  `BusMessage`, `Project`. Serializados em `snake_case`.
+Cada módulo explica as próprias regras no `//!` do topo; leia antes de mexer. Aqui fica o mapa e o que
+não pode ser quebrado.
+
+- `model.rs`: tipos do domínio (`TaskSpec`, `Task`, `EventKind`, `BusMessage`, `Project`, `Preset`...),
+  serializados em `snake_case`.
 - **Tipos do TypeScript gerados (ts-rs):** os tipos que a API devolve levam `#[derive(ts_rs::TS)]` e
-  `#[ts(export, export_to = "core.ts")]`; o `cargo test` grava `app/src/bindings/core.ts` (configuração em
-  `.cargo/config.toml`), e o `app/src/api.ts` (e `lib/sessions.ts`) reexportam de lá. Mudou um desses tipos?
-  Rode `cargo test -p av-core export_bindings` e commite o arquivo gerado; o CI falha se ele ficar diferente.
-  Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também. Regras do
-  ts-rs: `skip_serializing_if` só vira campo opcional (`?:`) com `default` junto; sem `default`, use
-  `#[ts(optional)]`. `serde_json::Value` leva `#[ts(type = "unknown")]`; nomes diferentes no TS usam
-  `#[ts(rename = "...")]` (`Provider` → `IntegrationProvider`, `Session` → `LocalSession`). Só o core gera:
-  os testes de cada crate rodam num processo próprio e o export reescreve o arquivo, então tipos do daemon
-  (`TerminalInfo`, `WebhookSettings`, `SystemInfo`, `DaemonHealth`, os de query string como `TaskFilter`)
-  continuam escritos à mão no `api.ts`. Para envio, `TaskSpecInput` (só `agent`, `prompt` e `cwd`
-  obrigatórios) cobre os campos com `#[serde(default)]`.
-- `adapters.rs`: para cada CLI, `build_invocation` monta argv e stdin (autonomia, função, modelo e
-  retomada de sessão em `Turn`) e `parse_line` normaliza o JSONL da CLI em `EventKind`. Testes
-  unitários no fim do arquivo usam linhas JSONL reais.
-- `catalog.rs`: lista os modelos que cada CLI oferece (`GET /agents/{kind}/models`), com nome,
-  descrição e provedor, e timeout. O `Manager` guarda o catálogo por 10 min (`cache.rs`).
-- `cache.rs`: `TtlCache`, cache com validade e um lock por chave (chamadas simultâneas carregam
-  uma vez só). Usado no catálogo de modelos e no estado do git (5 s, limpo quando uma tarefa
-  termina).
-- `manager/`: o `Manager`, com um `impl Manager` por assunto. `mod.rs` tem `Manager`, `Inner`, `Limits`,
-  `Health`, a construção e o `broadcast` de `BusMessage`; `runner.rs` o `Runner` (uma tarefa rodando:
-  esperas, execução da CLI, eventos, fim do turno); `tasks.rs` o ciclo de vida (submit, cancel via SIGTERM
-  no grupo e depois SIGKILL, retry, `send_message` que retoma a sessão num processo novo por turno);
-  `task_data.rs` consulta e manutenção das tarefas; `delegation.rs`, `projects.rs` (e worktrees),
-  `presets.rs` (e modelos de tarefa), `accounts.rs` (contas do Claude), `sessions.rs` (indexação e comms),
-  `limits.rs` (limites de uso e preços), `settings.rs` e `stats.rs`. Método usado por outro arquivo do
-  módulo fica `pub(super)`, não mais aberto que isso.
-  `Manager::github_status` (`manager/projects.rs`) tem cache independente do git local, com validade em
-  segundos definida por `Limits.github_status_secs` (`AV_GITHUB_STATUS_SECS`, padrão 180). Adicionar ou
-  remover um projeto invalida o cache do GitHub. Terminar uma tarefa invalida o cache do git local.
-- `Task.pinned`/`Task.notes` são do usuário (`Manager::annotate`); `Runner::save` relê os dois do
-  banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela rodava.
-- Chats do painel: `TaskSpec.chat`. `TaskFilter.chat`/`StoreFilter.chat` (o daemon usa `Some(false)` quando
-  a query não traz `chat`, então listas, contagens e CSV ficam sem eles); `Manager::promote_chat`
-  (`POST /api/tasks/{id}/promote`) desliga a marca e `Runner::save` relê a marca do banco.
-- Critérios de aceite: `TaskSpec.criteria`, normalizados e acrescentados às instruções no `submit_inner`
-  (sem repetir no reenvio) e ao prompt da revisão automática.
-- Revisão automática: `TaskSpec.review_with` (preset). No fim do `Runner::run`, concluída com a
-  worktree aberta, `start_review` cria uma subtarefa só leitura com o diff no prompt.
-- Tentativa automática: `TaskSpec.auto_retry` (até 3). No fim do `Runner::run`, uma falha no primeiro
-  turno chama `schedule_auto_retry`, que espera `Limits.retry_delay_secs` × tentativa e usa
-  `retry_inner(id, true)` (reenvio com uma tentativa a menos).
-- `Project.paused` (`set_project_paused`, `POST /api/projects/{id}/pause`): o `Runner` espera retomar
-  (`WaitReason::Paused`) antes da vaga; subtarefas não param.
-- `Task.waiting` (`WaitReason`: schedule, dependency, slot, paused) é gravado pelo `Runner` antes de cada espera
-  e limpo quando a CLI abre ou o estado muda; o app mostra com `components/WaitReason.tsx`.
-- Interrompidas: `build` marca como falha (com `interrupted`) o que rodava quando o daemon caiu e guarda as
-  tarefas do usuário em `Inner.interrupted`; com `Limits.resume_interrupted` (`AV_RESUME_INTERRUPTED`),
-  `serve` chama `resume_interrupted`, que faz `send_message` com `RESUME_MESSAGE`.
-- Eventos: `Runner::emit` junta em `pending` e `flush_events` grava numa transação (`Store::append_events`)
-  e só depois publica no bus. No `execute`, as linhas já prontas no stdout (até `EVENT_BATCH`) entram
-  na mesma transação; `save` sempre grava os pendentes antes.
-- `Manager::health` (`GET /api/health`: tarefas, ouvintes, `bus_lagged`, tamanho do banco) e
-  `active_seqs` (o `resync` do WebSocket leva o último `seq` das tarefas ativas).
-- `Task.failure` (`FailureKind::classify`, `model.rs`): no fim de um turno com falha, `Runner::failure_kind`
-  lê stderr, erros e o resultado; o app mostra a ação sugerida em `components/FailureHint.tsx`.
-- Tempo máximo: `TaskSpec.timeout_secs`; `Runner::execute` encerra a CLI no prazo (mensagem com
-  `TIMEOUT_MARK`, que vira `FailureKind::Timeout`).
-- Tarefa agendada: `TaskSpec.start_at`/`repeat_daily`; `Runner::run` espera o horário (relendo o
-  relógio a cada minuto) antes de tudo, e `schedule_next` cria a repetição. Ao subir, `build` não
-  marca como interrompidas as agendadas que não começaram e `serve` chama `resume_scheduled`.
-- `Task.labels` (etiquetas) seguem o mesmo caminho: `annotate` recebe a lista inteira e normaliza com
-  `normalize_labels` (`model.rs`; o app repete a regra em `lib/labels.ts`), `Runner::save` relê,
-  `retry` copia (em `submit_inner`, por `retry_of`). Filtro `TaskFilter.label` / `?label=` (store com
-  `json_each`), contagem em `GET /api/labels`. UI: `components/TaskLabels.tsx` (editor na `TaskView`,
-  `LabelList` nos cartões do `Board` e na lateral; clicar filtra o quadro, `BoardFilter.label`).
-  Etiquetas automáticas: `LabelRule` (`model.rs`), `Manager::label_rules`/`set_label_rules` (chave
-  `label_rules` em `settings`), aplicadas no `submit_inner` só sem pai; UI em `LabelRulesSettings`.
-- Tarefa encadeada: `TaskSpec.after`; `Runner::wait_dependency` espera a anterior concluir (bus +
-  checagem a cada 2 s) antes da fila; se ela falhar, a tarefa é cancelada sem abrir a CLI.
-- Fila por projeto: com `Limits.max_running` (`AV_MAX_RUNNING`), `Runner::run` espera uma vaga
-  (`slot_for`: um `Semaphore` por projeto, FIFO) antes de abrir a CLI; cancelar quem espera não roda
-  nada. Subtarefas não entram na fila (o pai ocupa a vaga e as espera). `Manager::start_now`
-  (`POST /api/tasks/{id}/start-now`, `av start`) marca a tarefa em `forced` e acorda o `Runner`
-  (`force_wake`), que pula horário, dependência, pausa e vaga.
-- Teto diário: `Limits.max_daily_cost` (`AV_MAX_DAILY_COST`) e `ProjectDefaults.max_daily_cost` do
-  projeto; `submit_inner` recusa envios do usuário (sem pai) quando `spent_last_day` /
-  `project_spent_last_day` passam do teto.
-- `Manager::wait_tasks` (`POST /api/tasks/wait`, `av wait`) espera tarefas terminarem com prazo.
-  `Manager::activity` (`GET /api/tasks/activity`, `TaskActivity`) dá o último evento de cada tarefa;
-  o app marca as paradas com `lib/stall.ts` + `components/StallBadge.tsx` (limite `stallMinutes`).
-- Prompts favoritos: `Manager::favorite_prompts`/`set_favorite_prompts` (chave `favorite_prompts` em
-  `settings`, `GET`/`PUT /api/prompts/favorites`, `av favorites`); o `bundle.rs` também leva eles e as
-  regras de etiqueta.
-- `duplicate_preset`/`duplicate_template` (`POST /api/presets|templates/{id}/duplicate`) copiam com
-  nome livre (`copy_name`). `preset_usage` (`GET /api/stats/presets`) traz o uso de cada preset.
-- `orchestration.rs`: ferramentas que um agent usa para delegar a outros (`delegate`, `wait`,
-  `result`, `send`, `cancel`, `merge`, `discard`, `list_agents`). A tabela `TOOLS` é a fonte
-  única: dela saem o JSON Schema do MCP e a extensão do Oh My Pi (`omp_extension.ts`, embutida
-  com `include_str!`). `call` executa em nome da tarefa que chamou, e uma tarefa só alcança as
-  próprias subtarefas. As regras ficam no `Manager`: `delegate` (limites de `Limits`, autonomia
-  nunca maior que a do pai, worktree por padrão para quem escreve), `wait_tasks`, e `cancel` /
-  `delete_task` em cascata. `Task.parent_id` e `Task.root_id` formam a árvore.
-- `presets.rs` + `Preset` em `model.rs`: agents pré-configurados (CLI, modelo, autonomia,
-  instruções, para quem delega, teto de custo). O CRUD e a validação ficam no `Manager`
-  (`create_preset`, `update_preset`, `delete_preset`); `presets.rs` só traz os exemplos gravados
-  uma vez num banco novo. **A tarefa copia o preset no envio** (`submit_inner` preenche `role`,
-  `instructions`, `delegates_to` e `max_cost_usd` a partir de `TaskSpec.preset_id`, e acrescenta
-  `Project.instructions` do projeto mais específico que contém a pasta; tudo isso fica em
-  `prepare_spec`, que também serve a prévia `Manager::preview`/`POST /api/tasks/preview`), então
-  editar um preset nunca muda tarefas existentes. `adapters.rs` leva as instruções (`persona`)
-  e o teto (`Turn.budget_usd`) para cada CLI.
-- `template_vars.rs`: variáveis `{{nome}}` dos modelos (`run_template` recebe os valores; o app repete a
-  regra em `lib/template-vars.ts` e pede os valores no `TemplateVarsDialog`).
-- `bundle.rs`: exporta/importa presets e modelos (`/api/config/export` e `/import`, `ConfigBundlePanel`),
-  ligando delegação, preset e projeto por nome/caminho.
-- `export.rs`: conversa de uma tarefa em Markdown (`GET /api/tasks/{id}/export`, `av export`,
-  menu Exportar da `TaskView` em `components/TaskExport.tsx`).
-- Limites dos planos por assinatura: `EventKind::RateLimit` (do `rate_limit_event` do Claude) não vai
-  para o log; `Runner::emit` entrega a `Manager::record_limits`, que guarda o último estado por agent
-  (chave `usage_limits` em `settings`, por agent e conta: `AgentLimits.account`, a pasta do Claude; as tarefas
-  usam a conta principal, que `usage_limits()` põe primeiro) e publica `BusMessage::LimitsUpdated`.
-  `statusline.rs` também instala/remove o repasse (`install`/`remove`, `Manager::set_claude_statusline`, botão na aba
-  Contas): troca só o `statusLine` do `settings.json` da conta (seguindo link, guardando o anterior em
-  `<AV_LIMITS_DIR>/statusline-backup/`) por `statusline.sh '<comando de antes>'`; o script acha a conta pelo
-  `CLAUDE_CONFIG_DIR` na hora. É a única escrita nas pastas do Claude, e só a pedido do usuário.
-  `statusline.rs` lê os limites que o statusline do Claude Code grava em `<AV_LIMITS_DIR>/claude_code/<conta>.json`
-  (o JSON do statusline, ou só `{rate_limits}`), em cada passada do indexador (`Manager::statusline_limits`). O Codex não manda no
-  stream: no fim do turno, `sessions::codex_limits` lê o fim da sessão da tarefa. `GET /api/limits`;
-  no app, `lib/limits.ts` + `components/UsageLimits.tsx` (bloco `limits`, tela de Uso e aviso no Delegar).
-- Custo: `cost.rs` (`usage_cost`) é a regra única (custo informado pela CLI, estimativa pelo preço, plano por
-  assinatura vira equivalente em API), usada pelo `Runner::finish_turn` (fim de cada turno, todas as CLIs) e
-  por `Manager::session_cost`. Nas tarefas o custo fica **gravado** (`cost_usd`, `api_equivalent_usd`,
-  `Task.usage_by_model` com tokens e custo informado por modelo), porque os tetos, `/api/stats/usage` e
-  `/api/stats/top-tasks` somam em SQL e o plano de cada turno não volta depois; as sessões são calculadas na
-  consulta. No Codex, `finish_turn` lê plano e modelo da sessão (`sessions::codex_turn`) e estima com
-  `ModelPrice::cost` pelos tokens do turno (`TokenUsage.cached` separa o cache). O preço vem
-  de `Manager::model_price`: chave `model_prices` em `settings`, catálogo do Oh My Pi (`catalog::codex_price_in`)
-  e a tabela embutida `catalog::OPENAI_PRICES` (atualize junto com a página de preços da OpenAI). Com plano
-  por assinatura vai para `Task.api_equivalent_usd`; senão soma em `cost_usd` com `cost_estimated`.
-- `estimate.rs`: estimativa de custo e duração do Delegar (`GET /api/stats/estimate`, `Manager::estimate`,
-  amostras em `Store::estimate_samples`; no app, `lib/estimate.ts` + `components/EstimateHint.tsx`).
-- `formats.rs`: contagem das linhas de log que nenhum parser reconheceu (`Tally`, `FormatWatch` no `Manager`),
-  por agent e origem (stream das tarefas em `adapters::parse_line`, sessões em `session_stats::parse_lines`).
-  Cada parser devolve o nome do tipo que não leu; os tipos que não trazem uso ficam nas listas `*_IGNORED`,
-  cada um com o motivo. Exposto em `GET /api/system`, `GET /api/health` e na aba Sistema (`FormatsSection`).
-- `store.rs`: SQLite (ver **Armazenamento**).
-- `sessions.rs`: sessões locais das CLIs (`SessionReader`, exposto em `GET /api/sessions` e
-  `GET /api/sessions/{agent}/{id}`; as sessões filhas, fora da lista, abrem pelo arquivo do índice com
-  `indexed_conversation` e `GET /api/sessions/{agent}/{id}/info`). Mensagens de outros agents que a CLI
-  não grava como texto (Codex `agent_message`, Oh My Pi `irc:incoming` e `async-result`) entram na conversa
-  no envelope `<agent-message from kind encrypted>`, que o app lê em `lib/agent-messages.ts` junto com as
-  tags do Claude. Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`) e das outras contas do Claude
-  (`Homes.claude`: a principal primeiro, depois `AV_CLAUDE_HOMES` ou as `~/.claude-*` com `projects`; a conta é o
-  nome da pasta, `claude_account`/`claude_account_of`, e vai em `Session.account`),
-  `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`, **só dentro dos projetos cadastrados**. É
-  somente leitura: nunca escreva nesses diretórios. `session_place` acha a pasta e a conta de uma sessão para
-  `Manager::continue_session` (`POST /api/sessions/{agent}/{id}/continue`, `ContinueSessionDialog`) e para o
-  terminal. `TaskSpec.account` (validada em `prepare_spec`, herdada por subtarefas e revisão do Claude) faz o
-  `Runner::execute` passar `CLAUDE_CONFIG_DIR` (`Manager::claude_home_for`); `TerminalSpec.config_dir` idem.
-  As pastas ficam em `SharedHomes` (do `Manager`, `session_homes_handle`; o `SessionReader` do daemon lê o mesmo):
-  `set_session_homes` recebe as achadas sozinhas e aplica a chave `claude_accounts` de `settings`
-  (`ClaudeAccountsSetting`: automático ou lista própria, mais apelidos); `set_claude_accounts`
-  (`PUT /api/accounts/claude`, aba Contas em `components/ClaudeAccountsSettings.tsx`) valida, troca as pastas e
-  apaga do índice as sessões e limites das contas que saíram (`Store::forget_claude_sessions_outside`).
-  `AgentInfo.accounts` (`GET /api/agents`) leva nome e apelido para o Delegar e o cartão de limites.
-  `search` (`GET /api/sessions/search`, seção "Sessões locais" da `SearchView`) procura o texto sem
-  acentos nos títulos, mensagens e nomes de ferramentas, com limites de sessões, bytes e tempo; os
-  trechos usam os marcadores `MARK_START`/`MARK_END` do `store.rs`.
-- `session_stats.rs`: indexação das sessões locais. `scan` lê só o que cada arquivo ganhou desde a última
-  passada (`session_files`: posição e `ParseState`; baldes por hora e modelo em `session_usage`), deixa de
-  fora as sessões de tarefas do av (`Store::task_session_ids`) e devolve leituras de limite do plano, que
-  `Manager::merge_limits` junta às guardadas. O daemon chama `Manager::scan_sessions` a cada
-  `AV_SESSION_SCAN_SECS`. O custo é calculado na consulta (`session_cost`: o gravado pelo Oh My Pi, ou o
-  preço do modelo; plano por assinatura vira equivalente em API). Rotas `/api/sessions/stats`, `/active`,
-  `/scan`, `/{agent}/{id}/stats` e `?source=` em `/api/stats/usage`.
-- `comms/`: comunicação entre agents (quem criou quem, quem falou com quem). `mod.rs` tem os tipos e a
-  resolução comum; cada CLI tem um submódulo (`claude.rs`, `codex.rs`, `omp.rs`) com `line` (extrator,
-  chamado por `comms::extract` em `session_stats::parse_lines`), `sidecar` (arquivos ao lado do filho, como
-  o `.meta.json` do Claude), `children` (sessões filhas para `sessions::indexable_sessions`; o Claude usa
-  `claude_subagents` em `sessions.rs`) e `resolve` (passo próprio no fim do `session_view`). No Codex o
-  filho é um rollout solto: `read_session` marca o dono pelo `session_meta` (`codex::owner`: a raiz,
-  `session_id`) e `collect_sessions` o tira da lista (`SessionList.children`); a chave do subagente é o
-  thread id do filho (`SubAgentActivity` no pai, `thread_spawn` no filho), a das mensagens é o hash do texto
-  (cifrado `gAAAA…` do pai para o filho, igual nas duas pontas), a resposta `FINAL_ANSWER` vira relatório
-  final (`handback`) e `codex::resolve` troca os caminhos de agent (`/root/eco`) pelas sessões da árvore. O estado entre
-  trechos fica em `CommsState`, um campo por CLI. O extrator grava só a ponta vista em `comms_events`; a resolução (`session_view`,
-  `session_tree`, `task_view`) liga as pontas na consulta pela chave nativa (`msg_id`, `toolUseId`, o
-  `agentId` do relatório final) ou, sem chave (pai → subagente), por texto e horário (`Confidence::Inferred`).
-  As tarefas do av entram pela árvore de delegação. `sessions::indexable_sessions` inclui os subagentes do
-  Claude, do Codex e do Oh My Pi (`SessionFile.parent`), cujo uso soma no pai. No Claude, os teammates do
-  agent teams não citam a chamada no `.meta.json`: o pai liga pelo `agentId` do resultado do `Agent`
-  (`CommsEvent::Bound`), e as mensagens `<teammate-message>` ligam por nome, texto e horário em
-  `claude::infer` (`team-lead` é o pai, os outros nomes vêm do `agentType` de cada filho). O `result` do
-  último `idle_notification` de cada teammate vira o relatório final dele (chave `idle:<agentId>`). Mudou o que
-  um extrator grava? Suba `comms::INDEX_VERSION`, e o `Store::open` reindexa as sessões. No Oh My Pi (`omp.rs`), os filhos
-  (`task` e workers do `vibe_spawn`, `LinkKind::Worker`) ficam em `<pasta-do-pai>/<nome>.jsonl` (netos em
-  `<nome>/<nome>.<filho>.jsonl`) e ligam pelo caminho (chave `<pai>/<nome>`); `vibe_send`, o IRC
-  (`write` em `agent://<nome>`) e o relatório final (`async-result`) não têm id, e `omp::resolve` acha a
-  sessão pelo nome (`Main` é a raiz) e liga por texto e horário. Rotas `/api/sessions/{agent}/{id}/comms`,
-  `/api/tasks/{id}/comms`, `/api/comms/tree` e `/api/comms/pending`.
-  No app: tipos `NodeRef`, `AgentLink`, `AgentMessage`, `CommsView` e `CommsTree` em `api.ts`; hooks e regras
-  puras em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore de tarefas muda e ao reindexar
-  sessões); aba Comunicação em `components/CommsPanel.tsx` (`SessionView`, `av.sessionView`, e `TaskView`; a lista
-  de mensagens alterna entre as do nó e as de `CommsTree.messages` com `av.commsScope`) e o
-  bloco `commsPending` da visão geral em `components/CommsPending.tsx`. Preferências `commsPendingDays` e
-  `commsShowInferred`.
-- `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
-  exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
-  `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents
-  editam essas pastas. Também cuida das worktrees das tarefas isoladas (`TaskSpec.isolated`):
-  `recent_commits` (histórico da branch, ligado às tarefas pelo `worktree.commit` em `GET /api/projects/{id}/commits`),
-  `file_index` (arquivos do projeto para o `@arquivo` do Delegar, `GET /api/projects/{id}/file-index`),
-  `create_worktree` (branch `av/<id>`), `review` (diff contra o commit de partida), `merge`
-  (commit do que estiver solto + fast-forward ou commit de merge, sem sobrescrever mudanças
-  locais do projeto) e `remove_worktree`. `patch` gera o diff da worktree como `.patch`
-  (`Manager::task_patch`, `GET /api/tasks/{id}/patch`, `av diff --patch`, Baixar .patch no `ReviewDialog`). O agent roda em `Task::run_dir()`, não em `spec.cwd`.
-- `integrations.rs`: integrações embutidas (GitHub, Azure DevOps) atrás da trait `Integration`.
-  A configuração (`IntegrationSettings`, tela Configurações → Integrações) fica na tabela
-  `settings` do SQLite; `sources` decide quais valem para um projeto (GitHub pelo remote, Azure
-  DevOps pelo board configurado ou pelo remote). Chamam as CLIs `gh`/`az`, que já têm o login do
-  usuário; o daemon não guarda tokens. Leem issues/work items (`TaskSpec.source` guarda a origem) e
-  comentam neles (`Integration::comment`, `POST /api/tasks/{id}/source/comment`, `SourceCommentDialog`). Um serviço novo é uma variante em `Provider`/`Source` e uma implementação de
-  `Integration`.
-  `Integrations::github_status` consulta os remotes GitHub dos projetos cadastrados em lotes de até
-  50 repositórios por host com `gh api graphql --hostname <host>`.
-- `tests/manager.rs`: testes de integração com uma CLI falsa (script shell) via
-  `Manager::with_binaries` e `Store::in_memory()`.
+  `#[ts(export, export_to = "core.ts")]`; o `cargo test` grava `app/src/bindings/core.ts`
+  (`.cargo/config.toml`), e `app/src/api.ts` e `lib/sessions.ts` reexportam de lá. Mudou um desses tipos?
+  Rode `cargo test -p av-core export_bindings` e commite o arquivo gerado; o CI falha se ele ficar
+  diferente. Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também.
+  `skip_serializing_if` só vira `?:` com `default` junto (sem `default`, use `#[ts(optional)]`);
+  `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
+  Só o core gera (cada crate testa num processo próprio e o export reescreve o arquivo), então os tipos
+  do daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...) seguem à mão no
+  `api.ts`. Para envio, `TaskSpecInput` só exige `agent`, `prompt` e `cwd`.
+- `adapters.rs`: por CLI, `build_invocation` (argv e stdin a partir do `Turn`) e `parse_line` (JSONL da
+  CLI em `EventKind`), com testes de linhas JSONL reais no fim do arquivo.
+- `manager/`: o `Manager`, um `impl Manager` por assunto. As regras das tarefas (envio, fila, agenda,
+  pausa, dependência, teto diário, revisão e tentativa automáticas, interrompidas) estão no `//!` de
+  `manager/mod.rs`. **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`):
+  editar um preset nunca muda tarefas existentes. Campos do usuário (`pinned`, `notes`, `labels`,
+  `chat`) são relidos do banco pelo `Runner::save`; um campo novo desse tipo precisa do mesmo cuidado.
+- `orchestration.rs`: ferramentas de delegação entre agents. A tabela `TOOLS` é a fonte única do JSON
+  Schema do MCP e da extensão do Oh My Pi (`omp_extension.ts`). Uma tarefa só alcança as próprias
+  subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
+- `catalog.rs` (modelos de cada CLI e tabela `OPENAI_PRICES`), `cache.rs` (`TtlCache`), `cost.rs` (regra
+  única de custo), `estimate.rs`, `formats.rs` (linhas que nenhum parser reconheceu), `presets.rs`
+  (exemplos de um banco novo), `template_vars.rs` (`{{nome}}`; o app repete em `lib/template-vars.ts`),
+  `bundle.rs` (exporta/importa presets, modelos, favoritos e regras de etiqueta), `export.rs` (conversa em
+  Markdown) e `store.rs` (ver **Armazenamento**).
+- `sessions.rs` e `session_stats.rs`: leitura e indexação das sessões locais das CLIs (todas as contas do
+  Claude, Codex, Oh My Pi), **só dentro dos projetos cadastrados e somente leitura**: nunca escreva
+  nessas pastas. A única exceção é o statusline (`statusline.rs`, ver `manager/limits.rs`), e só a pedido
+  do usuário.
+- `comms/`: quem criou quem e quem falou com quem entre agents. A extração grava só a ponta vista; a
+  resolução liga as pontas na consulta. Mudou o que um extrator grava? Suba `comms::INDEX_VERSION`.
+- `git.rs`: git com `git2` (libgit2 vendorizada) e as worktrees das tarefas isoladas. **Não troque por
+  chamadas ao binário `git`**: o `git status` executa comandos da config do repositório e os agents
+  editam essas pastas.
+- `integrations.rs`: GitHub e Azure DevOps pelas CLIs `gh`/`az`, que já têm o login; o daemon não guarda
+  tokens. Inclui o estado dos repositórios GitHub (CI, PRs, issues), com cache próprio no `Manager`.
+- `tests/manager.rs`: integração com uma CLI falsa (script shell) via `Manager::with_binaries` e
+  `Store::in_memory()`.
 
 ### `crates/daemon`
 
@@ -325,6 +147,8 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   estado do formulário fica no hook `useDelegateForm` (reducer), e as regras puras (montar o
   `TaskSpecInput`, presets, agenda, comparação) em `lib/delegate-form.ts`, com testes.
 - Markdown com Streamdown e código com Shiki (`lib/highlighter.tsx`).
+- Comunicação entre agents: hooks em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore
+  de tarefas muda e ao reindexar sessões) e a aba em `components/CommsPanel.tsx`.
 
 ### `app/src-tauri`
 

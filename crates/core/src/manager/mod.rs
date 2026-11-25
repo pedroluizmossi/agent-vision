@@ -1,5 +1,45 @@
 //! Ciclo de vida das tarefas: delega para a CLI, acompanha a saída,
 //! persiste eventos e publica tudo no barramento.
+//!
+//! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
+//! turno), `tasks` (ciclo de vida), `task_data` (consulta e manutenção), `delegation`, `projects` (e
+//! worktrees), `presets` (e modelos de tarefa), `accounts`, `sessions` (indexação e comms), `limits`,
+//! `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
+//!
+//! # Regras das tarefas
+//!
+//! - **Do usuário:** `pinned`, `notes` e `labels` (`annotate`; etiquetas normalizadas por
+//!   `normalize_labels`, regra que o app repete em `lib/labels.ts`). `Runner::save` relê os três e a marca
+//!   `chat` do banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela
+//!   rodava; o reenvio copia as etiquetas. Etiquetas automáticas: `LabelRule` (chave `label_rules` em
+//!   `settings`), aplicadas no `submit_inner` só sem pai.
+//! - **Chats do painel** (`TaskSpec.chat`): o daemon filtra `chat = Some(false)` quando a query não traz
+//!   `chat`, então listas, contagens e CSV ficam sem eles; `promote_chat` desliga a marca.
+//! - **Envio** (`prepare_spec`, também usado pela prévia `preview`): copia o preset (`role`,
+//!   `instructions`, `delegates_to`, `max_cost_usd`) e acrescenta as `instructions` do projeto mais
+//!   específico que contém a pasta, então editar um preset nunca muda tarefas existentes. Critérios de
+//!   aceite (`criteria`) vão normalizados para as instruções, sem repetir no reenvio, e para o prompt da
+//!   revisão. `account` é validada aqui e herdada por subtarefas e pela revisão.
+//! - **Teto diário:** `Limits.max_daily_cost` e `ProjectDefaults.max_daily_cost`; `submit_inner` recusa
+//!   envios do usuário (sem pai) acima do teto.
+//! - **Esperas antes de abrir a CLI**, nesta ordem, cada uma gravada em `Task.waiting` (`WaitReason`) e
+//!   limpa quando a CLI abre: horário (`start_at`, relendo o relógio a cada minuto; `repeat_daily` cria a
+//!   próxima com `schedule_next`), dependência (`after`: bus + checagem a cada 2 s; se a anterior falhar, a
+//!   tarefa é cancelada sem abrir a CLI), pausa do projeto (`Project.paused`; subtarefas não param) e vaga
+//!   (`Limits.max_running`: um `Semaphore` FIFO por projeto em `slot_for`; subtarefas não entram na fila, o
+//!   pai ocupa a vaga). `start_now` marca a tarefa em `forced` e acorda o `Runner` (`force_wake`), que pula
+//!   todas.
+//! - **Eventos:** `Runner::emit` junta em `pending` e `flush_events` grava numa transação e só depois
+//!   publica no bus; as linhas já prontas no stdout (até `EVENT_BATCH`) entram na mesma transação, e `save`
+//!   grava os pendentes antes.
+//! - **Fim do turno:** `failure_kind` classifica a falha (`FailureKind::classify`); `timeout_secs` encerra
+//!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`). Concluída com worktree aberta e `review_with`,
+//!   `start_review` cria a subtarefa de revisão só leitura com o diff. Falha no primeiro turno com
+//!   `auto_retry` chama `schedule_auto_retry` (espera `retry_delay_secs` × tentativa e reenvia com uma
+//!   tentativa a menos).
+//! - **Subida do daemon:** `build` marca como falha (`interrupted`) o que rodava quando ele caiu, menos as
+//!   agendadas que não começaram; `serve` chama `resume_scheduled` e, com `Limits.resume_interrupted`,
+//!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
 mod delegation;

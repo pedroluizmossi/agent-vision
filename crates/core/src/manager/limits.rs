@@ -1,4 +1,19 @@
 //! Limites de uso dos planos por assinatura e preços dos modelos.
+//!
+//! - **Claude, no stream:** `EventKind::RateLimit` (do `rate_limit_event`) não vai para o log;
+//!   `Runner::emit` entrega a `record_limits`, que guarda o último estado por agent e conta (chave
+//!   `usage_limits` em `settings`; as tarefas usam a conta principal, que `usage_limits()` põe primeiro) e
+//!   publica `BusMessage::LimitsUpdated`.
+//! - **Claude, pelo statusline:** [`crate::statusline`] lê o que o statusline grava em
+//!   `<AV_LIMITS_DIR>/claude_code/<conta>.json`, a cada passada do indexador (`statusline_limits`).
+//!   `statusline::install`/`remove` (botão na aba Contas) trocam só o `statusLine` do `settings.json` da
+//!   conta, guardando o anterior em `<AV_LIMITS_DIR>/statusline-backup/`: é a única escrita nas pastas do
+//!   Claude, e só a pedido do usuário.
+//! - **Codex:** não manda no stream; no fim do turno, `sessions::codex_limits` lê o fim da sessão da
+//!   tarefa.
+//! - **Preço** (`model_price`): chave `model_prices` em `settings`, depois o catálogo do Oh My Pi
+//!   (`catalog::codex_price_in`) e a tabela embutida `catalog::OPENAI_PRICES` (atualize junto com a página
+//!   de preços da OpenAI).
 
 use std::collections::HashMap;
 

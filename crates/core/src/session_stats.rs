@@ -2,6 +2,12 @@
 //! informa, mensagens, ferramentas e limites do plano. O arquivo de cada sessão é lido aos poucos (só o
 //! que foi acrescentado desde a última leitura) e o resultado vai para o SQLite em baldes por hora e
 //! modelo. **Somente leitura** nas pastas das CLIs.
+//!
+//! `scan` lê só o que cada arquivo ganhou desde a última passada (`session_files`: posição e `ParseState`;
+//! baldes por hora e modelo em `session_usage`), deixa de fora as sessões das tarefas do av
+//! (`Store::task_session_ids`) e devolve leituras de limite do plano, que `Manager::merge_limits` junta às
+//! guardadas. O daemon chama `Manager::scan_sessions` a cada `AV_SESSION_SCAN_SECS`. O custo é calculado na
+//! consulta (`Manager::session_cost`), não gravado. Os subagentes (`SessionFile.parent`) somam no pai.
 
 use std::collections::HashMap;
 
