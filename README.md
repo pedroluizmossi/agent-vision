@@ -284,9 +284,10 @@ custo é calculado no fim de cada turno e **fica gravado**, junto com os tokens 
 (`usage_by_model`): mudar o preço de um modelo depois não muda o custo de tarefas antigas, e os tetos,
 o Uso e as tarefas mais caras somam o valor gravado. As sessões locais não guardam custo e são
 calculadas na consulta, com o preço atual. Os subagentes do Claude Code (`<sessão>/subagents/agent-*.jsonl`)
-e do Codex (rollouts com `thread_source: "subagent"`) também são indexados e o uso deles soma na sessão
-que os criou, sem contar como outra sessão nem aparecer na lista de sessões; os de tarefas do av ficam
-de fora, como a tarefa. A tela de Uso também mostra os **Limites do plano**. O **calendário de atividade** cobre sempre o último ano, com uma coluna por semana (segunda a domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
+e do Codex (rollouts com `thread_source: "subagent"`) e os do Oh My Pi (ferramenta `task` e workers do
+`vibe_spawn`, em `<sessão>/<nome>.jsonl`) também são indexados e o uso deles soma na sessão que os criou,
+sem contar como outra sessão nem aparecer na lista de sessões; os de tarefas do av ficam de fora, como a
+tarefa. A tela de Uso também mostra os **Limites do plano**. O **calendário de atividade** cobre sempre o último ano, com uma coluna por semana (segunda a domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
 e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,
