@@ -170,7 +170,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   Claude, do Codex e do Oh My Pi (`SessionFile.parent`), cujo uso soma no pai. No Claude, os teammates do
   agent teams não citam a chamada no `.meta.json`: o pai liga pelo `agentId` do resultado do `Agent`
   (`CommsEvent::Bound`), e as mensagens `<teammate-message>` ligam por nome, texto e horário em
-  `claude::infer` (`team-lead` é o pai, os outros nomes vêm do `agentType` de cada filho). Mudou o que
+  `claude::infer` (`team-lead` é o pai, os outros nomes vêm do `agentType` de cada filho). O `result` do
+  último `idle_notification` de cada teammate vira o relatório final dele (chave `idle:<agentId>`). Mudou o que
   um extrator grava? Suba `comms::INDEX_VERSION`, e o `Store::open` reindexa as sessões. No Oh My Pi (`omp.rs`), os filhos
   (`task` e workers do `vibe_spawn`, `LinkKind::Worker`) ficam em `<pasta-do-pai>/<nome>.jsonl` (netos em
   `<nome>/<nome>.<filho>.jsonl`) e ligam pelo caminho (chave `<pai>/<nome>`); `vibe_send`, o IRC

@@ -19,6 +19,9 @@ pub struct State {
     /// Mensagens que entraram na fila (`queue-operation enqueue`), pelo hash do envelope.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) queued: Vec<(u64, DateTime<Utc>)>,
+    /// Teammates criados nesta sessão (agent teams): nome → id da sessão filha (`agentId`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) teammates: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,10 +66,15 @@ fn send_result(row: &Value, part: &Value) -> Value {
 const TEAMMATE_START: &str = "<teammate-message";
 const TEAMMATE_END: &str = "</teammate-message>";
 
+/// Prefixo da chave do resumo que um teammate manda ao ficar ocioso; a resolução mostra só o último.
+pub(super) const IDLE_KEY: &str = "idle:";
+
 /// Mensagens de agent teams numa linha do usuário: `<teammate-message teammate_id="delta" …>texto
 /// </teammate-message>`, no teammate e no líder (este com um aviso antes). Não têm id: ligam por nome,
-/// texto e horário ([`infer`]). Os avisos de ociosidade (`idle_notification`) não são mensagens.
-fn teammate_messages(content: &Value, at: DateTime<Utc>, out: &mut Vec<CommsEvent>) {
+/// texto e horário ([`infer`]). O aviso de ociosidade (`idle_notification`) não é mensagem, mas o
+/// `result` dele é o resumo do que o teammate fez: vira relatório final (chave `idle:<agentId>`) quando
+/// o teammate é conhecido (`teammates`).
+fn teammate_messages(content: &Value, at: DateTime<Utc>, teammates: &[(String, String)], out: &mut Vec<CommsEvent>) {
     let texts: Vec<&str> = match content {
         Value::String(s) => vec![s.as_str()],
         Value::Array(parts) => parts.iter().filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str()).collect(),
@@ -82,7 +90,26 @@ fn teammate_messages(content: &Value, at: DateTime<Utc>, out: &mut Vec<CommsEven
             }
             let from = attribute(&tag[..open_end], "teammate_id");
             let body = tag[open_end + 1..close].trim();
-            if body.is_empty() || (body.starts_with('{') && body.contains("\"idle_notification\"")) {
+            if body.is_empty() {
+                continue;
+            }
+            if body.starts_with('{') && body.contains("\"idle_notification\"") {
+                let note: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                let name = text(&note["from"]).or_else(|| from.clone());
+                let child = name.as_ref().and_then(|n| teammates.iter().find(|(t, _)| t == n)).map(|(_, id)| id.clone());
+                if let (Some(child), Some(result)) = (child, text(&note["result"])) {
+                    out.push(CommsEvent::Received {
+                        key: Some(format!("{IDLE_KEY}{child}")),
+                        from: name,
+                        from_session: Some(child),
+                        handback: true,
+                        body: Some(result),
+                        delivered_at: at,
+                        read_at: Some(at),
+                        delivery: None,
+                        encrypted: false,
+                    });
+                }
                 continue;
             }
             out.push(CommsEvent::Received {
@@ -286,10 +313,14 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
                 // Chegou como prompt de um turno novo: o modelo lê nesta mesma linha.
                 out.push(peer(origin, delivered, Some(at), None));
             } else if origin["kind"] != "coordinator" {
-                teammate_messages(&message["content"], at, out);
+                teammate_messages(&message["content"], at, &state.teammates, out);
             }
             // O `Agent` devolve o id da sessão filha (`agentId`); o teammate não cita a chamada no `.meta.json`.
             let result = &row["toolUseResult"];
+            if let (Some(child), Some(name), Some("teammate_spawned")) = (text(&result["agentId"]), text(&result["name"]), result["status"].as_str()) {
+                state.teammates.retain(|(n, _)| *n != name);
+                push_capped(&mut state.teammates, (name, child));
+            }
             if let (Some(child), Some("teammate_spawned" | "async_launched" | "completed")) = (text(&result["agentId"]), result["status"].as_str()) {
                 for part in message["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "tool_result") {
                     if let Some(tool) = text(&part["tool_use_id"]) {
