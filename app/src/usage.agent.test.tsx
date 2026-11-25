@@ -277,6 +277,20 @@ test("nas sessões a tela de uso esconde a taxa de falha e marca o custo estimad
     { day: today(), agent: "codex", model: "gpt-5", cwd: "/projetos/meu app", tasks: 2, failed: 0, cost_usd: 1.5, duration_s: 600, estimated_usd: 1.5, source: "session" },
   ]);
   const costliest = vi.spyOn(api, "costliestTasks").mockResolvedValue([]);
+  const stat = {
+    agent: "claude_code" as const, models: ["opus"], tokens: { input: 0, output: 0 }, cost_usd: null, cost_estimated: false,
+    plan: "max", messages: 1, tool_calls: 0, tool_errors: 0, first_at: new Date().toISOString(), last_at: new Date().toISOString(),
+  };
+  vi.spyOn(api, "sessionStats").mockResolvedValue([
+    { ...stat, id: "s1", api_equivalent_usd: 12 },
+    { ...stat, id: "s2", api_equivalent_usd: 3 },
+    // Sem uso no período: fica de fora.
+    { ...stat, id: "s3", api_equivalent_usd: 99, last_at: "2020-01-01T00:00:00Z" },
+  ]);
+  vi.spyOn(api, "sessions").mockResolvedValue({
+    sessions: [{ id: "s1", agent: "claude_code", title: "migrar o banco", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    unreadable: 0,
+  });
   localStorage.setItem("av.usage", JSON.stringify({ source: "sessions" }));
   renderUsage();
   const totals = within((await screen.findByText("Custo total")).closest("dl")!);
@@ -284,9 +298,15 @@ test("nas sessões a tela de uso esconde a taxa de falha e marca o custo estimad
   expect(totals.getByText("US$ 1,50 estimado pelo preço do modelo")).toBeTruthy();
   expect(totals.queryByText("Taxa de falha")).toBeNull();
   expect(within(screen.getByRole("table")).queryByRole("columnheader", { name: "Falhas" })).toBeNull();
-  // Sessões não viram tarefas: sem link para a tabela e sem o bloco das mais caras.
+  // Sessões não viram tarefas: sem link para a tabela de tarefas.
   expect(within(screen.getByRole("table")).queryByRole("link")).toBeNull();
   expect(costliest).not.toHaveBeenCalled();
+  // As sessões mais caras do período, com link para a sessão e o título da lista de sessões.
+  const top = within(await screen.findByRole("region", { name: "Sessões mais caras" }));
+  const links = await top.findAllByRole("link");
+  expect(links.map((l) => l.textContent)).toEqual(["migrar o banco", "Sessão sem título"]);
+  expect(links[0].getAttribute("href")).toContain("/sessions/claude_code/s1");
+  expect(top.getByText("~US$ 12,00")).toBeTruthy();
 });
 
 test("a tela de uso mostra a atividade por hora e as tarefas mais caras", async () => {
