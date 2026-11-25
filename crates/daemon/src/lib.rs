@@ -1966,9 +1966,9 @@ mod tests {
         }
         let at = chrono::Utc::now();
         let file = av_core::store::SessionFile { path: "/s.jsonl".into(), size: 1, mtime: 1, offset: 1, state: Default::default(), skipped: false, parent: None };
-        let sent = CommsEvent::Sent { key: Some("m1".into()), to: "b".into(), body: Some("oi".into()), failed: false, at };
-        let lost = CommsEvent::Sent { key: Some("m2".into()), to: "c".into(), body: Some("alô".into()), failed: false, at };
-        let got = CommsEvent::Received { key: Some("m1".into()), from: Some("a".into()), from_session: None, handback: false, body: Some("oi".into()), delivered_at: at, read_at: Some(at), delivery: None };
+        let sent = CommsEvent::Sent { key: Some("m1".into()), to: "b".into(), body: Some("oi".into()), failed: false, encrypted: false, at };
+        let lost = CommsEvent::Sent { key: Some("m2".into()), to: "c".into(), body: Some("alô".into()), failed: false, encrypted: false, at };
+        let got = CommsEvent::Received { key: Some("m1".into()), from: Some("a".into()), from_session: None, handback: false, body: Some("oi".into()), delivered_at: at, read_at: Some(at), delivery: None, encrypted: false };
         let claude = av_core::model::AgentKind::ClaudeCode;
         store.save_session_chunk(claude, "a", None, Some("Sessão A"), &file, false, &Default::default(), &[sent, lost]).unwrap();
         store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got]).unwrap();

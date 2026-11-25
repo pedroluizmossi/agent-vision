@@ -766,7 +766,8 @@ pub fn indexable_sessions(homes: &Homes, projects: Vec<String>) -> Vec<Indexable
         let Some(path) = paths.remove(&(s.agent, s.id.clone())) else { continue };
         let children = match s.agent {
             Agent::ClaudeCode => claude_subagents(&path, &s.id, s.cwd.as_deref()),
-            _ => Vec::new(),
+            Agent::Codex => crate::comms::codex::children(&path, &s.id, s.cwd.as_deref()),
+            Agent::Omp => crate::comms::omp::children(&path, &s.id, s.cwd.as_deref()),
         };
         out.push(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title, parent: None });
         out.extend(children);

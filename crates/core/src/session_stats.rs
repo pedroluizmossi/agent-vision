@@ -220,11 +220,9 @@ pub fn parse_lines(agent: AgentKind, text: &str, state: &mut ParseState) -> Pars
     for line in text.lines() {
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
         let at = timestamp(&row);
+        crate::comms::extract(agent, &row, at, &mut state.comms, &mut out.comms);
         let (unhandled, ignored) = match agent {
-            AgentKind::ClaudeCode => {
-                crate::comms::claude_line(&row, at, &mut state.comms, &mut out.comms);
-                (claude_row(&row, at, state, &mut out), CLAUDE_IGNORED)
-            }
+            AgentKind::ClaudeCode => (claude_row(&row, at, state, &mut out), CLAUDE_IGNORED),
             AgentKind::Codex => (codex_row(&row, at, state, &mut out), CODEX_IGNORED),
             AgentKind::Omp => (omp_row(&row, at, state, &mut out), OMP_IGNORED),
         };
@@ -489,12 +487,9 @@ pub fn scan(
             Some(p) if !reset => SessionFile { size, mtime, ..p },
             _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped: false, parent: parent.clone() },
         };
-        // O `.meta.json` do subagente muda junto com o transcript; relido a cada mudança (a chave
-        // única em `comms_events` evita repetir).
-        let mut sidecar: Vec<crate::comms::CommsEvent> = match (session.agent, &parent) {
-            (AgentKind::ClaudeCode, Some(parent)) => vec![crate::comms::claude_sidecar(&session.path, parent)],
-            _ => Vec::new(),
-        };
+        // Os arquivos ao lado do transcript de um filho (o `.meta.json` do Claude) mudam junto com
+        // ele; relidos a cada mudança (a chave única de `child_of` em `comms_events` evita repetir).
+        let mut sidecar = parent.as_deref().map(|p| crate::comms::sidecar(session.agent, &session.path, p)).unwrap_or_default();
         let mut handle = std::fs::File::open(&session.path)?;
         handle.seek(SeekFrom::Start(file.offset))?;
         let mut pending: Vec<u8> = Vec::new();
