@@ -614,6 +614,18 @@ pub struct UsageRow {
     /// Quanto as tarefas feitas em planos por assinatura custariam pela API (estimado).
     #[serde(default)]
     pub api_equivalent_usd: f64,
+    /// De onde veio a linha: tarefas do av ou sessões locais das CLIs.
+    #[serde(default)]
+    pub source: UsageSource,
+}
+
+/// Origem de uma linha de uso (`GET /api/stats/usage?source=`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageSource {
+    #[default]
+    Task,
+    Session,
 }
 
 /// Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).

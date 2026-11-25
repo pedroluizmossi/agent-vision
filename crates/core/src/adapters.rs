@@ -494,7 +494,7 @@ fn claude_tokens(usage: &serde_json::Value) -> Option<crate::model::TokenUsage> 
 }
 
 /// `rate_limit_info` do Claude: as janelas de `unifiedWindows` ou, sem elas, só a janela principal.
-fn claude_limits(info: &Value) -> Vec<UsageLimit> {
+pub(crate) fn claude_limits(info: &Value) -> Vec<UsageLimit> {
     let limit = |window: &str, v: &Value| UsageLimit {
         window: limit_window(window),
         used_percent: v["utilization"].as_f64().map(|u| (u * 100.0).clamp(0.0, 100.0)),

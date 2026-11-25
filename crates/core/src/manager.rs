@@ -104,6 +104,10 @@ struct Inner {
     usage_limits: Mutex<HashMap<AgentKind, crate::model::AgentLimits>>,
     /// `~/.codex` (ou `CODEX_HOME`), de onde vêm os limites do Codex. Vazio nos testes.
     codex_home: OnceLock<PathBuf>,
+    /// Pastas de histórico das CLIs que o indexador de sessões lê. Vazio nos testes.
+    session_homes: OnceLock<crate::sessions::Homes>,
+    /// Uma passada do indexador por vez.
+    scan_lock: tokio::sync::Mutex<()>,
 }
 
 /// Chave em `settings` dos últimos limites de uso.
@@ -283,6 +287,8 @@ impl Manager {
                 bus_lagged: Default::default(),
                 usage_limits: Mutex::new(usage_limits),
                 codex_home: OnceLock::new(),
+                session_homes: OnceLock::new(),
+                scan_lock: tokio::sync::Mutex::new(()),
             }),
         })
     }
@@ -293,9 +299,178 @@ impl Manager {
         });
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, Limits::from_env())?;
         if let Some(homes) = crate::sessions::Homes::from_env() {
-            manager.set_codex_home(homes.codex);
+            manager.set_codex_home(homes.codex.clone());
+            manager.set_session_homes(homes);
         }
         Ok(manager)
+    }
+
+    /// Pastas de histórico das CLIs que o indexador de sessões lê.
+    pub fn set_session_homes(&self, homes: crate::sessions::Homes) {
+        let _ = self.inner.session_homes.set(homes);
+    }
+
+    /// Lê o que as sessões locais dos projetos ganharam desde a última passada e atualiza os limites
+    /// do plano com o que elas registraram. Passadas simultâneas esperam a que está rodando.
+    pub async fn scan_sessions(&self) -> Result<crate::session_stats::ScanReport> {
+        let Some(homes) = self.inner.session_homes.get().cloned() else {
+            return Ok(Default::default());
+        };
+        let _guard = self.inner.scan_lock.lock().await;
+        let projects: Vec<String> = self.inner.store.list_projects()?.into_iter().map(|p| p.path).collect();
+        let mgr = self.clone();
+        let (report, readings) = tokio::task::spawn_blocking(move || {
+            let store = &mgr.inner.store;
+            let tasks = store.task_session_ids()?;
+            crate::session_stats::scan(store, &homes, projects, &tasks)
+        })
+        .await
+        .map_err(anyhow::Error::from)??;
+        for (agent, reading) in readings {
+            self.merge_limits(agent, reading);
+        }
+        Ok(report)
+    }
+
+    /// Limites lidos numa sessão: só valem se forem mais novos que os guardados, e trocam só as
+    /// janelas que trazem (o Claude grava na sessão só a janela que bloqueou).
+    fn merge_limits(&self, agent: AgentKind, reading: crate::session_stats::LimitReading) {
+        let merged = {
+            let map = self.inner.usage_limits.lock().unwrap();
+            let old = map.get(&agent);
+            if old.is_some_and(|old| old.updated_at >= reading.at) {
+                return;
+            }
+            let mut limits: Vec<_> = old
+                .map(|o| o.limits.iter().filter(|l| !reading.limits.iter().any(|n| n.window == l.window)).cloned().collect())
+                .unwrap_or_default();
+            limits.extend(reading.limits);
+            crate::model::AgentLimits { agent, limits, plan: reading.plan.or_else(|| old.and_then(|o| o.plan.clone())), updated_at: reading.at }
+        };
+        self.store_limits(merged);
+    }
+
+    /// Sessões com o arquivo mexido nos últimos `minutes` minutos.
+    pub fn active_sessions(&self, minutes: u32) -> Result<Vec<crate::session_stats::ActiveSession>> {
+        let since = Utc::now() - chrono::Duration::minutes(minutes.clamp(1, 24 * 60).into());
+        Ok(self.inner.store.recent_session_files(since.timestamp())?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API). O que a CLI gravou
+    /// vale como está; o resto é estimado pelo preço do modelo. Plano por assinatura (o Codex grava o
+    /// plano; para o Claude, ter limites de plano registrados) vira equivalente em API.
+    async fn session_cost(
+        &self,
+        prices: &mut HashMap<(AgentKind, String), Option<crate::model::ModelPrice>>,
+        agent: AgentKind,
+        model: &str,
+        tokens: &crate::model::TokenUsage,
+        cost: f64,
+        has_cost: bool,
+        plan: Option<&str>,
+    ) -> (Option<f64>, bool, Option<f64>) {
+        if has_cost {
+            return (Some(cost), false, None);
+        }
+        let key = (agent, model.to_owned());
+        let price = match prices.get(&key) {
+            Some(price) => *price,
+            None => {
+                let price = if model.is_empty() { None } else { self.model_price(agent, model).await };
+                prices.insert(key, price);
+                price
+            }
+        };
+        let Some(price) = price else { return (None, false, None) };
+        let usd = price.cost(tokens);
+        let subscription = plan.is_some()
+            || (agent == AgentKind::ClaudeCode && self.inner.usage_limits.lock().unwrap().contains_key(&AgentKind::ClaudeCode));
+        if subscription { (None, false, Some(usd)) } else { (Some(usd), true, None) }
+    }
+
+    /// Uso das sessões locais no mesmo formato do das tarefas (`source: session`).
+    pub async fn session_usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        let since = usage_since(days, tz);
+        let rows = self.inner.store.session_usage(since, tz)?;
+        let mut prices = HashMap::new();
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let (spent, _, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
+            out.push(UsageRow {
+                day: row.day,
+                agent: row.agent,
+                model: Some(row.model).filter(|m| !m.is_empty()),
+                cwd: row.cwd,
+                tasks: row.sessions,
+                failed: 0,
+                cost_usd: spent.unwrap_or(0.0),
+                duration_s: row.duration_s,
+                tokens_in: row.tokens.input,
+                tokens_out: row.tokens.output,
+                api_equivalent_usd: api.unwrap_or(0.0),
+                source: crate::model::UsageSource::Session,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Estatísticas das sessões já indexadas; `only` restringe a uma.
+    pub async fn session_stats(&self, only: Option<(AgentKind, &str)>) -> Result<Vec<crate::session_stats::SessionStats>> {
+        let rows = self.inner.store.session_stat_rows(only)?;
+        let mut prices = HashMap::new();
+        type Entry = (crate::session_stats::SessionStats, Vec<(String, u64)>);
+        let mut by_session: HashMap<(AgentKind, String), Entry> = HashMap::new();
+        for row in rows {
+            let (spent, estimated, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
+            let (stats, models) = by_session.entry((row.agent, row.id.clone())).or_insert_with(|| {
+                (
+                    crate::session_stats::SessionStats {
+                        agent: row.agent,
+                        id: row.id.clone(),
+                        models: Vec::new(),
+                        tokens: Default::default(),
+                        cost_usd: None,
+                        cost_estimated: false,
+                        api_equivalent_usd: None,
+                        plan: row.plan.clone(),
+                        messages: 0,
+                        tool_calls: 0,
+                        tool_errors: 0,
+                        first_at: None,
+                        last_at: None,
+                    },
+                    Vec::new(),
+                )
+            });
+            stats.tokens = stats.tokens + row.tokens;
+            if let Some(usd) = spent {
+                stats.cost_usd = Some(stats.cost_usd.unwrap_or(0.0) + usd);
+                stats.cost_estimated |= estimated;
+            }
+            if let Some(usd) = api {
+                stats.api_equivalent_usd = Some(stats.api_equivalent_usd.unwrap_or(0.0) + usd);
+            }
+            stats.messages += row.messages;
+            stats.tool_calls += row.tool_calls;
+            stats.tool_errors += row.tool_errors;
+            stats.first_at = match (stats.first_at, row.first_at) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) };
+            stats.last_at = match (stats.last_at, row.last_at) { (Some(a), Some(b)) => Some(a.max(b)), (a, b) => a.or(b) };
+            if !row.model.is_empty() {
+                models.push((row.model, row.tokens.input + row.tokens.output));
+            }
+        }
+        let mut list: Vec<_> = by_session
+            .into_values()
+            .map(|(mut stats, mut models)| {
+                models.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+                stats.models = models.into_iter().map(|(m, _)| m).collect();
+                stats
+            })
+            .collect();
+        list.sort_by_key(|s| std::cmp::Reverse(s.last_at));
+        Ok(list)
     }
 
     /// Pasta do Codex de onde ler os limites de uso das sessões das tarefas.
@@ -315,7 +490,11 @@ impl Manager {
         if limits.is_empty() {
             return;
         }
-        let entry = crate::model::AgentLimits { agent, limits, plan, updated_at: Utc::now() };
+        self.store_limits(crate::model::AgentLimits { agent, limits, plan, updated_at: Utc::now() });
+    }
+
+    fn store_limits(&self, entry: crate::model::AgentLimits) {
+        let agent = entry.agent;
         let all: Vec<_> = {
             let mut map = self.inner.usage_limits.lock().unwrap();
             if map.get(&agent).is_some_and(|old| old.limits == entry.limits && old.plan == entry.plan) {
@@ -339,15 +518,15 @@ impl Manager {
         if let Some(price) = custom.get(model) {
             return Some(*price);
         }
-        if agent != AgentKind::Codex {
-            return None;
+        let omp = self.models(AgentKind::Omp, false).await.ok();
+        match agent {
+            AgentKind::Codex => omp
+                .and_then(|omp| crate::catalog::codex_price_in(&omp, model))
+                .or_else(|| crate::catalog::builtin_openai_price(model)),
+            AgentKind::ClaudeCode => omp.and_then(|omp| crate::catalog::claude_price_in(&omp, model)),
+            // O Oh My Pi grava o custo; não precisa de preço.
+            AgentKind::Omp => None,
         }
-        if let Ok(omp) = self.models(AgentKind::Omp, false).await
-            && let Some(price) = crate::catalog::codex_price_in(&omp, model)
-        {
-            return Some(price);
-        }
-        crate::catalog::builtin_openai_price(model)
     }
 
     /// Limites, plano e modelo da sessão `thread_id` do Codex (procura nas pastas de hoje e de ontem).
@@ -565,12 +744,8 @@ impl Manager {
 
     /// Uso dos últimos `days` dias (contando hoje) no fuso do cliente.
     pub fn usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
-        let days = days.clamp(1, 366);
-        let offset = chrono::Duration::minutes(tz_offset_minutes.clamp(-14 * 60, 14 * 60).into());
-        let local_today = (Utc::now() + offset).date_naive();
-        let start = local_today - chrono::Days::new(u64::from(days - 1));
-        let since = start.and_hms_opt(0, 0, 0).expect("meia-noite").and_utc() - offset;
-        Ok(self.inner.store.usage(since, tz_offset_minutes.clamp(-14 * 60, 14 * 60))?)
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        Ok(self.inner.store.usage(usage_since(days, tz), tz)?)
     }
 
     /// Contagem por status; `status` e `review` do filtro não se aplicam.
@@ -2688,6 +2863,15 @@ async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> std::result::Result<T, GitError> + Send + 'static,
 ) -> Result<T> {
     Ok(tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)??)
+}
+
+/// Início (UTC) do período de `days` dias locais, contando o de hoje, no fuso `tz` (minutos).
+fn usage_since(days: u32, tz: i32) -> chrono::DateTime<Utc> {
+    let days = days.clamp(1, 366);
+    let offset = chrono::Duration::minutes(tz.into());
+    let local_today = (Utc::now() + offset).date_naive();
+    let start = local_today - chrono::Days::new(u64::from(days - 1));
+    start.and_hms_opt(0, 0, 0).expect("meia-noite").and_utc() - offset
 }
 
 fn env_binaries() -> HashMap<AgentKind, PathBuf> {
