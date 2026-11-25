@@ -32,7 +32,11 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
     { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
   ]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  const usage = vi.spyOn(api, "usage").mockResolvedValue(rows);
+  // Uma linha do período anterior (de 30 a 59 dias atrás) para a comparação.
+  const usage = vi.spyOn(api, "usage").mockResolvedValue([
+    ...rows,
+    { day: today(40), agent: "codex", model: null, cwd: "/tmp/avulso", tasks: 2, failed: 0, cost_usd: 2.5, duration_s: 60 },
+  ]);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -48,12 +52,15 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   const totals = within((await screen.findByText("Custo total")).closest("dl")!);
   await waitFor(() => expect(totals.getByText("US$ 5,00")).toBeTruthy());
   expect(totals.getByText("25%")).toBeTruthy();
-  expect(totals.getByText("12.000 / 800")).toBeTruthy();
+  expect(totals.getByText("12.000 entrada · 800 saída")).toBeTruthy();
+  // US$ 5,00 contra US$ 2,50 nos 30 dias anteriores; 4 tarefas contra 2.
+  expect(totals.getAllByText("↑ 100% vs. 30 dias anteriores")).toHaveLength(2);
   const calendar = screen.getByRole("img", { name: /^Calendário de atividade; dia mais cheio / });
   const cells = calendar.querySelectorAll("[data-level]");
-  expect(cells.length).toBeGreaterThanOrEqual(7);
+  expect(cells.length).toBe(365);
   expect(calendar.querySelector('[data-level="4"]')).toBeTruthy();
-  expect(usage).toHaveBeenCalledWith(30);
+  // Um ano numa consulta só: período, período anterior e calendário.
+  expect(usage).toHaveBeenCalledWith(365);
 
   const table = within(screen.getByRole("table"));
   expect(table.getByText("meu app")).toBeTruthy();
@@ -69,7 +76,8 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
     const result = await agent.act({ steps: [{ ref: "Período", action: "setValue", args: ["7 dias"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   });
-  await waitFor(() => expect(usage).toHaveBeenCalledWith(7));
+  await waitFor(() => expect(screen.getAllByRole("listitem", { name: /US\$/ })).toHaveLength(7));
+  expect(usage).toHaveBeenCalledTimes(1);
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ period: 7, group: "agent" });
 });
 
@@ -212,4 +220,117 @@ test("a tela de uso mostra os limites do plano e o equivalente em API das assina
   const codex = within(await limits.findByRole("listitem", { name: "Codex" }));
   expect(codex.getByText("plano plus")).toBeTruthy();
   expect(codex.getByRole("meter", { name: "Semanal" }).getAttribute("aria-valuenow")).toBe("62");
+});
+
+function mockBase() {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([
+    { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
+  ]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+}
+
+function renderUsage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  return router;
+}
+
+test("a legenda esconde uma série do gráfico e a tabela ordena e leva às tarefas do grupo", async () => {
+  mockBase();
+  vi.spyOn(api, "usage").mockResolvedValue(rows);
+  const router = renderUsage();
+  const legend = within(await screen.findByRole("list", { name: "Legenda" }));
+  const avulso = legend.getByRole("button", { name: "Fora de projetos" });
+  expect(avulso.getAttribute("aria-pressed")).toBe("true");
+  // Ontem só teve a tarefa fora de projetos (US$ 0,50); escondida, o dia fica zerado.
+  const yesterday = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" }).format(new Date(`${today(1)}T12:00:00`));
+  expect(screen.getByRole("listitem", { name: new RegExp(`^${yesterday}: US\\$\\s0,50$`) })).toBeTruthy();
+  fireEvent.click(avulso);
+  expect(avulso.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByRole("listitem", { name: new RegExp(`^${yesterday}: US\\$\\s0,00$`) })).toBeTruthy();
+
+  const table = screen.getByRole("table");
+  const names = () => within(table).getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
+  expect(names()).toEqual(["meu app", "Fora de projetos"]);
+  fireEvent.click(within(table).getByRole("button", { name: "Custo" }));
+  expect(within(table).getByRole("columnheader", { name: "Custo" }).getAttribute("aria-sort")).toBe("descending");
+  fireEvent.click(within(table).getByRole("button", { name: "Custo" }));
+  expect(names()).toEqual(["Fora de projetos", "meu app"]);
+
+  fireEvent.click(within(table).getByRole("link", { name: "1" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"));
+  expect(router.state.location.search).toMatchObject({ project: "p1", status: "failed", period: "month" });
+});
+
+test("nas sessões a tela de uso esconde a taxa de falha e marca o custo estimado", async () => {
+  mockBase();
+  vi.spyOn(api, "usage").mockResolvedValue([
+    { day: today(), agent: "codex", model: "gpt-5", cwd: "/projetos/meu app", tasks: 2, failed: 0, cost_usd: 1.5, duration_s: 600, estimated_usd: 1.5, source: "session" },
+  ]);
+  const costliest = vi.spyOn(api, "costliestTasks").mockResolvedValue([]);
+  const stat = {
+    agent: "claude_code" as const, models: ["opus"], tokens: { input: 0, output: 0 }, cost_usd: null, cost_estimated: false,
+    plan: "max", messages: 1, tool_calls: 0, tool_errors: 0, first_at: new Date().toISOString(), last_at: new Date().toISOString(),
+  };
+  vi.spyOn(api, "sessionStats").mockResolvedValue([
+    { ...stat, id: "s1", api_equivalent_usd: 12 },
+    { ...stat, id: "s2", api_equivalent_usd: 3 },
+    // Sem uso no período: fica de fora.
+    { ...stat, id: "s3", api_equivalent_usd: 99, last_at: "2020-01-01T00:00:00Z" },
+  ]);
+  vi.spyOn(api, "sessions").mockResolvedValue({
+    sessions: [{ id: "s1", agent: "claude_code", title: "migrar o banco", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    unreadable: 0,
+  });
+  const tools = vi.spyOn(api, "toolUsage").mockResolvedValue([{ agent: "claude_code", tool: "Bash", calls: 40, tasks: 3 }]);
+  localStorage.setItem("av.usage", JSON.stringify({ source: "sessions" }));
+  renderUsage();
+  const totals = within((await screen.findByText("Custo total")).closest("dl")!);
+  await waitFor(() => expect(totals.getByText("~US$ 1,50")).toBeTruthy());
+  expect(totals.getByText("US$ 1,50 estimado pelo preço do modelo")).toBeTruthy();
+  expect(totals.queryByText("Taxa de falha")).toBeNull();
+  expect(within(screen.getByRole("table")).queryByRole("columnheader", { name: "Falhas" })).toBeNull();
+  // Sessões não viram tarefas: sem link para a tabela de tarefas.
+  expect(within(screen.getByRole("table")).queryByRole("link")).toBeNull();
+  expect(costliest).not.toHaveBeenCalled();
+  // As sessões mais caras do período, com link para a sessão e o título da lista de sessões.
+  const top = within(await screen.findByRole("region", { name: "Sessões mais caras" }));
+  const links = await top.findAllByRole("link");
+  expect(links.map((l) => l.textContent)).toEqual(["migrar o banco", "Sessão sem título"]);
+  expect(links[0].getAttribute("href")).toContain("/sessions/claude_code/s1");
+  expect(top.getByText("~US$ 12,00")).toBeTruthy();
+  // As ferramentas também seguem a origem: nas sessões, a contagem é de sessões.
+  const claude = within(await screen.findByRole("region", { name: "Ferramentas do Claude Code" }));
+  expect(claude.getByText("40 chamadas em 3 sessões")).toBeTruthy();
+  expect(tools).toHaveBeenCalledWith(30, "sessions");
+});
+
+test("a tela de uso mostra a atividade por hora e as tarefas mais caras", async () => {
+  mockBase();
+  vi.spyOn(api, "usage").mockResolvedValue(rows);
+  const hours = vi.spyOn(api, "hourActivity").mockResolvedValue([
+    { weekday: 1, hour: 9, count: 4 },
+    { weekday: 3, hour: 22, count: 1 },
+  ]);
+  vi.spyOn(api, "costliestTasks").mockResolvedValue([
+    { id: "t1", agent: "claude_code", prompt: "refatorar o login\ncom detalhes", cwd: "/projetos/meu app", status: "completed", created_at: new Date().toISOString(), cost_usd: 3.25 },
+    { id: "t2", agent: "codex", prompt: "corrigir testes", cwd: "/projetos/meu app", status: "completed", created_at: new Date().toISOString(), cost_usd: 0, api_equivalent_usd: 2 },
+  ] as never);
+  renderUsage();
+  const heatmap = await screen.findByRole("img", { name: /^Horário mais cheio: seg\.? às 9h \(4 tarefas\)$/ });
+  expect(heatmap.querySelectorAll("[data-level]")).toHaveLength(7 * 24);
+  expect(hours).toHaveBeenCalledWith(30, "tasks");
+  const top = within(screen.getByRole("region", { name: "Tarefas mais caras" }));
+  expect(top.getByRole("link", { name: "refatorar o login" }).getAttribute("href")).toContain("/tasks/t1");
+  expect(top.getByText("US$ 3,25")).toBeTruthy();
+  expect(top.getByText("~US$ 2,00")).toBeTruthy();
 });

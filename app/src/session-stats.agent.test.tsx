@@ -72,7 +72,7 @@ test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as 
 
   const totals = within((await screen.findByText("Custo total")).closest("dl")!);
   await waitFor(() => expect(totals.getByText("US$ 4,50")).toBeTruthy());
-  expect(usage).toHaveBeenCalledWith(30);
+  expect(usage).toHaveBeenCalledWith(365);
   // A lateral tem o próprio "Atualizar sessões"; o da tela de uso fica no cabeçalho dela.
   const view = within(screen.getByRole("heading", { name: "Uso e custo" }).closest("section")!);
   expect(view.queryByRole("button", { name: "Atualizar sessões" })).toBeNull();
@@ -82,7 +82,7 @@ test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as 
     expect(result.ok, result.error?.message).toBe(true);
   });
   await waitFor(() => expect(totals.getByText("US$ 1,25")).toBeTruthy());
-  expect(usage).toHaveBeenCalledWith(30, "sessions");
+  expect(usage).toHaveBeenCalledWith(365, "sessions");
   expect(totals.getByText("Sessões")).toBeTruthy();
   expect(totals.getByText("~US$ 7,00")).toBeTruthy();
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ source: "sessions" });
@@ -97,7 +97,7 @@ test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as 
     expect(result.ok, result.error?.message).toBe(true);
   });
   await waitFor(() => expect(totals.getByText("US$ 5,75")).toBeTruthy());
-  expect(usage).toHaveBeenCalledWith(30, "all");
+  expect(usage).toHaveBeenCalledWith(365, "all");
   expect(totals.getByText("Tarefas e sessões")).toBeTruthy();
 });
 

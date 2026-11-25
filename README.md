@@ -258,14 +258,23 @@ O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, u
 tarefa rodando ou na fila com as últimas mensagens, ferramentas e erros do agent, atualizados pelo
 WebSocket, mais tempo e custo. Dá para esconder as subtarefas (a escolha fica em `av.live.subtasks`).
 
-A tela **Uso** (`#/usage`, no cabeçalho) mostra custo, número de tarefas, taxa de falha e tempo
-de execução dos últimos 7, 30 ou 90 dias, com um gráfico por dia empilhado por projeto, agent ou
-modelo (os cinco maiores; o resto vira "Outros") e uma tabela com a média por tarefa. **Baixar
+A tela **Uso** (`#/usage`, no cabeçalho) mostra custo, número de tarefas, taxa de falha (só com
+tarefas), tokens e tempo de execução dos últimos 7, 30 ou 90 dias, cada um com a variação contra o
+período anterior de mesmo tamanho. O custo calculado pelo preço do modelo aparece com `~` e a parte
+estimada embaixo. O teto diário e os limites do plano ficam lado a lado. O gráfico por dia, com
+**Agrupar por** e **Métrica** (custo, tarefas, tokens, horas ou equivalente em API) no próprio
+cartão, empilha por projeto, agent ou modelo (os cinco maiores; o resto vira "Outros"), com a linha
+da média, a do teto diário quando cabe na escala e uma dica com a divisão de cada dia; clicar na
+legenda esconde ou mostra uma série, e passar o mouse destaca a série no gráfico e na tabela. A
+tabela ordena por qualquer coluna (tarefas, falhas, custo, média, tokens, horas, equivalente em API
+e a fatia da métrica) e cada grupo leva à tela de tarefas filtrada (as falhas, às que falharam).
+Embaixo ficam o calendário do último ano, o mapa de **Atividade por hora** (dia da semana × hora
+local), as **Tarefas mais caras** do período e as ferramentas mais usadas. **Baixar
 CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` do período escolhido: **Por dia** (dia × grupo atual,
 com tarefas, falhas, custo em dólares e horas) ou **Detalhado** (as linhas do daemon, com o projeto
 ao lado da pasta). O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em
 inglês) e pode ser trocado no próprio menu. Período, agrupamento, métrica e separador ficam no
-navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas. As três CLIs informam os tokens; os de entrada (incluindo cache) e de saída são somados por tarefa e aparecem na tela da tarefa e no total do Uso. O Codex não informa custo: no fim de cada turno o daemon estima pelos tokens (separando a entrada lida do cache) e pelo preço do modelo, que vem do catálogo do Oh My Pi ou, sem ele, de uma tabela embutida com os preços Standard da OpenAI. Num plano por assinatura (a sessão do Codex informa o plano), a estimativa aparece como **Equivalente em API** e não conta como gasto nem para os tetos; com chave de API, ela entra no custo marcada como estimada (`~US$`). Modelos sem preço conhecido ficam sem estimativa. A tela de Uso também mostra os **Limites do plano**. Abaixo do gráfico, o **calendário de atividade** mostra uma coluna por semana (segunda a domingo), com a cor de cada dia pelo custo ou pelo número de tarefas.
+navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas ou sessões, conforme a origem escolhida (os nomes do Codex nas sessões são trocados pelos das tarefas: `exec` vira `shell` e `apply_patch` vira `file_change`). No agrupamento por modelo, uma tarefa enviada sem modelo conta pelo modelo que a CLI disse ter usado (`model_used` da tarefa; nas antigas, o do início da sessão), como as sessões locais. As três CLIs informam os tokens; os de entrada (incluindo cache) e de saída são somados por tarefa e aparecem na tela da tarefa e no total do Uso. O Codex não informa custo: no fim de cada turno o daemon estima pelos tokens (separando a entrada lida do cache) e pelo preço do modelo, que vem do catálogo do Oh My Pi ou, sem ele, de uma tabela embutida com os preços Standard da OpenAI. Num plano por assinatura (a sessão do Codex informa o plano), a estimativa aparece como **Equivalente em API** e não conta como gasto nem para os tetos; com chave de API, ela entra no custo marcada como estimada (`~US$`). Modelos sem preço conhecido ficam sem estimativa. A tela de Uso também mostra os **Limites do plano**. O **calendário de atividade** cobre sempre o último ano, com uma coluna por semana (segunda a domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
 e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,
@@ -732,9 +741,11 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/templates/{id}/duplicate` | cria uma cópia do modelo com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve |
 | GET    | `/search?q=&limit=&project=` | busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003` |
 | GET    | `/stats/presets?days=30`   | `[{preset_id, tasks, failed, cost_usd}]` das tarefas enviadas com cada preset (aparece na lista de presets) |
-| GET    | `/stats/tools?days=`       | ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` |
+| GET    | `/stats/tools?days=&source=` | ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]`; `source` como em `/stats/usage` (nas sessões, `tasks` conta sessões) |
+| GET    | `/stats/hours?days=&tz_offset=&source=` | atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela (`source` como em `/stats/usage`) |
+| GET    | `/stats/top-tasks?days=&tz_offset=&limit=` | as tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50 |
 | GET    | `/stats/estimate?agent=&model=&preset_id=&project=` | custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, duration_p50_s, duration_p90_s, success_rate}`. Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id` |
-| GET    | `/stats/usage?days=&tz_offset=&source=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, source}`. `days` padrão 30, máximo 366. `source`: `tasks` (padrão), `sessions` (sessões locais; `tasks` conta sessões) ou `all` |
+| GET    | `/stats/usage?days=&tz_offset=&source=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source}` (`estimated_usd`: parte de `cost_usd` calculada pelo preço do modelo). `days` padrão 30, máximo 366. `source`: `tasks` (padrão), `sessions` (sessões locais; `tasks` conta sessões) ou `all` |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?, auto_retry?, review_with?, criteria?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | POST   | `/tasks/{id}/source/comment` | comenta `{body}` na issue/work item de onde a tarefa saiu (`gh`/`az`) |

@@ -233,6 +233,8 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/worktrees", get(worktrees))
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/stats/tools", get(tool_stats))
+        .route("/api/stats/hours", get(hour_stats))
+        .route("/api/stats/top-tasks", get(top_task_stats))
         .route("/api/stats/presets", get(preset_stats))
         .route("/api/stats/estimate", get(estimate_stats))
         .route("/api/limits", get(usage_limits))
@@ -542,13 +544,43 @@ struct UsageQuery {
     /// Minutos do fuso do cliente em relação ao UTC (UTC-3 = -180).
     #[serde(default)]
     tz_offset: i32,
-    /// `tasks` (padrão), `sessions` ou `all`; só `GET /api/stats/usage` usa.
+    /// `tasks` (padrão), `sessions` ou `all`; `GET /api/stats/usage` e `/hours` usam.
     #[serde(default)]
     source: Option<String>,
+    /// Quantas linhas (`GET /api/stats/top-tasks`; padrão 5, máximo 50).
+    limit: Option<usize>,
+}
+
+/// Quais origens a query pede: (tarefas, sessões); `None` numa origem desconhecida.
+fn usage_sources(source: Option<&str>) -> Option<(bool, bool)> {
+    match source.unwrap_or("tasks") {
+        "tasks" => Some((true, false)),
+        "sessions" => Some((false, true)),
+        "all" => Some((true, true)),
+        _ => None,
+    }
+}
+
+fn unknown_source(source: Option<&str>) -> Response {
+    error(StatusCode::BAD_REQUEST, &format!("origem desconhecida: {} (use tasks, sessions ou all)", source.unwrap_or_default()))
+}
+
+async fn hour_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
+    let Some((tasks, sessions)) = usage_sources(q.source.as_deref()) else {
+        return unknown_source(q.source.as_deref());
+    };
+    respond(blocking(&s.manager, move |m| m.hour_activity(q.days.unwrap_or(30), q.tz_offset, tasks, sessions)).await)
+}
+
+async fn top_task_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.costliest_tasks(q.days.unwrap_or(30), q.tz_offset, q.limit.unwrap_or(5))).await)
 }
 
 async fn tool_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
-    respond(blocking(&s.manager, move |m| m.tool_usage(q.days.unwrap_or(30))).await)
+    let Some((tasks, sessions)) = usage_sources(q.source.as_deref()) else {
+        return unknown_source(q.source.as_deref());
+    };
+    respond(blocking(&s.manager, move |m| m.tool_usage(q.days.unwrap_or(30), tasks, sessions)).await)
 }
 
 async fn preset_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
@@ -557,11 +589,8 @@ async fn preset_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) ->
 
 async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Response {
     let days = q.days.unwrap_or(30);
-    let (tasks, sessions) = match q.source.as_deref().unwrap_or("tasks") {
-        "tasks" => (true, false),
-        "sessions" => (false, true),
-        "all" => (true, true),
-        other => return error(StatusCode::BAD_REQUEST, &format!("origem desconhecida: {other} (use tasks, sessions ou all)")),
+    let Some((tasks, sessions)) = usage_sources(q.source.as_deref()) else {
+        return unknown_source(q.source.as_deref());
     };
     let mut rows = Vec::new();
     if tasks {
@@ -1519,6 +1548,11 @@ mod tests {
         assert_eq!(call(&app, Method::GET, "/api/sessions/codex/x/stats", None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7&source=all", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/tools?source=x", None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::GET, "/api/stats/hours?days=7&source=all", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/stats/hours?source=x", None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::GET, "/api/stats/top-tasks?days=30&limit=3", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/presets?days=30", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/tasks/export.csv?sep=;", None).await.0, StatusCode::OK);
         assert_eq!(call(&app, Method::GET, "/api/tasks/export.csv?sep=x", None).await.0, StatusCode::BAD_REQUEST);

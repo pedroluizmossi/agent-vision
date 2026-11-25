@@ -357,9 +357,11 @@ impl Manager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API). O que a CLI gravou
-    /// vale como está; o resto é estimado pelo preço do modelo. Plano por assinatura (o Codex grava o
-    /// plano; para o Claude, ter limites de plano registrados) vira equivalente em API.
+    /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API). O custo que o Oh My Pi
+    /// grava é o preço de lista dos tokens, calculado mesmo com login por assinatura (OAuth), então vale
+    /// como equivalente em API, não como gasto. O resto é estimado pelo preço do modelo; num plano por
+    /// assinatura (o Codex grava o plano; para o Claude, ter limites de plano registrados) também vira
+    /// equivalente em API.
     async fn session_cost(
         &self,
         prices: &mut HashMap<(AgentKind, String), Option<crate::model::ModelPrice>>,
@@ -371,7 +373,7 @@ impl Manager {
         plan: Option<&str>,
     ) -> (Option<f64>, bool, Option<f64>) {
         if has_cost {
-            return (Some(cost), false, None);
+            return (None, false, Some(cost));
         }
         let key = (agent, model.to_owned());
         let price = match prices.get(&key) {
@@ -384,9 +386,19 @@ impl Manager {
         };
         let Some(price) = price else { return (None, false, None) };
         let usd = price.cost(tokens);
-        let subscription = plan.is_some()
-            || (agent == AgentKind::ClaudeCode && self.inner.usage_limits.lock().unwrap().contains_key(&AgentKind::ClaudeCode));
+        let subscription = plan.is_some() || self.reported_cost_is_list_price(agent);
         if subscription { (None, false, Some(usd)) } else { (Some(usd), true, None) }
+    }
+
+    /// O custo que a CLI do `agent` informa é só o preço de lista dos tokens, não o que foi cobrado:
+    /// o Oh My Pi calcula sempre assim, e o Claude Code também no plano por assinatura (que se
+    /// reconhece por ter limites de plano registrados). O Codex não informa custo.
+    fn reported_cost_is_list_price(&self, agent: AgentKind) -> bool {
+        match agent {
+            AgentKind::Omp => true,
+            AgentKind::ClaudeCode => self.inner.usage_limits.lock().unwrap().contains_key(&AgentKind::ClaudeCode),
+            AgentKind::Codex => false,
+        }
     }
 
     /// Uso das sessões locais no mesmo formato do das tarefas (`source: session`).
@@ -397,7 +409,7 @@ impl Manager {
         let mut prices = HashMap::new();
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let (spent, _, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
+            let (spent, estimated, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
             out.push(UsageRow {
                 day: row.day,
                 agent: row.agent,
@@ -410,6 +422,7 @@ impl Manager {
                 tokens_in: row.tokens.input,
                 tokens_out: row.tokens.output,
                 api_equivalent_usd: api.unwrap_or(0.0),
+                estimated_usd: if estimated { spent.unwrap_or(0.0) } else { 0.0 },
                 source: crate::model::UsageSource::Session,
             });
         }
@@ -714,9 +727,27 @@ impl Manager {
     }
 
     /// Ferramentas mais chamadas por agent nos últimos `days` dias.
-    pub fn tool_usage(&self, days: u32) -> Result<Vec<crate::model::ToolUsage>> {
+    /// Ferramentas mais chamadas por agent nos últimos `days` dias, nas tarefas e/ou nas sessões locais.
+    /// Com as duas origens, soma por (agent, ferramenta); `tasks` passa a contar tarefas e sessões.
+    pub fn tool_usage(&self, days: u32, tasks: bool, sessions: bool) -> Result<Vec<crate::model::ToolUsage>> {
         let since = Utc::now() - chrono::Duration::days(i64::from(days.clamp(1, 366)));
-        Ok(self.inner.store.tool_usage(since, 200)?)
+        let mut rows = Vec::new();
+        if tasks {
+            rows.extend(self.inner.store.tool_usage(since, 200)?);
+        }
+        if sessions {
+            rows.extend(self.inner.store.session_tool_usage(since, 200)?);
+        }
+        let mut sum: HashMap<(AgentKind, String), crate::model::ToolUsage> = HashMap::new();
+        for row in rows {
+            let entry = sum.entry((row.agent, row.tool.clone())).or_insert(crate::model::ToolUsage { calls: 0, tasks: 0, ..row.clone() });
+            entry.calls += row.calls;
+            entry.tasks += row.tasks;
+        }
+        let mut out: Vec<_> = sum.into_values().collect();
+        out.sort_by(|a, b| b.calls.cmp(&a.calls).then_with(|| a.tool.cmp(&b.tool)));
+        out.truncate(200);
+        Ok(out)
     }
 
     /// O projeto mais específico que contém a pasta.
@@ -737,12 +768,12 @@ impl Manager {
         Ok(self.inner.store.preset_usage(since)?)
     }
 
-    /// Gasto das últimas 24 h dentro da pasta do projeto.
+    /// Consumo (gasto mais equivalente em API) das últimas 24 h dentro da pasta do projeto.
     pub fn project_spent_last_day(&self, project: &Project) -> Result<f64> {
         Ok(self.inner.store.cost_since_in(Utc::now() - chrono::Duration::hours(24), &project.path)?)
     }
 
-    /// Gasto somado das tarefas criadas nas últimas 24 horas.
+    /// Consumo (gasto mais equivalente em API) das tarefas criadas nas últimas 24 horas.
     pub fn spent_last_day(&self) -> Result<f64> {
         Ok(self.inner.store.cost_since(Utc::now() - chrono::Duration::hours(24))?)
     }
@@ -751,6 +782,30 @@ impl Manager {
     pub fn usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
         let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
         Ok(self.inner.store.usage(usage_since(days, tz), tz)?)
+    }
+
+    /// Atividade por dia da semana e hora local nos últimos `days` dias, das tarefas e/ou das sessões.
+    pub fn hour_activity(&self, days: u32, tz_offset_minutes: i32, tasks: bool, sessions: bool) -> Result<Vec<crate::model::HourActivity>> {
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        let since = usage_since(days, tz);
+        let mut sum: std::collections::BTreeMap<(u8, u8), u64> = Default::default();
+        let mut rows = Vec::new();
+        if tasks {
+            rows.extend(self.inner.store.task_hours(since, tz)?);
+        }
+        if sessions {
+            rows.extend(self.inner.store.session_hours(since, tz)?);
+        }
+        for row in rows {
+            *sum.entry((row.weekday, row.hour)).or_default() += row.count;
+        }
+        Ok(sum.into_iter().map(|((weekday, hour), count)| crate::model::HourActivity { weekday, hour, count }).collect())
+    }
+
+    /// As `limit` tarefas mais caras dos últimos `days` dias (no fuso do cliente).
+    pub fn costliest_tasks(&self, days: u32, tz_offset_minutes: i32, limit: usize) -> Result<Vec<Task>> {
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        Ok(self.inner.store.costliest_tasks(usage_since(days, tz), limit.clamp(1, 50))?)
     }
 
     /// Contagem por status; `status` e `review` do filtro não se aplicam.
@@ -1065,7 +1120,7 @@ impl Manager {
                 limits.max_active
             )));
         }
-        let spent: f64 = tree.iter().filter_map(|t| t.cost_usd).sum();
+        let spent: f64 = tree.iter().map(Task::consumed_usd).sum();
         if let Some(max) = limits.max_cost.filter(|max| spent >= *max) {
             return Err(ManagerError::Invalid(format!(
                 "a árvore já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"
@@ -1882,7 +1937,7 @@ impl Manager {
             ManagerError::Invalid("a tarefa não registrou sessão; não há como continuar".into())
         })?;
         let program = self.program_for(task.spec.agent)?;
-        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.cost_usd.unwrap_or(0.0) >= *max) {
+        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
             return Err(ManagerError::Invalid(format!(
                 "a tarefa já atingiu o teto de custo de US$ {max:.2}"
             )));
@@ -2171,6 +2226,7 @@ impl Manager {
             cost_usd: None,
             cost_estimated: false,
             api_equivalent_usd: None,
+            model_used: None,
             summary: None,
             retry_of,
             turns: 1,
@@ -2190,7 +2246,7 @@ impl Manager {
 
     fn start(&self, task: Task, program: PathBuf, mut turn: Turn, seq: u64) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
-        turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.cost_usd.unwrap_or(0.0)).max(0.0));
+        turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0));
         self.inner.store.save_task(&task)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
@@ -2523,6 +2579,10 @@ impl Runner {
         if let Some(limits) = info.limits {
             self.mgr.record_limits(AgentKind::Codex, limits, info.plan.clone());
         }
+        if let Some(model) = info.model.as_ref().filter(|m| !m.trim().is_empty()) {
+            self.task.model_used = Some(model.clone());
+            self.save();
+        }
         let Some(tokens) = tokens.filter(|_| !reported) else { return };
         let model = self.task.spec.model.clone().filter(|m| !m.trim().is_empty()).or(info.model);
         let Some(model) = model else { return };
@@ -2701,11 +2761,17 @@ impl Runner {
         }
         let mut changed = false;
         match &kind {
-            EventKind::SessionStarted { session_id, .. } => {
+            EventKind::SessionStarted { session_id, model } => {
                 self.task.session_id = Some(session_id.clone());
+                if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
+                    self.task.model_used = Some(model.clone());
+                }
                 changed = true;
             }
-            EventKind::Result { text, cost_usd, tokens, .. } => {
+            EventKind::Result { text, cost_usd, tokens, model, .. } => {
+                if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
+                    self.task.model_used = Some(model.clone());
+                }
                 if let Some(turn) = tokens {
                     self.turn_tokens = Some(self.turn_tokens.unwrap_or_default() + *turn);
                 }
@@ -2719,9 +2785,14 @@ impl Runner {
                     let sum = self.task.tokens.unwrap_or_default();
                     self.task.tokens = Some(sum + *turn);
                 }
-                // Cada turno é um processo novo e reporta o próprio custo.
+                // Cada turno é um processo novo e reporta o próprio custo. Quando ele é só o preço de
+                // lista (assinatura), vai para o equivalente em API e não conta como gasto.
                 if let Some(c) = cost_usd {
-                    self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + c);
+                    if self.mgr.reported_cost_is_list_price(self.task.spec.agent) {
+                        self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + c);
+                    } else {
+                        self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + c);
+                    }
                 }
                 changed = true;
             }

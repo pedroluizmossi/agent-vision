@@ -1,5 +1,4 @@
-import { useMemo } from "react";
-import { calendarWeeks } from "@/lib/usage-calendar";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import {
@@ -10,23 +9,30 @@ import { ChartColumnIcon, DownloadIcon, ListIcon, RefreshCwIcon, TableIcon } fro
 import type { Project, UsageRow } from "@/api";
 import { useProjects, useSystem, useUsage } from "@/lib/daemon";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack } from "@ui-sdk/react/meter";
-import { count, cost, money } from "@/lib/format";
+import { count, money } from "@/lib/format";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useScanSessions } from "@/lib/sessions";
 import {
   DEFAULT_MODEL,
   NO_PROJECT,
   OTHER,
+  USAGE_FETCH_DAYS,
   USAGE_GROUPS,
   USAGE_METRICS,
   USAGE_PERIODS,
   USAGE_SOURCES,
+  change,
+  dailyTotals,
+  rowsInPeriod,
+  sumUsage,
   summarizeUsage,
   type UsageGroup,
   type UsageMetric,
   type UsagePeriod,
   type UsageSource,
+  type UsageTotals,
 } from "@/lib/usage";
+import { changeText, compact, formatMetric, hoursText } from "@/lib/usage-format";
 import {
   CSV_SEPARATORS,
   csvFileName,
@@ -36,8 +42,13 @@ import {
   type CsvSeparator,
 } from "@/lib/usage-csv";
 import { cx } from "@/lib/cx";
+import { CostliestTasks } from "./CostliestTasks";
+import { HourHeatmap } from "./HourHeatmap";
 import { ToolUsagePanel } from "./ToolUsagePanel";
+import { UsageCalendar } from "./UsageCalendar";
+import { UsageChart } from "./UsageChart";
 import { UsageLimitsPanel } from "./UsageLimits";
+import { UsageTable } from "./UsageTable";
 import i18n from "@/lib/i18n";
 
 type UsagePrefs = {
@@ -48,6 +59,7 @@ type UsagePrefs = {
   csvSeparator?: CsvSeparator;
 };
 const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "cost", source: "tasks" };
+const EMPTY: UsageRow[] = [];
 
 function validPrefs(value: Partial<UsagePrefs>): UsagePrefs {
   return {
@@ -63,27 +75,50 @@ export function UsageView() {
   const { t } = useTranslation();
   const [saved, setSaved] = usePersistentState<Partial<UsagePrefs>>("av.usage", DEFAULT_PREFS);
   const prefs = validPrefs(saved ?? {});
-  const set = (patch: Partial<UsagePrefs>) => setSaved({ ...prefs, ...patch });
-  const usage = useUsage(prefs.period, prefs.source);
+  // Séries escondidas e em destaque pela legenda; valem para o agrupamento atual.
+  const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
+  const [focus, setFocus] = useState<number | null>(null);
+  const set = (patch: Partial<UsagePrefs>) => {
+    if (patch.group !== undefined || patch.source !== undefined || patch.period !== undefined || patch.metric !== undefined) {
+      setHidden(new Set());
+    }
+    setSaved({ ...prefs, ...patch });
+  };
+  // Um ano de uma vez: o período, o anterior (para comparar) e o calendário saem da mesma consulta.
+  const usage = useUsage(USAGE_FETCH_DAYS, prefs.source);
   const scan = useScanSessions();
   // Nas sessões, a contagem é de sessões ativas no dia; com as duas origens, soma tudo.
   const countLabel = t(`usage.count.${prefs.source}`);
+  const sessionsOnly = prefs.source === "sessions";
   const system = useSystem(true).data;
   const dailyMax = system?.limits.max_daily_cost ?? null;
   const spent = system?.spent_last_day ?? 0;
   const projects = useProjects().data ?? [];
-  const summary = useMemo(
-    () => summarizeUsage(usage.data ?? [], projects, prefs.group, prefs.metric, prefs.period, new Date()),
-    [usage.data, projects, prefs.group, prefs.metric, prefs.period],
-  );
+  const all = usage.data ?? EMPTY;
+  const { current, previous, summary, calendar } = useMemo(() => {
+    const today = new Date();
+    const current = rowsInPeriod(all, prefs.period, today);
+    return {
+      current,
+      previous: sumUsage(rowsInPeriod(all, prefs.period, today, 1)),
+      summary: summarizeUsage(current, projects, prefs.group, prefs.metric, prefs.period, today),
+      calendar: dailyTotals(all, prefs.metric, USAGE_FETCH_DAYS, today),
+    };
+  }, [all, projects, prefs.group, prefs.metric, prefs.period]);
   const label = (key: string, text: string) =>
     key === OTHER ? t("usage.other") : key === NO_PROJECT ? t("usage.noProject") : key === DEFAULT_MODEL ? t("usage.defaultModel") : text;
-  const metricText = (value: number) => (prefs.metric === "cost" ? money(value) : count(value));
-  const max = Math.max(0, ...summary.days.map((d) => d.total));
+  const metricText = (value: number) => formatMetric(value, prefs.metric, t);
   const { totals } = summary;
   const dayFormat = new Intl.DateTimeFormat(i18n.resolvedLanguage, { day: "numeric", month: "short" });
   const dayLabel = (day: string) => dayFormat.format(new Date(`${day}T12:00:00`));
-  const hours = totals.duration / 3600;
+  const vs = (now: number, before: number) => changeText(change(now, before));
+  const failureRate = (x: UsageTotals) => (x.tasks ? x.failed / x.tasks : 0);
+  const tokens = (x: UsageTotals) => x.tokensIn + x.tokensOut;
+  const toggle = (series: number) => setHidden((old) => {
+    const next = new Set(old);
+    if (!next.delete(series)) next.add(series);
+    return next;
+  });
 
   return (
     <section className="flex min-h-0 flex-col gap-6 overflow-y-auto px-4 py-6 md:px-8">
@@ -106,13 +141,7 @@ export function UsageView() {
           <Segmented label={t("usage.period")} value={String(prefs.period)}
             options={USAGE_PERIODS.map((p) => [String(p), t("usage.days", { count: p })])}
             onChange={(v) => set({ period: Number(v) as UsagePeriod })} />
-          <Segmented label={t("usage.groupBy")} value={prefs.group}
-            options={USAGE_GROUPS.map((g) => [g, t(`usage.group.${g}`)])}
-            onChange={(v) => set({ group: v as UsageGroup })} />
-          <Segmented label={t("usage.metric")} value={prefs.metric}
-            options={USAGE_METRICS.map((m) => [m, t(`usage.metric.${m}`)])}
-            onChange={(v) => set({ metric: v as UsageMetric })} />
-          <CsvMenu rows={usage.data ?? []} projects={projects} group={prefs.group} period={prefs.period} label={label}
+          <CsvMenu rows={current} projects={projects} group={prefs.group} period={prefs.period} label={label}
             separator={prefs.csvSeparator ?? defaultCsvSeparator(i18n.resolvedLanguage)}
             onSeparatorChange={(csvSeparator) => set({ csvSeparator })} />
         </div>
@@ -121,110 +150,96 @@ export function UsageView() {
       {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
       {scan.isError && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}
 
-      {dailyMax != null && (
-        <Meter value={Math.min(spent, dailyMax)} max={dailyMax} format={{ style: "currency", currency: "USD" }} className="flex max-w-md flex-col gap-1">
-          <span className="flex justify-between text-sm">
-            <MeterLabel>{t("usage.dailyCap")}</MeterLabel>
-            <span className={cx("tabular-nums", spent >= dailyMax && "text-failed")}>
-              {t("usage.dailyCapValue", { spent: money(spent), max: money(dailyMax) })}
-            </span>
-          </span>
-          <MeterTrack className="bg-muted h-2 overflow-hidden rounded-pill">
-            <MeterIndicator className={cx("h-full", spent >= dailyMax ? "bg-failed" : "bg-primary")} />
-          </MeterTrack>
-        </Meter>
-      )}
-
-      <dl aria-label={t("usage.totals")} className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <Stat label={t("usage.totalCost")} value={money(totals.cost)} />
-        <Stat label={countLabel} value={count(totals.tasks)} />
-        <Stat label={t("usage.failureRate")}
-          value={totals.tasks ? `${Math.round((totals.failed / totals.tasks) * 100)}%` : "—"} />
-        <Stat label={t("usage.tokens")} value={totals.tokensIn + totals.tokensOut > 0
-          ? t("usage.tokensValue", { input: count(totals.tokensIn), output: count(totals.tokensOut) })
-          : "—"} />
-        <Stat label={t("usage.runtime")} value={t("usage.hours", { value: hours.toLocaleString(i18n.resolvedLanguage, { maximumFractionDigits: 1 }) })} />
+      <dl aria-label={t("usage.totals")} className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
+        <Stat label={t("usage.totalCost")} value={totals.estimated > 0 ? `~${money(totals.cost)}` : money(totals.cost)}
+          detail={totals.estimated > 0 ? t("usage.estimatedPart", { cost: money(totals.estimated) }) : undefined}
+          change={vs(totals.cost, previous.cost)} days={prefs.period} />
+        <Stat label={countLabel} value={count(totals.tasks)} change={vs(totals.tasks, previous.tasks)} days={prefs.period} />
+        {!sessionsOnly && (
+          <Stat label={t("usage.failureRate")}
+            value={totals.tasks ? `${Math.round(failureRate(totals) * 100)}%` : "—"}
+            detail={totals.failed > 0 ? t("usage.failedCount", { count: totals.failed }) : undefined}
+            change={previous.tasks && totals.tasks ? pointsText(failureRate(totals) - failureRate(previous)) : null}
+            days={prefs.period} />
+        )}
+        <Stat label={t("usage.metric.tokens")}
+          value={tokens(totals) > 0 ? compact(tokens(totals)) : "—"}
+          detail={tokens(totals) > 0
+            ? t("usage.tokensDetail", { input: count(totals.tokensIn), output: count(totals.tokensOut) })
+            : undefined}
+          change={vs(tokens(totals), tokens(previous))} days={prefs.period} />
+        <Stat label={t("usage.runtime")} value={hoursText(totals.duration / 3600, t)}
+          change={vs(totals.duration, previous.duration)} days={prefs.period} />
         {totals.apiEquivalent > 0 && (
-          <Stat label={t("usage.apiEquivalent")} value={t("usage.apiEquivalentValue", { cost: money(totals.apiEquivalent) })} />
+          <Stat label={t("usage.apiEquivalent")} value={t("usage.apiEquivalentValue", { cost: money(totals.apiEquivalent) })}
+            change={vs(totals.apiEquivalent, previous.apiEquivalent)} days={prefs.period} />
         )}
       </dl>
 
-      <div className="max-w-xl">
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <UsageChart summary={summary} metric={prefs.metric} hidden={hidden} focus={focus} onFocus={setFocus} onToggle={toggle}
+        label={label} dayLabel={dayLabel} cap={dailyMax}
+        title={t(`usage.chart.${prefs.metric}`, { unit: countLabel })}
+        controls={(
+          <>
+            <Segmented label={t("usage.groupBy")} value={prefs.group}
+              options={USAGE_GROUPS.map((g) => [g, t(`usage.group.${g}`)])}
+              onChange={(v) => set({ group: v as UsageGroup })} />
+            <Segmented label={t("usage.metric")} value={prefs.metric}
+              options={USAGE_METRICS.map((m) => [m, m === "tasks" ? countLabel : t(`usage.metric.${m}`)])}
+              onChange={(v) => set({ metric: v as UsageMetric })} />
+          </>
+        )} />
+
+      {/* Ao lado do gráfico em telas largas; embaixo dele nas estreitas. */}
+      <aside aria-label={t("usage.budget")} className="flex min-w-0 flex-col gap-4">
+        {dailyMax != null && (
+          <div className="flex min-w-0 flex-col">
+            <h2 className="text-sm font-semibold">{t("usage.dailyCapTitle")}</h2>
+            <Meter value={Math.min(spent, dailyMax)} max={dailyMax} format={{ style: "currency", currency: "USD" }}
+              className="border-line mt-2 flex flex-col gap-2 rounded-lg border px-3 py-2">
+              <span className="flex justify-between gap-2 text-sm">
+                <MeterLabel>{t("usage.dailyCap")}</MeterLabel>
+                <span className={cx("tabular-nums", spent >= dailyMax && "text-failed")}>
+                  {t("usage.dailyCapValue", { spent: money(spent), max: money(dailyMax) })}
+                </span>
+              </span>
+              <MeterTrack className="bg-muted h-2 overflow-hidden rounded-pill">
+                <MeterIndicator className={cx("h-full", spent >= dailyMax ? "bg-failed" : "bg-primary")} />
+              </MeterTrack>
+            </Meter>
+          </div>
+        )}
         <UsageLimitsPanel />
+      </aside>
       </div>
 
-      <figure className="border-line flex flex-col gap-3 rounded-lg border p-4">
-        <figcaption className="text-sm font-medium">
-          {t(prefs.metric === "cost" ? "usage.chart.cost" : "usage.chart.tasks")}
-        </figcaption>
-        {max === 0 ? (
-          <p className="text-muted-fg py-8 text-center text-sm">{t("usage.empty")}</p>
-        ) : (
-          <>
-            <ol aria-label={t("usage.chart.days")} className="flex h-48 items-end gap-px">
-              {summary.days.map((day) => (
-                <li key={day.day} className="flex h-full min-w-0 flex-1 flex-col justify-end"
-                  title={`${dayLabel(day.day)}: ${metricText(day.total)}`}
-                  aria-label={`${dayLabel(day.day)}: ${metricText(day.total)}`}>
-                  <div className="flex flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(day.total / max) * 100}%` }}>
-                    {day.parts.map((part, i) => part > 0 && (
-                      <span key={i} data-series={i + 1} className="bg-series block" style={{ height: `${(part / day.total) * 100}%` }} />
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <div className="text-muted-fg flex justify-between text-xs" aria-hidden>
-              <span>{dayLabel(summary.days[0].day)}</span>
-              <span>{dayLabel(summary.days[summary.days.length - 1].day)}</span>
-            </div>
-            <ul aria-label={t("usage.legend")} className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-              {summary.legend.map((entry) => (
-                <li key={entry.key} className="flex items-center gap-1.5">
-                  <span aria-hidden data-series={entry.series} className="bg-series size-2.5 rounded-pill" />
-                  {label(entry.key, entry.label)}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </figure>
-
-      {max > 0 && <ActivityCalendar days={summary.days} format={metricText} dayLabel={dayLabel} />}
-
       {summary.groups.length > 0 && (
-        <table className="w-full text-sm">
-          <caption className="sr-only">{t("usage.table", { group: t(`usage.group.${prefs.group}`) })}</caption>
-          <thead className="text-muted-fg text-left text-xs">
-            <tr className="border-line border-b">
-              <th className="py-2 font-medium">{t(`usage.group.${prefs.group}`)}</th>
-              <th className="py-2 text-right font-medium">{countLabel}</th>
-              <th className="py-2 text-right font-medium">{t("usage.failed")}</th>
-              <th className="py-2 text-right font-medium">{t("usage.metric.cost")}</th>
-              <th className="py-2 text-right font-medium">{t("usage.avgCost")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {summary.groups.map((group) => (
-              <tr key={group.key} className="border-line border-b">
-                <td className="py-2">
-                  <span className="flex items-center gap-2">
-                    <span aria-hidden data-series={group.series} className="bg-series size-2.5 shrink-0 rounded-pill" />
-                    <span className={cx("truncate", group.key.startsWith("\u0000") && "text-muted-fg")}>{label(group.key, group.label)}</span>
-                  </span>
-                </td>
-                <td className="py-2 text-right tabular-nums">{count(group.tasks)}</td>
-                <td className={cx("py-2 text-right tabular-nums", group.failed > 0 && "text-failed")}>{count(group.failed)}</td>
-                <td className="py-2 text-right tabular-nums">{money(group.cost)}</td>
-                <td className="py-2 text-right tabular-nums">{group.tasks ? cost(group.cost / group.tasks) : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <UsageTable groups={summary.groups} totals={totals} group={prefs.group} metric={prefs.metric} period={prefs.period}
+          countLabel={countLabel} showFailures={!sessionsOnly} linkTasks={prefs.source === "tasks"}
+          focus={focus} onFocus={setFocus} label={label} />
       )}
-      <ToolUsagePanel days={prefs.period} />
+
+      {all.length > 0 && (
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_auto]">
+          <UsageCalendar days={calendar} format={metricText} dayLabel={dayLabel} />
+          <HourHeatmap days={prefs.period} source={prefs.source} />
+        </div>
+      )}
+
+      <div className="grid items-start gap-6 xl:grid-cols-2">
+        <CostliestTasks days={prefs.period} source={prefs.source} />
+        <ToolUsagePanel days={prefs.period} source={prefs.source} />
+      </div>
     </section>
   );
+}
+
+/** Diferença em pontos percentuais ("↑ 3 p.p."). */
+function pointsText(diff: number): string {
+  const points = Math.round(diff * 100);
+  if (points === 0) return "= 0 p.p.";
+  return `${points > 0 ? "↑" : "↓"} ${Math.abs(points)} p.p.`;
 }
 
 type CsvKind = "daily" | "detailed";
@@ -286,11 +301,21 @@ function CsvMenu({ rows, projects, group, period, separator, label, onSeparatorC
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, detail, change, days }: {
+  label: string;
+  value: string;
+  detail?: string;
+  /** Variação contra o período anterior, já como texto. */
+  change?: string | null;
+  days: number;
+}) {
+  const { t } = useTranslation();
   return (
-    <div className="border-line rounded-lg border px-4 py-3">
-      <dt className="text-muted-fg text-xs">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+    <div className="border-line flex min-w-0 flex-col rounded-lg border px-4 py-3">
+      <dt className="text-muted-fg truncate text-xs">{label}</dt>
+      <dd className="truncate text-lg font-semibold tabular-nums">{value}</dd>
+      {detail && <dd className="text-muted-fg truncate text-xs tabular-nums">{detail}</dd>}
+      {change && <dd className="text-muted-fg text-xs tabular-nums">{t("usage.vsPrevious", { change, count: days })}</dd>}
     </div>
   );
 }
@@ -306,41 +331,5 @@ function Segmented({ label, value, options, onChange }: {
       <SegmentedControlIndicator />
       {options.map(([v, text]) => <SegmentedControlItem key={v} value={v}>{text}</SegmentedControlItem>)}
     </SegmentedControl>
-  );
-}
-
-const LEVEL_CLASS = ["bg-muted", "bg-primary/25", "bg-primary/50", "bg-primary/75", "bg-primary"] as const;
-
-/** Calendário de atividade: uma coluna por semana, uma linha por dia da semana, cor pelo volume do dia. */
-function ActivityCalendar({ days, format, dayLabel }: {
-  days: { day: string; total: number }[];
-  format: (value: number) => string;
-  dayLabel: (day: string) => string;
-}) {
-  const { t } = useTranslation();
-  const weeks = calendarWeeks(days);
-  const busiest = days.reduce((best, d) => (d.total > best.total ? d : best), days[0]);
-  return (
-    <figure className="flex flex-col gap-2">
-      <figcaption className="text-sm font-medium">{t("usage.calendar")}</figcaption>
-      <div
-        role="img"
-        aria-label={t("usage.calendarSummary", { day: dayLabel(busiest.day), value: format(busiest.total) })}
-        className="flex gap-1 overflow-x-auto"
-      >
-        {weeks.map((week, w) => (
-          <div key={week.find(Boolean)?.day ?? w} className="flex flex-col gap-1">
-            {week.map((cell, d) => cell ? (
-              <span
-                key={cell.day}
-                data-level={cell.level}
-                title={`${dayLabel(cell.day)}: ${format(cell.total)}`}
-                className={cx("size-3 rounded-sm", LEVEL_CLASS[cell.level])}
-              />
-            ) : <span key={`vazio-${d}`} className="size-3" />)}
-          </div>
-        ))}
-      </div>
-    </figure>
   );
 }

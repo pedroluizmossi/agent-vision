@@ -69,6 +69,8 @@ pub struct ParseState {
     last_message: Option<String>,
     omp_cost: Option<f64>,
     omp_tokens: Option<crate::model::TokenUsage>,
+    /// Modelo da última resposta do Oh My Pi (`message_end`).
+    omp_model: Option<String>,
 }
 
 pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<EventKind> {
@@ -175,6 +177,7 @@ fn parse_claude(v: &Value) -> Vec<EventKind> {
             cost_usd: v["total_cost_usd"].as_f64(),
             duration_ms: v["duration_ms"].as_u64(),
             tokens: claude_tokens(&v["usage"]),
+            model: None,
         }),
         Some("rate_limit_event") => {
             let limits = claude_limits(&v["rate_limit_info"]);
@@ -328,6 +331,7 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
             cost_usd: None,
             duration_ms: None,
             tokens: codex_tokens(&v["usage"]),
+            model: None,
         }),
         Some("turn.failed") => out.push(EventKind::Result {
             text: v["error"]["message"].as_str().map(String::from),
@@ -335,6 +339,7 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
             cost_usd: None,
             duration_ms: None,
             tokens: None,
+            model: None,
         }),
         Some("error") => out.push(EventKind::Error {
             message: v["message"].as_str().unwrap_or("erro").to_string(),
@@ -398,6 +403,9 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
         }
         Some("message_end") if v["message"]["role"] == "assistant" => {
             let message = &v["message"];
+            if let Some(model) = message["model"].as_str().filter(|m| !m.trim().is_empty()) {
+                state.omp_model = Some(model.to_owned());
+            }
             if let Some(cost) = message["usage"]["cost"]["total"].as_f64() {
                 *state.omp_cost.get_or_insert(0.0) += cost;
             }
@@ -455,6 +463,7 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
                 cost_usd: state.omp_cost.take(),
                 duration_ms: None,
                 tokens: state.omp_tokens.take(),
+                model: state.omp_model.clone(),
             });
         }
         _ => {}
@@ -748,7 +757,7 @@ mod tests {
             r#"{"type":"tool_execution_end","toolCallId":"call-1","toolName":"read","result":{"content":[{"type":"text","text":"olá"}]},"isError":false}"#,
             r#"{"type":"agent_end","isTerminal":false,"messages":[]}"#,
             r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Feito"}}"#,
-            r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Feito"}],"usage":{"input":30,"output":5,"cacheRead":0,"cacheWrite":0,"totalTokens":35,"cost":{"total":0.25}}}}"#,
+            r#"{"type":"message_end","message":{"role":"assistant","model":"gpt-6.2-sol","content":[{"type":"text","text":"Feito"}],"usage":{"input":30,"output":5,"cacheRead":0,"cacheWrite":0,"totalTokens":35,"cost":{"total":0.25}}}}"#,
             r#"{"type":"agent_end","isTerminal":true,"messages":[{"role":"assistant","stopReason":"stop"}]}"#,
         ];
         let events: Vec<_> = lines.into_iter().flat_map(|line| parse_line(AgentKind::Omp, line, &mut state)).collect();
@@ -758,7 +767,7 @@ mod tests {
             EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}) },
             EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false },
             EventKind::Message { text: "Feito".into() },
-            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None, tokens: Some(crate::model::TokenUsage { input: 190, output: 25, cached: 50, cache_write: 10 }) },
+            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None, tokens: Some(crate::model::TokenUsage { input: 190, output: 25, cached: 50, cache_write: 10 }), model: Some("gpt-6.2-sol".into()) },
         ]);
         let error = parse_line(
             AgentKind::Omp,
@@ -801,7 +810,8 @@ mod tests {
                     is_error: false,
                     cost_usd: Some(0.01),
                     duration_ms: Some(1200),
-                    tokens: None
+                    tokens: None,
+                    model: None
                 },
             ]
         );
