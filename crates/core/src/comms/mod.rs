@@ -33,7 +33,7 @@ const MAX_BODY: usize = 4000;
 const MAX_PENDING: usize = 64;
 /// Versão do índice de comunicação. Mudar o que os extratores gravam exige subir este número: o
 /// `Store::open` apaga o índice de sessões quando ela muda, e o indexador relê tudo.
-pub const INDEX_VERSION: u32 = 3;
+pub const INDEX_VERSION: u32 = 4;
 /// Limite de nós da árvore ([`tree`]); uma árvore maior vem cortada.
 pub const MAX_TREE_NODES: usize = 500;
 

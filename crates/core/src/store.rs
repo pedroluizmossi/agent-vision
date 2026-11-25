@@ -334,7 +334,10 @@ impl Store {
                  data    TEXT NOT NULL,
                  PRIMARY KEY (agent, session, seq)
              );
-             CREATE UNIQUE INDEX IF NOT EXISTS comms_events_once ON comms_events(agent, session, key) WHERE kind = 'child_of';
+             -- `comms_events_once` (bancos dos primeiros builds) valia para todo tipo e descartava eventos
+             -- com a mesma chave, como os resumos `idle:<id>` de um teammate; só o `child_of` é único.
+             DROP INDEX IF EXISTS comms_events_once;
+             CREATE UNIQUE INDEX IF NOT EXISTS comms_events_child_of ON comms_events(agent, session, key) WHERE kind = 'child_of';
              CREATE INDEX IF NOT EXISTS comms_events_key ON comms_events(agent, kind, key);
              CREATE INDEX IF NOT EXISTS comms_events_at ON comms_events(kind, at);",
         )?;
@@ -1637,6 +1640,35 @@ mod tests {
         let store = Store::init(conn).unwrap();
         // Sem a posição gravada, o indexador lê a sessão de novo, agora com os nomes das ferramentas.
         assert!(store.session_file(AgentKind::ClaudeCode, "a").unwrap().is_none());
+    }
+
+    #[test]
+    fn banco_dos_primeiros_builds_perde_o_indice_unico_que_descartava_eventos() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE comms_events (agent TEXT NOT NULL, session TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
+                 key TEXT, aux TEXT, at TEXT, data TEXT NOT NULL, PRIMARY KEY (agent, session, seq));
+             CREATE UNIQUE INDEX comms_events_once ON comms_events(agent, session, kind, key) WHERE key IS NOT NULL;",
+        )
+        .unwrap();
+        let store = Store::init(conn).unwrap();
+        // Dois resumos do mesmo teammate têm a mesma chave e precisam ficar os dois.
+        let report = |body: &str| crate::comms::CommsEvent::Received {
+            key: Some("idle:a1".into()),
+            from: Some("delta".into()),
+            from_session: Some("a1".into()),
+            handback: true,
+            body: Some(body.into()),
+            delivered_at: "2026-11-25T03:35:53Z".parse().unwrap(),
+            read_at: None,
+            delivery: None,
+            encrypted: false,
+        };
+        store
+            .save_session_chunk(AgentKind::ClaudeCode, "lider", None, None, &session_file(), false, &Default::default(), &[report("primeiro"), report("último")])
+            .unwrap();
+        let events = crate::comms::CommsSource::session_events(&store, AgentKind::ClaudeCode, "lider").unwrap();
+        assert_eq!(events.len(), 2);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -16,6 +16,7 @@ import {
   SendIcon,
   ShuffleIcon,
 } from "lucide-react";
+import { Avatar, AvatarFallback } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
@@ -23,7 +24,12 @@ import { AGENT_LABEL, type AgentKind, type AgentLink, type AgentMessage, type No
 import { AGENT_BRAND } from "@/lib/brands";
 import {
   buildCommsTree,
+  continuesPrevious,
   direction,
+  initials,
+  participantColor,
+  participantKey,
+  participantNames,
   messageTime,
   nodeAgent,
   nodeKey,
@@ -165,9 +171,7 @@ export function CommsPanel({ node, taskAgents }: { node: NodeRef; taskAgents?: R
         {messages.length === 0 ? (
           <p className="text-muted-fg text-sm">{t(wholeTree ? "comms.noTreeMessages" : "comms.noMessages")}</p>
         ) : (
-          <ol className="flex flex-col gap-2">
-            {messages.map((m) => <MessageItem key={m.id} message={m} names={names} />)}
-          </ol>
+          <ChatThread messages={messages} names={names} />
         )}
         {hidden > 0 && <p className="text-muted-fg text-xs">{t("comms.inferredHidden", { count: hidden })}</p>}
       </section>
@@ -303,52 +307,133 @@ function MessageStages({ message }: { message: AgentMessage }) {
 
 const DIRECTION_ICON = { sent: ArrowUpRightIcon, received: ArrowDownLeftIcon, other: ArrowRightIcon } as const;
 
-function MessageItem({ message, names }: { message: AgentMessage; names: Names }) {
+/** Cor do participante nas propriedades `--chat`, misturada com os tokens do tema no CSS. */
+const chatColor = (key: string) => ({ "--chat": participantColor(key) }) as CSSProperties;
+
+/**
+ * Fio de mensagens como um chat em grupo: cada participante com avatar e cor própria, as mensagens
+ * deste agent à direita e as dos outros à esquerda. Mensagens seguidas do mesmo remetente para o
+ * mesmo destino ficam juntas, sem repetir o cabeçalho.
+ */
+function ChatThread({ messages, names }: { messages: AgentMessage[]; names: Names }) {
+  const short = useMemo(() => participantNames(messages), [messages]);
+  return (
+    <ol className="flex flex-col">
+      {messages.map((m, i) => (
+        <MessageItem key={m.id} message={m} names={names} short={short} continued={continuesPrevious(messages[i - 1], m)} />
+      ))}
+    </ol>
+  );
+}
+
+/** Nome do participante no chat: o curto (`delta`), com o título da sessão ao lado quando diferente. */
+function Speaker({ node, name, names, short }: {
+  node: NodeRef | null;
+  name: string | null;
+  names: Names;
+  short: Map<string, string>;
+}) {
+  const { t } = useTranslation();
+  const chat = (node && short.get(nodeKey(node))) || name;
+  const title = node ? names.title(node) : null;
+  const current = sameNode(node, names.current);
+  const main = current ? t("comms.thisNode") : chat || title || (node ? t(node.kind === "task" ? "comms.task" : "comms.session", { id: shortId(node.id) }) : t("comms.unknown"));
+  const extra = !current && title && title !== main ? title : null;
+  const text = (
+    <>
+      <span className="font-semibold text-[color-mix(in_oklab,var(--chat)_75%,var(--color-fg))]">{main}</span>
+      {extra && <span className="text-muted-fg truncate font-normal"> · {extra}</span>}
+    </>
+  );
+  const className = "inline-flex min-w-0 items-baseline gap-0 truncate";
+  if (!node || current) return <span className={className}>{text}</span>;
+  return node.kind === "task"
+    ? <Link to="/tasks/$taskId" params={{ taskId: node.id }} search={(s) => s} className={className} title={extra ?? main}>{text}</Link>
+    : <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} className={className} title={extra ?? main}>{text}</Link>;
+}
+
+function MessageItem({ message, names, short, continued }: {
+  message: AgentMessage;
+  names: Names;
+  short: Map<string, string>;
+  continued: boolean;
+}) {
   const { t } = useTranslation();
   const dir = direction(message, names.current);
   const DirIcon = DIRECTION_ICON[dir];
   const at = messageTime(message);
+  const mine = dir === "sent";
+  const from = participantKey(message.from, message.from_name);
+  const to = participantKey(message.to, message.to_name);
+  const avatarName = sameNode(message.from, names.current)
+    ? (short.get(from) ?? names.title(names.current) ?? "")
+    : ((message.from && short.get(from)) || message.from_name || (message.from && names.title(message.from)) || "");
   return (
     <li
       aria-label={t(`comms.direction.${dir}`)}
-      className={cx(
-        "border-line flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-sm",
-        dir === "sent" && "ms-6",
-        dir === "received" && "me-6",
-        message.status === "failed" && "border-failed/50",
-      )}
+      style={chatColor(from)}
+      className={cx("flex gap-2", mine && "flex-row-reverse", continued ? "mt-1" : "mt-3 first:mt-0")}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-muted-fg inline-flex items-center gap-1 text-xs font-medium">
-          <DirIcon aria-hidden className="size-3.5" />
-          {t(`comms.direction.${dir}`)}
-        </span>
-        <span className="inline-flex min-w-0 items-center gap-1.5">
-          <NodeName node={message.from} name={message.from_name} names={names} />
-          <ArrowRightIcon aria-hidden className="text-muted-fg size-3 shrink-0" />
-          <span className="sr-only"> {t("comms.to")} </span>
-          <NodeName node={message.to} name={message.to_name} names={names} />
-        </span>
-        {message.handback && (
-          <Tag className="text-completed border-completed/40" title={t("comms.handbackHint")}>
-            <FileCheckIcon aria-hidden className="size-3" /> {t("comms.handback")}
-          </Tag>
+      <div className="w-8 shrink-0">
+        {!continued && (
+          <Avatar className="size-8 overflow-hidden rounded-pill">
+            <AvatarFallback
+              className="flex size-8 items-center justify-center rounded-pill text-xs leading-none font-semibold text-white"
+              style={{ background: "var(--chat)" }}
+            >
+              <span aria-hidden="true">{initials(avatarName)}</span>
+            </AvatarFallback>
+          </Avatar>
         )}
-        <ConfidenceTag confidence={message.confidence} />
-        <span className="ms-auto inline-flex items-center gap-2">
-          {at && <time dateTime={at} className="text-muted-fg text-xs tabular-nums">{dateTime(at)}</time>}
-          <MessageStages message={message} />
-        </span>
       </div>
-      {message.content === "encrypted" ? (
-        <EncryptedNote />
-      ) : message.body ? (
-        <p className="line-clamp-6 text-sm whitespace-pre-wrap wrap-break-word" title={message.body.length > 400 ? message.body : undefined}>
-          {message.body}
-        </p>
-      ) : (
-        <p className="text-muted-fg text-xs">{t("comms.missing")}</p>
-      )}
+      <div className={cx("flex max-w-[85%] min-w-0 flex-col gap-1", mine && "items-end")}>
+        <div className={cx("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm", mine && "flex-row-reverse", continued && "sr-only")}>
+          <span className="inline-flex min-w-0 items-baseline gap-1.5">
+            <Speaker node={message.from} name={message.from_name} names={names} short={short} />
+            <ArrowRightIcon aria-hidden className="text-muted-fg size-3 shrink-0 self-center" />
+            <span className="sr-only"> {t("comms.to")} </span>
+            <span style={chatColor(to)} className="inline-flex min-w-0">
+              <Speaker node={message.to} name={message.to_name} names={names} short={short} />
+            </span>
+          </span>
+          <span className="text-muted-fg inline-flex items-center gap-1 text-xs">
+            <DirIcon aria-hidden className="size-3" />
+            {t(`comms.direction.${dir}`)}
+          </span>
+        </div>
+        <div
+          className={cx(
+            "flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-sm",
+            "border-[color-mix(in_oklab,var(--chat)_35%,transparent)] bg-[color-mix(in_oklab,var(--chat)_12%,transparent)]",
+            mine ? "rounded-se-sm" : "rounded-ss-sm",
+            message.status === "failed" && "border-failed/60",
+          )}
+        >
+          {(message.handback || message.confidence !== "exact") && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {message.handback && (
+                <Tag className="text-completed border-completed/40" title={t("comms.handbackHint")}>
+                  <FileCheckIcon aria-hidden className="size-3" /> {t("comms.handback")}
+                </Tag>
+              )}
+              <ConfidenceTag confidence={message.confidence} />
+            </div>
+          )}
+          {message.content === "encrypted" ? (
+            <EncryptedNote />
+          ) : message.body ? (
+            <p className="line-clamp-6 text-sm whitespace-pre-wrap wrap-break-word" title={message.body.length > 400 ? message.body : undefined}>
+              {message.body}
+            </p>
+          ) : (
+            <p className="text-muted-fg text-xs">{t("comms.missing")}</p>
+          )}
+        </div>
+        <div className={cx("text-muted-fg flex items-center gap-2 px-1 text-xs", mine && "flex-row-reverse")}>
+          {at && <time dateTime={at} className="tabular-nums">{dateTime(at)}</time>}
+          <MessageStages message={message} />
+        </div>
+      </div>
     </li>
   );
 }
