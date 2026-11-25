@@ -5,8 +5,16 @@
 //! integração de um projeto é descoberta pelo remote do git (`github.com`, hosts do GitHub
 //! Enterprise configurados no `gh` e `dev.azure.com`).
 //!
-//! Por ora elas só leem: listam issues/work items abertos e trazem um item com a descrição,
-//! para delegar uma tarefa a partir dele.
+//! Leem issues/work items abertos (`TaskSpec.source` guarda a origem) e comentam neles
+//! (`Integration::comment`). A configuração (`IntegrationSettings`) fica na tabela `settings`; `sources`
+//! decide quais valem para um projeto (GitHub pelo remote, Azure DevOps pelo board configurado ou pelo
+//! remote). Um serviço novo é uma variante em `Provider`/`Source` e uma implementação de [`Integration`].
+//!
+//! Estado dos repositórios (`GET /api/github/status`): [`Integrations::github_status`] consulta os remotes
+//! GitHub dos projetos cadastrados em lotes de até 50 repositórios por host com
+//! `gh api graphql --hostname <host>`. `Manager::github_status` (`manager/projects.rs`) guarda o resultado
+//! num cache próprio, separado do git local, com validade `Limits.github_status_secs`
+//! (`AV_GITHUB_STATUS_SECS`, padrão 180); adicionar ou remover um projeto invalida esse cache.
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};

@@ -1,6 +1,21 @@
 //! Sessões locais das CLIs (Claude Code, Codex, Oh My Pi), lidas do histórico que cada uma
 //! guarda em disco. **Somente leitura** e só dentro dos projetos cadastrados: nada aqui escreve
 //! nessas pastas nem lê sessões de outros diretórios.
+//!
+//! Lê `~/.claude` (ou `CLAUDE_CONFIG_DIR`) e as outras contas do Claude (`Homes.claude`: a principal
+//! primeiro, depois `AV_CLAUDE_HOMES` ou as `~/.claude-*` com `projects`; a conta é o nome da pasta,
+//! [`claude_account`], e vai em `Session.account`), `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`. As
+//! pastas ficam em `SharedHomes`, a mesma instância no `Manager` e no `SessionReader` do daemon;
+//! `Manager::set_claude_accounts` troca as pastas e apaga do índice o que era das contas que saíram.
+//!
+//! - As sessões filhas, fora da lista, abrem pelo arquivo do índice (`indexed_conversation`).
+//! - Mensagens de outros agents que a CLI não grava como texto (Codex `agent_message`, Oh My Pi
+//!   `irc:incoming` e `async-result`) entram na conversa no envelope `<agent-message from kind encrypted>`,
+//!   que o app lê em `lib/agent-messages.ts`.
+//! - `session_place` acha a pasta e a conta de uma sessão para `Manager::continue_session` e para o
+//!   terminal.
+//! - `search` procura o texto sem acentos nos títulos, mensagens e nomes de ferramentas, com limites de
+//!   sessões, bytes e tempo; os trechos usam `MARK_START`/`MARK_END` do `store.rs`.
 
 use serde::Serialize;
 use serde_json::Value;

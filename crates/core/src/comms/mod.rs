@@ -13,6 +13,28 @@
 //! resolução junta as duas origens no mesmo modelo.
 //!
 //! **Somente leitura** nas pastas das CLIs, como o resto do indexador.
+//!
+//! Cada CLI tem um submódulo com `line` (extrator, chamado por [`extract`] em
+//! `session_stats::parse_lines`), `sidecar` (arquivos ao lado do filho, como o `.meta.json` do Claude),
+//! `children` (sessões filhas para `sessions::indexable_sessions`; o Claude usa `claude_subagents`) e
+//! `resolve` (passo próprio no fim do `session_view`). O estado entre trechos fica em `CommsState`, um campo por
+//! CLI. Sem chave nativa (pai → subagente), a resolução liga por texto e horário (`Confidence::Inferred`).
+//! Mudou o que um extrator grava? Suba [`INDEX_VERSION`], e o `Store::open` reindexa as sessões.
+//!
+//! - **Claude:** os teammates do agent teams não citam a chamada no `.meta.json`: o pai liga pelo `agentId`
+//!   do resultado do `Agent` (`CommsEvent::Bound`), e as mensagens `<teammate-message>` ligam por nome,
+//!   texto e horário em `claude::infer` (`team-lead` é o pai, os outros nomes vêm do `agentType` de cada
+//!   filho). O `result` do último `idle_notification` de cada teammate vira o relatório final dele (chave
+//!   `idle:<agentId>`).
+//! - **Codex:** o filho é um rollout solto. `read_session` marca o dono pelo `session_meta`
+//!   (`codex::owner`) e `collect_sessions` o tira da lista (`SessionList.children`). A chave do subagente é
+//!   o thread id do filho (`SubAgentActivity` no pai, `thread_spawn` no filho), a das mensagens é o hash do
+//!   texto (cifrado `gAAAA…`, igual nas duas pontas), a resposta `FINAL_ANSWER` vira relatório final
+//!   (`handback`) e `codex::resolve` troca os caminhos de agent (`/root/eco`) pelas sessões da árvore.
+//! - **Oh My Pi:** os filhos (`task` e workers do `vibe_spawn`, `LinkKind::Worker`) ficam em
+//!   `<pasta-do-pai>/<nome>.jsonl` (netos em `<nome>/<nome>.<filho>.jsonl`) e ligam pelo caminho (chave
+//!   `<pai>/<nome>`). `vibe_send`, o IRC (`write` em `agent://<nome>`) e o relatório final (`async-result`)
+//!   não têm id: `omp::resolve` acha a sessão pelo nome (`Main` é a raiz) e liga por texto e horário.
 
 use std::collections::{HashMap, HashSet};
 

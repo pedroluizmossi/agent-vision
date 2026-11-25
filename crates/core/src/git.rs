@@ -2,6 +2,12 @@
 //!
 //! Não usamos o binário `git`: o `git status` executa comandos da configuração do repositório
 //! (`core.fsmonitor`, filtros, hooks), e os agents editam essas pastas. A libgit2 só lê os dados.
+//!
+//! Também cuida das worktrees das tarefas isoladas (`TaskSpec.isolated`; o agent roda em `Task::run_dir()`,
+//! não em `spec.cwd`): `create_worktree` (branch `av/<id>`), `review` (diff contra o commit de partida),
+//! `patch` (o diff como `.patch`), `merge` (commit do que estiver solto + fast-forward ou commit de merge,
+//! sem sobrescrever mudanças locais do projeto) e `remove_worktree`. `recent_commits` liga o histórico às
+//! tarefas pelo `worktree.commit`, e `file_index` lista os arquivos para o `@arquivo` do Delegar.
 
 use std::path::Path;
 
