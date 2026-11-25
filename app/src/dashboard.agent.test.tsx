@@ -138,6 +138,24 @@ test("delegar rápido troca de projeto pelo seletor e mostra o erro do daemon", 
   expect(await quick.findByText("falhou no daemon")).toBeTruthy();
 });
 
+test("delegar rápido com o toggle Total envia com autonomia total e avisa", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  renderApp();
+  const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
+  await waitFor(() => expect(quick.getByRole("combobox", { name: "Projeto" }).textContent).toContain("app"));
+  const toggle = quick.getByRole("switch", { name: "Autonomia total nesta tarefa" });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(quick.getByText("Sem sandbox nem aprovações. Use com cuidado.")).toBeTruthy();
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Pedido rápido", action: "setValue", args: ["limpe tudo"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  fireEvent.click(quick.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: "limpe tudo", autonomy: "full" })));
+});
+
 test("mais opções abre o diálogo completo de delegar", async () => {
   renderApp();
   const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
