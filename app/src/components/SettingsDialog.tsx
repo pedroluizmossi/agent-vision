@@ -652,6 +652,13 @@ function SystemPanel({ active }: { active: boolean }) {
             <Row label={t("settings.system.resumeInterrupted")}>
               {t(limits.resume_interrupted ? "settings.system.yes" : "settings.system.no")}
             </Row>
+            {info.session_scan_secs != null && (
+              <Row label={t("settings.system.sessionScan")}>
+                {info.session_scan_secs > 0
+                  ? t("settings.system.sessionScanEvery", { count: info.session_scan_secs })
+                  : t("settings.system.off")}
+              </Row>
+            )}
           </dl>
         </section>
       )}

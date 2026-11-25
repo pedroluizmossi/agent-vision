@@ -3,10 +3,14 @@ import { AGENT_LABEL, type Project, type UsageRow } from "@/api";
 export const USAGE_PERIODS = [7, 30, 90] as const;
 export const USAGE_GROUPS = ["project", "agent", "model"] as const;
 export const USAGE_METRICS = ["cost", "tasks"] as const;
+/** Origem das linhas: tarefas do av, sessões locais das CLIs ou as duas. */
+export const USAGE_SOURCES = ["tasks", "sessions", "all"] as const;
 export type UsagePeriod = (typeof USAGE_PERIODS)[number];
 export type UsageGroup = (typeof USAGE_GROUPS)[number];
 export type UsageMetric = (typeof USAGE_METRICS)[number];
+export type UsageSource = (typeof USAGE_SOURCES)[number];
 
+/** Quanto as linhas custariam pela API (planos por assinatura); 0 quando nenhuma informa. */
 /** Grupos com cor própria no gráfico; o resto vira "outros". */
 export const MAX_SERIES = 5;
 export const OTHER = "\u0000other";

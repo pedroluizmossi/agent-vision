@@ -27,6 +27,7 @@ import {
   type Task,
   type TaskEvent,
   type TaskSpec,
+  type UsageSource,
 } from "@/api";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
 import type { AgentLimits, LabelRule } from "@/api";
@@ -50,7 +51,7 @@ export const keys = {
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
   templates: ["templates"] as const,
-  usage: (days: number) => ["usage", days] as const,
+  usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
   events: (id: string) => ["events", id] as const,
   chats: ["chats"] as const,
@@ -189,8 +190,12 @@ export function useToolUsage(days: number) {
   return useQuery({ queryKey: ["tool-usage", days], queryFn: () => api.toolUsage(days), placeholderData: (previous) => previous });
 }
 
-export function useUsage(days: number) {
-  return useQuery({ queryKey: keys.usage(days), queryFn: () => api.usage(days), placeholderData: (previous) => previous });
+export function useUsage(days: number, source: UsageSource = "tasks") {
+  return useQuery({
+    queryKey: keys.usage(days, source),
+    queryFn: () => (source === "tasks" ? api.usage(days) : api.usage(days, source)),
+    placeholderData: (previous) => previous,
+  });
 }
 
 export function useProjects() {

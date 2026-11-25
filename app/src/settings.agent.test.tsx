@@ -215,6 +215,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     worktrees: "/dados/worktrees",
     mcp_url: "http://127.0.0.1:7317/mcp",
     limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: 3, prune_days: 60, resume_interrupted: true },
+    session_scan_secs: 60,
   });
   vi.spyOn(api, "health").mockResolvedValue({
     ok: true,
@@ -274,6 +275,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(items[2]!.textContent).toContain("não encontrado no PATH do daemon (defina AV_EDITOR)");
   fireEvent.click(within(dialog).getByRole("button", { name: "Verificar de novo" }));
   await waitFor(() => expect(tools).toHaveBeenCalledTimes(2));
+  expect(await value("Indexação das sessões locais (AV_SESSION_SCAN_SECS)")).toBe("a cada 60 s");
 
   const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
   expect(clis.textContent).toContain("/bin/claude");

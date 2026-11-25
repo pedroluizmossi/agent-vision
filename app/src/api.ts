@@ -367,6 +367,8 @@ export interface SystemInfo {
   editor?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
   spent_last_day?: number | null;
+  /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
+  session_scan_secs?: number;
 }
 
 /** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
@@ -434,8 +436,43 @@ export interface UsageRow {
   duration_s: number;
   tokens_in?: number;
   tokens_out?: number;
-  /** Equivalente em API dos planos por assinatura (estimado). */
-  api_equivalent_usd?: number;
+  /** Plano por assinatura: quanto custaria pela API (não é gasto). */
+  api_equivalent_usd?: number | null;
+  /** Origem da linha; sem o campo, é `task`. Nas sessões, `tasks` conta as sessões ativas no dia. */
+  source?: "task" | "session";
+}
+
+/** De onde vêm as linhas de uso (`?source=`). */
+export type UsageSource = "tasks" | "sessions" | "all";
+
+/** Estatísticas de uma sessão local já indexada (`GET /sessions/stats`). */
+export interface SessionStats {
+  agent: AgentKind;
+  id: string;
+  /** Do mais usado ao menos usado. */
+  models: string[];
+  tokens: { input: number; output: number; cached?: number; cache_write?: number };
+  /** Gasto, estimado ou informado pela CLI. */
+  cost_usd: number | null;
+  /** Calculado pelos tokens. */
+  cost_estimated: boolean;
+  /** Plano por assinatura: quanto custaria pela API (não é gasto). */
+  api_equivalent_usd: number | null;
+  plan: string | null;
+  messages: number;
+  tool_calls: number;
+  tool_errors: number;
+  first_at: string | null;
+  last_at: string | null;
+}
+
+/** Sessão local cujo arquivo mudou há pouco (`GET /sessions/active`). */
+export interface ActiveSession {
+  agent: AgentKind;
+  id: string;
+  cwd: string | null;
+  title: string | null;
+  last_event_at: string;
 }
 
 /** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */
@@ -724,8 +761,10 @@ export const api = {
     return request<TaskCounts>(`/tasks/counts${params ? `?${params}` : ""}`);
   },
   /** Uso dos últimos `days` dias, agrupado no fuso do navegador. */
-  usage: (days: number) =>
-    request<UsageRow[]>(`/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}`),
+  usage: (days: number, source: UsageSource = "tasks") =>
+    request<UsageRow[]>(
+      `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}${source === "tasks" ? "" : `&source=${source}`}`,
+    ),
   search: (q: string, limit = 50, signal?: AbortSignal) =>
     request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
   templates: () => request<TaskTemplate[]>("/templates"),
@@ -852,6 +891,12 @@ export const api = {
     }),
   /** Sessões locais das CLIs dentro dos projetos cadastrados. */
   sessions: () => request<SessionList>("/sessions"),
+  sessionStats: () => request<SessionStats[]>("/sessions/stats"),
+  /** 404 quando a sessão ainda não foi indexada. */
+  sessionStat: (agent: AgentKind, id: string) =>
+    request<SessionStats>(`/sessions/${agent}/${encodeURIComponent(id)}/stats`),
+  activeSessions: (minutes = 5) => request<ActiveSession[]>(`/sessions/active?minutes=${minutes}`),
+  scanSessions: () => request<{ files: number; updated: number }>("/sessions/scan", { method: "POST" }),
   sessionConversation: (agent: AgentKind, id: string) =>
     request<ConversationEvent[]>(`/sessions/${agent}/${encodeURIComponent(id)}`),
   /** Busca de texto nas sessões locais (títulos e mensagens), mais recentes primeiro. */
