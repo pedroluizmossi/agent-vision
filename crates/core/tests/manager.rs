@@ -1628,11 +1628,11 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","usage
     let mgr = manager(bin);
     let task = mgr.submit(spec()).unwrap();
     let first = wait_terminal(&mgr, task.id).await;
-    assert_eq!(first.tokens, Some(av_core::TokenUsage { input: 150, output: 20, cached: 50 }));
+    assert_eq!(first.tokens, Some(av_core::TokenUsage { input: 150, output: 20, cached: 50, cache_write: 0 }));
     mgr.send_message(task.id, "de novo".into()).unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
     let second = wait_terminal(&mgr, task.id).await;
-    assert_eq!(second.tokens, Some(av_core::TokenUsage { input: 300, output: 40, cached: 100 }));
+    assert_eq!(second.tokens, Some(av_core::TokenUsage { input: 300, output: 40, cached: 100, cache_write: 0 }));
 }
 
 #[tokio::test]

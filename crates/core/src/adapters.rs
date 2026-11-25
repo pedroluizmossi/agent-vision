@@ -489,6 +489,7 @@ fn claude_tokens(usage: &serde_json::Value) -> Option<crate::model::TokenUsage> 
             + usage["cache_read_input_tokens"].as_u64().unwrap_or(0),
         output: usage["output_tokens"].as_u64().unwrap_or(0),
         cached: usage["cache_read_input_tokens"].as_u64().unwrap_or(0),
+        cache_write: usage["cache_creation_input_tokens"].as_u64().unwrap_or(0),
     })
 }
 
@@ -528,6 +529,7 @@ fn codex_tokens(usage: &serde_json::Value) -> Option<crate::model::TokenUsage> {
         input: usage["input_tokens"].as_u64()?,
         output: usage["output_tokens"].as_u64().unwrap_or(0),
         cached: usage["cached_input_tokens"].as_u64().unwrap_or(0),
+        cache_write: usage["cache_write_input_tokens"].as_u64().unwrap_or(0),
     })
 }
 
@@ -538,6 +540,7 @@ fn omp_tokens(usage: &serde_json::Value) -> Option<crate::model::TokenUsage> {
         input: input + usage["cacheRead"].as_u64().unwrap_or(0) + usage["cacheWrite"].as_u64().unwrap_or(0),
         output: usage["output"].as_u64().unwrap_or(0),
         cached: usage["cacheRead"].as_u64().unwrap_or(0),
+        cache_write: usage["cacheWrite"].as_u64().unwrap_or(0),
     })
 }
 
@@ -755,7 +758,7 @@ mod tests {
             EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}) },
             EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false },
             EventKind::Message { text: "Feito".into() },
-            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None, tokens: Some(crate::model::TokenUsage { input: 190, output: 25, cached: 50 }) },
+            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None, tokens: Some(crate::model::TokenUsage { input: 190, output: 25, cached: 50, cache_write: 10 }) },
         ]);
         let error = parse_line(
             AgentKind::Omp,
@@ -860,9 +863,9 @@ mod token_tests {
     #[test]
     fn tokens_vem_do_usage_do_claude_e_do_codex() {
         let claude = serde_json::json!({"input_tokens": 10, "cache_read_input_tokens": 90, "cache_creation_input_tokens": 5, "output_tokens": 7});
-        assert_eq!(claude_tokens(&claude), Some(crate::model::TokenUsage { input: 105, output: 7, cached: 90 }));
+        assert_eq!(claude_tokens(&claude), Some(crate::model::TokenUsage { input: 105, output: 7, cached: 90, cache_write: 5 }));
         assert_eq!(claude_tokens(&serde_json::Value::Null), None);
         let codex = serde_json::json!({"input_tokens": 200, "cached_input_tokens": 150, "output_tokens": 30});
-        assert_eq!(codex_tokens(&codex), Some(crate::model::TokenUsage { input: 200, output: 30, cached: 150 }));
+        assert_eq!(codex_tokens(&codex), Some(crate::model::TokenUsage { input: 200, output: 30, cached: 150, cache_write: 0 }));
     }
 }
