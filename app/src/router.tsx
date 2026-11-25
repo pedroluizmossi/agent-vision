@@ -119,7 +119,9 @@ function AppShell() {
   useCommand("toggle-panel", panel.toggle);
   useCommand("new-chat", panel.newChat);
   // Ctrl+J (⌘J no Mac) abre e fecha o painel, até com o foco num campo ou no terminal.
+  // Desligar os atalhos nas preferências desliga este também.
   useEffect(() => {
+    if (!settings.keyboardShortcuts) return;
     const listener = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "j") return;
       event.preventDefault();
@@ -127,7 +129,7 @@ function AppShell() {
     };
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
-  }, []);
+  }, [settings.keyboardShortcuts]);
   const completed = counts?.completed ?? 0;
   const failed = counts?.failed ?? 0;
 

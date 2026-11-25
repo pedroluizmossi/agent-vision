@@ -529,14 +529,19 @@ impl Manager {
         }
     }
 
-    /// Limites, plano e modelo da sessão `thread_id` do Codex (procura nas pastas de hoje e de ontem).
-    fn codex_turn(&self, thread_id: &str) -> Option<crate::sessions::CodexTurn> {
+    /// Limites, plano e modelo da sessão `thread_id` do Codex. Procura nas pastas de hoje e de ontem
+    /// e, numa sessão retomada, nas do dia em que ela começou (`started`), onde o Codex continua gravando.
+    fn codex_turn(&self, thread_id: &str, started: chrono::DateTime<Utc>) -> Option<crate::sessions::CodexTurn> {
         let home = self.inner.codex_home.get()?;
         let now = chrono::Local::now();
-        let days: Vec<String> = [now, now - chrono::Duration::days(1)]
-            .iter()
-            .map(|d| d.format("%Y/%m/%d").to_string())
-            .collect();
+        let started = started.with_timezone(&chrono::Local);
+        let mut days: Vec<String> = Vec::new();
+        for d in [now, now - chrono::Duration::days(1), started, started - chrono::Duration::days(1)] {
+            let day = d.format("%Y/%m/%d").to_string();
+            if !days.contains(&day) {
+                days.push(day);
+            }
+        }
         crate::sessions::codex_turn(home, thread_id, &days)
     }
 
@@ -2509,7 +2514,8 @@ impl Runner {
         let info = match self.task.session_id.clone() {
             Some(thread) => {
                 let mgr = self.mgr.clone();
-                tokio::task::spawn_blocking(move || mgr.codex_turn(&thread)).await.ok().flatten()
+                let started = self.task.created_at;
+                tokio::task::spawn_blocking(move || mgr.codex_turn(&thread, started)).await.ok().flatten()
             }
             None => None,
         }

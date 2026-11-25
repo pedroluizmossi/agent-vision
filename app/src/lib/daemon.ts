@@ -357,6 +357,7 @@ function removeTask(qc: QueryClient, id: string) {
     },
   );
   qc.setQueryData(keys.task(id), null);
+  qc.setQueryData<Task[]>(keys.chats, (old) => old?.filter((t) => t.id !== id));
   for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
     if (data) qc.setQueryData(key, withoutTask(data, id));
   }
@@ -418,8 +419,21 @@ function appendEvent(qc: QueryClient, event: TaskEvent) {
  * conversas inteiras. Das tarefas ativas com conversa em cache, busca só os eventos que faltam.
  */
 function resync(qc: QueryClient, seqs: Record<string, number>) {
+  // Tarefas com conversa em cache que ainda não tinham terminado e saíram das ativas: terminaram
+  // durante o atraso, então também buscam o que falta (o fim da conversa e o resultado).
+  const finished: string[] = [];
+  for (const [key] of qc.getQueriesData<TaskEvent[]>({ queryKey: ["events"] })) {
+    const id = key[1] as string;
+    if (id in seqs) continue;
+    const task = qc.getQueryData<Task | null>(keys.task(id)) ?? cachedTask(qc, id);
+    if (!task || !isTerminal(task.status)) finished.push(id);
+  }
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
-  for (const [id, seq] of Object.entries(seqs)) {
+  const pending = [
+    ...Object.entries(seqs),
+    ...finished.map((id) => [id, Number.POSITIVE_INFINITY] as const),
+  ];
+  for (const [id, seq] of pending) {
     const old = qc.getQueryData<TaskEvent[]>(keys.events(id));
     if (!old) continue;
     const last = old.at(-1)?.seq ?? 0;

@@ -185,7 +185,7 @@ export interface Task extends TaskSpec {
   /** Causa provável da falha, lida nos erros da CLI. */
   failure?: FailureKind | null;
   /** Tokens somados dos turnos, quando a CLI informa. */
-  tokens?: { input: number; output: number; cached?: number } | null;
+  tokens?: { input: number; output: number; cached?: number; cache_write?: number } | null;
   /** Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão. */
   interrupted?: boolean;
   /** Por que a tarefa na fila ainda não começou (espelha `WaitReason`). */
@@ -304,6 +304,15 @@ export interface ModelInfo {
   /** Níveis de esforço aceitos, do menor ao maior. Vazio: a CLI não informou. */
   efforts: string[];
   default_effort: string | null;
+  /** Preço em dólares por milhão de tokens, quando a CLI informa. */
+  price?: ModelPrice | null;
+}
+
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cached?: number | null;
+  cache_write?: number | null;
 }
 
 export interface GitCommit {

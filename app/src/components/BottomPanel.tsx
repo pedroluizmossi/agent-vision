@@ -502,7 +502,7 @@ function ChatView({ task }: { task: Task }) {
           aria-label={t("task.scrollToEnd")}
           className="bg-bg absolute right-6 bottom-3 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0"
         >
-          <ArrowDownIcon />
+          <ArrowDownIcon aria-hidden />
         </ScrollAreaScrollToEnd>
       </ScrollArea>
       <Composer
