@@ -176,7 +176,23 @@ export function UsageView() {
         )}
       </dl>
 
-      <section aria-label={t("usage.budget")} className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <UsageChart summary={summary} metric={prefs.metric} hidden={hidden} focus={focus} onFocus={setFocus} onToggle={toggle}
+        label={label} dayLabel={dayLabel} cap={dailyMax}
+        title={t(`usage.chart.${prefs.metric}`, { unit: countLabel })}
+        controls={(
+          <>
+            <Segmented label={t("usage.groupBy")} value={prefs.group}
+              options={USAGE_GROUPS.map((g) => [g, t(`usage.group.${g}`)])}
+              onChange={(v) => set({ group: v as UsageGroup })} />
+            <Segmented label={t("usage.metric")} value={prefs.metric}
+              options={USAGE_METRICS.map((m) => [m, m === "tasks" ? countLabel : t(`usage.metric.${m}`)])}
+              onChange={(v) => set({ metric: v as UsageMetric })} />
+          </>
+        )} />
+
+      {/* Ao lado do gráfico em telas largas; embaixo dele nas estreitas. */}
+      <aside aria-label={t("usage.budget")} className="flex min-w-0 flex-col gap-4">
         {dailyMax != null && (
           <div className="flex min-w-0 flex-col">
             <h2 className="text-sm font-semibold">{t("usage.dailyCapTitle")}</h2>
@@ -195,21 +211,8 @@ export function UsageView() {
           </div>
         )}
         <UsageLimitsPanel />
-      </section>
-
-      <UsageChart summary={summary} metric={prefs.metric} hidden={hidden} focus={focus} onFocus={setFocus} onToggle={toggle}
-        label={label} dayLabel={dayLabel} cap={dailyMax}
-        title={t(`usage.chart.${prefs.metric}`, { unit: countLabel })}
-        controls={(
-          <>
-            <Segmented label={t("usage.groupBy")} value={prefs.group}
-              options={USAGE_GROUPS.map((g) => [g, t(`usage.group.${g}`)])}
-              onChange={(v) => set({ group: v as UsageGroup })} />
-            <Segmented label={t("usage.metric")} value={prefs.metric}
-              options={USAGE_METRICS.map((m) => [m, m === "tasks" ? countLabel : t(`usage.metric.${m}`)])}
-              onChange={(v) => set({ metric: v as UsageMetric })} />
-          </>
-        )} />
+      </aside>
+      </div>
 
       {summary.groups.length > 0 && (
         <UsageTable groups={summary.groups} totals={totals} group={prefs.group} metric={prefs.metric} period={prefs.period}

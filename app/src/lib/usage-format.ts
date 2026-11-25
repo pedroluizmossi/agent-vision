@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import i18n from "@/lib/i18n";
-import { count, money } from "@/lib/format";
+import { money } from "@/lib/format";
 import type { UsageMetric } from "@/lib/usage";
 
 /** Número curto (12 mil, 1,2 mi) no idioma ativo, para tokens. */
@@ -16,7 +16,8 @@ export function formatMetric(value: number, metric: UsageMetric, t: TFunction): 
   switch (metric) {
     case "cost": return money(value);
     case "api": return t("usage.apiEquivalentValue", { cost: money(value) });
-    case "tasks": return count(value);
+    // A média e as linhas de grade podem ter fração: uma casa basta.
+    case "tasks": return value.toLocaleString(i18n.resolvedLanguage, { maximumFractionDigits: 1 });
     case "tokens": return compact(value);
     case "hours": return hoursText(value, t);
   }
