@@ -12,7 +12,8 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::{AppState, error, manager_error};
+use crate::AppState;
+use crate::routes::{error, manager_error};
 
 /// Pasta do projeto, ou a resposta de erro pronta.
 fn project_path(s: &AppState, id: Uuid) -> Result<PathBuf, Box<Response>> {

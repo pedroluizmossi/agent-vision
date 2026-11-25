@@ -1,0 +1,117 @@
+//! Saúde do daemon, informações do sistema e as CLIs dos agents (versão e modelos).
+
+use av_core::AgentKind;
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::json;
+
+use super::{manager_error, respond};
+use crate::AppState;
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/health", get(health))
+        .route("/api/system", get(system))
+        .route("/api/system/tools", get(system_tools))
+        .route("/api/agents", get(agents))
+        .route("/api/agents/{kind}/models", get(agent_models))
+        .route("/api/agents/{kind}/version", get(agent_version))
+}
+
+/// Barato o bastante para a CLI usar como "o daemon está no ar?" e para a aba Sistema reler.
+async fn health(State(s): State<AppState>) -> Json<serde_json::Value> {
+    let manager = s.manager.clone();
+    let health = tokio::task::spawn_blocking(move || manager.health()).await.ok();
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "uptime_secs": (chrono::Utc::now() - s.system.started_at).num_seconds().max(0),
+        "tasks": health.as_ref().map(|h| json!({ "running": h.running, "queued": h.queued, "processes": h.processes })),
+        "subscribers": health.as_ref().map(|h| h.subscribers),
+        "bus_lagged": health.as_ref().map(|h| h.bus_lagged),
+        "db_bytes": health.as_ref().and_then(|h| h.db_bytes),
+        // Linhas de log das CLIs que nenhum parser reconheceu: formato novo, uso subcontado.
+        "unknown_lines": health.as_ref().map(|h| h.formats.iter().map(|f| f.unknown_lines).sum::<u64>()),
+        "formats": health.as_ref().map(|h| &h.formats),
+        "terminals": s.terminals.list().len(),
+    }))
+}
+
+/// Confere as ferramentas externas de verdade: `gh` e `az` (versão e login) e o editor.
+async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
+    let integrations = s.integrations.check().await;
+    let editor = s.system.editor.first().cloned().unwrap_or_default();
+    let editor_path = which::which(&editor).ok().map(|p| p.display().to_string());
+    Json(json!({
+        "integrations": integrations,
+        "editor": { "command": s.system.editor.join(" "), "path": editor_path },
+    }))
+}
+
+/// Como este daemon está rodando: processo, armazenamento e orquestração. Só leitura.
+async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "addr": s.system.addr.to_string(),
+        "pid": std::process::id(),
+        // `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido.
+        "executable": std::env::current_exe().ok().map(|p| p.display().to_string()),
+        "started_at": s.system.started_at.to_rfc3339(),
+        "db_path": s.system.db_path.display().to_string(),
+        "worktrees": s.manager.worktrees_dir().display().to_string(),
+        "mcp_url": s.manager.orchestration_url(),
+        "limits": s.manager.limits(),
+        "editor": s.system.editor.join(" "),
+        "session_scan_secs": s.system.session_scan_secs,
+        "session_watch_secs": s.system.session_watch_secs,
+        "claude_homes": s.manager.claude_homes(),
+        "limits_dir": s.manager.limits_dir().map(|p| p.display().to_string()),
+        "spent_last_day": s.manager.spent_last_day().ok(),
+        "formats": s.manager.formats(),
+    }))
+}
+
+async fn agents(State(s): State<AppState>) -> impl IntoResponse {
+    Json(s.manager.agents())
+}
+
+#[derive(Deserialize)]
+struct ModelsQuery {
+    /// Ignora o cache e consulta a CLI de novo.
+    #[serde(default)]
+    refresh: bool,
+    /// Só o que já está em cache, sem abrir a CLI (vazio se nada foi consultado).
+    #[serde(default)]
+    cached: bool,
+}
+
+#[derive(Deserialize)]
+struct VersionQuery {
+    #[serde(default)]
+    refresh: bool,
+}
+
+async fn agent_version(
+    State(s): State<AppState>,
+    Path(kind): Path<AgentKind>,
+    Query(q): Query<VersionQuery>,
+) -> Response {
+    match s.manager.agent_version(kind, q.refresh).await {
+        Ok(version) => Json(json!({ "version": version })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn agent_models(
+    State(s): State<AppState>,
+    Path(kind): Path<AgentKind>,
+    Query(q): Query<ModelsQuery>,
+) -> Response {
+    if q.cached {
+        return Json(s.manager.cached_models(kind)).into_response();
+    }
+    respond(s.manager.models(kind, q.refresh).await)
+}

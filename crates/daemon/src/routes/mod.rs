@@ -1,0 +1,78 @@
+//! Handlers HTTP do daemon, separados por assunto. Cada submódulo expõe `routes()`, que o
+//! [`crate::router`] junta antes de aplicar as camadas de segurança e o estado.
+
+use av_core::{Manager, ManagerError};
+use axum::http::StatusCode;
+use axum::Json;
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::AppState;
+
+pub(super) mod presets;
+pub(super) mod projects;
+pub(super) mod sessions;
+pub(super) mod settings;
+pub(super) mod stats;
+pub(super) mod system;
+pub(super) mod tasks;
+pub(super) mod terminals;
+pub(super) mod ws;
+
+// ------------------------------------------------------------ compartilhados
+
+#[derive(Deserialize)]
+struct BaseQuery {
+    path: String,
+}
+
+/// Pastas dos projetos cadastrados: só sessões dentro delas são lidas.
+fn project_paths(s: &AppState) -> Result<Vec<String>, ManagerError> {
+    Ok(s.manager.projects()?.into_iter().map(|p| p.path).collect())
+}
+
+// ------------------------------------------------------------------- helpers
+
+/// Roda uma consulta do SQLite (síncrona) fora das threads do runtime: uma busca ou um relatório
+/// longo não pode segurar o WebSocket e as outras rotas.
+async fn blocking<T: Send + 'static>(
+    manager: &Manager,
+    f: impl FnOnce(&Manager) -> Result<T, ManagerError> + Send + 'static,
+) -> Result<T, ManagerError> {
+    let manager = manager.clone();
+    tokio::task::spawn_blocking(move || f(&manager))
+        .await
+        .unwrap_or_else(|e| Err(ManagerError::Internal(anyhow::anyhow!("consulta interrompida: {e}"))))
+}
+
+fn respond<T: serde::Serialize>(r: Result<T, ManagerError>) -> Response {
+    match r {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+pub(crate) fn manager_error(e: ManagerError) -> Response {
+    let status = match &e {
+        ManagerError::NotFound(_)
+        | ManagerError::ProjectNotFound(_)
+        | ManagerError::PresetNotFound(_)
+        | ManagerError::TemplateNotFound(_) => {
+            StatusCode::NOT_FOUND
+        }
+        ManagerError::Invalid(_) => StatusCode::BAD_REQUEST,
+        ManagerError::NotRunning(_) | ManagerError::Busy(_) | ManagerError::Conflict(_) => {
+            StatusCode::CONFLICT
+        }
+        ManagerError::Internal(err) => {
+            tracing::error!("erro interno: {err:#}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    };
+    error(status, &e.to_string())
+}
+
+pub(crate) fn error(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({ "error": message }))).into_response()
+}
