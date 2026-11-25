@@ -299,6 +299,9 @@ test("o painel de arquivos já vem aberto e a lista ocupa o painel até escolher
   const list = within(panel).getByRole("tabpanel");
   expect(list.className).toContain("flex-1");
   expect(list.className).not.toContain("max-h");
+  const file = await within(list).findByRole("button", { name: /src\/titulo.ts/ });
+  expect(file.textContent).toContain("+1");
+  expect(file.textContent).toContain("−1");
 
   fireEvent.click(trigger);
   expect(screen.queryByRole("complementary", { name: "Arquivos" })).toBeNull();
