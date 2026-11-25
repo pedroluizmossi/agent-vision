@@ -5,6 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import { FolderIcon, GitBranchIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { isTerminal } from "@/api";
 import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
+import { useGithubStatus } from "@/lib/github-status";
 import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
 import { projectOf } from "@/lib/usage";
@@ -21,6 +22,7 @@ import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectCommits } from "./ProjectCommits";
 import { ProjectHealth } from "./ProjectHealth";
+import { RepoStatusSummary } from "./RepoStatusSummary";
 
 /** Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. */
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -28,6 +30,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const projects = useProjects().data ?? [];
   const project = projects.find((p) => p.id === projectId);
   const git = useProjectGit(project?.id).data;
+  const repoStatus = useGithubStatus().data?.find(({ project }) => project.id === projectId);
   const counts = useBoardCounts({ project: projectId, period: "all" }, !!project).data;
   const tasks = useTasks().data ?? [];
   const usage = useUsage(30).data ?? [];
@@ -56,6 +59,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           </h1>
           <p className="text-muted-fg truncate font-mono text-xs">{project.path}</p>
           {project.paused && <p role="status" className="text-queued mt-1 text-sm">{t("pause.banner")}</p>}
+          {repoStatus && <div className="mt-2"><RepoStatusSummary repo={repoStatus} /></div>}
         </div>
         <div className="flex flex-wrap gap-2">
           <PauseProjectButton project={project} />

@@ -142,6 +142,11 @@ export type BacklogLevel = "all" | "requirements" | "features" | "epics";
  */
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> };
 
+/**
+ * Estado do CI no último commit da branch padrão.
+ */
+export type CiState = "success" | "failure" | "pending" | "none";
+
 export type ClaudeAccount = { name: string, path: string, label?: string, 
 /**
  * A conta do daemon (`CLAUDE_CONFIG_DIR` ou `~/.claude`): não sai da lista.
@@ -572,6 +577,11 @@ export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | n
 max_daily_cost?: number | null, };
 
 /**
+ * Estado local e remoto de um projeto cadastrado com remote do GitHub.
+ */
+export type ProjectRepoStatus = { project: Project, git: GitInfo | null, github: RepoStatus, };
+
+/**
  * Resultado da limpeza de tarefas antigas (`POST /api/tasks/prune`).
  */
 export type PruneReport = { 
@@ -587,6 +597,15 @@ subtasks: number,
  * Pularam por ainda ter subtarefa rodando.
  */
 skipped: number, dry_run: boolean, };
+
+/**
+ * Resumo de um repositório GitHub associado a um projeto do av.
+ */
+export type RepoStatus = { project_id: string, repo: string, url: string, default_branch: string | null, ci: CiState, 
+/**
+ * Link de um dos dez primeiros checks da branch padrão, com preferência por falhas.
+ */
+ci_url: string | null, open_prs: number, my_prs: number, my_prs_failing: number, review_requested: number, open_issues: number, pushed_at: string | null, error: string | null, };
 
 export type SearchHit = { 
 /**

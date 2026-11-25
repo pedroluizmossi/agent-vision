@@ -29,7 +29,8 @@ use uuid::Uuid;
 use crate::cache::TtlCache;
 use crate::adapters::Orchestration;
 use crate::git::GitError;
-use crate::model::{AgentInfo, AgentKind, Autonomy, BusMessage, TaskStatus};
+use crate::integrations::{Integrations, RepoStatus};
+use crate::model::{AgentInfo, AgentKind, Autonomy, BusMessage, Project, TaskStatus};
 use crate::store::Store;
 
 #[derive(Debug, thiserror::Error)]
@@ -90,6 +91,9 @@ struct Inner {
     versions: TtlCache<AgentKind, String>,
     /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
     git: TtlCache<Uuid, Option<crate::GitInfo>>,
+    integrations: Arc<Integrations>,
+    /// Só o estado remoto. O git local tem seu próprio cache e invalidação.
+    github: TtlCache<(), Vec<RepoStatus>>,
     /// Endpoint MCP do daemon (sem o id da tarefa); vazio enquanto ninguém ligou a orquestração.
     orchestration: OnceLock<Orchestration>,
     limits: Limits,
@@ -151,7 +155,16 @@ pub struct Health {
     pub formats: Vec<crate::formats::FormatStats>,
 }
 
-/// Freios da delegação entre agents, por árvore (a tarefa do usuário e tudo o que saiu dela).
+/// Estado local e remoto de um projeto cadastrado com remote do GitHub.
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ProjectRepoStatus {
+    pub project: Project,
+    pub git: Option<crate::GitInfo>,
+    pub github: RepoStatus,
+}
+
+/// Limites do gerenciador e validade do cache de estado do GitHub.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct Limits {
     /// Níveis de subtarefa abaixo da tarefa do usuário (`AV_MAX_DEPTH`).
@@ -176,16 +189,28 @@ pub struct Limits {
     /// Ao subir, continua sozinho as tarefas do usuário que o reinício interrompeu (`AV_RESUME_INTERRUPTED`).
     #[serde(default)]
     pub resume_interrupted: bool,
+    /// Validade do estado remoto do GitHub (`AV_GITHUB_STATUS_SECS`, em segundos).
+    pub github_status_secs: u64,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None, retry_delay_secs: 10, prune_days: None, resume_interrupted: false }
+        Self {
+            max_depth: 2,
+            max_active: 4,
+            max_cost: None,
+            max_running: None,
+            max_daily_cost: None,
+            retry_delay_secs: 10,
+            prune_days: None,
+            resume_interrupted: false,
+            github_status_secs: 180,
+        }
     }
 }
 
 impl Limits {
-    fn from_env() -> Self {
+    pub fn from_env() -> Self {
         fn var<T: std::str::FromStr>(name: &str) -> Option<T> {
             std::env::var(name).ok()?.trim().parse().ok()
         }
@@ -200,6 +225,7 @@ impl Limits {
             prune_days: var::<u32>("AV_PRUNE_DAYS").filter(|d| *d > 0),
             resume_interrupted: std::env::var("AV_RESUME_INTERRUPTED")
                 .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
+            github_status_secs: var("AV_GITHUB_STATUS_SECS").unwrap_or(default.github_status_secs),
         }
     }
 }
@@ -237,7 +263,7 @@ impl Manager {
         let worktrees = std::env::var_os("AV_WORKTREES")
             .map(PathBuf::from)
             .unwrap_or_else(|| std::env::temp_dir().join("agent-vision-worktrees"));
-        Self::build(store, binaries, worktrees, Limits::from_env())
+        Self::build(store, binaries, worktrees, Limits::from_env(), Integrations::default())
     }
 
     /// Como [`Manager::with_binaries`], com limites explícitos em vez dos do ambiente.
@@ -247,7 +273,13 @@ impl Manager {
         limits: Limits,
     ) -> anyhow::Result<Self> {
         let worktrees = std::env::temp_dir().join("agent-vision-worktrees");
-        Self::build(store, binaries, worktrees, limits)
+        Self::build(store, binaries, worktrees, limits, Integrations::default())
+    }
+
+    /// Usa integrações explícitas, por exemplo com as CLIs substituídas nos testes.
+    pub fn with_integrations(store: Store, limits: Limits, integrations: Integrations) -> anyhow::Result<Self> {
+        let worktrees = std::env::temp_dir().join("agent-vision-worktrees");
+        Self::build(store, env_binaries(), worktrees, limits, integrations)
     }
 
     fn build(
@@ -255,6 +287,7 @@ impl Manager {
         binaries: HashMap<AgentKind, PathBuf>,
         worktrees: PathBuf,
         limits: Limits,
+        integrations: Integrations,
     ) -> anyhow::Result<Self> {
         // Processos de uma execução anterior do daemon morreram com ele.
         let mut interrupted = Vec::new();
@@ -299,6 +332,8 @@ impl Manager {
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
                 git: TtlCache::new(GIT_TTL),
+                integrations: Arc::new(integrations),
+                github: TtlCache::new(Duration::from_secs(limits.github_status_secs)),
                 orchestration: OnceLock::new(),
                 limits,
                 slots: Mutex::new(HashMap::new()),
@@ -317,10 +352,15 @@ impl Manager {
     }
 
     pub fn open(db_path: &Path) -> anyhow::Result<Self> {
+        Self::open_with_limits(db_path, Limits::from_env())
+    }
+
+    /// Abre o banco com os limites da configuração do daemon.
+    pub fn open_with_limits(db_path: &Path, limits: Limits) -> anyhow::Result<Self> {
         let worktrees = std::env::var_os("AV_WORKTREES").map(PathBuf::from).unwrap_or_else(|| {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
-        let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, Limits::from_env())?;
+        let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
         if let Some(homes) = crate::sessions::Homes::from_env() {
             manager.set_codex_home(homes.codex.clone());
             manager.set_session_homes(homes);

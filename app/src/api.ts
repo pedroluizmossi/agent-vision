@@ -1,4 +1,3 @@
-import type { ConversationEvent, LocalSession, SessionList, SessionSearchHit } from "@/lib/sessions";
 import i18next from "i18next";
 
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
@@ -17,6 +16,7 @@ import type {
   Autonomy,
   AzureSettings,
   BacklogLevel,
+  CiState,
   ClaudeAccount,
   ClaudeAccounts,
   ClaudeAccountsSetting,
@@ -28,6 +28,8 @@ import type {
   CommsTreeNode,
   CommsView,
   ConnectionTest,
+  ConversationEvent,
+  ConversationKind,
   EstimateBasis,
   EventKind,
   FailureKind,
@@ -47,6 +49,7 @@ import type {
   LabelRule,
   LimitStatus,
   LinkKind,
+  LocalSession,
   MessageStatus,
   ModelInfo,
   ModelPrice,
@@ -59,10 +62,14 @@ import type {
   Project,
   ProjectCommit,
   ProjectDefaults,
+  ProjectRepoStatus,
   PruneReport,
+  RepoStatus,
   SearchHit,
   SearchResult,
+  SessionList,
   SessionRef,
+  SessionSearchHit,
   SessionStats,
   StatuslineState,
   Task,
@@ -104,6 +111,7 @@ export type {
   Autonomy,
   AzureSettings,
   BacklogLevel,
+  CiState,
   ClaudeAccount,
   ClaudeAccounts,
   ClaudeAccountsSetting,
@@ -115,6 +123,8 @@ export type {
   CommsTreeNode,
   CommsView,
   ConnectionTest,
+  ConversationEvent,
+  ConversationKind,
   EstimateBasis,
   EventKind,
   FailureKind,
@@ -134,6 +144,7 @@ export type {
   LabelRule,
   LimitStatus,
   LinkKind,
+  LocalSession,
   MessageStatus,
   ModelInfo,
   ModelPrice,
@@ -146,10 +157,14 @@ export type {
   Project,
   ProjectCommit,
   ProjectDefaults,
+  ProjectRepoStatus,
   PruneReport,
+  RepoStatus,
   SearchHit,
   SearchResult,
+  SessionList,
   SessionRef,
+  SessionSearchHit,
   SessionStats,
   StatuslineState,
   Task,
@@ -244,7 +259,18 @@ export interface SystemInfo {
   worktrees: string;
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;
-  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number; prune_days?: number | null; resume_interrupted?: boolean };
+  limits: {
+    max_depth: number;
+    max_active: number;
+    max_cost: number | null;
+    max_running: number | null;
+    max_daily_cost?: number | null;
+    retry_delay_secs?: number;
+    prune_days?: number | null;
+    resume_interrupted?: boolean;
+    /** Validade do cache de estado do GitHub, em segundos. */
+    github_status_secs?: number;
+  };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
@@ -521,6 +547,8 @@ export const api = {
     request<Project>(`/projects/${id}/pause`, { method: "POST", body: JSON.stringify({ paused }) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
+  githubStatus: (refresh?: boolean) =>
+    request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
   workItems: (projectId: string, provider: IntegrationProvider, q: string, signal?: AbortSignal) =>
     request<WorkItem[]>(`/projects/${projectId}/work-items?${new URLSearchParams({ provider, q })}`, { signal }),
