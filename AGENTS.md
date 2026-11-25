@@ -162,7 +162,11 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `session_tree`, `task_view`) liga as pontas na consulta pela chave nativa (`msg_id`, `toolUseId`, o
   `agentId` do relatório final) ou, sem chave (pai → subagente), por texto e horário (`Confidence::Inferred`).
   As tarefas do av entram pela árvore de delegação. `sessions::indexable_sessions` inclui os subagentes do
-  Claude (`SessionFile.parent`), cujo uso soma no pai. Rotas `/api/sessions/{agent}/{id}/comms`,
+  Claude e do Oh My Pi (`SessionFile.parent`), cujo uso soma no pai. No Oh My Pi (`omp.rs`), os filhos
+  (`task` e workers do `vibe_spawn`, `LinkKind::Worker`) ficam em `<pasta-do-pai>/<nome>.jsonl` (netos em
+  `<nome>/<nome>.<filho>.jsonl`) e ligam pelo caminho (chave `<pai>/<nome>`); `vibe_send`, o IRC
+  (`write` em `agent://<nome>`) e o relatório final (`async-result`) não têm id, e `omp::resolve` acha a
+  sessão pelo nome (`Main` é a raiz) e liga por texto e horário. Rotas `/api/sessions/{agent}/{id}/comms`,
   `/api/tasks/{id}/comms`, `/api/comms/tree` e `/api/comms/pending`.
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
