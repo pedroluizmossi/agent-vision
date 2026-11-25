@@ -158,12 +158,13 @@ test("o ao vivo lista as sessões ativas e abre a sessão ao clicar", async () =
   ]);
   const router = renderAt("/live");
 
-  const list = await screen.findByRole("list", { name: "Sessões ativas" });
+  const list = await screen.findByRole("list", { name: "Mural ao vivo" });
   const first = await within(list).findByRole("link", { name: /Corrigir o login/ });
   expect(first.textContent).toContain("Codex");
-  expect(first.textContent).toContain("meu app");
-  expect(first.textContent).toContain("há 3 min");
-  const second = within(list).getByRole("link", { name: /Sessão sem título/ });
+  const card = within(list).getByRole("listitem", { name: "Corrigir o login" });
+  expect(card.textContent).toContain("meu app");
+  expect(card.textContent).toContain("há 3 min");
+  const second = within(list).getByRole("listitem", { name: "Sessão sem título" });
   expect(second.textContent).toContain("agora");
   expect(active).toHaveBeenCalledWith(5);
 

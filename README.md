@@ -824,7 +824,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
 | GET    | `/sessions/stats`          | estatísticas das sessões locais já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros |
 | GET    | `/sessions/{agent}/{id}/stats` | as mesmas estatísticas de uma sessão; 404 se ainda não foi indexada |
-| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5) |
+| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5), com o último modelo (`model`), o começo (`started_at`) e até 5 linhas recentes (`recent`: `kind` `user`/`agent`/`tool`/`error`, `text` curto, `at`) lidas do fim do arquivo |
 | POST   | `/sessions/scan`           | indexa as sessões locais agora: `{files, updated}` |
 | GET    | `/sessions/{agent}/{id}/info` | dados de uma sessão indexada no formato da lista, com `parent`: abre as sessões filhas (subagentes, teammates, workers), que `/sessions` não mostra; 404 se ainda não foi indexada |
 | GET    | `/sessions/{agent}/{id}/comms` | comunicação da sessão: `{node, parents, children, messages}`. `parents`/`children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`; `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`, com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved` |

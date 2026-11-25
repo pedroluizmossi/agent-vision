@@ -371,6 +371,141 @@ pub fn indexed_conversation(path: &Path, agent: Agent, id: &str) -> io::Result<V
     conversation(path, agent, id)
 }
 
+/// Quantas linhas recentes cada sessão ativa leva ([`recent_lines`]).
+pub const ACTIVE_LINES: usize = 5;
+/// Quanto do fim do arquivo é lido para achar as linhas recentes.
+const ACTIVE_TAIL_BYTES: u64 = 64 * 1024;
+/// Tamanho máximo do texto de cada linha recente, em caracteres.
+const ACTIVE_TEXT_CHARS: usize = 200;
+
+/// Últimas [`ACTIVE_LINES`] linhas da conversa (mensagens, ferramentas e erros), lidas só do fim do
+/// arquivo (a primeira linha, cortada no meio, é descartada). Sessão fora dos projetos cadastrados ou
+/// que não dá para ler devolve a lista vazia.
+pub fn recent_lines(
+    path: &Path,
+    agent: Agent,
+    id: &str,
+    cwd: Option<&str>,
+    projects: &[String],
+) -> Vec<crate::session_stats::ActiveLine> {
+    if !cwd.is_some_and(|cwd| Roots::new(projects.to_vec()).contains(cwd)) {
+        return Vec::new();
+    }
+    let Ok(tail) = read_tail(path, ACTIVE_TAIL_BYTES) else { return Vec::new() };
+    let child = agent == Agent::ClaudeCode && path.parent().and_then(Path::file_name).is_some_and(|n| n == "subagents");
+    let Ok(events) = parse_conversation(io::Cursor::new(tail), agent, id, child) else { return Vec::new() };
+    let mut lines: Vec<_> = events.into_iter().filter_map(active_line).collect();
+    lines.drain(..lines.len().saturating_sub(ACTIVE_LINES));
+    lines
+}
+
+/// Horário da primeira linha com `timestamp` no começo do arquivo (até 16 KiB), para sessões que o
+/// índice ainda não tem uso. Fora dos projetos cadastrados devolve `None`.
+pub fn first_timestamp(path: &Path, cwd: Option<&str>, projects: &[String]) -> Option<chrono::DateTime<chrono::Utc>> {
+    if !cwd.is_some_and(|cwd| Roots::new(projects.to_vec()).contains(cwd)) {
+        return None;
+    }
+    let mut head = Vec::new();
+    File::open(path).ok()?.take(16 * 1024).read_to_end(&mut head).ok()?;
+    head.split(|b| *b == b'\n').find_map(|line| {
+        let row: Value = serde_json::from_slice(line).ok()?;
+        let ts = row["timestamp"].as_str()?;
+        chrono::DateTime::parse_from_rfc3339(ts).ok().map(|t| t.with_timezone(&chrono::Utc))
+    })
+}
+
+/// Os últimos `max` bytes do arquivo, a partir da primeira linha inteira.
+fn read_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let start = len.saturating_sub(max);
+    file.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::with_capacity((len - start) as usize);
+    file.take(max).read_to_end(&mut buf)?;
+    if start > 0 {
+        let cut = buf.iter().position(|b| *b == b'\n').map_or(buf.len(), |i| i + 1);
+        buf.drain(..cut);
+    }
+    Ok(buf)
+}
+
+/// Evento da conversa como linha curta do mural; raciocínio, resultados sem erro e avisos internos
+/// (texto do usuário que começa com uma tag, como `<command-name>`) ficam de fora.
+fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveLine> {
+    use crate::session_stats::{ActiveLine, ActiveLineKind as Kind};
+    let (kind, text) = match event.kind {
+        ConversationKind::UserMessage { text } => {
+            let text = text.trim();
+            if let Some(rest) = text.strip_prefix("<agent-message from=\"") {
+                let (from, rest) = rest.split_once('"')?;
+                let body = rest.split_once('>')?.1.trim_end().trim_end_matches("</agent-message>");
+                (Kind::User, format!("{from}: {}", body.trim()))
+            } else if text.starts_with('<') {
+                return None;
+            } else {
+                (Kind::User, text.to_owned())
+            }
+        }
+        ConversationKind::Message { text } => (Kind::Agent, text),
+        ConversationKind::ToolCall { name, input, .. } => {
+            let text = match tool_summary(&input) {
+                Some(arg) => format!("{name} {arg}"),
+                None => name,
+            };
+            (Kind::Tool, text)
+        }
+        ConversationKind::ToolResult { output, is_error: true, .. } => (Kind::Error, output),
+        ConversationKind::ToolResult { .. } | ConversationKind::Thinking { .. } => return None,
+    };
+    let text = short_line(&text);
+    if text.is_empty() {
+        return None;
+    }
+    let at = event.ts.and_then(|ts| chrono::DateTime::parse_from_rfc3339(&ts).ok()).map(|t| t.with_timezone(&chrono::Utc));
+    Some(ActiveLine { kind, text, at })
+}
+
+/// Argumento principal de uma ferramenta (comando, arquivo, padrão...), se houver um óbvio.
+fn tool_summary(input: &Value) -> Option<String> {
+    const KEYS: [&str; 12] =
+        ["command", "cmd", "file_path", "path", "pattern", "query", "url", "description", "prompt", "message", "name", "to"];
+    let value = match input {
+        Value::String(_) => input,
+        Value::Object(map) => KEYS.iter().find_map(|key| map.get(*key).filter(|v| !v.is_null()))?,
+        _ => return None,
+    };
+    let text = match value {
+        Value::String(text) => text.clone(),
+        // Codex `shell`: `["bash", "-lc", "comando"]`; o último item é o comando.
+        Value::Array(parts) => match parts.last()?.as_str() {
+            Some(last) if parts.len() == 3 && parts[1] == "-lc" => last.to_owned(),
+            _ => parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
+        },
+        other => other.to_string(),
+    };
+    Some(text).filter(|t| !t.trim().is_empty())
+}
+
+/// Texto numa linha só (espaços e quebras viram um espaço), cortado em [`ACTIVE_TEXT_CHARS`].
+fn short_line(text: &str) -> String {
+    let mut out = String::new();
+    for (i, word) in text.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(word);
+        if out.chars().count() > ACTIVE_TEXT_CHARS {
+            break;
+        }
+    }
+    if out.chars().count() > ACTIVE_TEXT_CHARS {
+        out = out.chars().take(ACTIVE_TEXT_CHARS - 1).collect::<String>().trim_end().to_owned();
+        out.push('…');
+    }
+    out
+}
+
 /// Mensagem de outro agent na conversa, num envelope único que o app mostra como mensagem daquele agent
 /// (`kind` `report` é o relatório final). As CLIs gravam cada uma de um jeito; o texto cifrado (Codex)
 /// fica vazio com `encrypted="true"`.
@@ -1034,6 +1169,75 @@ mod tests {
             "Retomando.",
         ]);
         assert!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "a1", false).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn linhas_recentes_leem_so_o_fim_do_arquivo_e_ficam_curtas() {
+        use crate::session_stats::ActiveLineKind as Kind;
+        let root = std::env::temp_dir().join(format!("agent-vision-recent-test-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let projects = vec!["/projeto".to_owned()];
+        let kinds = |lines: &[crate::session_stats::ActiveLine]| lines.iter().map(|l| (l.kind, l.text.clone())).collect::<Vec<_>>();
+
+        // Claude: um começo enorme (fora dos 64 KiB lidos), avisos internos e ferramenta com erro.
+        let filler = r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T09:00:00Z","message":{"role":"user","content":"antigo"}}"#;
+        let mut claude = std::iter::repeat_n(filler, 1000).collect::<Vec<_>>().join("\n");
+        claude.push('\n');
+        claude.push_str(&[
+            r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T10:00:00Z","message":{"role":"user","content":"Corrija o\nteste   do mural"}}"#,
+            r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T10:00:01Z","message":{"role":"user","content":"<command-name>/clear</command-name>"}}"#,
+            r#"{"type":"assistant","sessionId":"c1","timestamp":"2026-11-25T10:00:02Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"pensando"},{"type":"text","text":"Vou rodar os testes."}]}}"#,
+            r#"{"type":"assistant","sessionId":"c1","timestamp":"2026-11-25T10:00:03Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cargo test -p av-core","description":"Roda os testes"}}]}}"#,
+            r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T10:00:04Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"error[E0425]: cannot find value\n  --> src/lib.rs","is_error":true}]}}"#,
+            r#"{"type":"assistant","sessionId":"c1","timestamp":"2026-11-25T10:00:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/projeto/src/lib.rs"}}]}}"#,
+            r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T10:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"ok"}]}}"#,
+        ].join("\n"));
+        let path = root.join("c1.jsonl");
+        fs::write(&path, &claude).unwrap();
+        assert!(claude.len() as u64 > ACTIVE_TAIL_BYTES);
+        let lines = recent_lines(&path, Agent::ClaudeCode, "c1", Some("/projeto/sub"), &projects);
+        assert_eq!(kinds(&lines), [
+            (Kind::User, "Corrija o teste do mural".to_owned()),
+            (Kind::Agent, "Vou rodar os testes.".to_owned()),
+            (Kind::Tool, "Bash cargo test -p av-core".to_owned()),
+            (Kind::Error, "error[E0425]: cannot find value --> src/lib.rs".to_owned()),
+            (Kind::Tool, "Read /projeto/src/lib.rs".to_owned()),
+        ]);
+        assert_eq!(lines[0].at.unwrap().to_rfc3339(), "2026-11-25T10:00:00+00:00");
+        // Fora dos projetos cadastrados (ou sem pasta), nada é lido.
+        assert!(recent_lines(&path, Agent::ClaudeCode, "c1", Some("/outro"), &projects).is_empty());
+        assert!(recent_lines(&path, Agent::ClaudeCode, "c1", None, &projects).is_empty());
+        assert!(recent_lines(&root.join("nao-existe.jsonl"), Agent::ClaudeCode, "c1", Some("/projeto"), &projects).is_empty());
+        assert_eq!(first_timestamp(&path, Some("/projeto"), &projects).unwrap().to_rfc3339(), "2026-11-25T09:00:00+00:00");
+        assert_eq!(first_timestamp(&path, Some("/outro"), &projects), None);
+
+        // Codex: `shell` com argv, `exec_command`, `apply_patch` (texto) e mensagem de outro agent.
+        let long = "x".repeat(400);
+        let codex = [
+            r#"{"timestamp":"2026-11-25T11:00:00Z","type":"session_meta","payload":{"id":"x1","cwd":"/projeto"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>cwd</environment_context>"},{"type":"input_text","text":"Ajuste o README"}]}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:02Z","type":"response_item","payload":{"type":"reasoning","summary":[]}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:03Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"rg -n mural README.md\"],\"workdir\":\"/projeto\"}","call_id":"call_1"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":"{\"output\":\"12: mural\"}"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:05Z","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"call_2","name":"apply_patch","input":"*** Begin Patch\n*** Update File: README.md\n@@\n-a\n+b\n*** End Patch"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:06Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"cargo fmt\"}","call_id":"call_3"}}"#,
+            r#"{"timestamp":"2026-11-25T11:00:07Z","type":"response_item","payload":{"type":"agent_message","author":"/root/eco","recipient":"/root","content":[{"type":"input_text","text":"Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/eco\nPayload:\nPRONTO"}]}}"#,
+            &format!(r#"{{"timestamp":"2026-11-25T11:00:08Z","type":"response_item","payload":{{"type":"message","role":"assistant","content":[{{"type":"output_text","text":"{long}"}}]}}}}"#),
+        ].join("\n");
+        let path = root.join("x1.jsonl");
+        fs::write(&path, &codex).unwrap();
+        let lines = recent_lines(&path, Agent::Codex, "x1", Some("/projeto"), &projects);
+        assert_eq!(kinds(&lines[..4]), [
+            (Kind::Tool, "shell rg -n mural README.md".to_owned()),
+            (Kind::Tool, "apply_patch *** Begin Patch *** Update File: README.md @@ -a +b *** End Patch".to_owned()),
+            (Kind::Tool, "exec_command cargo fmt".to_owned()),
+            (Kind::User, "/root/eco: PRONTO".to_owned()),
+        ]);
+        assert_eq!(lines[4].kind, Kind::Agent);
+        assert_eq!(lines[4].text.chars().count(), ACTIVE_TEXT_CHARS);
+        assert!(lines[4].text.ends_with('…'));
+        assert_eq!(lines.len(), ACTIVE_LINES);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
