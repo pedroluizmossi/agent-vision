@@ -227,12 +227,11 @@ export function UsageView() {
         </div>
       )}
 
-      {!sessionsOnly && (
-        <div className="grid items-start gap-6 xl:grid-cols-2">
-          <CostliestTasks days={prefs.period} />
-          <ToolUsagePanel days={prefs.period} />
-        </div>
-      )}
+      <div className="grid items-start gap-6 xl:grid-cols-2">
+        <CostliestTasks days={prefs.period} source={prefs.source} />
+        {/* Ferramentas vêm dos eventos das tarefas: não há nas sessões locais. */}
+        {!sessionsOnly && <ToolUsagePanel days={prefs.period} />}
+      </div>
     </section>
   );
 }

@@ -194,8 +194,13 @@ export function useHourActivity(days: number, source: UsageSource = "tasks") {
   return useQuery({ queryKey: ["hour-activity", days, source], queryFn: () => api.hourActivity(days, source), placeholderData: (previous) => previous });
 }
 
-export function useCostliestTasks(days: number, enabled = true) {
-  return useQuery({ queryKey: ["costliest-tasks", days], queryFn: () => api.costliestTasks(days), placeholderData: (previous) => previous, enabled });
+export function useCostliestTasks(days: number, limit: number, enabled = true) {
+  return useQuery({
+    queryKey: ["costliest-tasks", days, limit],
+    queryFn: () => api.costliestTasks(days, limit),
+    placeholderData: (previous) => previous,
+    enabled,
+  });
 }
 
 export function useUsage(days: number, source: UsageSource = "tasks") {
