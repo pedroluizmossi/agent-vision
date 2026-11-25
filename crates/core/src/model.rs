@@ -342,8 +342,8 @@ pub struct Task {
     /// `cost_usd` (ou parte dele) foi calculado pelos tokens, porque a CLI não informa custo.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cost_estimated: bool,
-    /// Quanto os turnos feitos num plano por assinatura custariam pela API (estimado). Não entra em
-    /// `cost_usd` nem nos tetos de gasto.
+    /// Quanto os turnos feitos num plano por assinatura custariam pela API. Não entra em `cost_usd`,
+    /// mas conta nos tetos de gasto (ver [`Task::consumed_usd`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_equivalent_usd: Option<f64>,
     /// Última mensagem final do agent ou motivo da falha.
@@ -388,6 +388,12 @@ impl Task {
     /// Onde o agent roda: a worktree da tarefa, se houver, ou a pasta do projeto.
     pub fn run_dir(&self) -> &str {
         self.worktree.as_ref().map_or(&self.spec.cwd, |w| &w.dir)
+    }
+
+    /// Consumo da tarefa para os tetos de gasto: o gasto mais o equivalente em API dos turnos por
+    /// assinatura. Assim um teto continua limitando quem usa plano por assinatura.
+    pub fn consumed_usd(&self) -> f64 {
+        self.cost_usd.unwrap_or(0.0) + self.api_equivalent_usd.unwrap_or(0.0)
     }
 
     /// Raiz da árvore de delegação a que a tarefa pertence.

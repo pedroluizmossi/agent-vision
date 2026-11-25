@@ -426,20 +426,20 @@ impl Store {
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
-    /// Custo somado das tarefas criadas a partir de `since`.
+    /// Consumo (gasto mais equivalente em API) das tarefas criadas a partir de `since`, para os tetos diários.
     pub fn cost_since(&self, since: DateTime<Utc>) -> anyhow::Result<f64> {
         Ok(self.read().query_row(
-            "SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)",
+            "SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)",
             [since.to_rfc3339()],
             |r| r.get(0),
         )?)
     }
 
-    /// Custo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas).
+    /// Consumo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas).
     pub fn cost_since_in(&self, since: DateTime<Utc>, root: &str) -> anyhow::Result<f64> {
         let root = root.trim_end_matches('/');
         Ok(self.read().query_row(
-            "SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)
+            "SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)
              AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?2) + 1) = ?2 || '/')",
             rusqlite::params![since.to_rfc3339(), root],
             |r| r.get(0),
