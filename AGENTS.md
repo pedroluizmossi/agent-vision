@@ -157,12 +157,17 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   resolução comum; cada CLI tem um submódulo (`claude.rs`, `codex.rs`, `omp.rs`) com `line` (extrator,
   chamado por `comms::extract` em `session_stats::parse_lines`), `sidecar` (arquivos ao lado do filho, como
   o `.meta.json` do Claude), `children` (sessões filhas para `sessions::indexable_sessions`; o Claude usa
-  `claude_subagents` em `sessions.rs`) e `resolve` (passo próprio no fim do `session_view`). O estado entre
+  `claude_subagents` em `sessions.rs`) e `resolve` (passo próprio no fim do `session_view`). No Codex o
+  filho é um rollout solto: `read_session` marca o dono pelo `session_meta` (`codex::owner`: a raiz,
+  `session_id`) e `collect_sessions` o tira da lista (`SessionList.children`); a chave do subagente é o
+  thread id do filho (`SubAgentActivity` no pai, `thread_spawn` no filho), a das mensagens é o hash do texto
+  (cifrado `gAAAA…` do pai para o filho, igual nas duas pontas), a resposta `FINAL_ANSWER` vira relatório
+  final (`handback`) e `codex::resolve` troca os caminhos de agent (`/root/eco`) pelas sessões da árvore. O estado entre
   trechos fica em `CommsState`, um campo por CLI. O extrator grava só a ponta vista em `comms_events`; a resolução (`session_view`,
   `session_tree`, `task_view`) liga as pontas na consulta pela chave nativa (`msg_id`, `toolUseId`, o
   `agentId` do relatório final) ou, sem chave (pai → subagente), por texto e horário (`Confidence::Inferred`).
   As tarefas do av entram pela árvore de delegação. `sessions::indexable_sessions` inclui os subagentes do
-  Claude (`SessionFile.parent`), cujo uso soma no pai. Rotas `/api/sessions/{agent}/{id}/comms`,
+  Claude e do Codex (`SessionFile.parent`), cujo uso soma no pai. Rotas `/api/sessions/{agent}/{id}/comms`,
   `/api/tasks/{id}/comms`, `/api/comms/tree` e `/api/comms/pending`.
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
