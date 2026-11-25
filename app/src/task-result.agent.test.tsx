@@ -88,3 +88,11 @@ test("um motivo de falha diferente da última resposta vira um cartão próprio 
   expect(screen.getByText("Comecei a revisão.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Ver motivo" })).toBeTruthy();
 });
+
+test("os detalhes marcam o custo estimado do Codex e o equivalente em API da assinatura", async () => {
+  renderTask([], { ...task, agent: "codex", cost_usd: 1.25, cost_estimated: true, api_equivalent_usd: 2.5 });
+  const details = within(await screen.findByRole("complementary", { name: "Detalhes" }));
+  expect(await details.findByText("~US$ 1,25 (estimado pelos tokens)")).toBeTruthy();
+  expect(details.getByText("Equivalente em API")).toBeTruthy();
+  expect(details.getByText("~US$ 2,50 (plano por assinatura, não é gasto)")).toBeTruthy();
+});

@@ -40,6 +40,7 @@ import {
   SESSION_AGES,
   TASK_TIMEOUTS,
   STALL_MINUTES,
+  LIMIT_WARN_PERCENTS,
   SUMMARY_TIMES,
   SESSION_ACTIVITY,
   CODE_FONT_SIZES,
@@ -330,6 +331,13 @@ export function SettingsDialog({
                 value={draft.stallMinutes}
                 options={STALL_MINUTES.map((m) => [m, m === "0" ? t("settings.stallOff") : timeoutLabel(Number(m), t)])}
                 onChange={(v) => isOneOf(STALL_MINUTES, v) && set("stallMinutes", v)}
+              />
+              <Choice
+                label={t("settings.limitWarn")}
+                description={t("settings.limitWarnDescription")}
+                value={draft.limitWarnPercent}
+                options={LIMIT_WARN_PERCENTS.map((p) => [p, p === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: p })])}
+                onChange={(v) => isOneOf(LIMIT_WARN_PERCENTS, v) && set("limitWarnPercent", v)}
               />
               <Choice
                 label={t("settings.taskTimeout")}

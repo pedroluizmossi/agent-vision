@@ -33,6 +33,7 @@ import {
 } from "@/lib/usage-csv";
 import { cx } from "@/lib/cx";
 import { ToolUsagePanel } from "./ToolUsagePanel";
+import { UsageLimitsPanel } from "./UsageLimits";
 import i18n from "@/lib/i18n";
 
 type UsagePrefs = { period: UsagePeriod; group: UsageGroup; metric: UsageMetric; csvSeparator?: CsvSeparator };
@@ -120,7 +121,14 @@ export function UsageView() {
           ? t("usage.tokensValue", { input: count(totals.tokensIn), output: count(totals.tokensOut) })
           : "—"} />
         <Stat label={t("usage.runtime")} value={t("usage.hours", { value: hours.toLocaleString(i18n.resolvedLanguage, { maximumFractionDigits: 1 }) })} />
+        {totals.apiEquivalent > 0 && (
+          <Stat label={t("usage.apiEquivalent")} value={t("usage.apiEquivalentValue", { cost: money(totals.apiEquivalent) })} />
+        )}
       </dl>
+
+      <div className="max-w-xl">
+        <UsageLimitsPanel />
+      </div>
 
       <figure className="border-line flex flex-col gap-3 rounded-lg border p-4">
         <figcaption className="text-sm font-medium">

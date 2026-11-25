@@ -100,7 +100,16 @@ struct Inner {
     interrupted: Mutex<Vec<Uuid>>,
     /// Mensagens do barramento que algum ouvinte perdeu por ficar para trás.
     bus_lagged: std::sync::atomic::AtomicU64,
+    /// Últimos limites de uso de cada agent (gravados em `settings`, chave `usage_limits`).
+    usage_limits: Mutex<HashMap<AgentKind, crate::model::AgentLimits>>,
+    /// `~/.codex` (ou `CODEX_HOME`), de onde vêm os limites do Codex. Vazio nos testes.
+    codex_home: OnceLock<PathBuf>,
 }
+
+/// Chave em `settings` dos últimos limites de uso.
+const USAGE_LIMITS_KEY: &str = "usage_limits";
+/// Chave em `settings` dos preços definidos pelo usuário, por modelo (`ModelPrice`).
+const MODEL_PRICES_KEY: &str = "model_prices";
 
 /// Mensagem enviada à CLI ao continuar sozinho uma tarefa interrompida (a mesma do app).
 pub const RESUME_MESSAGE: &str = "A execução anterior foi interrompida (o orquestrador reiniciou). Continue de onde parou.";
@@ -246,6 +255,13 @@ impl Manager {
                 store.save_preset(&preset)?;
             }
         }
+        let usage_limits = store
+            .setting(USAGE_LIMITS_KEY)?
+            .and_then(|data| serde_json::from_str::<Vec<crate::model::AgentLimits>>(&data).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|l| (l.agent, l))
+            .collect();
         let (bus, _) = broadcast::channel(4096);
         Ok(Self {
             inner: Arc::new(Inner {
@@ -265,6 +281,8 @@ impl Manager {
                 slots: Mutex::new(HashMap::new()),
                 interrupted: Mutex::new(interrupted),
                 bus_lagged: Default::default(),
+                usage_limits: Mutex::new(usage_limits),
+                codex_home: OnceLock::new(),
             }),
         })
     }
@@ -273,7 +291,74 @@ impl Manager {
         let worktrees = std::env::var_os("AV_WORKTREES").map(PathBuf::from).unwrap_or_else(|| {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
-        Self::build(Store::open(db_path)?, env_binaries(), worktrees, Limits::from_env())
+        let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, Limits::from_env())?;
+        if let Some(homes) = crate::sessions::Homes::from_env() {
+            manager.set_codex_home(homes.codex);
+        }
+        Ok(manager)
+    }
+
+    /// Pasta do Codex de onde ler os limites de uso das sessões das tarefas.
+    pub fn set_codex_home(&self, dir: PathBuf) {
+        let _ = self.inner.codex_home.set(dir);
+    }
+
+    /// Últimos limites de uso informados por cada agent.
+    pub fn usage_limits(&self) -> Vec<crate::model::AgentLimits> {
+        let mut list: Vec<_> = self.inner.usage_limits.lock().unwrap().values().cloned().collect();
+        list.sort_by_key(|l| l.agent.as_str());
+        list
+    }
+
+    /// Guarda os limites que um agent acabou de informar e avisa os clientes.
+    fn record_limits(&self, agent: AgentKind, limits: Vec<crate::model::UsageLimit>, plan: Option<String>) {
+        if limits.is_empty() {
+            return;
+        }
+        let entry = crate::model::AgentLimits { agent, limits, plan, updated_at: Utc::now() };
+        let all: Vec<_> = {
+            let mut map = self.inner.usage_limits.lock().unwrap();
+            if map.get(&agent).is_some_and(|old| old.limits == entry.limits && old.plan == entry.plan) {
+                // Igual ao último: só a hora muda; não vale uma gravação a cada turno.
+                map.insert(agent, entry);
+                return;
+            }
+            map.insert(agent, entry.clone());
+            map.values().cloned().collect()
+        };
+        if let Err(e) = self.save_setting(USAGE_LIMITS_KEY, &all) {
+            tracing::warn!("falha ao gravar os limites de uso: {e:#}");
+        }
+        self.publish(BusMessage::LimitsUpdated(entry));
+    }
+
+    /// Preço por milhão de tokens de um modelo: o que o usuário definiu (chave `model_prices` em
+    /// `settings`), o catálogo do Oh My Pi e, para o Codex, a tabela embutida da OpenAI.
+    pub async fn model_price(&self, agent: AgentKind, model: &str) -> Option<crate::model::ModelPrice> {
+        let custom: HashMap<String, crate::model::ModelPrice> = self.load_setting(MODEL_PRICES_KEY).unwrap_or_default();
+        if let Some(price) = custom.get(model) {
+            return Some(*price);
+        }
+        if agent != AgentKind::Codex {
+            return None;
+        }
+        if let Ok(omp) = self.models(AgentKind::Omp, false).await
+            && let Some(price) = crate::catalog::codex_price_in(&omp, model)
+        {
+            return Some(price);
+        }
+        crate::catalog::builtin_openai_price(model)
+    }
+
+    /// Limites, plano e modelo da sessão `thread_id` do Codex (procura nas pastas de hoje e de ontem).
+    fn codex_turn(&self, thread_id: &str) -> Option<crate::sessions::CodexTurn> {
+        let home = self.inner.codex_home.get()?;
+        let now = chrono::Local::now();
+        let days: Vec<String> = [now, now - chrono::Duration::days(1)]
+            .iter()
+            .map(|d| d.format("%Y/%m/%d").to_string())
+            .collect();
+        crate::sessions::codex_turn(home, thread_id, &days)
     }
 
     /// Liga as ferramentas de orquestração: daqui em diante as tarefas que podem escrever
@@ -1904,6 +1989,8 @@ impl Manager {
             exit_code: None,
             session_id: resume,
             cost_usd: None,
+            cost_estimated: false,
+            api_equivalent_usd: None,
             summary: None,
             retry_of,
             turns: 1,
@@ -1941,6 +2028,8 @@ impl Manager {
             turn,
             pending: Vec::new(),
             batching: false,
+            turn_tokens: None,
+            turn_cost: None,
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
@@ -2079,6 +2168,9 @@ struct Runner {
     /// Eventos ainda não gravados; com `batching`, `emit` junta em vez de gravar um por um.
     pending: Vec<TaskEvent>,
     batching: bool,
+    /// Tokens e custo que a CLI informou neste turno (para estimar o custo de quem não informa).
+    turn_tokens: Option<crate::model::TokenUsage>,
+    turn_cost: Option<f64>,
 }
 
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
@@ -2196,6 +2288,9 @@ impl Runner {
         let outcome = self.execute(program, &mut cancel).await;
         self.mgr.inner.running.lock().unwrap().remove(&id);
         self.mgr.inner.activity.lock().unwrap().remove(&id);
+        if self.task.spec.agent == AgentKind::Codex {
+            self.finish_codex_turn().await;
+        }
 
         let (status, exit_code, failure) = match outcome {
             Ok(o) => o,
@@ -2228,6 +2323,37 @@ impl Runner {
         if status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1 {
             self.mgr.schedule_auto_retry(&self.task);
         }
+    }
+
+    /// O Codex não manda limites nem custo no stream: os limites, o plano e o modelo vêm da sessão
+    /// que ele grava, e o custo é estimado pelos tokens do turno. Num plano por assinatura, a estimativa
+    /// vai para `api_equivalent_usd` e não conta como gasto.
+    async fn finish_codex_turn(&mut self) {
+        let tokens = self.turn_tokens.take();
+        let reported = self.turn_cost.take().is_some();
+        let info = match self.task.session_id.clone() {
+            Some(thread) => {
+                let mgr = self.mgr.clone();
+                tokio::task::spawn_blocking(move || mgr.codex_turn(&thread)).await.ok().flatten()
+            }
+            None => None,
+        }
+        .unwrap_or_default();
+        if let Some(limits) = info.limits {
+            self.mgr.record_limits(AgentKind::Codex, limits, info.plan.clone());
+        }
+        let Some(tokens) = tokens.filter(|_| !reported) else { return };
+        let model = self.task.spec.model.clone().filter(|m| !m.trim().is_empty()).or(info.model);
+        let Some(model) = model else { return };
+        let Some(price) = self.mgr.model_price(AgentKind::Codex, &model).await else { return };
+        let usd = price.cost(&tokens);
+        if info.plan.is_some() {
+            self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + usd);
+        } else {
+            self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + usd);
+            self.task.cost_estimated = true;
+        }
+        self.save();
     }
 
     /// Espera `dep` concluir. `Err` com o motivo se ela falhar, sumir ou esta for cancelada.
@@ -2385,6 +2511,10 @@ impl Runner {
     }
 
     fn emit(&mut self, kind: EventKind) {
+        if let EventKind::RateLimit { limits } = kind {
+            self.mgr.record_limits(self.task.spec.agent, limits, None);
+            return;
+        }
         if let Some(at) = self.mgr.inner.activity.lock().unwrap().get_mut(&self.task.id) {
             *at = Utc::now();
         }
@@ -2395,12 +2525,18 @@ impl Runner {
                 changed = true;
             }
             EventKind::Result { text, cost_usd, tokens, .. } => {
+                if let Some(turn) = tokens {
+                    self.turn_tokens = Some(self.turn_tokens.unwrap_or_default() + *turn);
+                }
+                if let Some(c) = cost_usd {
+                    self.turn_cost = Some(self.turn_cost.unwrap_or(0.0) + c);
+                }
                 if let Some(t) = text {
                     self.task.summary = Some(t.clone());
                 }
                 if let Some(turn) = tokens {
                     let sum = self.task.tokens.unwrap_or_default();
-                    self.task.tokens = Some(crate::model::TokenUsage { input: sum.input + turn.input, output: sum.output + turn.output });
+                    self.task.tokens = Some(sum + *turn);
                 }
                 // Cada turno é um processo novo e reporta o próprio custo.
                 if let Some(c) = cost_usd {

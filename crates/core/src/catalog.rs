@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 
-use crate::{AgentKind, ModelInfo};
+use crate::{AgentKind, ModelInfo, ModelPrice};
 
 pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<ModelInfo>> {
     let mut command = Command::new(program);
@@ -165,6 +165,7 @@ fn claude_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
                 default: is_default,
                 efforts: strings(&m["supportedEffortLevels"]),
                 default_effort: None,
+                price: None,
                 id,
             })
         })
@@ -187,6 +188,7 @@ fn codex_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
                     .map(|l| l.iter().filter_map(|e| text(&e["reasoningEffort"])).collect())
                     .unwrap_or_default(),
                 default_effort: text(&m["defaultReasoningEffort"]),
+                price: None,
                 id,
             })
         })
@@ -206,10 +208,58 @@ fn omp_catalog(payload: &Value) -> Result<Vec<ModelInfo>> {
                 default: false,
                 efforts: strings(&m["thinking"]),
                 default_effort: None,
+                price: omp_price(&m["cost"]),
                 id,
             })
         })
         .collect()
+}
+
+/// `cost` de um modelo do Oh My Pi (dólares por milhão de tokens). Zerado: sem preço conhecido.
+fn omp_price(cost: &Value) -> Option<ModelPrice> {
+    let price = ModelPrice {
+        input: cost["input"].as_f64()?,
+        output: cost["output"].as_f64()?,
+        cached: cost["cacheRead"].as_f64().filter(|c| *c > 0.0),
+    };
+    (price.input > 0.0 || price.output > 0.0).then_some(price)
+}
+
+/// Provedores do Oh My Pi que vendem os modelos do Codex, do preferido ao último.
+const CODEX_PROVIDERS: [&str; 2] = ["openai-codex", "openai"];
+
+/// Preço de um modelo do Codex no catálogo do Oh My Pi.
+pub fn codex_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPrice> {
+    CODEX_PROVIDERS.iter().find_map(|provider| {
+        omp_models
+            .iter()
+            .find(|m| m.provider.as_deref() == Some(*provider) && m.id == format!("{provider}/{model}"))
+            .and_then(|m| m.price)
+    })
+}
+
+/// Preços Standard (contexto até 272 mil tokens) da página de preços da OpenAI em 24/11/2026,
+/// para quem não tem o Oh My Pi. Entrada, entrada em cache e saída por milhão de tokens.
+const OPENAI_PRICES: &[(&str, f64, f64, f64)] = &[
+    ("gpt-6.2-sol", 2.00, 0.10, 10.00),
+    ("gpt-6.2-astra", 8.00, 0.40, 40.00),
+    ("gpt-6.1-terra", 1.00, 0.05, 5.00),
+    ("gpt-6.1-sol", 2.00, 0.10, 10.00),
+    ("gpt-6-astra", 10.00, 1.00, 50.00),
+    ("gpt-6-sol", 2.00, 0.20, 10.00),
+    ("gpt-6-luna", 0.10, 0.01, 0.50),
+    ("gpt-5.6-sol", 4.00, 0.40, 20.00),
+    ("gpt-5.6-terra", 2.00, 0.20, 12.00),
+    ("gpt-5.6-luna", 0.20, 0.02, 1.20),
+    ("gpt-5.3-codex", 1.75, 0.175, 14.00),
+];
+
+/// Preço embutido de um modelo da OpenAI.
+pub fn builtin_openai_price(model: &str) -> Option<ModelPrice> {
+    OPENAI_PRICES
+        .iter()
+        .find(|(id, ..)| *id == model)
+        .map(|&(_, input, cached, output)| ModelPrice { input, output, cached: Some(cached) })
 }
 
 #[cfg(test)]
@@ -230,6 +280,23 @@ mod tests {
         assert_eq!(models[0].efforts, ["low", "high"]);
         assert!(!models[1].default);
         assert!(models[1].efforts.is_empty());
+    }
+
+    #[test]
+    fn preco_do_codex_vem_do_catalogo_do_omp_ou_da_tabela_embutida() {
+        let models = omp_catalog(&json!({"models": [
+            {"selector": "openai/gpt-6.2-sol", "provider": "openai", "cost": {"input": 3, "output": 12, "cacheRead": 0.3}},
+            {"selector": "openai-codex/gpt-6.2-sol", "provider": "openai-codex", "cost": {"input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 0}},
+            {"selector": "openai-codex/gpt-reserve", "provider": "openai-codex", "cost": {"input": 0, "output": 0}},
+        ]}))
+        .unwrap();
+        assert_eq!(codex_price_in(&models, "gpt-6.2-sol"), Some(ModelPrice { input: 2.0, output: 10.0, cached: Some(0.1) }));
+        assert_eq!(codex_price_in(&models, "gpt-reserve"), None);
+        assert_eq!(builtin_openai_price("gpt-6-luna"), Some(ModelPrice { input: 0.1, output: 0.5, cached: Some(0.01) }));
+        assert_eq!(builtin_openai_price("codex-auto-review"), None);
+        // 1 M de entrada (800 mil do cache) e 100 mil de saída: 0,4 + 0,08 + 1,0.
+        let tokens = crate::model::TokenUsage { input: 1_000_000, output: 100_000, cached: 800_000 };
+        assert!((ModelPrice { input: 2.0, output: 10.0, cached: Some(0.1) }.cost(&tokens) - 1.48).abs() < 1e-9);
     }
 
     #[test]

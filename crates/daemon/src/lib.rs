@@ -204,6 +204,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/stats/tools", get(tool_stats))
         .route("/api/stats/presets", get(preset_stats))
         .route("/api/stats/estimate", get(estimate_stats))
+        .route("/api/limits", get(usage_limits))
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
@@ -944,6 +945,11 @@ async fn task_activity(State(s): State<AppState>) -> Json<Vec<av_core::TaskActiv
     Json(s.manager.activity())
 }
 
+/// Últimos limites de uso dos planos por assinatura, por agent.
+async fn usage_limits(State(s): State<AppState>) -> Json<Vec<av_core::AgentLimits>> {
+    Json(s.manager.usage_limits())
+}
+
 async fn label_rules(State(s): State<AppState>) -> Response {
     respond(s.manager.label_rules())
 }
@@ -1412,6 +1418,7 @@ mod tests {
         assert_eq!(call(&app, Method::GET, "/api/sessions/search?q=login&limit=5", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/sessions/search", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?days=7&tz_offset=-180", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(call(&app, Method::GET, "/api/limits", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/presets?days=30", None).await, (StatusCode::OK, json!([])));

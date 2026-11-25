@@ -339,6 +339,13 @@ pub struct Task {
     /// Id de sessão/thread reportado pela CLI (permite retomar depois).
     pub session_id: Option<String>,
     pub cost_usd: Option<f64>,
+    /// `cost_usd` (ou parte dele) foi calculado pelos tokens, porque a CLI não informa custo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cost_estimated: bool,
+    /// Quanto os turnos feitos num plano por assinatura custariam pela API (estimado). Não entra em
+    /// `cost_usd` nem nos tetos de gasto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_equivalent_usd: Option<f64>,
     /// Última mensagem final do agent ou motivo da falha.
     pub summary: Option<String>,
     /// Tarefa de origem quando esta é um reenvio.
@@ -500,6 +507,11 @@ pub enum EventKind {
     Error {
         message: String,
     },
+    /// Limites de uso do plano informados pela CLI. Não vai para o log da tarefa: o `Runner`
+    /// entrega ao `Manager`, que guarda o último estado de cada agent.
+    RateLimit {
+        limits: Vec<UsageLimit>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -523,6 +535,8 @@ pub enum BusMessage {
     ProjectsChanged,
     PresetsChanged,
     TemplatesChanged,
+    /// Um agent informou novos limites de uso.
+    LimitsUpdated(AgentLimits),
 }
 
 /// Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.
@@ -597,6 +611,9 @@ pub struct UsageRow {
     pub tokens_in: u64,
     #[serde(default)]
     pub tokens_out: u64,
+    /// Quanto as tarefas feitas em planos por assinatura custariam pela API (estimado).
+    #[serde(default)]
+    pub api_equivalent_usd: f64,
 }
 
 /// Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -694,6 +711,80 @@ impl FailureKind {
 pub struct TokenUsage {
     pub input: u64,
     pub output: u64,
+    /// Parte da entrada lida do cache (mais barata), quando a CLI informa.
+    #[serde(default, skip_serializing_if = "no_tokens")]
+    pub cached: u64,
+}
+
+fn no_tokens(n: &u64) -> bool {
+    *n == 0
+}
+
+impl std::ops::Add for TokenUsage {
+    type Output = TokenUsage;
+
+    fn add(self, other: TokenUsage) -> TokenUsage {
+        TokenUsage {
+            input: self.input + other.input,
+            output: self.output + other.output,
+            cached: self.cached + other.cached,
+        }
+    }
+}
+
+/// Preço de um modelo em dólares por milhão de tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ModelPrice {
+    pub input: f64,
+    pub output: f64,
+    /// Entrada lida do cache. Sem ele, vale o preço da entrada.
+    #[serde(default)]
+    pub cached: Option<f64>,
+}
+
+impl ModelPrice {
+    /// Custo dos tokens com este preço.
+    pub fn cost(&self, tokens: &TokenUsage) -> f64 {
+        let cached = tokens.cached.min(tokens.input);
+        let fresh = tokens.input - cached;
+        (fresh as f64 * self.input + cached as f64 * self.cached.unwrap_or(self.input) + tokens.output as f64 * self.output)
+            / 1_000_000.0
+    }
+}
+
+/// Situação de uma janela de limite de uso.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitStatus {
+    Allowed,
+    /// A CLI avisou que está perto do limite.
+    Warning,
+    /// Limite atingido: novos pedidos falham até o reset.
+    Rejected,
+}
+
+/// Uma janela de limite de um plano por assinatura (ex.: 5 horas, semanal).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageLimit {
+    /// `five_hour`, `weekly` ou o nome que a CLI usar para outra janela.
+    pub window: String,
+    /// Uso da janela, de 0 a 100, quando a CLI informa.
+    #[serde(default)]
+    pub used_percent: Option<f64>,
+    #[serde(default)]
+    pub resets_at: Option<DateTime<Utc>>,
+    pub status: LimitStatus,
+}
+
+/// Últimos limites de uso informados por um agent (`GET /api/limits`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentLimits {
+    pub agent: AgentKind,
+    pub limits: Vec<UsageLimit>,
+    /// Plano da assinatura, quando a CLI informa (`plus`, `pro`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    pub updated_at: DateTime<Utc>,
 }
 
 /// Motivo da espera de uma tarefa na fila.
@@ -792,7 +883,7 @@ pub struct LabelCount {
 }
 
 /// Um modelo que a CLI aceita. `id` é o que vai para `--model`; o resto é só para exibir.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelInfo {
     pub id: String,
     /// Nome amigável da CLI (`Opus 5.5`, `GPT-6.2-Sol`); cai no `id` se ela não informar.
@@ -808,6 +899,9 @@ pub struct ModelInfo {
     /// Esforço usado quando nenhum é escolhido, se a CLI informar.
     #[serde(default)]
     pub default_effort: Option<String>,
+    /// Preço por milhão de tokens, quando a CLI informa (Oh My Pi).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<ModelPrice>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
