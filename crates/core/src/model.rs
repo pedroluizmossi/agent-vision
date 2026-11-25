@@ -342,10 +342,14 @@ pub struct Task {
     /// `cost_usd` (ou parte dele) foi calculado pelos tokens, porque a CLI não informa custo.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cost_estimated: bool,
-    /// Quanto os turnos feitos num plano por assinatura custariam pela API (estimado). Não entra em
-    /// `cost_usd` nem nos tetos de gasto.
+    /// Quanto os turnos feitos num plano por assinatura custariam pela API. Não entra em `cost_usd`,
+    /// mas conta nos tetos de gasto (ver [`Task::consumed_usd`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_equivalent_usd: Option<f64>,
+    /// Modelo que a CLI informou ter usado no último turno (pode diferir de `spec.model`, que fica
+    /// vazio quando vale o padrão da CLI).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_used: Option<String>,
     /// Última mensagem final do agent ou motivo da falha.
     pub summary: Option<String>,
     /// Tarefa de origem quando esta é um reenvio.
@@ -388,6 +392,12 @@ impl Task {
     /// Onde o agent roda: a worktree da tarefa, se houver, ou a pasta do projeto.
     pub fn run_dir(&self) -> &str {
         self.worktree.as_ref().map_or(&self.spec.cwd, |w| &w.dir)
+    }
+
+    /// Consumo da tarefa para os tetos de gasto: o gasto mais o equivalente em API dos turnos por
+    /// assinatura. Assim um teto continua limitando quem usa plano por assinatura.
+    pub fn consumed_usd(&self) -> f64 {
+        self.cost_usd.unwrap_or(0.0) + self.api_equivalent_usd.unwrap_or(0.0)
     }
 
     /// Raiz da árvore de delegação a que a tarefa pertence.
@@ -496,6 +506,9 @@ pub enum EventKind {
         /// Tokens do turno, quando a CLI informa.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tokens: Option<TokenUsage>,
+        /// Modelo que respondeu no turno, quando a CLI informa só no fim (Oh My Pi).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     Stderr {
         line: String,
@@ -614,9 +627,22 @@ pub struct UsageRow {
     /// Quanto as tarefas feitas em planos por assinatura custariam pela API (estimado).
     #[serde(default)]
     pub api_equivalent_usd: f64,
+    /// Parte de `cost_usd` calculada pelo preço do modelo, e não informada pela CLI.
+    #[serde(default)]
+    pub estimated_usd: f64,
     /// De onde veio a linha: tarefas do av ou sessões locais das CLIs.
     #[serde(default)]
     pub source: UsageSource,
+}
+
+/// Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
+/// ou, nas sessões locais, sessões que tiveram uso nela.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HourActivity {
+    /// 0 = domingo.
+    pub weekday: u8,
+    pub hour: u8,
+    pub count: u64,
 }
 
 /// Origem de uma linha de uso (`GET /api/stats/usage?source=`).

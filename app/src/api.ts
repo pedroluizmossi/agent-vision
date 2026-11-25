@@ -174,6 +174,8 @@ export interface Task extends TaskSpec {
   cost_estimated?: boolean;
   /** Quanto os turnos feitos num plano por assinatura custariam pela API; não é gasto. */
   api_equivalent_usd?: number | null;
+  /** Modelo que a CLI disse ter usado (pode diferir de `model`, vazio quando vale o padrão da CLI). */
+  model_used?: string | null;
   summary: string | null;
   retry_of: string | null;
   turns: number;
@@ -447,8 +449,17 @@ export interface UsageRow {
   tokens_out?: number;
   /** Plano por assinatura: quanto custaria pela API (não é gasto). */
   api_equivalent_usd?: number | null;
+  /** Parte de `cost_usd` calculada pelo preço do modelo, e não informada pela CLI. */
+  estimated_usd?: number;
   /** Origem da linha; sem o campo, é `task`. Nas sessões, `tasks` conta as sessões ativas no dia. */
   source?: "task" | "session";
+}
+
+/** Atividade por dia da semana (0 = domingo) e hora local (`GET /stats/hours`). Espelha `HourActivity`. */
+export interface HourActivity {
+  weekday: number;
+  hour: number;
+  count: number;
 }
 
 /** De onde vêm as linhas de uso (`?source=`). */
@@ -826,7 +837,14 @@ export const api = {
   /** Cancela as tarefas ativas do usuário (com subtarefas), de um projeto ou de todos. */
   cancelAll: (project?: string | null) =>
     request<{ cancelled: number }>("/tasks/cancel-all", { method: "POST", body: JSON.stringify({ project: project ?? null }) }),
-  toolUsage: (days: number) => request<ToolUsage[]>(`/stats/tools?days=${days}`),
+  /** Nas sessões, `tasks` de cada linha conta sessões. */
+  toolUsage: (days: number, source: UsageSource = "tasks") =>
+    request<ToolUsage[]>(`/stats/tools?days=${days}${source === "tasks" ? "" : `&source=${source}`}`),
+  hourActivity: (days: number, source: UsageSource = "tasks") =>
+    request<HourActivity[]>(`/stats/hours?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&source=${source}`),
+  /** As tarefas mais caras do período (gasto ou equivalente em API). */
+  costliestTasks: (days: number, limit = 5) =>
+    request<Task[]>(`/stats/top-tasks?days=${days}&limit=${limit}&tz_offset=${-new Date().getTimezoneOffset()}`),
   estimate: (query: EstimateQuery) => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);

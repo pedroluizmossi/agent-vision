@@ -42,19 +42,21 @@ test("filtra por estado, agent, modelo, projeto e etiqueta", () => {
   const tasks = [
     t("a", { status: "failed", agent: "claude_code", model: "opus", cwd: "/proj/sub", labels: ["bug"] }),
     t("b", { status: "running", agent: "codex", model: "gpt-5", cwd: "/outro" }),
-    t("c", { status: "completed", agent: "omp", cwd: "/proj" }),
+    // Sem modelo no envio: vale o que a CLI disse ter usado.
+    t("c", { status: "completed", agent: "omp", cwd: "/proj", model_used: "deepseek" }),
   ];
   const ids = (f: Partial<TableFilters>) => filterTable(tasks, { ...EMPTY_FILTERS, ...f }, projects, now).map((x) => x.id);
   expect(ids({})).toEqual(["a", "b", "c"]);
   expect(ids({ status: ["failed", "running"] })).toEqual(["a", "b"]);
   expect(ids({ status: ["failed", "running"], agent: ["codex"] })).toEqual(["b"]);
   expect(ids({ model: "opus" })).toEqual(["a"]);
+  expect(ids({ model: "deepseek" })).toEqual(["c"]);
   expect(ids({ project: "p1" })).toEqual(["a", "c"]);
   expect(ids({ project: NO_PROJECT })).toEqual(["b"]);
   expect(ids({ label: "bug" })).toEqual(["a"]);
   expect(hasFilters(EMPTY_FILTERS)).toBe(false);
   expect(hasFilters({ ...EMPTY_FILTERS, period: "week" })).toBe(true);
-  expect(modelOptions(tasks, "sonnet")).toEqual(["gpt-5", "opus", "sonnet"]);
+  expect(modelOptions(tasks, "sonnet")).toEqual(["deepseek", "gpt-5", "opus", "sonnet"]);
 });
 
 test("CSV com as colunas visíveis, escape RFC 4180 e decimal do separador", () => {

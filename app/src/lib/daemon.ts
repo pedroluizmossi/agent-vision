@@ -186,8 +186,25 @@ export function useSearch(q: string) {
   });
 }
 
-export function useToolUsage(days: number) {
-  return useQuery({ queryKey: ["tool-usage", days], queryFn: () => api.toolUsage(days), placeholderData: (previous) => previous });
+export function useToolUsage(days: number, source: UsageSource = "tasks") {
+  return useQuery({
+    queryKey: ["tool-usage", days, source],
+    queryFn: () => (source === "tasks" ? api.toolUsage(days) : api.toolUsage(days, source)),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useHourActivity(days: number, source: UsageSource = "tasks") {
+  return useQuery({ queryKey: ["hour-activity", days, source], queryFn: () => api.hourActivity(days, source), placeholderData: (previous) => previous });
+}
+
+export function useCostliestTasks(days: number, limit: number, enabled = true) {
+  return useQuery({
+    queryKey: ["costliest-tasks", days, limit],
+    queryFn: () => api.costliestTasks(days, limit),
+    placeholderData: (previous) => previous,
+    enabled,
+  });
 }
 
 export function useUsage(days: number, source: UsageSource = "tasks") {
@@ -346,6 +363,7 @@ function upsertTask(qc: QueryClient, task: Task) {
   if (isTerminal(task.status)) {
     void qc.invalidateQueries({ queryKey: ["git"] });
     void qc.invalidateQueries({ queryKey: ["usage"] });
+    void qc.invalidateQueries({ queryKey: ["costliest-tasks"] });
   }
 }
 

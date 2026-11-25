@@ -80,7 +80,8 @@ export function filterTable(tasks: Task[], f: TableFilters, projects: Project[],
   return filterTasks(tasks, f.text, f.period, now).filter((t) => {
     if (status.size > 0 && !status.has(t.status)) return false;
     if (agent.size > 0 && !agent.has(t.agent)) return false;
-    if (f.model && t.model !== f.model) return false;
+    // O modelo escolhido no envio ou, sem ele, o que a CLI usou (o mesmo critério do Uso).
+    if (f.model && t.model !== f.model && t.model_used !== f.model) return false;
     if (f.label && !(t.labels ?? []).includes(f.label)) return false;
     if (f.project) {
       const project = projectOf(t.cwd, projects);
@@ -98,7 +99,7 @@ function distinct(values: Iterable<string>, selected?: string): string[] {
 }
 
 export const modelOptions = (tasks: Task[], selected?: string) =>
-  distinct(tasks.flatMap((t) => (t.model ? [t.model] : [])), selected);
+  distinct(tasks.flatMap((t) => [t.model, t.model_used].filter((m): m is string => !!m)), selected);
 
 export const labelOptions = (tasks: Task[], selected?: string) =>
   distinct(tasks.flatMap((t) => t.labels ?? []), selected);

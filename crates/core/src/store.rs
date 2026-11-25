@@ -12,7 +12,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_ite
 use uuid::Uuid;
 
 use crate::estimate::EstimateSample;
-use crate::model::{AgentKind, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate, ToolUsage};
+use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate, ToolUsage};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
@@ -285,6 +285,27 @@ impl Store {
              );
              CREATE INDEX IF NOT EXISTS session_usage_hour ON session_usage(hour);",
         )?;
+        // Ferramentas por nome nas sessões. Num banco que já tinha o índice sem elas, apaga o índice
+        // para o indexador reler as sessões (só leitura nas pastas das CLIs; nada se perde).
+        let had_tools: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'session_tools'",
+            [],
+            |r| r.get(0),
+        )?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS session_tools (
+                 agent TEXT NOT NULL,
+                 id    TEXT NOT NULL,
+                 hour  TEXT NOT NULL,
+                 tool  TEXT NOT NULL,
+                 calls INTEGER NOT NULL,
+                 PRIMARY KEY (agent, id, hour, tool)
+             );
+             CREATE INDEX IF NOT EXISTS session_tools_hour ON session_tools(hour);",
+        )?;
+        if !had_tools {
+            conn.execute_batch("DELETE FROM session_usage; DELETE FROM session_files;")?;
+        }
         init_search(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
@@ -391,6 +412,29 @@ impl Store {
         Ok(out)
     }
 
+    /// Chamadas de ferramenta por agent nas sessões locais com uso a partir de `since`; `tasks` conta sessões.
+    pub fn session_tool_usage(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<ToolUsage>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT t.agent, t.tool, SUM(t.calls), COUNT(DISTINCT t.id)
+             FROM session_tools t JOIN session_files f ON f.agent = t.agent AND f.id = t.id
+             WHERE f.skipped = 0 AND t.hour >= ?1
+             GROUP BY 1, 2
+             ORDER BY 3 DESC, 2
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since.format("%Y-%m-%dT%H").to_string(), limit as i64], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (agent, tool, calls, sessions) = row?;
+            let Some(agent) = agent_of(&agent) else { continue };
+            out.push(ToolUsage { agent, tool, calls: calls as u64, tasks: sessions as u64 });
+        }
+        Ok(out)
+    }
+
     /// Tarefas, falhas e custo por preset desde `since`.
     pub fn preset_usage(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<crate::model::PresetUsage>> {
         let conn = self.read();
@@ -426,20 +470,20 @@ impl Store {
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
-    /// Custo somado das tarefas criadas a partir de `since`.
+    /// Consumo (gasto mais equivalente em API) das tarefas criadas a partir de `since`, para os tetos diários.
     pub fn cost_since(&self, since: DateTime<Utc>) -> anyhow::Result<f64> {
         Ok(self.read().query_row(
-            "SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)",
+            "SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)",
             [since.to_rfc3339()],
             |r| r.get(0),
         )?)
     }
 
-    /// Custo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas).
+    /// Consumo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas).
     pub fn cost_since_in(&self, since: DateTime<Utc>, root: &str) -> anyhow::Result<f64> {
         let root = root.trim_end_matches('/');
         Ok(self.read().query_row(
-            "SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)
+            "SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)
              AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?2) + 1) = ?2 || '/')",
             rusqlite::params![since.to_rfc3339(), root],
             |r| r.get(0),
@@ -502,7 +546,16 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT date(created_at, ?1) AS day,
                     json_extract(data, '$.agent') AS agent,
-                    json_extract(data, '$.model') AS model,
+                    -- O modelo que a CLI usou; nas tarefas antigas, o do início da sessão (Claude) e,
+                    -- sem nenhum dos dois, o escolhido no envio (vazio = padrão da CLI).
+                    COALESCE(
+                        NULLIF(json_extract(data, '$.model_used'), ''),
+                        (SELECT json_extract(e.data, '$.model') FROM events e
+                         WHERE e.task_id = tasks.id AND json_extract(e.data, '$.type') = 'session_started'
+                           AND json_extract(e.data, '$.model') IS NOT NULL
+                         ORDER BY e.seq DESC LIMIT 1),
+                        json_extract(data, '$.model')
+                    ) AS model,
                     json_extract(data, '$.cwd') AS cwd,
                     COUNT(*),
                     SUM(status = 'failed'),
@@ -511,7 +564,8 @@ impl Store {
                                 - julianday(json_extract(data, '$.started_at'))) * 86400)),
                     TOTAL(json_extract(data, '$.tokens.input')),
                     TOTAL(json_extract(data, '$.tokens.output')),
-                    TOTAL(json_extract(data, '$.api_equivalent_usd'))
+                    TOTAL(json_extract(data, '$.api_equivalent_usd')),
+                    TOTAL(CASE WHEN json_extract(data, '$.cost_estimated') THEN json_extract(data, '$.cost_usd') END)
              FROM tasks
              WHERE julianday(created_at) >= julianday(?2)
              GROUP BY day, agent, model, cwd
@@ -531,11 +585,12 @@ impl Store {
                 r.get::<_, f64>(8)?,
                 r.get::<_, f64>(9)?,
                 r.get::<_, f64>(10)?,
+                r.get::<_, f64>(11)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd) = row?;
+            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd) = row?;
             // Agent desconhecido (banco de uma versão mais nova): fica de fora.
             let Ok(agent) = serde_json::from_value::<AgentKind>(serde_json::Value::String(agent)) else {
                 continue;
@@ -552,10 +607,54 @@ impl Store {
                 tokens_in: tokens_in as u64,
                 tokens_out: tokens_out as u64,
                 api_equivalent_usd,
+                estimated_usd,
                 source: crate::model::UsageSource::Task,
             });
         }
         Ok(out)
+    }
+
+    /// Tarefas criadas a partir de `since` por dia da semana e hora (no fuso pedido).
+    pub fn task_hours(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<HourActivity>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT CAST(strftime('%w', created_at, ?1) AS INTEGER), CAST(strftime('%H', created_at, ?1) AS INTEGER), COUNT(*)
+             FROM tasks WHERE julianday(created_at) >= julianday(?2)
+             GROUP BY 1, 2 ORDER BY 1, 2",
+        )?;
+        let modifier = format!("{tz_offset_minutes:+} minutes");
+        let rows = stmt.query_map(params![modifier, since.to_rfc3339()], hour_activity)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Sessões locais com uso em cada dia da semana e hora (no fuso pedido) a partir de `since`.
+    pub fn session_hours(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<HourActivity>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT CAST(strftime('%w', u.hour || ':00:00', ?1) AS INTEGER),
+                    CAST(strftime('%H', u.hour || ':00:00', ?1) AS INTEGER),
+                    COUNT(DISTINCT u.agent || ' ' || u.id || ' ' || u.hour)
+             FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
+             WHERE f.skipped = 0 AND u.hour >= ?2
+             GROUP BY 1, 2 ORDER BY 1, 2",
+        )?;
+        let modifier = format!("{tz_offset_minutes:+} minutes");
+        let rows = stmt.query_map(params![modifier, since.format("%Y-%m-%dT%H").to_string()], hour_activity)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// As tarefas criadas a partir de `since` que mais custaram (gasto ou equivalente em API).
+    pub fn costliest_tasks(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<Task>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT data FROM tasks
+             WHERE julianday(created_at) >= julianday(?1)
+               AND COALESCE(json_extract(data, '$.cost_usd'), 0) + COALESCE(json_extract(data, '$.api_equivalent_usd'), 0) > 0
+             ORDER BY COALESCE(json_extract(data, '$.cost_usd'), 0) + COALESCE(json_extract(data, '$.api_equivalent_usd'), 0) DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since.to_rfc3339(), limit as i64], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
     pub fn task_counts(&self, filter: &StoreFilter) -> anyhow::Result<TaskCounts> {
@@ -958,6 +1057,7 @@ impl Store {
         let tx = conn.transaction()?;
         if reset || file.skipped {
             tx.execute("DELETE FROM session_usage WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
+            tx.execute("DELETE FROM session_tools WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
         }
         if !file.skipped {
             let mut upsert = tx.prepare_cached(
@@ -991,6 +1091,15 @@ impl Store {
                     b.first_at.map(|t| t.to_rfc3339()),
                     b.last_at.map(|t| t.to_rfc3339()),
                 ])?;
+            }
+            let mut tools = tx.prepare_cached(
+                "INSERT INTO session_tools (agent, id, hour, tool, calls) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(agent, id, hour, tool) DO UPDATE SET calls = calls + excluded.calls",
+            )?;
+            for ((hour, _), b) in buckets {
+                for (tool, calls) in &b.tools {
+                    tools.execute(params![agent.as_str(), id, hour, tool, *calls as i64])?;
+                }
             }
         }
         tx.execute(
@@ -1147,6 +1256,10 @@ impl Store {
     }
 }
 
+fn hour_activity(r: &rusqlite::Row) -> rusqlite::Result<HourActivity> {
+    Ok(HourActivity { weekday: r.get::<_, i64>(0)? as u8, hour: r.get::<_, i64>(1)? as u8, count: r.get::<_, i64>(2)? as u64 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1195,6 +1308,47 @@ mod tests {
 
         let utc = store.usage(since, 0).unwrap();
         assert_eq!(utc[0].day, "2026-11-24");
+    }
+
+    #[test]
+    fn uso_separa_o_custo_estimado() {
+        let store = Store::in_memory().unwrap();
+        let mut estimated = task("2026-11-24T15:00:00Z", "codex", None, "completed", 0.4);
+        estimated.cost_estimated = true;
+        store.save_task(&estimated).unwrap();
+        store.save_task(&task("2026-11-24T16:00:00Z", "codex", None, "completed", 0.1)).unwrap();
+        let rows = store.usage("2026-11-20T00:00:00Z".parse().unwrap(), 0).unwrap();
+        assert!((rows[0].cost_usd - 0.5).abs() < 1e-9);
+        assert!((rows[0].estimated_usd - 0.4).abs() < 1e-9);
+    }
+
+    #[test]
+    fn atividade_por_hora_usa_o_fuso_e_o_dia_da_semana() {
+        let store = Store::in_memory().unwrap();
+        // 2026-11-24 é terça; 02:30 UTC é segunda 23:30 em UTC-3.
+        store.save_task(&task("2026-11-24T02:30:00Z", "codex", None, "completed", 0.0)).unwrap();
+        store.save_task(&task("2026-11-24T02:50:00Z", "codex", None, "completed", 0.0)).unwrap();
+        store.save_task(&task("2026-11-24T15:00:00Z", "codex", None, "completed", 0.0)).unwrap();
+        let rows = store.task_hours("2026-11-20T00:00:00Z".parse().unwrap(), -180).unwrap();
+        assert_eq!(rows, vec![
+            HourActivity { weekday: 1, hour: 23, count: 2 },
+            HourActivity { weekday: 2, hour: 12, count: 1 },
+        ]);
+    }
+
+    #[test]
+    fn tarefas_mais_caras_somam_o_equivalente_em_api() {
+        let store = Store::in_memory().unwrap();
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "completed", 1.0)).unwrap();
+        let mut plan = task("2026-11-24T11:00:00Z", "claude_code", None, "completed", 0.0);
+        plan.api_equivalent_usd = Some(3.0);
+        store.save_task(&plan).unwrap();
+        store.save_task(&task("2026-11-24T12:00:00Z", "codex", None, "completed", 0.0)).unwrap();
+        store.save_task(&task("2026-10-01T12:00:00Z", "codex", None, "completed", 9.0)).unwrap();
+        let top = store.costliest_tasks("2026-11-20T00:00:00Z".parse().unwrap(), 5).unwrap();
+        assert_eq!(top.iter().map(|t| t.id).collect::<Vec<_>>(), vec![plan.id, top[1].id]);
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[1].cost_usd, Some(1.0));
     }
 
     fn event(task: &Task, seq: u64, kind: serde_json::Value) -> TaskEvent {
@@ -1263,6 +1417,73 @@ mod tests {
         assert_eq!(store.search("migracao", 10).unwrap().len(), 1);
         // Abrir de novo não duplica.
         assert_eq!(store.search("migracao", 10).unwrap()[0].hits.len(), 1);
+    }
+
+    fn session_file() -> SessionFile {
+        SessionFile { path: "/s.jsonl".into(), size: 10, mtime: 1, offset: 10, state: Default::default(), skipped: false }
+    }
+
+    #[test]
+    fn ferramentas_das_sessoes_somam_por_nome_e_contam_sessoes() {
+        let store = Store::in_memory().unwrap();
+        let bucket = |tools: &[(&str, u64)]| crate::session_stats::UsageBucket {
+            tool_calls: tools.iter().map(|(_, n)| n).sum(),
+            tools: tools.iter().map(|(t, n)| ((*t).to_owned(), *n)).collect(),
+            ..Default::default()
+        };
+        let chunk = |hour: &str, tools: &[(&str, u64)]| {
+            std::collections::HashMap::from([((hour.to_owned(), "opus".to_owned()), bucket(tools))])
+        };
+        let file = session_file();
+        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 2), ("Read", 1)])).unwrap();
+        // O trecho seguinte soma na mesma hora.
+        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 1)])).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "b", None, None, &file, false, &chunk("2026-11-24T12", &[("Bash", 4)])).unwrap();
+        // Antes do período: fica de fora.
+        store.save_session_chunk(AgentKind::ClaudeCode, "c", None, None, &file, false, &chunk("2026-10-01T12", &[("Grep", 9)])).unwrap();
+        let rows = store.session_tool_usage("2026-11-20T00:00:00Z".parse().unwrap(), 10).unwrap();
+        assert_eq!(rows, vec![
+            ToolUsage { agent: AgentKind::ClaudeCode, tool: "Bash".into(), calls: 7, tasks: 2 },
+            ToolUsage { agent: AgentKind::ClaudeCode, tool: "Read".into(), calls: 1, tasks: 1 },
+        ]);
+        // Reler a sessão do zero apaga as ferramentas dela.
+        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, true, &Default::default()).unwrap();
+        let rows = store.session_tool_usage("2026-11-20T00:00:00Z".parse().unwrap(), 10).unwrap();
+        assert_eq!(rows.iter().map(|r| (r.tool.as_str(), r.calls)).collect::<Vec<_>>(), vec![("Bash", 4)]);
+    }
+
+    #[test]
+    fn indice_de_sessoes_sem_ferramentas_e_refeito() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE session_files (agent TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL, cwd TEXT, title TEXT,
+                 size INTEGER NOT NULL, mtime INTEGER NOT NULL, offset INTEGER NOT NULL, state TEXT NOT NULL,
+                 skipped INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (agent, id));
+             INSERT INTO session_files VALUES ('claude_code', 'a', '/s.jsonl', NULL, NULL, 10, 1, 10, '{}', 0);",
+        )
+        .unwrap();
+        let store = Store::init(conn).unwrap();
+        // Sem a posição gravada, o indexador lê a sessão de novo, agora com os nomes das ferramentas.
+        assert!(store.session_file(AgentKind::ClaudeCode, "a").unwrap().is_none());
+    }
+
+    #[test]
+    fn uso_por_modelo_prefere_o_modelo_que_a_cli_usou() {
+        let store = Store::in_memory().unwrap();
+        let mut used = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+        used.model_used = Some("gpt-6.2-sol".into());
+        store.save_task(&used).unwrap();
+        // Tarefa antiga, sem `model_used`: o modelo vem do início da sessão.
+        let old = task("2026-11-24T11:00:00Z", "claude_code", None, "completed", 0.0);
+        store.save_task(&old).unwrap();
+        store
+            .append_events(&[event(&old, 1, serde_json::json!({"type": "session_started", "session_id": "s", "model": "claude-opus-5-5"}))])
+            .unwrap();
+        let chosen = task("2026-11-24T12:00:00Z", "codex", Some("gpt-5"), "completed", 0.0);
+        store.save_task(&chosen).unwrap();
+        let mut models: Vec<_> = store.usage("2026-11-20T00:00:00Z".parse().unwrap(), 0).unwrap().into_iter().map(|r| r.model).collect();
+        models.sort();
+        assert_eq!(models, vec![Some("claude-opus-5-5".into()), Some("gpt-5".into()), Some("gpt-6.2-sol".into())]);
     }
 
     #[test]
