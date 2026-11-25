@@ -32,7 +32,7 @@ pub struct ParseState {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct UsageBucket {
     pub tokens: TokenUsage,
-    /// Custo que a própria CLI gravou (Oh My Pi).
+    /// Custo que a própria CLI gravou (Oh My Pi): preço de lista, não o que foi cobrado.
     pub cost: f64,
     pub has_cost: bool,
     pub messages: u64,

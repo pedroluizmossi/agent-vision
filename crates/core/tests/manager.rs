@@ -2243,6 +2243,15 @@ async fn indexador_de_sessoes_soma_o_uso_aos_poucos_e_deixa_de_fora_as_das_taref
         String::new(),
     ].join("\n")).unwrap();
 
+    // Oh My Pi: grava o custo pelo preço de lista mesmo no login por assinatura.
+    let omp_dir = homes.omp.join("sessions/-proj");
+    std::fs::create_dir_all(&omp_dir).unwrap();
+    std::fs::write(omp_dir.join("2026-11-24T10-00-00-000Z_omp-1.jsonl"), [
+        format!(r#"{{"type":"session","id":"omp-1","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z"}}"#),
+        r#"{"type":"message","timestamp":"2026-11-24T10:00:01Z","message":{"role":"assistant","provider":"anthropic","model":"claude-opus-5-5","content":[],"usage":{"input":2,"output":145,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.25}}}}"#.to_owned(),
+        String::new(),
+    ].join("\n")).unwrap();
+
     let claude = fake_claude(
         r#"cat >/dev/null
 echo '{"type":"system","subtype":"init","session_id":"sess-task","model":"fake"}'
@@ -2256,9 +2265,12 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     wait_terminal(&mgr, task.id).await;
 
     let report = mgr.scan_sessions().await.unwrap();
-    assert_eq!(report.files, 3);
+    assert_eq!(report.files, 4);
     let stats = mgr.session_stats(None).await.unwrap();
-    assert_eq!(stats.len(), 2, "a sessão da tarefa fica de fora: {stats:?}");
+    assert_eq!(stats.len(), 3, "a sessão da tarefa fica de fora: {stats:?}");
+    // O custo gravado pelo Oh My Pi é equivalente em API, não gasto.
+    let omp = stats.iter().find(|s| s.id == "omp-1").unwrap();
+    assert_eq!((omp.cost_usd, omp.api_equivalent_usd), (None, Some(0.25)));
     let user = stats.iter().find(|s| s.id == "sess-user").unwrap();
     assert_eq!((user.messages, user.tool_calls), (1, 1));
     assert_eq!(user.tokens.cached, 90);
@@ -2289,9 +2301,30 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     assert!(usage.iter().all(|row| row.source == av_core::UsageSource::Session));
     assert_eq!(usage.iter().filter(|r| r.agent == AgentKind::ClaudeCode).map(|r| r.tokens_in).sum::<u64>(), 200);
     assert!(usage.iter().any(|r| r.agent == AgentKind::Codex && (r.api_equivalent_usd - 1.48).abs() < 1e-9));
+    let omp_row = usage.iter().find(|r| r.agent == AgentKind::Omp).unwrap();
+    assert_eq!((omp_row.cost_usd, omp_row.api_equivalent_usd, omp_row.estimated_usd), (0.0, 0.25, 0.0));
 
     let active = mgr.active_sessions(5).unwrap();
     assert!(active.iter().any(|s| s.id == "sess-user"));
     assert!(!active.iter().any(|s| s.id == "sess-task"));
     std::fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test]
+async fn custo_do_claude_na_assinatura_vira_equivalente_api_e_conta_no_teto() {
+    // O Claude manda os limites do plano antes do resultado: o custo que vem depois é preço de lista.
+    let bin = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-plano","model":"fake"}'
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795511400,"rateLimitType":"five_hour"}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.4}'"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(TaskSpec { max_cost_usd: Some(0.3), ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!((done.cost_usd, done.api_equivalent_usd), (None, Some(0.4)));
+    assert!((done.consumed_usd() - 0.4).abs() < 1e-9);
+    assert!((mgr.spent_last_day().unwrap() - 0.4).abs() < 1e-9);
+    let err = mgr.send_message(task.id, "mais".into()).unwrap_err();
+    assert!(err.to_string().contains("teto de custo"), "{err}");
 }

@@ -357,9 +357,11 @@ impl Manager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API). O que a CLI gravou
-    /// vale como está; o resto é estimado pelo preço do modelo. Plano por assinatura (o Codex grava o
-    /// plano; para o Claude, ter limites de plano registrados) vira equivalente em API.
+    /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API). O custo que o Oh My Pi
+    /// grava é o preço de lista dos tokens, calculado mesmo com login por assinatura (OAuth), então vale
+    /// como equivalente em API, não como gasto. O resto é estimado pelo preço do modelo; num plano por
+    /// assinatura (o Codex grava o plano; para o Claude, ter limites de plano registrados) também vira
+    /// equivalente em API.
     async fn session_cost(
         &self,
         prices: &mut HashMap<(AgentKind, String), Option<crate::model::ModelPrice>>,
@@ -371,7 +373,7 @@ impl Manager {
         plan: Option<&str>,
     ) -> (Option<f64>, bool, Option<f64>) {
         if has_cost {
-            return (Some(cost), false, None);
+            return (None, false, Some(cost));
         }
         let key = (agent, model.to_owned());
         let price = match prices.get(&key) {
@@ -384,9 +386,19 @@ impl Manager {
         };
         let Some(price) = price else { return (None, false, None) };
         let usd = price.cost(tokens);
-        let subscription = plan.is_some()
-            || (agent == AgentKind::ClaudeCode && self.inner.usage_limits.lock().unwrap().contains_key(&AgentKind::ClaudeCode));
+        let subscription = plan.is_some() || self.reported_cost_is_list_price(agent);
         if subscription { (None, false, Some(usd)) } else { (Some(usd), true, None) }
+    }
+
+    /// O custo que a CLI do `agent` informa é só o preço de lista dos tokens, não o que foi cobrado:
+    /// o Oh My Pi calcula sempre assim, e o Claude Code também no plano por assinatura (que se
+    /// reconhece por ter limites de plano registrados). O Codex não informa custo.
+    fn reported_cost_is_list_price(&self, agent: AgentKind) -> bool {
+        match agent {
+            AgentKind::Omp => true,
+            AgentKind::ClaudeCode => self.inner.usage_limits.lock().unwrap().contains_key(&AgentKind::ClaudeCode),
+            AgentKind::Codex => false,
+        }
     }
 
     /// Uso das sessões locais no mesmo formato do das tarefas (`source: session`).
@@ -738,12 +750,12 @@ impl Manager {
         Ok(self.inner.store.preset_usage(since)?)
     }
 
-    /// Gasto das últimas 24 h dentro da pasta do projeto.
+    /// Consumo (gasto mais equivalente em API) das últimas 24 h dentro da pasta do projeto.
     pub fn project_spent_last_day(&self, project: &Project) -> Result<f64> {
         Ok(self.inner.store.cost_since_in(Utc::now() - chrono::Duration::hours(24), &project.path)?)
     }
 
-    /// Gasto somado das tarefas criadas nas últimas 24 horas.
+    /// Consumo (gasto mais equivalente em API) das tarefas criadas nas últimas 24 horas.
     pub fn spent_last_day(&self) -> Result<f64> {
         Ok(self.inner.store.cost_since(Utc::now() - chrono::Duration::hours(24))?)
     }
@@ -1090,7 +1102,7 @@ impl Manager {
                 limits.max_active
             )));
         }
-        let spent: f64 = tree.iter().filter_map(|t| t.cost_usd).sum();
+        let spent: f64 = tree.iter().map(Task::consumed_usd).sum();
         if let Some(max) = limits.max_cost.filter(|max| spent >= *max) {
             return Err(ManagerError::Invalid(format!(
                 "a árvore já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"
@@ -1907,7 +1919,7 @@ impl Manager {
             ManagerError::Invalid("a tarefa não registrou sessão; não há como continuar".into())
         })?;
         let program = self.program_for(task.spec.agent)?;
-        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.cost_usd.unwrap_or(0.0) >= *max) {
+        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
             return Err(ManagerError::Invalid(format!(
                 "a tarefa já atingiu o teto de custo de US$ {max:.2}"
             )));
@@ -2215,7 +2227,7 @@ impl Manager {
 
     fn start(&self, task: Task, program: PathBuf, mut turn: Turn, seq: u64) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
-        turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.cost_usd.unwrap_or(0.0)).max(0.0));
+        turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0));
         self.inner.store.save_task(&task)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
@@ -2744,9 +2756,14 @@ impl Runner {
                     let sum = self.task.tokens.unwrap_or_default();
                     self.task.tokens = Some(sum + *turn);
                 }
-                // Cada turno é um processo novo e reporta o próprio custo.
+                // Cada turno é um processo novo e reporta o próprio custo. Quando ele é só o preço de
+                // lista (assinatura), vai para o equivalente em API e não conta como gasto.
                 if let Some(c) = cost_usd {
-                    self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + c);
+                    if self.mgr.reported_cost_is_list_price(self.task.spec.agent) {
+                        self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + c);
+                    } else {
+                        self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + c);
+                    }
                 }
                 changed = true;
             }
