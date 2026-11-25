@@ -28,6 +28,20 @@ const ENVELOPES = [
 
 const COORDINATOR = /^The coordinator sent a message[^\n]*\n/;
 
+/** Avisos que as CLIs põem em volta das mensagens de agents. Qualquer outro texto fora dos envelopes é do usuário. */
+const WRAPPERS = [/^\[[^\]\n]*\]$/, /^Another Claude session sent a message:?$/, /^This came from another Claude session\.?$/];
+
+const envelopePattern = (tag: string) => new RegExp(`<${tag}(\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "g");
+
+/** Há texto fora dos envelopes e dos avisos em volta deles: um prompt que só cita as tags. */
+function hasOwnText(text: string): boolean {
+  const rest = ENVELOPES.reduce((acc, { tag }) => acc.replace(envelopePattern(tag), "\n"), text);
+  return rest.split("\n").some((line) => {
+    const trimmed = line.trim();
+    return trimmed !== "" && !WRAPPERS.some((w) => w.test(trimmed));
+  });
+}
+
 function attribute(open: string, name: string): string | null {
   const match = open.match(new RegExp(`\\s${name}="([^"]*)"`));
   return match?.[1] || null;
@@ -56,10 +70,10 @@ export function agentNotes(text: string): AgentNote[] | null {
     const body = text.slice(coordinator[0].length).trim();
     return body ? [{ kind: "message", from: "coordinator", body }] : null;
   }
+  if (hasOwnText(text)) return null;
   const notes: AgentNote[] = [];
   for (const { tag, name } of ENVELOPES) {
-    const pattern = new RegExp(`<${tag}(\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "g");
-    for (const match of text.matchAll(pattern)) {
+    for (const match of text.matchAll(envelopePattern(tag))) {
       const open = match[1] ?? "";
       const from = agentName(attribute(open, name) ?? attribute(open, "from") ?? "?");
       const body = match[2].trim();

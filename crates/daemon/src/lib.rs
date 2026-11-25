@@ -949,15 +949,47 @@ async fn session_stats(
     }
 }
 
+/// Pasta dentro de um dos projetos cadastrados (a mesma regra da leitura das sessões locais).
+fn inside_projects(cwd: &str, projects: &[String]) -> bool {
+    let cwd = cwd.trim_end_matches('/');
+    projects
+        .iter()
+        .map(|p| p.trim_end_matches('/'))
+        .filter(|p| !p.is_empty())
+        .any(|root| cwd == root || cwd.strip_prefix(root).is_some_and(|rest| rest.starts_with('/')))
+}
+
+/// Sessão do índice cuja pasta (ou a da sessão mãe, se a filha não tiver) está num projeto
+/// cadastrado. O índice não é limpo quando um projeto sai da lista; sem esta checagem, as rotas
+/// que leem pelo índice abririam sessões de projetos removidos.
+fn indexed_in_projects(
+    manager: &Manager,
+    agent: AgentKind,
+    id: &str,
+    projects: &[String],
+) -> Result<Option<av_core::store::IndexedSession>, ManagerError> {
+    let Some(found) = manager.indexed_session(agent, id)? else { return Ok(None) };
+    let cwd = match (&found.cwd, &found.parent) {
+        (Some(cwd), _) => Some(cwd.clone()),
+        (None, Some(parent)) => manager.indexed_session(agent, parent)?.and_then(|p| p.cwd),
+        (None, None) => None,
+    };
+    Ok(cwd.is_some_and(|cwd| inside_projects(&cwd, projects)).then_some(found))
+}
+
 /// Dados de uma sessão indexada no formato da lista (`GET /api/sessions`), com o pai: abre as sessões
 /// filhas, que a lista não mostra.
 async fn session_info(
     State(s): State<AppState>,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
 ) -> Response {
+    let projects = match project_paths(&s) {
+        Ok(projects) => projects,
+        Err(err) => return manager_error(err),
+    };
     let found = blocking(&s.manager, {
         let id = id.clone();
-        move |m| m.indexed_session(agent, &id)
+        move |m| indexed_in_projects(m, agent, &id, &projects)
     })
     .await;
     match found {
@@ -1043,9 +1075,9 @@ async fn session_conversation(
     let reader = s.sessions.clone();
     let manager = s.manager.clone();
     // Sessão filha (fora da lista): o arquivo vem do índice do daemon, nunca do cliente.
-    let read = move || match reader.conversation(projects, agent, &id)? {
+    let read = move || match reader.conversation(projects.clone(), agent, &id)? {
         Some(events) => Ok(Some(events)),
-        None => match manager.indexed_session(agent, &id).ok().flatten() {
+        None => match indexed_in_projects(&manager, agent, &id, &projects).ok().flatten() {
             Some(found) => av_core::sessions::indexed_conversation(std::path::Path::new(&found.path), agent, &id).map(Some),
             None => Ok(None),
         },
@@ -2007,12 +2039,18 @@ mod tests {
         let lost = CommsEvent::Sent { key: Some("m2".into()), to: "c".into(), body: Some("alô".into()), failed: false, encrypted: false, at };
         let got = CommsEvent::Received { key: Some("m1".into()), from: Some("a".into()), from_session: None, handback: false, body: Some("oi".into()), delivered_at: at, read_at: Some(at), delivery: None, encrypted: false };
         let claude = av_core::model::AgentKind::ClaudeCode;
-        store.save_session_chunk(claude, "a", None, Some("Sessão A"), &file, false, &Default::default(), &[sent, lost]).unwrap();
+        let project = std::env::temp_dir();
+        let project = project.to_str().unwrap();
+        store.save_session_chunk(claude, "a", Some(project), Some("Sessão A"), &file, false, &Default::default(), &[sent, lost]).unwrap();
+        // Sessão indexada de uma pasta que não é (mais) projeto cadastrado.
+        store.save_session_chunk(claude, "fora", Some("/sem-projeto"), Some("Fora"), &file, false, &Default::default(), &[]).unwrap();
         // Chegou e ainda não foi lida: também é pendente.
         let unread = CommsEvent::Received { key: Some("m3".into()), from: Some("c".into()), from_session: None, handback: false, body: Some("ei".into()), delivered_at: at, read_at: None, delivery: Some("d3".into()), encrypted: false };
         store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got, unread]).unwrap();
         let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0 };
-        let app = router(Manager::new(store).unwrap(), &config);
+        let manager = Manager::new(store).unwrap();
+        manager.add_project(project, None).unwrap();
+        let app = router(manager, &config);
 
         let (status, view) = call(&app, Method::GET, &format!("/api/tasks/{child}/comms"), None).await;
         assert_eq!(status, StatusCode::OK);
@@ -2036,6 +2074,9 @@ mod tests {
         let (status, info) = call(&app, Method::GET, "/api/sessions/claude_code/a/info", None).await;
         assert_eq!((status, &info["title"], &info["parent"]), (StatusCode::OK, &json!("Sessão A"), &json!(null)));
         assert_eq!(call(&app, Method::GET, "/api/sessions/claude_code/nenhuma/info", None).await.0, StatusCode::NOT_FOUND);
+        // Fora dos projetos cadastrados, o índice não abre a sessão.
+        assert_eq!(call(&app, Method::GET, "/api/sessions/claude_code/fora/info", None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(call(&app, Method::GET, "/api/sessions/claude_code/fora", None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::GET, "/api/comms/tree", None).await.0, StatusCode::BAD_REQUEST);
         let missing = format!("/api/tasks/{}/comms", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &missing, None).await.0, StatusCode::NOT_FOUND);
@@ -2061,5 +2102,15 @@ mod tests {
         // Regra sem condição é recusada com a mensagem do daemon.
         let (status, body) = call(&app, Method::PUT, "/api/label-rules", Some(json!([{ "label": "x" }]))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+
+    #[test]
+    fn sessao_do_indice_so_vale_dentro_de_um_projeto() {
+        let projects = vec!["/home/u/proj/".to_owned(), String::new()];
+        assert!(inside_projects("/home/u/proj", &projects));
+        assert!(inside_projects("/home/u/proj/sub/", &projects));
+        assert!(!inside_projects("/home/u/projeto", &projects));
+        assert!(!inside_projects("/home/u", &projects));
+        assert!(!inside_projects("/outro", &[]));
     }
 }

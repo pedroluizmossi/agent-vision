@@ -255,7 +255,7 @@ function SpawnActivity({ call, spawn, result, running, agentLink }: {
         <BotIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
         {label}
         {spawn.names.map((name, i) => (
-          <span key={name} style={agentColor(name)}>
+          <span key={`${i}:${name}`} style={agentColor(name)}>
             <AgentName name={name} agentLink={agentLink} />{i < spawn.names.length - 1 ? "," : ""}
           </span>
         ))}

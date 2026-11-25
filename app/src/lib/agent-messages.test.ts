@@ -21,6 +21,9 @@ test("mensagem entre sessões e do coordenador", () => {
 test("texto do usuário não muda", () => {
   expect(agentNotes("revise o módulo de custo")).toBeNull();
   expect(agentNotes("<teammate-message teammate_id=\"x\"></teammate-message>")).toBeNull();
+  // Um prompt que só cita o envelope continua do usuário, inteiro.
+  expect(agentNotes("Leia linhas como <agent-message from=\"x\">oi</agent-message> no importador")).toBeNull();
+  expect(agentNotes("Trate este caso:\n<irc from=\"parent\" agent=\"Main\">\noi\n</irc>")).toBeNull();
 });
 
 test("envelope do daemon: relatório do Codex, texto cifrado e IRC do Oh My Pi", () => {

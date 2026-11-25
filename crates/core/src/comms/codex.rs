@@ -9,7 +9,8 @@
 //! - **Mensagens:** o pai manda com `send_message` (`{target, message}`); quem recebe grava um
 //!   `response_item` `agent_message` (`author`, `recipient`, cabeçalho `Message Type`/`Payload`).
 //!   O texto do pai para o filho vem cifrado (`gAAAA…`), igual nas duas pontas: a chave da mensagem é
-//!   o hash dele (ou do texto, quando legível). A resposta final do filho (`FINAL_ANSWER`) chega no
+//!   o hash dele (ou do texto, quando legível) junto da raiz da conversa, do caminho de quem recebe e
+//!   do número da repetição ([`scoped_key`]). A resposta final do filho (`FINAL_ANSWER`) chega no
 //!   pai como relatório final (`handback`), com o thread id do filho como chave.
 //! - **Endereços:** `author`, `recipient` e `target` são caminhos de agent (`/root`, `/root/eco`);
 //!   [`resolve`] troca pelos threads da mesma árvore.
@@ -36,6 +37,12 @@ pub struct State {
     /// Caminho do agent desta sessão (`/root/eco`), do `session_meta`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     me: Option<String>,
+    /// Thread da raiz da conversa (`session_meta.session_id`, ou o próprio id na raiz).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    root: Option<String>,
+    /// Quantas vezes cada mensagem (raiz, destinatário e texto) já passou por esta sessão.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    counts: Vec<(String, u32)>,
     /// `spawn_agent` e `send_message` que ainda não tiveram o `SubAgentActivity` nem o resultado.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     calls: Vec<PendingCall>,
@@ -81,9 +88,28 @@ impl Body {
     }
 }
 
-/// Chave de uma mensagem: o hash do texto (cifrado ou não), igual em quem manda e em quem recebe.
+/// Hash do texto de uma mensagem (cifrado ou não), igual em quem manda e em quem recebe.
 fn message_key(raw: &str) -> String {
     format!("codex:{:016x}", fnv(raw))
+}
+
+/// Chave que liga envio e recebimento: o hash do texto junto da raiz da conversa e do caminho de
+/// quem recebe (o mesmo texto em outra árvore ou para outro agent é outra mensagem) e do número da
+/// repetição (o mesmo texto mandado de novo ao mesmo agent também). As duas pontas contam igual:
+/// quem manda conta os envios que deram certo, quem recebe conta os recebimentos.
+fn scoped_key(state: &mut State, to: &str, text_key: &str) -> String {
+    let base = message_key(&format!("{}\n{to}\n{text_key}", state.root.as_deref().unwrap_or_default()));
+    let seen = match state.counts.iter_mut().find(|(k, _)| *k == base) {
+        Some((_, n)) => {
+            *n += 1;
+            *n - 1
+        }
+        None => {
+            push_capped(&mut state.counts, (base.clone(), 1));
+            0
+        }
+    };
+    if seen == 0 { base } else { message_key(&format!("{base}#{seen}")) }
 }
 
 /// Sessão a que um subagente pertence, pelo `session_meta.payload` dele: a raiz da conversa
@@ -100,6 +126,9 @@ pub fn owner(meta: &Value) -> Option<String> {
 fn absolute(state: &State, target: &str) -> String {
     if target.starts_with('/') {
         return target.to_owned();
+    }
+    if target == ROOT_PATH.trim_start_matches('/') {
+        return ROOT_PATH.to_owned();
     }
     let suffix = format!("/{target}");
     if let Some((path, _)) = state.agents.iter().rev().find(|(path, _)| path.ends_with(&suffix)) {
@@ -119,24 +148,24 @@ fn take_call(state: &mut State, call: &str) -> Option<PendingCall> {
 }
 
 /// Emite o que um `spawn_agent` criou: o subagente e o pedido (`NEW_TASK`), que o filho recebe.
-fn spawned(call: PendingCall, key: String, path: String, failed: bool, out: &mut Vec<CommsEvent>) {
-    let body = call.message;
+fn spawned(state: &mut State, call: PendingCall, key: String, path: String, failed: bool, out: &mut Vec<CommsEvent>) {
     out.push(CommsEvent::Spawned {
         key,
-        agent_type: call.agent_type,
+        agent_type: call.agent_type.clone(),
         label: Some(path.clone()),
-        prompt: body.as_ref().and_then(|b| b.text.clone()),
-        encrypted: body.as_ref().is_some_and(|b| b.encrypted),
+        prompt: call.message.as_ref().and_then(|b| b.text.clone()),
+        encrypted: call.message.as_ref().is_some_and(|b| b.encrypted),
         at: call.at,
     });
-    if let Some(body) = body {
-        out.push(CommsEvent::Sent { key: Some(body.key), to: path, body: body.text, failed, encrypted: body.encrypted, at: call.at });
-    }
+    sent(state, call, path, failed, out);
 }
 
-fn sent(call: PendingCall, path: String, failed: bool, out: &mut Vec<CommsEvent>) {
+/// Envio de uma mensagem. Um envio que falhou não chega a ninguém: fica sem chave e não conta como
+/// repetição.
+fn sent(state: &mut State, call: PendingCall, path: String, failed: bool, out: &mut Vec<CommsEvent>) {
     let Some(body) = call.message else { return };
-    out.push(CommsEvent::Sent { key: Some(body.key), to: path, body: body.text, failed, encrypted: body.encrypted, at: call.at });
+    let key = (!failed).then(|| scoped_key(state, &path, &body.key));
+    out.push(CommsEvent::Sent { key, to: path, body: body.text, failed, encrypted: body.encrypted, at: call.at });
 }
 
 /// Resultado de ferramenta com erro: um JSON com `error`.
@@ -152,6 +181,7 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
         (Some("session_meta"), _) => {
             let spawn = &payload["source"]["subagent"]["thread_spawn"];
             state.me = text(&payload["agent_path"]).or_else(|| text(&spawn["agent_path"]));
+            state.root = text(&payload["session_id"]).or_else(|| text(&payload["id"]));
             if let (Some(id), Some(parent)) = (text(&payload["id"]), text(&spawn["parent_thread_id"])) {
                 out.push(CommsEvent::ChildOf {
                     key: id,
@@ -191,8 +221,8 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
             remember(state, &path, &thread);
             let Some(call) = item["id"].as_str().and_then(|c| take_call(state, c)) else { return };
             match call.tool {
-                Tool::Spawn => spawned(call, thread, path, false, out),
-                Tool::Send => sent(call, path, false, out),
+                Tool::Spawn => spawned(state, call, thread, path, false, out),
+                Tool::Send => sent(state, call, path, false, out),
             }
         }
         (Some("response_item"), Some("function_call_output")) => {
@@ -205,19 +235,19 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
                     let path = text(&result["task_name"]).map(|p| absolute(state, &p));
                     let thread = path.as_ref().and_then(|p| state.agents.iter().find(|(a, _)| a == p).map(|(_, t)| t.clone()));
                     match (path, thread) {
-                        (Some(path), Some(thread)) => spawned(call, thread, path, false, out),
+                        (Some(path), Some(thread)) => spawned(state, call, thread, path, false, out),
                         // Criou, mas o `SubAgentActivity` com o thread ainda não veio: espera por ele.
                         (Some(path), None) if !failed => push_capped(&mut state.calls, PendingCall { target: Some(path), ..call }),
                         (path, _) => {
                             let path = path.or_else(|| call.target.as_deref().map(|t| absolute(state, t))).unwrap_or_default();
                             let key = format!("call:{}", call.call);
-                            spawned(call, key, path, true, out);
+                            spawned(state, call, key, path, true, out);
                         }
                     }
                 }
                 Tool::Send => {
                     let path = call.target.as_deref().map(|t| absolute(state, t)).unwrap_or_default();
-                    sent(call, path, failed, out);
+                    sent(state, call, path, failed, out);
                 }
             }
         }
@@ -234,7 +264,7 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
 }
 
 /// Uma mensagem que chegou a esta sessão (`agent_message`).
-fn received(payload: &Value, author: Option<String>, at: DateTime<Utc>, state: &State, out: &mut Vec<CommsEvent>) {
+fn received(payload: &Value, author: Option<String>, at: DateTime<Utc>, state: &mut State, out: &mut Vec<CommsEvent>) {
     let parts = payload["content"].as_array().map(Vec::as_slice).unwrap_or_default();
     let header: String = parts.iter().filter_map(|p| p["text"].as_str()).collect();
     let cipher = parts.iter().find(|p| p["type"] == "encrypted_content").and_then(|p| p["encrypted_content"].as_str());
@@ -264,9 +294,11 @@ fn received(payload: &Value, author: Option<String>, at: DateTime<Utc>, state: &
         });
         return;
     }
+    let me = state.me.clone().unwrap_or_else(|| ROOT_PATH.to_owned());
+    let key = scoped_key(state, &me, &body.key);
     // Entra no histórico do modelo na mesma linha: chegou e foi lida.
     out.push(CommsEvent::Received {
-        key: Some(body.key),
+        key: Some(key),
         from,
         from_session: None,
         handback: false,
@@ -414,6 +446,57 @@ mod tests {
         let started = r#"{"timestamp":"2026-11-25T02:09:02.400Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"SubAgentActivity","id":"c1","kind":"started","agent_thread_id":"t-eco","agent_path":"/root/eco"}}}"#;
         let out = extract(started, &mut state);
         assert!(matches!(&out[0], CommsEvent::Spawned { key, prompt: Some(p), encrypted: false, .. } if key == "t-eco" && p == "Diga oi."));
+    }
+
+    /// Raiz `root` que manda `texto` duas vezes para `/root/eco`, e o filho que recebe as duas.
+    fn repeated(root: &str, texto: &str) -> (Vec<CommsEvent>, Vec<CommsEvent>) {
+        let send = |call: &str| {
+            [
+                format!(r#"{{"timestamp":"2026-11-25T02:09:02Z","type":"response_item","payload":{{"type":"function_call","name":"send_message","namespace":"collaboration","arguments":"{{\"target\":\"eco\",\"message\":\"{texto}\"}}","call_id":"{call}"}}}}"#),
+                format!(r#"{{"timestamp":"2026-11-25T02:09:03Z","type":"event_msg","payload":{{"type":"item_completed","item":{{"type":"SubAgentActivity","id":"{call}","kind":"interacted","agent_thread_id":"t-eco","agent_path":"/root/eco"}}}}}}"#),
+            ]
+            .join("\n")
+        };
+        let parent = [
+            format!(r#"{{"timestamp":"2026-11-25T02:09:00Z","type":"session_meta","payload":{{"id":"{root}","session_id":"{root}","source":"exec"}}}}"#),
+            send("a"),
+            send("b"),
+        ]
+        .join("\n");
+        let got = format!(r#"{{"timestamp":"2026-11-25T02:09:04Z","type":"response_item","payload":{{"type":"agent_message","author":"/root","recipient":"/root/eco","content":[{{"type":"input_text","text":"Message Type: MESSAGE\nPayload: {texto}"}}]}}}}"#);
+        let child = [
+            format!(r#"{{"timestamp":"2026-11-25T02:09:01Z","type":"session_meta","payload":{{"id":"t-eco","session_id":"{root}","source":{{"subagent":{{"thread_spawn":{{"parent_thread_id":"{root}","agent_path":"/root/eco"}}}}}},"agent_path":"/root/eco"}}}}"#),
+            got.clone(),
+            got,
+        ]
+        .join("\n");
+        (extract(&parent, &mut State::default()), extract(&child, &mut State::default()))
+    }
+
+    #[test]
+    fn codex_mensagem_repetida_ou_de_outra_arvore_tem_outra_chave() {
+        let (sent, got) = repeated("raiz-a", "continue");
+        let sent: Vec<_> = sent.iter().filter_map(CommsEvent::key).collect();
+        let got: Vec<_> = got.iter().filter(|e| e.kind() == "received").filter_map(CommsEvent::key).collect();
+        // As duas pontas contam igual: cada envio acha o próprio recebimento.
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent, got);
+        assert_ne!(sent[0], sent[1]);
+        // O mesmo texto em outra conversa não se liga a esta.
+        let (other, _) = repeated("raiz-b", "continue");
+        assert!(other.iter().filter_map(CommsEvent::key).all(|k| !sent.contains(&k)));
+    }
+
+    #[test]
+    fn codex_envio_que_falhou_fica_sem_chave() {
+        let lines = [
+            r#"{"timestamp":"2026-11-25T02:09:02Z","type":"response_item","payload":{"type":"function_call","name":"send_message","namespace":"collaboration","arguments":"{\"target\":\"/root/x\",\"message\":\"oi\"}","call_id":"f"}}"#,
+            r#"{"timestamp":"2026-11-25T02:09:03Z","type":"response_item","payload":{"type":"function_call_output","call_id":"f","output":"{\"error\":\"sem agent\"}"}}"#,
+        ];
+        let mut state = State::default();
+        let out = extract(&lines.join("\n"), &mut state);
+        assert!(matches!(&out[..], [CommsEvent::Sent { key: None, failed: true, .. }]));
+        assert!(state.counts.is_empty());
     }
 
     #[test]

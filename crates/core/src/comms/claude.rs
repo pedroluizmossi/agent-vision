@@ -160,7 +160,7 @@ pub(super) fn infer(
     }
 
     let child_of = |events: &[StoredEvent]| {
-        events.iter().find_map(|e| match &e.event {
+        events.iter().filter(|e| !super::stale_child_of(events, e)).find_map(|e| match &e.event {
             CommsEvent::ChildOf { parent, agent_type, .. } => Some((parent.clone(), agent_type.clone())),
             _ => None,
         })
