@@ -33,7 +33,7 @@ const MAX_BODY: usize = 4000;
 const MAX_PENDING: usize = 64;
 /// Versão do índice de comunicação. Mudar o que os extratores gravam exige subir este número: o
 /// `Store::open` apaga o índice de sessões quando ela muda, e o indexador relê tudo.
-pub const INDEX_VERSION: u32 = 4;
+pub const INDEX_VERSION: u32 = 5;
 /// Limite de nós da árvore ([`tree`]); uma árvore maior vem cortada.
 pub const MAX_TREE_NODES: usize = 500;
 
@@ -406,9 +406,21 @@ pub(crate) fn infer_pairs(sends: &[&StoredEvent], receives: &[&StoredEvent]) -> 
 }
 
 
+/// Um "sou filho de" pelo caminho (`path:<pai>`) que outro, com a chamada, já substitui. O
+/// `.meta.json` do Claude pode aparecer depois do transcript: a releitura grava a ligação pela
+/// chamada, e a gravada antes pelo caminho continua no banco.
+pub(crate) fn stale_child_of(own: &[StoredEvent], e: &StoredEvent) -> bool {
+    let CommsEvent::ChildOf { key, parent, .. } = &e.event else { return false };
+    key.starts_with("path:")
+        && own.iter().any(|o| matches!(&o.event, CommsEvent::ChildOf { key: k, parent: p, .. } if p == parent && !k.starts_with("path:")))
+}
+
 /// Monta a comunicação de uma sessão de CLI, ligando as pontas que estão em outras sessões.
 pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> anyhow::Result<CommsView> {
-    let own = source.session_events(agent, id)?;
+    let mut own = source.session_events(agent, id)?;
+    let stale: Vec<bool> = own.iter().map(|e| stale_child_of(&own, e)).collect();
+    let mut stale = stale.into_iter();
+    own.retain(|_| !stale.next().unwrap_or(false));
     let node = session(agent, id);
     let keys = |kind: &str| -> Vec<String> {
         own.iter().filter(|e| e.event.kind() == kind).filter_map(|e| e.event.key().map(str::to_owned)).collect()
@@ -956,6 +968,18 @@ mod tests {
             delivery: None,
             encrypted: false,
         }
+    }
+
+    #[test]
+    fn meta_json_que_chega_depois_nao_duplica_o_pai() {
+        let mut db = Fake::default();
+        db.parents.push(("filho".into(), "pai".into()));
+        // Primeira leitura sem o `.meta.json`, depois com ele: os dois "sou filho de" ficam no banco.
+        db.add("filho", CommsEvent::ChildOf { key: "path:pai".into(), parent: "pai".into(), agent_type: None, label: None, at: None });
+        db.add("filho", CommsEvent::ChildOf { key: "toolu_1".into(), parent: "pai".into(), agent_type: Some("revisor".into()), label: None, at: None });
+        let filho = session_view(&db, AgentKind::ClaudeCode, "filho").unwrap();
+        let [link] = &filho.parents[..] else { panic!("{:#?}", filho.parents) };
+        assert_eq!(link.agent_type.as_deref(), Some("revisor"));
     }
 
     #[test]

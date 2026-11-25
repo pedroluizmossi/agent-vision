@@ -392,7 +392,7 @@ test("a aba Comunicação da tarefa liga pai e filhos com o agent de cada nó", 
     truncated: false,
   });
   const router = renderAt(`/tasks/${parent.id}`);
-  await screen.findByRole("heading", { name: "líder" });
+  await screen.findByRole("heading", { name: "organize o trabalho" });
   await openComms("Visualização da tarefa");
 
   expect(await screen.findByText("Iniciado diretamente, sem agent pai.")).toBeTruthy();
