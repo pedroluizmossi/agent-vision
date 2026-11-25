@@ -332,7 +332,10 @@ tarefa conhecida) e ícones de enviada, entregue e lida, com o horário de cada 
 mouse. **Inferida** marca uma ligação feita por texto e horário parecidos, sem a chave da CLI
 (**Configurações → Tarefas → Mostrar mensagens inferidas** esconde essas mensagens); **Relatório
 final** é a resposta de um subagente a quem o criou; **Conteúdo cifrado pelo Codex** não é erro: o
-Codex grava cifrado o que o pai manda ao filho, então o texto não pode ser lido.
+Codex grava cifrado o que o pai manda ao filho, então o texto não pode ser lido. Acima das
+mensagens, **Só deste agent | Árvore inteira** escolhe entre as mensagens do agent aberto e as de
+toda a árvore, inclusive as trocadas entre outros agents (marcadas **Entre outros**), como a conversa
+entre dois teammates vista da sessão do líder; a escolha fica lembrada.
 
 O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto, na lateral. Em
 **Anotações**, na tela da tarefa, você guarda decisões e o que falta; elas ficam no daemon, valem com

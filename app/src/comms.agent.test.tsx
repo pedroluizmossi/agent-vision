@@ -175,6 +175,31 @@ test("a aba Comunicação da sessão mostra o pai, os filhos, a árvore e o fio 
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/s2"));
 });
 
+test("a opção Árvore inteira lista também as mensagens entre outros agents da árvore", async () => {
+  setup();
+  vi.spyOn(api, "sessionComms").mockResolvedValue(sessionView);
+  const between = message({
+    id: "entre-irmaos", from: s("s2"), to: s("s0"), body: "Terminei os testes.",
+    status: "read", sent_at: "2026-11-25T03:40:00Z", delivered_at: "2026-11-25T03:40:00Z", read_at: "2026-11-25T03:40:01Z",
+  });
+  vi.spyOn(api, "commsTree").mockResolvedValue({ ...sessionTree, messages: [...sessionTree.messages, between] });
+  renderAt("/sessions/claude_code/s1");
+  await openComms("Visualização da sessão");
+
+  const thread = await screen.findByRole("region", { name: /Mensagens/ });
+  const scope = within(thread).getByRole("radiogroup", { name: "Quais mensagens mostrar" });
+  expect(within(scope).getByRole("radio", { name: "Só deste agent" }).getAttribute("aria-checked")).toBe("true");
+  expect(within(thread).queryByText("Terminei os testes.")).toBeNull();
+
+  await act(async () => {
+    fireEvent.click(within(scope).getByRole("radio", { name: "Árvore inteira" }));
+  });
+  const item = within(thread).getByText("Terminei os testes.").closest("li")!;
+  expect(item.getAttribute("aria-label")).toBe("Entre outros");
+  expect(within(thread).getAllByRole("listitem")).toHaveLength(sessionView.messages.length + 1);
+  expect(localStorage.getItem("av.commsScope")).toBe('"tree"');
+});
+
 test("sem a preferência, as mensagens inferidas ficam ocultas e a aba avisa quantas", async () => {
   setup();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, commsShowInferred: false }));
