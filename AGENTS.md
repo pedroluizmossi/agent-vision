@@ -180,7 +180,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `/api/tasks/{id}/comms`, `/api/comms/tree` e `/api/comms/pending`.
   No app: tipos `NodeRef`, `AgentLink`, `AgentMessage`, `CommsView` e `CommsTree` em `api.ts`; hooks e regras
   puras em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore de tarefas muda e ao reindexar
-  sessões); aba Comunicação em `components/CommsPanel.tsx` (`SessionView`, `av.sessionView`, e `TaskView`) e o
+  sessões); aba Comunicação em `components/CommsPanel.tsx` (`SessionView`, `av.sessionView`, e `TaskView`; a lista
+  de mensagens alterna entre as do nó e as de `CommsTree.messages` com `av.commsScope`) e o
   bloco `commsPending` da visão geral em `components/CommsPending.tsx`. Preferências `commsPendingDays` e
   `commsShowInferred`.
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),

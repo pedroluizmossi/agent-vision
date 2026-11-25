@@ -17,6 +17,7 @@ import {
   ShuffleIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { AGENT_LABEL, type AgentKind, type AgentLink, type AgentMessage, type NodeRef } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
@@ -37,10 +38,14 @@ import {
   type Stage,
 } from "@/lib/comms";
 import { cx } from "@/lib/cx";
+import { usePersistentState } from "@/hooks/use-persistent-state";
 import { count, dateTime, shortId } from "@/lib/format";
 import { useProjectSessions } from "@/lib/sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { BrandDot } from "./StatusBadge";
+
+/** Quais mensagens a aba lista: só as deste nó ou as de toda a árvore (lembrado em `av.commsScope`). */
+type MessageScope = "node" | "tree";
 
 /** Como mostrar um nó: título da sessão (da lista local) e agent das tarefas conhecidas. */
 interface Names {
@@ -59,6 +64,7 @@ export function CommsPanel({ node, taskAgents }: { node: NodeRef; taskAgents?: R
   const tree = useCommsTree(node);
   const sessions = useProjectSessions().data?.sessions;
   const { commsShowInferred } = useUserSettings();
+  const [scope, setScope] = usePersistentState<MessageScope>("av.commsScope", "node");
 
   const names = useMemo<Names>(() => {
     const titles = new Map((sessions ?? []).map((s) => [`${s.agent}:${s.id}`, s.title]));
@@ -80,11 +86,14 @@ export function CommsPanel({ node, taskAgents }: { node: NodeRef; taskAgents?: R
   }
 
   const { parents, children } = view.data;
-  const all = sortMessages(view.data.messages);
-  const messages = commsShowInferred ? all : all.filter((m) => m.confidence !== "inferred");
-  const hidden = all.length - messages.length;
   const root = tree.data ? buildCommsTree(tree.data) : null;
   const showTree = !!root && treeSize(root) > 1;
+  // A árvore só traz mensagens das sessões; numa árvore de tarefas não há o que alternar.
+  const canScope = showTree && (tree.data?.messages.length ?? 0) > 0;
+  const wholeTree = canScope && scope === "tree";
+  const all = sortMessages(wholeTree ? tree.data!.messages : view.data.messages);
+  const messages = commsShowInferred ? all : all.filter((m) => m.confidence !== "inferred");
+  const hidden = all.length - messages.length;
 
   if (parents.length === 0 && children.length === 0 && all.length === 0 && !showTree) {
     return (
@@ -135,12 +144,26 @@ export function CommsPanel({ node, taskAgents }: { node: NodeRef; taskAgents?: R
       )}
 
       <section aria-labelledby="comms-messages" className="flex flex-col gap-2">
-        <h3 id="comms-messages" className="flex items-baseline gap-2 text-sm font-semibold">
-          {t("comms.messages")}
-          {messages.length > 0 && <span className="text-muted-fg font-normal tabular-nums">{count(messages.length)}</span>}
-        </h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id="comms-messages" className="flex items-baseline gap-2 text-sm font-semibold">
+            {t("comms.messages")}
+            {messages.length > 0 && <span className="text-muted-fg font-normal tabular-nums">{count(messages.length)}</span>}
+          </h3>
+          {canScope && (
+            <SegmentedControl
+              aria-label={t("comms.scope")}
+              value={wholeTree ? "tree" : "node"}
+              onValueChange={(value) => value && setScope(value as MessageScope)}
+              className="ms-auto text-xs"
+            >
+              <SegmentedControlIndicator />
+              <SegmentedControlItem value="node">{t("comms.scope.node")}</SegmentedControlItem>
+              <SegmentedControlItem value="tree">{t("comms.scope.tree")}</SegmentedControlItem>
+            </SegmentedControl>
+          )}
+        </div>
         {messages.length === 0 ? (
-          <p className="text-muted-fg text-sm">{t("comms.noMessages")}</p>
+          <p className="text-muted-fg text-sm">{t(wholeTree ? "comms.noTreeMessages" : "comms.noMessages")}</p>
         ) : (
           <ol className="flex flex-col gap-2">
             {messages.map((m) => <MessageItem key={m.id} message={m} names={names} />)}
