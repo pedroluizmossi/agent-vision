@@ -33,6 +33,28 @@ function* timestampEvents(events: ConversationEvent[], fallback: string) {
   }
 }
 
+/**
+ * Sessão para a tela da sessão: a da lista ou, para uma sessão filha (subagente, teammate, worker), que a
+ * lista não mostra, a do índice do daemon (`GET /sessions/{agent}/{id}/info`).
+ */
+export function useLocalSession(agent: AgentKind, id: string) {
+  const list = useProjectSessions();
+  const listed = list.data?.sessions.find((s) => s.id === id && s.agent === agent);
+  const indexed = useQuery({
+    queryKey: ["local-session-info", agent, id],
+    queryFn: () => api.sessionInfo(agent, id),
+    enabled: !!list.data && !listed,
+    staleTime: 15_000,
+    retry: false,
+  });
+  return {
+    session: listed ?? indexed.data,
+    isLoading: list.isLoading || (!listed && indexed.isLoading && indexed.fetchStatus !== "idle"),
+    isError: list.isError,
+    list,
+  };
+}
+
 // O daemon lê o histórico local das CLIs (só nos projetos cadastrados), no desktop e no navegador.
 export function useSessionConversation(session: LocalSession | undefined) {
   return useQuery({

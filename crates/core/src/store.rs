@@ -1017,6 +1017,16 @@ impl Store {
     }
 }
 
+/// Sessão no índice ([`Store::indexed_session`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct IndexedSession {
+    pub path: String,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
+    pub mtime: i64,
+    pub parent: Option<String>,
+}
+
 /// Arquivo de sessão já visto pelo indexador.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionFile {
@@ -1399,6 +1409,19 @@ fn stored_events(
 }
 
 impl Store {
+    /// Sessão indexada: arquivo, pasta, título, horário do arquivo (segundos) e pai. Serve para abrir as
+    /// sessões filhas, que a lista de sessões não mostra.
+    pub fn indexed_session(&self, agent: AgentKind, id: &str) -> anyhow::Result<Option<IndexedSession>> {
+        let conn = self.read();
+        Ok(conn
+            .query_row(
+                "SELECT path, cwd, title, mtime, parent FROM session_files WHERE agent = ?1 AND id = ?2",
+                params![agent.as_str(), id],
+                |r| Ok(IndexedSession { path: r.get(0)?, cwd: r.get(1)?, title: r.get(2)?, mtime: r.get(3)?, parent: r.get(4)? }),
+            )
+            .optional()?)
+    }
+
     /// Título e pasta de uma sessão indexada (para rotular os nós da árvore de comunicação).
     pub fn session_label(&self, agent: AgentKind, id: &str) -> anyhow::Result<Option<(Option<String>, Option<String>)>> {
         let conn = self.read();

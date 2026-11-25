@@ -280,6 +280,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/sessions/scan", post(scan_sessions))
         .route("/api/sessions/{agent}/{id}/stats", get(session_stats))
         .route("/api/sessions/{agent}/{id}/comms", get(session_comms))
+        .route("/api/sessions/{agent}/{id}/info", get(session_info))
         .route("/api/tasks/{id}/comms", get(task_comms))
         .route("/api/comms/tree", get(comms_tree))
         .route("/api/comms/pending", get(comms_pending))
@@ -948,6 +949,33 @@ async fn session_stats(
     }
 }
 
+/// Dados de uma sessão indexada no formato da lista (`GET /api/sessions`), com o pai: abre as sessões
+/// filhas, que a lista não mostra.
+async fn session_info(
+    State(s): State<AppState>,
+    Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
+) -> Response {
+    let found = blocking(&s.manager, {
+        let id = id.clone();
+        move |m| m.indexed_session(agent, &id)
+    })
+    .await;
+    match found {
+        Ok(Some(found)) => Json(serde_json::json!({
+            "id": id,
+            "agent": agent,
+            "title": found.title,
+            "cwd": found.cwd,
+            "updated_at_ms": found.mtime * 1000,
+            "archived": false,
+            "parent": found.parent,
+        }))
+        .into_response(),
+        Ok(None) => error(StatusCode::NOT_FOUND, "sessão ainda não indexada"),
+        Err(e) => manager_error(e),
+    }
+}
+
 /// Quem criou a sessão, os subagentes dela e as mensagens trocadas com outras sessões.
 async fn session_comms(
     State(s): State<AppState>,
@@ -1013,7 +1041,16 @@ async fn session_conversation(
         Err(err) => return manager_error(err),
     };
     let reader = s.sessions.clone();
-    match tokio::task::spawn_blocking(move || reader.conversation(projects, agent, &id)).await {
+    let manager = s.manager.clone();
+    // Sessão filha (fora da lista): o arquivo vem do índice do daemon, nunca do cliente.
+    let read = move || match reader.conversation(projects, agent, &id)? {
+        Some(events) => Ok(Some(events)),
+        None => match manager.indexed_session(agent, &id).ok().flatten() {
+            Some(found) => av_core::sessions::indexed_conversation(std::path::Path::new(&found.path), agent, &id).map(Some),
+            None => Ok(None),
+        },
+    };
+    match tokio::task::spawn_blocking(read).await {
         Ok(Ok(Some(events))) => Json(events).into_response(),
         Ok(Ok(None)) => error(StatusCode::NOT_FOUND, "sessão não encontrada no histórico local"),
         Ok(Err(err)) => error(StatusCode::FORBIDDEN, &format!("não foi possível ler a sessão: {err}")),
@@ -1995,6 +2032,10 @@ mod tests {
         let (_, tree) = call(&app, Method::GET, "/api/comms/tree?agent=claude_code&id=a", None).await;
         assert_eq!(tree["nodes"][0]["label"], json!("Sessão A"));
 
+        // Sessões indexadas abrem pelo índice, inclusive as que a lista não mostra.
+        let (status, info) = call(&app, Method::GET, "/api/sessions/claude_code/a/info", None).await;
+        assert_eq!((status, &info["title"], &info["parent"]), (StatusCode::OK, &json!("Sessão A"), &json!(null)));
+        assert_eq!(call(&app, Method::GET, "/api/sessions/claude_code/nenhuma/info", None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::GET, "/api/comms/tree", None).await.0, StatusCode::BAD_REQUEST);
         let missing = format!("/api/tasks/{}/comms", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &missing, None).await.0, StatusCode::NOT_FOUND);

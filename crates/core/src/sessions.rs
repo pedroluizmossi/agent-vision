@@ -360,10 +360,82 @@ fn collect_sessions(claude: &Path, codex: &Path, omp: &Path, roots: &Roots) -> (
 }
 
 fn conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
-    parse_conversation(BufReader::new(File::open(path)?), agent, id)
+    // Subagente do Claude: as linhas trazem o `sessionId` do pai e `isSidechain`; o arquivo é só dele.
+    let child = agent == Agent::ClaudeCode && path.parent().and_then(Path::file_name).is_some_and(|n| n == "subagents");
+    parse_conversation(BufReader::new(File::open(path)?), agent, id, child)
 }
 
-fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
+/// Conversa de uma sessão já indexada, pelo arquivo que o índice guardou (sessões filhas, que a lista
+/// de sessões não mostra). O caminho vem do banco do daemon, nunca do cliente.
+pub fn indexed_conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
+    conversation(path, agent, id)
+}
+
+/// Mensagem de outro agent na conversa, num envelope único que o app mostra como mensagem daquele agent
+/// (`kind` `report` é o relatório final). As CLIs gravam cada uma de um jeito; o texto cifrado (Codex)
+/// fica vazio com `encrypted="true"`.
+fn agent_message(from: &str, kind: &str, body: &str, encrypted: bool) -> ConversationKind {
+    let from: String = from.chars().filter(|c| *c != '"' && *c != '<' && *c != '>').collect();
+    let encrypted = if encrypted { " encrypted=\"true\"" } else { "" };
+    ConversationKind::UserMessage {
+        text: format!("<agent-message from=\"{from}\" kind=\"{kind}\"{encrypted}>\n{}\n</agent-message>", body.trim()),
+    }
+}
+
+/// Codex: `agent_message` (pai ↔ subagente). O cabeçalho é texto (`Message Type`, `Sender`, `Payload:`);
+/// do pai para o filho o conteúdo vem cifrado.
+fn codex_agent_message(payload: &Value) -> Option<ConversationKind> {
+    let parts = payload["content"].as_array()?;
+    let text: String = parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n");
+    let encrypted = parts.iter().any(|p| p["type"] == "encrypted_content");
+    let body = text.split_once("Payload:").map_or(text.as_str(), |(_, rest)| rest);
+    let report = text.contains("Message Type: FINAL_ANSWER");
+    let from = payload["author"].as_str().unwrap_or("?");
+    Some(agent_message(from, if report { "report" } else { "message" }, body, encrypted && body.trim().is_empty()))
+}
+
+/// Oh My Pi: mensagens de outros agents que chegam como `custom_message`: IRC (`irc:incoming`) e o
+/// resultado de um subagente ou worker (`async-result` com `<task-result>` ou `<vibe-turn>`). Os outros
+/// avisos do Oh My Pi (jobs em segundo plano, ferramentas, diagnósticos) ficam de fora, como antes.
+fn omp_custom_message(row: &Value) -> Option<ConversationKind> {
+    let content = row["content"].as_str()?;
+    match row["customType"].as_str()? {
+        "irc:incoming" => {
+            let from = row["details"]["from"].as_str().map(str::to_owned).or_else(|| {
+                let start = content.find("from agent `")? + "from agent `".len();
+                Some(content[start..].split('`').next()?.to_owned())
+            })?;
+            let body = row["details"]["message"].as_str().map(str::to_owned).unwrap_or_else(|| {
+                let text = content.trim().trim_start_matches("<irc>").trim_end_matches("</irc>");
+                text.split_once("\n\n").map_or(text, |(_, rest)| rest).to_owned()
+            });
+            // O texto repete o remetente no começo ("SemanticPipeline: …").
+            let body = body.trim().strip_prefix(&format!("{from}: ")).unwrap_or(body.trim()).to_owned();
+            Some(agent_message(&from, "message", &body, false))
+        }
+        "async-result" => {
+            let (tag, name, inner) = if content.contains("<task-result") {
+                ("<task-result", "id", "output")
+            } else if content.contains("<vibe-turn") {
+                ("<vibe-turn", "session", "response")
+            } else {
+                return None;
+            };
+            let open = &content[content.find(tag)?..];
+            let attr = format!(" {name}=\"");
+            let start = open.find(&attr)? + attr.len();
+            let from = &open[start..start + open[start..].find('"')?];
+            let body_start = open.find(&format!("<{inner}"))?;
+            let body = &open[body_start..];
+            let body = &body[body.find('>')? + 1..];
+            let body = body.split(&format!("</{inner}>")).next().unwrap_or(body);
+            Some(agent_message(from, "report", body, false))
+        }
+        _ => None,
+    }
+}
+
+fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
     let mut events = Vec::new();
     for line in reader.lines() {
         let Ok(row) = serde_json::from_str::<Value>(&line?) else {
@@ -373,7 +445,9 @@ fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str) -> io::Resul
         let timestamp = |kind| ConversationEvent { ts: ts.map(str::to_owned), kind };
         match agent {
             Agent::ClaudeCode => {
-                if row["sessionId"] != id || row["isSidechain"] == true || row["isMeta"] == true {
+                // `isMeta` de outro agent (outra sessão, o pai do subagente) é mensagem; as demais são internas.
+                let from_agent = matches!(row["origin"]["kind"].as_str(), Some("peer" | "coordinator"));
+                if (!child && (row["sessionId"] != id || row["isSidechain"] == true)) || (row["isMeta"] == true && !from_agent) {
                     continue;
                 }
                 let role = row["type"].as_str();
@@ -402,6 +476,7 @@ fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str) -> io::Resul
             Agent::Codex if row["type"] == "response_item" => {
                 let payload = &row["payload"];
                 let kind = match payload["type"].as_str() {
+                    Some("agent_message") => codex_agent_message(payload),
                     Some("message") => {
                         let user = payload["role"] == "user";
                         if !user && payload["role"] != "assistant" {
@@ -428,6 +503,11 @@ fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str) -> io::Resul
                     _ => None,
                 };
                 if let Some(kind) = kind {
+                    events.push(timestamp(kind));
+                }
+            }
+            Agent::Omp if row["type"] == "custom_message" => {
+                if let Some(kind) = omp_custom_message(&row) {
                     events.push(timestamp(kind));
                 }
             }
@@ -619,7 +699,7 @@ fn searchable_texts(events: Vec<ConversationEvent>) -> impl Iterator<Item = Stri
 
 fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Result<Option<Vec<String>>> {
     let reader = BufReader::new(File::open(path)?.take(SEARCH_MAX_BYTES));
-    let events = parse_conversation(reader, session.agent, &session.id)?;
+    let events = parse_conversation(reader, session.agent, &session.id, false)?;
     let mut found = vec![false; terms.len()];
     let mut snippets = Vec::new();
     for text in session.title.clone().into_iter().chain(searchable_texts(events)) {
@@ -905,6 +985,56 @@ impl SessionReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn texts(events: Vec<ConversationEvent>) -> Vec<String> {
+        events
+            .into_iter()
+            .filter_map(|e| match e.kind {
+                ConversationKind::UserMessage { text } | ConversationKind::Message { text } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn conversa_mostra_as_mensagens_de_outros_agents_num_envelope_unico() {
+        // Linhas reais (encurtadas) do Codex: relatório do filho no pai e pedido cifrado no filho.
+        let codex = [
+            r#"{"timestamp":"2026-11-24T23:09:04Z","type":"response_item","payload":{"type":"agent_message","author":"/root/eco","recipient":"/root","content":[{"type":"input_text","text":"Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/eco\nPayload:\nPRONTO-1"}]}}"#,
+            r#"{"timestamp":"2026-11-24T23:09:02Z","type":"response_item","payload":{"type":"agent_message","author":"/root","recipient":"/root/eco","content":[{"type":"input_text","text":"Message Type: NEW_TASK\nTask name: /root/eco\nSender: /root\nPayload:\n"},{"type":"encrypted_content","encrypted_content":"gAAAAABrBkM-"}]}}"#,
+        ]
+        .join("\n");
+        assert_eq!(texts(parse_conversation(codex.as_bytes(), Agent::Codex, "x", false).unwrap()), [
+            "<agent-message from=\"/root/eco\" kind=\"report\">\nPRONTO-1\n</agent-message>",
+            "<agent-message from=\"/root\" kind=\"message\" encrypted=\"true\">\n\n</agent-message>",
+        ]);
+
+        // Oh My Pi: IRC e relatório de subagente chegam como `custom_message`; os avisos ficam de fora.
+        let omp = [
+            r#"{"type":"custom_message","customType":"irc:incoming","content":"<irc>\nIncoming IRC message from agent `SemanticPipeline`:\n\nSemanticPipeline: Posso mexer no teste?\n</irc>","timestamp":"2026-11-23T02:00:00Z"}"#,
+            r#"{"type":"custom_message","customType":"async-result","content":"<system-notice>\nBackground job LlmQueue has completed.\n<task-result id=\"LlmQueue\" agent=\"fable\" status=\"completed\">\n\n<output>\nA fila F4 está pronta.\n</output>\n</task-result>","timestamp":"2026-11-23T02:01:00Z"}"#,
+            r#"{"type":"custom_message","customType":"async-result","content":"<system-notice>\nBackground job bg_25 (python3 x.py) has completed.\n</system-notice>","timestamp":"2026-11-23T02:02:00Z"}"#,
+            r#"{"type":"custom_message","customType":"tool-roster-notice","content":"<system-notice>Tool availability changed.</system-notice>"}"#,
+        ]
+        .join("\n");
+        assert_eq!(texts(parse_conversation(omp.as_bytes(), Agent::Omp, "x", false).unwrap()), [
+            "<agent-message from=\"SemanticPipeline\" kind=\"message\">\nPosso mexer no teste?\n</agent-message>",
+            "<agent-message from=\"LlmQueue\" kind=\"report\">\nA fila F4 está pronta.\n</agent-message>",
+        ]);
+
+        // Claude: o filho tem o `sessionId` do pai e `isSidechain`; a mensagem do pai é `isMeta`.
+        let claude = [
+            r#"{"sessionId":"pai","isSidechain":true,"type":"user","isMeta":true,"timestamp":"2026-11-23T20:01:53Z","origin":{"kind":"coordinator"},"message":{"role":"user","content":"The coordinator sent a message while you were working:\nRetome o lote 1."}}"#,
+            r#"{"sessionId":"pai","isSidechain":true,"type":"assistant","timestamp":"2026-11-23T20:01:54Z","message":{"role":"assistant","content":[{"type":"text","text":"Retomando."}]}}"#,
+            r#"{"sessionId":"pai","isSidechain":true,"type":"user","isMeta":true,"timestamp":"2026-11-23T20:01:55Z","message":{"role":"user","content":"<system-reminder>interno</system-reminder>"}}"#,
+        ]
+        .join("\n");
+        assert_eq!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "a1", true).unwrap()), [
+            "The coordinator sent a message while you were working:\nRetome o lote 1.",
+            "Retomando.",
+        ]);
+        assert!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "a1", false).unwrap()).is_empty());
+    }
 
     #[test]
     fn limites_do_codex_vem_do_ultimo_token_count_da_sessao() {
