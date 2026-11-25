@@ -363,6 +363,30 @@ export interface GitInfo {
   conflicted: number;
 }
 
+export type CiState = "success" | "failure" | "pending" | "none";
+
+export interface RepoStatus {
+  project_id: string;
+  repo: string;
+  url: string;
+  default_branch: string | null;
+  ci: CiState;
+  ci_url: string | null;
+  open_prs: number;
+  my_prs: number;
+  my_prs_failing: number;
+  review_requested: number;
+  open_issues: number;
+  pushed_at: string | null;
+  error: string | null;
+}
+
+export interface ProjectRepoStatus {
+  project: Project;
+  git: GitInfo | null;
+  github: RepoStatus;
+}
+
 /** O que se edita num preset de agent. Espelha `PresetInput` do daemon. */
 export interface PresetInput {
   /** Único, sem diferenciar maiúsculas; não pode ser o nome de um agent. */
@@ -398,7 +422,18 @@ export interface SystemInfo {
   worktrees: string;
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;
-  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number; prune_days?: number | null; resume_interrupted?: boolean };
+  limits: {
+    max_depth: number;
+    max_active: number;
+    max_cost: number | null;
+    max_running: number | null;
+    max_daily_cost?: number | null;
+    retry_delay_secs?: number;
+    prune_days?: number | null;
+    resume_interrupted?: boolean;
+    /** Validade do cache de estado do GitHub, em segundos. */
+    github_status_secs?: number;
+  };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
@@ -1039,6 +1074,8 @@ export const api = {
     request<Project>(`/projects/${id}/pause`, { method: "POST", body: JSON.stringify({ paused }) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
+  githubStatus: (refresh?: boolean) =>
+    request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
   workItems: (projectId: string, provider: IntegrationProvider, q: string, signal?: AbortSignal) =>
     request<WorkItem[]>(`/projects/${projectId}/work-items?${new URLSearchParams({ provider, q })}`, { signal }),

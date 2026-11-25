@@ -29,6 +29,8 @@ export const LIVE_SESSION_MINUTES = ["1", "2", "5", "10", "15", "30", "60"] as c
 export type LiveSessionMinutes = (typeof LIVE_SESSION_MINUTES)[number];
 export const COMMS_PENDING_DAYS = ["1", "3", "7", "30"] as const;
 export type CommsPendingDays = (typeof COMMS_PENDING_DAYS)[number];
+export const REPO_STATUS_REFRESH_MINUTES = [1, 5, 10, 15, 30] as const;
+export type RepoStatusRefreshMinutes = (typeof REPO_STATUS_REFRESH_MINUTES)[number];
 export const SESSION_AGES = ["0", "7", "30", "90"] as const;
 export type SessionAge = (typeof SESSION_AGES)[number];
 export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
@@ -76,6 +78,8 @@ export type UserSettings = {
   commsPendingDays: CommsPendingDays;
   /** Mensagens ligadas por texto e horário (sem a chave da CLI) na aba Comunicação. */
   commsShowInferred: boolean;
+  repoStatusOnlyAttention: boolean;
+  repoStatusRefreshMinutes: RepoStatusRefreshMinutes;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
   notifyCompleted: boolean;
@@ -137,6 +141,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sessionActivity: "recent",
   commsPendingDays: "7",
   commsShowInferred: true,
+  repoStatusOnlyAttention: true,
+  repoStatusRefreshMinutes: 5,
   notifications: true,
   notifyCompleted: true,
   notifyFailed: true,
@@ -213,6 +219,8 @@ export function loadUserSettings(): UserSettings {
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
     commsPendingDays: oneOf(COMMS_PENDING_DAYS, values.commsPendingDays, d.commsPendingDays),
     commsShowInferred: bool(values.commsShowInferred, d.commsShowInferred),
+    repoStatusOnlyAttention: bool(values.repoStatusOnlyAttention, d.repoStatusOnlyAttention),
+    repoStatusRefreshMinutes: REPO_STATUS_REFRESH_MINUTES.find((m) => m === values.repoStatusRefreshMinutes) ?? d.repoStatusRefreshMinutes,
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),

@@ -18,7 +18,8 @@ import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTri
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, GitBranchIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { LocalGitSummary } from "./LocalGitSummary";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { useAddProject, useLabels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
@@ -412,41 +413,8 @@ function ProjectGroup({
 }
 
 export function GitSummary({ project, live = true }: { project: Project; live?: boolean }) {
-  const { t } = useTranslation();
   const git = useProjectGit(project.id, live).data;
-  if (!git) return <span className="text-muted-fg block truncate text-xs">{project.path}</span>;
-
-  const changes = git.staged + git.unstaged + git.untracked + git.conflicted;
-  const ref = git.branch ?? (git.head ? t("sidebar.git.detached", { id: git.head.short_id }) : t("sidebar.git.noBranch"));
-  const details = [
-    project.path,
-    git.root !== project.path.replace(/\/+$/, "") && t("sidebar.git.root", { root: git.root }),
-    git.head && t("sidebar.git.lastCommit", { id: git.head.short_id, summary: git.head.summary }),
-    changes === 0
-      ? t("sidebar.git.clean")
-      : [
-          git.staged && t("sidebar.git.staged", { count: git.staged }),
-          git.unstaged && t("sidebar.git.unstaged", { count: git.unstaged }),
-          git.untracked && t("sidebar.git.untracked", { count: git.untracked }),
-          git.conflicted && t("sidebar.git.conflicted", { count: git.conflicted }),
-        ].filter(Boolean).join(" · "),
-    git.upstream && t("sidebar.git.upstream", { upstream: git.upstream, ahead: git.ahead, behind: git.behind }),
-  ].filter(Boolean).join("\n");
-
-  return (
-    <span data-git title={details} className="text-muted-fg flex min-w-0 items-center gap-1.5 text-xs">
-      <span className="sr-only">{details}</span>
-      <GitBranchIcon aria-hidden className="size-3 shrink-0" />
-      <span aria-hidden className="min-w-0 truncate font-mono">{ref}</span>
-      {changes > 0 && (
-        <span aria-hidden className={cx("shrink-0 tabular-nums", git.conflicted ? "text-failed" : "text-cancelled")}>
-          ±{changes}
-        </span>
-      )}
-      {git.ahead > 0 && <span aria-hidden className="shrink-0 tabular-nums">↑{git.ahead}</span>}
-      {git.behind > 0 && <span aria-hidden className="shrink-0 tabular-nums">↓{git.behind}</span>}
-    </span>
-  );
+  return <LocalGitSummary project={project} git={git} />;
 }
 
 function Activity({ group, indicator }: { group: Group; indicator: ActivityIndicator }) {

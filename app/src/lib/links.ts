@@ -1,5 +1,15 @@
 import { tauriCore } from "@/lib/sessions";
 
+export function externalHttpsUrl(url: string | null): URL | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Abre um link externo (issue, work item) no navegador do sistema. */
 export function openExternal(url: string) {
   const core = tauriCore();
