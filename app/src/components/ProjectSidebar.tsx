@@ -29,7 +29,8 @@ import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { basename, duration, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
-import { useProjectSessions, type LocalSession } from "@/lib/sessions";
+import { sessionKey, useProjectSessions, useSessionStatsMap, type LocalSession } from "@/lib/sessions";
+import { SessionCost } from "@/components/SessionStats";
 import { recentSessions } from "@/lib/sidebar-sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { FILTERS, type Filter } from "@/router-search";
@@ -644,6 +645,7 @@ function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSessi
   const { visible: sessions, hidden } = recentSessions(all, maxAge, now, keep);
   const selected = sessions.findIndex((s) => s.id === params.sessionId && s.agent === params.agent);
   const page = useLimited(sessions, selected);
+  const stats = useSessionStatsMap().data;
 
   return (
     <Section title={translate("sidebar.sessionCount", { count: sessions.length })} stateKey={stateKey} reveal={selected >= 0}>
@@ -676,6 +678,7 @@ function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSessi
                       <span className="text-muted-fg flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                         <AgentChip agent={session.agent} />
                         {session.archived && <span>{translate("sidebar.archivedSession")}</span>}
+                        <SessionCost stats={stats?.get(sessionKey(session.agent, session.id))} />
                         <time className="ml-auto shrink-0" dateTime={date}>{relative(date, now)}</time>
                       </span>
                     </ListboxItem>

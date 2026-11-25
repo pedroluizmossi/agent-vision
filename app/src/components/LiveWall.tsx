@@ -3,10 +3,11 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { RadioIcon } from "lucide-react";
-import { isTerminal, type Task } from "@/api";
+import { isTerminal, type ActiveSession, type Task } from "@/api";
 import { useTaskActivity, useTasks } from "@/lib/daemon";
-import { liveLines, type LiveLine } from "@/lib/live";
-import { cost, duration, shortId } from "@/lib/format";
+import { liveLines, minutesSince, type LiveLine } from "@/lib/live";
+import { useActiveSessions } from "@/lib/sessions";
+import { basename, cost, duration, shortId } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { cx } from "@/lib/cx";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -47,7 +48,57 @@ export function LiveWall() {
           {active.map((task) => <LiveCard key={task.id} task={task} now={now} />)}
         </ul>
       )}
+      <ActiveSessions />
     </section>
+  );
+}
+
+/** Sessões locais das CLIs mexidas nos últimos 5 min, relidas a cada 30 s. */
+function ActiveSessions() {
+  const { t } = useTranslation();
+  const query = useActiveSessions(5);
+  const sessions = query.data ?? [];
+  const now = Date.now();
+  return (
+    <section aria-labelledby="live-sessions" className="flex flex-col gap-2">
+      <div>
+        <h2 id="live-sessions" className="text-sm font-medium">{t("live.sessions")}</h2>
+        <p className="text-muted-fg text-xs">{t("live.sessionsHint")}</p>
+      </div>
+      {query.isError ? (
+        <p role="alert" className="text-failed text-sm">{t("live.sessionsError")}</p>
+      ) : sessions.length === 0 ? (
+        !query.isPending && <p className="text-muted-fg text-sm">{t("live.noSessions")}</p>
+      ) : (
+        <ul aria-labelledby="live-sessions" className="border-line divide-line flex flex-col divide-y rounded-lg border">
+          {sessions.map((session) => <ActiveSessionRow key={`${session.agent}:${session.id}`} session={session} now={now} />)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ActiveSessionRow({ session, now }: { session: ActiveSession; now: number }) {
+  const { t } = useTranslation();
+  const minutes = minutesSince(session.last_event_at, now);
+  const title = session.title || t("session.untitled");
+  return (
+    <li>
+      <Link
+        to="/sessions/$agent/$sessionId"
+        params={{ agent: session.agent, sessionId: session.id }}
+        className="hover:bg-muted flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm"
+      >
+        <AgentChip agent={session.agent} />
+        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+        {session.cwd && (
+          <span className="text-muted-fg max-w-48 truncate font-mono text-xs" title={session.cwd}>{basename(session.cwd)}</span>
+        )}
+        <time dateTime={session.last_event_at} className="text-muted-fg shrink-0 text-xs tabular-nums">
+          {minutes < 1 ? t("live.justNow") : t("live.minutesAgo", { count: minutes })}
+        </time>
+      </Link>
+    </li>
   );
 }
 

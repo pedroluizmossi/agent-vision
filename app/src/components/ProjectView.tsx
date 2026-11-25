@@ -5,7 +5,8 @@ import { Button } from "@ui-sdk/react/button";
 import { FolderIcon, GitBranchIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { isTerminal } from "@/api";
 import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
-import { useProjectSessions } from "@/lib/sessions";
+import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
+import { SessionCost } from "@/components/SessionStats";
 import { projectOf } from "@/lib/usage";
 import { runCommand } from "@/lib/commands";
 import { count, money, relative, shortId } from "@/lib/format";
@@ -31,6 +32,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const tasks = useTasks().data ?? [];
   const usage = useUsage(30).data ?? [];
   const sessions = useProjectSessions().data?.sessions ?? [];
+  const sessionStats = useSessionStatsMap().data;
   const templates = useTemplates().data ?? [];
   const now = Date.now();
 
@@ -113,6 +115,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                   <Link to="/sessions/$agent/$sessionId" params={{ agent: s.agent, sessionId: s.id }} className="min-w-0 flex-1 truncate">
                     {s.title || t("session.untitled")}
                   </Link>
+                  <SessionCost stats={sessionStats?.get(sessionKey(s.agent, s.id))} className="text-xs" />
                   <span className="text-muted-fg text-xs">{relative(new Date(s.updated_at_ms).toISOString(), now)}</span>
                 </li>
               ))}
