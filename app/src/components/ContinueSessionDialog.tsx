@@ -16,10 +16,14 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Textarea } from "@ui-sdk/react/textarea";
 import { PlayIcon, SendIcon } from "lucide-react";
 import type { AgentKind, Autonomy } from "@/api";
+import { panel } from "@/lib/bottom-panel";
 import { useContinueSession } from "@/lib/daemon";
+import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useUserSettings } from "@/lib/settings-context";
 
-/** Continua uma sessão local da CLI como tarefa do daemon, com uma nova instrução. */
+type Target = "chat" | "task";
+
+/** Continua uma sessão local da CLI como chat do painel ou tarefa do daemon, com uma nova instrução. */
 export function ContinueSessionDialog({ agent, sessionId, cwd }: { agent: AgentKind; sessionId: string; cwd: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -28,16 +32,20 @@ export function ContinueSessionDialog({ agent, sessionId, cwd }: { agent: AgentK
   const [prompt, setPrompt] = useState("");
   const [autonomy, setAutonomy] = useState<Autonomy>(settings.autonomy);
   const [error, setError] = useState<string | null>(null);
+  // Onde continuar fica lembrado: é preferência de UI, não dado do daemon.
+  const [target, setTarget] = usePersistentState<Target>("av.continueTarget", "chat");
   const start = useContinueSession();
 
   const submit = async () => {
     if (!prompt.trim() || start.isPending) return;
     setError(null);
     try {
-      const task = await start.mutateAsync({ agent, sessionId, prompt, autonomy });
+      const chat = target === "chat";
+      const task = await start.mutateAsync({ agent, sessionId, prompt, autonomy, chat });
       setOpen(false);
       setPrompt("");
-      void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } });
+      if (chat) panel.openChat(task.id);
+      else void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } });
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
     }
@@ -66,6 +74,14 @@ export function ContinueSessionDialog({ agent, sessionId, cwd }: { agent: AgentK
               {t("session.continueDescription", { cwd })}
             </DialogDescription>
           </div>
+          <Field>
+            <FieldLabel>{t("session.continueTarget")}</FieldLabel>
+            <SegmentedControl value={target} onValueChange={(v) => (v === "chat" || v === "task") && setTarget(v)}>
+              <SegmentedControlIndicator />
+              <SegmentedControlItem value="chat">{t("session.continueTarget.chat")}</SegmentedControlItem>
+              <SegmentedControlItem value="task">{t("session.continueTarget.task")}</SegmentedControlItem>
+            </SegmentedControl>
+          </Field>
           <Field>
             <FieldLabel>{t("delegate.autonomy")}</FieldLabel>
             <SegmentedControl value={autonomy} onValueChange={(v) => (v === "read_only" || v === "edit") && setAutonomy(v)}>

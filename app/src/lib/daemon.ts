@@ -666,8 +666,8 @@ export function useRunTemplate() {
 export function useContinueSession() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ agent, sessionId, prompt, autonomy }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy }) =>
-      api.continueSession(agent, sessionId, { prompt, autonomy }),
+    mutationFn: ({ agent, sessionId, prompt, autonomy, chat }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy; chat: boolean }) =>
+      api.continueSession(agent, sessionId, { prompt, autonomy, chat }),
     onSuccess: (task) => addTask(qc, task),
   });
 }

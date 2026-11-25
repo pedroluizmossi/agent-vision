@@ -1101,9 +1101,12 @@ struct ContinueBody {
     effort: Option<String>,
     #[serde(default)]
     role: Option<String>,
+    /// Continua como chat do painel em vez de tarefa do quadro.
+    #[serde(default)]
+    chat: bool,
 }
 
-/// Continua uma sessão local da CLI como tarefa do daemon, na pasta da sessão.
+/// Continua uma sessão local da CLI como tarefa (ou chat do painel) do daemon, na pasta da sessão.
 async fn continue_session(
     State(s): State<AppState>,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
@@ -1141,7 +1144,7 @@ async fn continue_session(
         review_with: None,
         criteria: Vec::new(),
         timeout_secs: None,
-        chat: false,
+        chat: body.chat,
     };
     match s.manager.continue_session(spec, id) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),

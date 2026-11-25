@@ -914,8 +914,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ days, include_review: includeReview, dry_run: dryRun }),
     }),
-  /** Continua uma sessão local da CLI como tarefa do daemon, na pasta da sessão. */
-  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy }) =>
+  /** Continua uma sessão local da CLI como tarefa (ou chat do painel, com `chat`) do daemon, na pasta da sessão. */
+  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy; chat?: boolean }) =>
     request<Task>(`/sessions/${agent}/${encodeURIComponent(sessionId)}/continue`, {
       method: "POST",
       body: JSON.stringify(body),

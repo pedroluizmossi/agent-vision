@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { panel } from "@/lib/bottom-panel";
 import { createAppRouter } from "@/router";
 
 const agent = createAgent();
@@ -30,11 +31,12 @@ const task: Task = {
 
 afterEach(() => {
   localStorage.clear();
+  panel.reload();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-test("sessão local continua como tarefa do daemon", async () => {
+function setup() {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "task").mockResolvedValue(task);
   vi.spyOn(api, "events").mockResolvedValue([]);
@@ -60,18 +62,47 @@ test("sessão local continua como tarefa do daemon", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: ["/sessions/claude_code/s-local"] }));
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  return { start, router };
+}
 
-  fireEvent.click(await screen.findByRole("button", { name: "Continuar como tarefa" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Continuar esta sessão como tarefa" }));
-  expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(dialog.getByRole("radio", { name: "Pode editar" }));
+async function openDialog() {
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar sessão" }));
+  return within(await screen.findByRole("dialog", { name: "Continuar esta sessão" }));
+}
+
+async function type(text: string) {
   await act(async () => {
-    const result = await agent.act({ steps: [{ ref: "Próxima instrução", action: "setValue", args: ["agora rode os testes"] }] });
+    const result = await agent.act({ steps: [{ ref: "Próxima instrução", action: "setValue", args: [text] }] });
     expect(result.ok, result.error?.message).toBe(true);
   });
+}
+
+test("sessão local continua como tarefa do daemon", async () => {
+  const { start, router } = setup();
+  const dialog = await openDialog();
+  fireEvent.click(dialog.getByRole("radio", { name: "Tarefa" }));
+  expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(dialog.getByRole("radio", { name: "Pode editar" }));
+  await type("agora rode os testes");
   fireEvent.click(dialog.getByRole("button", { name: "Continuar" }));
   await waitFor(() =>
-    expect(start).toHaveBeenCalledWith("claude_code", "s-local", { prompt: "agora rode os testes", autonomy: "edit" }),
+    expect(start).toHaveBeenCalledWith("claude_code", "s-local", { prompt: "agora rode os testes", autonomy: "edit", chat: false }),
   );
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${task.id}`));
+  expect(JSON.parse(localStorage.getItem("av.continueTarget")!)).toBe("task");
+});
+
+test("sessão local continua como chat do painel, sem sair da sessão", async () => {
+  const { start, router } = setup();
+  const dialog = await openDialog();
+  expect(dialog.getByRole("radio", { name: "Chat do painel" }).getAttribute("aria-checked")).toBe("true");
+  await type("continue daqui");
+  fireEvent.click(dialog.getByRole("button", { name: "Continuar" }));
+  await waitFor(() =>
+    expect(start).toHaveBeenCalledWith("claude_code", "s-local", { prompt: "continue daqui", autonomy: "read_only", chat: true }),
+  );
+  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.layout.panel")!)).toMatchObject({ open: true }));
+  const saved = JSON.parse(localStorage.getItem("av.layout.panel")!);
+  expect(saved.tabs).toContainEqual(expect.objectContaining({ kind: "chat", taskId: task.id }));
+  expect(router.state.location.pathname).toBe("/sessions/claude_code/s-local");
 });
