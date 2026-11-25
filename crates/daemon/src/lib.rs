@@ -346,6 +346,9 @@ async fn health(State(s): State<AppState>) -> Json<serde_json::Value> {
         "subscribers": health.as_ref().map(|h| h.subscribers),
         "bus_lagged": health.as_ref().map(|h| h.bus_lagged),
         "db_bytes": health.as_ref().and_then(|h| h.db_bytes),
+        // Linhas de log das CLIs que nenhum parser reconheceu: formato novo, uso subcontado.
+        "unknown_lines": health.as_ref().map(|h| h.formats.iter().map(|f| f.unknown_lines).sum::<u64>()),
+        "formats": health.as_ref().map(|h| &h.formats),
         "terminals": s.terminals.list().len(),
     }))
 }
@@ -377,6 +380,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "editor": s.system.editor.join(" "),
         "session_scan_secs": s.system.session_scan_secs,
         "spent_last_day": s.manager.spent_last_day().ok(),
+        "formats": s.manager.formats(),
     }))
 }
 
@@ -1776,6 +1780,10 @@ mod tests {
         let app = router(manager.clone(), &config);
         let _listening = manager.subscribe();
         manager.note_bus_lag(3);
+        let mut tally = av_core::formats::Tally::default();
+        tally.line(Some("token_usage_v2".into()), &[]);
+        tally.line(None, &[]);
+        manager.note_formats(AgentKind::Codex, av_core::formats::FormatSource::Session, tally);
         let (status, body) = call(&app, Method::GET, "/api/health", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ok"], true);
@@ -1786,6 +1794,13 @@ mod tests {
         assert!(body["db_bytes"].as_u64().unwrap() > 0);
         assert!(body["uptime_secs"].is_number());
         assert_eq!(body["terminals"], 0);
+        assert_eq!(body["unknown_lines"], 1);
+        assert_eq!(body["formats"][0]["agent"], "codex");
+        assert_eq!(body["formats"][0]["source"], "session");
+        assert_eq!(body["formats"][0]["lines"], 2);
+        assert_eq!(body["formats"][0]["unknown_types"][0]["name"], "token_usage_v2");
+        let (_, system) = call(&app, Method::GET, "/api/system", None).await;
+        assert_eq!(system["formats"][0]["unknown_lines"], 1);
     }
 
     #[tokio::test]

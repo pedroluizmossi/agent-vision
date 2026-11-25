@@ -81,6 +81,8 @@ pub struct LimitReading {
 pub struct Parsed {
     pub buckets: HashMap<(String, String), UsageBucket>,
     pub limits: Option<LimitReading>,
+    /// Linhas lidas e as que nenhum parser reconheceu (ver [`crate::formats`]).
+    pub tally: crate::formats::Tally,
 }
 
 impl Parsed {
@@ -107,25 +109,128 @@ fn model_name(value: &Value) -> Option<String> {
     value.as_str().map(str::trim).filter(|m| !m.is_empty() && !m.starts_with('<')).map(str::to_owned)
 }
 
+/// Tipos de linha do log do Claude Code que não trazem uso. Ficam fora da contagem de formato
+/// desconhecido; qualquer outro tipo que a leitura não trate aparece como desconhecido.
+const CLAUDE_IGNORED: &[&str] = &[
+    // Anexos de contexto (arquivos, saída de hooks, lembretes): conteúdo, não uso.
+    "attachment",
+    // Corpo e formato do pedido à API; os tokens e o modelo vêm da resposta (`assistant`).
+    "api-request",
+    "api-request-blob",
+    "api-request-shape",
+    // Resumo acumulado do custo da sessão. Repetiria o que as respostas já somam.
+    "cost-state",
+    // Títulos e nome da sessão ou do agent: só aparência.
+    "ai-title",
+    "custom-title",
+    "agent-name",
+    "summary",
+    // Último prompt e fila de mensagens digitadas: a resposta é que traz o uso.
+    "last-prompt",
+    "queue-operation",
+    // Modo, permissões e estado da interface.
+    "mode",
+    "permission-mode",
+    "repl-mode",
+    "atis-latch",
+    "session-owner",
+    // Mensagens do sistema (compactação, avisos, erros de API) sem tokens.
+    "system",
+    // Histórico de arquivos para desfazer edições.
+    "file-history-snapshot",
+    "file-history-delta",
+    // Metadados de rastreio, ferramentas disponíveis e ligações com outras sessões, PRs e worktrees.
+    "data-flow-records",
+    "data-flow-incomplete",
+    "tools-used",
+    "relocated",
+    "frame-link",
+    "pr-link",
+    "derived-from",
+    "continued-in",
+    "worktree-state",
+    "artifact-comment-monitor",
+    "artifact-autoreact-ledger",
+];
+
+/// Tipos (`tipo` ou `tipo/payload.type`) do log do Codex que não trazem uso.
+const CODEX_IGNORED: &[&str] = &[
+    // Cabeçalho da sessão (pasta, versão, instruções) e estado do ambiente.
+    "session_meta",
+    "world_state",
+    "inter_agent_communication_metadata",
+    "compacted",
+    // Uso de cada resposta. Repete o `token_count`, que já traz o total acumulado da sessão.
+    "token_usage_record",
+    // Conteúdo da conversa: mensagens, raciocínio e a saída das ferramentas (a chamada já foi contada).
+    "response_item/message",
+    "response_item/reasoning",
+    "response_item/agent_message",
+    "response_item/function_call_output",
+    "response_item/custom_tool_call_output",
+    "response_item/additional_tools",
+    "response_item/configuration_update",
+    // Eventos de interface e marcos do turno; o uso vem do `token_count`.
+    "event_msg/item_completed",
+    "event_msg/thread_settings_applied",
+    "event_msg/task_started",
+    "event_msg/task_complete",
+    "event_msg/turn_aborted",
+    "event_msg/agent_message",
+    "event_msg/agent_reasoning",
+    "event_msg/user_message",
+    "event_msg/exec_command_begin",
+    "event_msg/patch_apply_begin",
+];
+
+/// Tipos (`tipo` ou `message/papel`) do log do Oh My Pi que não trazem uso.
+const OMP_IGNORED: &[&str] = &[
+    // Mensagens do usuário e de sistema: o uso vem da resposta do assistente.
+    "message/user",
+    "message/developer",
+    "message/custom",
+    "custom_message",
+    // Estado da extensão e do editor, mudanças de arquivos e commits.
+    "custom",
+    "change",
+    "commit",
+    "call",
+    // Cabeçalho, título e configurações da sessão (modelo, nível de raciocínio, plano, modo).
+    "session",
+    "session_init",
+    "title",
+    "title_change",
+    "model_change",
+    "thinking_level_change",
+    "service_tier_change",
+    "mode_change",
+    "credential_pin",
+    "ttsr_injection",
+    "compaction",
+];
+
 /// Lê as linhas completas de `text` (o trecho novo do arquivo) e atualiza `state`.
 pub fn parse_lines(agent: AgentKind, text: &str, state: &mut ParseState) -> Parsed {
     let mut out = Parsed::default();
     for line in text.lines() {
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
-        let Some(at) = timestamp(&row) else { continue };
-        match agent {
-            AgentKind::ClaudeCode => claude_row(&row, at, state, &mut out),
-            AgentKind::Codex => codex_row(&row, at, state, &mut out),
-            AgentKind::Omp => omp_row(&row, at, state, &mut out),
-        }
+        let at = timestamp(&row);
+        let (unhandled, ignored) = match agent {
+            AgentKind::ClaudeCode => (claude_row(&row, at, state, &mut out), CLAUDE_IGNORED),
+            AgentKind::Codex => (codex_row(&row, at, state, &mut out), CODEX_IGNORED),
+            AgentKind::Omp => (omp_row(&row, at, state, &mut out), OMP_IGNORED),
+        };
+        out.tally.line(unhandled, ignored);
     }
     out
 }
 
-fn claude_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut Parsed) {
+/// Lê uma linha do Claude Code. Devolve o nome do tipo quando não é uma linha que traga uso.
+fn claude_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out: &mut Parsed) -> Option<String> {
     let message = &row["message"];
     match row["type"].as_str() {
         Some("assistant") => {
+            let at = at?;
             if let Some(model) = model_name(&message["model"]) {
                 state.model = Some(model);
             }
@@ -152,6 +257,7 @@ fn claude_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut 
             }
         }
         Some("user") => {
+            let at = at?;
             let errors = message["content"].as_array().map_or(0, |parts| {
                 parts.iter().filter(|p| p["type"] == "tool_result" && p["is_error"] == true).count() as u64
             });
@@ -160,8 +266,9 @@ fn claude_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut 
                 out.bucket(at, model.as_deref()).tool_errors += errors;
             }
         }
-        _ => {}
+        _ => return Some(crate::formats::type_name(&row["type"])),
     }
+    None
 }
 
 fn claude_tokens(usage: &Value) -> Option<TokenUsage> {
@@ -171,7 +278,17 @@ fn claude_tokens(usage: &Value) -> Option<TokenUsage> {
     Some(TokenUsage { input: input + cached + cache_write, output: usage["output_tokens"].as_u64().unwrap_or(0), cached, cache_write })
 }
 
-fn codex_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut Parsed) {
+/// Nome de uma linha do Codex: `tipo/payload.type` para os tipos que embrulham outros.
+fn codex_name(row: &Value) -> String {
+    let kind = crate::formats::type_name(&row["type"]);
+    match row["type"].as_str() {
+        Some("event_msg" | "response_item") => format!("{kind}/{}", crate::formats::type_name(&row["payload"]["type"])),
+        _ => kind,
+    }
+}
+
+/// Lê uma linha do Codex. Devolve o nome do tipo quando não é uma linha que traga uso.
+fn codex_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out: &mut Parsed) -> Option<String> {
     let payload = &row["payload"];
     match (row["type"].as_str(), payload["type"].as_str()) {
         (Some("turn_context"), _) => {
@@ -180,6 +297,7 @@ fn codex_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut P
             }
         }
         (Some("event_msg"), Some("token_count")) => {
+            let at = at?;
             let total = &payload["info"]["total_token_usage"];
             if let Some(input) = total["input_tokens"].as_u64() {
                 let now = TokenUsage {
@@ -215,29 +333,36 @@ fn codex_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut P
                 }
             }
         }
-        (Some("event_msg"), Some("exec_command_end")) if payload["exit_code"].as_i64().is_some_and(|c| c != 0) => {
-            let model = state.model.clone();
-            out.bucket(at, model.as_deref()).tool_errors += 1;
+        (Some("event_msg"), Some("exec_command_end")) => {
+            if payload["exit_code"].as_i64().is_some_and(|c| c != 0) {
+                let model = state.model.clone();
+                out.bucket(at?, model.as_deref()).tool_errors += 1;
+            }
         }
-        (Some("event_msg"), Some("patch_apply_end")) if payload["success"] == false => {
-            let model = state.model.clone();
-            out.bucket(at, model.as_deref()).tool_errors += 1;
+        (Some("event_msg"), Some("patch_apply_end")) => {
+            if payload["success"] == false {
+                let model = state.model.clone();
+                out.bucket(at?, model.as_deref()).tool_errors += 1;
+            }
         }
         (Some("response_item"), Some(kind @ ("function_call" | "custom_tool_call" | "local_shell_call" | "web_search_call"))) => {
             let model = state.model.clone();
-            out.bucket(at, model.as_deref()).tool(&codex_tool(kind, payload["name"].as_str()));
+            out.bucket(at?, model.as_deref()).tool(&codex_tool(kind, payload["name"].as_str()));
         }
-        _ => {}
+        _ => return Some(codex_name(row)),
     }
+    None
 }
 
-fn omp_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut Parsed) {
+/// Lê uma linha do Oh My Pi. Devolve o nome do tipo quando não é uma linha que traga uso.
+fn omp_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out: &mut Parsed) -> Option<String> {
     if row["type"] != "message" {
-        return;
+        return Some(crate::formats::type_name(&row["type"]));
     }
     let message = &row["message"];
     match message["role"].as_str() {
         Some("assistant") => {
+            let at = at?;
             if let Some(model) = model_name(&message["model"]) {
                 state.model = Some(model);
             }
@@ -259,12 +384,15 @@ fn omp_row(row: &Value, at: DateTime<Utc>, state: &mut ParseState, out: &mut Par
                 bucket.has_cost = true;
             }
         }
-        Some("toolResult") if message["isError"] == true => {
-            let model = state.model.clone();
-            out.bucket(at, model.as_deref()).tool_errors += 1;
+        Some("toolResult") => {
+            if message["isError"] == true {
+                let model = state.model.clone();
+                out.bucket(at?, model.as_deref()).tool_errors += 1;
+            }
         }
-        _ => {}
+        _ => return Some(format!("message/{}", crate::formats::type_name(&message["role"]))),
     }
+    None
 }
 
 /// Estatísticas de uma sessão já indexada (`GET /api/sessions/stats`).
@@ -312,17 +440,19 @@ const CHUNK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Uma passada do indexador: lê o que cada sessão dos `projects` ganhou desde a última vez e grava.
 /// Sessões de tarefas do av (`task_sessions`) ficam de fora, porque já contam como tarefa. Devolve
-/// a leitura de limite mais recente de cada agent.
+/// a leitura de limite mais recente de cada agent e a contagem de linhas lidas (formato) por agent.
+#[allow(clippy::type_complexity)]
 pub fn scan(
     store: &crate::Store,
     homes: &crate::sessions::Homes,
     projects: Vec<String>,
     task_sessions: &std::collections::HashSet<String>,
-) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>)> {
+) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     use std::io::{Read, Seek, SeekFrom};
 
     let mut report = ScanReport::default();
     let mut limits: HashMap<AgentKind, LimitReading> = HashMap::new();
+    let mut tallies: HashMap<AgentKind, crate::formats::Tally> = HashMap::new();
     for session in crate::sessions::indexable_sessions(homes, projects) {
         report.files += 1;
         let Ok(meta) = std::fs::metadata(&session.path) else { continue };
@@ -363,7 +493,8 @@ pub fn scan(
             let Some(end) = pending.iter().rposition(|b| *b == b'\n') else { continue };
             let text = String::from_utf8_lossy(&pending[..=end]).into_owned();
             pending.drain(..=end);
-            let parsed = parse_lines(session.agent, &text, &mut file.state);
+            let mut parsed = parse_lines(session.agent, &text, &mut file.state);
+            tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
             file.offset += (end + 1) as u64;
             store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets)?;
             reset = false;
@@ -379,7 +510,7 @@ pub fn scan(
         }
         report.updated += 1;
     }
-    Ok((report, limits))
+    Ok((report, limits, tallies))
 }
 
 use crate::store::SessionFile;
@@ -471,5 +602,66 @@ mod tests {
         assert_eq!(bucket.tokens, TokenUsage { input: 35747, output: 145, cached: 18787, cache_write: 16958 });
         assert_eq!((bucket.tool_calls, bucket.tool_errors), (1, 1));
         assert_eq!(bucket.tools, HashMap::from([("read".to_owned(), 1)]));
+    }
+
+    fn unknown(parsed: &Parsed) -> Vec<(&str, u64)> {
+        let mut list: Vec<_> = parsed.tally.unknown.iter().map(|(n, c)| (n.as_str(), *c)).collect();
+        list.sort();
+        list
+    }
+
+    #[test]
+    fn claude_separa_ruido_conhecido_de_formato_novo() {
+        // Linhas reais do log do Claude Code (encurtadas); a última é um tipo inventado.
+        let text = [
+            r#"{"type":"ai-title","aiTitle":"Aviso de formato desconhecido","sessionId":"ce8476a7-e56e-4924-af90-a52c0ffebf71"}"#,
+            r#"{"type":"last-prompt","lastPrompt":"Contexto","leafUuid":"3c9f38e0-f75a-478d-a9db-f46a3f992e7c","sessionId":"ce8476a7"}"#,
+            r#"{"type":"cost-state","sessionId":"4332fec9","totalCostUSD":0.2282033,"modelUsage":{"claude-haiku-5-5":{"inputTokens":1183,"outputTokens":346,"costUSD":0.0002913}}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-24T10:00:00Z","message":{"id":"m1","model":"claude-opus-5-5","content":[],"usage":{"input_tokens":2,"output_tokens":10}}}"#,
+            r#"{"type":"usage-v2","timestamp":"2026-11-24T10:00:01Z","usage":{"input_tokens":2}}"#,
+            r#"{"sem":"tipo"}"#,
+            "não é json",
+        ]
+        .join("\n");
+        let parsed = parse_lines(AgentKind::ClaudeCode, &text, &mut ParseState::default());
+        assert_eq!(parsed.tally.lines, 6);
+        assert_eq!(unknown(&parsed), [(crate::formats::NO_TYPE, 1), ("usage-v2", 1)]);
+    }
+
+    #[test]
+    fn codex_conta_subtipos_desconhecidos_pelo_nome_composto() {
+        let text = [
+            r#"{"timestamp":"2026-11-24T05:48:22.112Z","ordinal":8,"type":"world_state","payload":{"full":true,"state":{}}}"#,
+            r#"{"timestamp":"2026-11-24T05:48:22.175Z","ordinal":13,"type":"event_msg","payload":{"type":"item_completed","thread_id":"01a20c19","item":{"type":"UserMessage","id":"01a20c19-1d1f"}}}"#,
+            r#"{"timestamp":"2026-11-24T05:48:25.444Z","ordinal":17,"type":"token_usage_record","payload":{"thread_id":"01a20c19","usage":{"input_tokens":30744,"cached_input_tokens":14976,"output_tokens":88}}}"#,
+            r#"{"timestamp":"2026-11-24T05:48:25.626Z","ordinal":20,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":30744,"cached_input_tokens":14976,"output_tokens":88}}}}"#,
+            r#"{"timestamp":"2026-11-24T05:48:26Z","type":"event_msg","payload":{"type":"exec_command_end","exit_code":0}}"#,
+            r#"{"timestamp":"2026-11-24T05:48:27Z","type":"event_msg","payload":{"type":"token_delta","usage":{"input_tokens":5}}}"#,
+            r#"{"timestamp":"2026-11-24T05:48:28Z","type":"response_item","payload":{"type":"tool_search_call"}}"#,
+        ]
+        .join("\n");
+        let parsed = parse_lines(AgentKind::Codex, &text, &mut ParseState::default());
+        assert_eq!(parsed.tally.lines, 7);
+        assert_eq!(unknown(&parsed), [("event_msg/token_delta", 1), ("response_item/tool_search_call", 1)]);
+        // O `token_usage_record` não soma de novo o que o `token_count` já trouxe.
+        assert_eq!(total(&parsed).tokens.input, 30744);
+    }
+
+    #[test]
+    fn omp_aponta_o_model_usage_que_a_leitura_nao_soma() {
+        // `model_usage` é o uso das chamadas auxiliares do Oh My Pi (título, previsão do editor). A
+        // leitura não soma esse uso; até isso mudar, ele aparece como desconhecido.
+        let text = [
+            r#"{"type":"title","v":1,"title":"OPEN: Entender para que serve OpenAdapt","source":"auto","updatedAt":"2026-11-21T20:51:42.034Z"}"#,
+            r#"{"type":"model_change","id":"e1affb3d","parentId":null,"timestamp":"2026-11-21T20:51:32.353Z","model":"openai-codex/gpt-6.2-sol"}"#,
+            r#"{"type":"model_usage","id":"1048951f","parentId":"c6f37a53","timestamp":"2026-11-21T20:51:42.026Z","purpose":"title-fork","provider":"openai-codex","model":"gpt-6.2-sol","usage":{"input":716,"output":31,"cacheRead":17920,"cacheWrite":0,"cost":{"total":0.003534}}}"#,
+            r#"{"type":"message","timestamp":"2026-11-21T20:51:43Z","message":{"role":"user","content":[]}}"#,
+            r#"{"type":"message","timestamp":"2026-11-21T20:51:44Z","message":{"role":"toolResult","isError":false}}"#,
+            r#"{"type":"message","timestamp":"2026-11-21T20:51:45Z","message":{"role":"critic","content":[]}}"#,
+        ]
+        .join("\n");
+        let parsed = parse_lines(AgentKind::Omp, &text, &mut ParseState::default());
+        assert_eq!(parsed.tally.lines, 6);
+        assert_eq!(unknown(&parsed), [("message/critic", 1), ("model_usage", 1)]);
     }
 }

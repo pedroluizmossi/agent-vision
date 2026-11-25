@@ -2198,12 +2198,38 @@ async fn codex_com_chave_de_api_tem_custo_estimado_pelo_preco_do_modelo() {
     assert_eq!(done.cost_usd, Some(3.0));
     assert!(done.cost_estimated);
     assert_eq!(done.api_equivalent_usd, None);
+    let usage = &done.usage_by_model;
+    assert_eq!(usage.len(), 1);
+    assert_eq!((usage[0].model.as_str(), usage[0].tokens.input, usage[0].reported_usd, usage[0].turns), ("meu-modelo", 2_000_000, None, 1));
 
     // Modelo sem preço conhecido: sem estimativa.
     let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, model: Some("sem-preco".into()), ..spec() }).unwrap();
     let done = wait_terminal(&mgr, task.id).await;
     assert_eq!(done.cost_usd, None);
     assert!(!done.cost_estimated);
+}
+
+#[tokio::test]
+async fn tarefa_soma_tokens_e_custo_informado_por_modelo_a_cada_turno() {
+    let bin = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-modelo","model":"claude-opus-5-5"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.25,"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":5}}'"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    mgr.send_message(task.id, "de novo".into()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.cost_usd, Some(0.5));
+    let usage = &done.usage_by_model;
+    assert_eq!(usage.len(), 1);
+    assert_eq!(usage[0].model, "claude-opus-5-5");
+    assert_eq!(usage[0].tokens, av_core::TokenUsage { input: 200, output: 10, cached: 180, cache_write: 0 });
+    assert_eq!((usage[0].reported_usd, usage[0].turns), (Some(0.5), 2));
+    // O campo vai para o JSON gravado e volta igual.
+    let json = serde_json::to_value(&done).unwrap();
+    assert_eq!(json["usage_by_model"][0]["turns"], 2);
 }
 
 #[tokio::test]

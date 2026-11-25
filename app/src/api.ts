@@ -188,6 +188,8 @@ export interface Task extends TaskSpec {
   failure?: FailureKind | null;
   /** Tokens somados dos turnos, quando a CLI informa. */
   tokens?: { input: number; output: number; cached?: number; cache_write?: number } | null;
+  /** Tokens e custo informado pela CLI por modelo, somados dos turnos (espelha `ModelUsage`). */
+  usage_by_model?: ModelUsage[];
   /** Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão. */
   interrupted?: boolean;
   /** Por que a tarefa na fila ainda não começou (espelha `WaitReason`). */
@@ -198,6 +200,16 @@ export interface Task extends TaskSpec {
   notes?: string;
   /** Etiquetas do usuário, já normalizadas pelo daemon (minúsculas, sem repetir). */
   labels?: string[];
+}
+
+/** Uso de uma tarefa num modelo (`Task.usage_by_model`). */
+export interface ModelUsage {
+  /** Vazio quando a CLI não disse o modelo. */
+  model: string;
+  tokens: { input: number; output: number; cached?: number; cache_write?: number };
+  /** Custo que a CLI informou nesses turnos (Claude Code, Oh My Pi); ausente no Codex. */
+  reported_usd?: number | null;
+  turns: number;
 }
 
 /** O que `POST /tasks/{id}/annotate` aceita; campos ausentes não mudam. */
@@ -380,6 +392,26 @@ export interface SystemInfo {
   spent_last_day?: number | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
   session_scan_secs?: number;
+  /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
+  formats?: FormatStats[];
+}
+
+/** Um tipo de linha que nenhum parser reconheceu e quantas vezes apareceu. */
+export interface UnknownType {
+  name: string;
+  count: number;
+}
+
+/** Formato lido de um agent numa origem (espelha `formats::FormatStats`). */
+export interface FormatStats {
+  agent: AgentKind;
+  /** `stream`: saída ao vivo das tarefas; `session`: logs das sessões em disco. */
+  source: "stream" | "session";
+  lines: number;
+  unknown_lines: number;
+  /** Os tipos desconhecidos mais frequentes. */
+  unknown_types: UnknownType[];
+  last_unknown_at: string | null;
 }
 
 /** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
@@ -393,6 +425,9 @@ export interface DaemonHealth {
   /** Mensagens perdidas por ouvintes lentos desde a subida. */
   bus_lagged?: number | null;
   db_bytes?: number | null;
+  /** Soma das linhas de log que nenhum parser reconheceu. */
+  unknown_lines?: number | null;
+  formats?: FormatStats[] | null;
   terminals?: number;
 }
 

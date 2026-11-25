@@ -121,13 +121,22 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   (chave `usage_limits` em `settings`) e publica `BusMessage::LimitsUpdated`. O Codex não manda no
   stream: no fim do turno, `sessions::codex_limits` lê o fim da sessão da tarefa. `GET /api/limits`;
   no app, `lib/limits.ts` + `components/UsageLimits.tsx` (bloco `limits`, tela de Uso e aviso no Delegar).
-- Custo estimado do Codex: `Runner::finish_codex_turn` lê plano e modelo da sessão (`sessions::codex_turn`)
-  e calcula com `ModelPrice::cost` pelos tokens do turno (`TokenUsage.cached` separa o cache). O preço vem
+- Custo: `cost.rs` (`usage_cost`) é a regra única (custo informado pela CLI, estimativa pelo preço, plano por
+  assinatura vira equivalente em API), usada pelo `Runner::finish_turn` (fim de cada turno, todas as CLIs) e
+  por `Manager::session_cost`. Nas tarefas o custo fica **gravado** (`cost_usd`, `api_equivalent_usd`,
+  `Task.usage_by_model` com tokens e custo informado por modelo), porque os tetos, `/api/stats/usage` e
+  `/api/stats/top-tasks` somam em SQL e o plano de cada turno não volta depois; as sessões são calculadas na
+  consulta. No Codex, `finish_turn` lê plano e modelo da sessão (`sessions::codex_turn`) e estima com
+  `ModelPrice::cost` pelos tokens do turno (`TokenUsage.cached` separa o cache). O preço vem
   de `Manager::model_price`: chave `model_prices` em `settings`, catálogo do Oh My Pi (`catalog::codex_price_in`)
   e a tabela embutida `catalog::OPENAI_PRICES` (atualize junto com a página de preços da OpenAI). Com plano
   por assinatura vai para `Task.api_equivalent_usd`; senão soma em `cost_usd` com `cost_estimated`.
 - `estimate.rs`: estimativa de custo e duração do Delegar (`GET /api/stats/estimate`, `Manager::estimate`,
   amostras em `Store::estimate_samples`; no app, `lib/estimate.ts` + `components/EstimateHint.tsx`).
+- `formats.rs`: contagem das linhas de log que nenhum parser reconheceu (`Tally`, `FormatWatch` no `Manager`),
+  por agent e origem (stream das tarefas em `adapters::parse_line`, sessões em `session_stats::parse_lines`).
+  Cada parser devolve o nome do tipo que não leu; os tipos que não trazem uso ficam nas listas `*_IGNORED`,
+  cada um com o motivo. Exposto em `GET /api/system`, `GET /api/health` e na aba Sistema (`FormatsSection`).
 - `store.rs`: SQLite (ver **Armazenamento**).
 - `sessions.rs`: sessões locais das CLIs (`SessionReader`, exposto em `GET /api/sessions` e
   `GET /api/sessions/{agent}/{id}`). Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`),

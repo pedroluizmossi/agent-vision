@@ -26,10 +26,10 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
-import { AGENT_LABEL, DAEMON_ADDR, api, isAgentKind, type AgentKind, type IntegrationSettings } from "@/api";
+import { AGENT_LABEL, DAEMON_ADDR, api, isAgentKind, type AgentKind, type FormatStats, type IntegrationSettings } from "@/api";
 import { useAgentVersion, useAgents, useHealth, useIntegrationSettings, useSaveIntegrationSettings, useSystem, useSystemTools } from "@/lib/daemon";
 import { IntegrationsSettings } from "./IntegrationsSettings";
-import { bytes, cost, dateTime, money } from "@/lib/format";
+import { bytes, cost, count, dateTime, money } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { notifyTest } from "@/lib/notify";
 import { timeoutLabel } from "@/lib/timeout";
@@ -684,8 +684,50 @@ function SystemPanel({ active }: { active: boolean }) {
         </section>
       )}
 
+      {info?.formats && <FormatsSection formats={info.formats} />}
+
       {info && <ToolsSection active={active} />}
     </>
+  );
+}
+
+/** Linhas de log das CLIs que nenhum parser reconheceu: sinal de que a CLI mudou o formato. */
+function FormatsSection({ formats }: { formats: FormatStats[] }) {
+  const { t } = useTranslation();
+  return (
+    <section aria-labelledby="settings-system-formats" className="flex flex-col gap-2">
+      <h3 id="settings-system-formats" className="text-sm font-medium">{t("settings.system.formats")}</h3>
+      <p className="text-muted-fg text-xs">{t("settings.system.formatsHint")}</p>
+      {formats.length === 0 ? (
+        <p className="text-muted-fg text-sm">{t("settings.system.formatsEmpty")}</p>
+      ) : (
+        <ul aria-labelledby="settings-system-formats" className="border-line flex flex-col gap-3 rounded-lg border p-3 text-sm">
+          {formats.map((f) => (
+            <li key={`${f.agent}-${f.source}`} className="flex min-w-0 items-start gap-3">
+              <AgentChip agent={f.agent} />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span>
+                  <span className="font-medium">{t(f.source === "stream" ? "settings.system.formatStream" : "settings.system.formatSession")}</span>
+                  {" · "}
+                  <span className={cx(f.unknown_lines > 0 ? "text-failed" : "text-muted-fg")}>
+                    {t("settings.system.formatUnknown", { unknown: count(f.unknown_lines), lines: count(f.lines) })}
+                  </span>
+                </span>
+                {f.unknown_types.length > 0 && (
+                  <span className="text-muted-fg flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+                    {f.unknown_types.map((u) => (
+                      <code key={u.name} className="font-mono">
+                        {t("settings.system.formatType", { name: u.name, count: count(u.count) })}
+                      </code>
+                    ))}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
