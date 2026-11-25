@@ -167,7 +167,11 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `session_tree`, `task_view`) liga as pontas na consulta pela chave nativa (`msg_id`, `toolUseId`, o
   `agentId` do relatório final) ou, sem chave (pai → subagente), por texto e horário (`Confidence::Inferred`).
   As tarefas do av entram pela árvore de delegação. `sessions::indexable_sessions` inclui os subagentes do
-  Claude e do Codex (`SessionFile.parent`), cujo uso soma no pai. Rotas `/api/sessions/{agent}/{id}/comms`,
+  Claude, do Codex e do Oh My Pi (`SessionFile.parent`), cujo uso soma no pai. No Oh My Pi (`omp.rs`), os filhos
+  (`task` e workers do `vibe_spawn`, `LinkKind::Worker`) ficam em `<pasta-do-pai>/<nome>.jsonl` (netos em
+  `<nome>/<nome>.<filho>.jsonl`) e ligam pelo caminho (chave `<pai>/<nome>`); `vibe_send`, o IRC
+  (`write` em `agent://<nome>`) e o relatório final (`async-result`) não têm id, e `omp::resolve` acha a
+  sessão pelo nome (`Main` é a raiz) e liga por texto e horário. Rotas `/api/sessions/{agent}/{id}/comms`,
   `/api/tasks/{id}/comms`, `/api/comms/tree` e `/api/comms/pending`.
   No app: tipos `NodeRef`, `AgentLink`, `AgentMessage`, `CommsView` e `CommsTree` em `api.ts`; hooks e regras
   puras em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore de tarefas muda e ao reindexar
