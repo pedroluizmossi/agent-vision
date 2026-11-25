@@ -1,0 +1,264 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+import { toast } from "@ui-sdk/react/toast";
+import type { AgentKind, Autonomy, Task, TaskSpec, TaskTemplate, WorkItem } from "@/api";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useAgents, usePresets, useProjectGit, useProjects, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
+import { recentPrompts } from "@/lib/prompt-history";
+import { findDuplicate } from "@/lib/duplicate-prompt";
+import { projectOf } from "@/lib/projects";
+import type { DelegatePrefill } from "@/lib/ask-agent";
+import type { UserSettings } from "@/lib/user-settings";
+import {
+  SUBMITTED_PATCH,
+  buildSpec,
+  compareSpecs,
+  compareTargets,
+  defaultProject,
+  delegateReducer,
+  findPreset,
+  initialFields,
+  isScheduleInvalid,
+  openFields,
+  projectDefaultsPatch,
+  taskPatch,
+  templateInput,
+  templatePatch,
+  waitableTasks,
+  type DelegateFields,
+  type Schedule,
+} from "@/lib/delegate-form";
+import { toWorkItemRef, workItemPrompt } from "@/components/WorkItems";
+
+// Callback com identidade fixa que sempre chama a versão mais nova: as seções memoizadas não
+// renderizam de novo a cada tecla digitada nas instruções.
+function useStableCallback<A extends unknown[], R>(fn: (...args: A) => R) {
+  const ref = useRef(fn);
+  useLayoutEffect(() => {
+    ref.current = fn;
+  });
+  return useCallback((...args: A) => ref.current(...args), []);
+}
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return debounced;
+}
+
+/**
+ * Estado e regras do formulário do Delegar. Os campos ficam num reducer (`delegateReducer`, puro,
+ * em `lib/delegate-form.ts`); o rascunho, a worktree e o último projeto ficam no navegador.
+ */
+export function useDelegateForm(defaults: UserSettings) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { data: agents = [] } = useAgents();
+  const { data: projects = [] } = useProjects();
+  const { data: presets = [] } = usePresets();
+  const { data: allTasks = [] } = useTasks();
+  const params = useParams({ strict: false });
+  const current = useTask(params.taskId ?? "").data;
+  const submitTask = useSubmitTask();
+
+  const [open, setOpen] = useState(false);
+  const [fields, dispatch] = useReducer(delegateReducer, defaults, initialFields);
+  const [lastProject, setLastProject] = usePersistentState<string | null>("av.lastProject", null);
+  // O rascunho sobrevive a fechar o diálogo e a recarregar o app; some ao enviar.
+  const [prompt, setPrompt] = usePersistentState("av.delegateDraft", "", 400);
+  // Posição no histórico de prompts (↑/↓ com o campo vazio ou já navegando); -1 = rascunho.
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isolate, setIsolate] = usePersistentState("av.isolate", false);
+
+  const preset = findPreset(presets, fields.role);
+  const selected = agents.find((a) => a.kind === fields.agent);
+  const project = projects.find((p) => p.id === fields.projectId);
+  const cwd = project?.path ?? "";
+  const history = useMemo(() => recentPrompts(allTasks), [allTasks]);
+  const waitable = useMemo(() => waitableTasks(allTasks, project, projects), [allTasks, project, projects]);
+  // Pedido repetido: compara o prompt (com debounce) às tarefas que o app já tem.
+  const typed = useDebounced(prompt, 300);
+  const duplicate = useMemo(
+    () => open && defaults.warnDuplicatePrompt && project
+      ? findDuplicate(typed, allTasks, (dir) => projectOf(dir, projects)?.id === project.id, Date.now())
+      : null,
+    [open, defaults.warnDuplicatePrompt, project, typed, allTasks, projects],
+  );
+  // `null` = a pasta não é um repositório; sem commits não há de onde criar a branch.
+  const git = useProjectGit(open ? project?.id : undefined).data;
+  const canIsolate = git === undefined || git?.head != null;
+  const hasRepo = git != null;
+  const comparing = compareTargets(fields).length > 0 && canIsolate && hasRepo;
+  const isolated = comparing || ((fields.presetIsolate ?? isolate) && canIsolate);
+  const scheduleInvalid = isScheduleInvalid(fields.schedule);
+  const canSubmit =
+    !scheduleInvalid &&
+    prompt.trim() !== "" && project != null && !submitTask.isPending && selected?.available !== false;
+
+  // Setters com identidade fixa para as seções memoizadas.
+  const set = useMemo(() => {
+    const patch = (value: Partial<DelegateFields>) => dispatch({ type: "patch", patch: value });
+    return {
+      model: (model: string | null) => patch({ model }),
+      effort: (effort: string | null) => patch({ effort }),
+      autonomy: (autonomy: Autonomy) => patch({ autonomy }),
+      account: (account: string | null) => patch({ account }),
+      schedule: (schedule: Schedule | null) => patch({ schedule }),
+      after: (after: string | null) => patch({ after }),
+      reviewWith: (reviewWith: string | null) => patch({ reviewWith }),
+      criteria: (criteria: string) => patch({ criteria }),
+      autoRetry: (autoRetry: number) => patch({ autoRetry }),
+      timeout: (timeout: number) => patch({ timeout }),
+      compare: (agent: AgentKind, on: boolean) => dispatch({ type: "compare", agent, on }),
+    };
+  }, []);
+
+  const changeRole = useStableCallback((value: string) => dispatch({ type: "role", value, presets }));
+  const changeProject = useStableCallback((next: string | null) => {
+    if (next === fields.projectId) return;
+    dispatch({
+      type: "patch",
+      patch: {
+        source: null,
+        projectId: next,
+        ...projectDefaultsPatch(projects.find((p) => p.id === next), presets, defaults.defaultModels),
+      },
+    });
+  });
+  const changeIsolate = useStableCallback((value: boolean) =>
+    preset ? dispatch({ type: "patch", patch: { presetIsolate: value } }) : setIsolate(value),
+  );
+  const changeAgent = useStableCallback((next: AgentKind) =>
+    dispatch({ type: "agent", agent: next, defaultModels: defaults.defaultModels }),
+  );
+  const pickWorkItem = useStableCallback((item: WorkItem | null) => {
+    dispatch({ type: "patch", patch: { source: item && toWorkItemRef(item) } });
+    if (!item) return;
+    // Preenche as instruções; o que já estava escrito fica antes.
+    const text = workItemPrompt(item, t("workItems.sourceLabel"));
+    setPrompt((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+  });
+  const estimateQuery = useMemo(
+    () => ({ agent: fields.agent, model: fields.model, preset_id: preset?.id ?? null, project: fields.projectId }),
+    [fields.agent, fields.model, preset?.id, fields.projectId],
+  );
+
+  // O pedido como vai para o daemon; a prévia usa o mesmo.
+  const currentSpec = (): TaskSpec => buildSpec(fields, { prompt, cwd, preset, presets, isolated, waitable });
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setError(null);
+    try {
+      const task = await submitTask.mutateAsync(currentSpec());
+      const others = comparing
+        ? await Promise.all(compareSpecs(fields, prompt, cwd).map((spec) => submitTask.mutateAsync(spec)))
+        : [];
+      dispatch({ type: "patch", patch: SUBMITTED_PATCH });
+      setLastProject(project!.id);
+      setPrompt("");
+      setOpen(false);
+      toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
+      if (others.length > 0) void navigate({ to: "/compare", search: { ids: [task, ...others].map((x) => x.id).join(",") } });
+      else void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "");
+    }
+  };
+
+  const applyTemplate = (template: TaskTemplate) => {
+    dispatch({ type: "patch", patch: templatePatch(template, presets, projects) });
+    setPrompt(template.prompt);
+  };
+  /** O modelo a salvar com o nome dado. */
+  const templateFor = (name: string) =>
+    templateInput(name, fields, { prompt, projectId: project?.id ?? null, preset, isolated });
+
+  const onOpenChange = (next: boolean) => {
+    if (next) {
+      const initialProject = defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject);
+      dispatch({
+        type: "patch",
+        patch: {
+          ...openFields(defaults, initialProject),
+          ...projectDefaultsPatch(projects.find((p) => p.id === initialProject), presets, defaults.defaultModels),
+        },
+      });
+    }
+    setOpen(next);
+  };
+  // "Pedir ao agent" no editor: só o prompt e o projeto; o resto fica nos padrões.
+  const applyPrefill = ({ prompt: given, cwd: dir, role: givenRole }: DelegatePrefill) => {
+    if (givenRole) changeRole(givenRole);
+    // Sem texto (ex.: "Delegar neste projeto"), só escolhe o projeto e mantém o rascunho.
+    const text = given || prompt;
+    if (given) setPrompt(given);
+    setHistoryIndex(-1);
+    const origin = projectOf(dir, projects);
+    if (origin) dispatch({ type: "patch", patch: { projectId: origin.id } });
+    // O pedido vai no fim, depois do trecho: o cursor espera ali.
+    requestAnimationFrame(() => {
+      const field = promptRef.current;
+      if (!field) return;
+      field.focus();
+      field.setSelectionRange(text.length, text.length);
+      field.scrollTop = field.scrollHeight;
+    });
+  };
+  // Editar e reenviar: o formulário começa com a tarefa de origem.
+  const applyTask = (task: Task) => {
+    dispatch({ type: "patch", patch: taskPatch(task, presets, projects) });
+    setPrompt(task.prompt);
+  };
+
+  return {
+    open,
+    setOpen,
+    onOpenChange,
+    fields,
+    set,
+    agents,
+    projects,
+    presets,
+    preset,
+    selected,
+    project,
+    cwd,
+    prompt,
+    setPrompt,
+    promptRef,
+    history,
+    historyIndex,
+    setHistoryIndex,
+    error,
+    waitable,
+    duplicate,
+    canIsolate,
+    hasRepo,
+    comparing,
+    isolated,
+    scheduleInvalid,
+    canSubmit,
+    submitting: submitTask.isPending,
+    estimateQuery,
+    currentSpec,
+    submit,
+    changeRole,
+    changeProject,
+    changeIsolate,
+    changeAgent,
+    pickWorkItem,
+    applyTemplate,
+    templateFor,
+    applyPrefill,
+    applyTask,
+  };
+}
+
+export type DelegateForm = ReturnType<typeof useDelegateForm>;
