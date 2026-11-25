@@ -18,3 +18,9 @@ export function liveLines(events: TaskEvent[], limit = 12): LiveLine[] {
   }
   return lines.filter((l) => l.text).slice(-limit);
 }
+
+/** Minutos inteiros desde `iso` (0 para datas futuras ou inválidas). */
+export function minutesSince(iso: string, now: number): number {
+  const at = Date.parse(iso);
+  return Number.isFinite(at) ? Math.max(0, Math.floor((now - at) / 60_000)) : 0;
+}

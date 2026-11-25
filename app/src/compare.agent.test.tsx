@@ -1,3 +1,4 @@
+import { chooseMore } from "@/test/task-actions";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -57,7 +58,7 @@ test("compara duas tentativas lado a lado a partir da tarefa", async () => {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${first.id}`] }));
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 
-  fireEvent.click(await screen.findByRole("link", { name: "Comparar" }));
+  await chooseMore("Comparar");
   await waitFor(() => expect(router.state.location.pathname).toBe("/compare"));
   expect(router.state.location.search).toMatchObject({ ids: `${first.id},${second.id}` });
   const left = within(await screen.findByRole("article", { name: "Tarefa A" }));

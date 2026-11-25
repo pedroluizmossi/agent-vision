@@ -16,6 +16,7 @@ import { cx } from "@/lib/cx";
 import { cost, timeOfDay, toolSummary } from "@/lib/format";
 import { turnOf, type TechnicalLine } from "@/lib/transcript";
 import { CodeBlock, Markdown } from "./Content";
+import { CopyButton } from "./CopyButton";
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResult = Extract<MessagePart, { type: "tool-result" }>;
@@ -32,15 +33,27 @@ const TOOL_ICONS: Record<string, typeof WrenchIcon> = {
   web_search: GlobeIcon,
 };
 
+/** Resultado (ou motivo da falha) de uma tarefa encerrada, mostrado em destaque no fim da conversa. */
+export type TaskResult = { text: string; failed: boolean };
+
+export const RESULT_ID = "task-result";
+
 interface Props {
   messages: ReadonlyArray<UIMessage>;
   running: boolean;
   showTechnical: boolean;
+  result?: TaskResult | null;
 }
 
-export function Transcript({ messages, running, showTechnical }: Props) {
+const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+
+export function Transcript({ messages, running, showTechnical, result }: Props) {
   const { t } = useTranslation();
-  const lastAssistant = messages.findLast((m) => m.role === "assistant")?.id;
+  const last = messages.findLast((m) => m.role === "assistant");
+  // O resumo costuma ser a última resposta do agent: ela vira o cartão, sem repetir o texto.
+  const resultPart = result && last
+    ? last.parts.findLastIndex((p) => p.type === "text" && normalize(p.content) === normalize(result.text))
+    : -1;
   return (
     <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
       {messages.map((m) => (
@@ -50,16 +63,46 @@ export function Transcript({ messages, running, showTechnical }: Props) {
           ) : (
             <AssistantMessage
               message={m}
-              running={running && m.id === lastAssistant}
+              running={running && m.id === last?.id}
               showTechnical={showTechnical}
+              result={m.id === last?.id && resultPart >= 0 ? { part: resultPart, value: result! } : null}
             />
           )}
         </li>
       ))}
+      {result && resultPart < 0 && (
+        <li>
+          <ResultCard result={result} />
+        </li>
+      )}
       {running && messages.at(-1)?.role === "user" && (
         <li className="text-running text-sm">{t("transcript.starting")}</li>
       )}
     </ol>
+  );
+}
+
+function ResultCard({ result }: { result: TaskResult }) {
+  const { t } = useTranslation();
+  const title = t(result.failed ? "task.reason" : "task.result");
+  return (
+    <section
+      id={RESULT_ID}
+      aria-label={title}
+      className={cx(
+        "flex scroll-mt-4 flex-col gap-3 rounded-lg border p-4",
+        result.failed ? "border-failed/60 bg-failed/5" : "border-completed/60 bg-completed/5",
+      )}
+    >
+      <header className={cx("flex items-center gap-2 text-sm font-semibold", result.failed ? "text-failed" : "text-completed")}>
+        {result.failed ? <XCircleIcon aria-hidden className="size-4" /> : <CheckCircle2Icon aria-hidden className="size-4" />}
+        <h3>{title}</h3>
+        <span className="ms-auto">
+          <CopyButton text={result.text} label={t(result.failed ? "task.copyReason" : "task.copyResult")} />
+        </span>
+      </header>
+      <Markdown text={result.text} />
+    </section>
   );
 }
 
@@ -78,10 +121,12 @@ function AssistantMessage({
   message,
   running,
   showTechnical,
+  result,
 }: {
   message: UIMessage;
   running: boolean;
   showTechnical: boolean;
+  result: { part: number; value: TaskResult } | null;
 }) {
   const { t } = useTranslation();
   const results = new Map<string, ToolResult>();
@@ -98,7 +143,9 @@ function AssistantMessage({
         const key = part.type === "tool-call" ? part.id : `${part.type}-${i}`;
         switch (part.type) {
           case "text":
-            return <Markdown key={key} text={part.content} />;
+            return i === result?.part
+              ? <ResultCard key={key} result={result.value} />
+              : <Markdown key={key} text={part.content} />;
           case "thinking":
             return (
               <Activity key={key} icon={<BrainIcon />} title={t("transcript.thinking")}>

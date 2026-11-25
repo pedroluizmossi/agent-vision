@@ -201,3 +201,58 @@ async fn comenta_o_resultado_na_issue_pelo_gh() {
         Err(IntegrationError::Invalid(_))
     ));
 }
+
+fn script(name: &str, body: &str) -> PathBuf {
+    let path = temp_dir("av-tool").join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[tokio::test]
+async fn checagem_mostra_versao_conta_e_extensao_das_clis() {
+    let gh = script(
+        "gh",
+        r#"case "$1" in
+  --version) echo "gh version 2.63.0 (2024-11-27)"; echo "https://github.com/cli/cli/releases/tag/v2.63.0" ;;
+  api) echo "ana" ;;
+esac"#,
+    );
+    let az = script(
+        "az",
+        r#"case "$1" in
+  version) echo "2.67.0" ;;
+  account) echo "ana@empresa.com" ;;
+  extension) echo "ERROR: The extension azure-devops is not installed." >&2; exit 1 ;;
+esac"#,
+    );
+    let integrations = Integrations::with_binaries(HashMap::from([(Provider::Github, gh), (Provider::AzureDevops, az)]));
+    let checks = integrations.check().await;
+    let github = &checks[0];
+    assert_eq!(github.provider, Provider::Github);
+    assert_eq!(github.version.as_deref(), Some("2.63.0"));
+    assert_eq!(github.account.as_deref(), Some("ana"));
+    assert!(github.error.is_none());
+    let azure = &checks[1];
+    assert_eq!(azure.version.as_deref(), Some("2.67.0"));
+    assert_eq!(azure.account.as_deref(), Some("ana@empresa.com"));
+    assert_eq!(azure.extension, None);
+}
+
+#[tokio::test]
+async fn checagem_aponta_cli_sem_login_e_cli_ausente() {
+    let gh = script(
+        "gh",
+        r#"case "$1" in
+  --version) echo "gh version 2.63.0 (2024-11-27)" ;;
+  api) echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4 ;;
+esac"#,
+    );
+    let missing = temp_dir("av-sem-az").join("az");
+    let integrations = Integrations::with_binaries(HashMap::from([(Provider::Github, gh), (Provider::AzureDevops, missing)]));
+    let checks = integrations.check().await;
+    assert_eq!(checks[0].account, None);
+    assert!(checks[0].error.as_deref().unwrap_or_default().contains("gh auth login"), "{:?}", checks[0].error);
+    assert_eq!(checks[1].path, None);
+    assert_eq!((checks[1].version.as_ref(), checks[1].error.as_ref()), (None, None));
+}

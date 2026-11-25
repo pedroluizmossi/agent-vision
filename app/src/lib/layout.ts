@@ -37,6 +37,7 @@ export const HOME_BLOCKS = [
   "projects",
   "agentStats",
   "agents",
+  "limits",
 ] as const;
 export type HomeBlock = (typeof HOME_BLOCKS)[number];
 
@@ -53,7 +54,7 @@ export const DEFAULT_HOME_LAYOUT: HomeLayout = {
   zones: {
     top: ["stats"],
     main: ["quickDelegate", "active", "attention", "recent"],
-    side: ["projects", "agentStats", "agents"],
+    side: ["projects", "limits", "agentStats", "agents"],
   },
   hidden: [],
 };

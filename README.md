@@ -135,8 +135,13 @@ reenviadas, o que terminou há pouco, o custo do dia, os projetos e quais CLIs e
 O bloco **Delegar rápido** envia um pedido direto da visão geral (`Ctrl+Enter`), com o agent e a
 autonomia padrão das Configurações, no último projeto usado; **Mais opções** abre o diálogo
 completo. **Desempenho dos agents** mostra, nos últimos 30 dias, a taxa de sucesso, o custo médio e
-o tempo médio por tarefa de cada agent e dos cinco modelos mais usados. **Personalizar** move ou
-esconde qualquer bloco.
+o tempo médio por tarefa de cada agent e dos cinco modelos mais usados. **Limites do plano** mostra
+o uso das janelas de 5 horas e semanal dos planos por assinatura e quando cada uma renova
+(`GET /api/limits`). O Claude Code informa os limites no próprio stream; do Codex, o daemon lê o
+último registro da sessão da tarefa em `~/.codex` (só leitura). Os valores são atualizados quando
+uma tarefa desses agents roda e ficam guardados no banco. O Delegar avisa quando o agent escolhido
+passou da porcentagem de **Avisar dos limites do plano** (Configurações → Tarefas) ou já está
+bloqueado. **Personalizar** move ou esconde qualquer bloco.
 O **Quadro** mostra as tarefas em colunas por estado. As tarefas isoladas que terminaram e ainda
 não foram mescladas ficam em **Em revisão**, com o resumo do diff. Arrastar um cartão para
 **Cancelada** interrompe a tarefa, para **Na fila** a reenvia como tarefa nova, e de **Em revisão**
@@ -174,8 +179,14 @@ O layout é ajustável e fica salvo no navegador (`av.layout.*`):
 
 - A **lateral** de projetos pode ser arrastada para mudar de largura (em telas estreitas, de
   altura) e recolhida pelo botão no canto do cabeçalho, com clique duplo ou Enter na alça.
-- Na tela da tarefa, **Ocultar detalhes** recolhe diretório, modelo, custo, subtarefas e resultado
-  para dar espaço à conversa.
+- Na tela da tarefa, os detalhes (diretório, issue, modelo, custo, tokens, subtarefas, etiquetas,
+  critérios e notas) ficam num painel à direita; **Ocultar detalhes** (ou o X do painel) fecha o
+  painel para dar espaço à conversa. Em telas estreitas o painel abre por cima da conversa.
+- O **Resultado** (ou o **Motivo** da falha) aparece em destaque no fim da conversa: quando é a
+  última resposta do agent, essa própria mensagem vira o cartão, sem repetir o texto. **Ver
+  resultado**, no cabeçalho, rola até ele.
+- As ações menos usadas de uma tarefa parada ficam no menu **Mais**: Editar e reenviar, Comparar,
+  Comentar na issue, Abrir no editor, Exportar e Excluir.
 - Ainda na tela da tarefa, **Conversa | Linha do tempo** alterna entre o chat e a linha do tempo
   (a escolha fica em `av.taskView`). A linha do tempo mostra cada passo (mensagens, chamadas de
   ferramenta, pensamentos, resultado e erros) com o horário relativo ao início, a duração e uma
@@ -254,7 +265,7 @@ CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` do período escolhido: **Por dia** 
 com tarefas, falhas, custo em dólares e horas) ou **Detalhado** (as linhas do daemon, com o projeto
 ao lado da pasta). O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em
 inglês) e pode ser trocado no próprio menu. Período, agrupamento, métrica e separador ficam no
-navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas. Quando a CLI informa (Claude Code e Codex), os tokens de entrada (incluindo cache) e de saída são somados por tarefa, aparecem na tela da tarefa e no total do Uso. Abaixo do gráfico, o **calendário de atividade** mostra uma coluna por semana (segunda a domingo), com a cor de cada dia pelo custo ou pelo número de tarefas.
+navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas. As três CLIs informam os tokens; os de entrada (incluindo cache) e de saída são somados por tarefa e aparecem na tela da tarefa e no total do Uso. O Codex não informa custo: no fim de cada turno o daemon estima pelos tokens (separando a entrada lida do cache) e pelo preço do modelo, que vem do catálogo do Oh My Pi ou, sem ele, de uma tabela embutida com os preços Standard da OpenAI. Num plano por assinatura (a sessão do Codex informa o plano), a estimativa aparece como **Equivalente em API** e não conta como gasto nem para os tetos; com chave de API, ela entra no custo marcada como estimada (`~US$`). Modelos sem preço conhecido ficam sem estimativa. A tela de Uso também mostra os **Limites do plano**. Abaixo do gráfico, o **calendário de atividade** mostra uma coluna por semana (segunda a domingo), com a cor de cada dia pelo custo ou pelo número de tarefas.
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
 e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,
@@ -313,7 +324,7 @@ mais de 7, 30 ou 90 dias (a sessão aberta continua visível e a busca ainda enc
 Na lateral, além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas** restringem as tarefas
 de cada projeto (a escolha fica em `av.sidebar`). O título da janela mostra quantas tarefas rodam e
 quantas falharam desde a última vez que você olhou, ex. `(2 ▶ · 1 ✕) agent-vision` (desligue em
-**Configurações → Geral**). **Exportar → Copiar link** copia o endereço da tarefa.
+**Configurações → Geral**). **Exportar → Copiar link** (em **Mais**, numa tarefa parada) copia o endereço da tarefa.
 O cabeçalho soma o custo das tarefas carregadas criadas hoje, ex. `US$ 1,23 hoje` (desligue em
 **Configurações → Geral → Gasto de hoje no cabeçalho**).
 
@@ -357,7 +368,7 @@ projetos cadastrados podem ser abertas.
 
 **Exportar**, na tela da tarefa, copia a conversa em Markdown (com as ferramentas ou só as
 mensagens) ou baixa o arquivo `.md`, com agent, modelo, custo, branch e resultado no topo.
-Os botões de copiar ao lado do id e do bloco **Resultado**/**Motivo** copiam o prompt e o resultado.
+Os botões de copiar ao lado do id e no cartão **Resultado**/**Motivo** copiam o prompt e o resultado.
 
 **Exportar**, numa sessão local, copia ou baixa a conversa dela em Markdown, no mesmo formato das
 tarefas.
@@ -371,6 +382,26 @@ agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex
 O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
 Clicar de novo na mesma sessão reaproveita o terminal aberto. **Fechar terminal** encerra o
 processo. O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
+
+**Painel inferior** (botão no cabeçalho, `Ctrl+J` ou a paleta) guarda chats e terminais soltos, em
+abas, abaixo de qualquer tela. O botão **Chats e terminais**, também no cabeçalho, abre o mesmo
+painel no lugar da tela atual, ao lado da lateral de projetos (a tela volta ao sair da tela
+cheia); clicar de novo fecha.
+Na barra do painel, **Ocupar a janela** e **Voltar para o painel embaixo** alternam entre os dois
+modos. O **+** abre:
+
+- **Novo chat**: uma conversa com o agent escolhido, numa pasta de projeto, começando só
+  leitura. Por baixo é uma tarefa com `chat: true`: tem custo, busca e continuação como as
+  outras, mas fica **fora do quadro, das listas e das contagens** (`GET /api/tasks` só traz os
+  chats com `?chat=true`, ou tudo com `?chat=all`). **Virar tarefa** (`POST /api/tasks/{id}/promote`)
+  a põe no quadro; **Chats recentes** reabre uma conversa.
+- **Terminal**: o seu `$SHELL` (shell de login) num PTY do daemon, na pasta da tarefa aberta ou
+  de um projeto. Por segurança, o daemon só abre o shell em pastas de projetos cadastrados ou de
+  worktrees de tarefas.
+- **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.
+
+Fechar a aba de um terminal encerra o processo; a de um chat só sai da tela. Esconder o painel não
+encerra nada. O tamanho e as abas abertas ficam salvos (`av.layout.panel`).
 
 **Isolar numa worktree** (ao delegar, ou `av run -w`) faz o agent trabalhar numa branch própria
 (`av/<id>`), numa `git worktree` fora da pasta do projeto, para que vários agents não se
@@ -703,7 +734,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/stats/presets?days=30`   | `[{preset_id, tasks, failed, cost_usd}]` das tarefas enviadas com cada preset (aparece na lista de presets) |
 | GET    | `/stats/tools?days=`       | ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` |
 | GET    | `/stats/estimate?agent=&model=&preset_id=&project=` | custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, duration_p50_s, duration_p90_s, success_rate}`. Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id` |
-| GET    | `/stats/usage?days=&tz_offset=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s}`. `days` padrão 30, máximo 366 |
+| GET    | `/stats/usage?days=&tz_offset=&source=` | uso agregado por dia (no fuso do cliente, minutos em relação ao UTC), agent, modelo e pasta: `{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, source}`. `days` padrão 30, máximo 366. `source`: `tasks` (padrão), `sessions` (sessões locais; `tasks` conta sessões) ou `all` |
 | POST   | `/tasks`                   | delega `{agent, prompt, cwd, role?, model?, effort?, autonomy?, isolated?, source?, preset_id?, after?, start_at?, repeat_daily?, auto_retry?, review_with?, criteria?}`; com `preset_id`, a função, as instruções e os limites vêm do preset; com `after`, só começa quando aquela tarefa concluir (e é cancelada se ela falhar); com `start_at` (RFC 3339, até 31 dias), espera o horário, e `repeat_daily` agenda a próxima para o dia seguinte |
 | GET    | `/tasks/{id}`              | detalhes                                    |
 | POST   | `/tasks/{id}/source/comment` | comenta `{body}` na issue/work item de onde a tarefa saiu (`gh`/`az`) |
@@ -741,6 +772,10 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}` |
 | GET    | `/sessions/search?q=&limit=` | busca de texto nas sessões locais dos projetos cadastrados (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200 |
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
+| GET    | `/sessions/stats`          | estatísticas das sessões locais já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros |
+| GET    | `/sessions/{agent}/{id}/stats` | as mesmas estatísticas de uma sessão; 404 se ainda não foi indexada |
+| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5) |
+| POST   | `/sessions/scan`           | indexa as sessões locais agora: `{files, updated}` |
 | GET    | `/projects/{id}/changes`   | diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/tasks/{id}/review` (`null` fora de um repositório) |
 | POST   | `/projects/{id}/pause`     | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila |
 | GET    | `/projects/{id}/commits?limit=` | commits recentes da branch atual, cada um com a tarefa que o mesclou (`task`), ou `null` fora do git |
@@ -789,6 +824,16 @@ A aba **Sistema** é somente leitura. Ela mostra o estado do daemon (endereço, 
 banco e pasta de worktrees), o servidor MCP e os limites da orquestração, e o caminho de cada
 CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambiente abaixo.
 
+A aba também mostra a saúde do daemon (`GET /api/health`): tarefas rodando e na fila, tamanho do
+banco, clientes conectados e quantas atualizações clientes lentos perderam. Em **Ferramentas das
+integrações** (`GET /api/system/tools`), o daemon roda de verdade o `gh` e o `az` e mostra se
+estão instalados, a versão e a conta logada (no `az`, também a extensão `azure-devops`), e se
+acha o editor do **Abrir no editor**. **Verificar de novo** repete a checagem.
+
+Quando um cliente fica para trás no WebSocket, o daemon manda `{"kind":"resync"}` com o último
+evento gravado de cada tarefa ativa (`data.seqs`); o app relê listas e contagens e busca só os
+eventos que faltam (`events?after=`), sem baixar as conversas de novo.
+
 ### Ambiente
 
 | Variável              | Padrão                                       |
@@ -804,7 +849,9 @@ CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambien
 | `AV_MAX_DAILY_COST`   | (vazio = sem teto; em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h já custaram isso. Aparece em **Sistema** e numa barra na tela **Uso**) |
 | `AV_RETRY_DELAY`      | `10` (segundos de espera antes de uma tentativa automática, vezes o número da tentativa) |
 | `AV_EDITOR`           | `code` (programa e argumentos do **Abrir no editor**, ex. `zed`, `code -n`, `idea`) |
+| `AV_SESSION_SCAN_SECS` | `60` (intervalo da indexação das sessões locais, em segundos; `0` desliga) |
 | `AV_PRUNE_DAYS`       | (vazio = desligado; apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam) |
+| `AV_RESUME_INTERRUPTED` | (vazio = desligado; `1`/`true` continua sozinho, ao subir, as tarefas do usuário que um reinício do daemon interrompeu, pela sessão da CLI) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
 | `AV_OMP_BIN`          | `omp` no PATH                                |

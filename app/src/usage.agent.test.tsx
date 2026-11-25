@@ -179,3 +179,37 @@ test("a tela de uso lista as ferramentas mais usadas por agent", async () => {
   expect(within(screen.getByRole("region", { name: "Ferramentas do Codex" })).getByText("1 chamada em 1 tarefas")).toBeTruthy();
   expect(tools).toHaveBeenCalledWith(30);
 });
+
+test("a tela de uso mostra os limites do plano e o equivalente em API das assinaturas", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue([
+    { day: today(), agent: "codex", model: "gpt-6.2-sol", cwd: "/tmp/x", tasks: 2, failed: 0, cost_usd: 0, duration_s: 60, api_equivalent_usd: 3.2 },
+  ]);
+  vi.spyOn(api, "limits").mockResolvedValue([
+    {
+      agent: "codex",
+      plan: "plus",
+      updated_at: new Date().toISOString(),
+      limits: [{ window: "weekly", used_percent: 62, resets_at: new Date(Date.now() + 86_400_000).toISOString(), status: "allowed" }],
+    },
+  ]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }))} /></QueryClientProvider>);
+
+  const totals = within((await screen.findByText("Custo total")).closest("dl")!);
+  expect(await totals.findByText("~US$ 3,20")).toBeTruthy();
+  expect(totals.getByText("Equivalente em API (assinaturas)")).toBeTruthy();
+  const limits = within(await screen.findByRole("region", { name: "Limites do plano" }));
+  const codex = within(await limits.findByRole("listitem", { name: "Codex" }));
+  expect(codex.getByText("plano plus")).toBeTruthy();
+  expect(codex.getByRole("meter", { name: "Semanal" }).getAttribute("aria-valuenow")).toBe("62");
+});

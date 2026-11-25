@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::model::{AgentKind, Autonomy, EventKind, TaskSpec};
+use crate::model::{AgentKind, Autonomy, EventKind, LimitStatus, TaskSpec, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco.
 const MAX_TOOL_OUTPUT: usize = 4_000;
@@ -68,6 +68,7 @@ pub fn build_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invoc
 pub struct ParseState {
     last_message: Option<String>,
     omp_cost: Option<f64>,
+    omp_tokens: Option<crate::model::TokenUsage>,
 }
 
 pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<EventKind> {
@@ -175,7 +176,13 @@ fn parse_claude(v: &Value) -> Vec<EventKind> {
             duration_ms: v["duration_ms"].as_u64(),
             tokens: claude_tokens(&v["usage"]),
         }),
-        // stream_event, rate_limit_event, outros subtipos de system: ruído para o painel.
+        Some("rate_limit_event") => {
+            let limits = claude_limits(&v["rate_limit_info"]);
+            if !limits.is_empty() {
+                out.push(EventKind::RateLimit { limits });
+            }
+        }
+        // stream_event, outros subtipos de system: ruído para o painel.
         _ => {}
     }
     out
@@ -394,6 +401,10 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
             if let Some(cost) = message["usage"]["cost"]["total"].as_f64() {
                 *state.omp_cost.get_or_insert(0.0) += cost;
             }
+            if let Some(turn) = omp_tokens(&message["usage"]) {
+                let sum = state.omp_tokens.get_or_insert_with(Default::default);
+                *sum = *sum + turn;
+            }
             if let Some(parts) = message["content"].as_array() {
                 let mut summary = String::new();
                 for part in parts {
@@ -443,7 +454,7 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Vec<EventKind> {
                 is_error,
                 cost_usd: state.omp_cost.take(),
                 duration_ms: None,
-                tokens: None,
+                tokens: state.omp_tokens.take(),
             });
         }
         _ => {}
@@ -477,7 +488,39 @@ fn claude_tokens(usage: &serde_json::Value) -> Option<crate::model::TokenUsage> 
             + usage["cache_creation_input_tokens"].as_u64().unwrap_or(0)
             + usage["cache_read_input_tokens"].as_u64().unwrap_or(0),
         output: usage["output_tokens"].as_u64().unwrap_or(0),
+        cached: usage["cache_read_input_tokens"].as_u64().unwrap_or(0),
+        cache_write: usage["cache_creation_input_tokens"].as_u64().unwrap_or(0),
     })
+}
+
+/// `rate_limit_info` do Claude: as janelas de `unifiedWindows` ou, sem elas, só a janela principal.
+pub(crate) fn claude_limits(info: &Value) -> Vec<UsageLimit> {
+    let limit = |window: &str, v: &Value| UsageLimit {
+        window: limit_window(window),
+        used_percent: v["utilization"].as_f64().map(|u| (u * 100.0).clamp(0.0, 100.0)),
+        resets_at: v["resetsAt"].as_i64().and_then(|s| chrono::DateTime::from_timestamp(s, 0)),
+        status: match v["status"].as_str() {
+            Some("rejected") => LimitStatus::Rejected,
+            Some(s) if s.contains("warning") => LimitStatus::Warning,
+            _ => LimitStatus::Allowed,
+        },
+    };
+    match info["unifiedWindows"].as_object() {
+        Some(windows) if !windows.is_empty() => windows.iter().map(|(name, v)| limit(name, v)).collect(),
+        _ => match info["rateLimitType"].as_str() {
+            Some(name) => vec![limit(name, info)],
+            None => Vec::new(),
+        },
+    }
+}
+
+/// Nome comum para as janelas que as CLIs chamam de jeitos diferentes.
+pub(crate) fn limit_window(name: &str) -> String {
+    match name {
+        "five_hour" | "5h" => "five_hour".into(),
+        "seven_day" | "weekly" => "weekly".into(),
+        other => other.to_owned(),
+    }
 }
 
 /// `usage` do `turn.completed` do Codex (`cached_input_tokens` já está dentro de `input_tokens`).
@@ -485,6 +528,19 @@ fn codex_tokens(usage: &serde_json::Value) -> Option<crate::model::TokenUsage> {
     Some(crate::model::TokenUsage {
         input: usage["input_tokens"].as_u64()?,
         output: usage["output_tokens"].as_u64().unwrap_or(0),
+        cached: usage["cached_input_tokens"].as_u64().unwrap_or(0),
+        cache_write: usage["cache_write_input_tokens"].as_u64().unwrap_or(0),
+    })
+}
+
+/// `usage` de uma mensagem do Oh My Pi. Como no Claude, a entrada inclui a lida e a gravada no cache.
+fn omp_tokens(usage: &serde_json::Value) -> Option<crate::model::TokenUsage> {
+    let input = usage["input"].as_u64()?;
+    Some(crate::model::TokenUsage {
+        input: input + usage["cacheRead"].as_u64().unwrap_or(0) + usage["cacheWrite"].as_u64().unwrap_or(0),
+        output: usage["output"].as_u64().unwrap_or(0),
+        cached: usage["cacheRead"].as_u64().unwrap_or(0),
+        cache_write: usage["cacheWrite"].as_u64().unwrap_or(0),
     })
 }
 
@@ -565,6 +621,7 @@ mod tests {
             review_with: None,
             criteria: Vec::new(),
             timeout_secs: None,
+            chat: false,
         }
     }
 
@@ -686,12 +743,12 @@ mod tests {
         let mut state = ParseState::default();
         let lines = [
             r#"{"type":"session","id":"omp-1"}"#,
-            r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Análise"},{"type":"toolCall","id":"call-1","name":"read","arguments":{"path":"README.md"}}],"usage":{"cost":{"total":0.125}}}}"#,
+            r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Análise"},{"type":"toolCall","id":"call-1","name":"read","arguments":{"path":"README.md"}}],"usage":{"input":100,"output":20,"cacheRead":50,"cacheWrite":10,"totalTokens":180,"cost":{"total":0.125}}}}"#,
             r#"{"type":"tool_execution_start","toolCallId":"call-1","toolName":"read","args":{"path":"README.md"}}"#,
             r#"{"type":"tool_execution_end","toolCallId":"call-1","toolName":"read","result":{"content":[{"type":"text","text":"olá"}]},"isError":false}"#,
             r#"{"type":"agent_end","isTerminal":false,"messages":[]}"#,
             r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Feito"}}"#,
-            r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Feito"}],"usage":{"cost":{"total":0.25}}}}"#,
+            r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Feito"}],"usage":{"input":30,"output":5,"cacheRead":0,"cacheWrite":0,"totalTokens":35,"cost":{"total":0.25}}}}"#,
             r#"{"type":"agent_end","isTerminal":true,"messages":[{"role":"assistant","stopReason":"stop"}]}"#,
         ];
         let events: Vec<_> = lines.into_iter().flat_map(|line| parse_line(AgentKind::Omp, line, &mut state)).collect();
@@ -701,7 +758,7 @@ mod tests {
             EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}) },
             EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false },
             EventKind::Message { text: "Feito".into() },
-            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None, tokens: None },
+            EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None, tokens: Some(crate::model::TokenUsage { input: 190, output: 25, cached: 50, cache_write: 10 }) },
         ]);
         let error = parse_line(
             AgentKind::Omp,
@@ -751,6 +808,26 @@ mod tests {
     }
 
     #[test]
+    fn claude_informa_limites_do_plano() {
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795584600,"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.01,"resetsAt":1795584600,"status":"allowed"},"seven_day":{"utilization":0.92,"resetsAt":1796112000,"status":"allowed_warning"}}},"uuid":"u","session_id":"s"}"#;
+        let events = parse_line(AgentKind::ClaudeCode, line, &mut ParseState::default());
+        let [EventKind::RateLimit { limits }] = &events[..] else { panic!("{events:?}") };
+        assert_eq!(limits.len(), 2);
+        assert_eq!(limits[0].window, "five_hour");
+        assert_eq!(limits[0].used_percent, Some(1.0));
+        assert_eq!(limits[0].resets_at.unwrap().timestamp(), 1795584600);
+        assert_eq!(limits[1].window, "weekly");
+        assert_eq!(limits[1].status, LimitStatus::Warning);
+
+        // Versões sem `unifiedWindows`: só a janela que bloqueou.
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1795511400,"rateLimitType":"five_hour"}}"#;
+        let events = parse_line(AgentKind::ClaudeCode, line, &mut ParseState::default());
+        let [EventKind::RateLimit { limits }] = &events[..] else { panic!("{events:?}") };
+        assert_eq!(limits[0].status, LimitStatus::Rejected);
+        assert_eq!(limits[0].used_percent, None);
+    }
+
+    #[test]
     fn parses_codex_stream() {
         let mut st = ParseState::default();
         let lines = [
@@ -786,9 +863,9 @@ mod token_tests {
     #[test]
     fn tokens_vem_do_usage_do_claude_e_do_codex() {
         let claude = serde_json::json!({"input_tokens": 10, "cache_read_input_tokens": 90, "cache_creation_input_tokens": 5, "output_tokens": 7});
-        assert_eq!(claude_tokens(&claude), Some(crate::model::TokenUsage { input: 105, output: 7 }));
+        assert_eq!(claude_tokens(&claude), Some(crate::model::TokenUsage { input: 105, output: 7, cached: 90, cache_write: 5 }));
         assert_eq!(claude_tokens(&serde_json::Value::Null), None);
         let codex = serde_json::json!({"input_tokens": 200, "cached_input_tokens": 150, "output_tokens": 30});
-        assert_eq!(codex_tokens(&codex), Some(crate::model::TokenUsage { input: 200, output: 30 }));
+        assert_eq!(codex_tokens(&codex), Some(crate::model::TokenUsage { input: 200, output: 30, cached: 150, cache_write: 0 }));
     }
 }

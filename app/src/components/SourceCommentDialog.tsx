@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import {
+  createDialogController,
   Dialog,
   DialogBackdrop,
   DialogClose,
@@ -33,9 +34,14 @@ export function defaultComment(task: Task, t: TFunction): string {
   return lines.join("\n");
 }
 
-export function SourceCommentDialog({ task }: { task: Task }) {
+const newController = () => createDialogController();
+export type DialogController = ReturnType<typeof newController>;
+
+/** Sem `controller`, traz o próprio botão; com ele, quem abre é quem tem o controller (ex.: um item de menu). */
+export function SourceCommentDialog({ task, controller }: { task: Task; controller?: DialogController }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [own] = useState(() => createDialogController());
+  const dialog = controller ?? own;
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -45,7 +51,7 @@ export function SourceCommentDialog({ task }: { task: Task }) {
     setError(null);
     try {
       await api.commentOnSource(task.id, body);
-      setOpen(false);
+      dialog.close();
       toast.success(t("sourceComment.sent", { title: source.title }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
@@ -54,16 +60,17 @@ export function SourceCommentDialog({ task }: { task: Task }) {
     }
   };
   return (
-    <Dialog open={open} onOpenChange={(next) => {
+    <Dialog controller={dialog} onOpenChange={(next) => {
       if (next) {
         setBody(defaultComment(task, t));
         setError(null);
       }
-      setOpen(next);
     }}>
-      <DialogTrigger>
-        <MessageSquareReplyIcon aria-hidden /> {t(`sourceComment.open.${source.provider}`)}
-      </DialogTrigger>
+      {!controller && (
+        <DialogTrigger>
+          <MessageSquareReplyIcon aria-hidden /> {t(`sourceComment.open.${source.provider}`)}
+        </DialogTrigger>
+      )}
       <DialogBackdrop />
       <DialogContent className="flex w-[min(36rem,calc(100vw-2rem))] flex-col gap-4">
         <form className="flex flex-col gap-4" onSubmit={(e) => {

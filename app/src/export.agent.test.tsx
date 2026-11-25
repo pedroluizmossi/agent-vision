@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { chooseMore } from "@/test/task-actions";
+import { render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -52,17 +53,14 @@ test("exportar copia a conversa em Markdown, com ou sem ferramentas", async () =
   const router = createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${task.id}`] }));
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Exportar" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar como Markdown" }));
+  await chooseMore("Exportar", "Copiar como Markdown");
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("# corrigir o login\n"));
   expect(exportTask).toHaveBeenLastCalledWith(task.id, true);
 
-  fireEvent.click(screen.getByRole("button", { name: "Exportar" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar só a conversa (sem ferramentas)" }));
+  await chooseMore("Exportar", "Copiar só a conversa (sem ferramentas)");
   await waitFor(() => expect(exportTask).toHaveBeenLastCalledWith(task.id, false));
 
-  fireEvent.click(screen.getByRole("button", { name: "Exportar" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar link" }));
+  await chooseMore("Exportar", "Copiar link");
   await waitFor(() =>
     expect(writeText).toHaveBeenLastCalledWith(`${location.origin}${location.pathname}#/tasks/${task.id}`),
   );

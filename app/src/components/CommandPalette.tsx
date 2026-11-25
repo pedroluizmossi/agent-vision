@@ -41,6 +41,8 @@ import {
   SettingsIcon,
   SquareKanbanIcon,
   type LucideIcon,
+  MessageSquareIcon,
+  PanelBottomIcon,
 } from "lucide-react";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, api, isTerminal, type Task } from "@/api";
@@ -128,6 +130,8 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
     { value: "cmd:presets", label: t("presets.title"), icon: BotIcon, keywords: ["preset"] },
     { value: "cmd:settings", label: t("settings.title"), icon: SettingsIcon, keywords: ["preferences", "preferências"] },
     { value: "cmd:toggle-sidebar", label: t("palette.toggleSidebar"), icon: PanelLeftIcon, keys: keysOf("toggleSidebar") },
+    { value: "cmd:toggle-panel", label: t("panel.toggle"), icon: PanelBottomIcon, keywords: ["terminal", "chat", "painel", "panel"], keys: keysOf("togglePanel") },
+    { value: "cmd:new-chat", label: t("panel.newChat"), icon: MessageSquareIcon, keywords: ["chat", "conversa", "conversation"] },
     { value: "cmd:shortcuts", label: t("palette.shortcuts"), icon: KeyboardIcon, keywords: ["keyboard", "hotkeys", "teclado"], keys: keysOf("shortcuts") },
   ];
 

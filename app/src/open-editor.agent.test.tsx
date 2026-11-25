@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { chooseMore } from "@/test/task-actions";
+import { render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -40,10 +41,10 @@ test("abrir no editor pede ao daemon e mostra o erro quando o editor não existe
 
   const success = vi.spyOn(toast, "success");
   const error = vi.spyOn(toast, "error");
-  fireEvent.click(await screen.findByRole("button", { name: "Abrir no editor" }));
+  await chooseMore("Abrir no editor");
   await waitFor(() => expect(open).toHaveBeenCalledWith(task.id));
   await waitFor(() => expect(success).toHaveBeenCalledWith("Aberto no editor", { description: "/projetos/meu app" }));
-  fireEvent.click(screen.getByRole("button", { name: "Abrir no editor" }));
+  await chooseMore("Abrir no editor");
   await waitFor(() =>
     expect(error).toHaveBeenCalledWith("Não deu para abrir o editor", { description: expect.stringContaining("não está no PATH") }),
   );

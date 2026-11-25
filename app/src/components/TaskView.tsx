@@ -1,16 +1,22 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownIcon,
-  ChevronsDownUpIcon,
-  ChevronsUpDownIcon,
-  CopyIcon,
+  CodeIcon,
+  ColumnsIcon,
+  EllipsisIcon,
+  FileTextIcon,
   FolderOpenIcon,
+  MessageSquareReplyIcon,
+  PanelRightIcon,
+  PencilLineIcon,
   RotateCcwIcon,
   SendIcon,
   SquareIcon,
-  Trash2Icon, PencilLineIcon, ColumnsIcon } from "lucide-react";
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -18,10 +24,11 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogTitle,
-  AlertDialogTrigger,
+  createAlertDialogController,
 } from "@ui-sdk/react/alert-dialog";
+import { createDialogController } from "@ui-sdk/react/dialog";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Button } from "@ui-sdk/react/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import {
   ScrollArea,
@@ -44,7 +51,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
+import { useCancelTask, useDeleteTask, useModelName, usePromoteChat, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import { cost, count, dateTime, duration, shortId } from "@/lib/format";
 import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
@@ -54,9 +61,9 @@ import { useTaskDetailsOpen } from "@/lib/layout";
 import { modelBrand, type Brand } from "@/lib/brands";
 import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
 import { WorkItemLink } from "./WorkItems";
-import { Markdown } from "./Content";
-import { ExportMenu } from "./TaskExport";
-import { OpenInEditor } from "./OpenInEditor";
+import { CopyButton } from "./CopyButton";
+import { EXPORT_ITEMS, ExportMenu, useTaskExport } from "./TaskExport";
+import { useOpenInEditor } from "./OpenInEditor";
 import { SourceCommentDialog } from "./SourceCommentDialog";
 import { runCommand } from "@/lib/commands";
 import { ReviewDialog } from "./ReviewDialog";
@@ -72,7 +79,7 @@ import { StallBadge } from "./StallBadge";
 import { FollowUpButton } from "./FollowUpButton";
 import { timeoutLabel } from "@/lib/timeout";
 import { TaskLabels } from "./TaskLabels";
-import { Transcript } from "./Transcript";
+import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
 
 type TaskViewMode = "conversation" | "timeline";
@@ -87,6 +94,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const { workspace: { filesOpen, message }, update } = useTaskWorkspace(task);
   const setFilesOpen = (open: boolean) => update((state) => ({ ...state, filesOpen: open }));
   const filesTrigger = useRef<HTMLButtonElement>(null);
+  const detailsTrigger = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const referenceFile = (reference: string) => {
     update((state) => ({
@@ -114,27 +122,36 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
   const treeCost = below.reduce((sum, other) => sum + (other.cost_usd ?? 0), task.cost_usd ?? 0);
 
+  const result: TaskResult | null = isTerminal(task.status) && task.summary
+    ? { text: task.summary, failed: task.status !== "completed" }
+    : null;
+  const showResult = () => {
+    if (view !== "conversation") setView("conversation");
+    const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    requestAnimationFrame(() =>
+      document.getElementById(RESULT_ID)?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }),
+    );
+  };
+  const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none";
+
   return (
-    <section className="grid min-h-0 min-w-0 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
-      <header className="border-line flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-y-contain border-b px-4 py-4 md:px-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+    <section className="relative flex min-h-0 min-w-0">
+      <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
+      <header className="border-line flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-y-contain border-b px-4 py-3 md:px-8">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
-              <h1
-                className={cx(
-                  "truncate text-xl font-semibold",
-                  task.role ? "capitalize" : "text-muted-fg",
-                )}
-              >
+              <h1 className={cx("truncate text-xl font-semibold", !task.role && "text-muted-fg")}>
                 {task.role || t("task.noRole")}
               </h1>
               <StatusBadge status={task.status} className="text-sm" />
               <PinButton task={task} />
+              {task.chat && <ChatBadge task={task} />}
               <WaitReason task={task} className="text-sm" />
               <StartNowButton task={task} />
               <StallBadge task={task} className="text-sm" />
             </div>
-            <div className="text-muted-fg mt-2 flex flex-wrap items-center gap-2 text-sm">
+            <div className="text-muted-fg mt-1.5 flex flex-wrap items-center gap-2 text-sm">
               <AgentChip agent={task.agent} />
               <code className="font-mono text-xs">{shortId(task.id)}</code>
               <CopyButton text={task.prompt} label={t("task.copyPrompt")} />
@@ -158,41 +175,47 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   {t("task.delegatedBy", { id: shortId(task.parent_id) })}
                 </Link>
               )}
+              {result && (
+                <Button onClick={showResult} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
+                  <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
+                </Button>
+              )}
               <Button
                 ref={filesTrigger}
                 aria-expanded={filesOpen}
                 aria-controls="task-files"
                 onClick={() => setFilesOpen(!filesOpen)}
-                className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none"
+                className={ghost}
               >
                 <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
               </Button>
               <Button
+                ref={detailsTrigger}
                 aria-expanded={detailsOpen}
                 aria-controls="task-details"
                 onClick={() => setDetailsOpen(!detailsOpen)}
-                className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none"
+                className={ghost}
               >
-                {detailsOpen ? <ChevronsDownUpIcon aria-hidden /> : <ChevronsUpDownIcon aria-hidden />}
+                <PanelRightIcon aria-hidden />
                 {t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
               </Button>
             </div>
           </div>
           {running ? (
             <div className="flex flex-wrap gap-2">
-            {worktree && <ReviewDialog task={task} worktree={worktree} />}
-            <ExportMenu task={task} />
-            <Button
-              className="text-failed"
-              data-agent-confirm={t("task.cancelConfirm")}
-              onClick={() =>
-                cancel.mutateAsync(task.id).catch((e: Error) =>
-                  toast.error(t("task.cancelError"), { description: e.message }),
-                )
-              }
-            >
-              <SquareIcon /> {t("task.cancel")}
-            </Button>
+              {worktree && <ReviewDialog task={task} worktree={worktree} />}
+              <ExportMenu task={task} />
+              <Button
+                className="text-failed"
+                data-agent-confirm={t("task.cancelConfirm")}
+                onClick={() =>
+                  cancel.mutateAsync(task.id).catch((e: Error) =>
+                    toast.error(t("task.cancelError"), { description: e.message }),
+                  )
+                }
+              >
+                <SquareIcon /> {t("task.cancel")}
+              </Button>
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -216,114 +239,14 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               >
                 <RotateCcwIcon /> {t("task.retry")}
               </Button>
-              <Button onClick={() => runCommand("delegate", task)}>
-                <PencilLineIcon aria-hidden /> {t("task.editRetry")}
-              </Button>
               <FollowUpButton task={task} />
-              {compareWith.length > 0 && (
-                <Button render={<Link to="/compare" search={{ ids: [task.id, ...compareWith.map((c) => c.id)].slice(0, MAX_COMPARE).join(",") }} />}>
-                  <ColumnsIcon aria-hidden /> {t("compare.open")}
-                </Button>
-              )}
-              {task.source && <SourceCommentDialog task={task} />}
-              <OpenInEditor target={{ task: task.id }} />
-              <ExportMenu task={task} />
-              <DeleteTaskButton task={task} subtasks={below.length} />
+              <MoreActions task={task} compareWith={compareWith} subtasks={below.length} />
             </div>
           )}
         </div>
-
-        <div id="task-details" className={detailsOpen ? "contents" : "hidden"}>
-        <dl className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm sm:flex sm:flex-wrap">
-          <Meta label={t("task.directory")} value={task.cwd} mono wide />
-          {task.source && (
-            <div className="col-span-2 min-w-0 sm:max-w-md">
-              <dt className="text-muted-fg text-xs">{t(`workItems.label.${task.source.provider}`)}</dt>
-              <dd className="mt-0.5 flex min-w-0">
-                <WorkItemLink source={task.source} />
-              </dd>
-            </div>
-          )}
-          {task.tokens && (
-            <Meta label={t("task.tokens")} value={t("task.tokensValue", { input: count(task.tokens.input), output: count(task.tokens.output) })} />
-          )}
-          {task.timeout_secs ? (
-            <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : `${task.timeout_secs} s`} />
-          ) : null}
-          {(task.auto_retry ?? 0) > 0 && (
-            <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />
-          )}
-          {task.start_at && (
-            <Meta
-              label={t("task.scheduledFor")}
-              value={t(task.repeat_daily ? "task.scheduledDaily" : "task.scheduledOnce", { when: dateTime(task.start_at) })}
-            />
-          )}
-          {task.after && (
-            <div className="min-w-0">
-              <dt className="text-muted-fg text-xs">{t("task.after")}</dt>
-              <dd className="mt-0.5 truncate text-sm">
-                <Link to="/tasks/$taskId" params={{ taskId: task.after }} search={(s) => s} className="font-mono text-xs">
-                  {shortId(task.after)}
-                </Link>
-                {task.status === "queued" && <span className="text-muted-fg ms-2 text-xs">{t("task.afterWaiting")}</span>}
-              </dd>
-            </div>
-          )}
-          {worktree && (
-            <Meta
-              label={t("task.worktree")}
-              value={t(`task.worktree.${worktree.state}`, { branch: worktree.branch })}
-            />
-          )}
-          <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
-          <Meta
-            label={t("task.model")}
-            value={modelName
-              ? (modelName !== task.model ? `${modelName} (${task.model})` : modelName)
-              : task.model || t("task.defaultModel")}
-            brand={modelBrand(task.agent, task.model)}
-          />
-          <Meta label={t("task.duration")} value={duration(task, now)} />
-          {task.cost_usd != null && <Meta label={t("task.cost")} value={cost(task.cost_usd)!} />}
-          {below.some((other) => other.cost_usd != null) && (
-            <Meta label={t("task.treeCost")} value={cost(treeCost)!} />
-          )}
-        </dl>
 
         <ResumeInterrupted task={task} />
         <FailureHint task={task} />
-
-        <TaskTree task={task} tasks={tree} />
-
-        <TaskLabels task={task} />
-
-        <TaskCriteria task={task} />
-
-        <TaskNotes task={task} />
-
-        {isTerminal(task.status) && task.summary && (
-          <Collapsible defaultOpen>
-            <div className="flex items-center gap-1">
-              <CollapsibleTrigger className="h-auto border-0 bg-transparent px-0 text-sm font-medium">
-                {t(task.status === "completed" ? "task.result" : "task.reason")}
-              </CollapsibleTrigger>
-              <CopyButton
-                text={task.summary}
-                label={t(task.status === "completed" ? "task.copyResult" : "task.copyReason")}
-              />
-            </div>
-            <CollapsiblePanel
-              className={cx(
-                "mt-2 max-h-48 overflow-y-auto rounded-lg border p-3",
-                task.status === "completed" ? "border-completed/50" : "border-failed/50",
-              )}
-            >
-              <Markdown text={task.summary} />
-            </CollapsiblePanel>
-          </Collapsible>
-        )}
-        </div>
       </header>
 
       <FilesSplit
@@ -357,7 +280,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 {view === "timeline" ? (
                   <TaskTimeline task={task} events={events} />
                 ) : (
-                  <Transcript messages={chat.messages} running={running} showTechnical={technical} />
+                  <Transcript messages={chat.messages} running={running} showTechnical={technical} result={result} />
                 )}
               </ScrollAreaContent>
             </ScrollAreaViewport>
@@ -393,11 +316,200 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         onSend={(text) => chat.sendMessage(text)}
         error={chatErrorKey ? t(chatErrorKey) : (chat.error?.message ?? null)}
       />
+      </div>
+
+      {detailsOpen && (
+        <aside
+          id="task-details"
+          aria-label={t("task.details")}
+          // Em telas estreitas o painel cobre a conversa; a partir de lg fica ao lado.
+          className="border-line bg-bg absolute inset-y-0 end-0 z-10 flex w-[min(22rem,100%)] flex-col overflow-y-auto overscroll-y-contain border-s shadow-lg lg:static lg:w-80 lg:shadow-none xl:w-88"
+        >
+          <div className="border-line flex items-center justify-between gap-2 border-b px-4 py-2.5">
+            <h2 className="text-sm font-semibold">{t("task.details")}</h2>
+            <Button
+              aria-label={t("task.closeDetails")}
+              title={t("task.closeDetails")}
+              onClick={() => {
+                setDetailsOpen(false);
+                detailsTrigger.current?.focus();
+              }}
+              className="text-muted-fg size-7 border-transparent bg-transparent p-0 shadow-none"
+            >
+              <XIcon aria-hidden />
+            </Button>
+          </div>
+          <div className="flex flex-col gap-5 px-4 py-4">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <Meta label={t("task.directory")} value={task.cwd} mono wide />
+              {task.source && (
+                <div className="col-span-2 min-w-0">
+                  <dt className="text-muted-fg text-xs">{t(`workItems.label.${task.source.provider}`)}</dt>
+                  <dd className="mt-0.5 flex min-w-0">
+                    <WorkItemLink source={task.source} />
+                  </dd>
+                </div>
+              )}
+              {worktree && (
+                <Meta
+                  label={t("task.worktree")}
+                  value={t(`task.worktree.${worktree.state}`, { branch: worktree.branch })}
+                  wide
+                />
+              )}
+              <Meta
+                label={t("task.model")}
+                value={modelName
+                  ? (modelName !== task.model ? `${modelName} (${task.model})` : modelName)
+                  : task.model || t("task.defaultModel")}
+                brand={modelBrand(task.agent, task.model)}
+                wide
+              />
+              <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
+              <Meta label={t("task.duration")} value={duration(task, now)} />
+              {task.cost_usd != null && (
+                <Meta
+                  label={t("task.cost")}
+                  value={task.cost_estimated ? t("task.costEstimated", { cost: cost(task.cost_usd) }) : cost(task.cost_usd)!}
+                />
+              )}
+              {task.api_equivalent_usd != null && (
+                <Meta label={t("task.apiEquivalent")} value={t("task.apiEquivalentValue", { cost: cost(task.api_equivalent_usd) })} wide />
+              )}
+              {below.some((other) => other.cost_usd != null) && (
+                <Meta label={t("task.treeCost")} value={cost(treeCost)!} />
+              )}
+              {task.tokens && (
+                <Meta
+                  label={t("task.tokens")}
+                  value={t("task.tokensValue", { input: count(task.tokens.input), output: count(task.tokens.output) })}
+                  wide
+                />
+              )}
+              {task.timeout_secs ? (
+                <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : `${task.timeout_secs} s`} />
+              ) : null}
+              {(task.auto_retry ?? 0) > 0 && (
+                <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />
+              )}
+              {task.start_at && (
+                <Meta
+                  label={t("task.scheduledFor")}
+                  value={t(task.repeat_daily ? "task.scheduledDaily" : "task.scheduledOnce", { when: dateTime(task.start_at) })}
+                  wide
+                />
+              )}
+              {task.after && (
+                <div className="min-w-0">
+                  <dt className="text-muted-fg text-xs">{t("task.after")}</dt>
+                  <dd className="mt-0.5 truncate text-sm">
+                    <Link to="/tasks/$taskId" params={{ taskId: task.after }} search={(s) => s} className="font-mono text-xs">
+                      {shortId(task.after)}
+                    </Link>
+                    {task.status === "queued" && <span className="text-muted-fg ms-2 text-xs">{t("task.afterWaiting")}</span>}
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            <TaskTree task={task} tasks={tree} />
+            <TaskLabels task={task} />
+            <TaskCriteria task={task} />
+            <TaskNotes task={task} />
+          </div>
+        </aside>
+      )}
     </section>
   );
 }
 
-function Composer({
+/** Ações menos usadas de uma tarefa encerrada, num menu só; os diálogos ficam fora dele. */
+function MoreActions({ task, compareWith, subtasks }: { task: Task; compareWith: Task[]; subtasks: number }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const exportTask = useTaskExport(task);
+  const openInEditor = useOpenInEditor({ task: task.id });
+  const [comment] = useState(() => createDialogController());
+  const [remove] = useState(newDeleteController);
+  return (
+    <>
+      <Menu>
+        <MenuTrigger>
+          <EllipsisIcon aria-hidden /> {t("task.more")}
+        </MenuTrigger>
+        <MenuContent className="min-w-60">
+          <MenuItem onSelect={() => runCommand("delegate", task)}>
+            <PencilLineIcon aria-hidden className="size-3.5" /> {t("task.editRetry")}
+          </MenuItem>
+          {compareWith.length > 0 && (
+            <MenuItem
+              onSelect={() =>
+                void navigate({
+                  to: "/compare",
+                  search: { ids: [task.id, ...compareWith.map((c) => c.id)].slice(0, MAX_COMPARE).join(",") },
+                })
+              }
+            >
+              <ColumnsIcon aria-hidden className="size-3.5" /> {t("compare.open")}
+            </MenuItem>
+          )}
+          {task.source && (
+            <MenuItem onSelect={() => comment.open()}>
+              <MessageSquareReplyIcon aria-hidden className="size-3.5" /> {t(`sourceComment.open.${task.source.provider}`)}
+            </MenuItem>
+          )}
+          <MenuItem onSelect={() => void openInEditor()}>
+            <CodeIcon aria-hidden className="size-3.5" /> {t("editor.open")}
+          </MenuItem>
+          <MenuSub>
+            <MenuSubTrigger>
+              <FileTextIcon aria-hidden className="size-3.5" /> {t("export.menu")}
+            </MenuSubTrigger>
+            <MenuSubContent className="min-w-56">
+              {EXPORT_ITEMS.map(({ action, label, icon: Icon }) => (
+                <MenuItem key={action} onSelect={() => void exportTask(action)}>
+                  <Icon aria-hidden className="size-3.5" /> {t(label)}
+                </MenuItem>
+              ))}
+            </MenuSubContent>
+          </MenuSub>
+          <MenuSeparator />
+          <MenuItem onSelect={() => remove.open()} className="text-failed">
+            <Trash2Icon aria-hidden className="size-3.5" /> {t("task.delete")}
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+      {task.source && <SourceCommentDialog task={task} controller={comment} />}
+      <DeleteTaskDialog task={task} subtasks={subtasks} controller={remove} />
+    </>
+  );
+}
+
+/** Chat do painel aberto como tarefa: avisa que ele está fora do quadro e oferece trazê-lo. */
+function ChatBadge({ task }: { task: Task }) {
+  const { t } = useTranslation();
+  const promote = usePromoteChat();
+  return (
+    <span className="text-muted-fg flex items-center gap-2 text-xs">
+      <span className="border-line rounded-pill border px-2 py-0.5">{t("task.chatBadge")}</span>
+      <Button
+        disabled={promote.isPending}
+        title={t("panel.promoteHint")}
+        onClick={() =>
+          promote
+            .mutateAsync(task.id)
+            .then(() => toast.success(t("panel.promoted")))
+            .catch((e: Error) => toast.error(t("panel.promoteError"), { description: e.message }))
+        }
+        className="h-auto px-2 py-0.5 text-xs"
+      >
+        {t("panel.promote")}
+      </Button>
+    </span>
+  );
+}
+
+export function Composer({
   text,
   setText,
   inputRef,
@@ -475,21 +587,24 @@ function descendants(tree: Task[], id: string): Task[] {
   return direct.flatMap((task) => [task, ...descendants(tree, task.id)]);
 }
 
-function DeleteTaskButton({ task, subtasks }: { task: Task; subtasks: number }) {
+const newDeleteController = () => createAlertDialogController();
+
+function DeleteTaskDialog({ task, subtasks, controller }: {
+  task: Task;
+  subtasks: number;
+  controller: ReturnType<typeof newDeleteController>;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const remove = useDeleteTask();
   return (
-    <AlertDialog onOpenChange={(open, details) => {
+    <AlertDialog controller={controller} onOpenChange={(open, details) => {
       if (open || details.returnValue !== "confirm") return;
       remove
         .mutateAsync(task.id)
         .then(() => navigate({ to: "/", search: (s) => s }))
         .catch((e: Error) => toast.error(t("task.deleteError"), { description: e.message }));
     }}>
-      <AlertDialogTrigger className="text-failed">
-        <Trash2Icon /> {t("task.delete")}
-      </AlertDialogTrigger>
       <AlertDialogBackdrop />
       <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
         <AlertDialogTitle className="text-lg font-semibold">{t("task.deleteTitle")}</AlertDialogTitle>
@@ -503,26 +618,6 @@ function DeleteTaskButton({ task, subtasks }: { task: Task; subtasks: number }) 
         </div>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-/** Botão só com ícone que copia `text` e avisa por toast. */
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const { t } = useTranslation();
-  return (
-    <Button
-      aria-label={label}
-      title={label}
-      onClick={() =>
-        navigator.clipboard.writeText(text).then(
-          () => toast.success(t("task.copied")),
-          (e: unknown) => toast.error(t("task.copyError"), { description: e instanceof Error ? e.message : undefined }),
-        )
-      }
-      className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0.5 shadow-none"
-    >
-      <CopyIcon aria-hidden className="size-3.5" />
-    </Button>
   );
 }
 

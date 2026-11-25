@@ -96,6 +96,40 @@ struct Inner {
     limits: Limits,
     /// Vagas por projeto (ou pasta fora de projetos) quando `limits.max_running` existe.
     slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+    /// Tarefas do usuário que este reinício interrompeu e que podem continuar pela sessão.
+    interrupted: Mutex<Vec<Uuid>>,
+    /// Mensagens do barramento que algum ouvinte perdeu por ficar para trás.
+    bus_lagged: std::sync::atomic::AtomicU64,
+    /// Últimos limites de uso de cada agent (gravados em `settings`, chave `usage_limits`).
+    usage_limits: Mutex<HashMap<AgentKind, crate::model::AgentLimits>>,
+    /// `~/.codex` (ou `CODEX_HOME`), de onde vêm os limites do Codex. Vazio nos testes.
+    codex_home: OnceLock<PathBuf>,
+    /// Pastas de histórico das CLIs que o indexador de sessões lê. Vazio nos testes.
+    session_homes: OnceLock<crate::sessions::Homes>,
+    /// Uma passada do indexador por vez.
+    scan_lock: tokio::sync::Mutex<()>,
+}
+
+/// Chave em `settings` dos últimos limites de uso.
+const USAGE_LIMITS_KEY: &str = "usage_limits";
+/// Chave em `settings` dos preços definidos pelo usuário, por modelo (`ModelPrice`).
+const MODEL_PRICES_KEY: &str = "model_prices";
+
+/// Mensagem enviada à CLI ao continuar sozinho uma tarefa interrompida (a mesma do app).
+pub const RESUME_MESSAGE: &str = "A execução anterior foi interrompida (o orquestrador reiniciou). Continue de onde parou.";
+
+/// Retrato de [`Manager::health`].
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Health {
+    pub running: u64,
+    pub queued: u64,
+    /// Tarefas com um `Runner` vivo (rodando ou esperando vaga, horário ou dependência).
+    pub processes: usize,
+    /// Clientes ouvindo o barramento (WebSockets, webhook, esperas).
+    pub subscribers: usize,
+    /// Mensagens perdidas por ouvintes lentos desde a subida.
+    pub bus_lagged: u64,
+    pub db_bytes: Option<u64>,
 }
 
 /// Freios da delegação entre agents, por árvore (a tarefa do usuário e tudo o que saiu dela).
@@ -120,11 +154,14 @@ pub struct Limits {
     pub retry_delay_secs: u64,
     /// Apaga sozinho, uma vez por dia, as tarefas encerradas há mais destes dias (`AV_PRUNE_DAYS`).
     pub prune_days: Option<u32>,
+    /// Ao subir, continua sozinho as tarefas do usuário que o reinício interrompeu (`AV_RESUME_INTERRUPTED`).
+    #[serde(default)]
+    pub resume_interrupted: bool,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None, retry_delay_secs: 10, prune_days: None }
+        Self { max_depth: 2, max_active: 4, max_cost: None, max_running: None, max_daily_cost: None, retry_delay_secs: 10, prune_days: None, resume_interrupted: false }
     }
 }
 
@@ -142,6 +179,8 @@ impl Limits {
             max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
             retry_delay_secs: var("AV_RETRY_DELAY").unwrap_or(default.retry_delay_secs),
             prune_days: var::<u32>("AV_PRUNE_DAYS").filter(|d| *d > 0),
+            resume_interrupted: std::env::var("AV_RESUME_INTERRUPTED")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
         }
     }
 }
@@ -199,6 +238,7 @@ impl Manager {
         limits: Limits,
     ) -> anyhow::Result<Self> {
         // Processos de uma execução anterior do daemon morreram com ele.
+        let mut interrupted = Vec::new();
         for mut task in store.tasks_with_status(TaskStatus::Running)?
             .into_iter()
             .chain(store.tasks_with_status(TaskStatus::Queued)?)
@@ -210,12 +250,22 @@ impl Manager {
             task.summary = Some("interrompida: o daemon foi reiniciado".into());
             task.interrupted = task.session_id.is_some();
             store.save_task(&task)?;
+            if task.interrupted && task.parent_id.is_none() {
+                interrupted.push(task.id);
+            }
         }
         if store.mark_once("presets_seeded")? && store.list_presets()?.is_empty() {
             for preset in crate::presets::starter() {
                 store.save_preset(&preset)?;
             }
         }
+        let usage_limits = store
+            .setting(USAGE_LIMITS_KEY)?
+            .and_then(|data| serde_json::from_str::<Vec<crate::model::AgentLimits>>(&data).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|l| (l.agent, l))
+            .collect();
         let (bus, _) = broadcast::channel(4096);
         Ok(Self {
             inner: Arc::new(Inner {
@@ -233,6 +283,12 @@ impl Manager {
                 orchestration: OnceLock::new(),
                 limits,
                 slots: Mutex::new(HashMap::new()),
+                interrupted: Mutex::new(interrupted),
+                bus_lagged: Default::default(),
+                usage_limits: Mutex::new(usage_limits),
+                codex_home: OnceLock::new(),
+                session_homes: OnceLock::new(),
+                scan_lock: tokio::sync::Mutex::new(()),
             }),
         })
     }
@@ -241,7 +297,252 @@ impl Manager {
         let worktrees = std::env::var_os("AV_WORKTREES").map(PathBuf::from).unwrap_or_else(|| {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
-        Self::build(Store::open(db_path)?, env_binaries(), worktrees, Limits::from_env())
+        let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, Limits::from_env())?;
+        if let Some(homes) = crate::sessions::Homes::from_env() {
+            manager.set_codex_home(homes.codex.clone());
+            manager.set_session_homes(homes);
+        }
+        Ok(manager)
+    }
+
+    /// Pastas de histórico das CLIs que o indexador de sessões lê.
+    pub fn set_session_homes(&self, homes: crate::sessions::Homes) {
+        let _ = self.inner.session_homes.set(homes);
+    }
+
+    /// Lê o que as sessões locais dos projetos ganharam desde a última passada e atualiza os limites
+    /// do plano com o que elas registraram. Passadas simultâneas esperam a que está rodando.
+    pub async fn scan_sessions(&self) -> Result<crate::session_stats::ScanReport> {
+        let Some(homes) = self.inner.session_homes.get().cloned() else {
+            return Ok(Default::default());
+        };
+        let _guard = self.inner.scan_lock.lock().await;
+        let projects: Vec<String> = self.inner.store.list_projects()?.into_iter().map(|p| p.path).collect();
+        let mgr = self.clone();
+        let (report, readings) = tokio::task::spawn_blocking(move || {
+            let store = &mgr.inner.store;
+            let tasks = store.task_session_ids()?;
+            crate::session_stats::scan(store, &homes, projects, &tasks)
+        })
+        .await
+        .map_err(anyhow::Error::from)??;
+        for (agent, reading) in readings {
+            self.merge_limits(agent, reading);
+        }
+        Ok(report)
+    }
+
+    /// Limites lidos numa sessão: só valem se forem mais novos que os guardados, e trocam só as
+    /// janelas que trazem (o Claude grava na sessão só a janela que bloqueou).
+    fn merge_limits(&self, agent: AgentKind, reading: crate::session_stats::LimitReading) {
+        let merged = {
+            let map = self.inner.usage_limits.lock().unwrap();
+            let old = map.get(&agent);
+            if old.is_some_and(|old| old.updated_at >= reading.at) {
+                return;
+            }
+            let mut limits: Vec<_> = old
+                .map(|o| o.limits.iter().filter(|l| !reading.limits.iter().any(|n| n.window == l.window)).cloned().collect())
+                .unwrap_or_default();
+            limits.extend(reading.limits);
+            crate::model::AgentLimits { agent, limits, plan: reading.plan.or_else(|| old.and_then(|o| o.plan.clone())), updated_at: reading.at }
+        };
+        self.store_limits(merged);
+    }
+
+    /// Sessões com o arquivo mexido nos últimos `minutes` minutos.
+    pub fn active_sessions(&self, minutes: u32) -> Result<Vec<crate::session_stats::ActiveSession>> {
+        let since = Utc::now() - chrono::Duration::minutes(minutes.clamp(1, 24 * 60).into());
+        Ok(self.inner.store.recent_session_files(since.timestamp())?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API). O que a CLI gravou
+    /// vale como está; o resto é estimado pelo preço do modelo. Plano por assinatura (o Codex grava o
+    /// plano; para o Claude, ter limites de plano registrados) vira equivalente em API.
+    async fn session_cost(
+        &self,
+        prices: &mut HashMap<(AgentKind, String), Option<crate::model::ModelPrice>>,
+        agent: AgentKind,
+        model: &str,
+        tokens: &crate::model::TokenUsage,
+        cost: f64,
+        has_cost: bool,
+        plan: Option<&str>,
+    ) -> (Option<f64>, bool, Option<f64>) {
+        if has_cost {
+            return (Some(cost), false, None);
+        }
+        let key = (agent, model.to_owned());
+        let price = match prices.get(&key) {
+            Some(price) => *price,
+            None => {
+                let price = if model.is_empty() { None } else { self.model_price(agent, model).await };
+                prices.insert(key, price);
+                price
+            }
+        };
+        let Some(price) = price else { return (None, false, None) };
+        let usd = price.cost(tokens);
+        let subscription = plan.is_some()
+            || (agent == AgentKind::ClaudeCode && self.inner.usage_limits.lock().unwrap().contains_key(&AgentKind::ClaudeCode));
+        if subscription { (None, false, Some(usd)) } else { (Some(usd), true, None) }
+    }
+
+    /// Uso das sessões locais no mesmo formato do das tarefas (`source: session`).
+    pub async fn session_usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        let since = usage_since(days, tz);
+        let rows = self.inner.store.session_usage(since, tz)?;
+        let mut prices = HashMap::new();
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let (spent, _, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
+            out.push(UsageRow {
+                day: row.day,
+                agent: row.agent,
+                model: Some(row.model).filter(|m| !m.is_empty()),
+                cwd: row.cwd,
+                tasks: row.sessions,
+                failed: 0,
+                cost_usd: spent.unwrap_or(0.0),
+                duration_s: row.duration_s,
+                tokens_in: row.tokens.input,
+                tokens_out: row.tokens.output,
+                api_equivalent_usd: api.unwrap_or(0.0),
+                source: crate::model::UsageSource::Session,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Estatísticas das sessões já indexadas; `only` restringe a uma.
+    pub async fn session_stats(&self, only: Option<(AgentKind, &str)>) -> Result<Vec<crate::session_stats::SessionStats>> {
+        let rows = self.inner.store.session_stat_rows(only)?;
+        let mut prices = HashMap::new();
+        type Entry = (crate::session_stats::SessionStats, Vec<(String, u64)>);
+        let mut by_session: HashMap<(AgentKind, String), Entry> = HashMap::new();
+        for row in rows {
+            let (spent, estimated, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
+            let (stats, models) = by_session.entry((row.agent, row.id.clone())).or_insert_with(|| {
+                (
+                    crate::session_stats::SessionStats {
+                        agent: row.agent,
+                        id: row.id.clone(),
+                        models: Vec::new(),
+                        tokens: Default::default(),
+                        cost_usd: None,
+                        cost_estimated: false,
+                        api_equivalent_usd: None,
+                        plan: row.plan.clone(),
+                        messages: 0,
+                        tool_calls: 0,
+                        tool_errors: 0,
+                        first_at: None,
+                        last_at: None,
+                    },
+                    Vec::new(),
+                )
+            });
+            stats.tokens = stats.tokens + row.tokens;
+            if let Some(usd) = spent {
+                stats.cost_usd = Some(stats.cost_usd.unwrap_or(0.0) + usd);
+                stats.cost_estimated |= estimated;
+            }
+            if let Some(usd) = api {
+                stats.api_equivalent_usd = Some(stats.api_equivalent_usd.unwrap_or(0.0) + usd);
+            }
+            stats.messages += row.messages;
+            stats.tool_calls += row.tool_calls;
+            stats.tool_errors += row.tool_errors;
+            stats.first_at = match (stats.first_at, row.first_at) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) };
+            stats.last_at = match (stats.last_at, row.last_at) { (Some(a), Some(b)) => Some(a.max(b)), (a, b) => a.or(b) };
+            if !row.model.is_empty() {
+                models.push((row.model, row.tokens.input + row.tokens.output));
+            }
+        }
+        let mut list: Vec<_> = by_session
+            .into_values()
+            .map(|(mut stats, mut models)| {
+                models.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+                stats.models = models.into_iter().map(|(m, _)| m).collect();
+                stats
+            })
+            .collect();
+        list.sort_by_key(|s| std::cmp::Reverse(s.last_at));
+        Ok(list)
+    }
+
+    /// Pasta do Codex de onde ler os limites de uso das sessões das tarefas.
+    pub fn set_codex_home(&self, dir: PathBuf) {
+        let _ = self.inner.codex_home.set(dir);
+    }
+
+    /// Últimos limites de uso informados por cada agent.
+    pub fn usage_limits(&self) -> Vec<crate::model::AgentLimits> {
+        let mut list: Vec<_> = self.inner.usage_limits.lock().unwrap().values().cloned().collect();
+        list.sort_by_key(|l| l.agent.as_str());
+        list
+    }
+
+    /// Guarda os limites que um agent acabou de informar e avisa os clientes.
+    fn record_limits(&self, agent: AgentKind, limits: Vec<crate::model::UsageLimit>, plan: Option<String>) {
+        if limits.is_empty() {
+            return;
+        }
+        self.store_limits(crate::model::AgentLimits { agent, limits, plan, updated_at: Utc::now() });
+    }
+
+    fn store_limits(&self, entry: crate::model::AgentLimits) {
+        let agent = entry.agent;
+        let all: Vec<_> = {
+            let mut map = self.inner.usage_limits.lock().unwrap();
+            if map.get(&agent).is_some_and(|old| old.limits == entry.limits && old.plan == entry.plan) {
+                // Igual ao último: só a hora muda; não vale uma gravação a cada turno.
+                map.insert(agent, entry);
+                return;
+            }
+            map.insert(agent, entry.clone());
+            map.values().cloned().collect()
+        };
+        if let Err(e) = self.save_setting(USAGE_LIMITS_KEY, &all) {
+            tracing::warn!("falha ao gravar os limites de uso: {e:#}");
+        }
+        self.publish(BusMessage::LimitsUpdated(entry));
+    }
+
+    /// Preço por milhão de tokens de um modelo: o que o usuário definiu (chave `model_prices` em
+    /// `settings`), o catálogo do Oh My Pi e, para o Codex, a tabela embutida da OpenAI.
+    pub async fn model_price(&self, agent: AgentKind, model: &str) -> Option<crate::model::ModelPrice> {
+        let custom: HashMap<String, crate::model::ModelPrice> = self.load_setting(MODEL_PRICES_KEY).unwrap_or_default();
+        if let Some(price) = custom.get(model) {
+            return Some(*price);
+        }
+        let omp = self.models(AgentKind::Omp, false).await.ok();
+        match agent {
+            AgentKind::Codex => omp
+                .and_then(|omp| crate::catalog::codex_price_in(&omp, model))
+                .or_else(|| crate::catalog::builtin_openai_price(model)),
+            AgentKind::ClaudeCode => omp.and_then(|omp| crate::catalog::claude_price_in(&omp, model)),
+            // O Oh My Pi grava o custo; não precisa de preço.
+            AgentKind::Omp => None,
+        }
+    }
+
+    /// Limites, plano e modelo da sessão `thread_id` do Codex. Procura nas pastas de hoje e de ontem
+    /// e, numa sessão retomada, nas do dia em que ela começou (`started`), onde o Codex continua gravando.
+    fn codex_turn(&self, thread_id: &str, started: chrono::DateTime<Utc>) -> Option<crate::sessions::CodexTurn> {
+        let home = self.inner.codex_home.get()?;
+        let now = chrono::Local::now();
+        let started = started.with_timezone(&chrono::Local);
+        let mut days: Vec<String> = Vec::new();
+        for d in [now, now - chrono::Duration::days(1), started, started - chrono::Duration::days(1)] {
+            let day = d.format("%Y/%m/%d").to_string();
+            if !days.contains(&day) {
+                days.push(day);
+            }
+        }
+        crate::sessions::codex_turn(home, thread_id, &days)
     }
 
     /// Liga as ferramentas de orquestração: daqui em diante as tarefas que podem escrever
@@ -448,12 +749,8 @@ impl Manager {
 
     /// Uso dos últimos `days` dias (contando hoje) no fuso do cliente.
     pub fn usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
-        let days = days.clamp(1, 366);
-        let offset = chrono::Duration::minutes(tz_offset_minutes.clamp(-14 * 60, 14 * 60).into());
-        let local_today = (Utc::now() + offset).date_naive();
-        let start = local_today - chrono::Days::new(u64::from(days - 1));
-        let since = start.and_hms_opt(0, 0, 0).expect("meia-noite").and_utc() - offset;
-        Ok(self.inner.store.usage(since, tz_offset_minutes.clamp(-14 * 60, 14 * 60))?)
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        Ok(self.inner.store.usage(usage_since(days, tz), tz)?)
     }
 
     /// Contagem por status; `status` e `review` do filtro não se aplicam.
@@ -509,6 +806,7 @@ impl Manager {
                 .transpose()
                 .map_err(ManagerError::Invalid)?
                 .flatten(),
+            chat: filter.chat,
         })
     }
 
@@ -620,6 +918,50 @@ impl Manager {
         }
     }
 
+    /// Com `AV_RESUME_INTERRUPTED`, continua pela sessão da CLI as tarefas do usuário que o
+    /// reinício interrompeu (as subtarefas ficam a cargo de quem as delegou). Vale uma vez.
+    pub fn resume_interrupted(&self) -> usize {
+        if !self.inner.limits.resume_interrupted {
+            return 0;
+        }
+        let ids = std::mem::take(&mut *self.inner.interrupted.lock().unwrap());
+        let mut resumed = 0;
+        for id in ids {
+            match self.send_message(id, RESUME_MESSAGE.to_owned()) {
+                Ok(_) => resumed += 1,
+                Err(e) => tracing::warn!(task = %id, "não deu para continuar a tarefa interrompida: {e}"),
+            }
+        }
+        resumed
+    }
+
+    /// Último `seq` gravado de cada tarefa com `Runner` vivo, para um cliente que perdeu mensagens
+    /// do barramento buscar só os eventos que faltam.
+    pub fn active_seqs(&self) -> HashMap<Uuid, u64> {
+        let ids: Vec<Uuid> = self.inner.running.lock().unwrap().keys().copied().collect();
+        ids.into_iter()
+            .filter_map(|id| Some((id, self.inner.store.last_seq(id).ok()?)))
+            .collect()
+    }
+
+    /// Anota mensagens do barramento perdidas por um ouvinte lento (aparece em `health`).
+    pub fn note_bus_lag(&self, missed: u64) {
+        self.inner.bus_lagged.fetch_add(missed, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Números para saber se o daemon está saudável: tarefas ativas, ouvintes e banco.
+    pub fn health(&self) -> Health {
+        let counts = self.inner.store.task_counts(&StoreFilter::default()).unwrap_or_default();
+        Health {
+            running: counts.running,
+            queued: counts.queued,
+            processes: self.inner.running.lock().unwrap().len(),
+            subscribers: self.inner.bus.receiver_count(),
+            bus_lagged: self.inner.bus_lagged.load(std::sync::atomic::Ordering::Relaxed),
+            db_bytes: self.inner.store.size_bytes().ok(),
+        }
+    }
+
     /// Religa as tarefas agendadas que esperavam quando o daemon parou.
     pub fn resume_scheduled(&self) -> Result<usize> {
         let mut resumed = 0;
@@ -662,6 +1004,17 @@ impl Manager {
         }
         self.inner.store.save_task(&task)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
+        Ok(task)
+    }
+
+    /// Tira a conversa do painel e a põe no quadro e nas listas como uma tarefa comum.
+    pub fn promote_chat(&self, id: Uuid) -> Result<Task> {
+        let mut task = self.get_task(id)?;
+        if task.spec.chat {
+            task.spec.chat = false;
+            self.inner.store.save_task(&task)?;
+            self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
         Ok(task)
     }
 
@@ -768,6 +1121,7 @@ impl Manager {
             review_with: None,
             criteria: Vec::new(),
             timeout_secs: None,
+            chat: false,
         };
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
@@ -1222,6 +1576,7 @@ impl Manager {
             review_with: None,
             criteria: Vec::new(),
             timeout_secs: None,
+            chat: false,
         })
     }
 
@@ -1488,6 +1843,7 @@ impl Manager {
             review_with: None,
             criteria: Vec::new(),
             timeout_secs: None,
+            chat: false,
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
@@ -1813,6 +2169,8 @@ impl Manager {
             exit_code: None,
             session_id: resume,
             cost_usd: None,
+            cost_estimated: false,
+            api_equivalent_usd: None,
             summary: None,
             retry_of,
             turns: 1,
@@ -1848,6 +2206,10 @@ impl Manager {
             task: task.clone(),
             seq,
             turn,
+            pending: Vec::new(),
+            batching: false,
+            turn_tokens: None,
+            turn_cost: None,
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
@@ -1983,6 +2345,25 @@ struct Runner {
     task: Task,
     seq: u64,
     turn: Turn,
+    /// Eventos ainda não gravados; com `batching`, `emit` junta em vez de gravar um por um.
+    pending: Vec<TaskEvent>,
+    batching: bool,
+    /// Tokens e custo que a CLI informou neste turno (para estimar o custo de quem não informa).
+    turn_tokens: Option<crate::model::TokenUsage>,
+    turn_cost: Option<f64>,
+}
+
+/// Linhas da CLI já disponíveis que entram numa mesma transação.
+const EVENT_BATCH: usize = 64;
+
+/// O resultado do future se ele já estiver pronto, sem esperar.
+async fn ready_now<F: std::future::Future>(fut: F) -> Option<F::Output> {
+    let mut fut = std::pin::pin!(fut);
+    std::future::poll_fn(|cx| std::task::Poll::Ready(match fut.as_mut().poll(cx) {
+        std::task::Poll::Ready(v) => Some(v),
+        std::task::Poll::Pending => None,
+    }))
+    .await
 }
 
 impl Runner {
@@ -2087,6 +2468,9 @@ impl Runner {
         let outcome = self.execute(program, &mut cancel).await;
         self.mgr.inner.running.lock().unwrap().remove(&id);
         self.mgr.inner.activity.lock().unwrap().remove(&id);
+        if self.task.spec.agent == AgentKind::Codex {
+            self.finish_codex_turn().await;
+        }
 
         let (status, exit_code, failure) = match outcome {
             Ok(o) => o,
@@ -2119,6 +2503,38 @@ impl Runner {
         if status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1 {
             self.mgr.schedule_auto_retry(&self.task);
         }
+    }
+
+    /// O Codex não manda limites nem custo no stream: os limites, o plano e o modelo vêm da sessão
+    /// que ele grava, e o custo é estimado pelos tokens do turno. Num plano por assinatura, a estimativa
+    /// vai para `api_equivalent_usd` e não conta como gasto.
+    async fn finish_codex_turn(&mut self) {
+        let tokens = self.turn_tokens.take();
+        let reported = self.turn_cost.take().is_some();
+        let info = match self.task.session_id.clone() {
+            Some(thread) => {
+                let mgr = self.mgr.clone();
+                let started = self.task.created_at;
+                tokio::task::spawn_blocking(move || mgr.codex_turn(&thread, started)).await.ok().flatten()
+            }
+            None => None,
+        }
+        .unwrap_or_default();
+        if let Some(limits) = info.limits {
+            self.mgr.record_limits(AgentKind::Codex, limits, info.plan.clone());
+        }
+        let Some(tokens) = tokens.filter(|_| !reported) else { return };
+        let model = self.task.spec.model.clone().filter(|m| !m.trim().is_empty()).or(info.model);
+        let Some(model) = model else { return };
+        let Some(price) = self.mgr.model_price(AgentKind::Codex, &model).await else { return };
+        let usd = price.cost(&tokens);
+        if info.plan.is_some() {
+            self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + usd);
+        } else {
+            self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + usd);
+            self.task.cost_estimated = true;
+        }
+        self.save();
     }
 
     /// Espera `dep` concluir. `Err` com o motivo se ela falhar, sumir ou esta for cancelada.
@@ -2214,11 +2630,32 @@ impl Runner {
                 }
                 line = stdout.next_line(), if out_open => match line? {
                     Some(line) => {
-                        for ev in adapters::parse_line(agent, &line, &mut state) {
-                            if let EventKind::Result { is_error, .. } = &ev {
-                                result_error = Some(*is_error);
+                        // Sob carga a CLI manda várias linhas de uma vez: grava todas numa transação.
+                        self.batching = true;
+                        let mut next = Some(line);
+                        let mut taken = 0;
+                        let mut failed = None;
+                        while let Some(line) = next.take() {
+                            for ev in adapters::parse_line(agent, &line, &mut state) {
+                                if let EventKind::Result { is_error, .. } = &ev {
+                                    result_error = Some(*is_error);
+                                }
+                                self.emit(ev);
                             }
-                            self.emit(ev);
+                            taken += 1;
+                            if taken < EVENT_BATCH {
+                                match ready_now(stdout.next_line()).await {
+                                    Some(Ok(Some(line))) => next = Some(line),
+                                    Some(Ok(None)) => out_open = false,
+                                    Some(Err(e)) => failed = Some(e),
+                                    None => {}
+                                }
+                            }
+                        }
+                        self.batching = false;
+                        self.flush_events();
+                        if let Some(e) = failed {
+                            return Err(e.into());
                         }
                     }
                     None => out_open = false,
@@ -2255,6 +2692,10 @@ impl Runner {
     }
 
     fn emit(&mut self, kind: EventKind) {
+        if let EventKind::RateLimit { limits } = kind {
+            self.mgr.record_limits(self.task.spec.agent, limits, None);
+            return;
+        }
         if let Some(at) = self.mgr.inner.activity.lock().unwrap().get_mut(&self.task.id) {
             *at = Utc::now();
         }
@@ -2265,12 +2706,18 @@ impl Runner {
                 changed = true;
             }
             EventKind::Result { text, cost_usd, tokens, .. } => {
+                if let Some(turn) = tokens {
+                    self.turn_tokens = Some(self.turn_tokens.unwrap_or_default() + *turn);
+                }
+                if let Some(c) = cost_usd {
+                    self.turn_cost = Some(self.turn_cost.unwrap_or(0.0) + c);
+                }
                 if let Some(t) = text {
                     self.task.summary = Some(t.clone());
                 }
                 if let Some(turn) = tokens {
                     let sum = self.task.tokens.unwrap_or_default();
-                    self.task.tokens = Some(crate::model::TokenUsage { input: sum.input + turn.input, output: sum.output + turn.output });
+                    self.task.tokens = Some(sum + *turn);
                 }
                 // Cada turno é um processo novo e reporta o próprio custo.
                 if let Some(c) = cost_usd {
@@ -2282,18 +2729,31 @@ impl Runner {
         }
 
         self.seq += 1;
-        let event = TaskEvent {
+        self.pending.push(TaskEvent {
             task_id: self.task.id,
             seq: self.seq,
             ts: Utc::now(),
             kind,
-        };
-        if let Err(e) = self.mgr.inner.store.append_event(&event) {
-            tracing::error!(task = %self.task.id, "falha ao gravar evento: {e:#}");
-        }
-        self.mgr.publish(BusMessage::TaskEvent(event));
+        });
         if changed {
             self.save();
+        } else if !self.batching {
+            self.flush_events();
+        }
+    }
+
+    /// Grava os eventos pendentes numa transação e só então avisa os clientes, para quem buscar
+    /// `events?after=` ao receber o aviso já achar o evento no banco.
+    fn flush_events(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let events = std::mem::take(&mut self.pending);
+        if let Err(e) = self.mgr.inner.store.append_events(&events) {
+            tracing::error!(task = %self.task.id, "falha ao gravar {} evento(s): {e:#}", events.len());
+        }
+        for event in events {
+            self.mgr.publish(BusMessage::TaskEvent(event));
         }
     }
 
@@ -2334,11 +2794,13 @@ impl Runner {
     }
 
     fn save(&mut self) {
+        self.flush_events();
         // Fixar e anotar acontecem por fora enquanto a tarefa roda: preserva o que está gravado.
         if let Ok(Some(stored)) = self.mgr.inner.store.get_task(self.task.id) {
             self.task.pinned = stored.pinned;
             self.task.notes = stored.notes;
             self.task.labels = stored.labels;
+            self.task.spec.chat = stored.spec.chat;
         }
         if let Err(e) = self.mgr.inner.store.save_task(&self.task) {
             tracing::error!(task = %self.task.id, "falha ao gravar tarefa: {e:#}");
@@ -2407,6 +2869,15 @@ async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> std::result::Result<T, GitError> + Send + 'static,
 ) -> Result<T> {
     Ok(tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)??)
+}
+
+/// Início (UTC) do período de `days` dias locais, contando o de hoje, no fuso `tz` (minutos).
+fn usage_since(days: u32, tz: i32) -> chrono::DateTime<Utc> {
+    let days = days.clamp(1, 366);
+    let offset = chrono::Duration::minutes(tz.into());
+    let local_today = (Utc::now() + offset).date_naive();
+    let start = local_today - chrono::Days::new(u64::from(days - 1));
+    start.and_hms_opt(0, 0, 0).expect("meia-noite").and_utc() - offset
 }
 
 fn env_binaries() -> HashMap<AgentKind, PathBuf> {

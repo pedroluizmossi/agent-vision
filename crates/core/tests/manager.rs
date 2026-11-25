@@ -48,6 +48,7 @@ fn spec() -> TaskSpec {
         review_with: None,
         criteria: Vec::new(),
         timeout_secs: None,
+        chat: false,
     }
 }
 
@@ -1627,11 +1628,11 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","usage
     let mgr = manager(bin);
     let task = mgr.submit(spec()).unwrap();
     let first = wait_terminal(&mgr, task.id).await;
-    assert_eq!(first.tokens, Some(av_core::TokenUsage { input: 150, output: 20 }));
+    assert_eq!(first.tokens, Some(av_core::TokenUsage { input: 150, output: 20, cached: 50, cache_write: 0 }));
     mgr.send_message(task.id, "de novo".into()).unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
     let second = wait_terminal(&mgr, task.id).await;
-    assert_eq!(second.tokens, Some(av_core::TokenUsage { input: 300, output: 40 }));
+    assert_eq!(second.tokens, Some(av_core::TokenUsage { input: 300, output: 40, cached: 100, cache_write: 0 }));
 }
 
 #[tokio::test]
@@ -1989,4 +1990,308 @@ async fn pacote_leva_regras_de_etiqueta_e_favoritos_sem_repetir() {
     let old: av_core::bundle::Bundle = serde_json::from_str(r#"{"version":1}"#).unwrap();
     assert!(old.label_rules.is_empty() && old.favorite_prompts.is_empty());
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn com_a_opcao_ligada_a_tarefa_interrompida_continua_sozinha_na_subida() {
+    let store = Store::in_memory().unwrap();
+    let interrupted = |parent: Option<Uuid>| -> av_core::Task {
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "longa", "cwd": std::env::temp_dir(), "status": "running",
+            "created_at": chrono::Utc::now().to_rfc3339(), "started_at": chrono::Utc::now().to_rfc3339(), "finished_at": null,
+            "exit_code": null, "session_id": "sess-x", "cost_usd": null, "summary": null, "retry_of": null, "parent_id": parent
+        }))
+        .unwrap()
+    };
+    let root = interrupted(None);
+    let child = interrupted(Some(root.id));
+    store.save_task(&root).unwrap();
+    store.save_task(&child).unwrap();
+    let bin = fake_claude(
+        r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"retomado: $prompt\"}""#,
+    );
+    let limits = av_core::Limits { resume_interrupted: true, ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(store, HashMap::from([(AgentKind::ClaudeCode, bin)]), limits).unwrap();
+
+    // Só a tarefa do usuário: a subtarefa fica para quem a delegou.
+    assert_eq!(mgr.resume_interrupted(), 1);
+    let done = wait_terminal(&mgr, root.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.summary, Some(format!("retomado: {}", av_core::RESUME_MESSAGE)));
+    assert_eq!(mgr.get_task(child.id).unwrap().status, TaskStatus::Failed);
+    // Vale uma vez por subida.
+    assert_eq!(mgr.resume_interrupted(), 0);
+}
+
+#[tokio::test]
+async fn sem_a_opcao_a_tarefa_interrompida_espera_o_usuario() {
+    let store = Store::in_memory().unwrap();
+    let running: av_core::Task = serde_json::from_value(serde_json::json!({
+        "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "longa", "cwd": std::env::temp_dir(), "status": "running",
+        "created_at": chrono::Utc::now().to_rfc3339(), "started_at": chrono::Utc::now().to_rfc3339(), "finished_at": null,
+        "exit_code": null, "session_id": "sess-x", "cost_usd": null, "summary": null, "retry_of": null
+    }))
+    .unwrap();
+    store.save_task(&running).unwrap();
+    let mgr = manager_with_store(store, fake_claude("true"));
+    assert_eq!(mgr.resume_interrupted(), 0);
+    assert_eq!(mgr.get_task(running.id).unwrap().status, TaskStatus::Failed);
+}
+
+#[tokio::test]
+async fn rajada_de_linhas_grava_todos_os_eventos_em_ordem_e_avisa_cada_um() {
+    let bin = fake_claude(
+        r#"read prompt
+i=1
+while [ $i -le 300 ]; do
+  echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"linha $i\"}]}}"
+  i=$((i+1))
+done
+echo '{"type":"result","subtype":"success","is_error":false,"result":"fim"}'"#,
+    );
+    let mgr = manager(bin);
+    let mut rx = mgr.subscribe();
+    let task = mgr.submit(spec()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+
+    let events = mgr.events(task.id, None).unwrap();
+    let seqs: Vec<u64> = events.iter().map(|e| e.seq).collect();
+    assert_eq!(seqs, (1..=events.len() as u64).collect::<Vec<_>>());
+    let texts: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::Message { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts.len(), 300);
+    assert_eq!((texts[0], texts[299]), ("linha 1", "linha 300"));
+
+    // Cada evento gravado também passou pelo barramento, na mesma ordem.
+    let mut announced = Vec::new();
+    while let Ok(msg) = rx.try_recv() {
+        if let BusMessage::TaskEvent(e) = msg && e.task_id == task.id {
+            announced.push(e.seq);
+        }
+    }
+    assert_eq!(announced, seqs);
+}
+
+#[tokio::test]
+async fn chat_do_painel_fica_fora_do_filtro_comum_ate_virar_tarefa() {
+    let mgr = manager(fake_claude(
+        r#"read prompt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"oi"}'"#,
+    ));
+    let chat = mgr.submit(TaskSpec { chat: true, ..spec() }).unwrap();
+    let normal = mgr.submit(spec()).unwrap();
+    assert!(wait_terminal(&mgr, chat.id).await.spec.chat);
+    wait_terminal(&mgr, normal.id).await;
+
+    let ids = |chat: Option<bool>| {
+        mgr.list_tasks(50, None, &TaskFilter { chat, ..all() }).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(Some(false)), vec![normal.id]);
+    assert_eq!(ids(Some(true)), vec![chat.id]);
+    assert_eq!(ids(None).len(), 2);
+
+    // Virar tarefa põe a conversa nas listas e avisa os clientes.
+    let mut rx = mgr.subscribe();
+    assert!(!mgr.promote_chat(chat.id).unwrap().spec.chat);
+    assert!(matches!(rx.recv().await, Ok(BusMessage::TaskUpdated(t)) if t.id == chat.id && !t.spec.chat));
+    assert_eq!(ids(Some(false)).len(), 2);
+}
+
+#[tokio::test]
+async fn limites_de_uso_do_claude_e_do_codex_ficam_guardados_fora_do_log() {
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-1","model":"fake"}'
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.85,"resetsAt":1795584600,"status":"allowed_warning"}}}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let codex_dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&codex_dir).unwrap();
+    let codex = codex_dir.join("codex");
+    std::fs::write(
+        &codex,
+        "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1000000,\"cached_input_tokens\":800000,\"output_tokens\":100000}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let home = codex_dir.join("home");
+    let day = home.join("sessions").join(chrono::Local::now().format("%Y/%m/%d").to_string());
+    std::fs::create_dir_all(&day).unwrap();
+    std::fs::write(
+        day.join("rollout-2026-11-24T00-00-00-thread-1.jsonl"),
+        concat!(
+            r#"{"type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#,
+            "\n",
+            r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":40.0,"window_minutes":300,"resets_at":1795504593},"plan_type":"plus"}}}"#,
+        ),
+    )
+    .unwrap();
+
+    // Sem o Oh My Pi, o preço do gpt-6.2-sol vem da tabela embutida.
+    let bins = HashMap::from([
+        (AgentKind::ClaudeCode, claude),
+        (AgentKind::Codex, codex),
+        (AgentKind::Omp, PathBuf::from("/nao/existe/omp")),
+    ]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    mgr.set_codex_home(home);
+    let mut rx = mgr.subscribe();
+
+    let task = mgr.submit(spec()).unwrap();
+    assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Completed);
+    let events = mgr.events(task.id, None).unwrap();
+    assert!(!events.iter().any(|e| matches!(e.kind, EventKind::RateLimit { .. })));
+
+    // Plano por assinatura: a estimativa (gpt-6.2-sol: 0,4 + 0,08 + 1,0) não vira gasto.
+    let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.cost_usd, None);
+    assert!((done.api_equivalent_usd.unwrap() - 1.48).abs() < 1e-9);
+    assert_eq!(done.tokens.unwrap().cached, 800_000);
+
+    let limits = mgr.usage_limits();
+    assert_eq!(limits.len(), 2);
+    let claude = limits.iter().find(|l| l.agent == AgentKind::ClaudeCode).unwrap();
+    assert_eq!(claude.limits[0].used_percent, Some(85.0));
+    assert_eq!(claude.limits[0].status, av_core::LimitStatus::Warning);
+    let codex = limits.iter().find(|l| l.agent == AgentKind::Codex).unwrap();
+    assert_eq!((codex.limits[0].window.as_str(), codex.limits[0].used_percent), ("five_hour", Some(40.0)));
+    assert_eq!(codex.plan.as_deref(), Some("plus"));
+
+    let mut updates = 0;
+    while let Ok(msg) = rx.try_recv() {
+        if matches!(msg, BusMessage::LimitsUpdated(_)) {
+            updates += 1;
+        }
+    }
+    assert_eq!(updates, 2);
+}
+
+#[tokio::test]
+async fn codex_com_chave_de_api_tem_custo_estimado_pelo_preco_do_modelo() {
+    let dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let codex = dir.join("codex");
+    std::fs::write(
+        &codex,
+        "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"thread-api\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2000000,\"cached_input_tokens\":0,\"output_tokens\":0}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Codex, codex), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))])).unwrap();
+    // Sem sessão para ler (nem plano): o preço vem do que o usuário definiu para o modelo escolhido.
+    mgr.save_setting("model_prices", &serde_json::json!({"meu-modelo": {"input": 1.5, "output": 6.0}})).unwrap();
+
+    let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, model: Some("meu-modelo".into()), ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.cost_usd, Some(3.0));
+    assert!(done.cost_estimated);
+    assert_eq!(done.api_equivalent_usd, None);
+
+    // Modelo sem preço conhecido: sem estimativa.
+    let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, model: Some("sem-preco".into()), ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.cost_usd, None);
+    assert!(!done.cost_estimated);
+}
+
+#[tokio::test]
+async fn indexador_de_sessoes_soma_o_uso_aos_poucos_e_deixa_de_fora_as_das_tarefas() {
+    use std::io::Write;
+
+    let root = std::env::temp_dir().join(format!("av-sessions-{}", Uuid::new_v4()));
+    let project_dir = root.join("proj");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project_dir = project_dir.canonicalize().unwrap();
+    let project = project_dir.display().to_string();
+    let homes = av_core::sessions::Homes { claude: root.join("claude"), codex: root.join("codex"), omp: root.join("omp") };
+
+    // Claude: uma sessão do usuário e uma de tarefa do av (mesmo id da sessão da tarefa).
+    let encoded: String = project.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let claude_dir = homes.claude.join("projects").join(&encoded);
+    std::fs::create_dir_all(&claude_dir).unwrap();
+    let claude_line = |id: &str, msg: &str, ts: &str| {
+        format!(r#"{{"type":"assistant","sessionId":"{id}","cwd":"{project}","timestamp":"{ts}","message":{{"id":"{msg}","model":"claude-opus-5-5","content":[{{"type":"tool_use","id":"t","name":"Bash","input":{{}}}}],"usage":{{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":5}}}}}}"#)
+    };
+    let user_session = claude_dir.join("sess-user.jsonl");
+    std::fs::write(&user_session, format!(
+        "{}\n{}\n",
+        format_args!(r#"{{"type":"user","sessionId":"sess-user","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z","message":{{"content":"oi"}}}}"#),
+        claude_line("sess-user", "m1", "2026-11-24T10:00:01Z"),
+    )).unwrap();
+    std::fs::write(claude_dir.join("sess-task.jsonl"), format!(
+        "{}\n{}\n",
+        format_args!(r#"{{"type":"user","sessionId":"sess-task","cwd":"{project}","timestamp":"2026-11-24T10:00:00Z","message":{{"content":"tarefa"}}}}"#),
+        claude_line("sess-task", "m9", "2026-11-24T10:00:01Z"),
+    )).unwrap();
+
+    // Codex: plano por assinatura e limites mais novos que nada.
+    let codex_day = homes.codex.join("sessions/2026/11/24");
+    std::fs::create_dir_all(&codex_day).unwrap();
+    std::fs::write(codex_day.join("rollout-2026-11-24T10-00-00-cx-1.jsonl"), [
+        format!(r#"{{"timestamp":"2026-11-24T10:00:00Z","type":"session_meta","payload":{{"id":"cx-1","cwd":"{project}"}}}}"#),
+        r#"{"timestamp":"2026-11-24T10:00:01Z","type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#.to_owned(),
+        r#"{"timestamp":"2026-11-24T10:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000000,"cached_input_tokens":800000,"output_tokens":100000}},"rate_limits":{"primary":{"used_percent":55.0,"window_minutes":300,"resets_at":1795504593},"plan_type":"plus"}}}"#.to_owned(),
+        String::new(),
+    ].join("\n")).unwrap();
+
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-task","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let bins = HashMap::from([(AgentKind::ClaudeCode, claude), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    mgr.set_session_homes(homes.clone());
+    mgr.add_project(&project, None).unwrap();
+    let task = mgr.submit(TaskSpec { cwd: project.clone(), ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+
+    let report = mgr.scan_sessions().await.unwrap();
+    assert_eq!(report.files, 3);
+    let stats = mgr.session_stats(None).await.unwrap();
+    assert_eq!(stats.len(), 2, "a sessão da tarefa fica de fora: {stats:?}");
+    let user = stats.iter().find(|s| s.id == "sess-user").unwrap();
+    assert_eq!((user.messages, user.tool_calls), (1, 1));
+    assert_eq!(user.tokens.cached, 90);
+    assert_eq!(user.models, ["claude-opus-5-5"]);
+    // Sem o Oh My Pi não há preço do Claude.
+    assert_eq!((user.cost_usd, user.api_equivalent_usd), (None, None));
+    let codex = stats.iter().find(|s| s.id == "cx-1").unwrap();
+    assert_eq!(codex.plan.as_deref(), Some("plus"));
+    assert_eq!(codex.cost_usd, None);
+    assert!((codex.api_equivalent_usd.unwrap() - 1.48).abs() < 1e-9);
+    let limits = mgr.usage_limits();
+    let codex_limits = limits.iter().find(|l| l.agent == AgentKind::Codex).unwrap();
+    assert_eq!(codex_limits.plan.as_deref(), Some("plus"));
+    assert_eq!(codex_limits.limits[0].used_percent, Some(55.0));
+
+    // Sem mudança no arquivo, a passada não lê nada; com uma linha nova, soma só ela.
+    assert_eq!(mgr.scan_sessions().await.unwrap().updated, 0);
+    let mut file = std::fs::OpenOptions::new().append(true).open(&user_session).unwrap();
+    writeln!(file, "{}", claude_line("sess-user", "m2", "2026-11-24T12:00:00Z")).unwrap();
+    file.write_all(br#"{"type":"assistant","sessionId":"sess-user","timestamp":"2026-11-24T12:00:01Z","message":{"id":"m3""#).unwrap();
+    drop(file);
+    assert_eq!(mgr.scan_sessions().await.unwrap().updated, 1);
+    let user = mgr.session_stats(Some((AgentKind::ClaudeCode, "sess-user"))).await.unwrap().remove(0);
+    assert_eq!(user.messages, 2, "a linha incompleta espera a próxima passada");
+    assert_eq!(user.tokens.input, 200);
+
+    let usage = mgr.session_usage(3650, 0).await.unwrap();
+    assert!(usage.iter().all(|row| row.source == av_core::UsageSource::Session));
+    assert_eq!(usage.iter().filter(|r| r.agent == AgentKind::ClaudeCode).map(|r| r.tokens_in).sum::<u64>(), 200);
+    assert!(usage.iter().any(|r| r.agent == AgentKind::Codex && (r.api_equivalent_usd - 1.48).abs() < 1e-9));
+
+    let active = mgr.active_sessions(5).unwrap();
+    assert!(active.iter().any(|s| s.id == "sess-user"));
+    assert!(!active.iter().any(|s| s.id == "sess-task"));
+    std::fs::remove_dir_all(root).ok();
 }

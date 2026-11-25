@@ -40,6 +40,8 @@ export interface TaskSpec {
   review_with?: string | null;
   /** Critérios de aceite: vão para as instruções do agent e para a revisão automática. */
   criteria?: string[];
+  /** Conversa do painel inferior: fica fora do quadro e das listas até virar tarefa. */
+  chat?: boolean;
 }
 
 export type IntegrationProvider = "github" | "azure_devops";
@@ -168,6 +170,10 @@ export interface Task extends TaskSpec {
   exit_code: number | null;
   session_id: string | null;
   cost_usd: number | null;
+  /** `cost_usd` foi calculado pelos tokens (o Codex não informa custo). */
+  cost_estimated?: boolean;
+  /** Quanto os turnos feitos num plano por assinatura custariam pela API; não é gasto. */
+  api_equivalent_usd?: number | null;
   summary: string | null;
   retry_of: string | null;
   turns: number;
@@ -179,7 +185,7 @@ export interface Task extends TaskSpec {
   /** Causa provável da falha, lida nos erros da CLI. */
   failure?: FailureKind | null;
   /** Tokens somados dos turnos, quando a CLI informa. */
-  tokens?: { input: number; output: number } | null;
+  tokens?: { input: number; output: number; cached?: number; cache_write?: number } | null;
   /** Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão. */
   interrupted?: boolean;
   /** Por que a tarefa na fila ainda não começou (espelha `WaitReason`). */
@@ -233,7 +239,9 @@ export type BusMessage =
   | { kind: "projects_changed" }
   | { kind: "presets_changed" }
   | { kind: "templates_changed" }
-  | { kind: "resync" };
+  | { kind: "limits_updated"; data: AgentLimits }
+  /** O cliente perdeu mensagens; `seqs` traz o último evento gravado de cada tarefa ativa. */
+  | { kind: "resync"; data?: { seqs: Record<string, number> } };
 
 export interface Project {
   id: string;
@@ -275,6 +283,8 @@ export interface TaskFilter {
   since?: string;
   /** Só tarefas com esta etiqueta. */
   label?: string;
+  /** Chats do painel: `true` só eles, `"all"` junto com as tarefas. Ausente: ficam de fora. */
+  chat?: boolean | "all";
 }
 
 function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
@@ -294,6 +304,15 @@ export interface ModelInfo {
   /** Níveis de esforço aceitos, do menor ao maior. Vazio: a CLI não informou. */
   efforts: string[];
   default_effort: string | null;
+  /** Preço em dólares por milhão de tokens, quando a CLI informa. */
+  price?: ModelPrice | null;
+}
+
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cached?: number | null;
+  cache_write?: number | null;
 }
 
 export interface GitCommit {
@@ -352,11 +371,46 @@ export interface SystemInfo {
   worktrees: string;
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;
-  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number; prune_days?: number | null };
+  limits: { max_depth: number; max_active: number; max_cost: number | null; max_running: number | null; max_daily_cost?: number | null; retry_delay_secs?: number; prune_days?: number | null; resume_interrupted?: boolean };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
   spent_last_day?: number | null;
+  /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
+  session_scan_secs?: number;
+}
+
+/** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
+export interface DaemonHealth {
+  ok: boolean;
+  version: string;
+  uptime_secs?: number;
+  tasks?: { running: number; queued: number; processes: number } | null;
+  /** Clientes ouvindo o barramento (WebSockets, webhook, esperas). */
+  subscribers?: number | null;
+  /** Mensagens perdidas por ouvintes lentos desde a subida. */
+  bus_lagged?: number | null;
+  db_bytes?: number | null;
+  terminals?: number;
+}
+
+/** Estado real de `gh`/`az` (`GET /system/tools`). */
+export interface ToolCheck {
+  provider: IntegrationProvider;
+  binary: string;
+  /** `null`: não instalada. */
+  path: string | null;
+  version: string | null;
+  /** Conta logada; sem ela e com `error`, o login falhou. */
+  account: string | null;
+  /** Extensão azure-devops do `az`. */
+  extension: string | null;
+  error: string | null;
+}
+
+export interface SystemTools {
+  integrations: ToolCheck[];
+  editor: { command: string; path: string | null };
 }
 
 export interface AgentInfo {
@@ -368,7 +422,8 @@ export interface AgentInfo {
 }
 
 export interface TerminalTarget {
-  agent: AgentKind;
+  /** `null`: shell do usuário, só em pastas de projetos ou de tarefas. */
+  agent: AgentKind | null;
   cwd: string;
   session_id: string | null;
 }
@@ -390,6 +445,43 @@ export interface UsageRow {
   duration_s: number;
   tokens_in?: number;
   tokens_out?: number;
+  /** Plano por assinatura: quanto custaria pela API (não é gasto). */
+  api_equivalent_usd?: number | null;
+  /** Origem da linha; sem o campo, é `task`. Nas sessões, `tasks` conta as sessões ativas no dia. */
+  source?: "task" | "session";
+}
+
+/** De onde vêm as linhas de uso (`?source=`). */
+export type UsageSource = "tasks" | "sessions" | "all";
+
+/** Estatísticas de uma sessão local já indexada (`GET /sessions/stats`). */
+export interface SessionStats {
+  agent: AgentKind;
+  id: string;
+  /** Do mais usado ao menos usado. */
+  models: string[];
+  tokens: { input: number; output: number; cached?: number; cache_write?: number };
+  /** Gasto, estimado ou informado pela CLI. */
+  cost_usd: number | null;
+  /** Calculado pelos tokens. */
+  cost_estimated: boolean;
+  /** Plano por assinatura: quanto custaria pela API (não é gasto). */
+  api_equivalent_usd: number | null;
+  plan: string | null;
+  messages: number;
+  tool_calls: number;
+  tool_errors: number;
+  first_at: string | null;
+  last_at: string | null;
+}
+
+/** Sessão local cujo arquivo mudou há pouco (`GET /sessions/active`). */
+export interface ActiveSession {
+  agent: AgentKind;
+  id: string;
+  cwd: string | null;
+  title: string | null;
+  last_event_at: string;
 }
 
 /** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */
@@ -434,6 +526,27 @@ export interface PresetUsage {
   tasks: number;
   failed: number;
   cost_usd: number;
+}
+
+/** Espelha `LimitStatus`. */
+export type LimitStatus = "allowed" | "warning" | "rejected";
+
+/** Espelha `UsageLimit`: uma janela de limite do plano por assinatura. */
+export interface UsageLimit {
+  /** `five_hour`, `weekly` ou o nome que a CLI usar. */
+  window: string;
+  used_percent: number | null;
+  resets_at: string | null;
+  status: LimitStatus;
+}
+
+/** Espelha `AgentLimits`: últimos limites que um agent informou (`GET /limits`). */
+export interface AgentLimits {
+  agent: AgentKind;
+  limits: UsageLimit[];
+  /** Plano da assinatura, quando a CLI informa (`plus`, `pro`). */
+  plan?: string | null;
+  updated_at: string;
 }
 
 /** Espelha `TaskActivity`: último evento de uma tarefa com a CLI aberta. */
@@ -555,8 +668,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: init?.body ? { "Content-Type": "application/json" } : undefined,
   });
   if (!resp.ok) {
-    const body = await resp.json().catch(() => ({}));
-    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
+    const raw = await resp.text().catch(() => "");
+    let message: string | undefined;
+    try {
+      message = (JSON.parse(raw) as { error?: string }).error;
+    } catch {
+      message = raw.trim().slice(0, 300) || undefined;
+    }
+    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
   }
   const text = await resp.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -566,8 +686,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 async function exportTask(id: string, tools: boolean): Promise<string> {
   const resp = await fetch(`${BASE}/tasks/${id}/export?tools=${tools}`);
   if (!resp.ok) {
-    const body = await resp.json().catch(() => ({}));
-    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
+    const raw = await resp.text().catch(() => "");
+    let message: string | undefined;
+    try {
+      message = (JSON.parse(raw) as { error?: string }).error;
+    } catch {
+      message = raw.trim().slice(0, 300) || undefined;
+    }
+    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
   }
   return resp.text();
 }
@@ -576,8 +703,15 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
 async function taskPatch(id: string): Promise<string> {
   const resp = await fetch(`${BASE}/tasks/${id}/patch`);
   if (!resp.ok) {
-    const body = await resp.json().catch(() => ({}));
-    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
+    const raw = await resp.text().catch(() => "");
+    let message: string | undefined;
+    try {
+      message = (JSON.parse(raw) as { error?: string }).error;
+    } catch {
+      message = raw.trim().slice(0, 300) || undefined;
+    }
+    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
   }
   return resp.text();
 }
@@ -587,8 +721,15 @@ async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<strin
   const params = filterParams(filter, new URLSearchParams({ sep }));
   const resp = await fetch(`${BASE}/tasks/export.csv?${params}`);
   if (!resp.ok) {
-    const body = await resp.json().catch(() => ({}));
-    throw new ApiError(body.error ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
+    const raw = await resp.text().catch(() => "");
+    let message: string | undefined;
+    try {
+      message = (JSON.parse(raw) as { error?: string }).error;
+    } catch {
+      message = raw.trim().slice(0, 300) || undefined;
+    }
+    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
   }
   return resp.text();
 }
@@ -597,10 +738,12 @@ export const api = {
   exportTask,
   taskPatch,
   exportTasksCsv,
-  health: () => request<{ ok: boolean; version: string }>("/health"),
+  health: () => request<DaemonHealth>("/health"),
+  systemTools: () => request<SystemTools>("/system/tools"),
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),
   activity: () => request<TaskActivity[]>("/tasks/activity"),
+  limits: () => request<AgentLimits[]>("/limits"),
   presetUsage: (days: number) => request<PresetUsage[]>(`/stats/presets?days=${days}`),
   favoritePrompts: () => request<string[]>("/prompts/favorites"),
   setFavoritePrompts: (list: string[]) =>
@@ -627,8 +770,10 @@ export const api = {
     return request<TaskCounts>(`/tasks/counts${params ? `?${params}` : ""}`);
   },
   /** Uso dos últimos `days` dias, agrupado no fuso do navegador. */
-  usage: (days: number) =>
-    request<UsageRow[]>(`/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}`),
+  usage: (days: number, source: UsageSource = "tasks") =>
+    request<UsageRow[]>(
+      `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}${source === "tasks" ? "" : `&source=${source}`}`,
+    ),
   search: (q: string, limit = 50, signal?: AbortSignal) =>
     request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
   templates: () => request<TaskTemplate[]>("/templates"),
@@ -715,6 +860,8 @@ export const api = {
   submit: (spec: TaskSpec) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),
+  /** Tira a tarefa do painel de chats e a põe no quadro e nas listas. */
+  promoteChat: (id: string) => request<Task>(`/tasks/${id}/promote`, { method: "POST" }),
   startNow: (id: string) => request<void>(`/tasks/${id}/start-now`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
   sendMessage: (id: string, text: string) =>
@@ -753,6 +900,12 @@ export const api = {
     }),
   /** Sessões locais das CLIs dentro dos projetos cadastrados. */
   sessions: () => request<SessionList>("/sessions"),
+  sessionStats: () => request<SessionStats[]>("/sessions/stats"),
+  /** 404 quando a sessão ainda não foi indexada. */
+  sessionStat: (agent: AgentKind, id: string) =>
+    request<SessionStats>(`/sessions/${agent}/${encodeURIComponent(id)}/stats`),
+  activeSessions: (minutes = 5) => request<ActiveSession[]>(`/sessions/active?minutes=${minutes}`),
+  scanSessions: () => request<{ files: number; updated: number }>("/sessions/scan", { method: "POST" }),
   sessionConversation: (agent: AgentKind, id: string) =>
     request<ConversationEvent[]>(`/sessions/${agent}/${encodeURIComponent(id)}`),
   /** Busca de texto nas sessões locais (títulos e mensagens), mais recentes primeiro. */

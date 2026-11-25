@@ -1,0 +1,172 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAgent } from "@ui-sdk/react/agent";
+import { afterEach, expect, test, vi } from "vitest";
+import { ApiError, api, type SessionStats, type UsageRow } from "@/api";
+import { createAppRouter } from "@/router";
+
+const agent = createAgent();
+const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
+
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+const stats: SessionStats = {
+  agent: "codex", id: "s1", models: ["gpt-5.5", "gpt-5.5-mini"],
+  tokens: { input: 12000, output: 800, cached: 3000, cache_write: 0 },
+  cost_usd: 0.42, cost_estimated: true, api_equivalent_usd: 1.5, plan: "plus",
+  messages: 14, tool_calls: 9, tool_errors: 2,
+  first_at: "2026-11-24T10:00:00Z", last_at: "2026-11-24T10:05:00Z",
+};
+
+function setup({ projects = [project] }: { projects?: (typeof project)[] } = {}) {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue(projects);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "sessions").mockResolvedValue({
+    sessions: [
+      { agent: "codex", id: "s1", title: "Corrigir o login", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 60_000, archived: false },
+      { agent: "claude_code", id: "s2", title: "Sem custo", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 120_000, archived: false },
+    ],
+    unreadable: 0,
+  });
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+}
+
+function renderAt(path = "/") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  return router;
+}
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as sessões", async () => {
+  setup();
+  const taskRows: UsageRow[] = [
+    { day: today(), agent: "claude_code", model: "opus", cwd: "/projetos/meu app", tasks: 3, failed: 1, cost_usd: 4.5, duration_s: 3600 },
+  ];
+  const sessionRows: UsageRow[] = [
+    { day: today(), agent: "codex", model: "gpt-5.5", cwd: "/projetos/meu app", tasks: 2, failed: 0, cost_usd: 1.25, duration_s: 600, api_equivalent_usd: 7, source: "session" },
+  ];
+  const usage = vi.spyOn(api, "usage").mockImplementation(async (_days, source = "tasks") =>
+    source === "sessions" ? sessionRows : source === "all" ? [...taskRows, ...sessionRows] : taskRows);
+  const scan = vi.spyOn(api, "scanSessions").mockResolvedValue({ files: 4, updated: 1 });
+  renderAt("/usage");
+
+  const totals = within((await screen.findByText("Custo total")).closest("dl")!);
+  await waitFor(() => expect(totals.getByText("US$ 4,50")).toBeTruthy());
+  expect(usage).toHaveBeenCalledWith(30);
+  // A lateral tem o próprio "Atualizar sessões"; o da tela de uso fica no cabeçalho dela.
+  const view = within(screen.getByRole("heading", { name: "Uso e custo" }).closest("section")!);
+  expect(view.queryByRole("button", { name: "Atualizar sessões" })).toBeNull();
+
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Origem", action: "setValue", args: ["Sessões"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  await waitFor(() => expect(totals.getByText("US$ 1,25")).toBeTruthy());
+  expect(usage).toHaveBeenCalledWith(30, "sessions");
+  expect(totals.getByText("Sessões")).toBeTruthy();
+  expect(totals.getByText("~US$ 7,00")).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ source: "sessions" });
+
+  const calls = usage.mock.calls.length;
+  fireEvent.click(view.getByRole("button", { name: "Atualizar sessões" }));
+  await waitFor(() => expect(scan).toHaveBeenCalled());
+  await waitFor(() => expect(usage.mock.calls.length).toBeGreaterThan(calls));
+
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Origem", action: "setValue", args: ["Tudo"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  await waitFor(() => expect(totals.getByText("US$ 5,75")).toBeTruthy());
+  expect(usage).toHaveBeenCalledWith(30, "all");
+  expect(totals.getByText("Tarefas e sessões")).toBeTruthy();
+});
+
+test("a sessão mostra modelos, custo estimado, equivalente em API, tokens e ferramentas", async () => {
+  setup();
+  vi.spyOn(api, "sessionStats").mockResolvedValue([stats]);
+  const stat = vi.spyOn(api, "sessionStat").mockResolvedValue(stats);
+  renderAt("/sessions/codex/s1");
+
+  const panel = within(await screen.findByLabelText("Estatísticas da sessão"));
+  const value = (label: string) =>
+    panel.getByText(label, { selector: "dt" }).nextElementSibling?.textContent?.replace(/\u00a0/g, " ");
+  expect(value("Modelos")).toBe("gpt-5.5, gpt-5.5-mini");
+  expect(value("Custo")).toBe("~US$ 0,4200 (estimado pelos tokens)");
+  expect(value("Equivalente em API")).toBe("US$ 1,50 (assinatura, não é gasto)");
+  expect(value("Tokens (entrada / cache / saída)")).toBe("12.000 / 3.000 / 800");
+  expect(value("Mensagens")).toBe("14");
+  expect(value("Chamadas de ferramenta")).toBe("9 · 2 erros");
+  expect(value("Duração")).toBe("5 min 0 s");
+  expect(value("Plano")).toBe("plus");
+  expect(stat).toHaveBeenCalledWith("codex", "s1");
+});
+
+test("a sessão ainda não indexada avisa em vez de mostrar estatísticas", async () => {
+  setup();
+  vi.spyOn(api, "sessionStats").mockResolvedValue([]);
+  vi.spyOn(api, "sessionStat").mockRejectedValue(new ApiError("não encontrada", 404));
+  renderAt("/sessions/codex/s1");
+
+  expect(await screen.findByText("Ainda não indexada")).toBeTruthy();
+  expect(screen.queryByLabelText("Estatísticas da sessão")).toBeNull();
+});
+
+test("a lista de sessões mostra o custo de quem tem, com uma consulta só", async () => {
+  setup();
+  const all = vi.spyOn(api, "sessionStats").mockResolvedValue([stats, { ...stats, agent: "claude_code", id: "s2", cost_usd: null }]);
+  const one = vi.spyOn(api, "sessionStat");
+  localStorage.setItem("av.sidebar", JSON.stringify({ open: { p1: true } }));
+  renderAt("/");
+
+  const list = await screen.findByRole("listbox", { name: /sessões/i });
+  const item = within(list).getByRole("option", { name: /Corrigir o login/ });
+  expect(await within(item).findByLabelText("Custo da sessão: ~US$ 0,4200 (estimado pelos tokens)")).toBeTruthy();
+  expect(within(item).getByText("~US$ 0,4200")).toBeTruthy();
+  const other = within(list).getByRole("option", { name: /Sem custo/ });
+  expect(within(other).queryByText(/US\$/)).toBeNull();
+  expect(all).toHaveBeenCalledTimes(1);
+  expect(one).not.toHaveBeenCalled();
+});
+
+test("o ao vivo lista as sessões ativas e abre a sessão ao clicar", async () => {
+  setup();
+  vi.spyOn(api, "sessionStats").mockResolvedValue([]);
+  vi.spyOn(api, "sessionStat").mockResolvedValue(stats);
+  const active = vi.spyOn(api, "activeSessions").mockResolvedValue([
+    { agent: "codex", id: "s1", cwd: "/projetos/meu app", title: "Corrigir o login", last_event_at: new Date(Date.now() - 3 * 60_000).toISOString() },
+    { agent: "claude_code", id: "s9", cwd: null, title: null, last_event_at: new Date().toISOString() },
+  ]);
+  const router = renderAt("/live");
+
+  const list = await screen.findByRole("list", { name: "Sessões ativas" });
+  const first = await within(list).findByRole("link", { name: /Corrigir o login/ });
+  expect(first.textContent).toContain("Codex");
+  expect(first.textContent).toContain("meu app");
+  expect(first.textContent).toContain("há 3 min");
+  const second = within(list).getByRole("link", { name: /Sessão sem título/ });
+  expect(second.textContent).toContain("agora");
+  expect(active).toHaveBeenCalledWith(5);
+
+  fireEvent.click(first);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/codex/s1"));
+});
