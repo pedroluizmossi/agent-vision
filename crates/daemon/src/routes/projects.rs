@@ -1,0 +1,101 @@
+//! Projetos: cadastro, git, commits, pausa e índice de arquivos.
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{BaseQuery, manager_error, respond};
+use crate::AppState;
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/projects", get(list_projects).post(create_project))
+        .route("/api/projects/{id}", put(update_project).delete(delete_project))
+        .route("/api/projects/{id}/git", get(project_git))
+        .route("/api/projects/{id}/changes", get(project_changes))
+        .route("/api/projects/{id}/commits", get(project_commits))
+        .route("/api/projects/{id}/pause", post(pause_project))
+        .route("/api/projects/{id}/file-index", get(project_file_index))
+        .route("/api/projects/{id}/base", get(project_file_base))
+}
+
+async fn list_projects(State(s): State<AppState>) -> Response {
+    respond(s.manager.projects())
+}
+
+#[derive(Deserialize)]
+struct ProjectBody {
+    path: String,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ProjectUpdate {
+    name: Option<String>,
+    instructions: Option<String>,
+    defaults: Option<av_core::ProjectDefaults>,
+}
+
+async fn update_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<ProjectUpdate>) -> Response {
+    respond(s.manager.update_project(id, body.name, body.instructions, body.defaults))
+}
+
+async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> Response {
+    match s.manager.add_project(&body.path, body.name) {
+        Ok(project) => (StatusCode::CREATED, Json(project)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn delete_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.remove_project(id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn project_git(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.project_git(id).await)
+}
+
+async fn project_file_base(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<BaseQuery>,
+) -> Response {
+    respond(s.manager.project_file_base(id, q.path).await)
+}
+
+async fn project_file_index(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.manager.project_file_index(id).await {
+        Ok((files, truncated)) => Json(json!({ "files": files, "truncated": truncated })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct CommitsQuery {
+    limit: Option<usize>,
+}
+
+async fn project_commits(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<CommitsQuery>) -> Response {
+    respond(s.manager.project_commits(id, q.limit.unwrap_or(30)).await)
+}
+
+#[derive(Deserialize)]
+struct PauseBody {
+    paused: bool,
+}
+
+async fn pause_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<PauseBody>) -> Response {
+    respond(s.manager.set_project_paused(id, body.paused))
+}
+
+async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.project_changes(id).await)
+}
