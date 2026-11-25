@@ -1,8 +1,8 @@
 //! Cache com validade para consultas caras (catálogo de modelos, estado do git).
 //!
 //! Cada chave tem um lock assíncrono próprio: chamadas simultâneas para a mesma chave esperam a
-//! primeira terminar e reaproveitam o resultado, em vez de repetir o trabalho. Erros não ficam
-//! guardados.
+//! primeira terminar e reaproveitam o resultado, em vez de repetir o trabalho. Erros retornados
+//! pelo carregamento não ficam guardados.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -32,11 +32,44 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlCache<K, V> {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<V, E>>,
     {
+        self.get_or_load(key, |at, _| !refresh && at.elapsed() < self.ttl, load).await
+    }
+
+    /// Compartilha qualquer valor carregado depois do início do pedido.
+    /// Para valores anteriores, reaproveita só os elegíveis ao TTL em consultas sem refresh.
+    pub(crate) async fn get_coalescing<E, F, Fut>(
+        &self,
+        key: K,
+        refresh: bool,
+        eligible_for_ttl: impl FnOnce(&V) -> bool,
+        load: F,
+    ) -> Result<V, E>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<V, E>>,
+    {
+        let requested_at = Instant::now();
+        self.get_or_load(
+            key,
+            |at, value| at > requested_at || (!refresh && at.elapsed() < self.ttl && eligible_for_ttl(value)),
+            load,
+        ).await
+    }
+
+    async fn get_or_load<E, F, Fut>(
+        &self,
+        key: K,
+        usable: impl FnOnce(Instant, &V) -> bool,
+        load: F,
+    ) -> Result<V, E>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<V, E>>,
+    {
         let slot = self.slot(&key);
         let mut entry = slot.lock().await;
-        if !refresh
-            && let Some((at, value)) = entry.as_ref()
-            && at.elapsed() < self.ttl
+        if let Some((at, value)) = entry.as_ref()
+            && usable(*at, value)
         {
             return Ok(value.clone());
         }
@@ -52,6 +85,7 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlCache<K, V> {
         entry.as_ref().map(|(_, value)| value.clone())
     }
 
+    /// Carregamentos antigos podem terminar, mas suas entradas não voltam ao cache.
     pub(crate) fn clear(&self) {
         self.slots.lock().unwrap().clear();
     }
@@ -98,5 +132,43 @@ mod tests {
             assert_eq!(task.await.unwrap(), Ok(0));
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn compartilha_valor_inelegivel_so_com_pedidos_simultaneos() {
+        let cache = TtlCache::<(), bool>::new(Duration::from_secs(60));
+        let eligible = |value: &bool| *value;
+        let first = cache.get_coalescing((), false, eligible, || async {
+            tokio::task::yield_now().await;
+            Ok::<_, ()>(false)
+        });
+        let load = || async { Ok::<_, ()>(true) };
+        let concurrent = cache.get_coalescing((), false, eligible, load);
+        assert_eq!(tokio::join!(first, concurrent), (Ok(false), Ok(false)));
+        assert_eq!(cache.get_coalescing((), false, eligible, load).await, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn limpar_durante_carregamento_nao_recoloca_o_valor_antigo() {
+        let cache = TtlCache::<(), usize>::new(Duration::from_secs(60));
+        let (started, wait_started) = tokio::sync::oneshot::channel();
+        let (release, wait_release) = tokio::sync::oneshot::channel();
+        let old = cache.get_coalescing((), false, |_| true, || async {
+            started.send(()).unwrap();
+            wait_release.await.unwrap();
+            Ok::<_, ()>(1)
+        });
+        let new = async {
+            wait_started.await.unwrap();
+            cache.clear();
+            let value = cache.get_coalescing((), false, |_| true, || async { Ok::<_, ()>(2) }).await;
+            release.send(()).unwrap();
+            value
+        };
+        let values = tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(old, new) })
+            .await
+            .unwrap();
+        assert_eq!(values, (Ok(1), Ok(2)));
+        assert_eq!(cache.peek(&()), Some(2));
     }
 }
