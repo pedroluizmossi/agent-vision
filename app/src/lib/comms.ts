@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, type AgentKind, type AgentMessage, type CommsTree, type MessageStatus, type NodeRef } from "@/api";
+import { api, type AgentKind, type AgentMessage, type CommsTree, type CommsView, type MessageStatus, type NodeRef } from "@/api";
 
 /** Prefixo das consultas de comunicação; quem muda tarefas ou reindexa sessões invalida por ele. */
 export const COMMS_KEY = "comms";
@@ -186,4 +186,30 @@ export function continuesPrevious(prev: AgentMessage | undefined, m: AgentMessag
   const a = messageTime(prev);
   const b = messageTime(m);
   return !!a && !!b && Date.parse(b) - Date.parse(a) <= GROUP_MS;
+}
+
+/**
+ * Nó de cada nome que as mensagens usam para um agent: os filhos pelo tipo (`delta`, o `name` de um
+ * teammate) e pelo id da sessão, o pai como `team-lead`/`coordinator`, e o que as próprias mensagens
+ * ligam a um nó. Serve para a aba Conversa virar link nos nomes.
+ */
+export function agentLinks(view: CommsView | undefined): (name: string) => NodeRef | null {
+  const map = new Map<string, NodeRef>();
+  if (view) {
+    for (const link of view.children) {
+      if (!link.child) continue;
+      map.set(link.child.id, link.child);
+      if (link.agent_type && !map.has(link.agent_type)) map.set(link.agent_type, link.child);
+    }
+    const parent = view.parents[0]?.parent;
+    if (parent) {
+      map.set("team-lead", parent);
+      map.set("coordinator", parent);
+    }
+    for (const m of view.messages) {
+      if (m.from && m.from_name && !map.has(m.from_name)) map.set(m.from_name, m.from);
+      if (m.to && m.to_name && !map.has(m.to_name)) map.set(m.to_name, m.to);
+    }
+  }
+  return (name) => map.get(name) ?? null;
 }

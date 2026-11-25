@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -6,7 +6,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Separator } from "@ui-sdk/react/separator";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { CommsPanel } from "@/components/CommsPanel";
-import type { Project } from "@/api";
+import type { AgentKind, Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { OpenTerminalButton } from "@/components/OpenTerminalButton";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
@@ -14,6 +14,7 @@ import { SessionExport } from "@/components/SessionExport";
 import { SessionStatsPanel } from "@/components/SessionStats";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
+import { agentLinks, useCommsView } from "@/lib/comms";
 import { useProjects } from "@/lib/daemon";
 import { useProjectSessions, useSessionConversation } from "@/lib/sessions";
 
@@ -39,6 +40,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const [storedView, setView] = usePersistentState<SessionViewMode>("av.sessionView", "conversation");
   const view: SessionViewMode = storedView === "comms" ? "comms" : "conversation";
+  // Os nomes de agents na conversa (`delta`, `team-lead`) viram link pela comunicação da sessão.
+  const comms = useCommsView({ kind: "session", agent: (session?.agent ?? agent) as AgentKind, id: sessionId });
+  const agentLink = useMemo(() => agentLinks(comms.data), [comms.data]);
 
   if (!session) {
     const message = list.isLoading
@@ -78,7 +82,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           </div>
         )}
         {conversation.data && (conversation.data.length > 0
-          ? <Transcript messages={conversation.data} running={false} showTechnical={false} />
+          ? <Transcript messages={conversation.data} running={false} showTechnical={false} agentLink={agentLink} />
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
         </>}
       </div>
