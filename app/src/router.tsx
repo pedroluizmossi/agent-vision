@@ -98,10 +98,10 @@ function AppShell() {
     return () => window.removeEventListener("languagechange", update);
   }, [settings.language]);
   useRestoreLastLocation();
-  useDocumentTitle(settings.titleCounts);
+  useDocumentTitle(settings.titleCounts, settings.countSubtasks);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
-  const { data: counts } = useTaskCounts();
+  const { data: counts } = useTaskCounts(settings.countSubtasks);
   const wide = useMediaQuery("(min-width: 720px)");
   const [shell] = useState(createResizableController);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);

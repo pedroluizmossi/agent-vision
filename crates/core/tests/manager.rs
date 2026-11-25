@@ -2326,9 +2326,27 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     assert_eq!(user.messages, 2, "a linha incompleta espera a próxima passada");
     assert_eq!(user.tokens.input, 200);
 
+    // O laço quente termina a linha que estava pela metade e avisa só essa sessão pelo barramento.
+    let mut bus = mgr.subscribe();
+    assert_eq!(mgr.scan_hot_sessions().await.unwrap().updated, 0);
+    let mut file = std::fs::OpenOptions::new().append(true).open(&user_session).unwrap();
+    file.write_all(br#","model":"claude-opus-5-5","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}"#).unwrap();
+    file.write_all(b"\n").unwrap();
+    drop(file);
+    assert_eq!(mgr.scan_hot_sessions().await.unwrap().updated, 1);
+    let changed = loop {
+        match bus.try_recv().expect("aviso das sessões") {
+            av_core::BusMessage::SessionsChanged(changed) => break changed,
+            _ => continue,
+        }
+    };
+    assert_eq!(changed, [av_core::SessionRef { agent: AgentKind::ClaudeCode, id: "sess-user".into(), root: None }]);
+    assert_eq!(mgr.session_stats(Some((AgentKind::ClaudeCode, "sess-user"))).await.unwrap()[0].messages, 3);
+    assert!(!std::iter::from_fn(|| bus.try_recv().ok()).any(|m| matches!(m, av_core::BusMessage::SessionsChanged(_))));
+
     let usage = mgr.session_usage(3650, 0).await.unwrap();
     assert!(usage.iter().all(|row| row.source == av_core::UsageSource::Session));
-    assert_eq!(usage.iter().filter(|r| r.agent == AgentKind::ClaudeCode).map(|r| r.tokens_in).sum::<u64>(), 200);
+    assert_eq!(usage.iter().filter(|r| r.agent == AgentKind::ClaudeCode).map(|r| r.tokens_in).sum::<u64>(), 201, "200 das duas primeiras respostas e 1 da que o laço quente leu");
     assert!(usage.iter().any(|r| r.agent == AgentKind::Codex && (r.api_equivalent_usd - 1.48).abs() < 1e-9));
     let omp_row = usage.iter().find(|r| r.agent == AgentKind::Omp).unwrap();
     assert_eq!((omp_row.cost_usd, omp_row.api_equivalent_usd, omp_row.estimated_usd), (0.0, 0.25, 0.0));

@@ -116,6 +116,9 @@ struct Inner {
 }
 
 /// Chave em `settings` dos últimos limites de uso.
+/// Janela do laço quente do indexador: sessões com o arquivo mexido nos últimos 10 min.
+pub const HOT_SESSION_SECS: i64 = 10 * 60;
+
 const USAGE_LIMITS_KEY: &str = "usage_limits";
 /// Chave em `settings` dos preços definidos pelo usuário, por modelo (`ModelPrice`).
 const MODEL_PRICES_KEY: &str = "model_prices";
@@ -334,13 +337,50 @@ impl Manager {
         })
         .await
         .map_err(anyhow::Error::from)??;
+        self.finish_scan(&report, readings, tallies);
+        Ok(report)
+    }
+
+    /// Passada curta do laço quente (`AV_SESSION_WATCH_SECS` no daemon): relê só as sessões já
+    /// indexadas mexidas nos últimos [`HOT_SESSION_SECS`] (e as filhas delas) que mudaram desde a
+    /// última leitura. Com uma passada rodando, não espera: devolve vazio e fica para a próxima volta.
+    pub async fn scan_hot_sessions(&self) -> Result<crate::session_stats::ScanReport> {
+        if self.inner.session_homes.get().is_none() {
+            return Ok(Default::default());
+        }
+        let Ok(_guard) = self.inner.scan_lock.try_lock() else {
+            return Ok(Default::default());
+        };
+        let projects: Vec<String> = self.inner.store.list_projects()?.into_iter().map(|p| p.path).collect();
+        let since = Utc::now().timestamp() - HOT_SESSION_SECS;
+        let mgr = self.clone();
+        let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
+            let store = &mgr.inner.store;
+            crate::session_stats::scan_hot(store, &projects, since, || store.task_session_ids())
+        })
+        .await
+        .map_err(anyhow::Error::from)??;
+        self.finish_scan(&report, readings, tallies);
+        Ok(report)
+    }
+
+    /// Fim de uma passada do indexador: limites do plano, formatos lidos e o aviso das sessões que
+    /// ganharam conteúdo (nada é publicado quando nada mudou).
+    fn finish_scan(
+        &self,
+        report: &crate::session_stats::ScanReport,
+        readings: HashMap<AgentKind, crate::session_stats::LimitReading>,
+        tallies: HashMap<AgentKind, crate::formats::Tally>,
+    ) {
         for (agent, reading) in readings {
             self.merge_limits(agent, reading);
         }
         for (agent, tally) in tallies {
             self.note_formats(agent, crate::formats::FormatSource::Session, tally);
         }
-        Ok(report)
+        if !report.changed.is_empty() {
+            self.publish(BusMessage::SessionsChanged(report.changed.clone()));
+        }
     }
 
     /// Limites lidos numa sessão: só valem se forem mais novos que os guardados, e trocam só as
@@ -368,7 +408,9 @@ impl Manager {
         let since = Utc::now() - chrono::Duration::minutes(minutes.clamp(1, 24 * 60).into());
         let mut sessions = self.inner.store.recent_session_files(since.timestamp())?;
         let projects: Vec<String> = self.projects()?.into_iter().map(|p| p.path).collect();
+        let owners = self.inner.store.session_task_ids()?;
         for session in &mut sessions {
+            session.task_id = owners.get(&session.id).cloned();
             let Some(path) = session.path.as_deref() else { continue };
             if session.started_at.is_none() {
                 session.started_at = crate::sessions::first_timestamp(std::path::Path::new(path), session.cwd.as_deref(), &projects);
@@ -382,6 +424,11 @@ impl Manager {
             );
         }
         Ok(sessions)
+    }
+
+    /// Tarefa do av dona de cada sessão local (a sessão da tarefa e as descendentes dela).
+    pub fn session_task_ids(&self) -> Result<std::collections::HashMap<String, String>> {
+        Ok(self.inner.store.session_task_ids()?)
     }
 
     /// Sessão indexada pelo daemon, inclusive as filhas (subagentes, teammates, workers), que a lista de
@@ -946,6 +993,7 @@ impl Manager {
                 .map_err(ManagerError::Invalid)?
                 .flatten(),
             chat: filter.chat,
+            roots: filter.roots,
         })
     }
 

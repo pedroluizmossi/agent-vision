@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Task } from "@/api";
-import { branchIds, buildTaskTree, countStatuses, summarizeTree } from "./task-tree";
+import { aggregateStatus, branchIds, buildTaskTree, countStatuses, nestSubtasks, summarizeTree } from "./task-tree";
 
 const base: Task = {
   id: "raiz",
@@ -90,5 +90,30 @@ describe("summarizeTree", () => {
   test("custo nulo quando ninguém na árvore informou", () => {
     const quiet = { ...root, cost_usd: null };
     expect(summarizeTree([quiet, b], quiet)?.cost).toBeNull();
+  });
+});
+
+describe("aggregateStatus", () => {
+  test("rodando vence falha, falha vence concluída, e vazio não tem estado", () => {
+    expect(aggregateStatus([])).toBeNull();
+    expect(aggregateStatus([a, b, make("q", { status: "queued" })])).toBe("running");
+    expect(aggregateStatus([a, b])).toBe("failed");
+    expect(aggregateStatus([a, a1])).toBe("completed");
+    expect(aggregateStatus([a, make("c", { status: "cancelled" })])).toBe("cancelled");
+  });
+});
+
+describe("nestSubtasks", () => {
+  test("põe filhos e netos dentro da raiz, na ordem da lista", () => {
+    const solo = { ...base, id: "solo", root_id: undefined };
+    const nested = nestSubtasks([solo, root, a, a1, b]);
+    expect(nested.map((n) => n.task.id)).toEqual(["solo", "raiz"]);
+    expect(nested[1].subtasks.map((t) => t.id)).toEqual(["a", "a1", "b"]);
+    expect(nested[0].subtasks).toEqual([]);
+  });
+
+  test("sem a raiz, o neto fica com o pai; sem nenhum ancestral, fica solto", () => {
+    expect(nestSubtasks([a, a1]).map((n) => [n.task.id, n.subtasks.map((t) => t.id)])).toEqual([["a", ["a1"]]]);
+    expect(nestSubtasks([b, a1]).map((n) => n.task.id)).toEqual(["b", "a1"]);
   });
 });

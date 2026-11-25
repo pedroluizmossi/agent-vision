@@ -10,6 +10,8 @@ export interface LocalSession {
   cwd: string | null;
   updated_at_ms: number;
   archived: boolean;
+  /** Tarefa do av dona da sessão (também nas sessões filhas dela); falta em daemon antigo. */
+  task_id?: string | null;
 }
 
 export interface SessionList {
@@ -56,9 +58,11 @@ export function useLocalSession(agent: AgentKind, id: string) {
 }
 
 // O daemon lê o histórico local das CLIs (só nos projetos cadastrados), no desktop e no navegador.
+// A conversa não vence sozinha: o aviso `sessions_changed` do WebSocket a invalida (`invalidateSessions`)
+// e, enquanto relê, a tela continua com a anterior.
 export function useSessionConversation(session: LocalSession | undefined) {
   return useQuery({
-    queryKey: ["local-session-conversation", session?.agent, session?.id, session?.updated_at_ms],
+    queryKey: ["local-session-conversation", session?.agent, session?.id],
     queryFn: async () => {
       const events = await api.sessionConversation(session!.agent, session!.id);
       return transcriptMessages(timestampEvents(events, new Date(session!.updated_at_ms).toISOString()));

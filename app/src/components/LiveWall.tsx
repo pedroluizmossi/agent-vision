@@ -31,7 +31,8 @@ export function LiveWall() {
   const tasks = useTasks().data ?? [];
   const minutes = Number(useUserSettings().liveSessionMinutes);
   const sessionsQuery = useActiveSessions(minutes);
-  const sessions = sessionsQuery.data ?? [];
+  // A sessão de uma tarefa do av já está no mural como a própria tarefa.
+  const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id);
   const [withSubtasks, setWithSubtasks] = usePersistentState("av.live.subtasks", true);
   const running = tasks.filter((task) => !isTerminal(task.status));
   const active = running.filter((task) => withSubtasks || !task.parent_id);

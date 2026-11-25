@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 import {
   AlertDialog,
@@ -24,10 +24,11 @@ import { useNow } from "@/hooks/use-now";
 import { useAddProject, useLabels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
-import { setGroupOpen, setSectionCollapsed, setSessionAgent, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
+import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
+import { aggregateStatus, nestSubtasks } from "@/lib/task-tree";
 import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
-import { basename, duration, relative } from "@/lib/format";
+import { basename, count, duration, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { sessionKey, useProjectSessions, useSessionStatsMap, type LocalSession } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
@@ -143,7 +144,13 @@ export function ProjectSidebar({
   const labelOptions = label && !labelsInUse.some((l) => l.label === label)
     ? [label, ...labelsInUse.map((l) => l.label)]
     : labelsInUse.map((l) => l.label);
-  const local = (sessions.data?.sessions ?? []).filter((s) => agent === "all" || s.agent === agent);
+  const settings = useUserSettings();
+  // As sessões das tarefas do av já aparecem como tarefas; só entram na lista se pedir.
+  const local = (sessions.data?.sessions ?? []).filter(
+    (s) => (agent === "all" || s.agent === agent) && (settings.showTaskSessions || !s.task_id),
+  );
+  // Sem as contagens do daemon, conta o que já veio, com o mesmo critério do topo.
+  const countable = settings.countSubtasks ? (tasks.data ?? []) : (tasks.data ?? []).filter((t) => !t.parent_id);
   const terminals = useQuery(terminalsQuery);
   const now = useNow(30_000);
   const live = new Set(
@@ -194,7 +201,7 @@ export function ProjectSidebar({
               {t(`sidebar.taskFilter.${f}`)}
               <span aria-hidden className="text-muted-fg tabular-nums">
                 {/* As contagens do daemon não conhecem fixadas e etiquetas: com eles, conta o que já veio. */}
-                {(pinnedOnly || label ? undefined : filterCount(counts.data, f)) ?? applyFilter(tasks.data ?? [], f, extra).length}
+                {(pinnedOnly || label ? undefined : filterCount(counts.data, f)) ?? applyFilter(countable, f, extra).length}
               </span>
             </SegmentedControlItem>
           ))}
@@ -558,83 +565,162 @@ function GroupItems({ group, filtered, label }: { group: Group; filtered: boolea
   );
 }
 
+/** Valor da linha que abre e fecha as subtarefas de uma tarefa no `Listbox`. */
+const SUBTASKS_PREFIX = "subtasks:";
+
 function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filtered: boolean; label: string; stateKey: string }) {
   const { t: translate } = useTranslation();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const now = useNow();
-  // Fixadas primeiro; dentro de cada grupo, a ordem do daemon (mais novas antes).
-  const ordered = useMemo(() => [...tasks].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)), [tasks]);
-  const selected = ordered.findIndex((t) => t.id === params.taskId);
-  const page = useLimited(ordered, selected);
+  const expanded = useSidebarState((s) => s.subtasks);
+  // Fixadas primeiro; dentro de cada grupo, a ordem do daemon (mais novas antes). As subtarefas
+  // ficam dentro da tarefa principal da árvore delas.
+  const nested = useMemo(
+    () => nestSubtasks([...tasks].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))),
+    [tasks],
+  );
+  const selected = nested.findIndex((n) => n.task.id === params.taskId || n.subtasks.some((s) => s.id === params.taskId));
+  const selectedParent = selected >= 0 && nested[selected]!.task.id !== params.taskId ? nested[selected]!.task.id : undefined;
+  useEffect(() => {
+    if (selectedParent) setSubtasksOpen(selectedParent, true);
+  }, [selectedParent]);
+  const page = useLimited(nested, selected);
 
   return (
-    <Section title={translate("sidebar.taskCount", { count: tasks.length })} stateKey={stateKey} reveal={selected >= 0}>
+    <Section title={translate("sidebar.taskCount", { count: nested.length })} stateKey={stateKey} reveal={selected >= 0}>
         {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate(filtered ? "sidebar.noMatchingTasks" : "sidebar.noTasks")}</p> : (
           <Listbox
             aria-label={translate("sidebar.projectTasks", { name: label })}
             className="task-list"
             value={params.taskId ?? null}
-            onValueChange={(id) =>
-              typeof id === "string" &&
-              navigate({ to: "/tasks/$taskId", params: { taskId: id }, search: (s) => s })
-            }
+            onValueChange={(id) => {
+              if (typeof id !== "string") return;
+              if (id.startsWith(SUBTASKS_PREFIX)) {
+                const parent = id.slice(SUBTASKS_PREFIX.length);
+                setSubtasksOpen(parent, !expanded[parent]);
+              } else navigate({ to: "/tasks/$taskId", params: { taskId: id }, search: (s) => s });
+            }}
           >
-            {page.visible.map((t) => (
-              <ListboxItem
-                key={t.id}
-                value={t.id}
-                label={t.prompt}
-                className={cx(
-                  "group flex w-full flex-col gap-1 rounded-lg border border-line px-2.5 py-2 text-left",
-                  "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
-                )}
-              >
-                <span className="flex items-start gap-2">
-                  <span
-                    aria-hidden
-                    title={translate(`task.status.${t.status}`)}
-                    className={cx(
-                      "mt-1.5 size-2 shrink-0 rounded-pill",
-                      STATUS_BG[t.status],
-                      t.status === "running" && "animate-pulse motion-reduce:animate-none",
-                    )}
-                  />
-                  <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
-                  <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium">
-                    {t.pinned && (
-                      <>
-                        <PinIcon aria-hidden className="text-primary me-1 inline size-3 align-[-1px]" />
-                        <span className="sr-only">{translate("sidebar.pinned")} </span>
-                      </>
-                    )}
-                    {t.prompt}
-                  </span>
-                </span>{" "}
-                <LabelList labels={t.labels} />{" "}
-                {t.status === "failed" && t.failure && (
-                  <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
-                )}
-                <span className="text-muted-fg flex items-center gap-2 ps-4 text-xs">
-                  <span className="shrink-0">{AGENT_LABEL[t.agent]}</span>{" "}
-                  {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
-                  {t.parent_id && (
-                    <span className="inline-flex shrink-0 items-center gap-1">
-                      <CornerDownRightIcon aria-hidden className="size-3" />
-                      {translate("sidebar.subtask")}
-                    </span>
-                  )}{" "}
-                  {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
-                  <span className="ml-auto shrink-0 tabular-nums">
-                    {isTerminal(t.status) ? relative(t.created_at, now) : duration(t, now)}
-                  </span>
-                </span>
-              </ListboxItem>
-            ))}
+            {page.visible.flatMap(({ task, subtasks }) => {
+              const open = !!expanded[task.id];
+              const items = [<TaskOption key={task.id} task={task} now={now} />];
+              if (subtasks.length > 0) {
+                items.push(<SubtasksToggle key={`${SUBTASKS_PREFIX}${task.id}`} parent={task} subtasks={subtasks} open={open} />);
+                if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} now={now} nested />));
+              }
+              return items;
+            })}
           </Listbox>
         )}
         <ShowMore {...page} />
     </Section>
+  );
+}
+
+/** A linha "↳ N" de uma tarefa com subtarefas: estado agregado e quantas são; abre e fecha a lista. */
+function SubtasksToggle({ parent, subtasks, open }: { parent: Task; subtasks: Task[]; open: boolean }) {
+  const { t } = useTranslation();
+  const status = aggregateStatus(subtasks) ?? "completed";
+  const state = t(`task.status.${status}`);
+  const name = t(open ? "sidebar.hideSubtasks" : "sidebar.showSubtasks", { count: subtasks.length, status: state });
+  return (
+    <ListboxItem
+      value={`${SUBTASKS_PREFIX}${parent.id}`}
+      label={name}
+      aria-label={name}
+      data-open={open ? "" : undefined}
+      data-subtasks-toggle=""
+      className="text-muted-fg data-highlighted:bg-muted hover:text-fg -mt-1 ms-4 flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-left text-xs"
+    >
+      <ChevronRightIcon aria-hidden className={cx("size-3 shrink-0", open && "rotate-90")} />
+      <CornerDownRightIcon aria-hidden className="size-3 shrink-0" />
+      <span aria-hidden className="tabular-nums">{count(subtasks.length)}</span>
+      <span
+        aria-hidden
+        title={state}
+        className={cx("size-2 shrink-0 rounded-pill", STATUS_BG[status], status === "running" && "animate-pulse motion-reduce:animate-none")}
+      />
+      <span aria-hidden className="truncate">{t("sidebar.subtaskCount", { count: subtasks.length })}</span>
+    </ListboxItem>
+  );
+}
+
+function TaskOption({ task: t, now, nested = false }: { task: Task; now: number; nested?: boolean }) {
+  const { t: translate } = useTranslation();
+  return (
+    <ListboxItem
+      value={t.id}
+      label={t.prompt}
+      className={cx(
+        "group flex w-full flex-col gap-1 rounded-lg border border-line px-2.5 py-2 text-left",
+        "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
+        nested && "ms-4 w-[calc(100%-1rem)]",
+      )}
+    >
+      <span className="flex items-start gap-2">
+        <span
+          aria-hidden
+          title={translate(`task.status.${t.status}`)}
+          className={cx(
+            "mt-1.5 size-2 shrink-0 rounded-pill",
+            STATUS_BG[t.status],
+            t.status === "running" && "animate-pulse motion-reduce:animate-none",
+          )}
+        />
+        <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium">
+          {t.pinned && (
+            <>
+              <PinIcon aria-hidden className="text-primary me-1 inline size-3 align-[-1px]" />
+              <span className="sr-only">{translate("sidebar.pinned")} </span>
+            </>
+          )}
+          {t.prompt}
+        </span>
+      </span>{" "}
+      <LabelList labels={t.labels} />{" "}
+      {t.status === "failed" && t.failure && (
+        <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
+      )}
+      <span className="text-muted-fg flex items-center gap-2 ps-4 text-xs">
+        <span className="shrink-0">{AGENT_LABEL[t.agent]}</span>{" "}
+        {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
+        {t.parent_id && (
+          <span className="inline-flex shrink-0 items-center gap-1">
+            <CornerDownRightIcon aria-hidden className="size-3" />
+            {translate("sidebar.subtask")}
+          </span>
+        )}{" "}
+        {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
+        <span className="ml-auto shrink-0 tabular-nums">
+          {isTerminal(t.status) ? relative(t.created_at, now) : duration(t, now)}
+        </span>
+      </span>
+    </ListboxItem>
+  );
+}
+
+/**
+ * Selo de uma sessão que pertence a uma tarefa do av; leva à tarefa. Fica dentro da opção da
+ * sessão, então não deixa o clique escolher a sessão também.
+ */
+function TaskSessionBadge({ taskId }: { taskId: string }) {
+  const { t } = useTranslation();
+  return (
+    <Link
+      to="/tasks/$taskId"
+      params={{ taskId }}
+      search={(s) => s}
+      title={t("sidebar.openSessionTask")}
+      aria-label={t("sidebar.openSessionTask")}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      className="border-line text-muted-fg hover:text-fg hover:border-input rounded-pill border px-1.5 no-underline"
+    >
+      {t("sidebar.taskBadge")}
+    </Link>
   );
 }
 
@@ -681,6 +767,7 @@ function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSessi
                       <span className="text-muted-fg flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                         <AgentChip agent={session.agent} />
                         {session.archived && <span>{translate("sidebar.archivedSession")}</span>}
+                        {session.task_id && <TaskSessionBadge taskId={session.task_id} />}
                         <SessionCost stats={stats?.get(sessionKey(session.agent, session.id))} />
                         <time className="ml-auto shrink-0" dateTime={date}>{relative(date, now)}</time>
                       </span>

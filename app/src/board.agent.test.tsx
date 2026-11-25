@@ -67,6 +67,7 @@ let tasks = initialTasks;
 // O daemon de mentira aplica os mesmos filtros que o de verdade.
 function matches(task: Task, filter: TaskFilter) {
   if (filter.status && task.status !== filter.status) return false;
+  if (filter.roots !== undefined && !task.parent_id !== filter.roots) return false;
   if (filter.review !== undefined && inReview(task) !== filter.review) return false;
   if (filter.agent && task.agent !== filter.agent) return false;
   if (filter.project) {
@@ -80,7 +81,10 @@ function matches(task: Task, filter: TaskFilter) {
 // Sem filtro (cabeçalho e visão geral) responde números fixos, com tarefas além das carregadas.
 const fixedCounts: TaskCounts = { queued: 2, running: 1, completed: 9, failed: 2, cancelled: 0, review: 1 };
 function counts(filter?: TaskFilter): Promise<TaskCounts> {
-  if (!filter) return Promise.resolve(fixedCounts);
+  // O cabeçalho pede só as principais (`roots`), sem nenhum outro recorte.
+  const { roots: _, ...rest } = filter ?? {};
+  if (Object.values(rest).every((value) => value === undefined)) return Promise.resolve(fixedCounts);
+  filter = filter!;
   const shown = tasks.filter((task) => matches(task, filter));
   const n = (status: Task["status"]) => shown.filter((task) => task.status === status).length;
   return Promise.resolve({
@@ -360,7 +364,7 @@ test("o cartão de quem delegou mostra o custo e o progresso da árvore, e a soz
 });
 
 test("com a preferência desligada, o quadro não busca a árvore", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", boardTreeCost: false }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", boardTreeCost: false, boardSubtasks: true }));
   const planner = makeTask("planejador", "completed", { cost_usd: 0.4 });
   tasks = [...initialTasks, planner, makeTask("parte-a", "completed", { root_id: planner.id, parent_id: planner.id })];
   const tree = vi.spyOn(api, "taskTree").mockResolvedValue([]);
@@ -369,6 +373,47 @@ test("com a preferência desligada, o quadro não busca a árvore", async () => 
   fireEvent.pointerEnter(card);
   expect(within(card).queryByRole("progressbar")).toBeNull();
   expect(tree).not.toHaveBeenCalled();
+});
+
+test("por padrão as subtarefas ficam no cartão da mãe, com chips, contagem e lista que abre", async () => {
+  const planner = makeTask("planejador", "completed");
+  const subA = makeTask("parte-a", "completed", { agent: "codex", root_id: planner.id, parent_id: planner.id });
+  const subB = makeTask("parte-b", "running", { agent: "omp", root_id: planner.id, parent_id: planner.id });
+  tasks = [...initialTasks, planner, subA, subB];
+  vi.spyOn(api, "taskTree").mockResolvedValue([planner, subA, subB]);
+  const router = await openBoard();
+
+  // As colunas pedem só as principais; a mãe descobre as subtarefas pela consulta à parte.
+  const filters = vi.mocked(api.tasks).mock.calls.map(([, , filter]) => filter);
+  expect(filters.filter((f) => f?.status).every((f) => f?.roots === true)).toBe(true);
+  expect(filters).toContainEqual({ roots: false });
+  expect(column("Rodando").queryByRole("link", { name: "parte-b" })).toBeNull();
+  expect(column("Concluída").queryByRole("link", { name: "parte-a" })).toBeNull();
+
+  const card = () => column("Concluída").getByRole("link", { name: "planejador" }).closest<HTMLElement>("[data-task-card]")!;
+  const toggle = await within(card()).findByRole("button", { name: "2 subtarefas (concluídas: 1)" });
+  expect(toggle.textContent).toContain("Codex");
+  expect(toggle.textContent).toContain("1/2 subtarefas concluídas");
+  expect(within(card()).queryByRole("list", { name: "Subtarefas" })).toBeNull();
+
+  fireEvent.click(toggle);
+  const list = await within(card()).findByRole("list", { name: "Subtarefas" });
+  expect(within(list).getAllByRole("link").map((l) => l.textContent)).toEqual(["parte-a", "parte-b"]);
+  fireEvent.click(within(list).getByRole("link", { name: "parte-b" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${subB.id}`));
+});
+
+test("com a preferência ligada, as subtarefas voltam a ser cartões próprios", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", boardSubtasks: true }));
+  const planner = makeTask("planejador", "completed");
+  const subA = makeTask("parte-a", "completed", { root_id: planner.id, parent_id: planner.id });
+  tasks = [...initialTasks, planner, subA];
+  vi.spyOn(api, "taskTree").mockResolvedValue([planner, subA]);
+  await openBoard();
+  expect(await column("Concluída").findByRole("link", { name: "parte-a" })).toBeTruthy();
+  expect(vi.mocked(api.tasks).mock.calls.some(([, , filter]) => filter?.roots !== undefined)).toBe(false);
+  expect(within(column("Concluída").getByRole("link", { name: "planejador" }).closest<HTMLElement>("[data-task-card]")!)
+    .queryByRole("button", { name: /subtarefas? \(concluídas/ })).toBeNull();
 });
 
 test("uma tarefa que termina muda de coluna pelo WebSocket", async () => {

@@ -439,6 +439,9 @@ pub struct ActiveSession {
     /// Até [`crate::sessions::ACTIVE_LINES`] últimas linhas da conversa, em ordem cronológica.
     #[serde(default)]
     pub recent: Vec<ActiveLine>,
+    /// Tarefa do av dona da sessão ([`crate::Store::session_task_ids`]).
+    #[serde(default)]
+    pub task_id: Option<String>,
     /// Arquivo da sessão, para ler as últimas linhas; não sai na API.
     #[serde(skip)]
     pub path: Option<String>,
@@ -464,12 +467,15 @@ pub struct ActiveLine {
 }
 
 /// Resultado de uma passada do indexador (`POST /api/sessions/scan`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ScanReport {
     /// Sessões dentro dos projetos que o indexador olhou.
     pub files: usize,
     /// Sessões com conteúdo novo nesta passada.
     pub updated: usize,
+    /// Quais sessões ganharam conteúdo (o aviso [`crate::BusMessage::SessionsChanged`]); não sai na API.
+    #[serde(skip)]
+    pub changed: Vec<crate::model::SessionRef>,
 }
 
 /// Maior trecho lido de uma vez; arquivos grandes são lidos em vários.
@@ -485,46 +491,103 @@ pub fn scan(
     projects: Vec<String>,
     task_sessions: &std::collections::HashSet<String>,
 ) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+    let sessions = crate::sessions::indexable_sessions(homes, projects);
+    let parents: HashMap<(AgentKind, &str), &str> = sessions
+        .iter()
+        .filter_map(|s| Some(((s.agent, s.id.as_str()), s.parent.as_deref()?)))
+        .collect();
+    let roots: Vec<Option<String>> = sessions.iter().map(|s| root_of(&parents, s.agent, s.parent.as_deref())).collect();
+    index(store, sessions.into_iter().zip(roots), task_sessions)
+}
+
+/// Passada curta do laço quente: só as sessões já indexadas com o arquivo mexido a partir de
+/// `since_mtime` e as filhas delas ([`crate::Store::hot_session_files`]). Faz um `stat` de cada uma e
+/// relê (pelo mesmo caminho do [`scan`]) só as que mudaram de tamanho ou horário; `task_sessions` só
+/// é chamado quando alguma mudou. Sessão nova fica para a passada completa, que acha os arquivos.
+#[allow(clippy::type_complexity)]
+pub fn scan_hot(
+    store: &crate::Store,
+    projects: &[String],
+    since_mtime: i64,
+    task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
+) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+    let in_projects = |cwd: Option<&str>| cwd.is_none_or(|c| projects.iter().any(|p| std::path::Path::new(c).starts_with(p)));
+    let changed: Vec<_> = store
+        .hot_session_files(since_mtime)?
+        .into_iter()
+        .filter(|f| in_projects(f.cwd.as_deref()))
+        .filter(|f| std::fs::metadata(&f.path).is_ok_and(|m| m.len() != f.size || mtime_secs(&m) != f.mtime))
+        .collect();
+    if changed.is_empty() {
+        return Ok(Default::default());
+    }
+    let task_sessions = task_sessions()?;
+    let sessions = changed.into_iter().map(|f| {
+        let session = crate::sessions::IndexableSession { agent: f.agent, id: f.id, path: f.path, cwd: f.cwd, title: f.title, parent: f.parent };
+        (session, f.root)
+    });
+    index(store, sessions, &task_sessions)
+}
+
+/// Horário de modificação em segundos desde a época (0 quando o sistema não informa).
+fn mtime_secs(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Lê o que cada sessão (com a raiz dela) ganhou desde a última leitura e grava.
+#[allow(clippy::type_complexity)]
+fn index(
+    store: &crate::Store,
+    sessions: impl IntoIterator<Item = (crate::sessions::IndexableSession, Option<String>)>,
+    task_sessions: &std::collections::HashSet<String>,
+) -> anyhow::Result<(ScanReport, HashMap<AgentKind, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     use std::io::{Read, Seek, SeekFrom};
 
     let mut report = ScanReport::default();
     let mut limits: HashMap<AgentKind, LimitReading> = HashMap::new();
     let mut tallies: HashMap<AgentKind, crate::formats::Tally> = HashMap::new();
-    for session in crate::sessions::indexable_sessions(homes, projects) {
+    for (session, root) in sessions {
         report.files += 1;
         let Ok(meta) = std::fs::metadata(&session.path) else { continue };
         let size = meta.len();
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs() as i64);
+        let mtime = mtime_secs(&meta);
         let path = session.path.display().to_string();
-        // O subagente de uma tarefa do av já conta na tarefa, como ela.
-        let skipped = task_sessions.contains(&session.id) || session.parent.as_ref().is_some_and(|p| task_sessions.contains(p));
+        // O subagente (e o neto) de uma tarefa do av já conta na tarefa, como ela.
+        let skipped = [Some(&session.id), session.parent.as_ref(), root.as_ref()]
+            .into_iter()
+            .any(|id| id.is_some_and(|id| task_sessions.contains(id)));
         let parent = session.parent.clone();
         let previous = store.session_file(session.agent, &session.id)?;
-        if previous.as_ref().is_some_and(|p| p.path == path && p.size == size && p.mtime == mtime && p.skipped == skipped && p.parent == parent) {
+        let unchanged = |p: &SessionFile| p.path == path && p.size == size && p.mtime == mtime && p.skipped == skipped && p.parent == parent;
+        if previous.as_ref().is_some_and(|p| unchanged(p) && p.root == root) {
             continue;
         }
+        // Só a raiz mudou (o pai apareceu ou sumiu da lista): regrava a linha sem reler o arquivo.
+        let root_only = previous.as_ref().is_some_and(unchanged);
         let (cwd, title) = (session.cwd.as_deref(), session.title.as_deref());
         if skipped {
-            let file = SessionFile { path, size, mtime, offset: size, state: ParseState::default(), skipped: true, parent };
+            let file = SessionFile { path, size, mtime, offset: size, state: ParseState::default(), skipped: true, parent, root };
             store.save_session_chunk(session.agent, &session.id, cwd, title, &file, true, &HashMap::new(), &[])?;
             continue;
         }
         let mut reset = previous.as_ref().is_none_or(|p| p.path != path || p.skipped || size < p.offset || p.parent != parent);
         let mut file = match previous {
-            Some(p) if !reset => SessionFile { size, mtime, ..p },
-            _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped: false, parent: parent.clone() },
+            Some(p) if !reset => SessionFile { size, mtime, root, ..p },
+            _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped: false, parent: parent.clone(), root },
         };
         // Os arquivos ao lado do transcript de um filho (o `.meta.json` do Claude) mudam junto com
         // ele; relidos a cada mudança (a chave única de `child_of` em `comms_events` evita repetir).
         let mut sidecar = parent.as_deref().map(|p| crate::comms::sidecar(session.agent, &session.path, p)).unwrap_or_default();
+        // Arquivo novo (ou relido do zero) e os arquivos ao lado mudam o que as telas mostram mesmo sem linha nova.
+        let news = reset || !sidecar.is_empty();
         let mut handle = std::fs::File::open(&session.path)?;
         handle.seek(SeekFrom::Start(file.offset))?;
         let mut pending: Vec<u8> = Vec::new();
         let mut buf = vec![0; CHUNK_BYTES];
+        let mut saved = false;
         loop {
             let read = handle.read(&mut buf)?;
             if read == 0 {
@@ -542,22 +605,42 @@ pub fn scan(
             store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets, &sidecar)?;
             sidecar.clear();
             reset = false;
+            saved = true;
             if let Some(reading) = parsed.limits
                 && limits.get(&session.agent).is_none_or(|old| old.at < reading.at)
             {
                 limits.insert(session.agent, reading);
             }
         }
-        if reset || !sidecar.is_empty() {
-            // Nada completo para ler ainda; registra o arquivo para não começar de novo.
+        if reset || !sidecar.is_empty() || (root_only && !saved) {
+            // Nada completo para ler ainda; registra o arquivo para não começar de novo (ou a raiz nova).
             store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &HashMap::new(), &sidecar)?;
         }
         report.updated += 1;
+        // Só a raiz trocou ou só chegou um pedaço de linha: não há o que avisar.
+        if saved || news {
+            report.changed.push(crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: file.root.clone() });
+        }
     }
     Ok((report, limits, tallies))
 }
 
 use crate::store::SessionFile;
+
+/// Raiz de uma sessão filha: sobe pelos pais da passada até o ancestral mais alto conhecido (um pai
+/// fora da lista para a subida nele). `None` quando a sessão não tem pai; num ciclo, fica no pai.
+fn root_of(parents: &HashMap<(AgentKind, &str), &str>, agent: AgentKind, parent: Option<&str>) -> Option<String> {
+    let first = parent?;
+    let mut top = first;
+    let mut seen = std::collections::HashSet::from([first]);
+    while let Some(&up) = parents.get(&(agent, top)) {
+        if !seen.insert(up) {
+            return Some(first.to_owned());
+        }
+        top = up;
+    }
+    Some(top.to_owned())
+}
 
 #[cfg(test)]
 mod tests {
@@ -737,6 +820,47 @@ mod tests {
         // Uma segunda passada sem mudanças não repete nada.
         scan(&store, &homes, projects, &Default::default()).unwrap();
         assert_eq!(crate::comms::session_view(&store, AgentKind::ClaudeCode, "aaaa").unwrap().messages.len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn passada_avisa_so_as_sessoes_que_mudaram_e_o_laco_quente_ve_a_mudanca() {
+        use crate::model::SessionRef;
+        let (root, homes) = claude_home();
+        let store = crate::Store::in_memory().unwrap();
+        let projects = vec!["/av-comms/proj".to_owned()];
+        let tasks = std::collections::HashSet::new();
+        let sref = |id: &str, root: Option<&str>| SessionRef { agent: AgentKind::ClaudeCode, id: id.into(), root: root.map(Into::into) };
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &tasks).unwrap();
+        let mut changed = report.changed.clone();
+        changed.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(changed, [sref("a1b2", Some("aaaa")), sref("aaaa", None), sref("bbbb", None)]);
+        // Sem mudança: a passada completa e o laço quente não avisam nada (nem leem a lista de tarefas).
+        assert!(scan(&store, &homes, projects.clone(), &tasks).unwrap().0.changed.is_empty());
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || panic!("nada mudou")).unwrap();
+        assert_eq!((hot.updated, hot.changed.len()), (0, 0));
+
+        // O subagente ganha uma resposta: o laço quente relê só ele e avisa com a raiz.
+        let child = root.join("claude/projects/-av-comms-proj/aaaa/subagents/agent-a1b2.jsonl");
+        let mut file = std::fs::OpenOptions::new().append(true).open(&child).unwrap();
+        std::io::Write::write_all(&mut file, br#"{"sessionId":"aaaa","agentId":"a1b2","isSidechain":true,"type":"assistant","timestamp":"2026-11-25T01:00:09Z","message":{"id":"s2","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":7,"output_tokens":1}}}"#).unwrap();
+        std::io::Write::write_all(&mut file, b"\n").unwrap();
+        drop(file);
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
+        assert_eq!(hot.changed, [sref("a1b2", Some("aaaa"))]);
+        let tokens: u64 = store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap().iter().map(|r| r.tokens.input).sum();
+        assert_eq!(tokens, 127, "a linha nova soma no pai");
+        // A passada completa não relê o que o laço quente já leu.
+        assert!(scan(&store, &homes, projects.clone(), &tasks).unwrap().0.changed.is_empty());
+        // Fora da janela (arquivos mexidos antes de `since`) ou de um projeto, o laço quente nem olha.
+        assert_eq!(store.hot_session_files(i64::MAX).unwrap(), []);
+        // A sessão principal ganha só um pedaço de linha (a CLI ainda está escrevendo).
+        let main = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
+        std::fs::OpenOptions::new().append(true).open(&main).unwrap().set_len(std::fs::metadata(&main).unwrap().len() + 1).unwrap();
+        let (hot, _, _) = scan_hot(&store, &["/outro".to_owned()], 0, || panic!("fora dos projetos")).unwrap();
+        assert!(hot.changed.is_empty());
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
+        assert_eq!((hot.updated, hot.changed.len()), (1, 0), "um pedaço de linha não vira aviso");
         std::fs::remove_dir_all(root).unwrap();
     }
 

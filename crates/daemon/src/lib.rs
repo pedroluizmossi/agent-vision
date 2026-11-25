@@ -51,10 +51,16 @@ pub struct Config {
     pub editor: Vec<String>,
     /// Intervalo da indexação das sessões locais (`AV_SESSION_SCAN_SECS`, padrão 60; 0 desliga).
     pub session_scan_secs: u64,
+    /// Intervalo do laço quente, que relê só as sessões mexidas há pouco (`AV_SESSION_WATCH_SECS`,
+    /// padrão 3; 0 desliga).
+    pub session_watch_secs: u64,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
 const DEFAULT_SESSION_SCAN_SECS: u64 = 60;
+
+/// Intervalo padrão do laço quente das sessões locais.
+const DEFAULT_SESSION_WATCH_SECS: u64 = 3;
 
 impl Config {
     /// Lê `AV_ADDR`, `AV_DB` e `AV_ALLOWED_ORIGINS` (separadas por vírgula).
@@ -84,6 +90,10 @@ impl Config {
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(DEFAULT_SESSION_SCAN_SECS),
+            session_watch_secs: std::env::var("AV_SESSION_WATCH_SECS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(DEFAULT_SESSION_WATCH_SECS),
         })
     }
 }
@@ -104,6 +114,7 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
     webhook::spawn(manager.clone());
     spawn_auto_prune(manager.clone());
     spawn_session_scan(manager.clone(), config.session_scan_secs);
+    spawn_session_watch(manager.clone(), config.session_watch_secs);
     match manager.resume_scheduled() {
         Ok(0) => {}
         Ok(n) => tracing::info!("{n} tarefa(s) agendada(s) voltaram a esperar o horário"),
@@ -143,6 +154,26 @@ fn spawn_session_scan(manager: Manager, secs: u64) {
     });
 }
 
+/// Laço quente: a cada `secs` segundos (0 desliga) relê as sessões locais mexidas há pouco que mudaram,
+/// para a tela de uma sessão aberta acompanhar a conversa. Sessões novas chegam pela passada completa.
+fn spawn_session_watch(manager: Manager, secs: u64) {
+    if secs == 0 {
+        return;
+    }
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(secs));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            match manager.scan_hot_sessions().await {
+                Ok(report) if report.updated > 0 => tracing::trace!(updated = report.updated, "sessões quentes relidas"),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("falha ao reler as sessões locais recentes: {e}"),
+            }
+        }
+    });
+}
+
 /// Com `AV_PRUNE_DAYS`, apaga as tarefas antigas ao subir e depois uma vez por dia (sem as que
 /// aguardam revisão).
 fn spawn_auto_prune(manager: Manager) {
@@ -176,6 +207,7 @@ struct AppState {
 struct SystemStatic {
     editor: Vec<String>,
     session_scan_secs: u64,
+    session_watch_secs: u64,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -191,6 +223,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         system: std::sync::Arc::new(SystemStatic {
             editor: config.editor.clone(),
             session_scan_secs: config.session_scan_secs,
+            session_watch_secs: config.session_watch_secs,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
@@ -384,6 +417,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "limits": s.manager.limits(),
         "editor": s.system.editor.join(" "),
         "session_scan_secs": s.system.session_scan_secs,
+        "session_watch_secs": s.system.session_watch_secs,
         "spent_last_day": s.manager.spent_last_day().ok(),
         "formats": s.manager.formats(),
     }))
@@ -455,6 +489,8 @@ struct FilterQuery {
     label: Option<String>,
     /// Chats do painel: `true` só eles, `all` junto com as tarefas. Sem o parâmetro, ficam de fora.
     chat: Option<String>,
+    /// `true`: só as tarefas principais (sem pai); `false`: só as subtarefas.
+    roots: Option<String>,
 }
 
 impl FilterQuery {
@@ -488,6 +524,9 @@ impl FilterQuery {
                 Some("all") => None,
                 Some(other) => return Err(invalid("chat", other)),
             },
+            roots: parse(self.roots)
+                .map(|r| r.parse::<bool>().map_err(|_| invalid("roots", &r)))
+                .transpose()?,
         })
     }
 }
@@ -906,9 +945,15 @@ async fn list_sessions(State(s): State<AppState>) -> Response {
         Ok(projects) => projects,
         Err(err) => return manager_error(err),
     };
-    let reader = s.sessions.clone();
-    match tokio::task::spawn_blocking(move || reader.list(projects)).await {
-        Ok(list) => Json(list).into_response(),
+    let (reader, manager) = (s.sessions.clone(), s.manager.clone());
+    let read = move || -> Result<_, ManagerError> {
+        let mut list = reader.list(projects);
+        list.set_task_ids(&manager.session_task_ids()?);
+        Ok(list)
+    };
+    match tokio::task::spawn_blocking(read).await {
+        Ok(Ok(list)) => Json(list).into_response(),
+        Ok(Err(err)) => manager_error(err),
         Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
 }
@@ -1599,6 +1644,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec![script.display().to_string(), "-n".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let project_dir = dir.canonicalize().unwrap().display().to_string();
@@ -1653,6 +1699,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/search?q=login", None).await, (StatusCode::OK, json!([])));
@@ -1727,6 +1774,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let body = json!({ "name": "Poeta", "agent": "codex", "instructions": "Em versos." });
@@ -1759,6 +1807,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let dir = std::env::temp_dir().canonicalize().unwrap().display().to_string();
@@ -1835,6 +1884,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn filtro_roots_conta_so_as_tarefas_principais() {
+        let store = av_core::Store::in_memory().unwrap();
+        let task = |parent: Option<Uuid>| {
+            let id = Uuid::new_v4();
+            serde_json::from_value::<av_core::Task>(json!({
+                "id": id, "agent": "claude_code", "prompt": "p", "cwd": "/proj", "status": "completed",
+                "created_at": chrono::Utc::now().to_rfc3339(), "started_at": null, "finished_at": null, "exit_code": 0,
+                "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+                "parent_id": parent, "root_id": parent.unwrap_or(id)
+            }))
+            .unwrap()
+        };
+        let root = task(None);
+        store.save_task(&root).unwrap();
+        store.save_task(&task(Some(root.id))).unwrap();
+        store.save_task(&task(Some(root.id))).unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
+            session_scan_secs: 0,
+            session_watch_secs: 0,
+        };
+        let app = router(Manager::new(store).unwrap(), &config);
+        let completed = |uri: &'static str| {
+            let app = app.clone();
+            async move { call(&app, Method::GET, uri, None).await.1["completed"].clone() }
+        };
+        assert_eq!(completed("/api/tasks/counts").await, 3);
+        assert_eq!(completed("/api/tasks/counts?roots=true").await, 1);
+        assert_eq!(completed("/api/tasks/counts?roots=false").await, 2);
+        let (_, list) = call(&app, Method::GET, "/api/tasks?roots=true", None).await;
+        assert_eq!(list.as_array().unwrap().iter().map(|t| t["id"].clone()).collect::<Vec<_>>(), [json!(root.id)]);
+        assert_eq!(call(&app, Method::GET, "/api/tasks/counts?roots=talvez", None).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn chats_ficam_fora_da_lista_e_o_shell_so_abre_em_pastas_conhecidas() {
         let project = std::env::temp_dir().join(format!("av-painel-{}", Uuid::new_v4()));
         std::fs::create_dir_all(project.join("sub")).unwrap();
@@ -1855,6 +1942,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let ids = |body: &serde_json::Value| body.as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
@@ -1893,6 +1981,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager.clone(), &config);
         let _listening = manager.subscribe();
@@ -1929,6 +2018,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let uri = format!("/mcp/{}", Uuid::new_v4());
@@ -1970,6 +2060,7 @@ mod tests {
         assert!(system["limits"]["prune_days"].is_null());
         assert!(system["pid"].is_number() && system["worktrees"].is_string());
         assert!(system["mcp_url"].is_null(), "só `serve` liga a orquestração");
+        assert_eq!((&system["session_scan_secs"], &system["session_watch_secs"]), (&json!(0), &json!(0)));
 
         // Presets: já vêm alguns prontos; criar, editar e apagar pela API.
         let (_, presets) = call(&app, Method::GET, "/api/presets", None).await;
@@ -2007,7 +2098,7 @@ mod tests {
             store.save_task(&task).unwrap();
         }
         let manager = Manager::new(store).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0 };
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0 };
         let app = router(manager, &config);
         let (status, labels) = call(&app, Method::GET, "/api/labels", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -2037,7 +2128,7 @@ mod tests {
             store.save_task(&task).unwrap();
         }
         let at = chrono::Utc::now();
-        let file = av_core::store::SessionFile { path: "/s.jsonl".into(), size: 1, mtime: 1, offset: 1, state: Default::default(), skipped: false, parent: None };
+        let file = av_core::store::SessionFile { path: "/s.jsonl".into(), size: 1, mtime: 1, offset: 1, state: Default::default(), skipped: false, parent: None, root: None };
         let sent = CommsEvent::Sent { key: Some("m1".into()), to: "b".into(), body: Some("oi".into()), failed: false, encrypted: false, at };
         let lost = CommsEvent::Sent { key: Some("m2".into()), to: "c".into(), body: Some("alô".into()), failed: false, encrypted: false, at };
         let got = CommsEvent::Received { key: Some("m1".into()), from: Some("a".into()), from_session: None, handback: false, body: Some("oi".into()), delivered_at: at, read_at: Some(at), delivery: None, encrypted: false };
@@ -2050,7 +2141,7 @@ mod tests {
         // Chegou e ainda não foi lida: também é pendente.
         let unread = CommsEvent::Received { key: Some("m3".into()), from: Some("c".into()), from_session: None, handback: false, body: Some("ei".into()), delivered_at: at, read_at: None, delivery: Some("d3".into()), encrypted: false };
         store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got, unread]).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0 };
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0 };
         let manager = Manager::new(store).unwrap();
         manager.add_project(project, None).unwrap();
         let app = router(manager, &config);
@@ -2094,6 +2185,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/label-rules", None).await, (StatusCode::OK, json!([])));

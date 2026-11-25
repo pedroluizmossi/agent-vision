@@ -102,11 +102,15 @@ test("sessões locais ativas entram no mesmo mural, com linhas recentes e link",
     agent: "claude_code", id: "s1", cwd: "/projetos/meu app", title: "Corrigir o login", model: "opus",
     last_event_at: new Date().toISOString(), started_at: new Date(Date.now() - 5 * 60_000).toISOString(),
     recent: [{ kind: "user", text: "conserta o login", at: null }, { kind: "tool", text: "Bash npm test", at: null }],
+  }, {
+    // Sessão da própria tarefa: a tarefa já está no mural.
+    agent: "codex", id: "s2", cwd: "/p", title: "sessão da tarefa", task_id: base.id, last_event_at: new Date().toISOString(),
   }]);
 
   const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
   const card = within(await within(wall).findByRole("listitem", { name: "Corrigir o login" }));
   expect(within(wall).getByRole("listitem", { name: "migrar o banco" })).toBeTruthy();
+  expect(within(wall).queryByRole("listitem", { name: "sessão da tarefa" })).toBeNull();
   expect(card.getByText("Sessão local")).toBeTruthy();
   expect(card.getByRole("img", { name: "Ativa no último minuto" })).toBeTruthy();
   expect(card.getByText("conserta o login")).toBeTruthy();

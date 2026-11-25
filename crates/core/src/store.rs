@@ -33,6 +33,8 @@ pub struct StoreFilter {
     pub label: Option<String>,
     /// `Some(false)`: sem os chats do painel; `Some(true)`: só eles.
     pub chat: Option<bool>,
+    /// `Some(true)`: só as tarefas sem pai; `Some(false)`: só as subtarefas.
+    pub roots: Option<bool>,
 }
 
 impl StoreFilter {
@@ -81,6 +83,12 @@ impl StoreFilter {
         if let Some(chat) = self.chat {
             sql.push_str(" AND ifnull(json_extract(data, '$.chat'), 0) = ?");
             args.push(i64::from(chat).into());
+        }
+        // A mesma expressão do índice `tasks_parent`.
+        match self.roots {
+            Some(true) => sql.push_str(" AND json_extract(data, '$.parent_id') IS NULL"),
+            Some(false) => sql.push_str(" AND json_extract(data, '$.parent_id') IS NOT NULL"),
+            None => {}
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
@@ -321,6 +329,30 @@ impl Store {
         if !has_parent {
             conn.execute_batch("ALTER TABLE session_files ADD COLUMN parent TEXT;")?;
         }
+        // A raiz das sessões filhas (netos do Oh My Pi: o pai é o filho). Num banco de antes, preenche
+        // subindo pelo `parent`, sem reindexar; o `UNION` para em ciclos.
+        let has_root: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('session_files') WHERE name = 'root'",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_root {
+            conn.execute_batch(
+                "ALTER TABLE session_files ADD COLUMN root TEXT;
+                 WITH RECURSIVE up(agent, id, anc) AS (
+                     SELECT agent, id, parent FROM session_files WHERE parent IS NOT NULL
+                     UNION
+                     SELECT up.agent, up.id, f.parent FROM up
+                     JOIN session_files f ON f.agent = up.agent AND f.id = up.anc
+                     WHERE f.parent IS NOT NULL
+                 )
+                 UPDATE session_files SET root = top.anc
+                 FROM (SELECT agent, id, anc FROM up WHERE NOT EXISTS (
+                     SELECT 1 FROM session_files f WHERE f.agent = up.agent AND f.id = up.anc AND f.parent IS NOT NULL
+                 )) AS top
+                 WHERE session_files.agent = top.agent AND session_files.id = top.id;",
+            )?;
+        }
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS session_files_parent ON session_files(agent, parent) WHERE parent IS NOT NULL;
              CREATE TABLE IF NOT EXISTS comms_events (
@@ -466,7 +498,7 @@ impl Store {
     pub fn session_tool_usage(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<ToolUsage>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
-            "SELECT t.agent, t.tool, SUM(t.calls), COUNT(DISTINCT COALESCE(f.parent, t.id))
+            "SELECT t.agent, t.tool, SUM(t.calls), COUNT(DISTINCT COALESCE(f.root, f.parent, t.id))
              FROM session_tools t JOIN session_files f ON f.agent = t.agent AND f.id = t.id
              WHERE f.skipped = 0 AND t.hour >= ?1
              GROUP BY 1, 2
@@ -683,7 +715,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT CAST(strftime('%w', u.hour || ':00:00', ?1) AS INTEGER),
                     CAST(strftime('%H', u.hour || ':00:00', ?1) AS INTEGER),
-                    COUNT(DISTINCT u.agent || ' ' || COALESCE(f.parent, u.id) || ' ' || u.hour)
+                    COUNT(DISTINCT u.agent || ' ' || COALESCE(f.root, f.parent, u.id) || ' ' || u.hour)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
              WHERE f.skipped = 0 AND u.hour >= ?2
              GROUP BY 1, 2 ORDER BY 1, 2",
@@ -1037,8 +1069,25 @@ pub struct SessionFile {
     pub state: crate::session_stats::ParseState,
     /// Sessão de uma tarefa do av: já conta como tarefa.
     pub skipped: bool,
-    /// Sessão filha (subagente): o id da sessão que a criou. O uso dela soma no pai.
+    /// Sessão filha (subagente): o id da sessão que a criou.
     pub parent: Option<String>,
+    /// Sessão filha: o ancestral mais alto (a sessão da lista), onde o uso dela soma. `None` na raiz.
+    pub root: Option<String>,
+}
+
+/// Sessão já indexada que o laço curto do indexador vigia ([`Store::hot_session_files`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HotSessionFile {
+    pub agent: AgentKind,
+    pub id: String,
+    pub path: std::path::PathBuf,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
+    /// Tamanho e horário do arquivo na última leitura.
+    pub size: u64,
+    pub mtime: i64,
+    pub parent: Option<String>,
+    pub root: Option<String>,
 }
 
 /// Uso das sessões agregado por dia, agent, modelo e pasta (ainda sem preço).
@@ -1087,17 +1136,17 @@ impl Store {
         let conn = self.read();
         let row = conn
             .query_row(
-                "SELECT path, size, mtime, offset, state, skipped, parent FROM session_files WHERE agent = ?1 AND id = ?2",
+                "SELECT path, size, mtime, offset, state, skipped, parent, root FROM session_files WHERE agent = ?1 AND id = ?2",
                 params![agent.as_str(), id],
                 |r| {
                     Ok((
                         (r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?),
-                        (r.get::<_, String>(4)?, r.get::<_, bool>(5)?, r.get::<_, Option<String>>(6)?),
+                        (r.get::<_, String>(4)?, r.get::<_, bool>(5)?, r.get::<_, Option<String>>(6)?, r.get::<_, Option<String>>(7)?),
                     ))
                 },
             )
             .optional()?;
-        Ok(row.map(|((path, size, mtime, offset), (state, skipped, parent))| SessionFile {
+        Ok(row.map(|((path, size, mtime, offset), (state, skipped, parent, root))| SessionFile {
             path,
             size: size as u64,
             mtime,
@@ -1105,6 +1154,7 @@ impl Store {
             state: serde_json::from_str(&state).unwrap_or_default(),
             skipped,
             parent,
+            root,
         }))
     }
 
@@ -1198,11 +1248,11 @@ impl Store {
             }
         }
         tx.execute(
-            "INSERT INTO session_files (agent, id, path, cwd, title, size, mtime, offset, state, skipped, parent)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            "INSERT INTO session_files (agent, id, path, cwd, title, size, mtime, offset, state, skipped, parent, root)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(agent, id) DO UPDATE SET path = excluded.path, cwd = excluded.cwd, title = excluded.title,
                  size = excluded.size, mtime = excluded.mtime, offset = excluded.offset, state = excluded.state,
-                 skipped = excluded.skipped, parent = excluded.parent",
+                 skipped = excluded.skipped, parent = excluded.parent, root = excluded.root",
             params![
                 agent.as_str(),
                 id,
@@ -1215,6 +1265,7 @@ impl Store {
                 serde_json::to_string(&file.state)?,
                 file.skipped,
                 file.parent,
+                file.root,
             ],
         )?;
         tx.commit()?;
@@ -1231,12 +1282,39 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Tarefa do av dona de cada sessão das CLIs: a própria sessão da tarefa (`Task.session_id`) e as
+    /// descendentes dela no índice (pelo `parent` ou pela `root`). Se mais de uma tarefa usou a mesma
+    /// sessão (continuações), fica a mais recente.
+    pub fn session_task_ids(&self) -> anyhow::Result<std::collections::HashMap<String, String>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "WITH owned(session, task, created_at) AS (
+                 SELECT json_extract(data, '$.session_id'), id, created_at FROM tasks
+                 WHERE json_extract(data, '$.session_id') IS NOT NULL
+             )
+             SELECT session, task, created_at FROM owned
+             UNION ALL
+             SELECT f.id, o.task, o.created_at FROM session_files f
+             JOIN owned o ON o.session = f.parent OR o.session = f.root
+             WHERE f.parent IS NOT NULL
+             ORDER BY 3",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        // Em ordem de criação: a tarefa mais recente sobrescreve as anteriores.
+        let mut owners = std::collections::HashMap::new();
+        for row in rows {
+            let (session, task) = row?;
+            owners.insert(session, task);
+        }
+        Ok(owners)
+    }
+
     /// Uso das sessões a partir de `since`, por dia (no fuso pedido), agent, modelo, pasta e plano.
     pub fn session_usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<SessionUsageRow>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT date(u.hour || ':00:00', ?1) AS day, u.agent, u.model, COALESCE(f.cwd, ''),
-                    COUNT(DISTINCT COALESCE(f.parent, u.id)), SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
+                    COUNT(DISTINCT COALESCE(f.root, f.parent, u.id)), SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
                     TOTAL(u.cost), u.has_cost, json_extract(f.state, '$.plan') AS plan,
                     TOTAL(CASE WHEN f.parent IS NULL THEN MAX(0, (julianday(u.last_at) - julianday(u.first_at)) * 86400) ELSE 0 END)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
@@ -1279,14 +1357,27 @@ impl Store {
         Ok(out)
     }
 
-    /// Uso de cada sessão por modelo; `only` restringe a uma sessão. Na lista, o uso dos filhos soma
-    /// no pai; uma sessão filha pedida sozinha traz o próprio uso (e o dos filhos dela).
+    /// Uso de cada sessão por modelo; `only` restringe a uma sessão. Na lista, o uso das filhas (e
+    /// netas) soma na raiz; uma sessão filha pedida sozinha traz o próprio uso e o de todas as
+    /// descendentes dela.
     pub fn session_stat_rows(&self, only: Option<(AgentKind, &str)>) -> anyhow::Result<Vec<SessionStatRow>> {
         let conn = self.read();
-        // `?2` é o id pedido: a sessão e os filhos diretos dela somam nele.
-        let owner = if only.is_some() { "?2" } else { "COALESCE(f.parent, u.id)" };
+        // `?2` é o id pedido: a sessão e as descendentes (descendo pelo `parent`, que vale também quando
+        // `?2` é uma filha) somam nele.
+        let (tree, owner) = if only.is_some() {
+            (
+                "WITH RECURSIVE tree(id) AS (
+                     SELECT ?2
+                     UNION
+                     SELECT c.id FROM session_files c JOIN tree ON c.agent = ?1 AND c.parent = tree.id
+                 ) ",
+                "?2",
+            )
+        } else {
+            ("", "COALESCE(f.root, f.parent, u.id)")
+        };
         let mut sql = format!(
-            "SELECT u.agent, {owner}, u.model, SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
+            "{tree}SELECT u.agent, {owner}, u.model, SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
                     TOTAL(u.cost), MAX(u.has_cost), json_extract(f.state, '$.plan'),
                     SUM(u.messages), SUM(u.tool_calls), SUM(u.tool_errors), MIN(u.first_at), MAX(u.last_at)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
@@ -1294,7 +1385,7 @@ impl Store {
         );
         let mut args: Vec<Value> = Vec::new();
         if let Some((agent, id)) = only {
-            sql.push_str(" AND u.agent = ?1 AND (u.id = ?2 OR f.parent = ?2)");
+            sql.push_str(" AND u.agent = ?1 AND u.id IN (SELECT id FROM tree)");
             args.push(agent.as_str().to_owned().into());
             args.push(id.to_owned().into());
         }
@@ -1337,6 +1428,36 @@ impl Store {
         Ok(out)
     }
 
+    /// Sessões "quentes" do laço curto do indexador: as já indexadas (fora as de tarefas) com o arquivo
+    /// mexido a partir de `since_mtime` e as filhas delas, com o tamanho e o horário gravados.
+    pub fn hot_session_files(&self, since_mtime: i64) -> anyhow::Result<Vec<HotSessionFile>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "WITH RECURSIVE hot(agent, id) AS (
+                 SELECT agent, id FROM session_files WHERE mtime >= ?1
+                 UNION
+                 SELECT c.agent, c.id FROM session_files c JOIN hot ON c.agent = hot.agent AND c.parent = hot.id
+             )
+             SELECT f.agent, f.id, f.path, f.cwd, f.title, f.size, f.mtime, f.parent, f.root
+             FROM hot JOIN session_files f ON f.agent = hot.agent AND f.id = hot.id
+             WHERE f.skipped = 0",
+        )?;
+        let rows = stmt.query_map([since_mtime], |r| {
+            Ok((
+                (r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?),
+                (r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?),
+                (r.get::<_, Option<String>>(7)?, r.get::<_, Option<String>>(8)?),
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let ((agent, id, path, cwd), (title, size, mtime), (parent, root)) = row?;
+            let Some(agent) = agent_of(&agent) else { continue };
+            out.push(HotSessionFile { agent, id, path: path.into(), cwd, title, size: size as u64, mtime, parent, root });
+        }
+        Ok(out)
+    }
+
     /// Sessões cujo arquivo mudou a partir de `since_mtime` (segundos desde a época), com o último
     /// modelo e o primeiro evento tirados de `session_usage`. As linhas recentes ficam vazias.
     pub fn recent_session_files(&self, since_mtime: i64) -> anyhow::Result<Vec<crate::session_stats::ActiveSession>> {
@@ -1369,6 +1490,7 @@ impl Store {
                 model,
                 started_at: utc(first),
                 recent: Vec::new(),
+                task_id: None,
                 path: Some(path),
             });
         }
@@ -1506,6 +1628,42 @@ mod tests {
     }
 
     #[test]
+    fn sessao_da_tarefa_e_as_descendentes_dela_apontam_para_a_tarefa() {
+        let store = Store::in_memory().unwrap();
+        let with_session = |created: &str, session: &str| {
+            let mut t = task(created, "omp", None, "completed", 0.0);
+            t.session_id = Some(session.into());
+            store.save_task(&t).unwrap();
+            t.id.to_string()
+        };
+        let first = with_session("2026-11-24T10:00:00Z", "s-tarefa");
+        // Uma continuação da mesma sessão: a mais recente fica com ela.
+        let later = with_session("2026-11-24T11:00:00Z", "s-tarefa");
+        let other = with_session("2026-11-24T09:00:00Z", "s-outra");
+        let file = |parent: Option<&str>, root: Option<&str>| SessionFile {
+            parent: parent.map(str::to_owned),
+            root: root.map(str::to_owned),
+            ..session_file()
+        };
+        let save = |id: &str, f: SessionFile| {
+            store.save_session_chunk(AgentKind::Omp, id, None, None, &f, true, &Default::default(), &[]).unwrap();
+        };
+        save("s-tarefa", file(None, None));
+        save("filho", file(Some("s-tarefa"), Some("s-tarefa")));
+        save("neto", file(Some("filho"), Some("s-tarefa")));
+        save("solta", file(None, None));
+        save("filho-solto", file(Some("solta"), Some("solta")));
+
+        let owners = store.session_task_ids().unwrap();
+        assert_ne!(first, later);
+        assert_eq!(owners.get("s-tarefa"), Some(&later));
+        assert_eq!(owners.get("filho"), Some(&later));
+        assert_eq!(owners.get("neto"), Some(&later));
+        assert_eq!(owners.get("s-outra"), Some(&other));
+        assert_eq!((owners.get("solta"), owners.get("filho-solto")), (None, None));
+    }
+
+    #[test]
     fn uso_agrupa_por_dia_local_agent_e_modelo() {
         let store = Store::in_memory().unwrap();
         // 02:30 UTC é 23:30 do dia anterior em UTC-3.
@@ -1640,7 +1798,7 @@ mod tests {
     }
 
     fn session_file() -> SessionFile {
-        SessionFile { path: "/s.jsonl".into(), size: 10, mtime: 1, offset: 10, state: Default::default(), skipped: false, parent: None }
+        SessionFile { path: "/s.jsonl".into(), size: 10, mtime: 1, offset: 10, state: Default::default(), skipped: false, parent: None, root: None }
     }
 
     #[test]

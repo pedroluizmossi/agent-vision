@@ -151,11 +151,15 @@ não foram mescladas ficam em **Em revisão**, com o resumo do diff. Arrastar um
 para **Concluída** mescla a worktree na branch do projeto. As mesmas ações, e a revisão do diff,
 estão no menu `…` de cada cartão. Os cartões mostram modelo e esforço, a branch da worktree, custo,
 quantas mensagens a tarefa recebeu, o resultado ou motivo da falha e, enquanto rodam, a ferramenta
-ou mensagem mais recente do agent. O cartão de uma tarefa que delegou subtarefas mostra o custo da
-árvore inteira e quantas subtarefas já foram concluídas, com uma barra de progresso; passar o mouse
-mostra quantas estão rodando, concluídas, com falha e canceladas. A árvore é buscada logo quando
-alguma subtarefa está carregada no quadro e, quando não está, só ao passar o mouse ou focar o
-cartão. **Mostrar custo da árvore nos cartões** (Configurações → Geral) desliga isso. No modo de seleção, **Mensagem** manda o mesmo texto (ex.: "rode os testes") para todas as tarefas paradas selecionadas que têm sessão, continuando a conversa de cada uma.
+ou mensagem mais recente do agent. As subtarefas delegadas pelos agents não viram cartões nem entram
+nas contagens das colunas: o cartão da tarefa mãe mostra um chip por subtarefa (agent e estado) e
+quantas já foram concluídas, e um clique abre a lista com o link de cada uma. **Subtarefas como
+cartões no quadro** (Configurações → Geral) volta a mostrar cada subtarefa como um cartão próprio. O
+cartão de quem delegou também mostra o custo da árvore inteira, com uma barra de progresso; passar o
+mouse mostra quantas estão rodando, concluídas, com falha e canceladas. A árvore é buscada logo
+quando o quadro sabe que a tarefa tem subtarefas (pelas subtarefas recentes) e, senão, só ao passar o
+mouse ou focar o cartão. **Mostrar custo da árvore nos cartões** (Configurações → Geral) desliga o
+custo e a barra. No modo de seleção, **Mensagem** manda o mesmo texto (ex.: "rode os testes") para todas as tarefas paradas selecionadas que têm sessão, continuando a conversa de cada uma.
 
 Para agir em várias tarefas de uma vez, **Selecionar** liga o modo de seleção: cada cartão ganha uma
 caixa de marcar, Shift+clique marca um intervalo dentro da coluna e o botão no topo de cada coluna
@@ -259,7 +263,12 @@ no formato RFC 4180 com BOM: `;` e vírgula decimal em português, `,` e ponto e
 
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, um cartão por
 tarefa rodando ou na fila com as últimas mensagens, ferramentas e erros do agent, atualizados pelo
-WebSocket, mais tempo e custo. Dá para esconder as subtarefas (a escolha fica em `av.live.subtasks`).
+WebSocket, mais tempo e custo. Na mesma grade entram as sessões locais das CLIs mexidas há pouco
+(**Janela de sessão ativa no Ao vivo**, Configurações → Tarefas; padrão 5 min), com as últimas linhas,
+o projeto, o modelo e há quanto tempo estão abertas; a sessão de uma tarefa do av fica de fora, porque
+a tarefa já está no mural. Quando há subtarefas ativas, dá para escondê-las (a escolha fica em
+`av.live.subtasks`). Sem nada rodando, o mural oferece **Delegar tarefa** e lista as últimas tarefas
+concluídas ou com falha.
 
 A tela **Uso** (`#/usage`, no cabeçalho) mostra custo, número de tarefas, taxa de falha (só com
 tarefas), tokens e tempo de execução dos últimos 7, 30 ou 90 dias, cada um com a variação contra o
@@ -368,9 +377,20 @@ daemon (`GET`/`PUT /api/label-rules`), até 50 regras.
 
 Em **Configurações → Lateral → Sessões locais na lateral**, dá para esconder as sessões sem uso há
 mais de 7, 30 ou 90 dias (a sessão aberta continua visível e a busca ainda encontra as escondidas).
+As sessões das próprias tarefas do av (e as sessões filhas delas) não aparecem em **Sessões**, porque
+a tarefa já está na lista; **Sessões das tarefas do av** (Configurações → Lateral) as mostra, com um
+selo **Tarefa** que abre a tarefa dona.
 
-Na lateral, além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas** restringem as tarefas
-de cada projeto (a escolha fica em `av.sidebar`). O título da janela mostra quantas tarefas rodam e
+Na lateral, as subtarefas ficam dentro da tarefa mãe, recolhidas: abaixo dela, uma linha **↳ N** com
+a cor do estado do grupo (rodando, senão falhou, senão concluída) abre e fecha a lista, e a escolha
+fica em `av.sidebar`. Uma subtarefa cuja mãe não está carregada aparece solta, e **Tarefas · N**
+conta só as tarefas principais. Além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas**
+restringem as tarefas de cada projeto (a escolha também fica em `av.sidebar`).
+
+As contagens do cabeçalho (rodando, concluídas, com falha), dos filtros da lateral e do título da
+janela contam só as tarefas principais, não as subtarefas que os agents delegaram (um pedido que
+delegou a outros dois agents conta uma vez); **Contar subtarefas** (Configurações → Geral) soma as
+subtarefas também. O título da janela mostra quantas tarefas rodam e
 quantas falharam desde a última vez que você olhou, ex. `(2 ▶ · 1 ✕) agent-vision` (desligue em
 **Configurações → Geral**). **Exportar → Copiar link** (em **Mais**, numa tarefa parada) copia o endereço da tarefa.
 O cabeçalho soma o custo das tarefas carregadas criadas hoje, ex. `US$ 1,23 hoje` (desligue em
@@ -820,12 +840,12 @@ Base: `http://127.0.0.1:7317/api`
 | DELETE | `/projects/{id}`           | remove o projeto da lista                   |
 | GET    | `/projects/{id}/git`       | branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório) |
 | GET    | `/projects/{id}/base?path=` | texto do arquivo no HEAD do projeto (`null` se não existia) |
-| GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}` |
+| GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}`; `task_id` é a tarefa do av dona da sessão (a sessão da tarefa ou uma descendente dela), ou `null` |
 | GET    | `/sessions/search?q=&limit=` | busca de texto nas sessões locais dos projetos cadastrados (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200 |
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
 | GET    | `/sessions/stats`          | estatísticas das sessões locais já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros |
 | GET    | `/sessions/{agent}/{id}/stats` | as mesmas estatísticas de uma sessão; 404 se ainda não foi indexada |
-| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5), com o último modelo (`model`), o começo (`started_at`) e até 5 linhas recentes (`recent`: `kind` `user`/`agent`/`tool`/`error`, `text` curto, `at`) lidas do fim do arquivo |
+| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5), com o último modelo (`model`), o começo (`started_at`) e até 5 linhas recentes (`recent`: `kind` `user`/`agent`/`tool`/`error`, `text` curto, `at`) lidas do fim do arquivo, e `task_id` como em `/sessions` |
 | POST   | `/sessions/scan`           | indexa as sessões locais agora: `{files, updated}` |
 | GET    | `/sessions/{agent}/{id}/info` | dados de uma sessão indexada no formato da lista, com `parent`: abre as sessões filhas (subagentes, teammates, workers), que `/sessions` não mostra; 404 se ainda não foi indexada |
 | GET    | `/sessions/{agent}/{id}/comms` | comunicação da sessão: `{node, parents, children, messages}`. `parents`/`children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`; `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`, com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved` |
@@ -857,6 +877,7 @@ Filtros de `/tasks` e `/tasks/counts`, todos opcionais:
 - `since`: data RFC 3339; esconde as tarefas paradas que terminaram antes (as ativas e as que
   aguardam revisão sempre aparecem).
 - `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
+- `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
 
 ### Segurança
 
@@ -912,6 +933,7 @@ eventos que faltam (`events?after=`), sem baixar as conversas de novo.
 | `AV_RETRY_DELAY`      | `10` (segundos de espera antes de uma tentativa automática, vezes o número da tentativa) |
 | `AV_EDITOR`           | `code` (programa e argumentos do **Abrir no editor**, ex. `zed`, `code -n`, `idea`) |
 | `AV_SESSION_SCAN_SECS` | `60` (intervalo da indexação das sessões locais, em segundos; `0` desliga) |
+| `AV_SESSION_WATCH_SECS` | `3` (intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga) |
 | `AV_PRUNE_DAYS`       | (vazio = desligado; apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam) |
 | `AV_RESUME_INTERRUPTED` | (vazio = desligado; `1`/`true` continua sozinho, ao subir, as tarefas do usuário que um reinício do daemon interrompeu, pela sessão da CLI) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |
