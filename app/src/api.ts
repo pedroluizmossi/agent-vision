@@ -1,4 +1,4 @@
-import type { ConversationEvent, SessionList, SessionSearchHit } from "@/lib/sessions";
+import type { ConversationEvent, LocalSession, SessionList, SessionSearchHit } from "@/lib/sessions";
 import i18next from "i18next";
 
 // Espelha os tipos de crates/core/src/model.rs.
@@ -42,6 +42,8 @@ export interface TaskSpec {
   criteria?: string[];
   /** Conversa do painel inferior: fica fora do quadro e das listas até virar tarefa. */
   chat?: boolean;
+  /** Conta do Claude Code (nome da pasta de configuração, como `claude-work`); vazio: a do daemon. */
+  account?: string | null;
 }
 
 export type IntegrationProvider = "github" | "azure_devops";
@@ -246,6 +248,13 @@ export type EventKind =
 
 export type TaskEvent = EventKind & { task_id: string; seq: number; ts: string };
 
+/** Sessão local citada num aviso do WebSocket; `root` é o ancestral da lista de uma sessão filha. */
+export interface SessionRef {
+  agent: AgentKind;
+  id: string;
+  root?: string | null;
+}
+
 export type BusMessage =
   | { kind: "task_updated"; data: Task }
   | { kind: "task_event"; data: TaskEvent }
@@ -254,6 +263,8 @@ export type BusMessage =
   | { kind: "presets_changed" }
   | { kind: "templates_changed" }
   | { kind: "limits_updated"; data: AgentLimits }
+  /** Sessões locais que ganharam conteúdo na última passada do indexador. */
+  | { kind: "sessions_changed"; data: SessionRef[] }
   /** O cliente perdeu mensagens; `seqs` traz o último evento gravado de cada tarefa ativa. */
   | { kind: "resync"; data?: { seqs: Record<string, number> } };
 
@@ -299,6 +310,8 @@ export interface TaskFilter {
   label?: string;
   /** Chats do painel: `true` só eles, `"all"` junto com as tarefas. Ausente: ficam de fora. */
   chat?: boolean | "all";
+  /** `true`: só as tarefas principais (sem `parent_id`). Daemon antigo ignora e traz todas. */
+  roots?: boolean;
 }
 
 function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
@@ -392,6 +405,12 @@ export interface SystemInfo {
   spent_last_day?: number | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
   session_scan_secs?: number;
+  /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
+  session_watch_secs?: number;
+  /** Pastas do Claude Code lidas, uma por conta, a principal primeiro (`AV_CLAUDE_HOMES`). */
+  claude_homes?: string[];
+  /** Pasta onde o statusline do Claude Code deixa os limites de cada conta (`AV_LIMITS_DIR`). */
+  limits_dir?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
 }
@@ -456,6 +475,51 @@ export interface AgentInfo {
   binary: string;
   path: string | null;
   available: boolean;
+  /** Contas do Claude Code, a principal primeiro. */
+  accounts?: AccountInfo[];
+}
+
+/** Espelha `AccountInfo`: uma conta do Claude Code para escolher ou mostrar. */
+export interface AccountInfo {
+  /** Nome da pasta de configuração sem o ponto (`claude-work`); é o que vai em `TaskSpec.account`. */
+  name: string;
+  /** Apelido dado nas Configurações. */
+  label?: string | null;
+}
+
+/** Espelha `ClaudeFolder`: uma pasta de conta do Claude Code, como o usuário configurou. */
+export interface ClaudeFolder {
+  path: string;
+  label?: string | null;
+}
+
+/** Espelha `ClaudeAccountsSetting` (`PUT /accounts/claude`). */
+export interface ClaudeAccountsSetting {
+  /** `true`: as pastas são as achadas sozinhas e `folders` só dá apelidos. */
+  automatic: boolean;
+  folders: ClaudeFolder[];
+}
+
+/** Espelha `ClaudeAccount` (`GET /accounts/claude`). */
+export interface ClaudeAccount {
+  name: string;
+  path: string;
+  label?: string | null;
+  /** A conta do daemon: não sai da lista. */
+  primary: boolean;
+  /** Achada sozinha (`~/.claude-*` ou `AV_CLAUDE_HOMES`). */
+  detected: boolean;
+  /** A pasta tem `projects/`, onde o Claude Code guarda as conversas. */
+  has_sessions: boolean;
+  /** O statusline da conta repassa os limites do plano ao av (`installed`), tem outro (`other`) ou nenhum. */
+  statusline: "none" | "other" | "installed";
+  /** Última leitura de limites que o statusline gravou. */
+  limits_at?: string | null;
+}
+
+export interface ClaudeAccounts {
+  automatic: boolean;
+  accounts: ClaudeAccount[];
 }
 
 export interface TerminalTarget {
@@ -521,13 +585,91 @@ export interface SessionStats {
   last_at: string | null;
 }
 
-/** Sessão local cujo arquivo mudou há pouco (`GET /sessions/active`). */
+/** Linha curta do que uma sessão ativa disse ou fez por último. */
+export interface ActiveLine {
+  kind: "user" | "agent" | "tool" | "error";
+  text: string;
+  at: string | null;
+}
+
+/** Sessão local cujo arquivo mudou há pouco (`GET /sessions/active`). Os opcionais faltam em daemon antigo. */
 export interface ActiveSession {
   agent: AgentKind;
   id: string;
   cwd: string | null;
   title: string | null;
   last_event_at: string;
+  model?: string | null;
+  started_at?: string | null;
+  /** Da mais antiga à mais nova. */
+  recent?: ActiveLine[];
+  /** Tarefa do av dona da sessão (também nas sessões filhas dela). */
+  task_id?: string | null;
+}
+
+/** Sessão local de uma CLI ou tarefa do av (`NodeRef` em `comms/mod.rs`). */
+export type NodeRef =
+  | { kind: "session"; agent: AgentKind; id: string }
+  | { kind: "task"; id: string };
+
+/** O que se sabe do texto: `encrypted` é o Codex, que grava cifrado o que o pai manda ao filho. */
+export type CommsContent = "text" | "encrypted" | "missing";
+/** `exact` pela chave nativa ou pelo banco do av; `inferred` por texto e horário; `unresolved` só uma ponta. */
+export type CommsConfidence = "exact" | "inferred" | "unresolved";
+export type LinkKind = "subagent" | "delegate" | "worker";
+export type MessageStatus = "failed" | "sent" | "delivered" | "read";
+
+/** Ligação pai → filho (`AgentLink`); `child` nulo quando o filho ainda não foi indexado. */
+export interface AgentLink {
+  parent: NodeRef;
+  child: NodeRef | null;
+  kind: LinkKind;
+  confidence: CommsConfidence;
+  label: string | null;
+  agent_type: string | null;
+  prompt: string | null;
+  prompt_state: CommsContent;
+  created_at: string | null;
+}
+
+/** Mensagem entre agents (`AgentMessage`); `handback` é o relatório final de um subagente ao pai. */
+export interface AgentMessage {
+  id: string;
+  from: NodeRef | null;
+  from_name: string | null;
+  to: NodeRef | null;
+  to_name: string | null;
+  body: string | null;
+  content: CommsContent;
+  status: MessageStatus;
+  confidence: CommsConfidence;
+  handback: boolean;
+  sent_at: string | null;
+  delivered_at: string | null;
+  read_at: string | null;
+}
+
+/** `GET /sessions/{agent}/{id}/comms` e `GET /tasks/{id}/comms`. */
+export interface CommsView {
+  node: NodeRef;
+  parents: AgentLink[];
+  children: AgentLink[];
+  messages: AgentMessage[];
+}
+
+export interface CommsTreeNode {
+  node: NodeRef;
+  parent: NodeRef | null;
+  label: string | null;
+  depth: number;
+}
+
+/** `GET /comms/tree`: nós em largura a partir da raiz e as mensagens entre eles. */
+export interface CommsTree {
+  root: NodeRef;
+  nodes: CommsTreeNode[];
+  messages: AgentMessage[];
+  truncated: boolean;
 }
 
 /** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */
@@ -589,6 +731,8 @@ export interface UsageLimit {
 /** Espelha `AgentLimits`: últimos limites que um agent informou (`GET /limits`). */
 export interface AgentLimits {
   agent: AgentKind;
+  /** Conta do Claude Code (nome da pasta de configuração, como `claude-work`). */
+  account?: string | null;
   limits: UsageLimit[];
   /** Plano da assinatura, quando a CLI informa (`plus`, `pro`). */
   plan?: string | null;
@@ -838,8 +982,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ days, include_review: includeReview, dry_run: dryRun }),
     }),
-  /** Continua uma sessão local da CLI como tarefa do daemon, na pasta da sessão. */
-  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy }) =>
+  /** Continua uma sessão local da CLI como tarefa (ou chat do painel, com `chat`) do daemon, na pasta da sessão. */
+  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy; chat?: boolean }) =>
     request<Task>(`/sessions/${agent}/${encodeURIComponent(sessionId)}/continue`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -959,8 +1103,18 @@ export const api = {
     request<SessionStats>(`/sessions/${agent}/${encodeURIComponent(id)}/stats`),
   activeSessions: (minutes = 5) => request<ActiveSession[]>(`/sessions/active?minutes=${minutes}`),
   scanSessions: () => request<{ files: number; updated: number }>("/sessions/scan", { method: "POST" }),
+  sessionComms: (agent: AgentKind, id: string) =>
+    request<CommsView>(`/sessions/${agent}/${encodeURIComponent(id)}/comms`),
+  taskComms: (id: string) => request<CommsView>(`/tasks/${id}/comms`),
+  commsTree: (node: NodeRef) =>
+    request<CommsTree>(`/comms/tree?${new URLSearchParams(node.kind === "task" ? { task: node.id } : { agent: node.agent, id: node.id })}`),
+  /** Mensagens que saíram e não chegaram (ou falharam) nos últimos `days` dias. */
+  commsPending: (days = 7) => request<AgentMessage[]>(`/comms/pending?days=${days}`),
   sessionConversation: (agent: AgentKind, id: string) =>
     request<ConversationEvent[]>(`/sessions/${agent}/${encodeURIComponent(id)}`),
+  /** Sessão indexada, inclusive as filhas (subagentes, teammates, workers), que a lista não mostra. */
+  sessionInfo: (agent: AgentKind, id: string) =>
+    request<LocalSession & { parent: string | null }>(`/sessions/${agent}/${encodeURIComponent(id)}/info`),
   /** Busca de texto nas sessões locais (títulos e mensagens), mais recentes primeiro. */
   searchSessions: (q: string, limit = 30, signal?: AbortSignal) =>
     request<SessionSearchHit[]>(`/sessions/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
@@ -971,6 +1125,13 @@ export const api = {
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
   terminalWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/terminals/${id}/ws`,
+  claudeAccounts: () => request<ClaudeAccounts>("/accounts/claude"),
+  /** Troca as pastas das contas do Claude Code; o daemon valida e devolve as contas em uso. */
+  setClaudeAccounts: (setting: ClaudeAccountsSetting) =>
+    request<ClaudeAccounts>("/accounts/claude", { method: "PUT", body: JSON.stringify(setting) }),
+  /** Põe (`on`) ou tira o repasse dos limites do plano no statusline da conta. */
+  setClaudeStatusline: (account: string, on: boolean) =>
+    request<ClaudeAccounts>(`/accounts/claude/${encodeURIComponent(account)}/statusline`, { method: on ? "POST" : "DELETE" }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>

@@ -118,6 +118,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   // `null` = padrão do agent. O Combobox guarda o id e mostra o nome amigável.
   const [model, setModel] = useState<string | null>(null);
   const [effort, setEffort] = useState<string | null>(null);
+  // Conta do Claude Code; `null` = a do daemon. Fica entre envios, como a escolha do agent.
+  const [account, setAccount] = useState<string | null>(null);
   // O rascunho sobrevive a fechar o diálogo e a recarregar o app; some ao enviar.
   const [prompt, setPrompt] = usePersistentState("av.delegateDraft", "", 400);
   // Posição no histórico de prompts (↑/↓ com o campo vazio ou já navegando); -1 = rascunho.
@@ -214,6 +216,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     ...(timeout > 0 ? { timeout_secs: timeout * 60 } : {}),
     ...(criteriaList.length > 0 ? { criteria: criteriaList } : {}),
     ...(isolated && reviewWith && presets.some((p) => p.id === reviewWith) ? { review_with: reviewWith } : {}),
+    ...(agent === "claude_code" && account ? { account } : {}),
   });
 
   const submit = async () => {
@@ -396,6 +399,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     setAgent(task.agent);
     setModel(task.model ?? null);
     setEffort(task.effort ?? null);
+    setAccount(task.account ?? null);
     setAutonomy(task.autonomy === "full" ? "edit" : task.autonomy);
     setPresetIsolate(task.isolated ?? false);
     setPrompt(task.prompt);
@@ -587,6 +591,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 onModelChange={setModel}
                 onEffortChange={setEffort}
                 onAutonomyChange={setAutonomy}
+                account={account}
+                onAccountChange={setAccount}
               />
               <RunSection
                 schedule={schedule}
@@ -804,6 +810,7 @@ const CriteriaField = memo(function CriteriaField({ value, onChange }: { value: 
 
 const AgentSection = memo(function AgentSection({
   agent, onAgentChange, catalogEnabled, model, effort, autonomy, onModelChange, onEffortChange, onAutonomyChange,
+  account, onAccountChange,
 }: {
   agent: AgentKind;
   onAgentChange: (agent: AgentKind) => void;
@@ -814,9 +821,15 @@ const AgentSection = memo(function AgentSection({
   onModelChange: (model: string | null) => void;
   onEffortChange: (effort: string | null) => void;
   onAutonomyChange: (autonomy: Autonomy) => void;
+  account: string | null;
+  onAccountChange: (account: string | null) => void;
 }) {
   const { t } = useTranslation();
   const { data: agents = [] } = useAgents();
+  // Só com mais de uma conta do Claude Code; a primeira é a do daemon (vai como `null`).
+  const accounts = agent === "claude_code" ? agents.find((a) => a.kind === agent)?.accounts ?? [] : [];
+  const names = accounts.map((a) => a.name);
+  const currentAccount = account && names.includes(account) ? account : names[0];
   const ompEdit = agent === "omp" && autonomy === "edit";
   return (
     <Section title={t("delegate.section.agent")}>
@@ -847,6 +860,27 @@ const AgentSection = memo(function AgentSection({
           ))}
         </SegmentedControl>
       </FieldSet>
+
+      {accounts.length > 1 && (
+        <FieldSet>
+          <FieldLegend>{t("delegate.account")}</FieldLegend>
+          <SegmentedControl
+            aria-label={t("delegate.account")}
+            value={currentAccount}
+            onValueChange={(v) => v && onAccountChange(v === names[0] ? null : v)}
+            className="w-full"
+          >
+            <SegmentedControlIndicator />
+            {accounts.map((a) => (
+              <SegmentedControlItem key={a.name} value={a.name} title={a.name}
+                className={cx("min-w-0 flex-1 truncate text-xs", !a.label && "font-mono")}>
+                {a.label || a.name}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+          <FieldDescription>{t("delegate.accountHint")}</FieldDescription>
+        </FieldSet>
+      )}
 
       <ModelFields
         agent={agent}

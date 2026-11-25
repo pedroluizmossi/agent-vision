@@ -62,6 +62,9 @@ impl From<GitError> for ManagerError {
 
 pub type Result<T> = std::result::Result<T, ManagerError>;
 
+/// Quantas sessões com comunicação recente `comms_pending` resolve, das mais recentes.
+const PENDING_SESSIONS: usize = 200;
+
 /// Chave da tabela `settings` com os prompts favoritos.
 const FAVORITES_KEY: &str = "favorite_prompts";
 const LABEL_RULES_KEY: &str = "label_rules";
@@ -102,18 +105,39 @@ struct Inner {
     bus_lagged: std::sync::atomic::AtomicU64,
     /// Linhas de log que nenhum parser reconheceu, por agent e origem, desde a subida.
     formats: crate::formats::FormatWatch,
-    /// Últimos limites de uso de cada agent (gravados em `settings`, chave `usage_limits`).
-    usage_limits: Mutex<HashMap<AgentKind, crate::model::AgentLimits>>,
+    /// Últimos limites de uso de cada agent e conta (gravados em `settings`, chave `usage_limits`).
+    usage_limits: Mutex<HashMap<crate::session_stats::LimitKey, crate::model::AgentLimits>>,
     /// `~/.codex` (ou `CODEX_HOME`), de onde vêm os limites do Codex. Vazio nos testes.
     codex_home: OnceLock<PathBuf>,
     /// Pastas de histórico das CLIs que o indexador de sessões lê. Vazio nos testes.
-    session_homes: OnceLock<crate::sessions::Homes>,
+    session_homes: crate::sessions::SharedHomes,
+    /// Pastas do Claude Code achadas sozinhas (a principal primeiro), para o modo automático.
+    claude_detected: Mutex<Vec<PathBuf>>,
+    /// Apelidos das contas do Claude Code, pelo nome da conta.
+    claude_labels: Mutex<HashMap<String, String>>,
+    /// Pasta onde o statusline do Claude Code deixa os limites de cada conta ([`crate::statusline`]).
+    limits_dir: OnceLock<PathBuf>,
     /// Uma passada do indexador por vez.
     scan_lock: tokio::sync::Mutex<()>,
 }
 
 /// Chave em `settings` dos últimos limites de uso.
+/// Janela do laço quente do indexador: sessões com o arquivo mexido nos últimos 10 min.
+pub const HOT_SESSION_SECS: i64 = 10 * 60;
+
 const USAGE_LIMITS_KEY: &str = "usage_limits";
+/// Pastas das contas do Claude Code escolhidas nas Configurações ([`crate::model::ClaudeAccountsSetting`]).
+const CLAUDE_ACCOUNTS_KEY: &str = "claude_accounts";
+const MAX_CLAUDE_ACCOUNTS: usize = 20;
+
+/// Apelidos de uma configuração de contas, pelo nome da conta.
+fn claude_labels(setting: &crate::model::ClaudeAccountsSetting) -> HashMap<String, String> {
+    setting
+        .folders
+        .iter()
+        .filter_map(|f| Some((crate::sessions::claude_account(Path::new(&f.path)), f.label.clone()?)))
+        .collect()
+}
 /// Chave em `settings` dos preços definidos pelo usuário, por modelo (`ModelPrice`).
 const MODEL_PRICES_KEY: &str = "model_prices";
 
@@ -268,7 +292,7 @@ impl Manager {
             .and_then(|data| serde_json::from_str::<Vec<crate::model::AgentLimits>>(&data).ok())
             .unwrap_or_default()
             .into_iter()
-            .map(|l| (l.agent, l))
+            .map(|l| ((l.agent, l.account.clone()), l))
             .collect();
         let (bus, _) = broadcast::channel(4096);
         Ok(Self {
@@ -292,7 +316,10 @@ impl Manager {
                 formats: Default::default(),
                 usage_limits: Mutex::new(usage_limits),
                 codex_home: OnceLock::new(),
-                session_homes: OnceLock::new(),
+                session_homes: Default::default(),
+                claude_detected: Default::default(),
+                claude_labels: Default::default(),
+                limits_dir: OnceLock::new(),
                 scan_lock: tokio::sync::Mutex::new(()),
             }),
         })
@@ -307,18 +334,183 @@ impl Manager {
             manager.set_codex_home(homes.codex.clone());
             manager.set_session_homes(homes);
         }
+        let limits_dir = std::env::var_os("AV_LIMITS_DIR")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| db_path.parent().unwrap_or(Path::new(".")).join("limits"));
+        manager.set_limits_dir(limits_dir);
         Ok(manager)
     }
 
     /// Pastas de histórico das CLIs que o indexador de sessões lê.
-    pub fn set_session_homes(&self, homes: crate::sessions::Homes) {
-        let _ = self.inner.session_homes.set(homes);
+    /// As pastas do Claude Code que vierem são as achadas sozinhas; a configuração do usuário
+    /// (chave `claude_accounts`) decide se valem elas ou a lista dele.
+    pub fn set_session_homes(&self, mut homes: crate::sessions::Homes) {
+        *self.inner.claude_detected.lock().unwrap() = homes.claude.clone();
+        let setting: crate::model::ClaudeAccountsSetting = self.load_setting(CLAUDE_ACCOUNTS_KEY).unwrap_or_default();
+        homes.claude = self.claude_folders(&setting);
+        *self.inner.claude_labels.lock().unwrap() = claude_labels(&setting);
+        *self.inner.session_homes.write().unwrap() = Some(homes);
+        // Limites do Claude gravados antes de existir conta: eram da conta principal.
+        let Some(account) = self.default_account(AgentKind::ClaudeCode) else { return };
+        let all: Vec<_> = {
+            let mut map = self.inner.usage_limits.lock().unwrap();
+            let Some(mut old) = map.remove(&(AgentKind::ClaudeCode, None)) else { return };
+            old.account = Some(account.clone());
+            map.entry((AgentKind::ClaudeCode, Some(account))).or_insert(old);
+            map.values().cloned().collect()
+        };
+        if let Err(e) = self.save_setting(USAGE_LIMITS_KEY, &all) {
+            tracing::warn!("falha ao gravar os limites de uso: {e:#}");
+        }
+    }
+
+    /// Estado das pastas das CLIs, para o leitor de sessões do daemon seguir as mesmas.
+    pub fn session_homes_handle(&self) -> crate::sessions::SharedHomes {
+        self.inner.session_homes.clone()
+    }
+
+    fn homes(&self) -> Option<crate::sessions::Homes> {
+        self.inner.session_homes.read().unwrap().clone()
+    }
+
+    /// Pastas do Claude Code de uma configuração: as achadas sozinhas, ou a principal mais as do usuário.
+    fn claude_folders(&self, setting: &crate::model::ClaudeAccountsSetting) -> Vec<PathBuf> {
+        let detected = self.inner.claude_detected.lock().unwrap().clone();
+        if setting.automatic {
+            return detected;
+        }
+        let Some(primary) = detected.first().cloned() else { return Vec::new() };
+        crate::sessions::claude_homes(primary, setting.folders.iter().map(|f| PathBuf::from(&f.path)).collect())
+    }
+
+    /// Contas do Claude Code em uso, com apelido e de onde vieram (`GET /api/accounts/claude`).
+    pub fn claude_accounts(&self) -> crate::model::ClaudeAccounts {
+        let setting: crate::model::ClaudeAccountsSetting = self.load_setting(CLAUDE_ACCOUNTS_KEY).unwrap_or_default();
+        let detected = self.inner.claude_detected.lock().unwrap().clone();
+        let labels = self.inner.claude_labels.lock().unwrap().clone();
+        let folders = self.homes().map(|h| h.claude).unwrap_or_default();
+        let limits_dir = self.inner.limits_dir.get().cloned();
+        let accounts = folders
+            .iter()
+            .enumerate()
+            .map(|(i, path)| {
+                let name = crate::sessions::claude_account(path);
+                let limits_at = limits_dir.as_deref().and_then(|dir| crate::statusline::last_reading(dir, &name));
+                crate::model::ClaudeAccount {
+                    label: labels.get(&name).cloned(),
+                    name,
+                    path: path.display().to_string(),
+                    primary: i == 0,
+                    detected: detected.contains(path),
+                    has_sessions: path.join("projects").is_dir(),
+                    statusline: match &limits_dir {
+                        Some(dir) => crate::statusline::state(path, dir),
+                        None => crate::statusline::StatuslineState::Other,
+                    },
+                    limits_at,
+                }
+            })
+            .collect();
+        crate::model::ClaudeAccounts { automatic: setting.automatic, accounts }
+    }
+
+    /// Troca as pastas das contas do Claude Code (e os apelidos). A principal sempre fica. As
+    /// sessões e os limites das contas que saíram deixam de contar. Faz I/O de disco e no banco.
+    pub fn set_claude_accounts(&self, input: crate::model::ClaudeAccountsSetting) -> Result<crate::model::ClaudeAccounts> {
+        if input.folders.len() > MAX_CLAUDE_ACCOUNTS {
+            return Err(ManagerError::Invalid(format!("no máximo {MAX_CLAUDE_ACCOUNTS} pastas")));
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let mut folders = Vec::with_capacity(input.folders.len());
+        for folder in input.folders {
+            let raw = folder.path.trim();
+            let path = match (raw.strip_prefix("~/"), &home) {
+                (Some(rest), Some(home)) => home.join(rest),
+                _ => PathBuf::from(raw),
+            };
+            if !path.is_absolute() {
+                return Err(ManagerError::Invalid(format!("informe o caminho completo da pasta: {raw}")));
+            }
+            if !path.is_dir() {
+                return Err(ManagerError::Invalid(format!("a pasta não existe: {}", path.display())));
+            }
+            let label = folder.label.map(|l| l.trim().to_owned()).filter(|l| !l.is_empty());
+            if label.as_ref().is_some_and(|l| l.chars().count() > 40) {
+                return Err(ManagerError::Invalid("o apelido passa de 40 caracteres".into()));
+            }
+            folders.push(crate::model::ClaudeFolder { path: path.display().to_string(), label });
+        }
+        let setting = crate::model::ClaudeAccountsSetting { automatic: input.automatic, folders };
+        let list = self.claude_folders(&setting);
+        let mut names = std::collections::HashSet::new();
+        for path in &list {
+            let name = crate::sessions::claude_account(path);
+            if !names.insert(name.clone()) {
+                return Err(ManagerError::Invalid(format!("duas pastas dariam a mesma conta ({name}); renomeie uma delas")));
+            }
+        }
+        self.save_setting(CLAUDE_ACCOUNTS_KEY, &setting)?;
+        *self.inner.claude_labels.lock().unwrap() = claude_labels(&setting);
+        if let Some(homes) = self.inner.session_homes.write().unwrap().as_mut() {
+            homes.claude = list.clone();
+        }
+        self.inner.store.forget_claude_sessions_outside(&list)?;
+        let removed: Vec<_> = {
+            let mut map = self.inner.usage_limits.lock().unwrap();
+            map.retain(|(agent, account), _| *agent != AgentKind::ClaudeCode || account.as_ref().is_none_or(|a| names.contains(a)));
+            map.values().cloned().collect()
+        };
+        self.save_setting(USAGE_LIMITS_KEY, &removed)?;
+        Ok(self.claude_accounts())
+    }
+
+    /// Põe (`on`) ou tira o repasse dos limites do plano no statusline de uma conta do Claude Code:
+    /// escreve no `settings.json` da conta, que fica igual no resto (ver [`crate::statusline::install`]).
+    /// É a única escrita do daemon nas pastas do Claude, e só a pedido do usuário.
+    pub fn set_claude_statusline(&self, account: &str, on: bool) -> Result<crate::model::ClaudeAccounts> {
+        let home = self.claude_home_for(account).ok_or_else(|| ManagerError::Invalid(format!("conta do Claude Code desconhecida: {account}")))?;
+        let dir = self.inner.limits_dir.get().ok_or_else(|| ManagerError::Invalid("o daemon não tem pasta de limites".into()))?;
+        if on {
+            crate::statusline::install(&home, dir)
+        } else {
+            crate::statusline::remove(&home, dir)
+        }
+        .map_err(|e| ManagerError::Invalid(format!("não deu para mudar o statusline de {account}: {e:#}")))?;
+        Ok(self.claude_accounts())
+    }
+
+    /// Pasta dos limites que o statusline do Claude Code grava (lida a cada passada do indexador).
+    pub fn set_limits_dir(&self, dir: PathBuf) {
+        let _ = self.inner.limits_dir.set(dir);
+    }
+
+    pub fn limits_dir(&self) -> Option<&Path> {
+        self.inner.limits_dir.get().map(PathBuf::as_path)
+    }
+
+    /// Pastas do Claude Code que o indexador lê, uma por conta (a principal primeiro).
+    pub fn claude_homes(&self) -> Vec<String> {
+        self.homes().map(|h| h.claude.iter().map(|p| p.display().to_string()).collect()).unwrap_or_default()
+    }
+
+    /// Pasta de configuração de uma conta do Claude Code (só as que o daemon conhece).
+    pub fn claude_home_for(&self, account: &str) -> Option<PathBuf> {
+        let homes = self.homes()?;
+        homes.claude.iter().find(|h| crate::sessions::claude_account(h) == account).cloned()
+    }
+
+    /// Conta que o daemon (e as tarefas) usa: no Claude Code, a primeira pasta de configuração
+    /// ([`crate::sessions::Homes::claude`]); `None` nas outras CLIs.
+    fn default_account(&self, agent: AgentKind) -> Option<String> {
+        let homes = self.homes()?;
+        (agent == AgentKind::ClaudeCode).then(|| homes.claude.first().map(|h| crate::sessions::claude_account(h))).flatten()
     }
 
     /// Lê o que as sessões locais dos projetos ganharam desde a última passada e atualiza os limites
     /// do plano com o que elas registraram. Passadas simultâneas esperam a que está rodando.
     pub async fn scan_sessions(&self) -> Result<crate::session_stats::ScanReport> {
-        let Some(homes) = self.inner.session_homes.get().cloned() else {
+        let Some(homes) = self.homes() else {
             return Ok(Default::default());
         };
         let _guard = self.inner.scan_lock.lock().await;
@@ -327,25 +519,81 @@ impl Manager {
         let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
             let store = &mgr.inner.store;
             let tasks = store.task_session_ids()?;
-            crate::session_stats::scan(store, &homes, projects, &tasks)
+            let (report, mut readings, tallies) = crate::session_stats::scan(store, &homes, projects, &tasks)?;
+            mgr.statusline_limits(&mut readings);
+            anyhow::Ok((report, readings, tallies))
         })
         .await
         .map_err(anyhow::Error::from)??;
-        for (agent, reading) in readings {
-            self.merge_limits(agent, reading);
+        self.finish_scan(&report, readings, tallies);
+        Ok(report)
+    }
+
+    /// Passada curta do laço quente (`AV_SESSION_WATCH_SECS` no daemon): relê só as sessões já
+    /// indexadas mexidas nos últimos [`HOT_SESSION_SECS`] (e as filhas delas) que mudaram desde a
+    /// última leitura. Com uma passada rodando, não espera: devolve vazio e fica para a próxima volta.
+    pub async fn scan_hot_sessions(&self) -> Result<crate::session_stats::ScanReport> {
+        if self.homes().is_none() {
+            return Ok(Default::default());
+        }
+        let Ok(_guard) = self.inner.scan_lock.try_lock() else {
+            return Ok(Default::default());
+        };
+        let projects: Vec<String> = self.inner.store.list_projects()?.into_iter().map(|p| p.path).collect();
+        let since = Utc::now().timestamp() - HOT_SESSION_SECS;
+        let mgr = self.clone();
+        let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
+            let store = &mgr.inner.store;
+            let (report, mut readings, tallies) = crate::session_stats::scan_hot(store, &projects, since, || store.task_session_ids())?;
+            mgr.statusline_limits(&mut readings);
+            anyhow::Ok((report, readings, tallies))
+        })
+        .await
+        .map_err(anyhow::Error::from)??;
+        self.finish_scan(&report, readings, tallies);
+        Ok(report)
+    }
+
+    /// Fim de uma passada do indexador: limites do plano, formatos lidos e o aviso das sessões que
+    /// ganharam conteúdo (nada é publicado quando nada mudou).
+    fn finish_scan(
+        &self,
+        report: &crate::session_stats::ScanReport,
+        readings: HashMap<crate::session_stats::LimitKey, crate::session_stats::LimitReading>,
+        tallies: HashMap<AgentKind, crate::formats::Tally>,
+    ) {
+        for ((agent, account), reading) in readings {
+            self.merge_limits(agent, account, reading);
         }
         for (agent, tally) in tallies {
             self.note_formats(agent, crate::formats::FormatSource::Session, tally);
         }
-        Ok(report)
+        if !report.changed.is_empty() {
+            self.publish(BusMessage::SessionsChanged(report.changed.clone()));
+        }
+    }
+
+    /// Junta às leituras das sessões as do statusline ([`crate::statusline`]), ficando com a mais nova
+    /// de cada conta. Faz I/O de disco: chame fora do runtime.
+    fn statusline_limits(&self, readings: &mut HashMap<crate::session_stats::LimitKey, crate::session_stats::LimitReading>) {
+        let Some(dir) = self.inner.limits_dir.get() else { return };
+        for (key, reading) in crate::statusline::read(dir) {
+            match readings.get_mut(&key) {
+                // A sessão só grava a janela que bloqueou; o statusline traz todas.
+                Some(old) if old.at > reading.at => {}
+                _ => {
+                    readings.insert(key, reading);
+                }
+            }
+        }
     }
 
     /// Limites lidos numa sessão: só valem se forem mais novos que os guardados, e trocam só as
     /// janelas que trazem (o Claude grava na sessão só a janela que bloqueou).
-    fn merge_limits(&self, agent: AgentKind, reading: crate::session_stats::LimitReading) {
+    fn merge_limits(&self, agent: AgentKind, account: Option<String>, reading: crate::session_stats::LimitReading) {
         let merged = {
             let map = self.inner.usage_limits.lock().unwrap();
-            let old = map.get(&agent);
+            let old = map.get(&(agent, account.clone()));
             if old.is_some_and(|old| old.updated_at >= reading.at) {
                 return;
             }
@@ -353,15 +601,98 @@ impl Manager {
                 .map(|o| o.limits.iter().filter(|l| !reading.limits.iter().any(|n| n.window == l.window)).cloned().collect())
                 .unwrap_or_default();
             limits.extend(reading.limits);
-            crate::model::AgentLimits { agent, limits, plan: reading.plan.or_else(|| old.and_then(|o| o.plan.clone())), updated_at: reading.at }
+            crate::model::AgentLimits { agent, account, limits, plan: reading.plan.or_else(|| old.and_then(|o| o.plan.clone())), updated_at: reading.at }
         };
         self.store_limits(merged);
     }
 
-    /// Sessões com o arquivo mexido nos últimos `minutes` minutos.
+    /// Sessões com o arquivo mexido nos últimos `minutes` minutos, com o último modelo, o começo e as
+    /// últimas linhas da conversa (lidas do fim do arquivo, só nos projetos cadastrados). Faz I/O de
+    /// disco: no daemon, chame por `blocking`.
     pub fn active_sessions(&self, minutes: u32) -> Result<Vec<crate::session_stats::ActiveSession>> {
         let since = Utc::now() - chrono::Duration::minutes(minutes.clamp(1, 24 * 60).into());
-        Ok(self.inner.store.recent_session_files(since.timestamp())?)
+        let mut sessions = self.inner.store.recent_session_files(since.timestamp())?;
+        let projects: Vec<String> = self.projects()?.into_iter().map(|p| p.path).collect();
+        let owners = self.inner.store.session_task_ids()?;
+        for session in &mut sessions {
+            session.task_id = owners.get(&session.id).cloned();
+            let Some(path) = session.path.as_deref() else { continue };
+            if session.started_at.is_none() {
+                session.started_at = crate::sessions::first_timestamp(std::path::Path::new(path), session.cwd.as_deref(), &projects);
+            }
+            session.recent = crate::sessions::recent_lines(
+                std::path::Path::new(path),
+                session.agent,
+                &session.id,
+                session.cwd.as_deref(),
+                &projects,
+            );
+        }
+        Ok(sessions)
+    }
+
+    /// Tarefa do av dona de cada sessão local (a sessão da tarefa e as descendentes dela).
+    pub fn session_task_ids(&self) -> Result<std::collections::HashMap<String, String>> {
+        Ok(self.inner.store.session_task_ids()?)
+    }
+
+    /// Sessão indexada pelo daemon, inclusive as filhas (subagentes, teammates, workers), que a lista de
+    /// sessões não mostra.
+    pub fn indexed_session(&self, agent: AgentKind, id: &str) -> Result<Option<crate::store::IndexedSession>> {
+        Ok(self.inner.store.indexed_session(agent, id)?)
+    }
+
+    /// Comunicação de uma sessão local: quem a criou, os subagentes dela e as mensagens trocadas.
+    pub fn session_comms(&self, agent: AgentKind, id: &str) -> Result<crate::comms::CommsView> {
+        Ok(crate::comms::session_view(&self.inner.store, agent, id)?)
+    }
+
+    /// Comunicação de uma tarefa do av: a tarefa que a delegou e as subtarefas.
+    pub fn task_comms(&self, id: Uuid) -> Result<crate::comms::CommsView> {
+        let task = self.get_task(id)?;
+        let tree = self.inner.store.tree(task.root())?;
+        Ok(crate::comms::task_view(&task, &tree))
+    }
+
+    /// Árvore inteira de um nó (da raiz para baixo), com o título das sessões nos nós.
+    pub fn comms_tree(&self, node: &crate::comms::NodeRef) -> Result<crate::comms::CommsTree> {
+        use crate::comms::NodeRef;
+        match node {
+            NodeRef::Task { id } => {
+                let tree = self.tree(*id)?;
+                crate::comms::task_tree(&tree).ok_or(ManagerError::NotFound(*id))
+            }
+            NodeRef::Session { agent, id } => {
+                let mut tree = crate::comms::session_tree(&self.inner.store, *agent, id)?;
+                for n in tree.nodes.iter_mut().filter(|n| n.label.is_none()) {
+                    if let NodeRef::Session { agent, id } = &n.node {
+                        n.label = self.inner.store.session_label(*agent, id)?.and_then(|(title, _)| title);
+                    }
+                }
+                Ok(tree)
+            }
+        }
+    }
+
+    /// Mensagens dos últimos `days` dias que falharam, não chegaram ou chegaram e não foram lidas, da
+    /// mais nova à mais velha. Cada sessão com comunicação no período é resolvida uma vez (a ligação
+    /// sem chave, por texto e horário, só a resolução sabe), e o destinatário vem como nó quando é
+    /// conhecido.
+    pub fn comms_pending(&self, days: u32) -> Result<Vec<crate::comms::AgentMessage>> {
+        use crate::comms::MessageStatus;
+        let since = Utc::now() - chrono::Duration::days(days.clamp(1, 365).into());
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (agent, session) in self.inner.store.comms_sessions_since(since, PENDING_SESSIONS)? {
+            for m in crate::comms::session_view(&self.inner.store, agent, &session)?.messages {
+                let at = m.sent_at.or(m.delivered_at);
+                if m.status != MessageStatus::Read && at.is_some_and(|at| at >= since) && seen.insert(m.id.clone()) {
+                    out.push(m);
+                }
+            }
+        }
+        out.sort_by_key(|m| std::cmp::Reverse(m.sent_at.or(m.delivered_at)));
+        Ok(out)
     }
 
     /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API), pela mesma regra das
@@ -403,7 +734,7 @@ impl Manager {
     /// informa o plano, mas o custo dele é sempre o preço de lista (ver [`crate::cost`]).
     fn subscription(&self, agent: AgentKind, plan: Option<&str>) -> bool {
         plan.is_some()
-            || (agent == AgentKind::ClaudeCode && self.inner.usage_limits.lock().unwrap().contains_key(&AgentKind::ClaudeCode))
+            || (agent == AgentKind::ClaudeCode && self.inner.usage_limits.lock().unwrap().keys().any(|(a, _)| *a == AgentKind::ClaudeCode))
     }
 
     /// Uso das sessões locais no mesmo formato do das tarefas (`source: session`).
@@ -496,31 +827,37 @@ impl Manager {
         let _ = self.inner.codex_home.set(dir);
     }
 
-    /// Últimos limites de uso informados por cada agent.
+    /// Últimos limites de uso informados por cada agent e conta. Em cada agent, a conta que o daemon
+    /// usa vem primeiro (é a das tarefas, a que o aviso do Delegar olha) e as outras pelo nome.
     pub fn usage_limits(&self) -> Vec<crate::model::AgentLimits> {
         let mut list: Vec<_> = self.inner.usage_limits.lock().unwrap().values().cloned().collect();
-        list.sort_by_key(|l| l.agent.as_str());
+        let claude = self.default_account(AgentKind::ClaudeCode);
+        list.sort_by(|a, b| {
+            let other = |l: &crate::model::AgentLimits| l.agent == AgentKind::ClaudeCode && l.account.is_some() && l.account != claude;
+            (a.agent.as_str(), other(a), &a.account).cmp(&(b.agent.as_str(), other(b), &b.account))
+        });
         list
     }
 
     /// Guarda os limites que um agent acabou de informar e avisa os clientes.
-    fn record_limits(&self, agent: AgentKind, limits: Vec<crate::model::UsageLimit>, plan: Option<String>) {
+    fn record_limits(&self, agent: AgentKind, account: Option<String>, limits: Vec<crate::model::UsageLimit>, plan: Option<String>) {
         if limits.is_empty() {
             return;
         }
-        self.store_limits(crate::model::AgentLimits { agent, limits, plan, updated_at: Utc::now() });
+        let account = account.or_else(|| self.default_account(agent));
+        self.store_limits(crate::model::AgentLimits { agent, account, limits, plan, updated_at: Utc::now() });
     }
 
     fn store_limits(&self, entry: crate::model::AgentLimits) {
-        let agent = entry.agent;
+        let key = (entry.agent, entry.account.clone());
         let all: Vec<_> = {
             let mut map = self.inner.usage_limits.lock().unwrap();
-            if map.get(&agent).is_some_and(|old| old.limits == entry.limits && old.plan == entry.plan) {
+            if map.get(&key).is_some_and(|old| old.limits == entry.limits && old.plan == entry.plan) {
                 // Igual ao último: só a hora muda; não vale uma gravação a cada turno.
-                map.insert(agent, entry);
+                map.insert(key, entry);
                 return;
             }
-            map.insert(agent, entry.clone());
+            map.insert(key, entry.clone());
             map.values().cloned().collect()
         };
         if let Err(e) = self.save_setting(USAGE_LIMITS_KEY, &all) {
@@ -610,6 +947,20 @@ impl Manager {
                     binary: kind.binary().into(),
                     available: path.is_some(),
                     path: path.map(|p| p.display().to_string()),
+                    accounts: match (kind, self.homes()) {
+                        (AgentKind::ClaudeCode, Some(homes)) => {
+                            let labels = self.inner.claude_labels.lock().unwrap();
+                            homes
+                                .claude
+                                .iter()
+                                .map(|h| {
+                                    let name = crate::sessions::claude_account(h);
+                                    crate::model::AccountInfo { label: labels.get(&name).cloned(), name }
+                                })
+                                .collect()
+                        }
+                        _ => Vec::new(),
+                    },
                 }
             })
             .collect()
@@ -867,6 +1218,7 @@ impl Manager {
                 .map_err(ManagerError::Invalid)?
                 .flatten(),
             chat: filter.chat,
+            roots: filter.roots,
         })
     }
 
@@ -1193,6 +1545,8 @@ impl Manager {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
+            account: parent.spec.account.clone().filter(|_| agent == AgentKind::ClaudeCode && parent.spec.agent == AgentKind::ClaudeCode),
         };
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
@@ -1648,6 +2002,7 @@ impl Manager {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            account: None,
         })
     }
 
@@ -1915,6 +2270,7 @@ impl Manager {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
@@ -2063,6 +2419,15 @@ impl Manager {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
         }
         spec.criteria = spec.criteria.iter().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()).collect();
+        spec.account = spec.account.take().map(|a| a.trim().to_owned()).filter(|a| !a.is_empty());
+        if let Some(account) = &spec.account {
+            if spec.agent != AgentKind::ClaudeCode {
+                return Err(ManagerError::Invalid("só o Claude Code tem conta".into()));
+            }
+            if self.claude_home_for(account).is_none() {
+                return Err(ManagerError::Invalid(format!("conta do Claude Code desconhecida: {account}")));
+            }
+        }
         if let Some(id) = spec.preset_id {
             let preset = self
                 .presets()?
@@ -2597,7 +2962,7 @@ impl Runner {
             }
             .unwrap_or_default();
             if let Some(limits) = info.limits {
-                self.mgr.record_limits(AgentKind::Codex, limits, info.plan.clone());
+                self.mgr.record_limits(AgentKind::Codex, None, limits, info.plan.clone());
             }
             if let Some(model) = info.model.as_ref().filter(|m| !m.trim().is_empty()) {
                 self.task.model_used = Some(model.clone());
@@ -2701,6 +3066,12 @@ impl Runner {
             // Evita que a CLI filha ache que está aninhada numa sessão do Claude Code.
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT");
+        // Outra conta do Claude Code: a CLI lê login e histórico da pasta dela.
+        if spec.agent == AgentKind::ClaudeCode
+            && let Some(home) = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a))
+        {
+            cmd.env("CLAUDE_CONFIG_DIR", home);
+        }
         #[cfg(unix)]
         cmd.process_group(0);
 
@@ -2809,7 +3180,7 @@ impl Runner {
 
     fn emit(&mut self, kind: EventKind) {
         if let EventKind::RateLimit { limits } = kind {
-            self.mgr.record_limits(self.task.spec.agent, limits, None);
+            self.mgr.record_limits(self.task.spec.agent, self.task.spec.account.clone(), limits, None);
             return;
         }
         if let Some(at) = self.mgr.inner.activity.lock().unwrap().get_mut(&self.task.id) {

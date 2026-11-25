@@ -6,6 +6,7 @@ import { DailySummaryDialog } from "./DailySummaryDialog";
 import { Onboarding } from "./Onboarding";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import {
@@ -20,13 +21,14 @@ import {
   RotateCcwIcon,
   SendIcon,
   SlidersHorizontalIcon,
-  SquareIcon,
+  CircleStopIcon,
 } from "lucide-react";
 import { AGENT_LABEL, isTerminal, type Project, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
 import { UsageLimitsPanel } from "./UsageLimits";
+import { CommsPendingPanel } from "./CommsPending";
 import { modelBrand } from "@/lib/brands";
 import { runCommand } from "@/lib/commands";
 import { useAgents, useModelName, useProjects, useSubmitTask, useTaskCounts, useTasks, useUsage } from "@/lib/daemon";
@@ -113,6 +115,7 @@ export function Dashboard() {
     quickDelegate: <QuickDelegate projects={projects} offline={projectsQuery.isError} />,
     agentStats: <AgentPerformance />,
     limits: <UsageLimitsPanel />,
+    commsPending: <CommsPendingPanel />,
     active: (
       <Panel title={t("home.active")} total={active.length} empty={t("home.activeEmpty")}>
         {active.slice(0, ROWS).map((task) => (
@@ -130,7 +133,7 @@ export function Dashboard() {
                 onClick={() => actions.cancel(task)}
                 className="text-failed"
               >
-                <SquareIcon aria-hidden />
+                <CircleStopIcon aria-hidden />
               </Button>
             }
           />
@@ -239,6 +242,7 @@ export function Dashboard() {
     quickDelegate: t("home.quick"),
     agentStats: t("home.perf"),
     limits: t("limits.title"),
+    commsPending: t("home.commsPending"),
     active: t("home.active"),
     attention: t("home.attention"),
     recent: t("home.recent"),
@@ -411,6 +415,9 @@ function QuickDelegate({ projects, offline }: { projects: Project[]; offline: bo
   const [chosen, setChosen] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Autonomia total vale só para o próximo envio: nunca fica ligada sem querer (como no Delegar).
+  const [full, setFull] = useState(false);
+  const autonomy = full ? "full" : settings.autonomy;
   const known = (id: string | null) => (id && projects.some((p) => p.id === id) ? id : null);
   const projectId = known(chosen) ?? known(lastProject) ?? projects[0]?.id ?? null;
   const project = projects.find((p) => p.id === projectId);
@@ -426,10 +433,11 @@ function QuickDelegate({ projects, offline }: { projects: Project[]; offline: bo
         agent: settings.agent,
         prompt,
         cwd: project.path,
-        autonomy: settings.autonomy,
+        autonomy,
       });
       setLastProject(project.id);
       setPrompt("");
+      setFull(false);
       toast.success(t("delegate.submitted"), { description: task.prompt.slice(0, 80) });
       void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
     } catch (e) {
@@ -443,7 +451,9 @@ function QuickDelegate({ projects, offline }: { projects: Project[]; offline: bo
       ? t("delegate.noProject")
       : missing
         ? t("home.quick.missing", { agent: AGENT_LABEL[settings.agent] })
-        : t("home.quick.hint");
+        : full
+          ? t("delegate.autonomyHint.full")
+          : t("home.quick.hint");
 
   return (
     <section aria-label={t("home.quick")} className="border-line flex min-w-0 flex-col gap-3 rounded-xl border p-4">
@@ -494,8 +504,14 @@ function QuickDelegate({ projects, offline }: { projects: Project[]; offline: bo
           </Select>
           <span className="text-muted-fg flex items-center gap-1.5 text-xs">
             <AgentChip agent={settings.agent} />
-            {t(`delegate.autonomy.${settings.autonomy}`)}
+            <span className={cx(full && "text-failed font-medium")}>{t(`delegate.autonomy.${autonomy}`)}</span>
           </span>
+          <label className="text-muted-fg flex items-center gap-1.5 text-xs">
+            <Switch checked={full} disabled={disabled} onCheckedChange={setFull} aria-label={t("home.quick.full")}>
+              <SwitchThumb />
+            </Switch>
+            {t("delegate.autonomy.full")}
+          </label>
           <div className="ml-auto flex items-center gap-2">
             <Button type="button" disabled={disabled} onClick={() => runCommand("delegate")}>
               <SlidersHorizontalIcon aria-hidden /> {t("home.quick.more")}

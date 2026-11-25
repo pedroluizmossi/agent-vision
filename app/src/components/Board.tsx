@@ -35,7 +35,7 @@ import {
   NetworkIcon,
   XIcon,
 } from "lucide-react";
-import { AGENT_LABEL, api, isAgentKind, type AgentKind, type Project, type Task, type TaskCounts } from "@/api";
+import { AGENT_LABEL, AGENT_SHORT_LABEL, api, isAgentKind, type AgentKind, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import {
@@ -61,6 +61,7 @@ import {
   BOARD_PAGE,
   useBoardColumn,
   useBoardCounts,
+  useBoardSubtasks,
   useLabels,
   useModelName,
   useProjects,
@@ -84,6 +85,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { WorkItemLink } from "./WorkItems";
 import { LabelList } from "./TaskLabels";
 import { AgentChip, STATUS_BG } from "./StatusBadge";
+import { AGENT_BRAND } from "@/lib/brands";
 import { WaitReason } from "./WaitReason";
 
 const ALL = "all";
@@ -154,9 +156,12 @@ export function Board({ projectId }: { projectId?: string }) {
   const [label, setLabel] = useState<string | undefined>();
   const labels = useLabels().data ?? [];
   const labelOptions = label && !labels.some((l) => l.label === label) ? [label, ...labels.map((l) => l.label)] : labels.map((l) => l.label);
+  const settings = useUserSettings();
+  // Sem `boardSubtasks`, as colunas trazem só as tarefas principais e a mãe resume as subtarefas.
+  const roots = settings.boardSubtasks ? undefined : true;
   const filter: BoardFilter = useMemo(
-    () => ({ project: projectId, agent: prefs.agent, q: q || undefined, label, period: prefs.period }),
-    [projectId, prefs.agent, prefs.period, q, label],
+    () => ({ project: projectId, agent: prefs.agent, q: q || undefined, label, period: prefs.period, roots }),
+    [projectId, prefs.agent, prefs.period, q, label, roots],
   );
   // No quadro de um projeto não há o que separar por projeto.
   const groupBy: Grouping = projectId && prefs.groupBy === "project" ? "none" : prefs.groupBy;
@@ -176,7 +181,7 @@ export function Board({ projectId }: { projectId?: string }) {
   // O cartão em foco pelo teclado. Só um id na memória; as colunas continuam vindo do daemon.
   const [cursor, setCursor] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
-  useBoardKeys(area, { cursor, setCursor, selection, enabled: useUserSettings().keyboardShortcuts });
+  useBoardKeys(area, { cursor, setCursor, selection, enabled: settings.keyboardShortcuts });
   const view = {
     collapsed: prefs.collapsed,
     onToggleColumn: toggleColumn,
@@ -552,7 +557,12 @@ function ColumnsGrid({
 
   // A versão mais nova da tarefa, que o WebSocket mantém na coluna.
   const reviewed = reviewing && (byId.get(reviewing.id) ?? reviewing);
-  const parents = useMemo(() => rootsWithSubtasks(byId.values()), [byId]);
+  const grouped = !useUserSettings().boardSubtasks;
+  const recentSubtasks = useBoardSubtasks(grouped).data;
+  const parents = useMemo(
+    () => rootsWithSubtasks([...byId.values(), ...(grouped ? (recentSubtasks ?? []) : [])]),
+    [byId, grouped, recentSubtasks],
+  );
 
   return (
     <>
@@ -890,7 +900,8 @@ function TaskCard({
         </p>
       )}
 
-      {tree.summary && <TreeProgress summary={tree.summary} />}
+      {tree.subtasks && tree.subtasks.length > 0 && <SubtaskSummary subtasks={tree.subtasks} />}
+      {tree.summary && <TreeProgress summary={tree.summary} hideDone={!!tree.subtasks} />}
 
       <p className="text-muted-fg flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <AgentChip agent={task.agent} />
@@ -938,13 +949,16 @@ function TaskCard({
  * invalida as duas quando uma subtarefa muda.
  */
 function useTreeSummary(task: Task, hasSubtasks: boolean) {
-  const show = useUserSettings().boardTreeCost;
+  const settings = useUserSettings();
+  const show = settings.boardTreeCost;
+  // Subtarefas fora das colunas: a mãe lista as dela.
+  const grouped = !settings.boardSubtasks;
   const [peeked, setPeeked] = useState(false);
   const isRoot = !task.root_id || task.root_id === task.id;
   const query = useQuery({
     queryKey: keys.tree(task.id),
     queryFn: () => api.taskTree(task.id),
-    enabled: show && isRoot && (hasSubtasks || peeked),
+    enabled: (show || grouped) && isRoot && (hasSubtasks || peeked),
     staleTime: 30_000,
     retry: false,
   });
@@ -952,11 +966,82 @@ function useTreeSummary(task: Task, hasSubtasks: boolean) {
     () => (show && isRoot && query.data ? summarizeTree(query.data, task) : null),
     [show, isRoot, query.data, task],
   );
+  const subtasks = useMemo(
+    () =>
+      grouped && isRoot && query.data
+        ? query.data.filter((t) => t.id !== task.id).sort((a, b) => a.created_at.localeCompare(b.created_at))
+        : null,
+    [grouped, isRoot, query.data, task.id],
+  );
   const peek = useCallback(() => setPeeked(true), []);
-  return { summary, peek };
+  return { summary, subtasks, peek };
 }
 
-function TreeProgress({ summary }: { summary: TreeSummary }) {
+/** Quantos chips de subtarefa o cartão mostra antes de resumir em "+N". */
+const SUBTASK_CHIPS = 6;
+
+/**
+ * As subtarefas no cartão da mãe: um chip por subtarefa (agent e estado) e quantas concluíram;
+ * um clique abre a lista com o link de cada uma. Aberto ou fechado fica só na memória.
+ */
+function SubtaskSummary({ subtasks }: { subtasks: Task[] }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const done = subtasks.filter((s) => s.status === "completed").length;
+  const extra = subtasks.length - SUBTASK_CHIPS;
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="relative z-1 flex flex-col gap-1">
+      <CollapsibleTrigger
+        aria-label={t("board.subtasks.toggle", { count: subtasks.length, done })}
+        className="text-muted-fg hover:text-fg h-auto min-w-0 flex-wrap justify-start gap-1 self-start border-transparent bg-transparent p-0 text-xs shadow-none"
+      >
+        {open ? <ChevronDownIcon aria-hidden className="size-3 shrink-0" /> : <ChevronRightIcon aria-hidden className="size-3 shrink-0" />}
+        {subtasks.slice(0, SUBTASK_CHIPS).map((s) => (
+          <span
+            key={s.id}
+            aria-hidden
+            data-brand={AGENT_BRAND[s.agent]}
+            title={`${AGENT_LABEL[s.agent]} · ${t(`task.status.${s.status}`)}`}
+            className="text-brand border-brand/40 bg-brand/10 inline-flex items-center gap-1 rounded-pill border px-1.5 leading-4"
+          >
+            <span
+              className={cx(
+                "size-1.5 rounded-pill",
+                STATUS_BG[s.status],
+                s.status === "running" && "animate-pulse motion-reduce:animate-none",
+              )}
+            />
+            {AGENT_SHORT_LABEL[s.agent]}
+          </span>
+        ))}
+        {extra > 0 && <span aria-hidden className="tabular-nums">+{count(extra)}</span>}
+        <span aria-hidden className="tabular-nums">{t("board.tree.done", { count: subtasks.length, done })}</span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <ul aria-label={t("board.subtasks.list")} className="border-line flex flex-col gap-1 border-s ps-2">
+          {subtasks.map((s) => (
+            <li key={s.id} className="flex min-w-0 items-center gap-1.5 text-xs">
+              <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", STATUS_BG[s.status])} />
+              <span className="sr-only">{t(`task.status.${s.status}`)}:</span>
+              <Link
+                to="/tasks/$taskId"
+                params={{ taskId: s.id }}
+                search={(q) => q}
+                draggable={false}
+                className="min-w-0 flex-1 truncate no-underline hover:underline"
+              >
+                {taskTitle(s)}
+              </Link>
+              <span className="text-muted-fg shrink-0">{AGENT_SHORT_LABEL[s.agent]}</span>
+            </li>
+          ))}
+        </ul>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+function TreeProgress({ summary, hideDone = false }: { summary: TreeSummary; hideDone?: boolean }) {
   const { t } = useTranslation();
   const total = cost(summary.cost);
   const { queued, running, completed, failed, cancelled } = summary.counts;
@@ -970,8 +1055,8 @@ function TreeProgress({ summary }: { summary: TreeSummary }) {
         >
           <NetworkIcon aria-hidden className="size-3 shrink-0" />
           {total && <span className="shrink-0">{t("board.tree.cost", { cost: total })}</span>}
-          {total && <span aria-hidden>·</span>}
-          <span className="truncate">{done}</span>
+          {total && !hideDone && <span aria-hidden>·</span>}
+          {hideDone ? <span className="sr-only">{done}</span> : <span className="truncate">{done}</span>}
         </TooltipTrigger>
         <TooltipContent>
           {[

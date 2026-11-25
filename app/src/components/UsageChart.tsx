@@ -38,7 +38,7 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
   const anyData = summary.days.some((d) => d.total > 0);
 
   return (
-    <figure className="border-line flex flex-col gap-3 rounded-lg border p-4">
+    <figure className="border-line flex min-w-0 flex-col gap-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <figcaption className="text-sm font-semibold">{title}</figcaption>
         <div className="flex flex-wrap items-center gap-2">{controls}</div>
@@ -47,7 +47,7 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
         <p className="text-muted-fg py-8 text-center text-sm">{t("usage.empty")}</p>
       ) : (
         <>
-          <div className="relative h-48">
+          <div className="relative h-48 xl:h-auto xl:min-h-48 xl:flex-1">
             {max > 0 && [1, 0.5].map((f) => (
               <div key={f} aria-hidden className="border-line pointer-events-none absolute inset-x-0 border-t border-dashed" style={{ bottom: `${f * 100}%` }}>
                 <span className="text-muted-fg bg-bg absolute -top-2 left-0 pr-1 text-[10px] tabular-nums">{text(max * f)}</span>

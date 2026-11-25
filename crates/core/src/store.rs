@@ -33,6 +33,8 @@ pub struct StoreFilter {
     pub label: Option<String>,
     /// `Some(false)`: sem os chats do painel; `Some(true)`: só eles.
     pub chat: Option<bool>,
+    /// `Some(true)`: só as tarefas sem pai; `Some(false)`: só as subtarefas.
+    pub roots: Option<bool>,
 }
 
 impl StoreFilter {
@@ -81,6 +83,12 @@ impl StoreFilter {
         if let Some(chat) = self.chat {
             sql.push_str(" AND ifnull(json_extract(data, '$.chat'), 0) = ?");
             args.push(i64::from(chat).into());
+        }
+        // A mesma expressão do índice `tasks_parent`.
+        match self.roots {
+            Some(true) => sql.push_str(" AND json_extract(data, '$.parent_id') IS NULL"),
+            Some(false) => sql.push_str(" AND json_extract(data, '$.parent_id') IS NOT NULL"),
+            None => {}
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
@@ -306,6 +314,80 @@ impl Store {
         if !had_tools {
             conn.execute_batch("DELETE FROM session_usage; DELETE FROM session_files;")?;
         }
+        // Comunicação entre agents (`comms.rs`) e o pai das sessões filhas (subagentes). Num banco
+        // de antes, apaga o índice para o indexador reler as sessões e achar o que já tinham.
+        let had_comms: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'comms_events'",
+            [],
+            |r| r.get(0),
+        )?;
+        let has_parent: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('session_files') WHERE name = 'parent'",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_parent {
+            conn.execute_batch("ALTER TABLE session_files ADD COLUMN parent TEXT;")?;
+        }
+        // A raiz das sessões filhas (netos do Oh My Pi: o pai é o filho). Num banco de antes, preenche
+        // subindo pelo `parent`, sem reindexar; o `UNION` para em ciclos.
+        let has_root: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('session_files') WHERE name = 'root'",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_root {
+            conn.execute_batch(
+                "ALTER TABLE session_files ADD COLUMN root TEXT;
+                 WITH RECURSIVE up(agent, id, anc) AS (
+                     SELECT agent, id, parent FROM session_files WHERE parent IS NOT NULL
+                     UNION
+                     SELECT up.agent, up.id, f.parent FROM up
+                     JOIN session_files f ON f.agent = up.agent AND f.id = up.anc
+                     WHERE f.parent IS NOT NULL
+                 )
+                 UPDATE session_files SET root = top.anc
+                 FROM (SELECT agent, id, anc FROM up WHERE NOT EXISTS (
+                     SELECT 1 FROM session_files f WHERE f.agent = up.agent AND f.id = up.anc AND f.parent IS NOT NULL
+                 )) AS top
+                 WHERE session_files.agent = top.agent AND session_files.id = top.id;",
+            )?;
+        }
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS session_files_parent ON session_files(agent, parent) WHERE parent IS NOT NULL;
+             CREATE TABLE IF NOT EXISTS comms_events (
+                 agent   TEXT NOT NULL,
+                 session TEXT NOT NULL,
+                 seq     INTEGER NOT NULL,
+                 kind    TEXT NOT NULL,
+                 key     TEXT,
+                 aux     TEXT,
+                 at      TEXT,
+                 data    TEXT NOT NULL,
+                 PRIMARY KEY (agent, session, seq)
+             );
+             -- `comms_events_once` (bancos dos primeiros builds) valia para todo tipo e descartava eventos
+             -- com a mesma chave, como os resumos `idle:<id>` de um teammate; só o `child_of` é único.
+             DROP INDEX IF EXISTS comms_events_once;
+             CREATE UNIQUE INDEX IF NOT EXISTS comms_events_child_of ON comms_events(agent, session, key) WHERE kind = 'child_of';
+             CREATE INDEX IF NOT EXISTS comms_events_key ON comms_events(agent, kind, key);
+             CREATE INDEX IF NOT EXISTS comms_events_at ON comms_events(kind, at);",
+        )?;
+        // Os extratores mudaram (`comms::INDEX_VERSION`): relê as sessões para gravar o que faltava.
+        let version: Option<u32> = conn
+            .query_row("SELECT data FROM settings WHERE key = 'comms_index_version'", [], |r| r.get::<_, String>(0))
+            .optional()?
+            .and_then(|v| v.parse().ok());
+        if !had_comms || version != Some(crate::comms::INDEX_VERSION) {
+            conn.execute_batch(
+                "DELETE FROM session_usage; DELETE FROM session_tools; DELETE FROM comms_events; DELETE FROM session_files;",
+            )?;
+            conn.execute(
+                "INSERT INTO settings (key, data) VALUES ('comms_index_version', ?1)
+                 ON CONFLICT(key) DO UPDATE SET data = excluded.data",
+                [crate::comms::INDEX_VERSION.to_string()],
+            )?;
+        }
         init_search(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
@@ -416,7 +498,7 @@ impl Store {
     pub fn session_tool_usage(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<ToolUsage>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
-            "SELECT t.agent, t.tool, SUM(t.calls), COUNT(DISTINCT t.id)
+            "SELECT t.agent, t.tool, SUM(t.calls), COUNT(DISTINCT COALESCE(f.root, f.parent, t.id))
              FROM session_tools t JOIN session_files f ON f.agent = t.agent AND f.id = t.id
              WHERE f.skipped = 0 AND t.hour >= ?1
              GROUP BY 1, 2
@@ -633,7 +715,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT CAST(strftime('%w', u.hour || ':00:00', ?1) AS INTEGER),
                     CAST(strftime('%H', u.hour || ':00:00', ?1) AS INTEGER),
-                    COUNT(DISTINCT u.agent || ' ' || u.id || ' ' || u.hour)
+                    COUNT(DISTINCT u.agent || ' ' || COALESCE(f.root, f.parent, u.id) || ' ' || u.hour)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
              WHERE f.skipped = 0 AND u.hour >= ?2
              GROUP BY 1, 2 ORDER BY 1, 2",
@@ -967,6 +1049,16 @@ impl Store {
     }
 }
 
+/// Sessão no índice ([`Store::indexed_session`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct IndexedSession {
+    pub path: String,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
+    pub mtime: i64,
+    pub parent: Option<String>,
+}
+
 /// Arquivo de sessão já visto pelo indexador.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionFile {
@@ -977,6 +1069,25 @@ pub struct SessionFile {
     pub state: crate::session_stats::ParseState,
     /// Sessão de uma tarefa do av: já conta como tarefa.
     pub skipped: bool,
+    /// Sessão filha (subagente): o id da sessão que a criou.
+    pub parent: Option<String>,
+    /// Sessão filha: o ancestral mais alto (a sessão da lista), onde o uso dela soma. `None` na raiz.
+    pub root: Option<String>,
+}
+
+/// Sessão já indexada que o laço curto do indexador vigia ([`Store::hot_session_files`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HotSessionFile {
+    pub agent: AgentKind,
+    pub id: String,
+    pub path: std::path::PathBuf,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
+    /// Tamanho e horário do arquivo na última leitura.
+    pub size: u64,
+    pub mtime: i64,
+    pub parent: Option<String>,
+    pub root: Option<String>,
 }
 
 /// Uso das sessões agregado por dia, agent, modelo e pasta (ainda sem preço).
@@ -1025,23 +1136,31 @@ impl Store {
         let conn = self.read();
         let row = conn
             .query_row(
-                "SELECT path, size, mtime, offset, state, skipped FROM session_files WHERE agent = ?1 AND id = ?2",
+                "SELECT path, size, mtime, offset, state, skipped, parent, root FROM session_files WHERE agent = ?1 AND id = ?2",
                 params![agent.as_str(), id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?, r.get::<_, bool>(5)?)),
+                |r| {
+                    Ok((
+                        (r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?),
+                        (r.get::<_, String>(4)?, r.get::<_, bool>(5)?, r.get::<_, Option<String>>(6)?, r.get::<_, Option<String>>(7)?),
+                    ))
+                },
             )
             .optional()?;
-        Ok(row.map(|(path, size, mtime, offset, state, skipped)| SessionFile {
+        Ok(row.map(|((path, size, mtime, offset), (state, skipped, parent, root))| SessionFile {
             path,
             size: size as u64,
             mtime,
             offset: offset as u64,
             state: serde_json::from_str(&state).unwrap_or_default(),
             skipped,
+            parent,
+            root,
         }))
     }
 
-    /// Grava o trecho lido de uma sessão numa transação: soma os baldes e avança a posição. Com
-    /// `reset`, apaga o que havia da sessão antes (arquivo novo, trocado ou que encolheu).
+    /// Grava o trecho lido de uma sessão numa transação: soma os baldes, acrescenta os eventos de
+    /// comunicação e avança a posição. Com `reset`, apaga o que havia da sessão antes (arquivo novo,
+    /// trocado ou que encolheu).
     #[allow(clippy::too_many_arguments)]
     pub fn save_session_chunk(
         &self,
@@ -1052,12 +1171,38 @@ impl Store {
         file: &SessionFile,
         reset: bool,
         buckets: &std::collections::HashMap<(String, String), crate::session_stats::UsageBucket>,
+        comms: &[crate::comms::CommsEvent],
     ) -> anyhow::Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         if reset || file.skipped {
             tx.execute("DELETE FROM session_usage WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
             tx.execute("DELETE FROM session_tools WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
+            tx.execute("DELETE FROM comms_events WHERE agent = ?1 AND session = ?2", params![agent.as_str(), id])?;
+        }
+        if !file.skipped && !comms.is_empty() {
+            let next: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM comms_events WHERE agent = ?1 AND session = ?2",
+                params![agent.as_str(), id],
+                |r| r.get(0),
+            )?;
+            // O "sou filho de" vem do `.meta.json`, relido a cada mudança do transcript: uma vez só.
+            let mut insert = tx.prepare_cached(
+                "INSERT OR IGNORE INTO comms_events (agent, session, seq, kind, key, aux, at, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for (i, event) in comms.iter().enumerate() {
+                insert.execute(params![
+                    agent.as_str(),
+                    id,
+                    next + i as i64,
+                    event.kind(),
+                    event.key(),
+                    event.aux(),
+                    event.at().map(|t| t.to_rfc3339()),
+                    serde_json::to_string(event)?,
+                ])?;
+            }
         }
         if !file.skipped {
             let mut upsert = tx.prepare_cached(
@@ -1103,11 +1248,11 @@ impl Store {
             }
         }
         tx.execute(
-            "INSERT INTO session_files (agent, id, path, cwd, title, size, mtime, offset, state, skipped)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            "INSERT INTO session_files (agent, id, path, cwd, title, size, mtime, offset, state, skipped, parent, root)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(agent, id) DO UPDATE SET path = excluded.path, cwd = excluded.cwd, title = excluded.title,
                  size = excluded.size, mtime = excluded.mtime, offset = excluded.offset, state = excluded.state,
-                 skipped = excluded.skipped",
+                 skipped = excluded.skipped, parent = excluded.parent, root = excluded.root",
             params![
                 agent.as_str(),
                 id,
@@ -1119,6 +1264,8 @@ impl Store {
                 file.offset as i64,
                 serde_json::to_string(&file.state)?,
                 file.skipped,
+                file.parent,
+                file.root,
             ],
         )?;
         tx.commit()?;
@@ -1126,6 +1273,29 @@ impl Store {
     }
 
     /// Ids de sessão das CLIs que pertencem a tarefas do av.
+    /// Apaga do índice as sessões do Claude Code que não estão em nenhuma das `homes` (conta que
+    /// saiu das Configurações): uso, ferramentas e comunicação delas deixam de contar.
+    pub fn forget_claude_sessions_outside(&self, homes: &[std::path::PathBuf]) -> anyhow::Result<usize> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let stale: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT id, path FROM session_files WHERE agent = 'claude_code'")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            rows.filter_map(|r| r.ok())
+                .filter(|(_, path)| !homes.iter().any(|h| std::path::Path::new(path).starts_with(h)))
+                .map(|(id, _)| id)
+                .collect()
+        };
+        for id in &stale {
+            tx.execute("DELETE FROM session_usage WHERE agent = 'claude_code' AND id = ?1", params![id])?;
+            tx.execute("DELETE FROM session_tools WHERE agent = 'claude_code' AND id = ?1", params![id])?;
+            tx.execute("DELETE FROM comms_events WHERE agent = 'claude_code' AND session = ?1", params![id])?;
+            tx.execute("DELETE FROM session_files WHERE agent = 'claude_code' AND id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(stale.len())
+    }
+
     pub fn task_session_ids(&self) -> anyhow::Result<std::collections::HashSet<String>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
@@ -1135,14 +1305,41 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Tarefa do av dona de cada sessão das CLIs: a própria sessão da tarefa (`Task.session_id`) e as
+    /// descendentes dela no índice (pelo `parent` ou pela `root`). Se mais de uma tarefa usou a mesma
+    /// sessão (continuações), fica a mais recente.
+    pub fn session_task_ids(&self) -> anyhow::Result<std::collections::HashMap<String, String>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "WITH owned(session, task, created_at) AS (
+                 SELECT json_extract(data, '$.session_id'), id, created_at FROM tasks
+                 WHERE json_extract(data, '$.session_id') IS NOT NULL
+             )
+             SELECT session, task, created_at FROM owned
+             UNION ALL
+             SELECT f.id, o.task, o.created_at FROM session_files f
+             JOIN owned o ON o.session = f.parent OR o.session = f.root
+             WHERE f.parent IS NOT NULL
+             ORDER BY 3",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        // Em ordem de criação: a tarefa mais recente sobrescreve as anteriores.
+        let mut owners = std::collections::HashMap::new();
+        for row in rows {
+            let (session, task) = row?;
+            owners.insert(session, task);
+        }
+        Ok(owners)
+    }
+
     /// Uso das sessões a partir de `since`, por dia (no fuso pedido), agent, modelo, pasta e plano.
     pub fn session_usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<SessionUsageRow>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT date(u.hour || ':00:00', ?1) AS day, u.agent, u.model, COALESCE(f.cwd, ''),
-                    COUNT(DISTINCT u.id), SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
+                    COUNT(DISTINCT COALESCE(f.root, f.parent, u.id)), SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
                     TOTAL(u.cost), u.has_cost, json_extract(f.state, '$.plan') AS plan,
-                    TOTAL(MAX(0, (julianday(u.last_at) - julianday(u.first_at)) * 86400))
+                    TOTAL(CASE WHEN f.parent IS NULL THEN MAX(0, (julianday(u.last_at) - julianday(u.first_at)) * 86400) ELSE 0 END)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
              WHERE f.skipped = 0 AND u.hour >= ?2
              GROUP BY day, u.agent, u.model, f.cwd, u.has_cost, plan
@@ -1183,11 +1380,27 @@ impl Store {
         Ok(out)
     }
 
-    /// Uso de cada sessão por modelo; `only` restringe a uma sessão.
+    /// Uso de cada sessão por modelo; `only` restringe a uma sessão. Na lista, o uso das filhas (e
+    /// netas) soma na raiz; uma sessão filha pedida sozinha traz o próprio uso e o de todas as
+    /// descendentes dela.
     pub fn session_stat_rows(&self, only: Option<(AgentKind, &str)>) -> anyhow::Result<Vec<SessionStatRow>> {
         let conn = self.read();
-        let mut sql = String::from(
-            "SELECT u.agent, u.id, u.model, SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
+        // `?2` é o id pedido: a sessão e as descendentes (descendo pelo `parent`, que vale também quando
+        // `?2` é uma filha) somam nele.
+        let (tree, owner) = if only.is_some() {
+            (
+                "WITH RECURSIVE tree(id) AS (
+                     SELECT ?2
+                     UNION
+                     SELECT c.id FROM session_files c JOIN tree ON c.agent = ?1 AND c.parent = tree.id
+                 ) ",
+                "?2",
+            )
+        } else {
+            ("", "COALESCE(f.root, f.parent, u.id)")
+        };
+        let mut sql = format!(
+            "{tree}SELECT u.agent, {owner}, u.model, SUM(u.input), SUM(u.output), SUM(u.cached), SUM(u.cache_write),
                     TOTAL(u.cost), MAX(u.has_cost), json_extract(f.state, '$.plan'),
                     SUM(u.messages), SUM(u.tool_calls), SUM(u.tool_errors), MIN(u.first_at), MAX(u.last_at)
              FROM session_usage u JOIN session_files f ON f.agent = u.agent AND f.id = u.id
@@ -1195,11 +1408,12 @@ impl Store {
         );
         let mut args: Vec<Value> = Vec::new();
         if let Some((agent, id)) = only {
-            sql.push_str(" AND u.agent = ? AND u.id = ?");
+            sql.push_str(" AND u.agent = ?1 AND u.id IN (SELECT id FROM tree)");
             args.push(agent.as_str().to_owned().into());
             args.push(id.to_owned().into());
         }
-        sql.push_str(" GROUP BY u.agent, u.id, u.model");
+        // O uso dos subagentes soma na sessão que os criou.
+        sql.push_str(&format!(" GROUP BY u.agent, {owner}, u.model"));
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(args), |r| {
             Ok((
@@ -1237,20 +1451,171 @@ impl Store {
         Ok(out)
     }
 
-    /// Sessões cujo arquivo mudou a partir de `since_mtime` (segundos desde a época).
-    pub fn recent_session_files(&self, since_mtime: i64) -> anyhow::Result<Vec<crate::session_stats::ActiveSession>> {
+    /// Sessões "quentes" do laço curto do indexador: as já indexadas (fora as de tarefas) com o arquivo
+    /// mexido a partir de `since_mtime` e as filhas delas, com o tamanho e o horário gravados.
+    pub fn hot_session_files(&self, since_mtime: i64) -> anyhow::Result<Vec<HotSessionFile>> {
         let conn = self.read();
-        let mut stmt = conn.prepare(
-            "SELECT agent, id, cwd, title, mtime FROM session_files WHERE skipped = 0 AND mtime >= ?1 ORDER BY mtime DESC",
+        let mut stmt = conn.prepare_cached(
+            "WITH RECURSIVE hot(agent, id) AS (
+                 SELECT agent, id FROM session_files WHERE mtime >= ?1
+                 UNION
+                 SELECT c.agent, c.id FROM session_files c JOIN hot ON c.agent = hot.agent AND c.parent = hot.id
+             )
+             SELECT f.agent, f.id, f.path, f.cwd, f.title, f.size, f.mtime, f.parent, f.root
+             FROM hot JOIN session_files f ON f.agent = hot.agent AND f.id = hot.id
+             WHERE f.skipped = 0",
         )?;
         let rows = stmt.query_map([since_mtime], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, i64>(4)?))
+            Ok((
+                (r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?),
+                (r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?),
+                (r.get::<_, Option<String>>(7)?, r.get::<_, Option<String>>(8)?),
+            ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (agent, id, cwd, title, mtime) = row?;
+            let ((agent, id, path, cwd), (title, size, mtime), (parent, root)) = row?;
+            let Some(agent) = agent_of(&agent) else { continue };
+            out.push(HotSessionFile { agent, id, path: path.into(), cwd, title, size: size as u64, mtime, parent, root });
+        }
+        Ok(out)
+    }
+
+    /// Sessões cujo arquivo mudou a partir de `since_mtime` (segundos desde a época), com o último
+    /// modelo e o primeiro evento tirados de `session_usage`. As linhas recentes ficam vazias.
+    pub fn recent_session_files(&self, since_mtime: i64) -> anyhow::Result<Vec<crate::session_stats::ActiveSession>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT f.agent, f.id, f.cwd, f.title, f.mtime, f.path,
+                    (SELECT model FROM session_usage u
+                      WHERE u.agent = f.agent AND u.id = f.id AND u.model <> '' AND u.model NOT LIKE '<%'
+                      ORDER BY u.last_at DESC, u.hour DESC LIMIT 1),
+                    (SELECT MIN(u.first_at) FROM session_usage u WHERE u.agent = f.agent AND u.id = f.id)
+             FROM session_files f
+             WHERE f.skipped = 0 AND f.parent IS NULL AND f.mtime >= ?1 ORDER BY f.mtime DESC",
+        )?;
+        let rows = stmt.query_map([since_mtime], |r| {
+            Ok((
+                (r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?),
+                (r.get::<_, i64>(4)?, r.get::<_, String>(5)?, r.get::<_, Option<String>>(6)?, r.get::<_, Option<String>>(7)?),
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let ((agent, id, cwd, title), (mtime, path, model, first)) = row?;
             let (Some(agent), Some(at)) = (agent_of(&agent), DateTime::from_timestamp(mtime, 0)) else { continue };
-            out.push(crate::session_stats::ActiveSession { agent, id, cwd, title, last_event_at: at });
+            out.push(crate::session_stats::ActiveSession {
+                agent,
+                id,
+                cwd,
+                title,
+                last_event_at: at,
+                model,
+                started_at: utc(first),
+                recent: Vec::new(),
+                task_id: None,
+                path: Some(path),
+            });
+        }
+        Ok(out)
+    }
+}
+
+/// Leitura dos eventos de comunicação para a resolução ([`crate::comms`]).
+impl crate::comms::CommsSource for Store {
+    fn session_events(&self, agent: AgentKind, session: &str) -> anyhow::Result<Vec<crate::comms::StoredEvent>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "SELECT session, seq, data FROM comms_events WHERE agent = ?1 AND session = ?2 ORDER BY seq",
+        )?;
+        let rows = stmt.query_map(params![agent.as_str(), session], comms_row)?;
+        stored_events(agent, rows)
+    }
+
+    fn events_by_key(&self, agent: AgentKind, kind: &str, keys: &[String]) -> anyhow::Result<Vec<crate::comms::StoredEvent>> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "SELECT session, seq, data FROM comms_events
+             WHERE agent = ?1 AND kind = ?2 AND key IN (SELECT value FROM json_each(?3))
+             ORDER BY at, session, seq",
+        )?;
+        let rows = stmt.query_map(params![agent.as_str(), kind, serde_json::to_string(keys)?], comms_row)?;
+        stored_events(agent, rows)
+    }
+
+    fn child_sessions(&self, agent: AgentKind, parent: &str) -> anyhow::Result<Vec<String>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "SELECT id FROM session_files WHERE agent = ?1 AND parent = ?2 AND skipped = 0 ORDER BY mtime",
+        )?;
+        let rows = stmt.query_map(params![agent.as_str(), parent], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
+fn comms_row(r: &rusqlite::Row) -> rusqlite::Result<(String, i64, String)> {
+    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+}
+
+/// Eventos gravados; os que esta versão não entende (gravados por uma mais nova) ficam de fora.
+fn stored_events(
+    agent: AgentKind,
+    rows: impl Iterator<Item = rusqlite::Result<(String, i64, String)>>,
+) -> anyhow::Result<Vec<crate::comms::StoredEvent>> {
+    let mut out = Vec::new();
+    for row in rows {
+        let (session, seq, data) = row?;
+        if let Ok(event) = serde_json::from_str(&data) {
+            out.push(crate::comms::StoredEvent { agent, session, seq, event });
+        }
+    }
+    Ok(out)
+}
+
+impl Store {
+    /// Sessão indexada: arquivo, pasta, título, horário do arquivo (segundos) e pai. Serve para abrir as
+    /// sessões filhas, que a lista de sessões não mostra.
+    pub fn indexed_session(&self, agent: AgentKind, id: &str) -> anyhow::Result<Option<IndexedSession>> {
+        let conn = self.read();
+        Ok(conn
+            .query_row(
+                "SELECT path, cwd, title, mtime, parent FROM session_files WHERE agent = ?1 AND id = ?2",
+                params![agent.as_str(), id],
+                |r| Ok(IndexedSession { path: r.get(0)?, cwd: r.get(1)?, title: r.get(2)?, mtime: r.get(3)?, parent: r.get(4)? }),
+            )
+            .optional()?)
+    }
+
+    /// Título e pasta de uma sessão indexada (para rotular os nós da árvore de comunicação).
+    pub fn session_label(&self, agent: AgentKind, id: &str) -> anyhow::Result<Option<(Option<String>, Option<String>)>> {
+        let conn = self.read();
+        Ok(conn
+            .query_row(
+                "SELECT title, cwd FROM session_files WHERE agent = ?1 AND id = ?2",
+                params![agent.as_str(), id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    /// Sessões com mensagens enviadas ou recebidas a partir de `since`, da mais recente à mais velha.
+    pub fn comms_sessions_since(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<(AgentKind, String)>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT agent, session FROM comms_events
+             WHERE kind IN ('sent', 'received') AND at >= ?1
+             GROUP BY agent, session ORDER BY MAX(at) DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since.to_rfc3339(), limit as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (agent, session) = row?;
+            if let Some(agent) = agent_of(&agent) {
+                out.push((agent, session));
+            }
         }
         Ok(out)
     }
@@ -1283,6 +1648,42 @@ mod tests {
             "retry_of": null,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn sessao_da_tarefa_e_as_descendentes_dela_apontam_para_a_tarefa() {
+        let store = Store::in_memory().unwrap();
+        let with_session = |created: &str, session: &str| {
+            let mut t = task(created, "omp", None, "completed", 0.0);
+            t.session_id = Some(session.into());
+            store.save_task(&t).unwrap();
+            t.id.to_string()
+        };
+        let first = with_session("2026-11-24T10:00:00Z", "s-tarefa");
+        // Uma continuação da mesma sessão: a mais recente fica com ela.
+        let later = with_session("2026-11-24T11:00:00Z", "s-tarefa");
+        let other = with_session("2026-11-24T09:00:00Z", "s-outra");
+        let file = |parent: Option<&str>, root: Option<&str>| SessionFile {
+            parent: parent.map(str::to_owned),
+            root: root.map(str::to_owned),
+            ..session_file()
+        };
+        let save = |id: &str, f: SessionFile| {
+            store.save_session_chunk(AgentKind::Omp, id, None, None, &f, true, &Default::default(), &[]).unwrap();
+        };
+        save("s-tarefa", file(None, None));
+        save("filho", file(Some("s-tarefa"), Some("s-tarefa")));
+        save("neto", file(Some("filho"), Some("s-tarefa")));
+        save("solta", file(None, None));
+        save("filho-solto", file(Some("solta"), Some("solta")));
+
+        let owners = store.session_task_ids().unwrap();
+        assert_ne!(first, later);
+        assert_eq!(owners.get("s-tarefa"), Some(&later));
+        assert_eq!(owners.get("filho"), Some(&later));
+        assert_eq!(owners.get("neto"), Some(&later));
+        assert_eq!(owners.get("s-outra"), Some(&other));
+        assert_eq!((owners.get("solta"), owners.get("filho-solto")), (None, None));
     }
 
     #[test]
@@ -1420,7 +1821,7 @@ mod tests {
     }
 
     fn session_file() -> SessionFile {
-        SessionFile { path: "/s.jsonl".into(), size: 10, mtime: 1, offset: 10, state: Default::default(), skipped: false }
+        SessionFile { path: "/s.jsonl".into(), size: 10, mtime: 1, offset: 10, state: Default::default(), skipped: false, parent: None, root: None }
     }
 
     #[test]
@@ -1435,19 +1836,19 @@ mod tests {
             std::collections::HashMap::from([((hour.to_owned(), "opus".to_owned()), bucket(tools))])
         };
         let file = session_file();
-        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 2), ("Read", 1)])).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 2), ("Read", 1)]), &[]).unwrap();
         // O trecho seguinte soma na mesma hora.
-        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 1)])).unwrap();
-        store.save_session_chunk(AgentKind::ClaudeCode, "b", None, None, &file, false, &chunk("2026-11-24T12", &[("Bash", 4)])).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, false, &chunk("2026-11-24T10", &[("Bash", 1)]), &[]).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "b", None, None, &file, false, &chunk("2026-11-24T12", &[("Bash", 4)]), &[]).unwrap();
         // Antes do período: fica de fora.
-        store.save_session_chunk(AgentKind::ClaudeCode, "c", None, None, &file, false, &chunk("2026-10-01T12", &[("Grep", 9)])).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "c", None, None, &file, false, &chunk("2026-10-01T12", &[("Grep", 9)]), &[]).unwrap();
         let rows = store.session_tool_usage("2026-11-20T00:00:00Z".parse().unwrap(), 10).unwrap();
         assert_eq!(rows, vec![
             ToolUsage { agent: AgentKind::ClaudeCode, tool: "Bash".into(), calls: 7, tasks: 2 },
             ToolUsage { agent: AgentKind::ClaudeCode, tool: "Read".into(), calls: 1, tasks: 1 },
         ]);
         // Reler a sessão do zero apaga as ferramentas dela.
-        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, true, &Default::default()).unwrap();
+        store.save_session_chunk(AgentKind::ClaudeCode, "a", None, None, &file, true, &Default::default(), &[]).unwrap();
         let rows = store.session_tool_usage("2026-11-20T00:00:00Z".parse().unwrap(), 10).unwrap();
         assert_eq!(rows.iter().map(|r| (r.tool.as_str(), r.calls)).collect::<Vec<_>>(), vec![("Bash", 4)]);
     }
@@ -1465,6 +1866,35 @@ mod tests {
         let store = Store::init(conn).unwrap();
         // Sem a posição gravada, o indexador lê a sessão de novo, agora com os nomes das ferramentas.
         assert!(store.session_file(AgentKind::ClaudeCode, "a").unwrap().is_none());
+    }
+
+    #[test]
+    fn banco_dos_primeiros_builds_perde_o_indice_unico_que_descartava_eventos() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE comms_events (agent TEXT NOT NULL, session TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
+                 key TEXT, aux TEXT, at TEXT, data TEXT NOT NULL, PRIMARY KEY (agent, session, seq));
+             CREATE UNIQUE INDEX comms_events_once ON comms_events(agent, session, kind, key) WHERE key IS NOT NULL;",
+        )
+        .unwrap();
+        let store = Store::init(conn).unwrap();
+        // Dois resumos do mesmo teammate têm a mesma chave e precisam ficar os dois.
+        let report = |body: &str| crate::comms::CommsEvent::Received {
+            key: Some("idle:a1".into()),
+            from: Some("delta".into()),
+            from_session: Some("a1".into()),
+            handback: true,
+            body: Some(body.into()),
+            delivered_at: "2026-11-25T03:35:53Z".parse().unwrap(),
+            read_at: None,
+            delivery: None,
+            encrypted: false,
+        };
+        store
+            .save_session_chunk(AgentKind::ClaudeCode, "lider", None, None, &session_file(), false, &Default::default(), &[report("primeiro"), report("último")])
+            .unwrap();
+        let events = crate::comms::CommsSource::session_events(&store, AgentKind::ClaudeCode, "lider").unwrap();
+        assert_eq!(events.len(), 2);
     }
 
     #[test]

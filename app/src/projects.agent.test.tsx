@@ -143,6 +143,41 @@ test("carrega tarefas mais antigas a partir da última da página", async () => 
   expect(screen.queryByRole("button", { name: "Carregar tarefas mais antigas" })).toBeNull();
 });
 
+test("a lateral mostra o pedido como título, a função como detalhe e o estado para leitores de tela", async () => {
+  const withRole = makeTask(1);
+  const plain: Task = { ...makeTask(2), role: null };
+  const failed = { ...makeTask(3), role: null, status: "failed", failure: "rate_limit" } as Task;
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([withRole, plain, failed]);
+  vi.spyOn(api, "task").mockResolvedValue(plain);
+  renderApp();
+  const list = await screen.findByRole("listbox", { name: "Tarefas — app" });
+  const [first, second, third] = within(list).getAllByRole("option");
+
+  // O pedido aparece uma vez só; a função, quando existe, vem depois, com o agent.
+  expect(within(first!).getAllByText("tarefa 1")).toHaveLength(1);
+  expect(within(first!).getByText("função 1")).toBeTruthy();
+  expect(within(first!).getByText("Claude Code")).toBeTruthy();
+  expect(first!.textContent!.indexOf("tarefa 1")).toBeLessThan(first!.textContent!.indexOf("função 1"));
+  expect(within(second!).getAllByText("tarefa 2")).toHaveLength(1);
+  expect(screen.queryByText("Sem função")).toBeNull();
+
+  // O estado fica no ponto, com o nome só para leitores de tela e na dica; sem barra colorida.
+  const status = within(first!).getByText("Concluída:");
+  expect(status.className).toContain("sr-only");
+  expect(first!.querySelector("[title='Concluída']")).toBeTruthy();
+  expect(first!.querySelector(".absolute")).toBeNull();
+  expect(within(third!).getByText("Falhou:").className).toContain("sr-only");
+  expect(within(third!).getByText("Limite de uso atingido.").className).not.toContain("sr-only");
+
+  // Na tela da tarefa o título também é o pedido, num único cabeçalho.
+  fireEvent.click(second!);
+  const heading = await screen.findByRole("heading", { level: 1, name: "tarefa 2" });
+  expect(screen.getAllByRole("heading", { level: 1 })).toEqual([heading]);
+  await waitFor(() => expect(second!.getAttribute("aria-selected")).toBe("true"));
+  expect(screen.queryByText("Sem função")).toBeNull();
+});
+
 test("a lateral pagina e recolhe as tarefas de um projeto", async () => {
   const all = Array.from({ length: SIDEBAR_PAGE * 3 + 5 }, (_, i) => makeTask(i));
   vi.spyOn(api, "projects").mockResolvedValue([project]);
@@ -172,7 +207,7 @@ test("excluir uma tarefa pede confirmação e só então apaga", async () => {
     tasks.mockResolvedValue([other]);
   });
   renderApp(`/tasks/${task.id}`);
-  await screen.findByRole("heading", { name: task.role! });
+  await screen.findByRole("heading", { name: task.prompt });
 
   await act(async () => {
     const opened = await agent.act({ steps: [{ ref: "Mais", action: "press" }] });

@@ -105,9 +105,26 @@ test("a lateral recolhe e volta pelo botão do cabeçalho, e tem alça para redi
   await waitFor(() => expect(panel.hasAttribute("data-collapsed")).toBe(false));
 });
 
+test("o cabeçalho mantém nome acessível nos controles que perdem o rótulo em telas menores", async () => {
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  const banner = screen.getAllByRole("banner")[0]!;
+  const header = within(banner);
+  // O estado da conexão continua no texto (escondido só visualmente) e na dica.
+  const online = await header.findByText("conectado");
+  expect(online.className).toContain("sr-only");
+  expect(online.parentElement!.title).toContain("conectado");
+  expect(online.parentElement!.title).toContain("Daemon em");
+  expect(header.getByRole("button", { name: "Chats e terminais em tela cheia" }).title).not.toBe("");
+  expect(header.getByRole("button", { name: /Buscar|paleta/i })).toBeTruthy();
+  expect(header.getByRole("button", { name: /Delegar tarefa/ })).toBeTruthy();
+  expect(header.getByRole("navigation", { name: /./ })).toBeTruthy();
+  expect(banner.className).toContain("xl:flex-nowrap");
+});
+
 test("os detalhes da tarefa recolhem e a escolha vale para as próximas", async () => {
   renderApp(`/tasks/${task.id}`);
-  await screen.findByRole("heading", { name: "implementador" });
+  await screen.findByRole("heading", { name: "faça algo" });
   const details = screen.getByRole("complementary", { name: "Detalhes" });
   expect(within(details).getByText("Diretório")).toBeTruthy();
   const toggle = screen.getByRole("button", { name: "Ocultar detalhes" });
@@ -133,7 +150,7 @@ test("personalizar a visão geral esconde, move pelo teclado e restaura os bloco
   const editor = within(await screen.findByRole("group", { name: "Layout da visão geral" }));
   const zone = (name: string) => within(editor.getByRole("list", { name }));
   expect(zone("Topo").getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Resumo"]);
-  expect(zone("Coluna lateral").getAllByRole("listitem")).toHaveLength(4);
+  expect(zone("Coluna lateral").getAllByRole("listitem")).toHaveLength(5);
 
   // Esconder Projetos.
   fireEvent.click(editor.getByRole("button", { name: "Mostrar Projetos" }));
@@ -149,7 +166,7 @@ test("personalizar a visão geral esconde, move pelo teclado e restaura os bloco
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Agents"));
   fireEvent.keyDown(document.activeElement!, { key: " " });
   await waitFor(() => expect(savedHome().zones.main).toContain("agents"));
-  expect(savedHome().zones.side).toEqual(["projects", "limits", "agentStats"]);
+  expect(savedHome().zones.side).toEqual(["projects", "limits", "commsPending", "agentStats"]);
 
   fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
   await screen.findByRole("region", { name: "Agents" });
@@ -166,7 +183,7 @@ test("o layout salvo é conferido: ignora o que não conhece e repõe blocos que
   const layout = readHomeLayout({ zones: { top: ["agents", "x", "agents"], side: [] }, hidden: ["stats", "y"] });
   expect(layout.zones.top).toEqual(["agents", "stats"]);
   expect(layout.zones.main).toEqual(["quickDelegate", "active", "attention", "recent"]);
-  expect(layout.zones.side).toEqual(["projects", "limits", "agentStats"]);
+  expect(layout.zones.side).toEqual(["projects", "limits", "commsPending", "agentStats"]);
   expect(layout.hidden).toEqual(["stats"]);
   expect(readHomeLayout("lixo").zones.top).toEqual(["stats"]);
 });

@@ -118,7 +118,14 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   menu Exportar da `TaskView` em `components/TaskExport.tsx`).
 - Limites dos planos por assinatura: `EventKind::RateLimit` (do `rate_limit_event` do Claude) não vai
   para o log; `Runner::emit` entrega a `Manager::record_limits`, que guarda o último estado por agent
-  (chave `usage_limits` em `settings`) e publica `BusMessage::LimitsUpdated`. O Codex não manda no
+  (chave `usage_limits` em `settings`, por agent e conta: `AgentLimits.account`, a pasta do Claude; as tarefas
+  usam a conta principal, que `usage_limits()` põe primeiro) e publica `BusMessage::LimitsUpdated`.
+  `statusline.rs` também instala/remove o repasse (`install`/`remove`, `Manager::set_claude_statusline`, botão na aba
+  Contas): troca só o `statusLine` do `settings.json` da conta (seguindo link, guardando o anterior em
+  `<AV_LIMITS_DIR>/statusline-backup/`) por `statusline.sh '<comando de antes>'`; o script acha a conta pelo
+  `CLAUDE_CONFIG_DIR` na hora. É a única escrita nas pastas do Claude, e só a pedido do usuário.
+  `statusline.rs` lê os limites que o statusline do Claude Code grava em `<AV_LIMITS_DIR>/claude_code/<conta>.json`
+  (o JSON do statusline, ou só `{rate_limits}`), em cada passada do indexador (`Manager::statusline_limits`). O Codex não manda no
   stream: no fim do turno, `sessions::codex_limits` lê o fim da sessão da tarefa. `GET /api/limits`;
   no app, `lib/limits.ts` + `components/UsageLimits.tsx` (bloco `limits`, tela de Uso e aviso no Delegar).
 - Custo: `cost.rs` (`usage_cost`) é a regra única (custo informado pela CLI, estimativa pelo preço, plano por
@@ -139,10 +146,24 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   cada um com o motivo. Exposto em `GET /api/system`, `GET /api/health` e na aba Sistema (`FormatsSection`).
 - `store.rs`: SQLite (ver **Armazenamento**).
 - `sessions.rs`: sessões locais das CLIs (`SessionReader`, exposto em `GET /api/sessions` e
-  `GET /api/sessions/{agent}/{id}`). Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`),
+  `GET /api/sessions/{agent}/{id}`; as sessões filhas, fora da lista, abrem pelo arquivo do índice com
+  `indexed_conversation` e `GET /api/sessions/{agent}/{id}/info`). Mensagens de outros agents que a CLI
+  não grava como texto (Codex `agent_message`, Oh My Pi `irc:incoming` e `async-result`) entram na conversa
+  no envelope `<agent-message from kind encrypted>`, que o app lê em `lib/agent-messages.ts` junto com as
+  tags do Claude. Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`) e das outras contas do Claude
+  (`Homes.claude`: a principal primeiro, depois `AV_CLAUDE_HOMES` ou as `~/.claude-*` com `projects`; a conta é o
+  nome da pasta, `claude_account`/`claude_account_of`, e vai em `Session.account`),
   `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`, **só dentro dos projetos cadastrados**. É
-  somente leitura: nunca escreva nesses diretórios. `session_cwd` acha a pasta de uma sessão para
-  `Manager::continue_session` (`POST /api/sessions/{agent}/{id}/continue`, `ContinueSessionDialog`).
+  somente leitura: nunca escreva nesses diretórios. `session_place` acha a pasta e a conta de uma sessão para
+  `Manager::continue_session` (`POST /api/sessions/{agent}/{id}/continue`, `ContinueSessionDialog`) e para o
+  terminal. `TaskSpec.account` (validada em `prepare_spec`, herdada por subtarefas e revisão do Claude) faz o
+  `Runner::execute` passar `CLAUDE_CONFIG_DIR` (`Manager::claude_home_for`); `TerminalSpec.config_dir` idem.
+  As pastas ficam em `SharedHomes` (do `Manager`, `session_homes_handle`; o `SessionReader` do daemon lê o mesmo):
+  `set_session_homes` recebe as achadas sozinhas e aplica a chave `claude_accounts` de `settings`
+  (`ClaudeAccountsSetting`: automático ou lista própria, mais apelidos); `set_claude_accounts`
+  (`PUT /api/accounts/claude`, aba Contas em `components/ClaudeAccountsSettings.tsx`) valida, troca as pastas e
+  apaga do índice as sessões e limites das contas que saíram (`Store::forget_claude_sessions_outside`).
+  `AgentInfo.accounts` (`GET /api/agents`) leva nome e apelido para o Delegar e o cartão de limites.
   `search` (`GET /api/sessions/search`, seção "Sessões locais" da `SearchView`) procura o texto sem
   acentos nos títulos, mensagens e nomes de ferramentas, com limites de sessões, bytes e tempo; os
   trechos usam os marcadores `MARK_START`/`MARK_END` do `store.rs`.
@@ -153,6 +174,37 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `AV_SESSION_SCAN_SECS`. O custo é calculado na consulta (`session_cost`: o gravado pelo Oh My Pi, ou o
   preço do modelo; plano por assinatura vira equivalente em API). Rotas `/api/sessions/stats`, `/active`,
   `/scan`, `/{agent}/{id}/stats` e `?source=` em `/api/stats/usage`.
+- `comms/`: comunicação entre agents (quem criou quem, quem falou com quem). `mod.rs` tem os tipos e a
+  resolução comum; cada CLI tem um submódulo (`claude.rs`, `codex.rs`, `omp.rs`) com `line` (extrator,
+  chamado por `comms::extract` em `session_stats::parse_lines`), `sidecar` (arquivos ao lado do filho, como
+  o `.meta.json` do Claude), `children` (sessões filhas para `sessions::indexable_sessions`; o Claude usa
+  `claude_subagents` em `sessions.rs`) e `resolve` (passo próprio no fim do `session_view`). No Codex o
+  filho é um rollout solto: `read_session` marca o dono pelo `session_meta` (`codex::owner`: a raiz,
+  `session_id`) e `collect_sessions` o tira da lista (`SessionList.children`); a chave do subagente é o
+  thread id do filho (`SubAgentActivity` no pai, `thread_spawn` no filho), a das mensagens é o hash do texto
+  (cifrado `gAAAA…` do pai para o filho, igual nas duas pontas), a resposta `FINAL_ANSWER` vira relatório
+  final (`handback`) e `codex::resolve` troca os caminhos de agent (`/root/eco`) pelas sessões da árvore. O estado entre
+  trechos fica em `CommsState`, um campo por CLI. O extrator grava só a ponta vista em `comms_events`; a resolução (`session_view`,
+  `session_tree`, `task_view`) liga as pontas na consulta pela chave nativa (`msg_id`, `toolUseId`, o
+  `agentId` do relatório final) ou, sem chave (pai → subagente), por texto e horário (`Confidence::Inferred`).
+  As tarefas do av entram pela árvore de delegação. `sessions::indexable_sessions` inclui os subagentes do
+  Claude, do Codex e do Oh My Pi (`SessionFile.parent`), cujo uso soma no pai. No Claude, os teammates do
+  agent teams não citam a chamada no `.meta.json`: o pai liga pelo `agentId` do resultado do `Agent`
+  (`CommsEvent::Bound`), e as mensagens `<teammate-message>` ligam por nome, texto e horário em
+  `claude::infer` (`team-lead` é o pai, os outros nomes vêm do `agentType` de cada filho). O `result` do
+  último `idle_notification` de cada teammate vira o relatório final dele (chave `idle:<agentId>`). Mudou o que
+  um extrator grava? Suba `comms::INDEX_VERSION`, e o `Store::open` reindexa as sessões. No Oh My Pi (`omp.rs`), os filhos
+  (`task` e workers do `vibe_spawn`, `LinkKind::Worker`) ficam em `<pasta-do-pai>/<nome>.jsonl` (netos em
+  `<nome>/<nome>.<filho>.jsonl`) e ligam pelo caminho (chave `<pai>/<nome>`); `vibe_send`, o IRC
+  (`write` em `agent://<nome>`) e o relatório final (`async-result`) não têm id, e `omp::resolve` acha a
+  sessão pelo nome (`Main` é a raiz) e liga por texto e horário. Rotas `/api/sessions/{agent}/{id}/comms`,
+  `/api/tasks/{id}/comms`, `/api/comms/tree` e `/api/comms/pending`.
+  No app: tipos `NodeRef`, `AgentLink`, `AgentMessage`, `CommsView` e `CommsTree` em `api.ts`; hooks e regras
+  puras em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore de tarefas muda e ao reindexar
+  sessões); aba Comunicação em `components/CommsPanel.tsx` (`SessionView`, `av.sessionView`, e `TaskView`; a lista
+  de mensagens alterna entre as do nó e as de `CommsTree.messages` com `av.commsScope`) e o
+  bloco `commsPending` da visão geral em `components/CommsPending.tsx`. Preferências `commsPendingDays` e
+  `commsShowInferred`.
 - `git.rs`: estado do git de um projeto com `git2` (libgit2 vendorizada, sem rede/OpenSSL),
   exposto em `GET /projects/{id}/git`. **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório (`core.fsmonitor`, filtros) e os agents
@@ -225,36 +277,9 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
 - `src/lib/sessions.ts`: sessões locais das CLIs, lidas pelo daemon (`GET /sessions`), no desktop
   e no navegador.
 - `src/lib/terminals.ts` + `components/TerminalView.tsx`: terminal com `xterm.js` (addon WebGL).
-- `src/components/`: `ProjectSidebar` (projetos → tarefas e sessões, menu de contexto do
-  projeto), `TaskView` (alterna entre a conversa e a `TaskTimeline`, linha do tempo dos passos
-  montada por `lib/timeline.ts`; escolha em `av.taskView`), `TaskTree` (árvore de delegação inteira
-  da tarefa com o `Tree` do ui-sdk; montagem, custo por ramo e contagem de estados em
-  `lib/task-tree.ts`), `SessionView`, `TaskFiles` (arquivos de uma tarefa ou do projeto de uma
-  sessão: `useTaskFiles`/`useProjectFiles` montam o contexto, `FilesPanel` é a lista e a árvore,
-  `EditorSplit` divide as abas abertas e a conversa, empilhadas ou lado a lado conforme
-  `editorSplit` (lido com `useUserSettings`, de `lib/settings-context.tsx`, que o shell preenche com
-  as configurações em vigor) e `FilesSplit` o painel ao lado; abas e
-  rascunhos ficam no `task-workspace`; "Pedir ao agent" monta o prompt em `lib/ask-agent.ts` e abre
-  o Delegar com `runCommand("delegate", { kind: "prefill", prompt, cwd })`), `CodeEditor` (Monaco, carregado com `lazy`; workers locais
-  via `?worker`, tema tirado dos tokens por `lib/appearance.ts`; nos testes vira o campo de
-  `src/test/code-editor-stub.tsx`), `Transcript`, `DelegateDialog`, `ReviewDialog` + `FilePatch` (diff da worktree com comentários por linha; numeração e mensagem
-  em `lib/review-comments.ts`), `WorkItems` (seletor e link
-  de issue/work item), `SettingsDialog` (com `IntegrationsSettings`),
-  `AddProjectDialog`, `CommandPalette` (paleta `Ctrl+K` e ajuda de atalhos; diálogos com gatilho próprio abrem por `useCommand`/`runCommand` de `lib/commands.ts`), `Dashboard` (tela inicial; blocos da lista `HOME_BLOCKS` em `lib/layout.ts`, entre eles o Delegar rápido, que envia com `useSubmitTask` e os padrões das preferências, e o desempenho por agent e modelo, agregado em `lib/agent-stats.ts` a partir de `useUsage(30)`), `TemplatesDialog` (modelos de tarefa, aberto pela paleta; `DelegateDialog` salva e aplica modelos), `DailySummaryDialog` (botão Resumo da visão geral; texto em `lib/daily-summary.ts`), `ProjectView` (tela `#/projects/<id>`, aberta pelo menu do projeto e pela paleta), `TaskTable` (tela `#/tasks`; filtros na URL por `router-search.ts`, ordenação, `filterTable` e CSV `tableCsv` em `lib/task-table.ts`), `LiveWall` (tela `#/live`, linhas de `lib/live.ts` a partir de `useTaskActivity`), `CompareView` (tela `#/compare?ids=`, até 4 tarefas, destaques por `winners`, candidatos e arquivos unidos em `lib/compare.ts`), `SearchView` (tela `#/search?q=`, `GET /api/search` e `GET /api/sessions/search` com `useSessionSearch` de `lib/sessions.ts`), `UsageView` (tela `#/usage`: custo e tarefas por dia, agregados em `lib/usage.ts` a partir de `GET /api/stats/usage`) e `Board` (quadro kanban; colunas, filtros e regras de soltar em `src/lib/board.ts`; o modo de seleção guarda só um Set de ids em memória, e as regras e o resumo das ações em massa ficam em `src/lib/bulk.ts`, executados por `useBulkActions` em `lib/task-actions.ts`).
-  A aba Manutenção (`MaintenancePanel`) limpa tarefas antigas por `POST /api/tasks/prune` e mostra o
-  `WorktreesPanel` (`GET /api/worktrees`, `Manager::worktree_report`).
-  A aba Sistema do `SettingsDialog` é só leitura e vem de `GET /api/system`; não entra em
-  `av.settings`.
-  `PresetsDialog` (botão no cabeçalho) cria e edita presets pela API; no `DelegateDialog`, o
-  campo "Preset ou função" casa o texto com o nome de um preset e, se casar, envia `preset_id`.
-  Os dois diálogos escolhem modelo e esforço com o mesmo `ModelFields`, que lê o catálogo da CLI.
-  Outras peças: `Onboarding` (primeiros passos na visão geral), `ProjectHealth` na `ProjectView`
-  (`lib/project-health.ts`), calendário da `UsageView` (`lib/usage-calendar.ts`), `DndButton`
-  (não perturbe, `lib/dnd.ts`, respeitado por `lib/notify.ts`), lembrete do resumo diário
-  (`lib/summary-reminder.ts`, `summaryTime`), `FollowUpButton` (continuar em tarefa nova,
-  `lib/follow-up.ts`), aviso de pedido repetido no Delegar (`lib/duplicate-prompt.ts`),
-  `LabelRulesSettings`, `SpecPreview` (prévia do envio, com as etiquetas automáticas), `lib/timeout.ts`
-  (tempo máximo) e `summarizeTree` (`lib/task-tree.ts`, custo e progresso da árvore nos cartões do `Board`).
+- `src/components/`: uma tela, diálogo ou peça por arquivo, com o nome do componente; ache pelo nome
+  (`rg -l NomeDoComponente app/src`). A aba Sistema do `SettingsDialog` é só leitura (`GET /api/system`) e não
+  entra em `av.settings`; o modo de seleção do `Board` guarda só um Set de ids em memória (regras em `lib/bulk.ts`).
 - Painel inferior: `components/BottomPanel.tsx` (carregado com `lazy`, puxa o xterm) dentro de um `Resizable`
   vertical no `router.tsx`; abas em `lib/bottom-panel.ts` (store com `useSyncExternalStore`, `av.layout.panel`),
   comandos `toggle-panel`/`new-chat` e `Ctrl+J`. Chats usam `useChats`/`usePromoteChat`; `upsertTask` tira os
@@ -314,6 +339,9 @@ Um agent novo passa por todas as camadas:
   - `session_files(agent, id, ...)`, `session_usage(agent, id, hour, model, ...)` e
     `session_tools(agent, id, hour, tool, calls)`: índice das sessões locais das CLIs (`session_stats.rs`);
     dá para apagar as três, o indexador refaz (o `open` apaga as duas primeiras quando cria `session_tools`).
+  - `comms_events(agent, session, seq, kind, key, aux, at, data)`: o que cada sessão viu da comunicação
+    entre agents (`CommsEvent` em JSON), apagado junto quando a sessão é relida do zero; `session_files.parent`
+    marca as sessões filhas. O `open` apaga o índice de sessões quando cria `comms_events`, para reler tudo.
   - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. Bancos existentes precisam
     continuar abrindo.
 - **App:** `localStorage` só para preferências de UI (chaves `av.*`), via

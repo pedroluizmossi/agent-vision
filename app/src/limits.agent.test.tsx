@@ -135,6 +135,33 @@ test("limites do plano mostram o uso de cada janela e o horário do reset", asyn
   expect(panel.getByRole("listitem", { name: "Claude Code" })).toBeTruthy();
 });
 
+test("cada conta do Claude Code tem os próprios limites", async () => {
+  const at = new Date().toISOString();
+  vi.spyOn(api, "limits").mockResolvedValue([
+    { agent: "claude_code", account: "claude", updated_at: at, limits: [{ window: "five_hour", used_percent: 55, resets_at: inHours(2), status: "allowed" }] },
+    { agent: "claude_code", account: "claude-work", updated_at: at, limits: [{ window: "five_hour", used_percent: 10, resets_at: inHours(2), status: "allowed" }] },
+  ]);
+  renderApp();
+  const panel = within(await screen.findByRole("region", { name: "Limites do plano" }));
+  const main = within(await panel.findByRole("listitem", { name: "Claude Code · claude" }));
+  expect(main.getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("55");
+  const work = within(panel.getByRole("listitem", { name: "Claude Code · claude-work" }));
+  expect(work.getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("10");
+
+  // O aviso de uma conta não troca a outra.
+  act(() => {
+    FakeSocket.last?.onmessage?.({
+      data: JSON.stringify({
+        kind: "limits_updated",
+        data: { agent: "claude_code", account: "claude-work", updated_at: at, limits: [{ window: "five_hour", used_percent: 40, resets_at: inHours(2), status: "allowed" }] },
+      }),
+    });
+  });
+  await waitFor(() =>
+    expect(within(panel.getByRole("listitem", { name: "Claude Code · claude-work" })).getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("40"));
+  expect(within(panel.getByRole("listitem", { name: "Claude Code · claude" })).getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("55");
+});
+
 test("sem limites informados, o bloco explica de onde eles vêm", async () => {
   vi.spyOn(api, "limits").mockResolvedValue([]);
   renderApp();

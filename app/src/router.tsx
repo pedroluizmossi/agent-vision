@@ -98,10 +98,10 @@ function AppShell() {
     return () => window.removeEventListener("languagechange", update);
   }, [settings.language]);
   useRestoreLastLocation();
-  useDocumentTitle(settings.titleCounts);
+  useDocumentTitle(settings.titleCounts, settings.countSubtasks);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
-  const { data: counts } = useTaskCounts();
+  const { data: counts } = useTaskCounts(settings.countSubtasks);
   const wide = useMediaQuery("(min-width: 720px)");
   const [shell] = useState(createResizableController);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -135,7 +135,9 @@ function AppShell() {
 
   return (
     <div className="flex h-dvh flex-col overflow-clip">
-      <header className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2.5 md:gap-x-6">
+      {/* Uma linha só a partir de 1280px. Os rótulos de menor prioridade voltam conforme a largura
+          sobra: o nome em 1440px, a busca em 2xl e o resto em 1800px. */}
+      <header className="border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 xl:flex-nowrap min-[1800px]:gap-x-6">
         <Button
           aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
           title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
@@ -145,13 +147,13 @@ function AppShell() {
         >
           {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
         </Button>
-        <div className="flex items-center gap-2 font-semibold tracking-tight">
+        <div className="flex shrink-0 items-center gap-2 font-semibold tracking-tight whitespace-nowrap">
           <span className="bg-primary/15 text-primary grid size-7 place-items-center rounded-lg">
-            <BotIcon className="size-4" />
+            <BotIcon aria-hidden className="size-4" />
           </span>
-          agent-vision
+          <span className="xl:max-[1440px]:sr-only">agent-vision</span>
         </div>
-        <nav aria-label={t("nav.main")} className="flex items-center gap-1">
+        <nav aria-label={t("nav.main")} className="flex shrink-0 items-center gap-0.5 min-[1800px]:gap-1">
           <Button
             render={<Link to="/" search={(s) => s} activeOptions={{ exact: true, includeSearch: false }} />}
             className={NAV_LINK}
@@ -168,13 +170,13 @@ function AppShell() {
             <ChartColumnIcon aria-hidden /> {t("nav.usage")}
           </Button>
         </nav>
-        <div className="text-muted-fg hidden items-center gap-4 text-sm sm:flex">
+        <div className="text-muted-fg hidden min-w-0 items-center gap-3 overflow-hidden text-sm whitespace-nowrap sm:flex min-[1800px]:gap-4">
           <Stat value={counts?.running ?? 0} label={t("router.running")} className="text-running" />
           <Stat value={completed} label={t("router.completed", { count: completed })} className="text-completed" />
           <Stat value={failed} label={t("router.failed", { count: failed })} className="text-failed" />
           {settings.showCostToday && <CostToday />}
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 min-[1800px]:gap-3">
           <ConnectionIndicator connection={connection} />
           <Button
             aria-label={t("panel.fullscreen")}
@@ -184,7 +186,7 @@ function AppShell() {
             className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg gap-1.5 border-transparent bg-transparent px-2 shadow-none"
           >
             <SquareTerminalIcon aria-hidden />
-            <span className="hidden text-sm lg:inline">{t("panel.consoleLabel")}</span>
+            <span className="hidden text-sm min-[1800px]:inline">{t("panel.consoleLabel")}</span>
           </Button>
           <Button
             aria-label={t("panel.toggle")}
@@ -316,10 +318,11 @@ function Stat({ value, label, className }: { value: number; label: string; class
 
 function ConnectionIndicator({ connection }: { connection: Connection }) {
   const { t } = useTranslation();
+  const label = t(`router.${connection}`);
   return (
     <span
-      className="text-muted-fg flex items-center gap-1.5 text-xs"
-      title={t("router.daemonAddress", { address: DAEMON_ADDR })}
+      className="text-muted-fg flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap"
+      title={`${label} · ${t("router.daemonAddress", { address: DAEMON_ADDR })}`}
     >
       <span
         aria-hidden
@@ -330,7 +333,8 @@ function ConnectionIndicator({ connection }: { connection: Connection }) {
           connection === "offline" && "bg-failed",
         )}
       />
-      {t(`router.${connection}`)}
+      {/* Conectado é o normal: sem folga fica só o ponto; os outros estados sempre trazem o texto. */}
+      <span className={cx(connection === "online" && "sr-only min-[1800px]:not-sr-only")}>{label}</span>
     </span>
   );
 }

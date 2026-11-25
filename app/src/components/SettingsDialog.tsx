@@ -3,6 +3,7 @@ import { useCommand } from "@/lib/commands";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { WebhookSettings } from "@/components/WebhookSettings";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
+import { ClaudeAccountsSettings } from "@/components/ClaudeAccountsSettings";
 import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon, RefreshCwIcon, SettingsIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -40,7 +41,9 @@ import {
   SESSION_AGES,
   TASK_TIMEOUTS,
   STALL_MINUTES,
+  LIVE_SESSION_MINUTES,
   LIMIT_WARN_PERCENTS,
+  COMMS_PENDING_DAYS,
   SUMMARY_TIMES,
   SESSION_ACTIVITY,
   CODE_FONT_SIZES,
@@ -57,7 +60,7 @@ import {
   type UserSettings,
 } from "@/lib/user-settings";
 
-const TABS = ["general", "appearance", "sidebar", "tasks", "notifications", "integrations", "maintenance", "system"] as const;
+const TABS = ["general", "appearance", "sidebar", "tasks", "notifications", "accounts", "integrations", "maintenance", "system"] as const;
 type SettingsTab = (typeof TABS)[number];
 
 export function SettingsDialog({
@@ -168,11 +171,25 @@ export function SettingsDialog({
                 onChange={(v) => v && set("showCostToday", v === "on")}
               />
               <Choice
+                label={t("settings.countSubtasks")}
+                description={t("settings.countSubtasksDescription")}
+                value={draft.countSubtasks ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("countSubtasks", v === "on")}
+              />
+              <Choice
                 label={t("settings.boardTreeCost")}
                 description={t("settings.boardTreeCostDescription")}
                 value={draft.boardTreeCost ? "on" : "off"}
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("boardTreeCost", v === "on")}
+              />
+              <Choice
+                label={t("settings.boardSubtasks")}
+                description={t("settings.boardSubtasksDescription")}
+                value={draft.boardSubtasks ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("boardSubtasks", v === "on")}
               />
             </TabsPanel>
 
@@ -280,6 +297,13 @@ export function SettingsDialog({
                 onChange={(v) => isOneOf(SESSION_AGES, v) && set("sessionMaxAge", v)}
               />
               <Choice
+                label={t("settings.showTaskSessions")}
+                description={t("settings.showTaskSessionsDescription")}
+                value={draft.showTaskSessions ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("showTaskSessions", v === "on")}
+              />
+              <Choice
                 label={t("settings.sessionActivity")}
                 description={t("settings.sessionActivityDescription")}
                 value={draft.sessionActivity}
@@ -333,6 +357,13 @@ export function SettingsDialog({
                 onChange={(v) => isOneOf(STALL_MINUTES, v) && set("stallMinutes", v)}
               />
               <Choice
+                label={t("settings.liveSessionMinutes")}
+                description={t("settings.liveSessionMinutesDescription")}
+                value={draft.liveSessionMinutes}
+                options={LIVE_SESSION_MINUTES.map((m) => [m, timeoutLabel(Number(m), t)])}
+                onChange={(v) => isOneOf(LIVE_SESSION_MINUTES, v) && set("liveSessionMinutes", v)}
+              />
+              <Choice
                 label={t("settings.limitWarn")}
                 description={t("settings.limitWarnDescription")}
                 value={draft.limitWarnPercent}
@@ -373,6 +404,20 @@ export function SettingsDialog({
                 value={draft.warnDuplicatePrompt ? "on" : "off"}
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("warnDuplicatePrompt", v === "on")}
+              />
+              <Choice
+                label={t("settings.commsPendingDays")}
+                description={t("settings.commsPendingDaysDescription")}
+                value={draft.commsPendingDays}
+                options={COMMS_PENDING_DAYS.map((d) => [d, t("settings.commsPendingDaysValue", { count: Number(d) })])}
+                onChange={(v) => isOneOf(COMMS_PENDING_DAYS, v) && set("commsPendingDays", v)}
+              />
+              <Choice
+                label={t("settings.commsShowInferred")}
+                description={t("settings.commsShowInferredDescription")}
+                value={draft.commsShowInferred ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("commsShowInferred", v === "on")}
               />
               <LabelRulesSettings />
             </TabsPanel>
@@ -442,6 +487,10 @@ export function SettingsDialog({
                 </Button>
               </div>
               <WebhookSettings />
+            </TabsPanel>
+
+            <TabsPanel value="accounts" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+              <ClaudeAccountsSettings />
             </TabsPanel>
 
             <TabsPanel value="integrations"className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
@@ -524,6 +573,9 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   paper: "settings.paper",
   mist: "settings.mist",
   dusk: "settings.dusk",
+  olive: "settings.olive",
+  orchid: "settings.orchid",
+  clay: "settings.clay",
   contrast: "settings.highContrast",
 };
 
@@ -657,6 +709,25 @@ function SystemPanel({ active }: { active: boolean }) {
                 {info.session_scan_secs > 0
                   ? t("settings.system.sessionScanEvery", { count: info.session_scan_secs })
                   : t("settings.system.off")}
+              </Row>
+            )}
+            {info.session_watch_secs != null && (
+              <Row label={t("settings.system.sessionWatch")}>
+                {info.session_watch_secs > 0
+                  ? t("settings.system.sessionScanEvery", { count: info.session_watch_secs })
+                  : t("settings.system.off")}
+              </Row>
+            )}
+            {info.claude_homes && info.claude_homes.length > 0 && (
+              <Row label={t("settings.system.claudeHomes")}>
+                <span className="flex flex-col font-mono text-xs">
+                  {info.claude_homes.map((home) => <span key={home} className="break-all">{home}</span>)}
+                </span>
+              </Row>
+            )}
+            {info.limits_dir && (
+              <Row label={t("settings.system.limitsDir")}>
+                <span className="font-mono text-xs break-all">{info.limits_dir}</span>
               </Row>
             )}
           </dl>

@@ -51,10 +51,16 @@ pub struct Config {
     pub editor: Vec<String>,
     /// Intervalo da indexação das sessões locais (`AV_SESSION_SCAN_SECS`, padrão 60; 0 desliga).
     pub session_scan_secs: u64,
+    /// Intervalo do laço quente, que relê só as sessões mexidas há pouco (`AV_SESSION_WATCH_SECS`,
+    /// padrão 3; 0 desliga).
+    pub session_watch_secs: u64,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
 const DEFAULT_SESSION_SCAN_SECS: u64 = 60;
+
+/// Intervalo padrão do laço quente das sessões locais.
+const DEFAULT_SESSION_WATCH_SECS: u64 = 3;
 
 impl Config {
     /// Lê `AV_ADDR`, `AV_DB` e `AV_ALLOWED_ORIGINS` (separadas por vírgula).
@@ -84,6 +90,10 @@ impl Config {
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(DEFAULT_SESSION_SCAN_SECS),
+            session_watch_secs: std::env::var("AV_SESSION_WATCH_SECS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(DEFAULT_SESSION_WATCH_SECS),
         })
     }
 }
@@ -104,6 +114,7 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
     webhook::spawn(manager.clone());
     spawn_auto_prune(manager.clone());
     spawn_session_scan(manager.clone(), config.session_scan_secs);
+    spawn_session_watch(manager.clone(), config.session_watch_secs);
     match manager.resume_scheduled() {
         Ok(0) => {}
         Ok(n) => tracing::info!("{n} tarefa(s) agendada(s) voltaram a esperar o horário"),
@@ -143,6 +154,26 @@ fn spawn_session_scan(manager: Manager, secs: u64) {
     });
 }
 
+/// Laço quente: a cada `secs` segundos (0 desliga) relê as sessões locais mexidas há pouco que mudaram,
+/// para a tela de uma sessão aberta acompanhar a conversa. Sessões novas chegam pela passada completa.
+fn spawn_session_watch(manager: Manager, secs: u64) {
+    if secs == 0 {
+        return;
+    }
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(secs));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            match manager.scan_hot_sessions().await {
+                Ok(report) if report.updated > 0 => tracing::trace!(updated = report.updated, "sessões quentes relidas"),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("falha ao reler as sessões locais recentes: {e}"),
+            }
+        }
+    });
+}
+
 /// Com `AV_PRUNE_DAYS`, apaga as tarefas antigas ao subir e depois uma vez por dia (sem as que
 /// aguardam revisão).
 fn spawn_auto_prune(manager: Manager) {
@@ -176,12 +207,15 @@ struct AppState {
 struct SystemStatic {
     editor: Vec<String>,
     session_scan_secs: u64,
+    session_watch_secs: u64,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
 }
 
 pub fn router(manager: Manager, config: &Config) -> Router {
+    // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
+    let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
     let state = AppState {
         manager,
         terminals: Terminals::default(),
@@ -191,11 +225,12 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         system: std::sync::Arc::new(SystemStatic {
             editor: config.editor.clone(),
             session_scan_secs: config.session_scan_secs,
+            session_watch_secs: config.session_watch_secs,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
         }),
-        sessions: std::sync::Arc::new(av_core::sessions::SessionReader::new(av_core::sessions::Homes::from_env())),
+        sessions,
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -279,6 +314,11 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/sessions/active", get(active_sessions))
         .route("/api/sessions/scan", post(scan_sessions))
         .route("/api/sessions/{agent}/{id}/stats", get(session_stats))
+        .route("/api/sessions/{agent}/{id}/comms", get(session_comms))
+        .route("/api/sessions/{agent}/{id}/info", get(session_info))
+        .route("/api/tasks/{id}/comms", get(task_comms))
+        .route("/api/comms/tree", get(comms_tree))
+        .route("/api/comms/pending", get(comms_pending))
         .route("/api/sessions/{agent}/{id}", get(session_conversation))
         .route("/api/sessions/{agent}/{id}/continue", post(continue_session))
         .route("/api/projects/{id}/base", get(project_file_base))
@@ -289,6 +329,8 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/webhook", get(webhook::get_settings).post(webhook::save_settings))
         .route("/api/prompts/favorites", get(favorite_prompts).put(set_favorite_prompts))
         .route("/api/label-rules", get(label_rules).put(set_label_rules))
+        .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
+        .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/webhook/test", post(webhook::test))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
@@ -379,6 +421,9 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "limits": s.manager.limits(),
         "editor": s.system.editor.join(" "),
         "session_scan_secs": s.system.session_scan_secs,
+        "session_watch_secs": s.system.session_watch_secs,
+        "claude_homes": s.manager.claude_homes(),
+        "limits_dir": s.manager.limits_dir().map(|p| p.display().to_string()),
         "spent_last_day": s.manager.spent_last_day().ok(),
         "formats": s.manager.formats(),
     }))
@@ -450,6 +495,8 @@ struct FilterQuery {
     label: Option<String>,
     /// Chats do painel: `true` só eles, `all` junto com as tarefas. Sem o parâmetro, ficam de fora.
     chat: Option<String>,
+    /// `true`: só as tarefas principais (sem pai); `false`: só as subtarefas.
+    roots: Option<String>,
 }
 
 impl FilterQuery {
@@ -483,6 +530,9 @@ impl FilterQuery {
                 Some("all") => None,
                 Some(other) => return Err(invalid("chat", other)),
             },
+            roots: parse(self.roots)
+                .map(|r| r.parse::<bool>().map_err(|_| invalid("roots", &r)))
+                .transpose()?,
         })
     }
 }
@@ -901,9 +951,15 @@ async fn list_sessions(State(s): State<AppState>) -> Response {
         Ok(projects) => projects,
         Err(err) => return manager_error(err),
     };
-    let reader = s.sessions.clone();
-    match tokio::task::spawn_blocking(move || reader.list(projects)).await {
-        Ok(list) => Json(list).into_response(),
+    let (reader, manager) = (s.sessions.clone(), s.manager.clone());
+    let read = move || -> Result<_, ManagerError> {
+        let mut list = reader.list(projects);
+        list.set_task_ids(&manager.session_task_ids()?);
+        Ok(list)
+    };
+    match tokio::task::spawn_blocking(read).await {
+        Ok(Ok(list)) => Json(list).into_response(),
+        Ok(Err(err)) => manager_error(err),
         Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
 }
@@ -944,6 +1000,106 @@ async fn session_stats(
     }
 }
 
+/// Pasta dentro de um dos projetos cadastrados (a mesma regra da leitura das sessões locais).
+fn inside_projects(cwd: &str, projects: &[String]) -> bool {
+    let cwd = cwd.trim_end_matches('/');
+    projects
+        .iter()
+        .map(|p| p.trim_end_matches('/'))
+        .filter(|p| !p.is_empty())
+        .any(|root| cwd == root || cwd.strip_prefix(root).is_some_and(|rest| rest.starts_with('/')))
+}
+
+/// Sessão do índice cuja pasta (ou a da sessão mãe, se a filha não tiver) está num projeto
+/// cadastrado. O índice não é limpo quando um projeto sai da lista; sem esta checagem, as rotas
+/// que leem pelo índice abririam sessões de projetos removidos.
+fn indexed_in_projects(
+    manager: &Manager,
+    agent: AgentKind,
+    id: &str,
+    projects: &[String],
+) -> Result<Option<av_core::store::IndexedSession>, ManagerError> {
+    let Some(found) = manager.indexed_session(agent, id)? else { return Ok(None) };
+    let cwd = match (&found.cwd, &found.parent) {
+        (Some(cwd), _) => Some(cwd.clone()),
+        (None, Some(parent)) => manager.indexed_session(agent, parent)?.and_then(|p| p.cwd),
+        (None, None) => None,
+    };
+    Ok(cwd.is_some_and(|cwd| inside_projects(&cwd, projects)).then_some(found))
+}
+
+/// Dados de uma sessão indexada no formato da lista (`GET /api/sessions`), com o pai: abre as sessões
+/// filhas, que a lista não mostra.
+async fn session_info(
+    State(s): State<AppState>,
+    Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
+) -> Response {
+    let projects = match project_paths(&s) {
+        Ok(projects) => projects,
+        Err(err) => return manager_error(err),
+    };
+    let found = blocking(&s.manager, {
+        let id = id.clone();
+        move |m| indexed_in_projects(m, agent, &id, &projects)
+    })
+    .await;
+    match found {
+        Ok(Some(found)) => Json(serde_json::json!({
+            "id": id,
+            "agent": agent,
+            "title": found.title,
+            "cwd": found.cwd,
+            "updated_at_ms": found.mtime * 1000,
+            "archived": false,
+            "parent": found.parent,
+        }))
+        .into_response(),
+        Ok(None) => error(StatusCode::NOT_FOUND, "sessão ainda não indexada"),
+        Err(e) => manager_error(e),
+    }
+}
+
+/// Quem criou a sessão, os subagentes dela e as mensagens trocadas com outras sessões.
+async fn session_comms(
+    State(s): State<AppState>,
+    Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
+) -> Response {
+    respond(blocking(&s.manager, move |m| m.session_comms(agent, &id)).await)
+}
+
+async fn task_comms(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.task_comms(id)).await)
+}
+
+#[derive(Deserialize)]
+struct CommsTreeQuery {
+    agent: Option<av_core::model::AgentKind>,
+    id: Option<String>,
+    task: Option<Uuid>,
+}
+
+/// Árvore de comunicação de uma sessão (`?agent=&id=`) ou de uma tarefa (`?task=`).
+async fn comms_tree(State(s): State<AppState>, Query(q): Query<CommsTreeQuery>) -> Response {
+    use av_core::comms::NodeRef;
+    let node = match (q.task, q.agent, q.id) {
+        (Some(id), _, _) => NodeRef::Task { id },
+        (None, Some(agent), Some(id)) => NodeRef::Session { agent, id },
+        _ => return error(StatusCode::BAD_REQUEST, "informe task ou agent e id"),
+    };
+    respond(blocking(&s.manager, move |m| m.comms_tree(&node)).await)
+}
+
+#[derive(Deserialize)]
+struct PendingQuery {
+    /// Envios dos últimos N dias (padrão 7).
+    days: Option<u32>,
+}
+
+/// Mensagens entre agents que saíram e não chegaram.
+async fn comms_pending(State(s): State<AppState>, Query(q): Query<PendingQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.comms_pending(q.days.unwrap_or(7))).await)
+}
+
 #[derive(Deserialize)]
 struct ActiveQuery {
     /// Arquivo mexido nos últimos N minutos (padrão 5).
@@ -968,7 +1124,16 @@ async fn session_conversation(
         Err(err) => return manager_error(err),
     };
     let reader = s.sessions.clone();
-    match tokio::task::spawn_blocking(move || reader.conversation(projects, agent, &id)).await {
+    let manager = s.manager.clone();
+    // Sessão filha (fora da lista): o arquivo vem do índice do daemon, nunca do cliente.
+    let read = move || match reader.conversation(projects.clone(), agent, &id)? {
+        Some(events) => Ok(Some(events)),
+        None => match indexed_in_projects(&manager, agent, &id, &projects).ok().flatten() {
+            Some(found) => av_core::sessions::indexed_conversation(std::path::Path::new(&found.path), agent, &id).map(Some),
+            None => Ok(None),
+        },
+    };
+    match tokio::task::spawn_blocking(read).await {
         Ok(Ok(Some(events))) => Json(events).into_response(),
         Ok(Ok(None)) => error(StatusCode::NOT_FOUND, "sessão não encontrada no histórico local"),
         Ok(Err(err)) => error(StatusCode::FORBIDDEN, &format!("não foi possível ler a sessão: {err}")),
@@ -987,9 +1152,12 @@ struct ContinueBody {
     effort: Option<String>,
     #[serde(default)]
     role: Option<String>,
+    /// Continua como chat do painel em vez de tarefa do quadro.
+    #[serde(default)]
+    chat: bool,
 }
 
-/// Continua uma sessão local da CLI como tarefa do daemon, na pasta da sessão.
+/// Continua uma sessão local da CLI como tarefa (ou chat do painel) do daemon, na pasta da sessão.
 async fn continue_session(
     State(s): State<AppState>,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
@@ -1001,8 +1169,9 @@ async fn continue_session(
     };
     let reader = s.sessions.clone();
     let session = id.clone();
-    let cwd = match tokio::task::spawn_blocking(move || reader.session_cwd(projects, agent, &session)).await {
-        Ok(Some(cwd)) => cwd,
+    // A sessão continua na pasta e na conta (Claude Code) em que nasceu.
+    let (cwd, account) = match tokio::task::spawn_blocking(move || reader.session_place(projects, agent, &session)).await {
+        Ok(Some(place)) => place,
         Ok(None) => return error(StatusCode::NOT_FOUND, "sessão não encontrada nos projetos cadastrados"),
         Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
@@ -1027,7 +1196,8 @@ async fn continue_session(
         review_with: None,
         criteria: Vec::new(),
         timeout_secs: None,
-        chat: false,
+        chat: body.chat,
+        account,
     };
     match s.manager.continue_session(spec, id) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
@@ -1079,6 +1249,34 @@ async fn label_rules(State(s): State<AppState>) -> Response {
 
 async fn set_label_rules(State(s): State<AppState>, Json(list): Json<Vec<av_core::LabelRule>>) -> Response {
     respond(s.manager.set_label_rules(list))
+}
+
+async fn claude_accounts(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| Ok(m.claude_accounts())).await)
+}
+
+/// Troca as pastas das contas do Claude Code e relê as sessões em segundo plano.
+async fn set_claude_accounts(State(s): State<AppState>, Json(input): Json<av_core::model::ClaudeAccountsSetting>) -> Response {
+    let result = blocking(&s.manager, move |m| m.set_claude_accounts(input)).await;
+    if result.is_ok() {
+        let manager = s.manager.clone();
+        tokio::spawn(async move {
+            if let Err(e) = manager.scan_sessions().await {
+                tracing::warn!("falha ao reler as sessões depois de trocar as contas: {e:#}");
+            }
+        });
+    }
+    respond(result)
+}
+
+/// Põe o repasse dos limites no statusline da conta (escreve no `settings.json` dela).
+async fn install_claude_statusline(State(s): State<AppState>, Path(account): Path<String>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_claude_statusline(&account, true)).await)
+}
+
+/// Volta o statusline da conta ao que era.
+async fn remove_claude_statusline(State(s): State<AppState>, Path(account): Path<String>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_claude_statusline(&account, false)).await)
 }
 
 async fn favorite_prompts(State(s): State<AppState>) -> Response {
@@ -1263,7 +1461,23 @@ async fn list_terminals(State(s): State<AppState>) -> Response {
     Json(s.terminals.list()).into_response()
 }
 
-async fn create_terminal(State(s): State<AppState>, Json(spec): Json<TerminalSpec>) -> Response {
+async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<TerminalSpec>) -> Response {
+    // Sessão do Claude Code de outra conta: o `--resume` só acha a sessão na pasta dela.
+    if spec.agent == Some(AgentKind::ClaudeCode)
+        && let Some(id) = spec.session_id.clone().filter(|id| !id.trim().is_empty())
+    {
+        let projects = match project_paths(&s) {
+            Ok(projects) => projects,
+            Err(err) => return manager_error(err),
+        };
+        let reader = s.sessions.clone();
+        let account = tokio::task::spawn_blocking(move || reader.session_place(projects, AgentKind::ClaudeCode, id.trim()))
+            .await
+            .ok()
+            .flatten()
+            .and_then(|(_, account)| account);
+        spec.config_dir = account.and_then(|a| s.manager.claude_home_for(&a));
+    }
     let program = match spec.agent {
         Some(agent) => match agent_program(&s.manager, agent) {
             Some(program) => program,
@@ -1482,6 +1696,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec![script.display().to_string(), "-n".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let project_dir = dir.canonicalize().unwrap().display().to_string();
@@ -1536,6 +1751,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/search?q=login", None).await, (StatusCode::OK, json!([])));
@@ -1610,6 +1826,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let body = json!({ "name": "Poeta", "agent": "codex", "instructions": "Em versos." });
@@ -1642,6 +1859,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let dir = std::env::temp_dir().canonicalize().unwrap().display().to_string();
@@ -1718,6 +1936,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn filtro_roots_conta_so_as_tarefas_principais() {
+        let store = av_core::Store::in_memory().unwrap();
+        let task = |parent: Option<Uuid>| {
+            let id = Uuid::new_v4();
+            serde_json::from_value::<av_core::Task>(json!({
+                "id": id, "agent": "claude_code", "prompt": "p", "cwd": "/proj", "status": "completed",
+                "created_at": chrono::Utc::now().to_rfc3339(), "started_at": null, "finished_at": null, "exit_code": 0,
+                "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+                "parent_id": parent, "root_id": parent.unwrap_or(id)
+            }))
+            .unwrap()
+        };
+        let root = task(None);
+        store.save_task(&root).unwrap();
+        store.save_task(&task(Some(root.id))).unwrap();
+        store.save_task(&task(Some(root.id))).unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
+            session_scan_secs: 0,
+            session_watch_secs: 0,
+        };
+        let app = router(Manager::new(store).unwrap(), &config);
+        let completed = |uri: &'static str| {
+            let app = app.clone();
+            async move { call(&app, Method::GET, uri, None).await.1["completed"].clone() }
+        };
+        assert_eq!(completed("/api/tasks/counts").await, 3);
+        assert_eq!(completed("/api/tasks/counts?roots=true").await, 1);
+        assert_eq!(completed("/api/tasks/counts?roots=false").await, 2);
+        let (_, list) = call(&app, Method::GET, "/api/tasks?roots=true", None).await;
+        assert_eq!(list.as_array().unwrap().iter().map(|t| t["id"].clone()).collect::<Vec<_>>(), [json!(root.id)]);
+        assert_eq!(call(&app, Method::GET, "/api/tasks/counts?roots=talvez", None).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn chats_ficam_fora_da_lista_e_o_shell_so_abre_em_pastas_conhecidas() {
         let project = std::env::temp_dir().join(format!("av-painel-{}", Uuid::new_v4()));
         std::fs::create_dir_all(project.join("sub")).unwrap();
@@ -1738,6 +1994,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let ids = |body: &serde_json::Value| body.as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
@@ -1776,6 +2033,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager.clone(), &config);
         let _listening = manager.subscribe();
@@ -1812,6 +2070,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         let uri = format!("/mcp/{}", Uuid::new_v4());
@@ -1853,6 +2112,7 @@ mod tests {
         assert!(system["limits"]["prune_days"].is_null());
         assert!(system["pid"].is_number() && system["worktrees"].is_string());
         assert!(system["mcp_url"].is_null(), "só `serve` liga a orquestração");
+        assert_eq!((&system["session_scan_secs"], &system["session_watch_secs"]), (&json!(0), &json!(0)));
 
         // Presets: já vêm alguns prontos; criar, editar e apagar pela API.
         let (_, presets) = call(&app, Method::GET, "/api/presets", None).await;
@@ -1890,7 +2150,7 @@ mod tests {
             store.save_task(&task).unwrap();
         }
         let manager = Manager::new(store).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0 };
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0 };
         let app = router(manager, &config);
         let (status, labels) = call(&app, Method::GET, "/api/labels", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -1904,6 +2164,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rotas_de_comunicacao_entre_agents() {
+        use av_core::comms::CommsEvent;
+        let store = av_core::Store::in_memory().unwrap();
+        let (root, child) = (Uuid::new_v4(), Uuid::new_v4());
+        for (id, parent, prompt) in [(root, None, "Coordene a revisão"), (child, Some(root), "Revise o módulo de custo\nmais detalhes")] {
+            let task: av_core::Task = serde_json::from_value(json!({
+                "id": id, "agent": "claude_code", "prompt": prompt, "cwd": "/proj",
+                "status": "completed", "created_at": "2026-11-24T10:00:00Z",
+                "started_at": null, "finished_at": null, "exit_code": 0, "session_id": null,
+                "cost_usd": null, "summary": null, "retry_of": null,
+                "parent_id": parent, "root_id": parent.map(|_| root),
+            }))
+            .unwrap();
+            store.save_task(&task).unwrap();
+        }
+        let at = chrono::Utc::now();
+        let file = av_core::store::SessionFile { path: "/s.jsonl".into(), size: 1, mtime: 1, offset: 1, state: Default::default(), skipped: false, parent: None, root: None };
+        let sent = CommsEvent::Sent { key: Some("m1".into()), to: "b".into(), body: Some("oi".into()), failed: false, encrypted: false, at };
+        let lost = CommsEvent::Sent { key: Some("m2".into()), to: "c".into(), body: Some("alô".into()), failed: false, encrypted: false, at };
+        let got = CommsEvent::Received { key: Some("m1".into()), from: Some("a".into()), from_session: None, handback: false, body: Some("oi".into()), delivered_at: at, read_at: Some(at), delivery: None, encrypted: false };
+        let claude = av_core::model::AgentKind::ClaudeCode;
+        let project = std::env::temp_dir();
+        let project = project.to_str().unwrap();
+        store.save_session_chunk(claude, "a", Some(project), Some("Sessão A"), &file, false, &Default::default(), &[sent, lost]).unwrap();
+        // Sessão indexada de uma pasta que não é (mais) projeto cadastrado.
+        store.save_session_chunk(claude, "fora", Some("/sem-projeto"), Some("Fora"), &file, false, &Default::default(), &[]).unwrap();
+        // Chegou e ainda não foi lida: também é pendente.
+        let unread = CommsEvent::Received { key: Some("m3".into()), from: Some("c".into()), from_session: None, handback: false, body: Some("ei".into()), delivered_at: at, read_at: None, delivery: Some("d3".into()), encrypted: false };
+        store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got, unread]).unwrap();
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0 };
+        let manager = Manager::new(store).unwrap();
+        manager.add_project(project, None).unwrap();
+        let app = router(manager, &config);
+
+        let (status, view) = call(&app, Method::GET, &format!("/api/tasks/{child}/comms"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(view["parents"][0]["parent"], json!({ "kind": "task", "id": root }));
+        assert_eq!(view["parents"][0]["label"], json!("Revise o módulo de custo"));
+        let (_, tree) = call(&app, Method::GET, &format!("/api/comms/tree?task={child}"), None).await;
+        assert_eq!(tree["nodes"].as_array().map(Vec::len), Some(2));
+        assert_eq!(tree["root"]["id"], json!(root));
+
+        let (_, view) = call(&app, Method::GET, "/api/sessions/claude_code/a/comms", None).await;
+        let statuses: Vec<_> = view["messages"].as_array().unwrap().iter().map(|m| (m["id"].clone(), m["status"].clone(), m["to"]["id"].clone())).collect();
+        assert!(statuses.contains(&(json!("m1"), json!("read"), json!("b"))), "{statuses:?}");
+        let (_, pending) = call(&app, Method::GET, "/api/comms/pending", None).await;
+        let mut pending: Vec<_> = pending.as_array().unwrap().iter().map(|m| (m["id"].clone(), m["status"].clone(), m["to"]["id"].clone())).collect();
+        pending.sort_by_key(|p| p.0.to_string());
+        assert_eq!(pending, [(json!("m2"), json!("sent"), json!(null)), (json!("m3"), json!("delivered"), json!("b"))]);
+        let (_, tree) = call(&app, Method::GET, "/api/comms/tree?agent=claude_code&id=a", None).await;
+        assert_eq!(tree["nodes"][0]["label"], json!("Sessão A"));
+
+        // Sessões indexadas abrem pelo índice, inclusive as que a lista não mostra.
+        let (status, info) = call(&app, Method::GET, "/api/sessions/claude_code/a/info", None).await;
+        assert_eq!((status, &info["title"], &info["parent"]), (StatusCode::OK, &json!("Sessão A"), &json!(null)));
+        assert_eq!(call(&app, Method::GET, "/api/sessions/claude_code/nenhuma/info", None).await.0, StatusCode::NOT_FOUND);
+        // Fora dos projetos cadastrados, o índice não abre a sessão.
+        assert_eq!(call(&app, Method::GET, "/api/sessions/claude_code/fora/info", None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(call(&app, Method::GET, "/api/sessions/claude_code/fora", None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(call(&app, Method::GET, "/api/comms/tree", None).await.0, StatusCode::BAD_REQUEST);
+        let missing = format!("/api/tasks/{}/comms", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &missing, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn rotas_das_regras_de_etiqueta() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = Config {
@@ -1912,6 +2237,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
+            session_watch_secs: 0,
         };
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/label-rules", None).await, (StatusCode::OK, json!([])));
@@ -1923,5 +2249,15 @@ mod tests {
         // Regra sem condição é recusada com a mensagem do daemon.
         let (status, body) = call(&app, Method::PUT, "/api/label-rules", Some(json!([{ "label": "x" }]))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+
+    #[test]
+    fn sessao_do_indice_so_vale_dentro_de_um_projeto() {
+        let projects = vec!["/home/u/proj/".to_owned(), String::new()];
+        assert!(inside_projects("/home/u/proj", &projects));
+        assert!(inside_projects("/home/u/proj/sub/", &projects));
+        assert!(!inside_projects("/home/u/projeto", &projects));
+        assert!(!inside_projects("/home/u", &projects));
+        assert!(!inside_projects("/outro", &[]));
     }
 }
