@@ -2,7 +2,7 @@
 //! quem (mensagens entre sessões), com o estado de cada mensagem (enviada, entregue, lida).
 //!
 //! Duas etapas, separadas de propósito:
-//! 1. **Extração** ([`claude_line`], [`claude_sidecar`]): o indexador de sessões
+//! 1. **Extração** ([`extract`], [`sidecar`]; um submódulo por CLI): o indexador de sessões
 //!    ([`crate::session_stats`]) lê cada arquivo aos poucos e grava em `comms_events` só o que viu
 //!    da sua ponta (um envio, um recebimento, um subagente criado, um "sou filho de").
 //! 2. **Resolução** ([`view`], [`tree`]): na consulta, liga as duas pontas pela chave nativa
@@ -22,6 +22,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::model::{AgentKind, Task};
+
+pub mod claude;
+pub mod codex;
+pub mod omp;
 
 /// Maior texto guardado de uma mensagem ou de um pedido a um subagente.
 const MAX_BODY: usize = 4000;
@@ -68,6 +72,8 @@ pub enum LinkKind {
     Subagent,
     /// Subtarefa delegada pelo av (`delegate`).
     Delegate,
+    /// Processo de outra CLI aberto por ferramenta (Oh My Pi: `vibe_spawn`).
+    Worker,
 }
 
 /// O que um extrator viu numa linha. Só da ponta do arquivo que está sendo lido; quem liga as
@@ -84,6 +90,9 @@ pub enum CommsEvent {
         label: Option<String>,
         #[serde(default)]
         prompt: Option<String>,
+        /// O texto foi gravado cifrado pela CLI (Codex, do pai para o filho): `body`/`prompt` fica vazio.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        encrypted: bool,
         at: DateTime<Utc>,
     },
     /// No filho: foi criado pela chamada `key` da sessão `parent`.
@@ -107,6 +116,9 @@ pub enum CommsEvent {
         body: Option<String>,
         #[serde(default)]
         failed: bool,
+        /// O texto foi gravado cifrado pela CLI (Codex, do pai para o filho): `body`/`prompt` fica vazio.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        encrypted: bool,
         at: DateTime<Utc>,
     },
     /// No destinatário: a mensagem chegou. `read_at` quando a mesma linha já mostra que o modelo leu;
@@ -131,6 +143,9 @@ pub enum CommsEvent {
         read_at: Option<DateTime<Utc>>,
         #[serde(default)]
         delivery: Option<String>,
+        /// O texto foi gravado cifrado pela CLI (Codex, do pai para o filho): `body`/`prompt` fica vazio.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        encrypted: bool,
     },
     /// No destinatário: a mensagem da entrega `delivery` saiu da fila para o modelo.
     Read { delivery: String, at: DateTime<Utc> },
@@ -184,33 +199,49 @@ pub struct StoredEvent {
 }
 
 /// O que precisa sobreviver entre um trecho e o próximo do mesmo arquivo (vai dentro do
-/// [`crate::session_stats::ParseState`]).
+/// [`crate::session_stats::ParseState`]). Um campo por agent; o do Claude fica no nível de cima.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CommsState {
-    /// Claude: `SendMessage` chamados que ainda não tiveram resultado (o `msg_id` vem no resultado).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    sends: Vec<PendingSend>,
-    /// Claude: mensagens que entraram na fila (`queue-operation enqueue`), pelo hash do envelope.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    queued: Vec<(u64, DateTime<Utc>)>,
+    #[serde(flatten)]
+    pub claude: claude::State,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub codex: codex::State,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub omp: omp::State,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct PendingSend {
-    tool: String,
-    to: String,
-    body: Option<String>,
-    at: DateTime<Utc>,
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
-fn push_capped<T>(list: &mut Vec<T>, item: T) {
+/// Ponto de entrada da extração: lê uma linha do transcript do `agent` e acrescenta em `out` o que
+/// ela diz sobre comunicação. Chamado por [`crate::session_stats::parse_lines`].
+pub fn extract(agent: AgentKind, row: &Value, at: Option<DateTime<Utc>>, state: &mut CommsState, out: &mut Vec<CommsEvent>) {
+    match agent {
+        AgentKind::ClaudeCode => claude::line(row, at, &mut state.claude, out),
+        AgentKind::Codex => codex::line(row, at, &mut state.codex, out),
+        AgentKind::Omp => omp::line(row, at, &mut state.omp, out),
+    }
+}
+
+/// Arquivos ao lado do transcript de uma sessão filha (`parent` é a sessão que a criou), relidos
+/// sempre que o transcript muda. A chave única de `child_of` em `comms_events` evita repetir.
+pub fn sidecar(agent: AgentKind, transcript: &std::path::Path, parent: &str) -> Vec<CommsEvent> {
+    match agent {
+        AgentKind::ClaudeCode => vec![claude::sidecar(transcript, parent)],
+        AgentKind::Codex => codex::sidecar(transcript, parent),
+        AgentKind::Omp => omp::sidecar(transcript, parent),
+    }
+}
+
+pub(crate) fn push_capped<T>(list: &mut Vec<T>, item: T) {
     if list.len() >= MAX_PENDING {
         list.remove(0);
     }
     list.push(item);
 }
 
-fn clip(text: &str) -> String {
+pub(crate) fn clip(text: &str) -> String {
     if text.len() <= MAX_BODY {
         return text.to_owned();
     }
@@ -221,170 +252,13 @@ fn clip(text: &str) -> String {
     format!("{}…", &text[..end])
 }
 
-fn text(value: &Value) -> Option<String> {
+pub(crate) fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::trim).filter(|t| !t.is_empty()).map(clip)
 }
 
 /// FNV-1a: hash estável entre versões do Rust (o estado vai para o banco).
-fn fnv(text: &str) -> u64 {
+pub(crate) fn fnv(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
-}
-
-const ENVELOPE_START: &str = "<cross-session-message";
-const ENVELOPE_END: &str = "</cross-session-message>";
-
-/// O envelope `<cross-session-message …>…</cross-session-message>` de um texto, que é igual na fila
-/// e na linha que entrega a mensagem (esta às vezes traz um aviso antes).
-fn envelope(text: &str) -> Option<&str> {
-    let start = text.find(ENVELOPE_START)?;
-    let end = text.rfind(ENVELOPE_END)? + ENVELOPE_END.len();
-    (end > start).then(|| &text[start..end])
-}
-
-/// Quando uma mensagem entrou na fila, pelo envelope; tira da lista o que achou.
-fn queued_at(state: &mut CommsState, text: Option<&str>) -> Option<DateTime<Utc>> {
-    let hash = fnv(envelope(text?)?);
-    let pos = state.queued.iter().position(|(h, _)| *h == hash)?;
-    Some(state.queued.remove(pos).1)
-}
-
-/// O resultado de um `SendMessage`: o `toolUseResult` da linha ou o JSON do texto.
-fn claude_send_result(row: &Value, part: &Value) -> Value {
-    if row["toolUseResult"].is_object() {
-        return row["toolUseResult"].clone();
-    }
-    let texts: Vec<&str> = match &part["content"] {
-        Value::String(s) => vec![s.as_str()],
-        Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect(),
-        _ => Vec::new(),
-    };
-    texts.into_iter().find_map(|t| serde_json::from_str::<Value>(t).ok().filter(Value::is_object)).unwrap_or(Value::Null)
-}
-
-/// Cabeçalho que o Claude Code põe antes de uma mensagem do pai para um subagente.
-const COORDINATOR_HEADER: &str = "The coordinator sent a message";
-
-/// Mensagem de outra sessão (`origin.kind == "peer"`): entre sessões, com `msg_id`, ou o relatório
-/// final de um subagente assíncrono (`handback`), que vem do filho (`senderTaskId`). O relatório usa
-/// o id do filho como chave, para a sessão dele achar o que entregou.
-fn claude_peer(origin: &Value, delivered_at: DateTime<Utc>, read_at: Option<DateTime<Utc>>, delivery: Option<String>) -> CommsEvent {
-    let handback = origin["handback"] == true;
-    let sender = text(&origin["senderTaskId"]).or_else(|| text(&origin["from"]));
-    CommsEvent::Received {
-        key: if handback { sender.clone() } else { text(&origin["msg_id"]) },
-        from: text(&origin["name"]),
-        from_session: if handback { sender } else { None },
-        handback,
-        body: if handback { text(&origin["handbackReportText"]) } else { None }.or_else(|| text(&origin["body"])),
-        delivered_at,
-        read_at,
-        delivery,
-    }
-}
-
-/// Lê uma linha do Claude Code e acrescenta em `out` o que ela diz sobre comunicação.
-pub fn claude_line(row: &Value, at: Option<DateTime<Utc>>, state: &mut CommsState, out: &mut Vec<CommsEvent>) {
-    let Some(at) = at else { return };
-    let message = &row["message"];
-    match row["type"].as_str() {
-        Some("assistant") => {
-            for part in message["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "tool_use") {
-                let (Some(id), input) = (part["id"].as_str(), &part["input"]) else { continue };
-                match part["name"].as_str() {
-                    // `Task` é o nome antigo da ferramenta de subagente.
-                    Some("Agent" | "Task") => out.push(CommsEvent::Spawned {
-                        key: id.to_owned(),
-                        agent_type: text(&input["subagent_type"]),
-                        label: text(&input["description"]),
-                        prompt: text(&input["prompt"]),
-                        at,
-                    }),
-                    Some("SendMessage") => {
-                        let Some(to) = text(&input["to"]) else { continue };
-                        let body = text(&input["message"]).or_else(|| text(&input["content"]));
-                        push_capped(&mut state.sends, PendingSend { tool: id.to_owned(), to, body, at });
-                    }
-                    _ => {}
-                }
-            }
-        }
-        Some("user") => {
-            let origin = &row["origin"];
-            if origin["kind"] == "coordinator" {
-                // Mensagem do pai para este subagente (`SendMessage` com o `agentId`): sem id, liga
-                // por texto e horário na resolução.
-                let content = message["content"].as_str().unwrap_or_default();
-                let body = match content.split_once('\n') {
-                    Some((head, rest)) if head.starts_with(COORDINATOR_HEADER) => rest,
-                    _ => content,
-                };
-                out.push(CommsEvent::Received {
-                    key: None,
-                    from: Some("coordinator".into()),
-                    from_session: None,
-                    handback: false,
-                    body: Some(body.trim()).filter(|b| !b.is_empty()).map(clip),
-                    delivered_at: at,
-                    read_at: Some(at),
-                    delivery: None,
-                });
-            }
-            if origin["kind"] == "peer" {
-                let delivered = queued_at(state, message["content"].as_str()).unwrap_or(at);
-                // Chegou como prompt de um turno novo: o modelo lê nesta mesma linha.
-                out.push(claude_peer(origin, delivered, Some(at), None));
-            }
-            for part in message["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "tool_result") {
-                let Some(tool) = part["tool_use_id"].as_str() else { continue };
-                let Some(pos) = state.sends.iter().position(|s| s.tool == tool) else { continue };
-                let send = state.sends.remove(pos);
-                let result = claude_send_result(row, part);
-                let key = result["msg_id"].as_str().map(str::to_owned);
-                // Para um subagente não há `msg_id`: o resultado só confirma (`success`, `resumedAgentId`).
-                let failed = part["is_error"] == true || (key.is_none() && result["success"] != true);
-                out.push(CommsEvent::Sent { key, to: send.to, body: send.body, failed, at: send.at });
-            }
-        }
-        Some("attachment") => {
-            let attachment = &row["attachment"];
-            let origin = &attachment["origin"];
-            if attachment["type"] == "queued_command" && origin["kind"] == "peer" {
-                let delivered = queued_at(state, attachment["prompt"].as_str()).unwrap_or(at);
-                out.push(claude_peer(origin, delivered, None, text(&attachment["delivery_id"])));
-            }
-        }
-        Some("queue-operation") => match row["operation"].as_str() {
-            Some("enqueue") => {
-                if let Some(env) = row["content"].as_str().and_then(envelope) {
-                    push_capped(&mut state.queued, (fnv(env), at));
-                }
-            }
-            Some("remove") => {
-                if let Some(delivery) = text(&row["deliveryId"]) {
-                    out.push(CommsEvent::Read { delivery, at });
-                }
-            }
-            _ => {}
-        },
-        _ => {}
-    }
-}
-
-/// Lê o `agent-<id>.meta.json` ao lado do transcript de um subagente do Claude Code e devolve o
-/// "sou filho de" com a chamada que o criou (`toolUseId`). Sem o arquivo, a ligação fica só pelo
-/// caminho (chave `path:<pai>`).
-pub fn claude_sidecar(transcript: &std::path::Path, parent: &str) -> CommsEvent {
-    let meta: Value = std::fs::read_to_string(transcript.with_extension("meta.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or(Value::Null);
-    CommsEvent::ChildOf {
-        key: meta["toolUseId"].as_str().map_or_else(|| format!("path:{parent}"), str::to_owned),
-        parent: parent.to_owned(),
-        agent_type: text(&meta["agentType"]),
-        label: text(&meta["description"]),
-        at: None,
-    }
 }
 
 // --- Resolução ---------------------------------------------------------------------------------
@@ -402,6 +276,8 @@ pub struct AgentLink {
     /// Tipo do subagente (Claude: `subagent_type`) ou agent da subtarefa.
     pub agent_type: Option<String>,
     pub prompt: Option<String>,
+    /// O que se sabe do pedido (`encrypted` no Codex).
+    pub prompt_state: ContentState,
     pub created_at: Option<DateTime<Utc>>,
 }
 
@@ -453,6 +329,15 @@ pub trait CommsSource {
     fn events_by_key(&self, agent: AgentKind, kind: &str, keys: &[String]) -> anyhow::Result<Vec<StoredEvent>>;
     /// Sessões filhas de `parent` gravadas no índice (pelo caminho).
     fn child_sessions(&self, agent: AgentKind, parent: &str) -> anyhow::Result<Vec<String>>;
+}
+
+/// O que se sabe do conteúdo de um texto gravado.
+pub(crate) fn content_state(body: &Option<String>, encrypted: bool) -> ContentState {
+    match (encrypted, body) {
+        (true, _) => ContentState::Encrypted,
+        (false, Some(_)) => ContentState::Text,
+        (false, None) => ContentState::Missing,
+    }
 }
 
 fn session(agent: AgentKind, id: &str) -> NodeRef {
@@ -529,9 +414,9 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
     for e in &own {
         let CommsEvent::ChildOf { key, parent, agent_type, label, at } = &e.event else { continue };
         let spawn = spawns_of_parent.iter().find(|s| s.event.key() == Some(key) && s.session == *parent);
-        let (prompt, created) = match spawn.map(|s| &s.event) {
-            Some(CommsEvent::Spawned { prompt, at, .. }) => (prompt.clone(), Some(*at)),
-            _ => (None, *at),
+        let (prompt, prompt_state, created) = match spawn.map(|s| &s.event) {
+            Some(CommsEvent::Spawned { prompt, at, encrypted, .. }) => (prompt.clone(), content_state(prompt, *encrypted), Some(*at)),
+            _ => (None, ContentState::Missing, *at),
         };
         parents.push(AgentLink {
             parent: session(agent, parent),
@@ -542,6 +427,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
             label: label.clone(),
             agent_type: agent_type.clone(),
             prompt,
+            prompt_state,
             created_at: created,
         });
     }
@@ -552,7 +438,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
     let mut children = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for e in &own {
-        let CommsEvent::Spawned { key, agent_type, label, prompt, at } = &e.event else { continue };
+        let CommsEvent::Spawned { key, agent_type, label, prompt, at, encrypted } = &e.event else { continue };
         if !seen.insert(key.clone()) {
             continue;
         }
@@ -568,6 +454,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
             label: label.clone(),
             agent_type: agent_type.clone(),
             prompt: prompt.clone(),
+            prompt_state: content_state(prompt, *encrypted),
             created_at: Some(*at),
         });
     }
@@ -581,6 +468,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                 label: None,
                 agent_type: None,
                 prompt: None,
+                prompt_state: ContentState::Missing,
                 created_at: None,
             });
         }
@@ -638,7 +526,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
     let mut seen_messages: HashSet<String> = HashSet::new();
     for e in &own {
         match &e.event {
-            CommsEvent::Sent { key, to, body, failed, at } => {
+            CommsEvent::Sent { key, to, body, failed, at, encrypted } => {
                 let id = key.clone().unwrap_or_else(|| format!("{}:{}:{}", agent.as_str(), e.session, e.seq));
                 if !seen_messages.insert(id.clone()) {
                     continue;
@@ -660,7 +548,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                     from_name: None,
                     to: got.map(|r| session(agent, &r.session)),
                     to_name: Some(to.clone()),
-                    content: if body.is_some() { ContentState::Text } else { ContentState::Missing },
+                    content: content_state(body, *encrypted),
                     body: body.clone(),
                     status: status(*failed, delivered_at.is_some(), read.is_some()),
                     handback: false,
@@ -680,7 +568,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                     messages.push(message);
                 }
             }
-            CommsEvent::Received { key, from, body, delivered_at, read_at: read, delivery, .. } => {
+            CommsEvent::Received { key, from, body, delivered_at, read_at: read, delivery, encrypted, .. } => {
                 let inferred = inferred_in.get(&e.seq);
                 // Um par inferido usa o id do envio, o mesmo que a sessão do remetente mostra.
                 let origin = inferred.unwrap_or(e);
@@ -697,7 +585,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                     from_name: from.clone(),
                     to: Some(node.clone()),
                     to_name: None,
-                    content: if body.is_some() { ContentState::Text } else { ContentState::Missing },
+                    content: content_state(body, *encrypted),
                     body: body.clone(),
                     status: status(false, true, read.is_some()),
                     handback: false,
@@ -726,14 +614,21 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
             }
         }
     }
-    messages.sort_by_key(|m| m.sent_at.or(m.delivered_at));
-    Ok(CommsView { node, parents, children, messages })
+    let mut view = CommsView { node, parents, children, messages };
+    // Resolução própria de cada CLI (endereços por nome, conteúdo cifrado, ligações inferidas).
+    match agent {
+        AgentKind::ClaudeCode => {}
+        AgentKind::Codex => codex::resolve(source, id, &own, &mut view)?,
+        AgentKind::Omp => omp::resolve(source, id, &own, &mut view)?,
+    }
+    view.messages.sort_by_key(|m| m.sent_at.or(m.delivered_at));
+    Ok(view)
 }
 
 /// Relatório final de um subagente, gravado na sessão de quem o recebeu (`r`). O id é o do
 /// recebimento, igual nas duas pontas.
 fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) -> AgentMessage {
-    let CommsEvent::Received { from, from_session, body, delivered_at, read_at, delivery, .. } = &r.event else {
+    let CommsEvent::Received { from, from_session, body, delivered_at, read_at, delivery, encrypted, .. } = &r.event else {
         unreachable!("handback_message só recebe recebimentos")
     };
     let read = read_at.or_else(|| {
@@ -746,7 +641,7 @@ fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) ->
         from_name: from.clone(),
         to: Some(session(agent, &r.session)),
         to_name: None,
-        content: if body.is_some() { ContentState::Text } else { ContentState::Missing },
+        content: content_state(body, *encrypted),
         body: body.clone(),
         status: status(false, true, read.is_some()),
         confidence: if from_session.is_some() { Confidence::Exact } else { Confidence::Unresolved },
@@ -760,14 +655,14 @@ fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) ->
 
 /// Uma mensagem que saiu e não tem recebimento ([`crate::Store::comms_unanswered`]).
 pub fn unanswered(e: &StoredEvent) -> Option<AgentMessage> {
-    let CommsEvent::Sent { key, to, body, failed, at } = &e.event else { return None };
+    let CommsEvent::Sent { key, to, body, failed, at, encrypted } = &e.event else { return None };
     Some(AgentMessage {
         id: key.clone().unwrap_or_else(|| format!("{}:{}:{}", e.agent.as_str(), e.session, e.seq)),
         from: Some(session(e.agent, &e.session)),
         from_name: None,
         to: None,
         to_name: Some(to.clone()),
-        content: if body.is_some() { ContentState::Text } else { ContentState::Missing },
+        content: content_state(body, *encrypted),
         body: body.clone(),
         status: status(*failed, false, false),
         confidence: Confidence::Unresolved,
@@ -797,6 +692,7 @@ fn task_link(parent: &Task, child: &Task) -> AgentLink {
         label: Some(task_label(child)),
         agent_type: Some(child.spec.agent.as_str().to_owned()),
         prompt: Some(clip(&child.spec.prompt)),
+        prompt_state: ContentState::Text,
         created_at: Some(child.created_at),
     }
 }
@@ -900,12 +796,12 @@ pub fn task_tree(tree: &[Task]) -> Option<CommsTree> {
 mod tests {
     use super::*;
 
-    fn lines(text: &[&str], state: &mut CommsState) -> Vec<CommsEvent> {
+    fn lines(text: &[&str], state: &mut claude::State) -> Vec<CommsEvent> {
         let mut out = Vec::new();
         for line in text {
             let row: Value = serde_json::from_str(line).unwrap();
             let at = row["timestamp"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc));
-            claude_line(&row, at, state, &mut out);
+            claude::line(&row, at, state, &mut out);
         }
         out
     }
@@ -926,7 +822,7 @@ mod tests {
 
     #[test]
     fn claude_envio_sai_com_o_msg_id_do_resultado() {
-        let mut state = CommsState::default();
+        let mut state = claude::State::default();
         let out = lines(&[SEND_USE, SEND_RESULT], &mut state);
         assert_eq!(
             out,
@@ -935,6 +831,7 @@ mod tests {
                 to: "agent-vision-8c".into(),
                 body: Some("Oi, pode me avisar quando terminar?".into()),
                 failed: false,
+                encrypted: false,
                 at: ts("2026-11-25T01:47:57.414Z"),
             }]
         );
@@ -943,10 +840,10 @@ mod tests {
 
     #[test]
     fn claude_envio_espera_o_resultado_no_trecho_seguinte() {
-        let mut state = CommsState::default();
+        let mut state = claude::State::default();
         assert!(lines(&[SEND_USE], &mut state).is_empty());
         // O estado vai para o banco entre um trecho e o outro.
-        let mut state: CommsState = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        let mut state: claude::State = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
         let failed = r#"{"type":"user","timestamp":"2026-11-25T01:47:58Z","message":{"content":[{"tool_use_id":"toolu_01MN","type":"tool_result","is_error":true,"content":"sessão não encontrada"}]}}"#;
         let out = lines(&[failed], &mut state);
         assert!(matches!(&out[..], [CommsEvent::Sent { key: None, failed: true, .. }]));
@@ -954,7 +851,7 @@ mod tests {
 
     #[test]
     fn claude_recebimento_no_meio_do_turno_usa_a_fila_e_a_retirada() {
-        let mut state = CommsState::default();
+        let mut state = claude::State::default();
         let out = lines(&[ENQUEUE, ATTACHMENT, REMOVE], &mut state);
         assert_eq!(
             out,
@@ -968,6 +865,7 @@ mod tests {
                     delivered_at: ts("2026-11-25T01:47:57.574Z"),
                     read_at: None,
                     delivery: Some("9de7c9ba-2660-4dba-9792-ed3d19c08582".into()),
+                    encrypted: false,
                 },
                 CommsEvent::Read { delivery: "9de7c9ba-2660-4dba-9792-ed3d19c08582".into(), at: ts("2026-11-25T01:47:58.227Z") },
             ]
@@ -977,7 +875,7 @@ mod tests {
 
     #[test]
     fn claude_recebimento_como_prompt_ja_conta_como_lido() {
-        let mut state = CommsState::default();
+        let mut state = claude::State::default();
         let out = lines(&[PEER_ENQUEUE, PEER_PROMPT], &mut state);
         let [CommsEvent::Received { delivered_at, read_at, from, .. }] = &out[..] else { panic!("{out:?}") };
         assert_eq!(*delivered_at, ts("2026-11-25T01:50:08.900Z"));
@@ -987,7 +885,7 @@ mod tests {
 
     #[test]
     fn claude_subagente_pelo_tool_use_e_pelo_meta() {
-        let out = lines(&[SPAWN], &mut CommsState::default());
+        let out = lines(&[SPAWN], &mut claude::State::default());
         assert!(matches!(&out[..], [CommsEvent::Spawned { key, agent_type: Some(t), label: Some(l), .. }]
             if key == "toolu_01MddPUvCYiK4MdW61NaJQP8" && t == "web-fetch" && l == "Ler ui-sdk.dev"));
 
@@ -999,10 +897,10 @@ mod tests {
             r#"{"agentType":"web-fetch","description":"Ler ui-sdk.dev","toolUseId":"toolu_01MddPUvCYiK4MdW61NaJQP8","spawnDepth":1,"finished":true}"#,
         )
         .unwrap();
-        let CommsEvent::ChildOf { key, parent, .. } = claude_sidecar(&transcript, "b69f1b3e") else { panic!() };
+        let CommsEvent::ChildOf { key, parent, .. } = claude::sidecar(&transcript, "b69f1b3e") else { panic!() };
         assert_eq!((key.as_str(), parent.as_str()), ("toolu_01MddPUvCYiK4MdW61NaJQP8", "b69f1b3e"));
         // Sem o .meta.json, liga só pelo caminho.
-        let CommsEvent::ChildOf { key, .. } = claude_sidecar(&dir.join("agent-outro.jsonl"), "b69f1b3e") else { panic!() };
+        let CommsEvent::ChildOf { key, .. } = claude::sidecar(&dir.join("agent-outro.jsonl"), "b69f1b3e") else { panic!() };
         assert_eq!(key, "path:b69f1b3e");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1034,7 +932,7 @@ mod tests {
     }
 
     fn sent(to: &str, body: &str, at: &str) -> CommsEvent {
-        CommsEvent::Sent { key: None, to: to.into(), body: Some(body.into()), failed: false, at: ts(at) }
+        CommsEvent::Sent { key: None, to: to.into(), body: Some(body.into()), failed: false, encrypted: false, at: ts(at) }
     }
 
     fn from_parent(body: &str, at: &str) -> CommsEvent {
@@ -1047,6 +945,7 @@ mod tests {
             delivered_at: ts(at),
             read_at: Some(ts(at)),
             delivery: None,
+            encrypted: false,
         }
     }
 
@@ -1096,7 +995,7 @@ mod tests {
     #[test]
     fn claude_mensagem_do_pai_para_o_subagente() {
         // Linhas reais (encurtadas) de um `SendMessage` com o `agentId` e da chegada no subagente.
-        let mut state = CommsState::default();
+        let mut state = claude::State::default();
         let out = lines(
             &[
                 r#"{"type":"assistant","timestamp":"2026-11-23T20:01:53.607Z","message":{"content":[{"type":"tool_use","id":"toolu_016E","name":"SendMessage","input":{"to":"ac567771102a7a7e0","summary":"Retomar os lotes","message":"Retome a indexação a partir do lote 1."}}]}}"#,
@@ -1116,7 +1015,7 @@ mod tests {
         let remove = r#"{"type":"queue-operation","operation":"remove","timestamp":"2026-11-23T14:25:28Z","deliveryId":"d-9"}"#;
         let mut db = Fake::default();
         db.parents.push(("ada9aee52bab026d0".into(), "pai".into()));
-        for event in lines(&[handback, remove], &mut CommsState::default()) {
+        for event in lines(&[handback, remove], &mut claude::State::default()) {
             db.add("pai", event);
         }
         db.add("ada9aee52bab026d0", CommsEvent::ChildOf { key: "toolu_0162".into(), parent: "pai".into(), agent_type: None, label: None, at: None });
@@ -1141,7 +1040,7 @@ mod tests {
                 r#"{"type":"futuro","timestamp":"2026-11-25T01:00:00Z"}"#,
                 r#"{"type":"user","message":{"content":"sem horário"},"origin":{"kind":"peer"}}"#,
             ],
-            &mut CommsState::default(),
+            &mut claude::State::default(),
         );
         assert!(out.is_empty());
     }
