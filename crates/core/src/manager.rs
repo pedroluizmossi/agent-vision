@@ -367,6 +367,12 @@ impl Manager {
         Ok(self.inner.store.recent_session_files(since.timestamp())?)
     }
 
+    /// Sessão indexada pelo daemon, inclusive as filhas (subagentes, teammates, workers), que a lista de
+    /// sessões não mostra.
+    pub fn indexed_session(&self, agent: AgentKind, id: &str) -> Result<Option<crate::store::IndexedSession>> {
+        Ok(self.inner.store.indexed_session(agent, id)?)
+    }
+
     /// Comunicação de uma sessão local: quem a criou, os subagentes dela e as mensagens trocadas.
     pub fn session_comms(&self, agent: AgentKind, id: &str) -> Result<crate::comms::CommsView> {
         Ok(crate::comms::session_view(&self.inner.store, agent, id)?)

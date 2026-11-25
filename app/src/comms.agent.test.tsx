@@ -236,6 +236,82 @@ test("na aba Conversa, as mensagens de agent teams aparecem como do agent, não 
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/s2"));
 });
 
+test("na aba Conversa do Codex, criação, envio cifrado e relatório do subagente aparecem como do agent", async () => {
+  setup();
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([
+    { type: "tool_call", id: "c1", name: "spawn_agent", input: { task_name: "eco", fork_turns: "none", message: "gAAAAABrBkM-_tSmYUGM44PhxsEr8WKFmF_g" }, ts: "2026-11-24T23:09:00Z" },
+    { type: "tool_result", id: "c1", output: "{\"task_name\":\"/root/eco\"}", is_error: false, ts: "2026-11-24T23:09:01Z" },
+    { type: "tool_call", id: "c2", name: "send_message", input: { target: "eco", message: "gAAAAABrBkNC9q0puJV0eOtQxVNiQ5lbM_Z" }, ts: "2026-11-24T23:09:05Z" },
+    { type: "tool_result", id: "c2", output: "", is_error: false, ts: "2026-11-24T23:09:06Z" },
+    { type: "user_message", text: "<agent-message from=\"/root/eco\" kind=\"report\">\nPRONTO-1\n</agent-message>", ts: "2026-11-24T23:09:04Z" },
+  ] as never);
+  vi.spyOn(api, "sessionComms").mockResolvedValue({ node: s("s0", "codex"), parents: [], children: [], messages: [] });
+  vi.spyOn(api, "commsTree").mockResolvedValue({ root: s("s0", "codex"), nodes: [], messages: [], truncated: false });
+  vi.spyOn(api, "sessions").mockResolvedValue({
+    sessions: [{ agent: "codex", id: "s0", title: "Teste multi-agent", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    unreadable: 0,
+  });
+  renderAt("/sessions/codex/s0");
+
+  const transcript = await screen.findByRole("list", { name: "Conversa com o agent" });
+  await within(transcript).findByText("PRONTO-1");
+  expect(transcript.textContent).not.toContain("gAAAA");
+  expect(transcript.textContent).toContain("Criou o subagente");
+  const sent = within(transcript).getByLabelText("Mensagem para eco");
+  expect(sent.textContent).toContain("Conteúdo cifrado pelo Codex");
+  const report = within(transcript).getByLabelText("Mensagem de eco");
+  expect(report.textContent).toContain("Relatório final");
+});
+
+test("a sessão filha, fora da lista, abre pelo índice do daemon", async () => {
+  setup();
+  const info = vi.spyOn(api, "sessionInfo").mockResolvedValue({
+    agent: "codex", id: "filho", title: "eco", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false, parent: "s0",
+  });
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([
+    { type: "user_message", text: "<agent-message from=\"/root\" kind=\"message\" encrypted=\"true\">\n\n</agent-message>", ts: "2026-11-24T23:09:02Z" },
+    { type: "message", text: "PRONTO-1", ts: "2026-11-24T23:09:03Z" },
+  ] as never);
+  vi.spyOn(api, "sessionComms").mockResolvedValue({ node: s("filho", "codex"), parents: [], children: [], messages: [] });
+  vi.spyOn(api, "commsTree").mockResolvedValue({ root: s("filho", "codex"), nodes: [], messages: [], truncated: false });
+  renderAt("/sessions/codex/filho");
+
+  const transcript = await screen.findByRole("list", { name: "Conversa com o agent" });
+  expect(info).toHaveBeenCalledWith("codex", "filho");
+  const received = within(transcript).getByLabelText("Mensagem de root");
+  expect(received.textContent).toContain("Conteúdo cifrado pelo Codex");
+  expect(within(transcript).getByText("PRONTO-1")).toBeTruthy();
+});
+
+test("na aba Conversa do Oh My Pi, workers, vibe_send, IRC e relatórios aparecem como do agent", async () => {
+  setup();
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([
+    { type: "tool_call", id: "o1", name: "vibe_spawn", input: { cli: "good", name: "sdl-estrutural", prompt: "Parser SDL." }, ts: "2026-11-23T03:00:00Z" },
+    { type: "tool_result", id: "o1", output: "ok", is_error: false, ts: "2026-11-23T03:00:01Z" },
+    { type: "tool_call", id: "o2", name: "vibe_send", input: { session: "sdl-estrutural", message: "Faça o commit local." }, ts: "2026-11-23T03:10:00Z" },
+    { type: "tool_result", id: "o2", output: "ok", is_error: false, ts: "2026-11-23T03:10:01Z" },
+    { type: "tool_call", id: "o3", name: "write", input: { path: "agent://SemanticPipeline", content: "Pode fazer as duas." }, ts: "2026-11-23T03:11:00Z" },
+    { type: "tool_result", id: "o3", output: "ok", is_error: false, ts: "2026-11-23T03:11:01Z" },
+    { type: "user_message", text: "<agent-message from=\"SemanticPipeline\" kind=\"message\">\nPosso mexer no teste?\n</agent-message>", ts: "2026-11-23T03:12:00Z" },
+    { type: "user_message", text: "<agent-message from=\"LlmQueue\" kind=\"report\">\nA fila F4 está pronta.\n</agent-message>", ts: "2026-11-23T03:13:00Z" },
+  ] as never);
+  vi.spyOn(api, "sessionComms").mockResolvedValue({ node: s("s0", "omp"), parents: [], children: [], messages: [] });
+  vi.spyOn(api, "commsTree").mockResolvedValue({ root: s("s0", "omp"), nodes: [], messages: [], truncated: false });
+  vi.spyOn(api, "sessions").mockResolvedValue({
+    sessions: [{ agent: "omp", id: "s0", title: "Integrador", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    unreadable: 0,
+  });
+  renderAt("/sessions/omp/s0");
+
+  const transcript = await screen.findByRole("list", { name: "Conversa com o agent" });
+  await within(transcript).findByText("Posso mexer no teste?");
+  expect(transcript.textContent).toContain("Abriu o worker");
+  expect(within(transcript).getByLabelText("Mensagem para sdl-estrutural").textContent).toContain("Faça o commit local.");
+  expect(within(transcript).getByLabelText("Mensagem para SemanticPipeline").textContent).toContain("Pode fazer as duas.");
+  expect(within(transcript).getByLabelText("Mensagem de LlmQueue").textContent).toContain("Relatório final");
+  expect(transcript.textContent).not.toContain("agent-message");
+});
+
 test("sem a preferência, as mensagens inferidas ficam ocultas e a aba avisa quantas", async () => {
   setup();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, commsShowInferred: false }));

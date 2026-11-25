@@ -139,7 +139,11 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   cada um com o motivo. Exposto em `GET /api/system`, `GET /api/health` e na aba Sistema (`FormatsSection`).
 - `store.rs`: SQLite (ver **Armazenamento**).
 - `sessions.rs`: sessões locais das CLIs (`SessionReader`, exposto em `GET /api/sessions` e
-  `GET /api/sessions/{agent}/{id}`). Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`),
+  `GET /api/sessions/{agent}/{id}`; as sessões filhas, fora da lista, abrem pelo arquivo do índice com
+  `indexed_conversation` e `GET /api/sessions/{agent}/{id}/info`). Mensagens de outros agents que a CLI
+  não grava como texto (Codex `agent_message`, Oh My Pi `irc:incoming` e `async-result`) entram na conversa
+  no envelope `<agent-message from kind encrypted>`, que o app lê em `lib/agent-messages.ts` junto com as
+  tags do Claude. Lê o histórico de `~/.claude` (ou `CLAUDE_CONFIG_DIR`),
   `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`, **só dentro dos projetos cadastrados**. É
   somente leitura: nunca escreva nesses diretórios. `session_cwd` acha a pasta de uma sessão para
   `Manager::continue_session` (`POST /api/sessions/{agent}/{id}/continue`, `ContinueSessionDialog`).

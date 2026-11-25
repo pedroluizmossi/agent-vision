@@ -339,12 +339,16 @@ mensagens, **Só deste agent | Árvore inteira** escolhe entre as mensagens do a
 toda a árvore, inclusive as trocadas entre outros agents (marcadas **Entre outros**), como a conversa
 entre dois teammates vista da sessão do líder; a escolha fica lembrada.
 
-Na aba **Conversa** de uma sessão, o que outros agents mandaram (agent teams, `SendMessage` entre
-sessões, mensagem do agent pai) aparece como mensagem do agent, com o avatar e a cor dele, e não como
-texto do usuário com as tags da CLI; o aviso de que um teammate ficou ocioso vira uma linha discreta
-com o resumo. Os envios (`SendMessage`) aparecem como "Para epsilon" com o texto, e a criação de um
-subagente ou teammate (`Agent`) como "Criou o teammate delta", com o pedido e o resultado ao abrir.
-Os nomes levam à sessão do agent quando ela é conhecida.
+Na aba **Conversa** de uma sessão, o que outros agents mandaram aparece como mensagem do agent, com o
+avatar e a cor dele, e não como texto do usuário com as tags da CLI: agent teams, `SendMessage` entre
+sessões e a mensagem do agent pai no Claude Code, `agent_message` no Codex (o relatório final do
+subagente, e o pedido do pai, que o Codex grava cifrado) e o IRC e os relatórios dos subagentes e
+workers no Oh My Pi. O aviso de que um teammate ficou ocioso vira uma linha discreta com o resumo. Os
+envios (`SendMessage`, `send_message`, `vibe_send`, `write` em `agent://`) aparecem como "Para epsilon"
+com o texto, e a criação de agents (`Agent`, `spawn_agent`, `task`, `vibe_spawn`) como "Criou o
+teammate delta" ou "Abriu o worker", com o pedido e o resultado ao abrir. Os nomes levam à sessão do
+agent quando ela é conhecida, e as sessões filhas, que a lista de sessões não mostra, abrem pelo
+índice do daemon.
 
 O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto, na lateral. Em
 **Anotações**, na tela da tarefa, você guarda decisões e o que falta; elas ficam no daemon, valem com
@@ -822,6 +826,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/sessions/{agent}/{id}/stats` | as mesmas estatísticas de uma sessão; 404 se ainda não foi indexada |
 | GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5) |
 | POST   | `/sessions/scan`           | indexa as sessões locais agora: `{files, updated}` |
+| GET    | `/sessions/{agent}/{id}/info` | dados de uma sessão indexada no formato da lista, com `parent`: abre as sessões filhas (subagentes, teammates, workers), que `/sessions` não mostra; 404 se ainda não foi indexada |
 | GET    | `/sessions/{agent}/{id}/comms` | comunicação da sessão: `{node, parents, children, messages}`. `parents`/`children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`; `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`, com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved` |
 | GET    | `/tasks/{id}/comms`        | a mesma visão para uma tarefa do av (pai e subtarefas da árvore de delegação) |
 | GET    | `/comms/tree?agent=&id=` ou `?task=` | árvore inteira do nó (sobe até a raiz e desce pelos filhos): `{root, nodes: [{node, parent, label, depth}], messages, truncated}`, até 500 nós |

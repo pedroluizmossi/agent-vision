@@ -1,4 +1,4 @@
-import type { ConversationEvent, SessionList, SessionSearchHit } from "@/lib/sessions";
+import type { ConversationEvent, LocalSession, SessionList, SessionSearchHit } from "@/lib/sessions";
 import i18next from "i18next";
 
 // Espelha os tipos de crates/core/src/model.rs.
@@ -1033,6 +1033,9 @@ export const api = {
   commsPending: (days = 7) => request<AgentMessage[]>(`/comms/pending?days=${days}`),
   sessionConversation: (agent: AgentKind, id: string) =>
     request<ConversationEvent[]>(`/sessions/${agent}/${encodeURIComponent(id)}`),
+  /** Sessão indexada, inclusive as filhas (subagentes, teammates, workers), que a lista não mostra. */
+  sessionInfo: (agent: AgentKind, id: string) =>
+    request<LocalSession & { parent: string | null }>(`/sessions/${agent}/${encodeURIComponent(id)}/info`),
   /** Busca de texto nas sessões locais (títulos e mensagens), mais recentes primeiro. */
   searchSessions: (q: string, limit = 30, signal?: AbortSignal) =>
     request<SessionSearchHit[]>(`/sessions/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),

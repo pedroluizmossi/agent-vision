@@ -16,7 +16,7 @@ import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/componen
 import { Transcript } from "@/components/Transcript";
 import { agentLinks, useCommsView } from "@/lib/comms";
 import { useProjects } from "@/lib/daemon";
-import { useProjectSessions, useSessionConversation } from "@/lib/sessions";
+import { useLocalSession, useSessionConversation } from "@/lib/sessions";
 
 /** Projeto cadastrado que contém `cwd` (o mais específico, se houver projetos aninhados). */
 export function projectOfDir(projects: Project[] | undefined, cwd: string | null) {
@@ -29,8 +29,8 @@ type SessionViewMode = "conversation" | "comms";
 
 export function SessionView({ agent, sessionId }: { agent: string; sessionId: string }) {
   const { t, i18n } = useTranslation();
-  const list = useProjectSessions();
-  const session = list.data?.sessions.find((item) => item.id === sessionId && item.agent === agent);
+  const found = useLocalSession(agent as AgentKind, sessionId);
+  const { list, session } = found;
   const conversation = useSessionConversation(session);
   const projects = useProjects();
   const project = projectOfDir(projects.data, session?.cwd ?? null);
@@ -45,7 +45,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const agentLink = useMemo(() => agentLinks(comms.data), [comms.data]);
 
   if (!session) {
-    const message = list.isLoading
+    const message = found.isLoading
       ? t("session.loading")
       : list.isError
         ? t("session.historyError")
