@@ -29,7 +29,7 @@ import {
   type TaskSpec,
 } from "@/api";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
-import type { LabelRule } from "@/api";
+import type { AgentLimits, LabelRule } from "@/api";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -71,6 +71,7 @@ export const keys = {
   labels: ["labels"] as const,
   /** Árvore de delegação, pela tarefa raiz. */
   tree: (root: string) => ["tree", root] as const,
+  limits: ["limits"] as const,
 };
 
 type TaskPage = { tasks: Task[]; more: boolean };
@@ -158,6 +159,11 @@ export function useBoardCounts(filter: BoardFilter, enabled = true) {
 }
 
 /** Os eventos mais recentes da tarefa; o WebSocket acrescenta os novos. */
+/** Últimos limites de uso dos planos; o WebSocket troca a linha do agent que informou de novo. */
+export function useLimits() {
+  return useQuery({ queryKey: keys.limits, queryFn: api.limits, staleTime: Infinity });
+}
+
 export function useTaskActivity(id: string, enabled: boolean) {
   return useQuery({
     queryKey: keys.activity(id),
@@ -459,6 +465,10 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "projects_changed") void qc.invalidateQueries({ queryKey: keys.projects });
         else if (bus.kind === "presets_changed") void qc.invalidateQueries({ queryKey: keys.presets });
         else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });
+        else if (bus.kind === "limits_updated") {
+          qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
+            list ? [...list.filter((l) => l.agent !== bus.data.agent), bus.data] : list);
+        }
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
         else void qc.invalidateQueries();
       };

@@ -20,6 +20,8 @@ export interface UsageTotals {
   duration: number;
   tokensIn: number;
   tokensOut: number;
+  /** Quanto os planos por assinatura custariam pela API (não entra em `cost`). */
+  apiEquivalent: number;
 }
 
 export interface UsageGroupRow extends UsageTotals {
@@ -80,17 +82,18 @@ export function summarizeUsage(
   today: Date,
 ): UsageSummary {
   const value = (t: UsageTotals) => (metric === "cost" ? t.cost : t.tasks);
-  const totals: UsageTotals = { tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0 };
+  const totals: UsageTotals = { tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0 };
   const byGroup = new Map<string, UsageGroupRow>();
   for (const row of rows) {
     const [key, label] = groupKey(row, group, projects);
-    const entry = byGroup.get(key) ?? { key, label, tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, series: 0 };
+    const entry = byGroup.get(key) ?? { key, label, tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0, series: 0 };
     entry.tasks += row.tasks;
     entry.failed += row.failed;
     entry.cost += row.cost_usd;
     entry.duration += row.duration_s;
     entry.tokensIn += row.tokens_in ?? 0;
     entry.tokensOut += row.tokens_out ?? 0;
+    entry.apiEquivalent += row.api_equivalent_usd ?? 0;
     byGroup.set(key, entry);
     totals.tasks += row.tasks;
     totals.failed += row.failed;
@@ -98,6 +101,7 @@ export function summarizeUsage(
     totals.duration += row.duration_s;
     totals.tokensIn += row.tokens_in ?? 0;
     totals.tokensOut += row.tokens_out ?? 0;
+    totals.apiEquivalent += row.api_equivalent_usd ?? 0;
   }
   const groups = [...byGroup.values()].sort((a, b) => value(b) - value(a) || b.tasks - a.tasks || a.label.localeCompare(b.label));
   groups.forEach((g, i) => (g.series = i < MAX_SERIES ? i + 1 : MAX_SERIES + 1));

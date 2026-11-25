@@ -135,8 +135,13 @@ reenviadas, o que terminou há pouco, o custo do dia, os projetos e quais CLIs e
 O bloco **Delegar rápido** envia um pedido direto da visão geral (`Ctrl+Enter`), com o agent e a
 autonomia padrão das Configurações, no último projeto usado; **Mais opções** abre o diálogo
 completo. **Desempenho dos agents** mostra, nos últimos 30 dias, a taxa de sucesso, o custo médio e
-o tempo médio por tarefa de cada agent e dos cinco modelos mais usados. **Personalizar** move ou
-esconde qualquer bloco.
+o tempo médio por tarefa de cada agent e dos cinco modelos mais usados. **Limites do plano** mostra
+o uso das janelas de 5 horas e semanal dos planos por assinatura e quando cada uma renova
+(`GET /api/limits`). O Claude Code informa os limites no próprio stream; do Codex, o daemon lê o
+último registro da sessão da tarefa em `~/.codex` (só leitura). Os valores são atualizados quando
+uma tarefa desses agents roda e ficam guardados no banco. O Delegar avisa quando o agent escolhido
+passou da porcentagem de **Avisar dos limites do plano** (Configurações → Tarefas) ou já está
+bloqueado. **Personalizar** move ou esconde qualquer bloco.
 O **Quadro** mostra as tarefas em colunas por estado. As tarefas isoladas que terminaram e ainda
 não foram mescladas ficam em **Em revisão**, com o resumo do diff. Arrastar um cartão para
 **Cancelada** interrompe a tarefa, para **Na fila** a reenvia como tarefa nova, e de **Em revisão**
@@ -260,7 +265,7 @@ CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` do período escolhido: **Por dia** 
 com tarefas, falhas, custo em dólares e horas) ou **Detalhado** (as linhas do daemon, com o projeto
 ao lado da pasta). O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em
 inglês) e pode ser trocado no próprio menu. Período, agrupamento, métrica e separador ficam no
-navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas. Quando a CLI informa (Claude Code e Codex), os tokens de entrada (incluindo cache) e de saída são somados por tarefa, aparecem na tela da tarefa e no total do Uso. Abaixo do gráfico, o **calendário de atividade** mostra uma coluna por semana (segunda a domingo), com a cor de cada dia pelo custo ou pelo número de tarefas.
+navegador (`av.usage`). Embaixo, **Ferramentas mais usadas** mostra, por agent, as ferramentas que ele mais chamou no período e em quantas tarefas. As três CLIs informam os tokens; os de entrada (incluindo cache) e de saída são somados por tarefa e aparecem na tela da tarefa e no total do Uso. O Codex não informa custo: no fim de cada turno o daemon estima pelos tokens (separando a entrada lida do cache) e pelo preço do modelo, que vem do catálogo do Oh My Pi ou, sem ele, de uma tabela embutida com os preços Standard da OpenAI. Num plano por assinatura (a sessão do Codex informa o plano), a estimativa aparece como **Equivalente em API** e não conta como gasto nem para os tetos; com chave de API, ela entra no custo marcada como estimada (`~US$`). Modelos sem preço conhecido ficam sem estimativa. A tela de Uso também mostra os **Limites do plano**. Abaixo do gráfico, o **calendário de atividade** mostra uma coluna por semana (segunda a domingo), com a cor de cada dia pelo custo ou pelo número de tarefas.
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas
 e conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram,

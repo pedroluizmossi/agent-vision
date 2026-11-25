@@ -634,6 +634,94 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
     Ok(found.iter().all(|f| *f).then_some(snippets))
 }
 
+/// Quanto do fim da sessão do Codex é lido para achar os limites mais recentes.
+const LIMITS_TAIL_BYTES: u64 = 512 * 1024;
+
+/// O que a sessão do Codex guarda e o `codex exec --json` não manda no stream.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct CodexTurn {
+    /// Últimos limites de uso, se a conta for de um plano por assinatura.
+    pub limits: Option<Vec<crate::model::UsageLimit>>,
+    /// Plano da assinatura (`plus`, `pro`); `None` com chave de API.
+    pub plan: Option<String>,
+    /// Modelo do último turno.
+    pub model: Option<String>,
+}
+
+/// Limites, plano e modelo mais recentes da sessão `thread_id` do Codex. Só procura nas pastas dos
+/// dias `days` (`AAAA/MM/DD`) e só lê o fim do arquivo.
+pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option<CodexTurn> {
+    if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
+        return None;
+    }
+    let suffix = format!("-{thread_id}.jsonl");
+    let path = days.iter().find_map(|day| {
+        fs::read_dir(codex_home.join("sessions").join(day)).ok()?.flatten().map(|e| e.path()).find(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("rollout-") && n.ends_with(&suffix))
+        })
+    })?;
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(LIMITS_TAIL_BYTES);
+    io::Seek::seek(&mut file, io::SeekFrom::Start(start)).ok()?;
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail).ok()?;
+    let text = String::from_utf8_lossy(&tail);
+    let mut turn = CodexTurn::default();
+    let mut limits_seen = false;
+    for line in text.lines().rev() {
+        let wants_limits = !limits_seen && line.contains("\"rate_limits\"");
+        let wants_model = turn.model.is_none() && line.contains("\"turn_context\"");
+        if !wants_limits && !wants_model {
+            continue;
+        }
+        let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
+        let payload = &row["payload"];
+        if wants_limits && payload["rate_limits"].is_object() {
+            limits_seen = true;
+            let limits = &payload["rate_limits"];
+            turn.plan = limits["plan_type"].as_str().filter(|p| !p.is_empty()).map(str::to_owned);
+            turn.limits = parse_codex_limits(limits);
+        }
+        if wants_model && row["type"] == "turn_context" {
+            turn.model = payload["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned);
+        }
+        if limits_seen && turn.model.is_some() {
+            break;
+        }
+    }
+    Some(turn)
+}
+
+/// `rate_limits` de um `token_count` do Codex: janelas `primary` e `secondary`.
+fn parse_codex_limits(v: &Value) -> Option<Vec<crate::model::UsageLimit>> {
+    use crate::model::{LimitStatus, UsageLimit};
+    let limits: Vec<_> = ["primary", "secondary"]
+        .iter()
+        .filter_map(|key| {
+            let w = v.get(key).filter(|w| w.is_object())?;
+            let used = w["used_percent"].as_f64()?;
+            let window = match w["window_minutes"].as_u64() {
+                Some(300) => "five_hour".to_owned(),
+                Some(10080) => "weekly".to_owned(),
+                Some(m) => format!("{m}m"),
+                None => (*key).to_owned(),
+            };
+            let resets_at = w["resets_at"]
+                .as_i64()
+                .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
+                .or_else(|| w["resets_in_seconds"].as_i64().map(|s| chrono::Utc::now() + chrono::Duration::seconds(s)));
+            Some(UsageLimit {
+                window,
+                used_percent: Some(used.clamp(0.0, 100.0)),
+                resets_at,
+                status: if used >= 100.0 { LimitStatus::Rejected } else { LimitStatus::Allowed },
+            })
+        })
+        .collect();
+    (!limits.is_empty()).then_some(limits)
+}
+
 /// Pastas de histórico das CLIs: `~/.claude` (ou `CLAUDE_CONFIG_DIR`), `~/.codex` (ou
 /// `CODEX_HOME`) e `~/.omp/agent`.
 #[derive(Debug, Clone)]
@@ -733,6 +821,32 @@ impl SessionReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limites_do_codex_vem_do_ultimo_token_count_da_sessao() {
+        let root = std::env::temp_dir().join(format!("agent-vision-limits-test-{}", std::process::id()));
+        let day = root.join("sessions/2026/11/24");
+        fs::create_dir_all(&day).unwrap();
+        let old = r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":10.0,"window_minutes":300,"resets_at":1795504593}}}}"#;
+        let new = r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":97.0,"window_minutes":300,"resets_at":1795504593},"secondary":{"used_percent":100.0,"window_minutes":10080,"resets_at":1795561976},"credits":null,"plan_type":"plus"}}}"#;
+        let context = r#"{"type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#;
+        fs::write(day.join("rollout-2026-11-24T05-15-26-t1.jsonl"), format!("{context}\n{old}\n{new}\n{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"agent_message\"}}}}\n")).unwrap();
+        fs::write(day.join("rollout-2026-11-24T05-15-26-outra.jsonl"), format!("{old}\n")).unwrap();
+
+        let days = vec!["2026/11/23".to_owned(), "2026/11/24".to_owned()];
+        let turn = codex_turn(&root, "t1", &days).unwrap();
+        assert_eq!(turn.plan.as_deref(), Some("plus"));
+        assert_eq!(turn.model.as_deref(), Some("gpt-6.2-sol"));
+        let limits = turn.limits.unwrap();
+        assert_eq!(limits.len(), 2);
+        assert_eq!((limits[0].window.as_str(), limits[0].used_percent), ("five_hour", Some(97.0)));
+        assert_eq!(limits[0].resets_at.unwrap().timestamp(), 1795504593);
+        assert_eq!(limits[1].window, "weekly");
+        assert_eq!(limits[1].status, crate::model::LimitStatus::Rejected);
+        assert!(codex_turn(&root, "inexistente", &days).is_none());
+        assert!(codex_turn(&root, "../t1", &days).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn reads_only_the_selected_session_and_preserves_conversation_order() {

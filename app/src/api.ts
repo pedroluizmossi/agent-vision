@@ -170,6 +170,10 @@ export interface Task extends TaskSpec {
   exit_code: number | null;
   session_id: string | null;
   cost_usd: number | null;
+  /** `cost_usd` foi calculado pelos tokens (o Codex não informa custo). */
+  cost_estimated?: boolean;
+  /** Quanto os turnos feitos num plano por assinatura custariam pela API; não é gasto. */
+  api_equivalent_usd?: number | null;
   summary: string | null;
   retry_of: string | null;
   turns: number;
@@ -181,7 +185,7 @@ export interface Task extends TaskSpec {
   /** Causa provável da falha, lida nos erros da CLI. */
   failure?: FailureKind | null;
   /** Tokens somados dos turnos, quando a CLI informa. */
-  tokens?: { input: number; output: number } | null;
+  tokens?: { input: number; output: number; cached?: number } | null;
   /** Interrompida porque o daemon parou com ela rodando; dá para continuar a sessão. */
   interrupted?: boolean;
   /** Por que a tarefa na fila ainda não começou (espelha `WaitReason`). */
@@ -235,6 +239,7 @@ export type BusMessage =
   | { kind: "projects_changed" }
   | { kind: "presets_changed" }
   | { kind: "templates_changed" }
+  | { kind: "limits_updated"; data: AgentLimits }
   /** O cliente perdeu mensagens; `seqs` traz o último evento gravado de cada tarefa ativa. */
   | { kind: "resync"; data?: { seqs: Record<string, number> } };
 
@@ -429,6 +434,8 @@ export interface UsageRow {
   duration_s: number;
   tokens_in?: number;
   tokens_out?: number;
+  /** Equivalente em API dos planos por assinatura (estimado). */
+  api_equivalent_usd?: number;
 }
 
 /** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */
@@ -473,6 +480,27 @@ export interface PresetUsage {
   tasks: number;
   failed: number;
   cost_usd: number;
+}
+
+/** Espelha `LimitStatus`. */
+export type LimitStatus = "allowed" | "warning" | "rejected";
+
+/** Espelha `UsageLimit`: uma janela de limite do plano por assinatura. */
+export interface UsageLimit {
+  /** `five_hour`, `weekly` ou o nome que a CLI usar. */
+  window: string;
+  used_percent: number | null;
+  resets_at: string | null;
+  status: LimitStatus;
+}
+
+/** Espelha `AgentLimits`: últimos limites que um agent informou (`GET /limits`). */
+export interface AgentLimits {
+  agent: AgentKind;
+  limits: UsageLimit[];
+  /** Plano da assinatura, quando a CLI informa (`plus`, `pro`). */
+  plan?: string | null;
+  updated_at: string;
 }
 
 /** Espelha `TaskActivity`: último evento de uma tarefa com a CLI aberta. */
@@ -669,6 +697,7 @@ export const api = {
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),
   activity: () => request<TaskActivity[]>("/tasks/activity"),
+  limits: () => request<AgentLimits[]>("/limits"),
   presetUsage: (days: number) => request<PresetUsage[]>(`/stats/presets?days=${days}`),
   favoritePrompts: () => request<string[]>("/prompts/favorites"),
   setFavoritePrompts: (list: string[]) =>

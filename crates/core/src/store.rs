@@ -477,7 +477,8 @@ impl Store {
                     TOTAL(MAX(0, (julianday(json_extract(data, '$.finished_at'))
                                 - julianday(json_extract(data, '$.started_at'))) * 86400)),
                     TOTAL(json_extract(data, '$.tokens.input')),
-                    TOTAL(json_extract(data, '$.tokens.output'))
+                    TOTAL(json_extract(data, '$.tokens.output')),
+                    TOTAL(json_extract(data, '$.api_equivalent_usd'))
              FROM tasks
              WHERE julianday(created_at) >= julianday(?2)
              GROUP BY day, agent, model, cwd
@@ -496,11 +497,12 @@ impl Store {
                 r.get::<_, f64>(7)?,
                 r.get::<_, f64>(8)?,
                 r.get::<_, f64>(9)?,
+                r.get::<_, f64>(10)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out) = row?;
+            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd) = row?;
             // Agent desconhecido (banco de uma versão mais nova): fica de fora.
             let Ok(agent) = serde_json::from_value::<AgentKind>(serde_json::Value::String(agent)) else {
                 continue;
@@ -516,6 +518,7 @@ impl Store {
                 duration_s,
                 tokens_in: tokens_in as u64,
                 tokens_out: tokens_out as u64,
+                api_equivalent_usd,
             });
         }
         Ok(out)

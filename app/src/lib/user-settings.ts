@@ -17,6 +17,9 @@ export type TaskTimeout = (typeof TASK_TIMEOUTS)[number];
 /** Minutos sem evento para uma tarefa rodando contar como parada; "0" desliga o alerta. */
 export const STALL_MINUTES = ["0", "5", "10", "20", "30"] as const;
 export type StallMinutes = (typeof STALL_MINUTES)[number];
+/** Porcentagem do limite do plano a partir da qual o app avisa ("0" desliga). */
+export const LIMIT_WARN_PERCENTS = ["0", "50", "70", "80", "90"] as const;
+export type LimitWarnPercent = (typeof LIMIT_WARN_PERCENTS)[number];
 /** Horário do resumo do dia como notificação; "off" desliga. */
 export const SUMMARY_TIMES = ["off", "09:00", "12:00", "17:00", "18:00", "20:00"] as const;
 export type SummaryTime = (typeof SUMMARY_TIMES)[number];
@@ -60,6 +63,7 @@ export type UserSettings = {
   sessionMaxAge: SessionAge;
   taskTimeout: TaskTimeout;
   stallMinutes: StallMinutes;
+  limitWarnPercent: LimitWarnPercent;
   summaryTime: SummaryTime;
   sessionActivity: SessionActivity;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
@@ -111,6 +115,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sessionMaxAge: "0",
   taskTimeout: "0",
   stallMinutes: "10",
+  limitWarnPercent: "80",
   summaryTime: "off",
   sessionActivity: "recent",
   notifications: true,
@@ -180,6 +185,7 @@ export function loadUserSettings(): UserSettings {
     sessionMaxAge: oneOf(SESSION_AGES, values.sessionMaxAge, d.sessionMaxAge),
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),
     stallMinutes: oneOf(STALL_MINUTES, values.stallMinutes, d.stallMinutes),
+    limitWarnPercent: oneOf(LIMIT_WARN_PERCENTS, values.limitWarnPercent, d.limitWarnPercent),
     summaryTime: oneOf(SUMMARY_TIMES, values.summaryTime, d.summaryTime),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
     notifications: bool(values.notifications, d.notifications),

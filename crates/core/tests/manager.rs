@@ -1628,11 +1628,11 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","usage
     let mgr = manager(bin);
     let task = mgr.submit(spec()).unwrap();
     let first = wait_terminal(&mgr, task.id).await;
-    assert_eq!(first.tokens, Some(av_core::TokenUsage { input: 150, output: 20 }));
+    assert_eq!(first.tokens, Some(av_core::TokenUsage { input: 150, output: 20, cached: 50 }));
     mgr.send_message(task.id, "de novo".into()).unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
     let second = wait_terminal(&mgr, task.id).await;
-    assert_eq!(second.tokens, Some(av_core::TokenUsage { input: 300, output: 40 }));
+    assert_eq!(second.tokens, Some(av_core::TokenUsage { input: 300, output: 40, cached: 100 }));
 }
 
 #[tokio::test]
@@ -2102,4 +2102,103 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"oi"}'"#,
     assert!(!mgr.promote_chat(chat.id).unwrap().spec.chat);
     assert!(matches!(rx.recv().await, Ok(BusMessage::TaskUpdated(t)) if t.id == chat.id && !t.spec.chat));
     assert_eq!(ids(Some(false)).len(), 2);
+}
+
+#[tokio::test]
+async fn limites_de_uso_do_claude_e_do_codex_ficam_guardados_fora_do_log() {
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-1","model":"fake"}'
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.85,"resetsAt":1795584600,"status":"allowed_warning"}}}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let codex_dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&codex_dir).unwrap();
+    let codex = codex_dir.join("codex");
+    std::fs::write(
+        &codex,
+        "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1000000,\"cached_input_tokens\":800000,\"output_tokens\":100000}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let home = codex_dir.join("home");
+    let day = home.join("sessions").join(chrono::Local::now().format("%Y/%m/%d").to_string());
+    std::fs::create_dir_all(&day).unwrap();
+    std::fs::write(
+        day.join("rollout-2026-11-24T00-00-00-thread-1.jsonl"),
+        concat!(
+            r#"{"type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#,
+            "\n",
+            r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":40.0,"window_minutes":300,"resets_at":1795504593},"plan_type":"plus"}}}"#,
+        ),
+    )
+    .unwrap();
+
+    // Sem o Oh My Pi, o preço do gpt-6.2-sol vem da tabela embutida.
+    let bins = HashMap::from([
+        (AgentKind::ClaudeCode, claude),
+        (AgentKind::Codex, codex),
+        (AgentKind::Omp, PathBuf::from("/nao/existe/omp")),
+    ]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    mgr.set_codex_home(home);
+    let mut rx = mgr.subscribe();
+
+    let task = mgr.submit(spec()).unwrap();
+    assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Completed);
+    let events = mgr.events(task.id, None).unwrap();
+    assert!(!events.iter().any(|e| matches!(e.kind, EventKind::RateLimit { .. })));
+
+    // Plano por assinatura: a estimativa (gpt-6.2-sol: 0,4 + 0,08 + 1,0) não vira gasto.
+    let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.cost_usd, None);
+    assert!((done.api_equivalent_usd.unwrap() - 1.48).abs() < 1e-9);
+    assert_eq!(done.tokens.unwrap().cached, 800_000);
+
+    let limits = mgr.usage_limits();
+    assert_eq!(limits.len(), 2);
+    let claude = limits.iter().find(|l| l.agent == AgentKind::ClaudeCode).unwrap();
+    assert_eq!(claude.limits[0].used_percent, Some(85.0));
+    assert_eq!(claude.limits[0].status, av_core::LimitStatus::Warning);
+    let codex = limits.iter().find(|l| l.agent == AgentKind::Codex).unwrap();
+    assert_eq!((codex.limits[0].window.as_str(), codex.limits[0].used_percent), ("five_hour", Some(40.0)));
+    assert_eq!(codex.plan.as_deref(), Some("plus"));
+
+    let mut updates = 0;
+    while let Ok(msg) = rx.try_recv() {
+        if matches!(msg, BusMessage::LimitsUpdated(_)) {
+            updates += 1;
+        }
+    }
+    assert_eq!(updates, 2);
+}
+
+#[tokio::test]
+async fn codex_com_chave_de_api_tem_custo_estimado_pelo_preco_do_modelo() {
+    let dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let codex = dir.join("codex");
+    std::fs::write(
+        &codex,
+        "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"thread-api\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2000000,\"cached_input_tokens\":0,\"output_tokens\":0}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Codex, codex), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))])).unwrap();
+    // Sem sessão para ler (nem plano): o preço vem do que o usuário definiu para o modelo escolhido.
+    mgr.save_setting("model_prices", &serde_json::json!({"meu-modelo": {"input": 1.5, "output": 6.0}})).unwrap();
+
+    let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, model: Some("meu-modelo".into()), ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.cost_usd, Some(3.0));
+    assert!(done.cost_estimated);
+    assert_eq!(done.api_equivalent_usd, None);
+
+    // Modelo sem preço conhecido: sem estimativa.
+    let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, model: Some("sem-preco".into()), ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.cost_usd, None);
+    assert!(!done.cost_estimated);
 }

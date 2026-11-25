@@ -116,6 +116,16 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   ligando delegação, preset e projeto por nome/caminho.
 - `export.rs`: conversa de uma tarefa em Markdown (`GET /api/tasks/{id}/export`, `av export`,
   menu Exportar da `TaskView` em `components/TaskExport.tsx`).
+- Limites dos planos por assinatura: `EventKind::RateLimit` (do `rate_limit_event` do Claude) não vai
+  para o log; `Runner::emit` entrega a `Manager::record_limits`, que guarda o último estado por agent
+  (chave `usage_limits` em `settings`) e publica `BusMessage::LimitsUpdated`. O Codex não manda no
+  stream: no fim do turno, `sessions::codex_limits` lê o fim da sessão da tarefa. `GET /api/limits`;
+  no app, `lib/limits.ts` + `components/UsageLimits.tsx` (bloco `limits`, tela de Uso e aviso no Delegar).
+- Custo estimado do Codex: `Runner::finish_codex_turn` lê plano e modelo da sessão (`sessions::codex_turn`)
+  e calcula com `ModelPrice::cost` pelos tokens do turno (`TokenUsage.cached` separa o cache). O preço vem
+  de `Manager::model_price`: chave `model_prices` em `settings`, catálogo do Oh My Pi (`catalog::codex_price_in`)
+  e a tabela embutida `catalog::OPENAI_PRICES` (atualize junto com a página de preços da OpenAI). Com plano
+  por assinatura vai para `Task.api_equivalent_usd`; senão soma em `cost_usd` com `cost_estimated`.
 - `estimate.rs`: estimativa de custo e duração do Delegar (`GET /api/stats/estimate`, `Manager::estimate`,
   amostras em `Store::estimate_samples`; no app, `lib/estimate.ts` + `components/EstimateHint.tsx`).
 - `store.rs`: SQLite (ver **Armazenamento**).

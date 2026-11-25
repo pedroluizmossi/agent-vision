@@ -62,6 +62,7 @@ import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "./ModelFields";
 import { EstimateHint } from "./EstimateHint";
+import { LimitWarning } from "./UsageLimits";
 import { BrandDot } from "./StatusBadge";
 import { WorkItemPicker, toWorkItemRef, workItemPrompt } from "./WorkItems";
 
@@ -641,6 +642,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             </Popover>
             <div className="ms-auto flex min-w-0 flex-col items-end">
               <MemoEstimateHint enabled={open} timeoutSecs={timeout * 60} query={estimateQuery} />
+              <LimitWarning agent={agent} />
             </div>
             <div className="flex gap-2">
               <DialogClose>{t("projects.cancel")}</DialogClose>

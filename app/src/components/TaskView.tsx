@@ -367,7 +367,15 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               />
               <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
               <Meta label={t("task.duration")} value={duration(task, now)} />
-              {task.cost_usd != null && <Meta label={t("task.cost")} value={cost(task.cost_usd)!} />}
+              {task.cost_usd != null && (
+                <Meta
+                  label={t("task.cost")}
+                  value={task.cost_estimated ? t("task.costEstimated", { cost: cost(task.cost_usd) }) : cost(task.cost_usd)!}
+                />
+              )}
+              {task.api_equivalent_usd != null && (
+                <Meta label={t("task.apiEquivalent")} value={t("task.apiEquivalentValue", { cost: cost(task.api_equivalent_usd) })} wide />
+              )}
               {below.some((other) => other.cost_usd != null) && (
                 <Meta label={t("task.treeCost")} value={cost(treeCost)!} />
               )}
