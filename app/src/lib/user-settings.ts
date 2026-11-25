@@ -1,7 +1,7 @@
 import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "slate", "sand", "paper", "mist", "dusk", "contrast"] as const;
+export const PRESETS = ["graphite", "indigo", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "contrast"] as const;
 export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", "amber", "pink", "violet"] as const;
 export const ACCENT_BLOCKS = ["off", "soft", "medium", "strong"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;

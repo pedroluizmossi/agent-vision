@@ -182,6 +182,50 @@
   --av-preset-ring: var(--av-preset-primary);
 }
 
+/* Três temas criados pelos próprios agents: Oliva (Codex), Orquídea (Oh My Pi) e Argila (Claude). */
+:root[data-av-preset="olive"],
+[data-av-preview="olive"] {
+  --ui-background: light-dark(oklch(0.972 0.021 112), oklch(0.2 0.023 120));
+  --ui-foreground: light-dark(oklch(0.24 0.028 119), oklch(0.94 0.028 111));
+  --ui-muted: light-dark(oklch(0.93 0.034 114), oklch(0.3 0.035 119));
+  --ui-muted-foreground: light-dark(oklch(0.445 0.047 120), oklch(0.77 0.04 114));
+  --ui-border: light-dark(oklch(0.83 0.04 116), oklch(0.42 0.043 119));
+  --ui-input: light-dark(oklch(0.59 0.044 119), oklch(0.58 0.05 118));
+  --av-surface: light-dark(oklch(0.991 0.009 110), oklch(0.25 0.027 120));
+  --av-preset-primary: light-dark(oklch(0.46 0.103 121), oklch(0.8 0.13 116));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0.012 110), oklch(0.22 0.035 122));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+:root[data-av-preset="orchid"],
+[data-av-preview="orchid"] {
+  --ui-background: light-dark(oklch(0.955 0.012 345), oklch(0.215 0.014 340));
+  --ui-foreground: light-dark(oklch(0.21 0.02 340), oklch(0.95 0.008 345));
+  --ui-muted: light-dark(oklch(0.925 0.016 345), oklch(0.3 0.018 340));
+  --ui-muted-foreground: light-dark(oklch(0.43 0.025 340), oklch(0.8 0.018 345));
+  --ui-border: light-dark(oklch(0.83 0.018 345), oklch(0.41 0.02 340));
+  --ui-input: light-dark(oklch(0.6 0.025 340), oklch(0.58 0.02 340));
+  --av-surface: light-dark(oklch(0.993 0.005 345), oklch(0.26 0.016 340));
+  --av-preset-primary: light-dark(oklch(0.47 0.14 335), oklch(0.78 0.11 335));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.03 340));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
+/* Argila: terracota quente (matiz 45), entre o âmbar do Areia e o vermelho de falha. */
+:root[data-av-preset="clay"],
+[data-av-preview="clay"] {
+  --ui-background: light-dark(oklch(0.962 0.012 55), oklch(0.205 0.012 45));
+  --ui-foreground: light-dark(oklch(0.23 0.025 40), oklch(0.95 0.01 60));
+  --ui-muted: light-dark(oklch(0.925 0.017 55), oklch(0.295 0.016 45));
+  --ui-muted-foreground: light-dark(oklch(0.45 0.03 45), oklch(0.79 0.018 55));
+  --ui-border: light-dark(oklch(0.84 0.022 55), oklch(0.41 0.02 45));
+  --ui-input: light-dark(oklch(0.61 0.03 45), oklch(0.58 0.02 45));
+  --av-surface: light-dark(oklch(0.99 0.006 60), oklch(0.25 0.014 45));
+  --av-preset-primary: light-dark(oklch(0.52 0.13 42), oklch(0.75 0.12 45));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.21 0.03 40));
+  --av-preset-ring: var(--av-preset-primary);
+}
+
 /* Blocos com borda ganham o fundo de superfície do tema; :where zera a especificidade e a camada
    components perde para qualquer bg-* do Tailwind. Nos temas sem --av-surface nada muda. */
 @layer components {
