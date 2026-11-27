@@ -138,7 +138,7 @@ function AppShell() {
     <div className="relative flex h-dvh flex-col overflow-clip">
       {/* Uma linha só a partir de 1280px. Os rótulos de menor prioridade voltam conforme a largura
           sobra: o nome em 1440px, a busca em 2xl e o resto em 1800px. */}
-      <header className="border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 xl:flex-nowrap min-[1800px]:gap-x-6">
+      <header className="app-header border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 xl:flex-nowrap min-[1800px]:gap-x-6">
         <Button
           aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
           title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}

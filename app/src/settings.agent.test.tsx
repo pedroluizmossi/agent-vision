@@ -248,12 +248,38 @@ test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo
     fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name }));
     await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe(id));
   }
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Anime" }));
+  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("anime"));
   expect(root.getAttribute("data-av-accent-blocks")).toBe("off");
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Tint blocks" })).getByRole("radio", { name: "Strong" }));
   await waitFor(() => expect(root.getAttribute("data-av-accent-blocks")).toBe("strong"));
   fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("graphite"));
   expect(localStorage.getItem("av.settings")).toBeNull();
+});
+
+test("o tema Anime é selecionável pelo agent e continua no modo escuro ao reabrir", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", theme: "dark" }));
+  const app = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+
+  expect(dialog.getByRole("radio", { name: "Anime" }).getAttribute("aria-checked")).toBe("false");
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Tema", action: "setValue", args: ["Anime"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  expect(dialog.getByRole("radio", { name: "Anime" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  expect(loadUserSettings()).toMatchObject({ preset: "anime", theme: "dark" });
+
+  app.unmount();
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  expect(document.documentElement.getAttribute("data-av-preset")).toBe("anime");
+  expect(document.documentElement.getAttribute("data-av-theme")).toBe("dark");
 });
 
 test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", async () => {

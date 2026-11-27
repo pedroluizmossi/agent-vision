@@ -234,6 +234,38 @@
   --av-preset-ring: var(--av-preset-primary);
 }
 
+:root[data-av-preset="anime"],
+[data-av-preview="anime"] {
+  --ui-background: light-dark(oklch(0.958 0.027 308), oklch(0.19 0.043 283));
+  --ui-foreground: light-dark(oklch(0.245 0.061 286), oklch(0.966 0.023 318));
+  --ui-muted: light-dark(oklch(0.904 0.048 305), oklch(0.316 0.073 286));
+  --ui-muted-foreground: light-dark(oklch(0.435 0.078 289), oklch(0.805 0.052 293));
+  --ui-border: light-dark(oklch(0.752 0.071 301), oklch(0.451 0.085 289));
+  --ui-input: light-dark(oklch(0.55 0.073 292), oklch(0.64 0.085 290));
+  --av-surface: light-dark(oklch(0.992 0.011 340), oklch(0.247 0.054 287));
+  --av-preset-primary: light-dark(oklch(0.468 0.196 340), oklch(0.82 0.137 340));
+  --av-preset-primary-foreground: light-dark(oklch(0.995 0.004 335), oklch(0.218 0.052 309));
+  --av-preset-ring: var(--av-preset-primary);
+  --av-card-shadow: 2px 2px 0 light-dark(oklch(0.844 0.068 303), oklch(0.135 0.031 281));
+  --av-anime-halftone: radial-gradient(
+    circle,
+    light-dark(oklch(0.496 0.155 325 / 0.18), oklch(0.79 0.13 312 / 0.19)) 1px,
+    transparent 1.4px
+  );
+  --av-anime-sky: linear-gradient(
+    112deg,
+    light-dark(oklch(0.915 0.049 338), oklch(0.284 0.077 322)),
+    var(--ui-background) 51%,
+    light-dark(oklch(0.917 0.048 280), oklch(0.272 0.082 279))
+  );
+}
+
+:root[data-av-preset="anime"] .app-header,
+[data-av-preview="anime"] {
+  background-image: var(--av-anime-halftone), var(--av-anime-sky);
+  background-size: 7px 7px, 100% 100%;
+}
+
 /* Vidro: a página é um papel de parede de gradientes e as superfícies são translúcidas. Fundo, blocos
    e "muted" têm alfa; o que flutua sobre outro conteúdo (popovers, diálogos, painéis com bg-bg) ganha
    desfoque logo abaixo. O foreground e o muted-foreground são mais fortes que nos outros temas porque o
