@@ -138,12 +138,30 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
 - `src/components/`: uma tela, diálogo ou peça por arquivo, com o nome do componente; ache pelo nome
   (`rg -l NomeDoComponente app/src`). A aba Sistema do `SettingsDialog` é só leitura (`GET /api/system`) e não
   entra em `av.settings`; o modo de seleção do `Board` guarda só um Set de ids em memória (regras em `lib/bulk.ts`).
-- Painel inferior: `components/BottomPanel.tsx` (carregado com `lazy`, puxa o xterm) dentro de um `Resizable`
-  vertical no `router.tsx`; abas em `lib/bottom-panel.ts` (store com `useSyncExternalStore`, `av.layout.panel`),
-  comandos `toggle-panel`/`new-chat` e `Ctrl+J`. Chats usam `useChats`/`usePromoteChat`; `upsertTask` tira os
-  chats da lista e `matchesBoard` do quadro.
-- Layout ajustável: o shell (`router.tsx`) usa `Resizable` do ui-sdk com `layoutStorage`; a visão
-  geral monta os blocos pelo `HomeLayout` e edita com o primitivo `blocks`
+- Janelas de ferramentas: `lib/tool-windows.ts` (specs em `TOOL_WINDOWS`, store `toolWindows` com posição,
+  visibilidade, flutuar e tela cheia em `av.layout.windows`) e `components/workbench/` (`Workbench`: a tela atual
+  no centro, as janelas em volta num `Resizable` com `autoSaveId` `workbench*`, e as faixas de botões;
+  `ToolWindowMenu` + `useToolWindow`, que cada janela põe no próprio cabeçalho). O conteúdo de cada janela é
+  montado no `router.tsx`. **A tela atual (`<Outlet />`) nunca muda de lugar na árvore**: janelas entram e saem
+  como painéis irmãos, e a tela cheia esconde o `main` sem desmontá-lo. Janela nova: spec em `TOOL_WINDOWS`,
+  ícone e ação em `TOOL_WINDOW_UI`, ação de alternar em `lib/app-actions.ts` e conteúdo no `router.tsx`.
+- Painel inferior (a janela `console`): `components/BottomPanel.tsx` (carregado com `lazy`, puxa o xterm); abas em
+  `lib/bottom-panel.ts` (`av.layout.panel`), aberto e tela cheia vêm de `toolWindows`. Chats usam
+  `useChats`/`usePromoteChat`; `upsertTask` tira os chats da lista e `matchesBoard` do quadro.
+- Ações e atalhos: `lib/actions.ts` é o catálogo (`defineActions`: nome, ícone, teclas padrão, escopo,
+  `allowIn`) e o despacho único do teclado (`useShortcutDispatcher`, montado no shell); `lib/app-actions.ts`
+  define as ações do app; `lib/keymap.ts` tem as funções puras (acordes, sequências, conflitos). Componentes
+  com estado tratam uma ação com `useActionHandler(id, run)` (ex.: `board.*` no `Board`), e `run` devolvendo
+  `false` deixa a tecla seguir. **Não crie listener de `keydown` global**: defina uma ação (aparece na paleta, na
+  ajuda do `?` e em Configurações → Atalhos, onde o usuário muda a tecla; `UserSettings.keymap`). Escopo vem de
+  `data-scope` no foco (`tool:<id>` nas janelas) e da rota (`/board` → `board`). `lib/commands.ts`
+  (`runCommand`/`useCommand`) fica só como sinal para abrir diálogos que guardam o próprio estado.
+- Workspace das tarefas: `lib/task-workspace.tsx` guarda abas do editor, rascunhos e mensagem não enviada por
+  tarefa (ou `project:<id>`) em `av.workspace`, com LRU que nunca descarta rascunho; o que não cabe fica só na
+  memória (`useDraftVolatile`). `components/CloseGuard.tsx` trata o fechamento da janela (`av://close-requested`,
+  `close_ack` e `confirm_close` no `app/src-tauri/src/main.rs`): só pergunta com rascunho só na memória ou tarefas
+  no daemon embutido.
+- Layout ajustável: a visão geral monta os blocos pelo `HomeLayout` e edita com o primitivo `blocks`
   (`components/board/blocks.ts`), que reordena dentro e entre zonas, inclusive pelo teclado.
 - `src/components/board/`: primitivo `board` feito com `createTransfer` do `@ui-sdk/core`
   (arrastar cartões entre colunas). As colunas são o estado das tarefas, que é do daemon: soltar
@@ -156,10 +174,11 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   `TaskSpecInput`, presets, agenda, comparação) em `lib/delegate-form.ts`, com testes.
 - Markdown com Streamdown e código com Shiki (`lib/highlighter.tsx`).
 - code-index: `components/ProjectCodeIndex.tsx` (seção da visão do projeto, com
-  `DelegateDependentsDialog`), `CodeIndexSettings.tsx` (Configurações → Integrações) e o botão de ajuda
-  `HelpBot.tsx` (montado no `router.tsx`, carrega `HelpPanel.tsx` sob demanda; conversa aberta, projeto
-  escolhido e tamanho do painel em `av.help.chat`, `av.help.project` e `av.layout.help`). Prompts e hook em
-  `lib/code-index.ts`. O chat de uma tarefa (`ChatView.tsx`) é o mesmo do painel inferior e do bot.
+  `DelegateDependentsDialog`), `CodeIndexSettings.tsx` (Configurações → Integrações) e a janela de ajuda
+  `HelpPanel.tsx` (janela de ferramentas `help`, carregada sob demanda; flutuando, posiciona e redimensiona a si
+  mesma; conversa aberta, projeto escolhido e tamanho flutuante em `av.help.chat`, `av.help.project` e
+  `av.layout.help`). Prompts e hook em `lib/code-index.ts`. O chat de uma tarefa (`ChatView.tsx`) é o mesmo do
+  painel inferior e da ajuda.
 - Comunicação entre agents: hooks em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore
   de tarefas muda e ao reindexar sessões) e a aba em `components/CommsPanel.tsx`.
 
@@ -167,7 +186,8 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
 
 - `main.rs`: usa um daemon já rodando ou sobe um embutido, registra `tauri-plugin-dialog`
   (seletor de pasta) e `tauri-plugin-notification` (que substitui `window.Notification`, usado
-  por `app/src/lib/notify.ts`) e define `WEBKIT_DISABLE_DMABUF_RENDERER=1` no Linux.
+  por `app/src/lib/notify.ts`) e, no Linux, `webkit_render_defaults` define `__NV_DISABLE_EXPLICIT_SYNC=1` com driver NVIDIA (mantém o
+  DMA-BUF e a taxa do monitor) ou `WEBKIT_DISABLE_DMABUF_RENDERER=1` nos outros.
 - `links.rs`: comando `open_url`, que abre links `https://` no navegador do sistema
   (`app/src/lib/links.ts`).
 
@@ -217,7 +237,8 @@ Um agent novo passa por todas as camadas:
     continuar abrindo.
 - **App:** `localStorage` só para preferências de UI (chaves `av.*`), via
   `app/src/lib/user-settings.ts` (`av.settings`), `app/src/lib/layout.ts` (`av.layout.*`: tamanhos dos
-  painéis, detalhes da tarefa e blocos da visão geral), `app/src/lib/sidebar-state.ts` (`av.sidebar`:
+  painéis, detalhes da tarefa e blocos da visão geral), `app/src/lib/tool-windows.ts` (`av.layout.windows`),
+  `app/src/lib/task-workspace.tsx` (`av.workspace`: abas e rascunhos do editor), `app/src/lib/sidebar-state.ts` (`av.sidebar`:
   projetos expandidos, seções recolhidas, filtro de sessões e última tela) e
   `app/src/hooks/use-persistent-state.ts` (inclui o rascunho não enviado do Delegar, `av.delegateDraft`;
   o histórico de prompts vem das tarefas do daemon, `lib/prompt-history.ts`).

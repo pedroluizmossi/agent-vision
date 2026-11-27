@@ -1,0 +1,181 @@
+import {
+  BotIcon,
+  ChartColumnIcon,
+  HistoryIcon,
+  HouseIcon,
+  KeyboardIcon,
+  LayoutTemplateIcon,
+  MessageCircleQuestionIcon,
+  MessageSquareIcon,
+  OctagonXIcon,
+  PanelBottomIcon,
+  PanelLeftIcon,
+  PanelsTopLeftIcon,
+  RotateCcwIcon,
+  PlusIcon,
+  RadioIcon,
+  SearchIcon,
+  SettingsIcon,
+  SquareKanbanIcon,
+  TableIcon,
+} from "lucide-react";
+import { defineActions, type ActionDef } from "@/lib/actions";
+import { panel } from "@/lib/bottom-panel";
+import { runCommand } from "@/lib/commands";
+import { toolWindows } from "@/lib/tool-windows";
+
+const go = (id: string, to: string, def: Omit<ActionDef, "id" | "category" | "run">): ActionDef => ({
+  id,
+  category: "go",
+  run: (ctx) => ctx.navigate(to),
+  ...def,
+});
+
+/** Ações do app; as do quadro só valem com ele montado (`Board` registra quem trata). */
+export const APP_ACTIONS: ActionDef[] = [
+  go("go.home", "/", { title: "palette.home", description: "shortcuts.home", icon: HouseIcon, keys: ["g h"] }),
+  go("go.board", "/board", { title: "palette.board", description: "shortcuts.board", icon: SquareKanbanIcon, keys: ["g b"] }),
+  go("go.table", "/tasks", { title: "table.title", icon: TableIcon, keywords: ["tasks", "tarefas", "lista", "table"] }),
+  go("go.live", "/live", { title: "nav.live", icon: RadioIcon, keywords: ["live", "ao vivo", "mural"] }),
+  go("go.usage", "/usage", { title: "nav.usage", icon: ChartColumnIcon, keywords: ["cost", "custo", "usage"] }),
+  go("go.sessions", "/sessions", { title: "palette.sessions", description: "shortcuts.sessions", icon: HistoryIcon, keys: ["g s"] }),
+  {
+    id: "palette.open",
+    title: "shortcuts.palette",
+    icon: SearchIcon,
+    category: "help",
+    keys: ["mod+k"],
+    always: true,
+    allowIn: ["input"],
+    palette: false,
+    run: () => runCommand("palette"),
+  },
+  {
+    id: "help.shortcuts",
+    title: "palette.shortcuts",
+    description: "shortcuts.shortcuts",
+    icon: KeyboardIcon,
+    category: "help",
+    keywords: ["keyboard", "hotkeys", "teclado"],
+    keys: ["?"],
+    run: () => runCommand("shortcuts"),
+  },
+  {
+    id: "tasks.delegate",
+    title: "palette.delegate",
+    description: "shortcuts.delegate",
+    icon: PlusIcon,
+    category: "tasks",
+    keywords: ["new", "nova", "task"],
+    keys: ["n"],
+    run: () => runCommand("delegate"),
+  },
+  {
+    id: "tasks.stopAll",
+    title: "stopAll.title",
+    icon: OctagonXIcon,
+    category: "tasks",
+    keywords: ["stop", "parar", "cancel", "cancelar"],
+    run: () => runCommand("stop-all"),
+  },
+  {
+    id: "tasks.templates",
+    title: "templates.title",
+    icon: LayoutTemplateIcon,
+    category: "tasks",
+    keywords: ["template", "modelo"],
+    run: () => runCommand("templates"),
+  },
+  { id: "tasks.presets", title: "presets.title", icon: BotIcon, category: "tasks", keywords: ["preset"], run: () => runCommand("presets") },
+  {
+    id: "app.settings",
+    title: "settings.title",
+    icon: SettingsIcon,
+    category: "view",
+    keywords: ["preferences", "preferências"],
+    run: () => runCommand("settings"),
+  },
+  {
+    id: "view.toggleSidebar",
+    title: "palette.toggleSidebar",
+    description: "shortcuts.toggleSidebar",
+    icon: PanelLeftIcon,
+    category: "view",
+    keys: ["[", "alt+1"],
+    run: () => toolWindows.toggle("projects", { focus: true }),
+  },
+  {
+    id: "view.togglePanel",
+    title: "panel.toggle",
+    description: "shortcuts.togglePanel",
+    icon: PanelBottomIcon,
+    category: "view",
+    keywords: ["terminal", "chat", "painel", "panel"],
+    keys: ["mod+j", "alt+2"],
+    // Do terminal ou de um campo dá para esconder o painel sem tirar o foco antes.
+    allowIn: ["input", "editor", "terminal"],
+    run: () => panel.toggle(),
+  },
+  {
+    id: "view.newChat",
+    title: "panel.newChat",
+    icon: MessageSquareIcon,
+    category: "view",
+    keywords: ["chat", "conversa", "conversation"],
+    run: () => panel.newChat(),
+  },
+  {
+    id: "help.assistant",
+    title: "help.palette",
+    icon: MessageCircleQuestionIcon,
+    category: "help",
+    keywords: ["ajuda", "help", "code-index", "pergunta", "question"],
+    keys: ["alt+3"],
+    run: () => toolWindows.toggle("help", { focus: true }),
+  },
+  {
+    id: "window.hideAll",
+    title: "toolWindow.hideAll",
+    icon: PanelsTopLeftIcon,
+    category: "window",
+    keywords: ["janelas", "windows", "foco", "focus", "zen"],
+    keys: ["mod+shift+f12"],
+    allowIn: ["input", "editor", "terminal"],
+    run: () => toolWindows.hideAll(),
+  },
+  {
+    id: "window.hideActive",
+    title: "toolWindow.hideActive",
+    category: "window",
+    keys: ["shift+escape"],
+    allowIn: ["input", "editor", "terminal"],
+    palette: false,
+    enabled: (ctx) => ctx.scopes.some((scope) => scope.startsWith("tool:")),
+    run: (ctx) => {
+      const scope = ctx.scopes.find((s) => s.startsWith("tool:"));
+      if (!scope) return false;
+      toolWindows.hide(scope.slice("tool:".length));
+    },
+  },
+  {
+    id: "window.reset",
+    title: "toolWindow.reset",
+    icon: RotateCcwIcon,
+    category: "window",
+    keywords: ["layout", "janelas", "windows", "padrão", "default"],
+    run: () => toolWindows.reset(),
+  },
+  ...(
+    [
+      ["board.down", "shortcuts.boardDown", ["j", "arrowdown"]],
+      ["board.up", "shortcuts.boardUp", ["k", "arrowup"]],
+      ["board.left", "shortcuts.boardLeft", ["h", "arrowleft"]],
+      ["board.right", "shortcuts.boardRight", ["l", "arrowright"]],
+      ["board.open", "shortcuts.boardOpen", ["enter"]],
+      ["board.select", "shortcuts.boardSelect", ["x"]],
+      ["board.clear", "shortcuts.boardClear", ["escape"]],
+    ] as const
+  ).map(([id, title, keys]): ActionDef => ({ id, title, category: "board", keys: [...keys], scope: "board", palette: false })),
+];
+
+defineActions(APP_ACTIONS);

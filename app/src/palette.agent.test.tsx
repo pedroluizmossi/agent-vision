@@ -4,7 +4,6 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
-import { createSequenceMatcher, formatKeys } from "@/lib/commands";
 import { createAppRouter } from "@/router";
 import { taskDefaults } from "@/test/fixtures";
 
@@ -59,18 +58,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("sequências de teclas: tecla solta, prefixo g e prazo do prefixo", () => {
-  const match = createSequenceMatcher(1000);
-  expect(match("?", 0)).toBe("shortcuts");
-  expect(match("g", 0)).toBeNull();
-  expect(match("b", 500)).toBe("board");
-  expect(match("g", 1000)).toBeNull();
-  expect(match("h", 3000)).toBeNull();
-  expect(match("x", 3100)).toBeNull();
-  expect(formatKeys(["mod+k"], true)).toEqual(["⌘K"]);
-  expect(formatKeys(["mod+k"], false)).toEqual(["Ctrl+K"]);
-});
-
 test("paleta de comandos abre as páginas dos projetos e tarefas recentes", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
@@ -121,4 +108,39 @@ test("com os atalhos de uma tecla desligados, só a paleta responde", async () =
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(router.state.location.pathname).toBe("/");
   expect(screen.queryByRole("dialog", { name: "Atalhos de teclado" })).toBeNull();
+});
+
+test("um atalho mudado em Configurações → Atalhos passa a valer, e a mesma tecla de outra ação é avisada", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const router = renderApp();
+  await screen.findByRole("button", { name: "Paleta de comandos" });
+
+  fireEvent.keyDown(document.body, { key: "?" });
+  const help = within(await screen.findByRole("dialog", { name: "Atalhos de teclado" }));
+  fireEvent.click(help.getByRole("button", { name: "Personalizar" }));
+  const settings = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  expect(settings.getByRole("tab", { name: "Atalhos" }).getAttribute("aria-selected")).toBe("true");
+
+  // Duas teclas soltas formam uma sequência; `g h` já é da visão geral.
+  const record = settings.getByRole("button", { name: "Mudar o atalho de Ir para o quadro" });
+  fireEvent.click(record);
+  fireEvent.keyDown(record, { key: "g" });
+  fireEvent.keyDown(record, { key: "h" });
+  expect(await settings.findAllByText("Mesma tecla de: Ir para a visão geral")).toHaveLength(1);
+
+  // Com modificador, um acorde só.
+  fireEvent.click(record);
+  fireEvent.keyDown(record, { key: "B", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(settings.queryByText(/Mesma tecla de/)).toBeNull());
+  fireEvent.click(settings.getByRole("button", { name: "Salvar configurações" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
+  expect(JSON.parse(localStorage.getItem("av.settings")!).keymap).toEqual({ "go.board": ["mod+shift+b"] });
+
+  fireEvent.keyDown(document.body, { key: "g" });
+  fireEvent.keyDown(document.body, { key: "b" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(router.state.location.pathname).toBe("/");
+  fireEvent.keyDown(document.body, { key: "B", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(router.state.location.pathname).toBe("/board"));
 });
