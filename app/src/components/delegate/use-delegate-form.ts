@@ -29,7 +29,9 @@ import {
   type DelegateFields,
   type Schedule,
 } from "@/lib/delegate-form";
-import { toWorkItemRef, workItemPrompt } from "@/components/WorkItems";
+import { toWorkItemRef } from "@/components/WorkItems";
+import { workItemPrompt, type DelegateWorkItem } from "@/lib/work-items";
+import { dateTime } from "@/lib/format";
 
 // Callback com identidade fixa que sempre chama a versão mais nova: as seções memoizadas não
 // renderizam de novo a cada tecla digitada nas instruções.
@@ -137,13 +139,33 @@ export function useDelegateForm(defaults: UserSettings) {
   const changeAgent = useStableCallback((next: AgentKind) =>
     dispatch({ type: "agent", agent: next, defaultModels: defaults.defaultModels }),
   );
+  // Preenche as instruções com o item; o que já estava escrito fica antes.
+  const appendWorkItem = (item: WorkItem) => {
+    const text = workItemPrompt(item, {
+      source: t("workItems.sourceLabel"),
+      parent: t("workItems.promptParent"),
+      children: t("workItems.promptChildren"),
+      comments: t("workItems.promptComments"),
+      date: dateTime,
+    });
+    setPrompt((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+  };
   const pickWorkItem = useStableCallback((item: WorkItem | null) => {
     dispatch({ type: "patch", patch: { source: item && toWorkItemRef(item) } });
-    if (!item) return;
-    // Preenche as instruções; o que já estava escrito fica antes.
-    const text = workItemPrompt(item, t("workItems.sourceLabel"));
-    setPrompt((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+    if (item) appendWorkItem(item);
   });
+  // "Delegar" na janela Work Items: o projeto do item e o item já escolhido.
+  const applyWorkItem = ({ projectId, item }: DelegateWorkItem) => {
+    dispatch({
+      type: "patch",
+      patch: {
+        projectId,
+        ...projectDefaultsPatch(projects.find((p) => p.id === projectId), presets, defaults.defaultModels),
+        source: toWorkItemRef(item),
+      },
+    });
+    appendWorkItem(item);
+  };
   const estimateQuery = useMemo(
     () => ({ agent: fields.agent, model: fields.model, preset_id: preset?.id ?? null, project: fields.projectId }),
     [fields.agent, fields.model, preset?.id, fields.projectId],
@@ -258,6 +280,7 @@ export function useDelegateForm(defaults: UserSettings) {
     templateFor,
     applyPrefill,
     applyTask,
+    applyWorkItem,
   };
 }
 

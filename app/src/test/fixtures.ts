@@ -1,4 +1,4 @@
-import type { ActiveSession, Task, UsageRow } from "@/api";
+import type { ActiveSession, IntegrationInfo, Task, UsageRow, WorkItem } from "@/api";
 import type { LocalSession } from "@/lib/sessions";
 
 // Valores padrão dos campos que o daemon sempre envia (os tipos vêm do Rust, `app/src/bindings/core.ts`).
@@ -19,6 +19,19 @@ export const taskDefaults = {
   parent_id: null,
   root_id: null,
 } satisfies Partial<Task>;
+
+/** Campos de `WorkItem` que só vêm ao buscar um item. */
+export const workItemDefaults = {
+  body: null,
+  parent: null,
+  children: [],
+  comments: [],
+} satisfies Partial<WorkItem>;
+
+/** Campos de `IntegrationInfo` que a maioria dos testes não usa. */
+export const integrationInfoDefaults = {
+  sprint: false,
+} satisfies Partial<IntegrationInfo>;
 
 /** Campos de `UsageRow` que a maioria dos testes não usa. */
 export const usageRowDefaults = {

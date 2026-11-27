@@ -62,6 +62,7 @@ const BottomPanel = lazy(() => import("@/components/BottomPanel").then((m) => ({
 // A janela Serviços também puxa o xterm (o log de cada serviço).
 const ServicesPanel = lazy(() => import("@/components/ServicesPanel").then((m) => ({ default: m.ServicesPanel })));
 // O painel de ajuda puxa o chat (transcript, markdown); só carrega quando abre.
+const WorkItemsPanel = lazy(() => import("@/components/WorkItemsPanel").then((m) => ({ default: m.WorkItemsPanel })));
 const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
 const SearchView = lazyScreen(() => import("@/components/SearchView").then((m) => m.SearchView));
@@ -226,7 +227,7 @@ function AppShell() {
         <UpdateUserSettingsContext value={updateSettings}>
         <TaskWorkspaceProvider>
           <Workbench
-            available={settings.helpBot ? ["projects", "console", "services", "help"] : ["projects", "console", "services"]}
+            available={settings.helpBot ? ["projects", "console", "services", "workItems", "help"] : ["projects", "console", "services", "workItems"]}
             stripes={appearance.toolWindowStripes}
             contents={{
               projects: (
@@ -238,6 +239,7 @@ function AppShell() {
               ),
               console: <Suspense fallback={null}><BottomPanel /></Suspense>,
               services: <Suspense fallback={null}><ServicesPanel /></Suspense>,
+              workItems: <Suspense fallback={null}><WorkItemsPanel /></Suspense>,
               help: <Suspense fallback={null}><HelpPanel onClose={() => toolWindows.hide("help")} /></Suspense>,
             }}
           >

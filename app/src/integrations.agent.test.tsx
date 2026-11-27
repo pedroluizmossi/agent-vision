@@ -4,18 +4,18 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type IntegrationInfo, type IntegrationSettings, type Project, type Task, type WorkItem } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { integrationInfoDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 const claude = { kind: "claude_code" as const, label: "Claude Code", binary: "claude", path: "/bin/claude", available: true };
-const github: IntegrationInfo = {
+const github: IntegrationInfo = { ...integrationInfoDefaults,
   provider: "github",
   label: "dono/app",
   url: "https://github.com/dono/app",
   binary: "gh",
   available: true,
 };
-const issue: WorkItem = {
+const issue: WorkItem = { ...workItemDefaults,
   provider: "github",
   id: "12",
   title: "Login quebra",
@@ -106,7 +106,7 @@ test("delega a partir de uma issue: preenche as instruções e envia a origem", 
   expect(list).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: "Mostrar itens (Issue do GitHub)" }));
   const option = await screen.findByRole("option", { name: /#12 Login quebra/ });
-  expect(list).toHaveBeenCalledWith("p1", "github", "", expect.anything());
+  expect(list).toHaveBeenCalledWith("p1", "github", "", expect.anything(), {});
   expect(within(option).getByText("open · bug · @ana")).toBeTruthy();
   fireEvent.click(option);
 
@@ -179,14 +179,14 @@ test("a tarefa mostra a issue de origem e abre no navegador", async () => {
   expect(opened).toHaveBeenCalledWith(issue.url, "_blank", "noopener,noreferrer");
 });
 
-const board: IntegrationInfo = {
+const board: IntegrationInfo = { ...integrationInfoDefaults,
   provider: "azure_devops",
   label: "contoso/Projeto Exemplo/EQUIPE",
   url: "https://dev.azure.com/contoso/Projeto%20Exemplo/_boards/board/t/EQUIPE",
   binary: "az",
   available: true,
 };
-const story: WorkItem = {
+const story: WorkItem = { ...workItemDefaults,
   provider: "azure_devops",
   id: "345",
   title: "Story do board",
@@ -212,7 +212,7 @@ test("com repositório no GitHub e board no Azure, escolhe de onde puxar o item"
   fireEvent.click(within(source).getByRole("radio", { name: "Azure DevOps" }));
   fireEvent.click(await within(dialog).findByRole("button", { name: "Mostrar itens (Work item do Azure DevOps)" }));
   const option = await screen.findByRole("option", { name: /User Story 345 Story do board/ });
-  expect(list).toHaveBeenLastCalledWith("p1", "azure_devops", "", expect.anything());
+  expect(list).toHaveBeenLastCalledWith("p1", "azure_devops", "", expect.anything(), {});
   expect(within(option).getByText("Doing · @Ana")).toBeTruthy();
   fireEvent.click(option);
   const instructions = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" });

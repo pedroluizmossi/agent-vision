@@ -1077,6 +1077,15 @@ pub struct TaskFilter {
     pub chat: Option<bool>,
     /// `Some(true)`: só as tarefas principais (sem pai); `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
+    /// Só as tarefas que saíram destes itens (issues ou work items).
+    pub source: Option<SourceFilter>,
+}
+
+/// Itens de origem de um provedor (`TaskFilter.source`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFilter {
+    pub provider: crate::integrations::Provider,
+    pub ids: Vec<String>,
 }
 
 /// Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).

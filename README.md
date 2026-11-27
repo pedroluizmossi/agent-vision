@@ -221,13 +221,13 @@ Cartões de tarefas paradas mostram quanto a tarefa rodou (ícone de cronômetro
 O layout é ajustável e fica salvo no navegador (`av.layout.*`):
 
 - **Janelas de ferramentas**, como numa IDE: **Projetos** (a lateral), **Chats e terminais** (o painel
-  de baixo), **Serviços** (ver [Serviços](#serviços)) e **Ajuda** ficam numa posição (esquerda, direita ou embaixo), com um botão nas faixas das
+  de baixo), **Serviços** (ver [Serviços](#serviços)), **Work items** (ver [Integrações](#integrações)) e **Ajuda** ficam numa posição (esquerda, direita ou embaixo), com um botão nas faixas das
   bordas da tela. Clicar no botão abre e fecha; arrastar o botão para outra faixa, ou **Mover para** no
   menu ⋮ da janela, muda a posição. Uma janela por posição aparece de cada vez, e a largura (ou altura)
   de cada uma fica salva. O menu também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que
   continua aberta por baixo), **Flutuar**/**Encaixar** (a Ajuda) e **Ocultar**. Abrir ou fechar uma janela
   nunca recarrega a tela atual. Atalhos: `Alt+1` Projetos, `Alt+2` (ou `Ctrl+J`) Chats e terminais,
-  `Alt+3` Ajuda, `Alt+4` Serviços, `Shift+Esc` esconde a janela em foco, `Esc` devolve o foco à tela atual (e fecha a
+  `Alt+3` Ajuda, `Alt+4` Serviços, `Alt+5` Work items, `Shift+Esc` esconde a janela em foco, `Esc` devolve o foco à tela atual (e fecha a
   Ajuda flutuante) e `Ctrl+Shift+F12` esconde todas e, de novo, restaura. **Restaurar o layout padrão
   das janelas** fica na paleta. As faixas somem em **Configurações → Aparência → Barras das janelas de
   ferramentas** (os botões do cabeçalho e os atalhos continuam valendo). O estado fica em
@@ -733,9 +733,20 @@ configuração fica no SQLite do daemon.
 
 Em **Delegar tarefa**, escolha um item aberto (busca pelo título, ou pelo número). Quando o projeto
 tem as duas fontes, escolha antes entre GitHub e Azure DevOps. As instruções são preenchidas com o
-título, a descrição e o link do item (no Azure DevOps, também os passos para reproduzir e os
-critérios de aceite), e a tarefa guarda a origem, que aparece no cartão do quadro e na tela da
-tarefa.
+título, a descrição, os comentários mais recentes e o link do item (no Azure DevOps, também os passos
+para reproduzir, os critérios de aceite, o item pai e os filhos), e a tarefa guarda a origem, que
+aparece no cartão do quadro e na tela da tarefa. O conteúdo do item foi escrito por outras pessoas e
+vai para o prompt: cada comentário é cortado em 4000 caracteres.
+
+A janela de ferramentas **Work items** (à direita, fechada no começo; `Alt+5` ou o botão na faixa)
+mostra os itens do projeto escolhido (o da tela de projeto aberta, se houver) agrupados pela coluna do
+board, ou pelo estado nas issues. Os botões **Atribuídos a mim** e **Sprint atual** (só com time
+configurado) trocam os filtros da configuração só na janela, e a escolha fica em `av.workItems`. Cada
+item mostra um selo com quantas tarefas saíram dele e o estado (rodando, se alguma está ativa; senão
+o da mais recente), atualizado ao vivo. Clicar abre o detalhe: descrição, pai e filhos (clicáveis),
+comentários recentes e as tarefas do item; **Delegar** abre o Delegar com o projeto e o item já
+escolhidos (o botão também aparece ao passar o mouse na lista). O botão de atualizar consulta a CLI de
+novo, sem a cópia de um minuto do daemon.
 
 Numa tarefa parada que saiu de uma issue ou work item, **Comentar na issue** (ou **no work item**)
 abre o resultado da tarefa (mensagem final, branch e custo) num campo editável e publica como
@@ -1139,8 +1150,8 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/projects/{id}/files?path=` | lista uma pasta do projeto, como `/tasks/{id}/files` |
 | GET/PUT | `/projects/{id}/file?path=` | lê e salva um arquivo do projeto, como `/tasks/{id}/file` |
 | GET    | `/projects/{id}/integrations` | fontes de itens do projeto: `[{provider, label, url, binary, available}]` |
-| GET    | `/projects/{id}/work-items?provider=&q=&refresh=` | issues/work items abertos (até 50) de `github` ou `azure_devops`; `q` busca no título ou pelo número. Guardados por 1 min. 502 se a CLI falhar |
-| GET    | `/projects/{id}/work-items/{item}?provider=` | um item com a descrição em texto |
+| GET    | `/projects/{id}/work-items?provider=&q=&refresh=&mine=&sprint=` | issues/work items abertos (até 50) de `github` ou `azure_devops`; `q` busca no título ou pelo número; `mine` e `sprint` trocam, só nesta consulta, o "só atribuídos a mim" e o "só a sprint atual" da configuração (`sprint=true` sem time responde 400). Guardados por 1 min. 502 se a CLI falhar |
+| GET    | `/projects/{id}/work-items/{item}?provider=` | um item com a descrição em texto, os 10 últimos comentários e, no Azure DevOps, o pai e os filhos |
 | GET    | `/integrations`            | configuração das integrações e onde estão `gh` e `az` |
 | POST   | `/integrations`            | salva a configuração (400 se inválida)      |
 | POST   | `/integrations/test`       | testa `{provider, settings}` sem salvar: conta do `gh` ou quantos itens o board devolve |
@@ -1205,6 +1216,8 @@ Filtros de `/tasks` e `/tasks/counts`, todos opcionais:
   aguardam revisão sempre aparecem).
 - `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
 - `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
+- `source` + `source_ids`: só as tarefas que saíram destes itens (`github` ou `azure_devops`, ids
+  separados por vírgula, até 200). Vão juntos.
 
 ### Consumo de memória e CPU
 

@@ -406,7 +406,11 @@ url: string, binary: string,
 /**
  * A CLI foi encontrada no PATH do daemon.
  */
-available: boolean, };
+available: boolean, 
+/**
+ * O board tem time configurado: dá para filtrar pela sprint atual (só Azure DevOps).
+ */
+sprint: boolean, };
 
 /**
  * Serviço de onde vêm os itens de trabalho.
@@ -1314,12 +1318,34 @@ column: string | null,
 /**
  * Descrição em texto. Só vem ao buscar um item; a lista não traz.
  */
-body: string | null, };
+body: string | null, 
+/**
+ * Item pai (Feature, Epic). Só no Azure DevOps e só ao buscar um item.
+ */
+parent: WorkItemRelative | null, 
+/**
+ * Itens filhos (as Tasks de uma User Story). Só no Azure DevOps e só ao buscar um item.
+ */
+children: Array<WorkItemRelative>, 
+/**
+ * Os últimos comentários, do mais antigo ao mais novo. Só ao buscar um item.
+ */
+comments: Array<WorkItemComment>, };
+
+/**
+ * Comentário de uma issue ou work item, em texto.
+ */
+export type WorkItemComment = { author: string | null, created_at: string | null, body: string, };
 
 /**
  * Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
  */
 export type WorkItemRef = { provider: IntegrationProvider, id: string, title: string, url: string, };
+
+/**
+ * Pai ou filho de um work item, com o que basta para mostrar e abrir.
+ */
+export type WorkItemRelative = { id: string, title: string, kind: string | null, state: string | null, url: string, };
 
 /**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.

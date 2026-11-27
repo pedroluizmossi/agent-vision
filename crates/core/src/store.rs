@@ -35,6 +35,8 @@ pub struct StoreFilter {
     pub chat: Option<bool>,
     /// `Some(true)`: só as tarefas sem pai; `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
+    /// Só as tarefas que saíram destes itens: provedor (`github`, `azure_devops`) e ids.
+    pub source: Option<(String, Vec<String>)>,
 }
 
 impl StoreFilter {
@@ -89,6 +91,15 @@ impl StoreFilter {
             Some(true) => sql.push_str(" AND json_extract(data, '$.parent_id') IS NULL"),
             Some(false) => sql.push_str(" AND json_extract(data, '$.parent_id') IS NOT NULL"),
             None => {}
+        }
+        // A mesma expressão do índice `tasks_source`.
+        if let Some((provider, ids)) = &self.source {
+            let marks = vec!["?"; ids.len()].join(", ");
+            sql.push_str(&format!(
+                " AND json_extract(data, '$.source.id') IN ({marks}) AND json_extract(data, '$.source.provider') = ?"
+            ));
+            args.extend(ids.iter().map(|id| Value::from(id.clone())));
+            args.push(provider.clone().into());
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
@@ -234,6 +245,7 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status);
              CREATE INDEX IF NOT EXISTS tasks_cwd ON tasks(json_extract(data, '$.cwd'));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
+             CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
              CREATE TABLE IF NOT EXISTS events (
                  task_id TEXT NOT NULL,
                  seq     INTEGER NOT NULL,
@@ -2029,6 +2041,39 @@ mod tests {
             labels.iter().map(|l| (l.label.as_str(), l.count)).collect::<Vec<_>>(),
             vec![("bug", 2), ("sprint-12", 1)]
         );
+    }
+
+    #[test]
+    fn filtra_pelos_itens_de_origem() {
+        use crate::integrations::Provider;
+        let store = Store::in_memory().unwrap();
+        let from = |created: &str, provider: Provider, id: &str| {
+            let mut t = task(created, "codex", None, "completed", 0.0);
+            t.spec.source = Some(crate::model::WorkItemRef {
+                provider,
+                id: id.into(),
+                title: "t".into(),
+                url: format!("https://x/{id}"),
+            });
+            t
+        };
+        let a = from("2026-11-24T10:00:00Z", Provider::AzureDevops, "345");
+        let b = from("2026-11-24T11:00:00Z", Provider::AzureDevops, "346");
+        let c = from("2026-11-24T12:00:00Z", Provider::Github, "345");
+        let d = task("2026-11-24T13:00:00Z", "codex", None, "running", 0.0);
+        for t in [&a, &b, &c, &d] {
+            store.save_task(t).unwrap();
+        }
+        let ids = |provider: &str, items: &[&str]| {
+            let filter = StoreFilter {
+                source: Some((provider.into(), items.iter().map(|i| i.to_string()).collect())),
+                ..StoreFilter::default()
+            };
+            store.list_tasks(10, None, &filter).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids("azure_devops", &["345", "346"]), vec![b.id, a.id]);
+        assert_eq!(ids("github", &["345"]), vec![c.id]);
+        assert!(ids("azure_devops", &["999"]).is_empty());
     }
 
     #[test]

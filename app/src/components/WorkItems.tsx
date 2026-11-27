@@ -39,12 +39,7 @@ export const toWorkItemRef = (item: WorkItem): WorkItemRef => ({
   url: item.url,
 });
 
-/** Instruções iniciais a partir do item: título, descrição e o link de origem. */
-export function workItemPrompt(item: WorkItem, sourceLabel: string) {
-  return [item.title, item.body?.trim(), `${sourceLabel}: ${item.url}`].filter(Boolean).join("\n\n");
-}
-
-function ProviderIcon({ provider, className }: { provider: IntegrationProvider; className?: string }) {
+export function ProviderIcon({ provider, className }: { provider: IntegrationProvider; className?: string }) {
   const Icon = provider === "github" ? CircleDotIcon : ClipboardListIcon;
   return <Icon aria-hidden className={cx("text-brand shrink-0", className)} />;
 }
@@ -74,7 +69,7 @@ export function WorkItemLink({ source, className }: { source: WorkItemRef; class
   );
 }
 
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
     const id = setTimeout(() => setDebounced(value), ms);

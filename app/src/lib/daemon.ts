@@ -72,8 +72,11 @@ export const keys = {
   activity: (id: string) => ["activity", id] as const,
   integrationSettings: ["integration-settings"] as const,
   integrations: (projectId: string) => ["integrations", projectId] as const,
-  workItems: (projectId: string, provider: IntegrationProvider, q: string) =>
-    ["work-items", projectId, provider, q] as const,
+  workItems: (projectId: string, provider: IntegrationProvider, q: string, filters: WorkItemFilters = {}) =>
+    ["work-items", projectId, provider, q, filters] as const,
+  /** Tarefas que saíram dos itens da lista (selo da janela Work Items). */
+  sourceTasks: (projectId: string, provider: IntegrationProvider, ids: readonly string[]) =>
+    ["source-tasks", projectId, provider, ids] as const,
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     ["work-item", projectId, provider, id] as const,
   presets: ["presets"] as const,
@@ -276,14 +279,54 @@ export function useProjectIntegrations(projectId: string | undefined) {
   });
 }
 
+/** Filtros que trocam os da configuração só na consulta (janela Work Items). */
+export type WorkItemFilters = { mine?: boolean; sprint?: boolean };
+
 /** Issues ou work items abertos. O daemon guarda cada busca por um minuto. */
-export function useWorkItems(projectId: string, provider: IntegrationProvider, q: string, enabled: boolean) {
+export function useWorkItems(
+  projectId: string,
+  provider: IntegrationProvider,
+  q: string,
+  enabled: boolean,
+  filters: WorkItemFilters = {},
+) {
   return useQuery({
-    queryKey: keys.workItems(projectId, provider, q),
-    queryFn: ({ signal }) => api.workItems(projectId, provider, q, signal),
+    queryKey: keys.workItems(projectId, provider, q, filters),
+    queryFn: ({ signal }) => api.workItems(projectId, provider, q, signal, filters),
     enabled,
     staleTime: 60_000,
     retry: false,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** Lista e item de novo direto da CLI, sem a cópia de um minuto do daemon. */
+export function useRefreshWorkItems() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, provider, q, filters }: {
+      projectId: string;
+      provider: IntegrationProvider;
+      q: string;
+      filters: WorkItemFilters;
+    }) => api.workItems(projectId, provider, q, undefined, { ...filters, refresh: true }),
+    onSuccess: (items, { projectId, provider, q, filters }) => {
+      qc.setQueryData(keys.workItems(projectId, provider, q, filters), items);
+      void qc.invalidateQueries({ queryKey: ["work-item", projectId, provider] });
+    },
+  });
+}
+
+/**
+ * Tarefas que saíram dos itens `ids` deste projeto. O WebSocket mantém as que já estão aqui (ver
+ * `upsertTask`); uma tarefa nova de um item faz a consulta rodar de novo.
+ */
+export function useSourceTasks(projectId: string, provider: IntegrationProvider, ids: readonly string[]) {
+  return useQuery({
+    queryKey: keys.sourceTasks(projectId, provider, ids),
+    queryFn: () => api.tasks(500, undefined, { project: projectId, source: provider, source_ids: [...ids] }),
+    enabled: ids.length > 0,
+    staleTime: 60_000,
     placeholderData: (previous) => previous,
   });
 }
@@ -397,12 +440,26 @@ function upsertTask(qc: QueryClient, task: Task) {
   if (task.parent_id) {
     qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
   }
+  if (task.source) syncSourceTasks(qc, task);
   void qc.invalidateQueries({ queryKey: keys.counts });
   // Uma tarefa que terminou provavelmente mexeu nos arquivos.
   if (isTerminal(task.status)) {
     void qc.invalidateQueries({ queryKey: ["git"] });
     void qc.invalidateQueries({ queryKey: ["usage"] });
     void qc.invalidateQueries({ queryKey: ["costliest-tasks"] });
+  }
+}
+
+/** Troca a tarefa nas listas por item de origem; se ela é nova num item listado, a lista relê. */
+function syncSourceTasks(qc: QueryClient, task: Task) {
+  for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
+    const [, , provider, ids] = key as ReturnType<typeof keys.sourceTasks>;
+    if (provider !== task.source!.provider || !ids.includes(task.source!.id)) continue;
+    if (tasks?.some((t) => t.id === task.id)) {
+      qc.setQueryData<Task[]>(key, tasks.map((t) => (t.id === task.id ? task : t)));
+    } else {
+      void qc.invalidateQueries({ queryKey: key, exact: true });
+    }
   }
 }
 
@@ -416,6 +473,9 @@ function removeTask(qc: QueryClient, id: string) {
   qc.setQueryData(keys.task(id), null);
   qc.setQueryData<Task[]>(keys.chats, (old) => old?.filter((t) => t.id !== id));
   qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old?.filter((t) => t.id !== id));
+  for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
+    if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
+  }
   for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
     if (data) qc.setQueryData(key, withoutTask(data, id));
   }
