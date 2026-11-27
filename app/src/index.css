@@ -621,3 +621,14 @@ pre code {
 [data-series="5"] { --series: var(--series-5); }
 [data-series="6"] { --series: var(--series-6); }
 @utility bg-series { background-color: var(--series); }
+
+/* Terminal com efeito (lib/terminal-shader.ts): a caixa e as camadas do xterm ficam sem fundo, porque
+   quem pinta é o shader; o que ele deixar transparente (os cantos curvos do CRT) mostra o painel, e não
+   um retângulo na cor do terminal. O !important vence o fundo que o app e o xterm põem no atributo style. */
+[data-av-shading],
+[data-av-shading] .xterm,
+[data-av-shading] .xterm .xterm-viewport,
+[data-av-shading] .xterm .xterm-scrollable-element,
+[data-av-shading] .xterm .xterm-screen {
+  background-color: transparent !important;
+}

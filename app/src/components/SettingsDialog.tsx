@@ -32,6 +32,7 @@ import {
 import { AGENT_LABEL, DAEMON_ADDR, api, isAgentKind, type AgentKind, type FormatStats, type IntegrationSettings } from "@/api";
 import { useAgentVersion, useAgents, useHealth, useIntegrationSettings, useSaveIntegrationSettings, useSystem, useSystemTools } from "@/lib/daemon";
 import { IntegrationsSettings } from "./IntegrationsSettings";
+import { TerminalEffectsField } from "./TerminalEffectsField";
 import { bytes, cost, count, dateTime, money } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { notifyTest } from "@/lib/notify";
@@ -286,6 +287,19 @@ export function SettingsDialog({
                 value={draft.codeFontSize}
                 options={CODE_FONT_SIZES.map((size) => [size, size])}
                 onChange={(v) => isOneOf(CODE_FONT_SIZES, v) && set("codeFontSize", v)}
+              />
+              <Choice
+                label={t("settings.terminalFullBleed")}
+                description={t("settings.terminalFullBleedDescription")}
+                value={draft.terminalFullBleed ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("terminalFullBleed", v === "on")}
+              />
+              <TerminalEffectsField
+                effects={draft.terminalEffects}
+                code={draft.terminalShaderCode}
+                onEffectsChange={(effects) => set("terminalEffects", effects)}
+                onCodeChange={(code) => set("terminalShaderCode", code)}
               />
               <Choice
                 label={t("settings.reduceMotion")}
