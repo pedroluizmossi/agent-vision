@@ -15,7 +15,7 @@ import {
 } from "@ui-sdk/react/dialog";
 import { isPrefill } from "@/lib/ask-agent";
 import { isTask } from "@/lib/delegate-form";
-import { isDelegateWorkItem } from "@/lib/work-items";
+import { isDelegateWorkItem, itemLabelFromUrl } from "@/lib/work-items";
 import type { UserSettings } from "@/lib/user-settings";
 import { SpecPreview } from "./SpecPreview";
 import { EstimateHint } from "./EstimateHint";
@@ -88,6 +88,14 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
 
               {project && (
                 <MemoWorkItemPicker key={project.id} projectId={project.id} value={fields.source} onChange={form.pickWorkItem} />
+              )}
+              {form.otherItems.length > 0 && (
+                <p role="status" className="text-failed -mt-3 text-xs">
+                  {t(fields.source ? "workItems.otherItems" : "workItems.unlinkedItems", {
+                    count: form.otherItems.length,
+                    items: form.otherItems.map(itemLabelFromUrl).join(", "),
+                  })}
+                </p>
               )}
 
               <PromptField

@@ -749,7 +749,10 @@ tem as duas fontes, escolha antes entre GitHub e Azure DevOps. As instruções s
 título, a descrição, os comentários mais recentes e o link do item (no Azure DevOps, também os passos
 para reproduzir, os critérios de aceite, o item pai e os filhos), e a tarefa guarda a origem, que
 aparece no cartão do quadro e na tela da tarefa. O conteúdo do item foi escrito por outras pessoas e
-vai para o prompt: cada comentário é cortado em 4000 caracteres.
+vai para o prompt: cada comentário é cortado em 4000 caracteres. A tarefa se vincula a um item só:
+escolher outro item troca o texto do anterior no mesmo lugar (se ele não foi editado), desvincular
+tira o texto do item, e o vínculo volta ao reabrir o Delegar com o texto ainda no rascunho. Se as
+instruções citarem um item que não é o vinculado (texto editado ou projeto trocado), o Delegar avisa.
 
 A janela de ferramentas **Work items** (à direita, fechada no começo; `Alt+5` ou o botão na faixa)
 mostra os itens do projeto escolhido (o da tela de projeto aberta, se houver) agrupados pela coluna do

@@ -30,7 +30,7 @@ import {
   type Schedule,
 } from "@/lib/delegate-form";
 import { toWorkItemRef } from "@/components/WorkItems";
-import { workItemPrompt, type DelegateWorkItem } from "@/lib/work-items";
+import { otherSourceLinks, replaceWorkItemBlock, workItemPrompt, type DelegateWorkItem, type DraftWorkItem } from "@/lib/work-items";
 import { dateTime } from "@/lib/format";
 
 // Callback com identidade fixa que sempre chama a versão mais nova: as seções memoizadas não
@@ -72,6 +72,9 @@ export function useDelegateForm(defaults: UserSettings) {
   const [lastProject, setLastProject] = usePersistentState<string | null>("av.lastProject", null);
   // O rascunho sobrevive a fechar o diálogo e a recarregar o app; some ao enviar.
   const [prompt, setPrompt] = usePersistentState("av.delegateDraft", "", 400);
+  // O item cujo texto está no rascunho: escolher outro troca o bloco em vez de somar, e reabrir o
+  // diálogo com o bloco ainda lá devolve o vínculo.
+  const [draftItem, setDraftItem] = usePersistentState<DraftWorkItem | null>("av.delegateDraftItem", null);
   // Posição no histórico de prompts (↑/↓ com o campo vazio ou já navegando); -1 = rascunho.
   const [historyIndex, setHistoryIndex] = useState(-1);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -124,9 +127,12 @@ export function useDelegateForm(defaults: UserSettings) {
   const changeRole = useStableCallback((value: string) => dispatch({ type: "role", value, presets }));
   const changeProject = useStableCallback((next: string | null) => {
     if (next === fields.projectId) return;
+    setDraftItem(null);
     dispatch({
       type: "patch",
       patch: {
+        // A origem vale para o repositório do projeto (o comentário vai por ele): trocar de
+        // projeto desfaz o vínculo; o texto fica, e o diálogo avisa que ele cita outro item.
         source: null,
         projectId: next,
         ...projectDefaultsPatch(projects.find((p) => p.id === next), presets, defaults.defaultModels),
@@ -139,20 +145,30 @@ export function useDelegateForm(defaults: UserSettings) {
   const changeAgent = useStableCallback((next: AgentKind) =>
     dispatch({ type: "agent", agent: next, defaultModels: defaults.defaultModels }),
   );
-  // Preenche as instruções com o item; o que já estava escrito fica antes.
-  const appendWorkItem = (item: WorkItem) => {
-    const text = workItemPrompt(item, {
+  // Preenche as instruções com o item. O texto do item anterior, se ainda está inteiro, dá lugar
+  // ao novo; o que o usuário escreveu fica onde estava.
+  const insertWorkItem = (item: WorkItem, projectId: string | null) => {
+    const block = workItemPrompt(item, {
       source: t("workItems.sourceLabel"),
       parent: t("workItems.promptParent"),
       children: t("workItems.promptChildren"),
       comments: t("workItems.promptComments"),
       date: dateTime,
     });
-    setPrompt((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+    const previous = draftItem?.block ?? null;
+    setPrompt((current) => replaceWorkItemBlock(current, previous, block));
+    setDraftItem({ projectId, source: toWorkItemRef(item), block });
   };
   const pickWorkItem = useStableCallback((item: WorkItem | null) => {
     dispatch({ type: "patch", patch: { source: item && toWorkItemRef(item) } });
-    if (item) appendWorkItem(item);
+    if (item) {
+      insertWorkItem(item, fields.projectId);
+      return;
+    }
+    // Desvincular tira o texto que veio do item.
+    const previous = draftItem?.block ?? null;
+    if (previous) setPrompt((current) => replaceWorkItemBlock(current, previous, null));
+    setDraftItem(null);
   });
   // "Delegar" na janela Work Items: o projeto do item e o item já escolhido.
   const applyWorkItem = ({ projectId, item }: DelegateWorkItem) => {
@@ -164,7 +180,7 @@ export function useDelegateForm(defaults: UserSettings) {
         source: toWorkItemRef(item),
       },
     });
-    appendWorkItem(item);
+    insertWorkItem(item, projectId);
   };
   const estimateQuery = useMemo(
     () => ({ agent: fields.agent, model: fields.model, preset_id: preset?.id ?? null, project: fields.projectId }),
@@ -185,6 +201,7 @@ export function useDelegateForm(defaults: UserSettings) {
       dispatch({ type: "patch", patch: SUBMITTED_PATCH });
       setLastProject(project!.id);
       setPrompt("");
+      setDraftItem(null);
       setOpen(false);
       toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
       if (others.length > 0) void navigate({ to: "/compare", search: { ids: [task, ...others].map((x) => x.id).join(",") } });
@@ -197,6 +214,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const applyTemplate = (template: TaskTemplate) => {
     dispatch({ type: "patch", patch: templatePatch(template, presets, projects) });
     setPrompt(template.prompt);
+    setDraftItem(null);
   };
   /** O modelo a salvar com o nome dado. */
   const templateFor = (name: string) =>
@@ -204,12 +222,18 @@ export function useDelegateForm(defaults: UserSettings) {
 
   const onOpenChange = (next: boolean) => {
     if (next) {
-      const initialProject = defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject);
+      // O rascunho ainda tem o texto do item: o vínculo e o projeto dele voltam junto.
+      const restored = draftItem && prompt.includes(draftItem.block) ? draftItem : null;
+      const initialProject =
+        restored?.projectId && projects.some((p) => p.id === restored.projectId)
+          ? restored.projectId
+          : defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject);
       dispatch({
         type: "patch",
         patch: {
           ...openFields(defaults, initialProject),
           ...projectDefaultsPatch(projects.find((p) => p.id === initialProject), presets, defaults.defaultModels),
+          ...(restored && { source: restored.source }),
         },
       });
     }
@@ -237,6 +261,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const applyTask = (task: Task) => {
     dispatch({ type: "patch", patch: taskPatch(task, presets, projects) });
     setPrompt(task.prompt);
+    setDraftItem(null);
   };
 
   return {
@@ -276,6 +301,7 @@ export function useDelegateForm(defaults: UserSettings) {
     changeIsolate,
     changeAgent,
     pickWorkItem,
+    otherItems: otherSourceLinks(prompt, fields.source?.url ?? null),
     applyTemplate,
     templateFor,
     applyPrefill,
