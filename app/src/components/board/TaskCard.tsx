@@ -29,6 +29,7 @@ import { projectOf } from "@/lib/projects";
 import { taskTitle, useTaskActions } from "@/lib/task-actions";
 import { StallBadge } from "@/components/StallBadge";
 import { WorkItemLink } from "@/components/WorkItems";
+import { sourceKey } from "@/lib/work-items";
 import { LabelList } from "@/components/TaskLabels";
 import { AgentChip } from "@/components/StatusBadge";
 import { WaitReason } from "@/components/WaitReason";
@@ -88,6 +89,8 @@ export function TaskCard({
       value={task.id}
       data-selected={selected ? "" : undefined}
       data-task-card={task.id}
+      data-source={task.source ? sourceKey(task.source.provider, task.source.id) : undefined}
+      data-status={task.status}
       data-cursor={cursor ? "" : undefined}
       onFocus={() => {
         onCursor();

@@ -14,6 +14,23 @@ name: string,
 label?: string | null, };
 
 /**
+ * Sessão filha de uma sessão ativa (mesmo agent da mãe).
+ */
+export type ActiveChild = { id: string, title: string | null, last_event_at: string, 
+/**
+ * Último modelo usado pela filha (pelo índice).
+ */
+model: string | null, 
+/**
+ * Primeiro evento da filha (pelo índice).
+ */
+started_at: string | null, 
+/**
+ * Últimas linhas da conversa da filha, como em [`ActiveSession::recent`].
+ */
+recent: Array<ActiveLine>, };
+
+/**
  * Linha recente de uma sessão ativa: texto curto, numa linha só.
  */
 export type ActiveLine = { kind: ActiveLineKind, text: string, at: string | null, };
@@ -42,7 +59,13 @@ recent: Array<ActiveLine>,
 /**
  * Tarefa do av dona da sessão ([`crate::Store::session_task_ids`]).
  */
-task_id: string | null, };
+task_id: string | null, 
+/**
+ * Sessões filhas (subagentes, teammates, workers, de qualquer nível) mexidas na mesma janela, da
+ * mais recente para a mais antiga, no máximo [`ACTIVE_CHILDREN`]. Uma filha ativa mantém a mãe na
+ * lista mesmo com o arquivo da mãe parado.
+ */
+children: Array<ActiveChild>, };
 
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
@@ -140,7 +163,7 @@ export type BacklogLevel = "all" | "requirements" | "features" | "epics";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" };
 
 /**
  * Estado do CI no último commit da branch padrão.
@@ -383,7 +406,11 @@ url: string, binary: string,
 /**
  * A CLI foi encontrada no PATH do daemon.
  */
-available: boolean, };
+available: boolean, 
+/**
+ * O board tem time configurado: dá para filtrar pela sprint atual (só Azure DevOps).
+ */
+sprint: boolean, };
 
 /**
  * Serviço de onde vêm os itens de trabalho.
@@ -546,6 +573,17 @@ export type PresetInput = { name: string, description: string, agent: AgentKind,
 export type PresetUsage = { preset_id: string, tasks: number, failed: number, cost_usd: number, };
 
 /**
+ * O que o app precisa saber de um perfil (`GET /api/service-profiles`).
+ */
+export type ProfileInfo = { id: string, label: string, stack_frame: StackFramePattern | null, 
+/**
+ * Formatos de linha de log: expressões regulares (sintaxe do JavaScript, ancoradas no começo da
+ * linha) com os grupos nomeados `level`, `context`, `thread`, `logger`, `message`, `time` e `pid`,
+ * nenhum obrigatório. O app colore cada grupo e, no modo compacto, tira a thread e o contexto vazio.
+ */
+log_lines: Array<string>, };
+
+/**
  * Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.
  */
 export type Project = { id: string, name: string, 
@@ -630,6 +668,124 @@ snippet: string, };
  */
 export type SearchResult = { task: Task, hits: Array<SearchHit>, };
 
+/**
+ * Configuração de execução de um projeto (a janela Serviços): um comando que o daemon roda num
+ * PTY, como dono do processo. Só a configuração fica no banco; o estado de execução é do daemon.
+ */
+export type ServiceConfig = { id: string, project_id: string, created_at: string, updated_at: string, name: string, 
+/**
+ * Comando de shell, rodado por `$SHELL -lc`.
+ */
+command: string, 
+/**
+ * Pasta de trabalho relativa à do projeto; vazia é a raiz do projeto.
+ */
+cwd: string, 
+/**
+ * Variáveis de ambiente (nome → valor); valem sobre as de `env_file`.
+ */
+env: { [key in string]: string }, 
+/**
+ * Arquivo `.env` relativo à pasta do projeto.
+ */
+env_file?: string | null, 
+/**
+ * Endereço de saúde, só em host local (`localhost`, `127.0.0.1`, `[::1]`): com ele, o daemon
+ * consulta em intervalo e o serviço fica `ready` enquanto a resposta for 2xx.
+ */
+health_url?: string | null, 
+/**
+ * Preparação antes do comando ("Before launch" do IntelliJ), como `mvn -q generate-sources`.
+ * Ausente nas linhas gravadas antes dela existir.
+ */
+prepare?: ServicePrepare | null, };
+
+/**
+ * O que o usuário edita num serviço. O projeto vem da rota e não muda depois.
+ */
+export type ServiceInput = { name: string, 
+/**
+ * Comando de shell, rodado por `$SHELL -lc`.
+ */
+command: string, 
+/**
+ * Pasta de trabalho relativa à do projeto; vazia é a raiz do projeto.
+ */
+cwd: string, 
+/**
+ * Variáveis de ambiente (nome → valor); valem sobre as de `env_file`.
+ */
+env: { [key in string]: string }, 
+/**
+ * Arquivo `.env` relativo à pasta do projeto.
+ */
+env_file?: string | null, 
+/**
+ * Endereço de saúde, só em host local (`localhost`, `127.0.0.1`, `[::1]`): com ele, o daemon
+ * consulta em intervalo e o serviço fica `ready` enquanto a resposta for 2xx.
+ */
+health_url?: string | null, 
+/**
+ * Preparação antes do comando ("Before launch" do IntelliJ), como `mvn -q generate-sources`.
+ * Ausente nas linhas gravadas antes dela existir.
+ */
+prepare?: ServicePrepare | null, };
+
+/**
+ * Comando de preparação de um serviço: roda antes do principal, no mesmo PTY e com o mesmo
+ * ambiente; se falhar, o principal não roda.
+ */
+export type ServicePrepare = { 
+/**
+ * Comando de shell, rodado por `$SHELL -lc`.
+ */
+command: string, 
+/**
+ * Pasta relativa à do projeto (vazia é a raiz), com as mesmas regras do `cwd` do serviço.
+ */
+cwd: string, 
+/**
+ * Roda a cada start (padrão). Desligado, só roda enquanto não houver uma preparação bem-sucedida
+ * do mesmo comando e pasta desde que o daemon subiu (ou pelo `POST /services/{id}/prepare`).
+ */
+every_start: boolean, };
+
+/**
+ * Uma sugestão de serviço: o que iria para o formulário ([`ServiceInput`]), o perfil que a gerou e o
+ * arquivo de onde ela veio (relativo ao projeto).
+ */
+export type ServiceSuggestion = { profile: string, source: string, 
+/**
+ * O que o usuário precisa resolver antes de rodar (o app mostra junto da sugestão).
+ */
+warning?: SuggestionWarning | null, name: string, 
+/**
+ * Comando de shell, rodado por `$SHELL -lc`.
+ */
+command: string, 
+/**
+ * Pasta de trabalho relativa à do projeto; vazia é a raiz do projeto.
+ */
+cwd: string, 
+/**
+ * Variáveis de ambiente (nome → valor); valem sobre as de `env_file`.
+ */
+env: { [key in string]: string }, 
+/**
+ * Arquivo `.env` relativo à pasta do projeto.
+ */
+env_file?: string | null, 
+/**
+ * Endereço de saúde, só em host local (`localhost`, `127.0.0.1`, `[::1]`): com ele, o daemon
+ * consulta em intervalo e o serviço fica `ready` enquanto a resposta for 2xx.
+ */
+health_url?: string | null, 
+/**
+ * Preparação antes do comando ("Before launch" do IntelliJ), como `mvn -q generate-sources`.
+ * Ausente nas linhas gravadas antes dela existir.
+ */
+prepare?: ServicePrepare | null, };
+
 export type SessionList = { sessions: Array<LocalSession>, unreadable: number, };
 
 /**
@@ -665,9 +821,25 @@ cost_usd: number | null, cost_estimated: boolean,
 api_equivalent_usd: number | null, plan: string | null, messages: number, tool_calls: number, tool_errors: number, first_at: string | null, last_at: string | null, };
 
 /**
+ * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com
+ * a flag `g`) com os grupos nomeados `symbol`, `file` e, opcional, `line`.
+ */
+export type StackFramePattern = { pattern: string, 
+/**
+ * Prefixos de `symbol` das bibliotecas conhecidas (`org.springframework.`): no log, os frames
+ * delas ficam mais apagados que os do projeto.
+ */
+library: Array<string>, };
+
+/**
  * Situação do statusline de uma conta.
  */
 export type StatuslineState = "none" | "other" | "installed";
+
+/**
+ * Aviso de uma sugestão; o app traduz pelo `kind`.
+ */
+export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
 
 export type Task = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, exit_code: number | null, 
 /**
@@ -1146,12 +1318,34 @@ column: string | null,
 /**
  * Descrição em texto. Só vem ao buscar um item; a lista não traz.
  */
-body: string | null, };
+body: string | null, 
+/**
+ * Item pai (Feature, Epic). Só no Azure DevOps e só ao buscar um item.
+ */
+parent: WorkItemRelative | null, 
+/**
+ * Itens filhos (as Tasks de uma User Story). Só no Azure DevOps e só ao buscar um item.
+ */
+children: Array<WorkItemRelative>, 
+/**
+ * Os últimos comentários, do mais antigo ao mais novo. Só ao buscar um item.
+ */
+comments: Array<WorkItemComment>, };
+
+/**
+ * Comentário de uma issue ou work item, em texto.
+ */
+export type WorkItemComment = { author: string | null, created_at: string | null, body: string, };
 
 /**
  * Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
  */
 export type WorkItemRef = { provider: IntegrationProvider, id: string, title: string, url: string, };
+
+/**
+ * Pai ou filho de um work item, com o que basta para mostrar e abrir.
+ */
+export type WorkItemRelative = { id: string, title: string, kind: string | null, state: string | null, url: string, };
 
 /**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.

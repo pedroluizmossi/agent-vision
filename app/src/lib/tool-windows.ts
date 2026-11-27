@@ -29,6 +29,8 @@ export const TOOL_WINDOWS: readonly ToolWindowSpec[] = [
   { id: "projects", title: "sidebar.projects", anchor: "left", size: 280, minSize: 200, visible: true },
   { id: "console", title: "panel.title", anchor: "bottom", size: 300, minSize: 120, visible: false },
   { id: "help", title: "help.title", anchor: "right", size: 416, minSize: 320, visible: false, floating: true, mode: "floating" },
+  { id: "services", title: "services.title", anchor: "bottom", size: 320, minSize: 160, visible: false },
+  { id: "workItems", title: "workItems.title", anchor: "right", size: 380, minSize: 280, visible: false },
 ];
 
 export interface ToolWindowState {

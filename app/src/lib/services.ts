@@ -1,0 +1,196 @@
+import {
+  queryOptions,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import type { TFunction } from "i18next";
+import { api, type ProcessUsage, type Service, type ServiceInput, type ServiceStatus } from "@/api";
+import { bytes, percent } from "@/lib/format";
+
+/**
+ * Serviços (a janela Serviços): configurações de execução por projeto, rodadas pelo daemon. A lista
+ * vem de `GET /services`; o aviso `services_changed` do WebSocket só invalida este cache.
+ */
+export const SERVICES_KEY = ["services"] as const;
+
+const SUGGESTIONS_KEY = ["service-suggestions"] as const;
+
+export const servicesQuery = queryOptions({
+  queryKey: SERVICES_KEY,
+  queryFn: () => api.services(),
+  staleTime: 5_000,
+});
+
+export function useServices() {
+  return useQuery(servicesQuery);
+}
+
+/** Intervalo entre pedidos de `GET /usage` enquanto alguém mostra o consumo. */
+export const USAGE_INTERVAL = 5_000;
+
+/**
+ * Memória e CPU do daemon e dos serviços. Só pede com `enabled` (quem mostra o consumo está montado)
+ * e para com a aba do navegador em segundo plano; o daemon mede no pedido.
+ */
+export function useResourceUsage(enabled: boolean) {
+  return useQuery({
+    queryKey: ["resource-usage"],
+    queryFn: () => api.resourceUsage(),
+    enabled,
+    refetchInterval: enabled ? USAGE_INTERVAL : false,
+    refetchIntervalInBackground: false,
+    staleTime: USAGE_INTERVAL / 2,
+    retry: false,
+  });
+}
+
+/** Memória e CPU em texto (`["1,2 GB", "CPU 35%"]`); sem CPU medida, só a memória. */
+export function usageParts(t: TFunction, usage: ProcessUsage | undefined): string[] {
+  if (!usage || usage.rss_bytes == null) return [];
+  const parts = [bytes(usage.rss_bytes)];
+  if (usage.cpu_percent != null) parts.push(t("services.cpu", { value: percent(usage.cpu_percent) }));
+  return parts;
+}
+
+/** Tem processo no daemon (o que o daemon embutido leva junto ao fechar). */
+export const hasProcess = (status: ServiceStatus) =>
+  status === "preparing" || status === "starting" || status === "running" || status === "ready" || status === "stopping";
+
+/** Rodando de fato: `ready` é `running` com a saúde respondendo. */
+export const isUp = (status: ServiceStatus) => status === "running" || status === "ready";
+
+/**
+ * O que cada botão permite em cada estado; nos intermediários só sobra o que faz sentido. Preparando
+ * é processo vivo: dá para parar e reiniciar. Rodar só a preparação pede um serviço parado.
+ */
+export function serviceControls(status: ServiceStatus) {
+  const idle = status === "stopped" || status === "exited";
+  return {
+    start: idle,
+    stop: status === "preparing" || status === "starting" || isUp(status),
+    restart: status === "preparing" || isUp(status) || status === "exited",
+    prepare: idle,
+  };
+}
+
+/** Cor do ponto de cada estado (tokens do tema), na janela Serviços e no mural ao vivo. */
+export const SERVICE_DOT: Record<ServiceStatus, string> = {
+  stopped: "bg-queued",
+  preparing: "bg-preparing motion-safe:animate-pulse",
+  starting: "bg-cancelled motion-safe:animate-pulse",
+  running: "bg-running",
+  ready: "bg-completed",
+  stopping: "bg-cancelled motion-safe:animate-pulse",
+  exited: "bg-failed",
+};
+
+/** Onde a janela Serviços guarda o serviço escolhido. */
+export const SELECTED_SERVICE_KEY = "av.services.selected";
+const SELECT_EVENT = "av:service-select";
+
+/** Escolhe o serviço na janela Serviços a partir de outra tela (o mural), esteja ela aberta ou não. */
+export function selectService(id: string) {
+  try {
+    // Fechada, a janela lê a escolha daqui ao abrir.
+    localStorage.setItem(SELECTED_SERVICE_KEY, JSON.stringify(id));
+  } catch {
+    // Armazenamento indisponível: vale só o aviso para a janela aberta.
+  }
+  window.dispatchEvent(new CustomEvent<string>(SELECT_EVENT, { detail: id }));
+}
+
+/** A janela Serviços aberta segue as escolhas feitas por `selectService`. */
+export function onServiceSelected(listener: (id: string) => void) {
+  const handle = (event: Event) => listener((event as CustomEvent<string>).detail);
+  window.addEventListener(SELECT_EVENT, handle);
+  return () => window.removeEventListener(SELECT_EVENT, handle);
+}
+
+/** Endereço que a porta anunciada abre no navegador do sistema. */
+export const portUrl = (port: number) => `http://localhost:${port}`;
+
+/** Sugestões dos perfis de linguagem para um projeto (o daemon lê os arquivos de build). */
+export function useServiceSuggestions(projectId: string | null) {
+  return useQuery({
+    // Fora de SERVICES_KEY: os avisos de estado do WebSocket não releem os arquivos do projeto.
+    queryKey: [...SUGGESTIONS_KEY, projectId],
+    queryFn: () => api.serviceSuggestions(projectId!),
+    enabled: !!projectId,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** Perfis de linguagem (padrões de stack trace); não mudam enquanto o daemon roda. */
+export function useServiceProfiles() {
+  return useQuery({ queryKey: ["service-profiles"], queryFn: () => api.serviceProfiles(), staleTime: Infinity, retry: false });
+}
+
+/** Uma execução diferente (start ou restart) pede um WebSocket novo: o log recomeça vazio. */
+export const runKey = (service: Pick<Service, "id" | "started_at">) => `${service.id}:${service.started_at ?? ""}`;
+
+function put(qc: QueryClient, service: Service) {
+  qc.setQueryData<Service[]>(SERVICES_KEY, (list) =>
+    list?.some((s) => s.id === service.id)
+      ? list.map((s) => (s.id === service.id ? service : s))
+      : list && [...list, service]);
+}
+
+function useServiceMutation<V>(fn: (vars: V) => Promise<Service | void>, mutationKey?: readonly unknown[]) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey,
+    mutationFn: fn,
+    onSuccess: (service) => {
+      if (service) put(qc, service);
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: SUGGESTIONS_KEY });
+      return qc.invalidateQueries({ queryKey: SERVICES_KEY });
+    },
+  });
+}
+
+export const useCreateService = () =>
+  useServiceMutation(({ projectId, input }: { projectId: string; input: ServiceInput }) => api.createService(projectId, input));
+
+export const useUpdateService = () =>
+  useServiceMutation(({ id, input }: { id: string; input: ServiceInput }) => api.updateService(id, input));
+
+export function useDeleteService() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteService(id),
+    onSuccess: (_, id) => qc.setQueryData<Service[]>(SERVICES_KEY, (list) => list?.filter((s) => s.id !== id)),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: SUGGESTIONS_KEY });
+      return qc.invalidateQueries({ queryKey: SERVICES_KEY });
+    },
+  });
+}
+
+export type ServiceAction = "start" | "stop" | "restart" | "prepare";
+
+const RUN: Record<ServiceAction, (id: string) => Promise<Service>> = {
+  start: (id) => api.startService(id),
+  stop: (id) => api.stopService(id),
+  restart: (id) => api.restartService(id),
+  prepare: (id) => api.prepareService(id),
+};
+
+const ACTION_KEY = ["service-action"] as const;
+
+export const useServiceAction = () =>
+  useServiceMutation(({ id, action }: { id: string; action: ServiceAction }) => RUN[action](id), ACTION_KEY);
+
+/** Pedidos em andamento por serviço (de qualquer componente): o stop pode levar segundos. */
+export function usePendingServiceActions(): Record<string, ServiceAction> {
+  const pending = useMutationState({
+    filters: { mutationKey: ACTION_KEY, status: "pending" },
+    select: (m) => m.state.variables as { id: string; action: ServiceAction } | undefined,
+  });
+  return Object.fromEntries(pending.flatMap((v) => (v ? [[v.id, v.action]] : [])));
+}

@@ -3,6 +3,9 @@
 //!
 //! O daemon é dono do processo. Clientes se conectam por WebSocket, recebem o scrollback
 //! e depois a saída ao vivo; desconectar não encerra o terminal.
+//!
+//! [`Pty`] (processo, leitor, scrollback e `attach`) é a parte comum com os serviços
+//! (`crate::service`); o resto do arquivo é só do terminal interativo.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -57,15 +60,18 @@ struct Output {
     tx: broadcast::Sender<Chunk>,
 }
 
-pub struct Terminal {
-    id: Uuid,
-    agent: Option<AgentKind>,
-    cwd: String,
-    session_id: Option<String>,
+/// Quem olha a saída de um [`Pty`] enquanto ela chega (ver [`Pty::spawn_observed`]).
+pub type Observer = Box<dyn FnMut(&[u8]) + Send>;
+
+/// Processo num PTY com o leitor e o scrollback: a peça comum dos terminais e dos serviços
+/// (`crate::service`). Cada `Pty` é uma execução; o scrollback nasce vazio e acaba com ela.
+pub struct Pty {
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Mutex<Box<dyn Write + Send>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     output: Mutex<Output>,
+    /// O `portable-pty` chama `setsid` no filho: o PID é também o do grupo de processos e da sessão.
+    pid: Option<u32>,
 }
 
 /// O que um cliente recebe ao se conectar: tudo que já saiu e, se ainda roda, a saída nova.
@@ -74,15 +80,91 @@ pub enum Attach {
     Exited(Vec<u8>, i32),
 }
 
-impl Terminal {
-    pub fn info(&self) -> TerminalInfo {
-        TerminalInfo {
-            id: self.id,
-            agent: self.agent,
-            cwd: self.cwd.clone(),
-            session_id: self.session_id.clone(),
-            exit_code: self.output.lock().unwrap().exit_code,
+impl Pty {
+    /// Abre o PTY e roda `cmd`. `on_exit` roda (numa thread própria) depois de a saída final entrar no
+    /// scrollback e de os clientes receberem [`Chunk::Exit`]. `label` só nomeia as threads.
+    pub fn spawn(
+        cmd: CommandBuilder,
+        cols: u16,
+        rows: u16,
+        label: &str,
+        on_exit: impl FnOnce(i32) + Send + 'static,
+    ) -> anyhow::Result<Arc<Pty>> {
+        Self::spawn_observed(cmd, cols, rows, label, on_exit, None)
+    }
+
+    /// Como [`Pty::spawn`], com `observe` recebendo cada pedaço da saída na thread do leitor, antes de
+    /// ele entrar no scrollback e fora do lock (os serviços procuram a porta assim). Precisa ser
+    /// rápido: o leitor espera por ele.
+    pub fn spawn_observed(
+        cmd: CommandBuilder,
+        cols: u16,
+        rows: u16,
+        label: &str,
+        on_exit: impl FnOnce(i32) + Send + 'static,
+        mut observe: Option<Observer>,
+    ) -> anyhow::Result<Arc<Pty>> {
+        let pair = native_pty_system().openpty(size(cols, rows))?;
+        let mut child = pair.slave.spawn_command(cmd)?;
+        // Sem o slave aberto aqui, o leitor recebe EOF quando o processo sai.
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader()?;
+        let writer = pair.master.take_writer()?;
+
+        let pty = Arc::new(Pty {
+            pid: child.process_id(),
+            killer: Mutex::new(child.clone_killer()),
+            master: Mutex::new(pair.master),
+            writer: Mutex::new(writer),
+            output: Mutex::new(Output {
+                scrollback: Vec::new(),
+                exit_code: None,
+                tx: broadcast::channel(1024).0,
+            }),
+        });
+
+        let reading = {
+            let pty = pty.clone();
+            std::thread::Builder::new()
+                .name(format!("pty-read-{label}"))
+                .spawn(move || {
+                    let mut buf = [0u8; 16 * 1024];
+                    loop {
+                        let n = match reader.read(&mut buf) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => n,
+                        };
+                        if let Some(observe) = observe.as_mut() {
+                            observe(&buf[..n]);
+                        }
+                        let mut out = pty.output.lock().unwrap();
+                        out.scrollback.extend_from_slice(&buf[..n]);
+                        if out.scrollback.len() > SCROLLBACK_MAX {
+                            let excess = out.scrollback.len() - SCROLLBACK_KEEP;
+                            out.scrollback.drain(..excess);
+                        }
+                        let _ = out.tx.send(Chunk::Data(Bytes::copy_from_slice(&buf[..n])));
+                    }
+                })?
+        };
+
+        {
+            let pty = pty.clone();
+            std::thread::Builder::new()
+                .name(format!("pty-wait-{label}"))
+                .spawn(move || {
+                    let code = child.wait().map(|s| s.exit_code() as i32).unwrap_or(-1);
+                    // A saída final precisa estar no scrollback antes de anunciar o fim.
+                    let _ = reading.join();
+                    {
+                        let mut out = pty.output.lock().unwrap();
+                        out.exit_code = Some(code);
+                        let _ = out.tx.send(Chunk::Exit(code));
+                    }
+                    on_exit(code);
+                })?;
         }
+        Ok(pty)
     }
 
     pub fn attach(&self) -> Attach {
@@ -104,10 +186,48 @@ impl Terminal {
         self.master.lock().unwrap().resize(size(cols, rows))
     }
 
-    fn kill(&self) {
-        if self.output.lock().unwrap().exit_code.is_none() {
+    pub fn exit_code(&self) -> Option<i32> {
+        self.output.lock().unwrap().exit_code
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
+    }
+
+    /// Encerra só o processo direto (o terminal). Os serviços param pelo grupo (`crate::service`).
+    pub fn kill(&self) {
+        if self.exit_code().is_none() {
             let _ = self.killer.lock().unwrap().kill();
         }
+    }
+}
+
+pub struct Terminal {
+    id: Uuid,
+    agent: Option<AgentKind>,
+    cwd: String,
+    session_id: Option<String>,
+    pty: Arc<Pty>,
+}
+
+impl Terminal {
+    pub fn info(&self) -> TerminalInfo {
+        TerminalInfo {
+            id: self.id,
+            agent: self.agent,
+            cwd: self.cwd.clone(),
+            session_id: self.session_id.clone(),
+            exit_code: self.pty.exit_code(),
+        }
+    }
+
+    pub fn pty(&self) -> Arc<Pty> {
+        self.pty.clone()
+    }
+
+    #[cfg(test)]
+    fn attach(&self) -> Attach {
+        self.pty.attach()
     }
 }
 
@@ -138,7 +258,7 @@ impl Terminals {
         let Some(term) = self.inner.lock().unwrap().remove(&id) else {
             return false;
         };
-        term.kill();
+        term.pty.kill();
         true
     }
 
@@ -167,66 +287,15 @@ impl Terminals {
             cmd.env("CLAUDE_CONFIG_DIR", dir);
         }
 
-        let pair = native_pty_system().openpty(size(spec.cols, spec.rows))?;
-        let mut child = pair.slave.spawn_command(cmd)?;
-        // Sem o slave aberto aqui, o leitor recebe EOF quando o processo sai.
-        drop(pair.slave);
-        let mut reader = pair.master.try_clone_reader()?;
-        let writer = pair.master.take_writer()?;
-
+        let id = Uuid::new_v4();
+        let pty = Pty::spawn(cmd, spec.cols, spec.rows, &id.to_string(), |_| {})?;
         let term = Arc::new(Terminal {
-            id: Uuid::new_v4(),
+            id,
             agent: spec.agent,
             cwd: spec.cwd,
             session_id,
-            killer: Mutex::new(child.clone_killer()),
-            master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
-            output: Mutex::new(Output {
-                scrollback: Vec::new(),
-                exit_code: None,
-                tx: broadcast::channel(1024).0,
-            }),
+            pty,
         });
-
-        let reading = {
-            let term = term.clone();
-            std::thread::Builder::new()
-                .name(format!("pty-read-{}", term.id))
-                .spawn(move || {
-                    let mut buf = [0u8; 16 * 1024];
-                    loop {
-                        let n = match reader.read(&mut buf) {
-                            Ok(0) | Err(_) => break,
-                            Ok(n) => n,
-                        };
-                        let mut out = term.output.lock().unwrap();
-                        out.scrollback.extend_from_slice(&buf[..n]);
-                        if out.scrollback.len() > SCROLLBACK_MAX {
-                            let excess = out.scrollback.len() - SCROLLBACK_KEEP;
-                            out.scrollback.drain(..excess);
-                        }
-                        let _ = out.tx.send(Chunk::Data(Bytes::copy_from_slice(&buf[..n])));
-                    }
-                })
-                .map_err(anyhow::Error::from)?
-        };
-
-        {
-            let term = term.clone();
-            std::thread::Builder::new()
-                .name(format!("pty-wait-{}", term.id))
-                .spawn(move || {
-                    let code = child.wait().map(|s| s.exit_code() as i32).unwrap_or(-1);
-                    // A saída final precisa estar no scrollback antes de anunciar o fim.
-                    let _ = reading.join();
-                    let mut out = term.output.lock().unwrap();
-                    out.exit_code = Some(code);
-                    let _ = out.tx.send(Chunk::Exit(code));
-                })
-                .map_err(anyhow::Error::from)?;
-        }
-
         let info = term.info();
         self.inner.lock().unwrap().insert(term.id, term);
         Ok(info)

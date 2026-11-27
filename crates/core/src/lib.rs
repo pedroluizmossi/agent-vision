@@ -15,6 +15,7 @@ pub mod integrations;
 pub mod manager;
 pub mod model;
 pub mod orchestration;
+pub mod service_profiles;
 pub mod session_stats;
 pub mod sessions;
 pub mod statusline;

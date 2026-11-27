@@ -1,8 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { FolderIcon, GitBranchIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
+import { FolderIcon, FolderOpenIcon, GitBranchIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { isTerminal } from "@/api";
 import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
 import { useGithubStatus } from "@/lib/github-status";
@@ -24,12 +24,20 @@ import { ProjectCommits } from "./ProjectCommits";
 import { ProjectHealth } from "./ProjectHealth";
 import { ProjectCodeIndex } from "./ProjectCodeIndex";
 import { RepoStatusSummary } from "./RepoStatusSummary";
+import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "./TaskFiles";
 
-/** Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. */
+/**
+ * Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. Os arquivos
+ * do projeto abrem no editor ao lado (o mesmo workspace `project:<id>` das sessões locais); é aqui que
+ * o link de stack trace da janela Serviços abre o arquivo.
+ */
 export function ProjectView({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   const projects = useProjects().data ?? [];
   const project = projects.find((p) => p.id === projectId);
+  const files = useProjectFiles(project);
+  const { workspace: { filesOpen }, update } = files;
+  const filesTrigger = useRef<HTMLButtonElement>(null);
   const git = useProjectGit(project?.id).data;
   const repoStatus = useGithubStatus().data?.find(({ project }) => project.id === projectId);
   const counts = useBoardCounts({ project: projectId, period: "all" }, !!project).data;
@@ -51,7 +59,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const projectTemplates = templates.filter((tpl) => tpl.project_id === projectId);
 
   if (!project) return <p className="text-muted-fg p-8 text-sm">{t("projectView.notFound")}</p>;
-  return (
+  const overview = (
     <section className="flex min-h-0 flex-col gap-6 overflow-y-auto px-4 py-6 md:px-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -63,6 +71,14 @@ export function ProjectView({ projectId }: { projectId: string }) {
           {repoStatus && <div className="mt-2"><RepoStatusSummary repo={repoStatus} /></div>}
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            ref={filesTrigger}
+            aria-expanded={filesOpen}
+            aria-controls="task-files"
+            onClick={() => update((state) => ({ ...state, filesOpen: !state.filesOpen }))}
+          >
+            <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
+          </Button>
           <PauseProjectButton project={project} />
           <StopAllButton project={{ id: projectId, name: project.name }} active={active.filter((t) => !t.parent_id).length} />
           <OpenInEditor target={{ project: projectId }} />
@@ -144,6 +160,23 @@ export function ProjectView({ projectId }: { projectId: string }) {
         </section>
       </div>
     </section>
+  );
+  return (
+    <div className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
+      <FilesSplit
+        open={filesOpen}
+        main={<EditorSplit files={files}>{overview}</EditorSplit>}
+        files={
+          <FilesPanel
+            files={files}
+            onClose={() => {
+              update((state) => ({ ...state, filesOpen: false }));
+              filesTrigger.current?.focus();
+            }}
+          />
+        }
+      />
+    </div>
   );
 }
 

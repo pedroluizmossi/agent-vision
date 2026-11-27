@@ -2599,3 +2599,110 @@ async fn botao_do_statusline_so_mexe_em_conta_conhecida() {
     let accounts = mgr.set_claude_statusline("claude-work", false).unwrap();
     assert_eq!(state(&accounts, "claude-work"), StatuslineState::None);
 }
+
+#[tokio::test]
+async fn servicos_sao_validados_avisam_o_barramento_e_somem_com_o_projeto() {
+    let mgr = manager(fake_claude("true"));
+    let dir = plain_dir();
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    let input = av_core::ServiceInput {
+        name: "  API ".into(),
+        command: " mvn spring-boot:run ".into(),
+        cwd: "./api/".into(),
+        env: [("SPRING_PROFILES_ACTIVE".to_owned(), "dev".to_owned())].into(),
+        env_file: Some(" .env ".into()),
+        health_url: Some(" ".into()),
+        prepare: Some(av_core::ServicePrepare { command: " mvn -q generate-sources ".into(), cwd: "./".into(), every_start: true }),
+    };
+    let mut rx = mgr.subscribe();
+    let service = mgr.create_service(project.id, input.clone()).unwrap();
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::ServicesChanged));
+    assert_eq!(service.project_id, project.id);
+    assert_eq!(
+        (service.input.name.as_str(), service.input.command.as_str(), service.input.cwd.as_str()),
+        ("API", "mvn spring-boot:run", "api")
+    );
+    assert_eq!(service.input.env_file.as_deref(), Some(".env"));
+    assert_eq!(service.input.health_url, None);
+    assert_eq!(
+        service.input.prepare,
+        Some(av_core::ServicePrepare { command: "mvn -q generate-sources".into(), cwd: String::new(), every_start: true })
+    );
+    assert_eq!(mgr.services(Some(project.id)).unwrap(), vec![service.clone()]);
+    assert_eq!(mgr.service(service.id).unwrap(), service);
+
+    // Nome repetido no mesmo projeto (sem diferenciar maiúsculas) é conflito.
+    assert!(matches!(
+        mgr.create_service(project.id, av_core::ServiceInput { name: "api".into(), ..input.clone() }),
+        Err(av_core::ManagerError::Conflict(_))
+    ));
+    let invalid = [
+        av_core::ServiceInput { name: " ".into(), ..input.clone() },
+        av_core::ServiceInput { name: "x".into(), command: "  ".into(), ..input.clone() },
+        av_core::ServiceInput { name: "x".into(), cwd: "../fora".into(), ..input.clone() },
+        av_core::ServiceInput { name: "x".into(), cwd: "/tmp".into(), ..input.clone() },
+        av_core::ServiceInput { name: "x".into(), env_file: Some("a/../../.env".into()), ..input.clone() },
+        av_core::ServiceInput { name: "x".into(), env: [("A-B".to_owned(), "1".to_owned())].into(), ..input.clone() },
+        av_core::ServiceInput { name: "x".into(), health_url: Some("localhost:8080".into()), ..input.clone() },
+        av_core::ServiceInput { name: "x".into(), health_url: Some("http://exemplo.com/health".into()), ..input.clone() },
+        av_core::ServiceInput { name: "x".into(), health_url: Some("http://user@localhost/".into()), ..input.clone() },
+    ];
+    for bad in invalid {
+        assert!(matches!(mgr.create_service(project.id, bad), Err(av_core::ManagerError::Invalid(_))));
+    }
+    assert!(matches!(
+        mgr.create_service(Uuid::new_v4(), input.clone()),
+        Err(av_core::ManagerError::ProjectNotFound(_))
+    ));
+
+    let edited = mgr
+        .update_service(service.id, av_core::ServiceInput { cwd: String::new(), env_file: None, ..input.clone() })
+        .unwrap();
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::ServicesChanged));
+    assert_eq!((edited.created_at, edited.input.cwd.as_str()), (service.created_at, ""));
+    assert!(matches!(
+        mgr.update_service(Uuid::new_v4(), input.clone()),
+        Err(av_core::ManagerError::ServiceNotFound(_))
+    ));
+    mgr.delete_service(service.id).unwrap();
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::ServicesChanged));
+    assert!(matches!(mgr.delete_service(service.id), Err(av_core::ManagerError::ServiceNotFound(_))));
+
+    // Remover o projeto apaga os serviços dele e avisa.
+    let other = mgr.create_service(project.id, input).unwrap();
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::ServicesChanged));
+    mgr.remove_project(project.id).unwrap();
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::ProjectsChanged));
+    assert!(matches!(rx.recv().await.unwrap(), BusMessage::ServicesChanged));
+    assert!(matches!(mgr.service(other.id), Err(av_core::ManagerError::ServiceNotFound(_))));
+    assert!(mgr.services(None).unwrap().is_empty());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn sugestoes_de_servico_omitem_o_que_ja_esta_cadastrado() {
+    let mgr = manager(fake_claude("true"));
+    let dir = plain_dir();
+    std::fs::create_dir_all(dir.join("api")).unwrap();
+    std::fs::write(
+        dir.join("api/pom.xml"),
+        "<project><artifactId>api</artifactId><dependencies><dependency><artifactId>spring-boot-starter-actuator\
+         </artifactId></dependency></dependencies><build><plugins><plugin><artifactId>spring-boot-maven-plugin\
+         </artifactId></plugin></plugins></build></project>",
+    )
+    .unwrap();
+    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
+    let suggestions = mgr.service_suggestions(project.id).unwrap();
+    assert_eq!(suggestions.len(), 1);
+    let suggestion = &suggestions[0];
+    assert_eq!((suggestion.input.command.as_str(), suggestion.input.cwd.as_str()), ("mvn spring-boot:run", "api"));
+    assert_eq!((suggestion.profile.as_str(), suggestion.source.as_str()), ("java-spring", "api/pom.xml"));
+    // Sugestão não salva nada.
+    assert!(mgr.services(Some(project.id)).unwrap().is_empty());
+    // Cadastrada (com a URL de saúde local sugerida), some das sugestões.
+    let saved = mgr.create_service(project.id, suggestion.input.clone()).unwrap();
+    assert_eq!(saved.input.health_url.as_deref(), Some("http://localhost:8080/actuator/health"));
+    assert!(mgr.service_suggestions(project.id).unwrap().is_empty());
+    assert!(matches!(mgr.service_suggestions(Uuid::new_v4()), Err(av_core::ManagerError::ProjectNotFound(_))));
+    std::fs::remove_dir_all(dir).ok();
+}

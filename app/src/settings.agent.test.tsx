@@ -27,6 +27,7 @@ function setupDaemon() {
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
     { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
   ]);
+  vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -237,17 +238,48 @@ test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("sand"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Dusk" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("dusk"));
+  // Vidro e Vidro 3D: superfícies translúcidas sobre um papel de parede de gradientes.
+  for (const [name, id] of [["Glass", "glass"], ["Glass 3D", "glass3d"]]) {
+    fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name }));
+    await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe(id));
+  }
   // Temas criados pelos agents: Oliva (Codex), Orquídea (Oh My Pi) e Argila (Claude).
   for (const [name, id] of [["Olive", "olive"], ["Orchid", "orchid"], ["Clay", "clay"]]) {
     fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name }));
     await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe(id));
   }
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Anime" }));
+  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("anime"));
   expect(root.getAttribute("data-av-accent-blocks")).toBe("off");
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Tint blocks" })).getByRole("radio", { name: "Strong" }));
   await waitFor(() => expect(root.getAttribute("data-av-accent-blocks")).toBe("strong"));
   fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("graphite"));
   expect(localStorage.getItem("av.settings")).toBeNull();
+});
+
+test("o tema Anime é selecionável pelo agent e continua no modo escuro ao reabrir", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", theme: "dark" }));
+  const app = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+
+  expect(dialog.getByRole("radio", { name: "Anime" }).getAttribute("aria-checked")).toBe("false");
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Tema", action: "setValue", args: ["Anime"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  expect(dialog.getByRole("radio", { name: "Anime" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  expect(loadUserSettings()).toMatchObject({ preset: "anime", theme: "dark" });
+
+  app.unmount();
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  expect(document.documentElement.getAttribute("data-av-preset")).toBe("anime");
+  expect(document.documentElement.getAttribute("data-av-theme")).toBe("dark");
 });
 
 test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", async () => {
@@ -298,6 +330,11 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     ],
     editor: { command: "code", path: null },
   });
+  const usage = vi.spyOn(api, "resourceUsage").mockResolvedValue({
+    daemon: { rss_bytes: 130_000_000, cpu_percent: 0.4 },
+    services: {},
+    sampled_at: "2026-11-24T05:10:00Z",
+  });
   const version = vi.spyOn(api, "agentVersion")
     .mockResolvedValueOnce({ version: "2.1.0 (Claude Code)" })
     .mockRejectedValue(new Error("travou"));
@@ -306,6 +343,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
   // Só consulta o daemon quando a aba abre.
   expect(system).not.toHaveBeenCalled();
+  expect(usage).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
 
   const value = async (label: string) =>
@@ -325,6 +363,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Clientes conectados")).toBe("2");
   expect(await value("Atualizações perdidas")).toBe("0");
   expect(await value("Tamanho do banco")).toBe("3 MB");
+  expect((await value("Memória e CPU"))?.replace(/\s/g, " ")).toBe("130 MB · CPU 0,4%");
 
   // As integrações dizem se estão instaladas, a versão e se há login.
   const list = await within(dialog).findByRole("list", { name: "Ferramentas das integrações" });
@@ -427,4 +466,73 @@ test("contagem no título da janela segue a preferência", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   renderApp();
   await waitFor(() => expect(document.title).toBe("(2 ▶) agent-vision"));
+});
+
+test("efeitos do terminal: liga vários, muda a ordem e o personalizado mostra o código", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  const effects = within(dialog.getByRole("group", { name: "Efeitos do terminal" }));
+  expect(dialog.queryByRole("textbox", { name: "Código do shader (GLSL)" })).toBeNull();
+  fireEvent.click(effects.getByRole("checkbox", { name: "CRT" }));
+  fireEvent.click(effects.getByRole("checkbox", { name: "Brilho" }));
+  // CRT foi ligado primeiro; subir o Brilho põe ele antes na cadeia.
+  expect((effects.getByRole("button", { name: "Subir CRT" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(effects.getByRole("button", { name: "Subir Brilho" }));
+  fireEvent.click(effects.getByRole("checkbox", { name: "Personalizado" }));
+  const code = await dialog.findByRole("textbox", { name: "Código do shader (GLSL)" });
+  fireEvent.click(dialog.getByRole("button", { name: "Começar pelo exemplo CRT" }));
+  expect((code as HTMLTextAreaElement).value).toContain("void mainImage");
+  fireEvent.change(code, { target: { value: "void mainImage(out vec4 c, in vec2 f) { c = texture(iChannel0, f / iResolution.xy); }" } });
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Terminal ocupa a área inteira" })).getByRole("radio", { name: "Ligado" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  await waitFor(() => expect(loadUserSettings().terminalEffects).toEqual(["glow", "crt", "custom"]));
+  expect(loadUserSettings().terminalFullBleed).toBe(true);
+  expect(loadUserSettings().terminalShaderCode).toContain("iChannel0");
+});
+
+test("efeitos do terminal: o formato antigo vira lista e código grande demais volta ao padrão", () => {
+  localStorage.setItem("av.settings", JSON.stringify({ terminalShader: "crt", terminalShaderCode: "x".repeat(20_001) }));
+  expect(loadUserSettings().terminalEffects).toEqual(["crt"]);
+  expect(loadUserSettings().terminalShaderCode).toBe("");
+  localStorage.setItem("av.settings", JSON.stringify({ terminalShader: "none", terminalFullBleed: "sim" }));
+  expect(loadUserSettings().terminalEffects).toEqual([]);
+  expect(loadUserSettings().terminalFullBleed).toBe(false);
+});
+
+test("logs dos serviços: colorir (ligado por padrão) e compacto (desligado) na aba Aparência", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Colorir os logs dos serviços" })).getByRole("radio", { name: "Desligado" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Logs dos serviços compactos" })).getByRole("radio", { name: "Ligado" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  await waitFor(() => expect(loadUserSettings()).toMatchObject({ serviceLogColors: false, serviceLogCompact: true }));
+});
+
+test("consumo dos serviços: ligado por padrão, desligado na aba Aparência e validado na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().serviceUsage).toBe(true);
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Mostrar o consumo dos serviços" })).getByRole("radio", { name: "Desligado" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  await waitFor(() => expect(loadUserSettings().serviceUsage).toBe(false));
+  localStorage.setItem("av.settings", JSON.stringify({ serviceUsage: "não" }));
+  expect(loadUserSettings().serviceUsage).toBe(true);
+});
+
+test("logs dos serviços: valor inválido guardado volta ao padrão", () => {
+  localStorage.setItem("av.settings", JSON.stringify({ serviceLogColors: "sim", serviceLogCompact: 1 }));
+  expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });
 });

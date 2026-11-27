@@ -1,6 +1,6 @@
 // Editor de código (Monaco, o editor do VS Code). Carregado sob demanda: o pacote é grande e só
 // entra quando o usuário abre um arquivo. Os testes trocam este módulo por um campo de texto.
-import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import * as monaco from "monaco-editor";
 import { DiffEditor, Editor, loader } from "@monaco-editor/react";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
@@ -156,10 +156,22 @@ function addAskAction(editor: monaco.editor.IStandaloneCodeEditor, ask: { curren
   });
 }
 
-export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask, ref }: Common & { value: string }) {
+export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask, goto, ref }: Common & {
+  value: string;
+  /** Linha a mostrar e onde pôr o cursor (link de stack trace); `at` repete o pedido para a mesma linha. */
+  goto?: { line: number; at: number };
+}) {
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const [mounted, setMounted] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const save = useLatest(onSave);
   const asking = useLatest(ask);
+  useEffect(() => {
+    if (!mounted || !goto) return;
+    const line = Math.min(goto.line, mounted.getModel()?.getLineCount() ?? goto.line);
+    mounted.revealLineInCenter(line);
+    mounted.setPosition({ lineNumber: line, column: 1 });
+    mounted.focus();
+  }, [mounted, goto?.line, goto?.at]);
   useImperativeHandle(ref, () => ({
     selectedLines: () => selectionOf(editor.current),
     snippet: () => snippetOf(editor.current),
@@ -178,6 +190,7 @@ export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask,
         editor.current = instance;
         instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save.current());
         addAskAction(instance, asking);
+        setMounted(instance);
       }}
     />
   );

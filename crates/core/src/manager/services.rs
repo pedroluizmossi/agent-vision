@@ -1,0 +1,244 @@
+//! Configurações da janela Serviços: comandos que o usuário cadastra por projeto para o daemon rodar
+//! (por exemplo `mvn spring-boot:run`).
+//!
+//! # Regras
+//!
+//! - Só a configuração ([`ServiceConfig`]) mora aqui e no banco (tabela `services`). Rodar, parar e o
+//!   estado de execução são do daemon (`crates/daemon/src/service.rs`); depois de reiniciar o daemon,
+//!   todo serviço volta parado.
+//! - A configuração sempre vem do usuário pela API. Os arquivos do repositório só geram sugestões
+//!   ([`Manager::service_suggestions`], pelos perfis de `crate::service_profiles`), que nada salvam:
+//!   o usuário revisa e salva pelo diálogo.
+//! - Validação: nome (1 a 60 caracteres, único no projeto sem diferenciar maiúsculas) e comando não
+//!   vazios; o projeto existe; `cwd` e `env_file` são relativos à pasta do projeto, sem `..` nem caminho
+//!   absoluto (o daemon ainda confere, já canonicalizado, que não escapam da pasta); nomes de variável
+//!   no formato `[A-Za-z_][A-Za-z0-9_]*`; `health_url`, se houver, é `http(s)://` com host local
+//!   (`service_profiles::local_health_url`; o daemon confere de novo antes de cada consulta).
+//! - Preparação (`prepare`, o "Before launch" do IntelliJ): comando sem `\0` e pasta com as mesmas
+//!   regras do `cwd`; comando vazio apaga a preparação. Linhas gravadas antes dela existir leem sem
+//!   preparação (`#[serde(default)]`). Quem roda é o daemon.
+//! - Tudo o que depende da linguagem (sugestões, porta no log, stack trace, URL de saúde sugerida)
+//!   fica nos perfis de `crate::service_profiles`; este arquivo e o daemon são genéricos.
+//! - O projeto de um serviço não muda depois de criado. Remover o projeto apaga os serviços dele
+//!   (`Store::delete_project`).
+//! - Toda mudança publica [`BusMessage::ServicesChanged`]; o daemon usa
+//!   [`Manager::notify_services_changed`] para avisar das mudanças de estado de execução.
+
+use std::path::{Component, Path};
+
+use chrono::Utc;
+use uuid::Uuid;
+
+use crate::model::{BusMessage, ServiceConfig, ServiceInput, ServicePrepare};
+use crate::service_profiles::{self, ServiceSuggestion};
+
+use super::{Manager, ManagerError, Result};
+
+impl Manager {
+    /// Serviços de um projeto, por nome; com `None`, de todos os projetos.
+    pub fn services(&self, project_id: Option<Uuid>) -> Result<Vec<ServiceConfig>> {
+        if let Some(id) = project_id {
+            self.project_path(id)?;
+        }
+        Ok(self.inner.store.list_services(project_id)?)
+    }
+
+    pub fn service(&self, id: Uuid) -> Result<ServiceConfig> {
+        self.inner.store.get_service(id)?.ok_or(ManagerError::ServiceNotFound(id))
+    }
+
+    pub fn create_service(&self, project_id: Uuid, input: ServiceInput) -> Result<ServiceConfig> {
+        self.project_path(project_id)?;
+        let now = Utc::now();
+        self.store_service(ServiceConfig {
+            id: Uuid::new_v4(),
+            project_id,
+            input: normalize_service(input)?,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    /// Substitui o que o usuário edita; o projeto e a data de criação ficam.
+    pub fn update_service(&self, id: Uuid, input: ServiceInput) -> Result<ServiceConfig> {
+        let existing = self.service(id)?;
+        self.store_service(ServiceConfig {
+            input: normalize_service(input)?,
+            updated_at: Utc::now(),
+            ..existing
+        })
+    }
+
+    pub fn delete_service(&self, id: Uuid) -> Result<()> {
+        if !self.inner.store.delete_service(id)? {
+            return Err(ManagerError::ServiceNotFound(id));
+        }
+        self.publish(BusMessage::ServicesChanged);
+        Ok(())
+    }
+
+    /// Serviços que os perfis de linguagem reconhecem na pasta do projeto, menos os já cadastrados
+    /// (mesmo comando e pasta). Só sugere: nada é salvo nem executado.
+    pub fn service_suggestions(&self, project_id: Uuid) -> Result<Vec<ServiceSuggestion>> {
+        let root = self.project_path(project_id)?;
+        let existing: Vec<(String, String)> = self
+            .inner
+            .store
+            .list_services(Some(project_id))?
+            .into_iter()
+            .map(|s| (s.input.command, s.input.cwd))
+            .collect();
+        Ok(service_profiles::suggestions(&root)
+            .into_iter()
+            .filter(|s| !existing.contains(&(s.input.command.clone(), s.input.cwd.clone())))
+            .collect())
+    }
+
+    /// Arquivo do projeto para um símbolo de stack trace, pelo perfil (caminho relativo ao projeto).
+    /// `None` quando não acha, como numa classe de biblioteca.
+    pub fn resolve_source(&self, project_id: Uuid, profile: &str, symbol: &str, file: &str) -> Result<Option<String>> {
+        let root = self.project_path(project_id)?;
+        Ok(service_profiles::resolve_source(&root, profile, symbol, file))
+    }
+
+    /// Avisa os clientes que o estado de execução de algum serviço mudou (o daemon chama).
+    pub fn notify_services_changed(&self) {
+        self.publish(BusMessage::ServicesChanged);
+    }
+
+    fn store_service(&self, service: ServiceConfig) -> Result<ServiceConfig> {
+        if !self.inner.store.save_service(&service)? {
+            return Err(ManagerError::Conflict(format!(
+                "o projeto já tem um serviço chamado {}",
+                service.input.name
+            )));
+        }
+        self.publish(BusMessage::ServicesChanged);
+        Ok(service)
+    }
+}
+
+fn normalize_service(input: ServiceInput) -> Result<ServiceInput> {
+    let invalid = |msg: &str| Err(ManagerError::Invalid(msg.into()));
+    let name = input.name.trim().to_owned();
+    if name.is_empty() || name.chars().count() > 60 {
+        return invalid("o nome do serviço precisa ter de 1 a 60 caracteres");
+    }
+    let command = input.command.trim().to_owned();
+    if command.is_empty() {
+        return invalid("o serviço precisa de um comando");
+    }
+    if command.contains('\0') {
+        return invalid("o comando tem um caractere inválido");
+    }
+    let cwd = relative_path(&input.cwd, "a pasta do serviço")?;
+    let env_file = match input.env_file.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
+        Some(file) => Some(relative_path(file, "o arquivo de ambiente")?).filter(|f| !f.is_empty()),
+        None => None,
+    };
+    if input.env_file.as_deref().is_some_and(|f| !f.trim().is_empty()) && env_file.is_none() {
+        return invalid("o arquivo de ambiente precisa ser um arquivo dentro do projeto");
+    }
+    for (key, value) in &input.env {
+        if !valid_env_name(key) {
+            return Err(ManagerError::Invalid(format!("nome de variável inválido: {key}")));
+        }
+        if value.contains('\0') {
+            return Err(ManagerError::Invalid(format!("valor inválido na variável {key}")));
+        }
+    }
+    let health_url = match input.health_url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+        Some(url) => Some(service_profiles::local_health_url(url).map_err(ManagerError::Invalid)?),
+        None => None,
+    };
+    // Preparação sem comando é o mesmo que nenhuma (o diálogo manda a seção vazia).
+    let prepare = match input.prepare {
+        Some(prepare) if !prepare.command.trim().is_empty() => {
+            let command = prepare.command.trim().to_owned();
+            if command.contains('\0') {
+                return invalid("o comando de preparação tem um caractere inválido");
+            }
+            let cwd = relative_path(&prepare.cwd, "a pasta da preparação")?;
+            Some(ServicePrepare { command, cwd, every_start: prepare.every_start })
+        }
+        _ => None,
+    };
+    Ok(ServiceInput { name, command, cwd, env: input.env, env_file, health_url, prepare })
+}
+
+/// Caminho relativo à pasta do projeto, normalizado (sem `./` nem barras sobrando). Vazio é a raiz.
+fn relative_path(value: &str, what: &str) -> Result<String> {
+    let path = Path::new(value.trim());
+    if path.is_absolute() {
+        return Err(ManagerError::Invalid(format!("{what} precisa ser relativa ao projeto")));
+    }
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
+            Component::CurDir => {}
+            _ => return Err(ManagerError::Invalid(format!("{what} não pode sair da pasta do projeto"))),
+        }
+    }
+    Ok(parts.join("/"))
+}
+
+fn valid_env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caminho_relativo_normaliza_e_recusa_o_que_sai_do_projeto() {
+        assert_eq!(relative_path("", "x").unwrap(), "");
+        assert_eq!(relative_path(" ./api//sub/ ", "x").unwrap(), "api/sub");
+        assert!(relative_path("/etc", "x").is_err());
+        assert!(relative_path("api/../..", "x").is_err());
+        assert!(relative_path("..", "x").is_err());
+    }
+
+    #[test]
+    fn servico_gravado_antes_da_preparacao_continua_lendo() {
+        // Linha antiga do SQLite, sem `prepare`.
+        let old = r#"{"id":"6f9619ff-8b86-d011-b42d-00c04fc964ff","project_id":"6f9619ff-8b86-d011-b42d-00c04fc964fe",
+            "name":"API","command":"mvn spring-boot:run","cwd":"api","env":{},
+            "created_at":"2026-11-27T10:00:00Z","updated_at":"2026-11-27T10:00:00Z"}"#;
+        let config: ServiceConfig = serde_json::from_str(old).unwrap();
+        assert_eq!((config.input.name.as_str(), &config.input.prepare), ("API", &None));
+        // Sem `every_start`, roda a cada início.
+        let input: ServiceInput =
+            serde_json::from_str(r#"{"name":"x","command":"y","prepare":{"command":"mvn -q generate-sources"}}"#).unwrap();
+        assert_eq!(input.prepare, Some(ServicePrepare { command: "mvn -q generate-sources".into(), cwd: String::new(), every_start: true }));
+        // E quem não tem preparação continua sem o campo no JSON.
+        assert!(!serde_json::to_string(&ServiceInput::default()).unwrap().contains("prepare"));
+    }
+
+    #[test]
+    fn preparacao_normalizada_e_validada() {
+        let base = ServiceInput { name: "API".into(), command: "run".into(), ..ServiceInput::default() };
+        let with = |command: &str, cwd: &str| ServiceInput {
+            prepare: Some(ServicePrepare { command: command.into(), cwd: cwd.into(), every_start: false }),
+            ..base.clone()
+        };
+        let ok = normalize_service(with(" mvn -q generate-sources ", "./gerador/")).unwrap();
+        assert_eq!(
+            ok.prepare,
+            Some(ServicePrepare { command: "mvn -q generate-sources".into(), cwd: "gerador".into(), every_start: false })
+        );
+        assert_eq!(normalize_service(with("  ", "../fora")).unwrap().prepare, None, "comando vazio apaga a preparação");
+        assert!(normalize_service(with("x", "../fora")).is_err());
+        assert!(normalize_service(with("x", "/tmp")).is_err());
+        assert!(normalize_service(with("a\0b", "")).is_err());
+    }
+
+    #[test]
+    fn nomes_de_variavel() {
+        assert!(valid_env_name("JAVA_HOME") && valid_env_name("_x1"));
+        assert!(!valid_env_name("") && !valid_env_name("1A") && !valid_env_name("A-B") && !valid_env_name("A=B"));
+    }
+}

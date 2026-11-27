@@ -61,6 +61,8 @@ test("@ no prompt abre o seletor e insere o arquivo escolhido", async () => {
   );
   fireEvent.click(within(list).getByRole("option", { name: "src/lib/board.ts" }));
   await waitFor(() => expect(field.value).toBe("revise @src/lib/board.ts "));
+  // O foco volta ao campo num requestAnimationFrame; abrir o seletor antes disso o fecharia (CI lento).
+  await waitFor(() => expect(document.activeElement).toBe(field));
 
   // Pelo botão, insere no fim (onde estava o cursor).
   fireEvent.click(dialog.getByRole("button", { name: "Referenciar um arquivo do projeto" }));

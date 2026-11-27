@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import i18n from "@/lib/i18n";
-import { cost, money } from "@/lib/format";
+import { bytes, cost, money, percent } from "@/lib/format";
 
 const plain = (text: string | null) => text?.replace(/ /g, " ");
 
@@ -22,4 +22,18 @@ test("custos usam dois decimais e só abaixo de um centavo ganham mais casas", a
   await i18n.changeLanguage("en");
   expect(cost(0.156)).toBe("$0.16");
   expect(cost(0.004)).toBe("$0.004");
+});
+
+test("memória e CPU seguem o idioma ativo; CPU passa de 100% com vários núcleos", async () => {
+  await i18n.changeLanguage("pt-BR");
+  expect(plain(bytes(1_234_000_000))).toBe("1,2 GB");
+  expect(plain(bytes(130_000_000))).toBe("130 MB");
+  expect(plain(percent(2.46))).toBe("2,5%");
+  expect(plain(percent(35.4))).toBe("35%");
+  expect(plain(percent(150))).toBe("150%");
+  expect(plain(percent(0))).toBe("0%");
+
+  await i18n.changeLanguage("en");
+  expect(bytes(1_234_000_000)).toBe("1.2 GB");
+  expect(percent(2.46)).toBe("2.5%");
 });

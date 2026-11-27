@@ -12,7 +12,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_ite
 use uuid::Uuid;
 
 use crate::estimate::EstimateSample;
-use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, TaskTemplate, ToolUsage};
+use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, ServiceConfig, TaskTemplate, ToolUsage};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
@@ -35,6 +35,8 @@ pub struct StoreFilter {
     pub chat: Option<bool>,
     /// `Some(true)`: só as tarefas sem pai; `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
+    /// Só as tarefas que saíram destes itens: provedor (`github`, `azure_devops`) e ids.
+    pub source: Option<(String, Vec<String>)>,
 }
 
 impl StoreFilter {
@@ -89,6 +91,15 @@ impl StoreFilter {
             Some(true) => sql.push_str(" AND json_extract(data, '$.parent_id') IS NULL"),
             Some(false) => sql.push_str(" AND json_extract(data, '$.parent_id') IS NOT NULL"),
             None => {}
+        }
+        // A mesma expressão do índice `tasks_source`.
+        if let Some((provider, ids)) = &self.source {
+            let marks = vec!["?"; ids.len()].join(", ");
+            sql.push_str(&format!(
+                " AND json_extract(data, '$.source.id') IN ({marks}) AND json_extract(data, '$.source.provider') = ?"
+            ));
+            args.extend(ids.iter().map(|id| Value::from(id.clone())));
+            args.push(provider.clone().into());
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
@@ -234,6 +245,7 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status);
              CREATE INDEX IF NOT EXISTS tasks_cwd ON tasks(json_extract(data, '$.cwd'));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
+             CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
              CREATE TABLE IF NOT EXISTS events (
                  task_id TEXT NOT NULL,
                  seq     INTEGER NOT NULL,
@@ -254,6 +266,13 @@ impl Store {
                  id   TEXT PRIMARY KEY,
                  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
                  data TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS services (
+                 id         TEXT PRIMARY KEY,
+                 project_id TEXT NOT NULL,
+                 name       TEXT NOT NULL COLLATE NOCASE,
+                 data       TEXT NOT NULL,
+                 UNIQUE (project_id, name)
              );
              CREATE TABLE IF NOT EXISTS settings (
                  key  TEXT PRIMARY KEY,
@@ -400,6 +419,12 @@ impl Store {
 
     fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Só para os testes: muda a data de um arquivo de sessão no índice.
+    #[cfg(test)]
+    pub(crate) fn set_session_mtime(&self, id: &str, mtime: i64) {
+        self.conn().execute("UPDATE session_files SET mtime = ?2 WHERE id = ?1", params![id, mtime]).unwrap();
     }
 
     /// Uma conexão de leitura livre (ou a próxima da fila, se todas estiverem ocupadas).
@@ -847,8 +872,57 @@ impl Store {
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
+    /// Apaga o projeto e os serviços dele. Retorna `false` se o projeto não existia.
     pub fn delete_project(&self, id: Uuid) -> anyhow::Result<bool> {
-        Ok(self.conn().execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])? > 0)
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM services WHERE project_id = ?1", [id.to_string()])?;
+        let removed = tx.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;
+        tx.commit()?;
+        Ok(removed > 0)
+    }
+
+    /// Serviços de um projeto (ou de todos, com `None`), por nome.
+    pub fn list_services(&self, project_id: Option<Uuid>) -> anyhow::Result<Vec<ServiceConfig>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT data FROM services WHERE ?1 IS NULL OR project_id = ?1 ORDER BY name COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([project_id.map(|id| id.to_string())], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
+    pub fn get_service(&self, id: Uuid) -> anyhow::Result<Option<ServiceConfig>> {
+        let conn = self.read();
+        let data: Option<String> = conn
+            .query_row("SELECT data FROM services WHERE id = ?1", [id.to_string()], |r| r.get(0))
+            .optional()?;
+        Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
+    }
+
+    /// Grava o serviço. Retorna `false` se outro serviço do projeto já usa o nome.
+    pub fn save_service(&self, service: &ServiceConfig) -> anyhow::Result<bool> {
+        let saved = self.conn().execute(
+            "INSERT INTO services (id, project_id, name, data) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(id) DO UPDATE SET project_id = excluded.project_id, name = excluded.name, data = excluded.data",
+            params![
+                service.id.to_string(),
+                service.project_id.to_string(),
+                service.input.name,
+                serde_json::to_string(service)?
+            ],
+        );
+        match saved {
+            Ok(_) => Ok(true),
+            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
+                Ok(false)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn delete_service(&self, id: Uuid) -> anyhow::Result<bool> {
+        Ok(self.conn().execute("DELETE FROM services WHERE id = ?1", [id.to_string()])? > 0)
     }
 
     pub fn list_presets(&self) -> anyhow::Result<Vec<Preset>> {
@@ -1481,42 +1555,67 @@ impl Store {
         Ok(out)
     }
 
-    /// Sessões cujo arquivo mudou a partir de `since_mtime` (segundos desde a época), com o último
-    /// modelo e o primeiro evento tirados de `session_usage`. As linhas recentes ficam vazias.
+    /// Sessões principais mexidas desde `since_mtime` (ou com uma filha mexida desde então), da mais
+    /// recente para a mais antiga, cada uma com as filhas da mesma janela
+    /// ([`crate::session_stats::ActiveSession::children`]). `last_event_at` é o mais recente entre a
+    /// sessão e as filhas.
     pub fn recent_session_files(&self, since_mtime: i64) -> anyhow::Result<Vec<crate::session_stats::ActiveSession>> {
-        let conn = self.read();
-        let mut stmt = conn.prepare(
-            "SELECT f.agent, f.id, f.cwd, f.title, f.mtime, f.path,
-                    (SELECT model FROM session_usage u
+        use crate::session_stats::{ACTIVE_CHILDREN, ActiveChild, ActiveSession};
+        const MODEL: &str = "(SELECT model FROM session_usage u
                       WHERE u.agent = f.agent AND u.id = f.id AND u.model <> '' AND u.model NOT LIKE '<%'
-                      ORDER BY u.last_at DESC, u.hour DESC LIMIT 1),
-                    (SELECT MIN(u.first_at) FROM session_usage u WHERE u.agent = f.agent AND u.id = f.id)
+                      ORDER BY u.last_at DESC, u.hour DESC LIMIT 1)";
+        const FIRST: &str = "(SELECT MIN(u.first_at) FROM session_usage u WHERE u.agent = f.agent AND u.id = f.id)";
+        type Row = ((String, String, Option<String>, Option<String>), (i64, String, Option<String>, Option<String>), Option<String>);
+        fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+            Ok(((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?), (r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?), r.get(8)?))
+        }
+        let conn = self.read();
+
+        // As filhas da janela, agrupadas pela sessão principal (a raiz, ou a mãe quando é filha direta).
+        let mut children: std::collections::HashMap<(String, String), Vec<ActiveChild>> = Default::default();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT f.agent, f.id, f.cwd, f.title, f.mtime, f.path, {MODEL}, {FIRST}, COALESCE(f.root, f.parent)
              FROM session_files f
-             WHERE f.skipped = 0 AND f.parent IS NULL AND f.mtime >= ?1 ORDER BY f.mtime DESC",
-        )?;
-        let rows = stmt.query_map([since_mtime], |r| {
-            Ok((
-                (r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?),
-                (r.get::<_, i64>(4)?, r.get::<_, String>(5)?, r.get::<_, Option<String>>(6)?, r.get::<_, Option<String>>(7)?),
-            ))
-        })?;
+             WHERE f.skipped = 0 AND f.parent IS NOT NULL AND f.mtime >= ?1 ORDER BY f.mtime DESC"
+        ))?;
+        for found in stmt.query_map([since_mtime], row)? {
+            let ((agent, id, cwd, title), (mtime, path, model, first), top) = found?;
+            let (Some(top), Some(at)) = (top, DateTime::from_timestamp(mtime, 0)) else { continue };
+            let list = children.entry((agent, top)).or_default();
+            if list.len() < ACTIVE_CHILDREN {
+                list.push(ActiveChild { id, title, last_event_at: at, model, started_at: utc(first), recent: Vec::new(), path: Some(path), cwd });
+            }
+        }
+
+        let mut stmt = conn.prepare(&format!(
+            "SELECT f.agent, f.id, f.cwd, f.title, f.mtime, f.path, {MODEL}, {FIRST}, NULL
+             FROM session_files f
+             WHERE f.skipped = 0 AND f.parent IS NULL
+               AND (f.mtime >= ?1 OR (f.agent, f.id) IN (
+                     SELECT c.agent, COALESCE(c.root, c.parent) FROM session_files c
+                     WHERE c.skipped = 0 AND c.parent IS NOT NULL AND c.mtime >= ?1))"
+        ))?;
         let mut out = Vec::new();
-        for row in rows {
-            let ((agent, id, cwd, title), (mtime, path, model, first)) = row?;
-            let (Some(agent), Some(at)) = (agent_of(&agent), DateTime::from_timestamp(mtime, 0)) else { continue };
-            out.push(crate::session_stats::ActiveSession {
+        for found in stmt.query_map([since_mtime], row)? {
+            let ((agent_name, id, cwd, title), (mtime, path, model, first), _) = found?;
+            let (Some(agent), Some(at)) = (agent_of(&agent_name), DateTime::from_timestamp(mtime, 0)) else { continue };
+            let children = children.remove(&(agent_name, id.clone())).unwrap_or_default();
+            let last_event_at = children.iter().map(|c| c.last_event_at).fold(at, DateTime::max);
+            out.push(ActiveSession {
                 agent,
                 id,
                 cwd,
                 title,
-                last_event_at: at,
+                last_event_at,
                 model,
                 started_at: utc(first),
                 recent: Vec::new(),
                 task_id: None,
+                children,
                 path: Some(path),
             });
         }
+        out.sort_by_key(|s| std::cmp::Reverse(s.last_event_at));
         Ok(out)
     }
 }
@@ -1942,6 +2041,39 @@ mod tests {
             labels.iter().map(|l| (l.label.as_str(), l.count)).collect::<Vec<_>>(),
             vec![("bug", 2), ("sprint-12", 1)]
         );
+    }
+
+    #[test]
+    fn filtra_pelos_itens_de_origem() {
+        use crate::integrations::Provider;
+        let store = Store::in_memory().unwrap();
+        let from = |created: &str, provider: Provider, id: &str| {
+            let mut t = task(created, "codex", None, "completed", 0.0);
+            t.spec.source = Some(crate::model::WorkItemRef {
+                provider,
+                id: id.into(),
+                title: "t".into(),
+                url: format!("https://x/{id}"),
+            });
+            t
+        };
+        let a = from("2026-11-24T10:00:00Z", Provider::AzureDevops, "345");
+        let b = from("2026-11-24T11:00:00Z", Provider::AzureDevops, "346");
+        let c = from("2026-11-24T12:00:00Z", Provider::Github, "345");
+        let d = task("2026-11-24T13:00:00Z", "codex", None, "running", 0.0);
+        for t in [&a, &b, &c, &d] {
+            store.save_task(t).unwrap();
+        }
+        let ids = |provider: &str, items: &[&str]| {
+            let filter = StoreFilter {
+                source: Some((provider.into(), items.iter().map(|i| i.to_string()).collect())),
+                ..StoreFilter::default()
+            };
+            store.list_tasks(10, None, &filter).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids("azure_devops", &["345", "346"]), vec![b.id, a.id]);
+        assert_eq!(ids("github", &["345"]), vec![c.id]);
+        assert!(ids("azure_devops", &["999"]).is_empty());
     }
 
     #[test]

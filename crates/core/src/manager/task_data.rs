@@ -71,6 +71,7 @@ impl Manager {
                 .flatten(),
             chat: filter.chat,
             roots: filter.roots,
+            source: filter.source.as_ref().map(|s| (s.provider.as_str().to_owned(), s.ids.clone())),
         })
     }
 
