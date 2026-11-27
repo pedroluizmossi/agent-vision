@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createAgent } from "@ui-sdk/react/agent";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -379,4 +379,54 @@ test.each([
   expect(handle.getAttribute("aria-orientation")).toBe(editorSplit === "vertical" ? "horizontal" : "vertical");
   const conversation = screen.getByRole("heading", { name: "Conversa" });
   expect(editor.compareDocumentPosition(conversation) & conversationPosition).toBeTruthy();
+});
+
+test("abas e rascunhos voltam depois de reabrir o app, e o disco mudado aparece antes de salvar", async () => {
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  vi.spyOn(api, "taskFileBase").mockResolvedValue("export const titulo = \"antigo\";\n");
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\n", revision: "rev1" });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
+  fireEvent.click(await within(screen.getByRole("complementary", { name: "Arquivos" })).findByRole("button", { name: /src\/titulo.ts/ }));
+  const panel = screen.getByRole("region", { name: "Arquivos abertos" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Editar" }));
+  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  await waitFor(() => expect(editor.value).toBe("primeira\n"));
+  fireEvent.input(editor, { target: { value: "minha edição\n" } });
+
+  // Fechar o app grava o workspace; um agent mudou o arquivo enquanto isso.
+  cleanup();
+  read.mockResolvedValue({ text: "mudança do agent\n", revision: "rev2" });
+  renderApp();
+  const reopened = await screen.findByRole("region", { name: "Arquivos abertos" });
+  const restored = await within(reopened).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  expect(restored.value).toBe("minha edição\n");
+  expect(await within(reopened).findByRole("region", { name: "Versão no disco" })).toBeTruthy();
+  expect(within(reopened).getByRole<HTMLButtonElement>("button", { name: "Salvar arquivo" }).disabled).toBe(true);
+});
+
+test("fechar a aba com alterações por salvar pergunta antes de descartar", async () => {
+  vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  vi.spyOn(api, "taskFileBase").mockResolvedValue("");
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\n", revision: "rev1" });
+  const save = vi.spyOn(api, "saveTaskFile").mockResolvedValue({ text: "editado\n", revision: "rev2" });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
+  fireEvent.click(await within(screen.getByRole("complementary", { name: "Arquivos" })).findByRole("button", { name: /src\/titulo.ts/ }));
+  const panel = screen.getByRole("region", { name: "Arquivos abertos" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Editar" }));
+  const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar src/titulo.ts" });
+  await waitFor(() => expect(editor.value).toBe("primeira\n"));
+  fireEvent.input(editor, { target: { value: "editado\n" } });
+
+  fireEvent.click(within(panel).getByRole("button", { name: "Fechar titulo.ts" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Fechar com alterações por salvar?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(within(panel).getByRole("tab", { name: /titulo.ts/ })).toBeTruthy();
+
+  fireEvent.click(within(panel).getByRole("button", { name: "Fechar titulo.ts" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Salvar arquivo" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(task.id, "src/titulo.ts", { text: "editado\n", revision: "rev1" }));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Arquivos abertos" })).toBeNull());
 });

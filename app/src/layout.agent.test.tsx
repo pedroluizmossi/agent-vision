@@ -91,20 +91,22 @@ test("a lateral recolhe e volta pelo botão do cabeçalho, e tem alça para redi
   measureLayout();
   renderApp();
   await screen.findByRole("heading", { name: "Visão geral" });
-  expect(screen.getByRole("separator", { name: "Redimensionar lateral" })).toBeTruthy();
+  expect(screen.getByRole("separator", { name: "Redimensionar Projetos" })).toBeTruthy();
   const hide = screen.getByRole("button", { name: "Esconder lateral" });
   expect(hide.getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(hide);
   const show = await screen.findByRole("button", { name: "Mostrar lateral" });
   expect(show.getAttribute("aria-pressed")).toBe("false");
-  // O painel recolhido fica inerte (fora do foco e da árvore de acessibilidade), e o layout é salvo.
-  const panel = screen.getByRole("complementary", { name: "Projetos" }).closest("[data-slot=resizable-panel]")!;
-  await waitFor(() => expect(panel.hasAttribute("data-collapsed")).toBe(true));
-  expect(panel.hasAttribute("inert") || panel.getAttribute("aria-hidden") === "true").toBe(true);
-  expect(Object.keys(localStorage)).toContain("av.layout.shell");
+  // Escondida, a janela sai da tela (e do foco), e a escolha fica salva.
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projetos" })).toBeNull());
+  expect(screen.queryByRole("separator", { name: "Redimensionar Projetos" })).toBeNull();
+  expect(JSON.parse(localStorage.getItem("av.layout.windows")!).visible.left).toBeNull();
+  // A tela atual continua a mesma (não remonta) e o botão da faixa reflete o estado.
+  expect(screen.getByRole("heading", { name: "Visão geral" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Projetos" }).getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(show);
+  expect(await screen.findByRole("complementary", { name: "Projetos" })).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Esconder lateral" })).toBeTruthy();
-  await waitFor(() => expect(panel.hasAttribute("data-collapsed")).toBe(false));
 });
 
 test("o cabeçalho mantém nome acessível nos controles que perdem o rótulo em telas menores", async () => {

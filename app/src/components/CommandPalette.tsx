@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -18,32 +18,14 @@ import {
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogShortcut,
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import {
-  BotIcon,
-  ChartColumnIcon,
   FolderIcon,
   HashIcon,
-  HistoryIcon,
-  HouseIcon,
-  KeyboardIcon,
-  LayoutTemplateIcon,
-  OctagonXIcon,
   PlayIcon,
-  RadioIcon,
-  TableIcon,
-  PanelLeftIcon,
-  PlusIcon,
   SearchIcon,
-  SettingsIcon,
-  SquareKanbanIcon,
-  type LucideIcon,
-  MessageCircleQuestionIcon,
-  MessageSquareIcon,
-  PanelBottomIcon,
 } from "lucide-react";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, api, isTerminal, type Task } from "@/api";
@@ -51,18 +33,18 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
 import { TemplatesDialog, useLaunchTemplate } from "@/components/TemplatesDialog";
 import { StopAllButton } from "@/components/StopAllButton";
+import { runCommand, useCommand } from "@/lib/commands";
+import { Button } from "@ui-sdk/react/button";
 import {
-  BOARD_SHORTCUTS,
-  SHORTCUTS,
-  createSequenceMatcher,
-  formatKeys,
-  isApple,
-  isTypingTarget,
-  runCommand,
-  useCommand,
-  type AppCommand,
-  type ShortcutAction,
-} from "@/lib/commands";
+  hasHandler,
+  isActionEnabled,
+  runAction,
+  useActionCatalog,
+  useShortcutConfig,
+  type ActionDef,
+} from "@/lib/actions";
+import { GLOBAL_SCOPE, keysOf } from "@/lib/keymap";
+import { ActionKeys, BindingList } from "@/components/ActionKeys";
 import { shortId } from "@/lib/format";
 
 const RECENT_TASKS = 30;
@@ -91,9 +73,7 @@ async function findTaskById(hex: string, loaded: readonly Task[]): Promise<Task 
   }
 }
 
-type Action = { value: string; label: string; icon: LucideIcon; keywords?: string[]; keys?: readonly string[] };
-
-export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boolean }) {
+export function CommandPalette() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -107,43 +87,22 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
   const recent = useMemo(() => tasks.filter((task) => !task.parent_id).slice(0, RECENT_TASKS), [tasks]);
 
   useCommand("shortcuts", () => setHelpOpen(true));
-  useGlobalShortcuts(keyboardShortcuts, (action) => {
-    if (action === "shortcuts") setHelpOpen(true);
-    else if (action === "home") void navigate({ to: "/" });
-    else if (action === "board") void navigate({ to: "/board" });
-    else if (action === "sessions") void navigate({ to: "/sessions" });
-    else if (action === "toggleSidebar") runCommand("toggle-sidebar");
+  useCommand("palette", () => {
+    if (!open) setQuery("");
+    setOpen(!open);
   });
-
-  const keysOf = (action: ShortcutAction) => SHORTCUTS.find((s) => s.action === action)?.keys;
-  const go: Action[] = [
-    { value: "go:home", label: t("palette.home"), icon: HouseIcon, keys: keysOf("home") },
-    { value: "go:board", label: t("palette.board"), icon: SquareKanbanIcon, keys: keysOf("board") },
-    { value: "go:table", label: t("table.title"), icon: TableIcon, keywords: ["tasks", "tarefas", "lista", "table"] },
-    { value: "go:live", label: t("nav.live"), icon: RadioIcon, keywords: ["live", "ao vivo", "mural"] },
-    { value: "go:usage", label: t("nav.usage"), icon: ChartColumnIcon, keywords: ["cost", "custo", "usage"] },
-    { value: "go:sessions", label: t("palette.sessions"), icon: HistoryIcon, keys: keysOf("sessions") },
-  ];
-  const actions: Action[] = [
-    { value: "cmd:delegate", label: t("palette.delegate"), icon: PlusIcon, keywords: ["new", "nova", "task"], keys: keysOf("delegate") },
-    { value: "cmd:stop-all", label: t("stopAll.title"), icon: OctagonXIcon, keywords: ["stop", "parar", "cancel", "cancelar"] },
-    { value: "cmd:templates", label: t("templates.title"), icon: LayoutTemplateIcon, keywords: ["template", "modelo"] },
-    { value: "cmd:presets", label: t("presets.title"), icon: BotIcon, keywords: ["preset"] },
-    { value: "cmd:settings", label: t("settings.title"), icon: SettingsIcon, keywords: ["preferences", "preferências"] },
-    { value: "cmd:toggle-sidebar", label: t("palette.toggleSidebar"), icon: PanelLeftIcon, keys: keysOf("toggleSidebar") },
-    { value: "cmd:toggle-panel", label: t("panel.toggle"), icon: PanelBottomIcon, keywords: ["terminal", "chat", "painel", "panel"], keys: keysOf("togglePanel") },
-    { value: "cmd:new-chat", label: t("panel.newChat"), icon: MessageSquareIcon, keywords: ["chat", "conversa", "conversation"] },
-    { value: "cmd:help", label: t("help.palette"), icon: MessageCircleQuestionIcon, keywords: ["ajuda", "help", "code-index", "pergunta", "question"] },
-    { value: "cmd:shortcuts", label: t("palette.shortcuts"), icon: KeyboardIcon, keywords: ["keyboard", "hotkeys", "teclado"], keys: keysOf("shortcuts") },
-  ];
+  const catalog = useActionCatalog();
+  const { keymap, enabled: keyboardShortcuts } = useShortcutConfig();
+  const available = catalog.filter((def) => def.palette !== false && hasHandler(def.id) && isActionEnabled(def.id));
+  const go = available.filter((def) => def.category === "go");
+  const actions = available.filter((def) => def.category !== "go" && def.category !== "board");
 
   const run = (value: string) => {
     setOpen(false);
     const [kind, id] = [value.slice(0, value.indexOf(":")), value.slice(value.indexOf(":") + 1)];
-    if (kind === "go") void navigate({ to: id === "home" ? "/" : id === "board" ? "/board" : id === "usage" ? "/usage" : id === "live" ? "/live" : id === "table" ? "/tasks" : "/sessions" });
-    else if (kind === "cmd") {
+    if (kind === "action") {
       // O diálogo da paleta precisa fechar antes que outro diálogo modal abra.
-      setTimeout(() => (id === "shortcuts" ? setHelpOpen(true) : runCommand(id as AppCommand)), 0);
+      setTimeout(() => runAction(id), 0);
     } else if (kind === "project") void navigate({ to: "/projects/$projectId", params: { projectId: id } });
     else if (kind === "task") void navigate({ to: "/tasks/$taskId", params: { taskId: id } });
     else if (kind === "template") {
@@ -158,14 +117,17 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
     }
   };
 
-  const apple = isApple();
-  const item = (action: Action) => (
-    <CommandItem key={action.value} value={action.value} label={action.label} keywords={action.keywords}>
-      <CommandItemIcon><action.icon aria-hidden /></CommandItemIcon>
-      <span className="min-w-0 flex-1 truncate">{action.label}</span>
-      {keyboardShortcuts && action.keys && <Keys keys={formatKeys(action.keys, apple)} />}
-    </CommandItem>
-  );
+  const item = (def: ActionDef) => {
+    const label = t(def.title);
+    const keys = keysOf(def, keymap);
+    return (
+      <CommandItem key={def.id} value={`action:${def.id}`} label={label} keywords={def.keywords}>
+        {def.icon && <CommandItemIcon><def.icon aria-hidden /></CommandItemIcon>}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {(keyboardShortcuts || def.always) && keys.length > 0 && <BindingList bindings={keys.slice(0, 1)} />}
+      </CommandItem>
+    );
+  };
 
   return (
     <>
@@ -173,11 +135,11 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
         if (next) setQuery("");
         setOpen(next);
       }}>
-        <DialogTrigger shortcut="mod+k" aria-label={t("palette.open")} title={t("palette.open")}
+        <DialogTrigger aria-label={t("palette.open")} title={t("palette.open")}
           className="text-muted-fg gap-2">
           <SearchIcon aria-hidden />
           <span className="hidden 2xl:inline">{t("palette.search")}</span>
-          <DialogShortcut className="hidden text-xs opacity-70 2xl:inline" />
+          <ActionKeys id="palette.open" first className="hidden opacity-70 2xl:flex" />
         </DialogTrigger>
         <DialogBackdrop />
         <DialogContent className="flex max-h-[min(36rem,calc(100dvh-4rem))] w-[min(40rem,calc(100vw-2rem))] flex-col gap-3 self-start mt-[10vh]">
@@ -261,90 +223,53 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
       </Dialog>
       <TemplatesDialog />
       <StopAllButton active={tasks.filter((task) => !task.parent_id && !isTerminal(task.status)).length} />
-      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} enabled={keyboardShortcuts} />
+      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </>
   );
 }
 
-function ShortcutsDialog({ open, onOpenChange, enabled }: { open: boolean; onOpenChange: (open: boolean) => void; enabled: boolean }) {
+function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
-  const apple = isApple();
   const boardHeading = useId();
+  const catalog = useActionCatalog();
+  const { keymap, enabled } = useShortcutConfig();
+  const bound = catalog.filter((def) => keysOf(def, keymap).length > 0);
+  const list = (defs: ActionDef[]) => (
+    <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
+      {defs.map((def) => (
+        <div key={def.id} className="contents">
+          <dt className={enabled || def.always ? undefined : "text-muted-fg line-through"}>{t(def.description ?? def.title)}</dt>
+          <dd><BindingList bindings={keysOf(def, keymap)} className="justify-end" /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+  const scoped = bound.filter((def) => (def.scope ?? GLOBAL_SCOPE) !== GLOBAL_SCOPE);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto">
         <div className="space-y-1">
           <DialogTitle className="text-lg font-semibold">{t("palette.shortcuts")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">
             {t(enabled ? "shortcuts.description" : "shortcuts.disabled")}
           </DialogDescription>
         </div>
-        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
-          {SHORTCUTS.map((shortcut) => (
-            <div key={shortcut.action} className="contents">
-              <dt className={enabled || shortcut.action === "palette" ? undefined : "text-muted-fg line-through"}>
-                {t(`shortcuts.${shortcut.action}`)}
-              </dt>
-              <dd><Keys keys={formatKeys(shortcut.keys, apple)} /></dd>
-            </div>
-          ))}
-        </dl>
-        <section aria-labelledby={boardHeading} className="space-y-2">
-          <h3 id={boardHeading} className="text-sm font-semibold">{t("shortcuts.boardSection")}</h3>
-          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
-            {BOARD_SHORTCUTS.map((shortcut) => (
-              <div key={shortcut.action} className="contents">
-                <dt className={enabled ? undefined : "text-muted-fg line-through"}>{t(`shortcuts.${shortcut.action}`)}</dt>
-                <dd className="flex items-center gap-1">
-                  {formatKeys(shortcut.keys, apple).map((key, i) => (
-                    <span key={key} className="flex items-center gap-1">
-                      {i > 0 && <span className="text-muted-fg text-xs">{t("shortcuts.or")}</span>}
-                      <Keys keys={[key]} />
-                    </span>
-                  ))}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-        <div className="flex justify-end">
+        {list(bound.filter((def) => (def.scope ?? GLOBAL_SCOPE) === GLOBAL_SCOPE))}
+        {scoped.some((def) => def.scope === "board") && (
+          <section aria-labelledby={boardHeading} className="space-y-2">
+            <h3 id={boardHeading} className="text-sm font-semibold">{t("shortcuts.boardSection")}</h3>
+            {list(scoped.filter((def) => def.scope === "board"))}
+          </section>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button onClick={() => {
+            onOpenChange(false);
+            setTimeout(() => runCommand("settings", { tab: "shortcuts" }), 0);
+          }}>{t("shortcuts.customize")}</Button>
           <DialogClose>{t("shortcuts.close")}</DialogClose>
         </div>
       </DialogContent>
     </Dialog>
   );
-}
-
-function Keys({ keys }: { keys: string[] }) {
-  return (
-    <span className="flex items-center gap-1">
-      {keys.map((key, i) => (
-        <kbd key={`${i}-${key}`} className="border-line bg-muted text-muted-fg rounded-sm border px-1.5 py-px font-mono text-xs">
-          {key}
-        </kbd>
-      ))}
-    </span>
-  );
-}
-
-/** Teclas soltas fora de campos de texto e de diálogos abertos. O `n` é do gatilho do Delegar. */
-function useGlobalShortcuts(enabled: boolean, onAction: (action: ShortcutAction) => void) {
-  const [matcher] = useState(() => createSequenceMatcher());
-  const [handler] = useState(() => ({ current: onAction }));
-  handler.current = onAction;
-  useEffect(() => {
-    if (!enabled) return;
-    const listener = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isTypingTarget(event.target)) return;
-      if (document.querySelector("dialog[open], [role='dialog'], [role='alertdialog']")) return;
-      const action = matcher(event.key, Date.now());
-      if (!action || action === "delegate" || action === "palette") return;
-      event.preventDefault();
-      handler.current(action);
-    };
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, [enabled, matcher, handler]);
 }

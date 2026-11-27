@@ -34,6 +34,7 @@ import { invalidateSessions } from "@/lib/session-sync";
 import { useUserSettings } from "@/lib/settings-context";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
 import { upsertLimits } from "@/lib/limits";
+import { forgetWorkspace } from "@/lib/task-workspace";
 import type { AgentLimits, ClaudeAccountsSetting, LabelRule } from "@/api";
 
 export const queryClient = new QueryClient({
@@ -806,7 +807,10 @@ export function useDeleteTask() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.deleteTask(id),
-    onSuccess: (_, id) => removeTask(qc, id),
+    onSuccess: (_, id) => {
+      removeTask(qc, id);
+      forgetWorkspace(id);
+    },
   });
 }
 
