@@ -24,6 +24,9 @@ pub struct Invocation {
 /// Nome do servidor MCP de orquestração dentro das CLIs (`mcp__agent_vision__delegate`...).
 pub const MCP_SERVER: &str = "agent_vision";
 
+/// Ferramentas do Claude Code que uma tarefa só leitura com MCP mantém (`--tools`).
+const READ_TOOLS: &str = "Read,Grep,Glob";
+
 /// Como a CLI alcança as ferramentas de orquestração (delegar, esperar, mesclar) desta tarefa.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Orchestration {
@@ -154,7 +157,13 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     if let Some(session) = &turn.resume {
         args.extend(["--resume".into(), session.clone()]);
     }
+    // Só lê e recebe o MCP do daemon (code-index): o modo `plan` bloqueia as ferramentas MCP, então
+    // vai `dontAsk` (nega o que não foi liberado) com só as ferramentas de leitura.
+    let read_only_mcp = spec.autonomy == Autonomy::ReadOnly && turn.orchestration.is_some();
     match spec.autonomy {
+        Autonomy::ReadOnly if read_only_mcp => args.extend(
+            ["--permission-mode", "dontAsk", "--tools", READ_TOOLS].map(String::from),
+        ),
         Autonomy::ReadOnly => args.extend(["--permission-mode".into(), "plan".into()]),
         Autonomy::Edit => args.extend(["--permission-mode".into(), "acceptEdits".into()]),
         Autonomy::Full => args.push("--dangerously-skip-permissions".into()),
@@ -178,8 +187,13 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
             "--mcp-config".into(),
             config.to_string(),
             "--allowedTools".into(),
-            format!("mcp__{MCP_SERVER}"),
+            if read_only_mcp { format!("mcp__{MCP_SERVER},{READ_TOOLS}") } else { format!("mcp__{MCP_SERVER}") },
         ]);
+        // Um `code-index` nas configurações do usuário teria as mesmas ferramentas com outro prefixo;
+        // o agent escolheria esse, negado aqui. Só o servidor do daemon fica visível.
+        if read_only_mcp {
+            args.push("--strict-mcp-config".into());
+        }
     }
     Invocation {
         program,
@@ -692,6 +706,7 @@ mod tests {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            code_index: false,
             account: None,
         }
     }
@@ -727,6 +742,17 @@ mod tests {
         let config: Value = serde_json::from_str(config).unwrap();
         assert_eq!(config["mcpServers"]["agent_vision"]["url"], orchestration.url);
         assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision"]));
+
+        // Só leitura com MCP (code-index): `plan` bloquearia o MCP; vai `dontAsk` só com leitura.
+        let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..spec(AgentKind::ClaudeCode) };
+        let args = build_invocation(&read_only, "claude".into(), &turn(&read_only)).args;
+        assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]));
+        assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision,Read,Grep,Glob"]));
+        assert!(!args.contains(&"plan".to_string()));
+        assert!(args.contains(&"--strict-mcp-config".to_string()));
+        let without_mcp = build_invocation(&read_only, "claude".into(), &Turn::first(&read_only)).args;
+        assert!(without_mcp.windows(2).any(|w| w == ["--permission-mode", "plan"]));
 
         let s = spec(AgentKind::Codex);
         let args = build_invocation(&s, "codex".into(), &turn(&s)).args;
