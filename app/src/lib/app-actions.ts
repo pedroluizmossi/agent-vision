@@ -1,6 +1,7 @@
 import {
   BotIcon,
   ChartColumnIcon,
+  ClipboardListIcon,
   HistoryIcon,
   HouseIcon,
   KeyboardIcon,
@@ -15,6 +16,7 @@ import {
   PlusIcon,
   RadioIcon,
   SearchIcon,
+  ServerIcon,
   SettingsIcon,
   SquareKanbanIcon,
   TableIcon,
@@ -134,6 +136,26 @@ export const APP_ACTIONS: ActionDef[] = [
     run: () => toolWindows.toggle("help", { focus: true }),
   },
   {
+    id: "view.toggleServices",
+    title: "services.toggle",
+    icon: ServerIcon,
+    category: "window",
+    keywords: ["services", "serviços", "run", "rodar", "executar", "log"],
+    keys: ["alt+4"],
+    allowIn: ["input", "editor", "terminal"],
+    run: () => toolWindows.toggle("services", { focus: true }),
+  },
+  {
+    id: "view.toggleWorkItems",
+    title: "workItems.toggle",
+    icon: ClipboardListIcon,
+    category: "window",
+    keywords: ["work items", "azure", "boards", "issues", "sprint", "backlog", "itens"],
+    keys: ["alt+5"],
+    allowIn: ["input", "editor", "terminal"],
+    run: () => toolWindows.toggle("workItems", { focus: true }),
+  },
+  {
     id: "window.hideAll",
     title: "toolWindow.hideAll",
     icon: PanelsTopLeftIcon,
@@ -165,6 +187,31 @@ export const APP_ACTIONS: ActionDef[] = [
     keywords: ["layout", "janelas", "windows", "padrão", "default"],
     run: () => toolWindows.reset(),
   },
+  // Tratadas pela janela Serviços (`ServicesPanel`), no serviço escolhido nela. Teclas de função
+  // como no IntelliJ: valem também com o foco no log, onde as letras soltas vão para o processo.
+  ...(
+    [
+      ["services.start", "services.actionStart", ["shift+f10"]],
+      ["services.stop", "services.actionStop", ["mod+f2"]],
+      ["services.restart", "services.actionRestart", ["mod+f5"]],
+      // Sem tecla padrão: não sobra uma de função livre que faça sentido; o usuário escolhe em Atalhos.
+      ["services.prepare", "services.actionPrepare", []],
+      // Só com o foco na janela Serviços: fora dela, Ctrl+F segue para quem estiver em foco.
+      ["services.find", "services.actionFind", ["mod+f"]],
+      // Sem tecla padrão: alternar o log compacto é raro e não há uma livre que lembre a ação.
+      ["services.compact", "services.actionCompact", []],
+      // Sem tecla padrão: recolher a lista é ocasional; o usuário escolhe em Atalhos.
+      ["services.toggleList", "services.actionToggleList", []],
+    ] as const
+  ).map(([id, title, keys]): ActionDef => ({
+    id,
+    title,
+    category: "services",
+    keys: [...keys],
+    scope: "tool:services",
+    allowIn: id === "services.find" ? ["terminal", "input"] : ["terminal"],
+    palette: false,
+  })),
   ...(
     [
       ["board.down", "shortcuts.boardDown", ["j", "arrowdown"]],

@@ -106,6 +106,10 @@ pub(crate) struct WorkItemsQuery {
     /// Ignora a lista guardada (1 minuto) e consulta a CLI de novo.
     #[serde(default)]
     refresh: bool,
+    /// Troca, só nesta consulta, o "atribuídos a mim" da configuração (janela Work Items).
+    mine: Option<bool>,
+    /// Troca, só nesta consulta, o "sprint atual" do Azure DevOps (precisa do time configurado).
+    sprint: Option<bool>,
 }
 
 pub(crate) async fn work_items(
@@ -113,10 +117,20 @@ pub(crate) async fn work_items(
     Path(id): Path<Uuid>,
     Query(q): Query<WorkItemsQuery>,
 ) -> Response {
-    let (path, settings) = match context(&s, id) {
+    let (path, mut settings) = match context(&s, id) {
         Ok(context) => context,
         Err(response) => return *response,
     };
+    if let Some(mine) = q.mine {
+        settings.github.assigned_to_me = mine;
+        settings.azure_devops.assigned_to_me = mine;
+    }
+    if let Some(sprint) = q.sprint {
+        if sprint && settings.azure_devops.team.trim().is_empty() {
+            return error(StatusCode::BAD_REQUEST, "a sprint atual depende do time (Configurações → Integrações)");
+        }
+        settings.azure_devops.current_sprint = sprint;
+    }
     match s.integrations.list(path, q.provider, &settings, q.q.as_deref(), q.refresh).await {
         Ok(items) => Json(items).into_response(),
         Err(e) => integration_error(e),

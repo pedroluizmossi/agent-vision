@@ -54,7 +54,11 @@ async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>
 
 async fn delete_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     match s.manager.remove_project(id) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            // Os serviços do projeto saíram do banco junto; os que rodam param aqui.
+            s.services.remove_project(id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(e) => manager_error(e),
     }
 }

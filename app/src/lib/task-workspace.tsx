@@ -7,6 +7,8 @@ export type FileMode = "diff" | "edit";
 export interface FileTab {
   path: string;
   mode: FileMode;
+  /** Linha a mostrar ao abrir (link de stack trace); `at` muda a cada pedido, para repetir a mesma linha. */
+  goto?: { line: number; at: number };
 }
 
 export interface Workspace {
@@ -52,9 +54,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 function readItem(raw: unknown): StoredWorkspace | null {
   if (!isRecord(raw)) return null;
-  const files = (Array.isArray(raw.files) ? raw.files : []).filter(
-    (file): file is FileTab => isRecord(file) && typeof file.path === "string" && (file.mode === "diff" || file.mode === "edit"),
-  );
+  // Só caminho e modo voltam do armazenamento: a linha pedida vale para aquela abertura.
+  const files = (Array.isArray(raw.files) ? raw.files : [])
+    .filter(
+      (file): file is FileTab => isRecord(file) && typeof file.path === "string" && (file.mode === "diff" || file.mode === "edit"),
+    )
+    .map(({ path, mode }) => ({ path, mode }));
   const unique = files.filter((file, index) => files.findIndex((other) => other.path === file.path) === index);
   const drafts: Record<string, TaskFile> = {};
   if (isRecord(raw.drafts)) {
@@ -273,12 +278,18 @@ export function useProjectWorkspace(projectId: string) {
   return useWorkspace(projectWorkspaceKey(projectId), "changed");
 }
 
-/** Abre (ou foca) a aba de um arquivo no modo pedido. */
-export function openFile(state: Workspace, path: string, mode: FileMode): Workspace {
+/** Abre (ou foca) a aba de um arquivo no modo pedido; com `line`, o editor vai até ela. */
+export function openFile(state: Workspace, path: string, mode: FileMode, line?: number): Workspace {
+  const tab: FileTab = line && line > 0 ? { path, mode, goto: { line, at: Date.now() } } : { path, mode };
   const files = state.files.some((file) => file.path === path)
-    ? state.files.map((file) => (file.path === path ? { path, mode } : file))
-    : [...state.files, { path, mode }];
+    ? state.files.map((file) => (file.path === path ? tab : file))
+    : [...state.files, tab];
   return { ...state, files, active: path };
+}
+
+/** Abre um arquivo do projeto no editor da visão do projeto (`project:<id>`), na linha pedida. */
+export function openProjectFile(store: WorkspaceStore, projectId: string, path: string, line?: number) {
+  store.update(projectWorkspaceKey(projectId), emptyWorkspace("changed"), (state) => openFile(state, path, "edit", line));
 }
 
 /** Fecha a aba e descarta o rascunho dela; o foco vai para a vizinha. */

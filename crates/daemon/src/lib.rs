@@ -10,7 +10,9 @@ mod files;
 mod mcp;
 mod integrations;
 mod routes;
+mod service;
 mod terminal;
+mod usage;
 mod webhook;
 
 use std::future::Future;
@@ -27,6 +29,7 @@ use axum::Router;
 use tower_http::cors::CorsLayer;
 
 use crate::routes::error;
+use crate::service::Services;
 use crate::terminal::Terminals;
 
 pub const DEFAULT_ADDR: &str = "127.0.0.1:7317";
@@ -52,6 +55,11 @@ pub struct Config {
     /// Intervalo do laço quente, que relê só as sessões mexidas há pouco (`AV_SESSION_WATCH_SECS`,
     /// padrão 3; 0 desliga).
     pub session_watch_secs: u64,
+    /// Prazo entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`AV_SERVICE_STOP_SECS`, padrão 10).
+    pub service_stop_secs: u64,
+    /// Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`,
+    /// padrão 5; mínimo 1).
+    pub service_health_secs: u64,
     pub limits: av_core::Limits,
 }
 
@@ -93,6 +101,15 @@ impl Config {
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(DEFAULT_SESSION_WATCH_SECS),
+            service_stop_secs: std::env::var("AV_SERVICE_STOP_SECS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(service::DEFAULT_STOP_SECS),
+            service_health_secs: std::env::var("AV_SERVICE_HEALTH_SECS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|secs| *secs > 0)
+                .unwrap_or(service::DEFAULT_HEALTH_SECS),
             limits: av_core::Limits::from_env(),
         })
     }
@@ -129,9 +146,14 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
         db = %config.db_path.display(),
         "agent-vision daemon ouvindo"
     );
-    axum::serve(listener, router(manager, &config))
-        .with_graceful_shutdown(shutdown)
-        .await?;
+    let services = services_for(&manager, &config);
+    let app = router_with(manager, &config, services.clone());
+    // Ao receber o sinal, para os serviços pelo grupo de processos antes de fechar as conexões.
+    let shutdown = async move {
+        shutdown.await;
+        services.stop_all().await;
+    };
+    axum::serve(listener, app).with_graceful_shutdown(shutdown).await?;
     Ok(())
 }
 
@@ -196,6 +218,7 @@ fn spawn_auto_prune(manager: Manager) {
 struct AppState {
     manager: Manager,
     terminals: Terminals,
+    services: Services,
     integrations: std::sync::Arc<av_core::integrations::Integrations>,
     code_index: std::sync::Arc<code_index::CodeIndex>,
     allowed_origins: std::sync::Arc<Vec<String>>,
@@ -203,18 +226,35 @@ struct AppState {
     /// O que `GET /api/system` mostra e não muda enquanto o daemon roda.
     system: std::sync::Arc<SystemStatic>,
     sessions: std::sync::Arc<av_core::sessions::SessionReader>,
+    /// Medição de memória e CPU sob demanda (`GET /api/usage`).
+    usage: std::sync::Arc<usage::Usage>,
 }
 
 struct SystemStatic {
     editor: Vec<String>,
     session_scan_secs: u64,
     session_watch_secs: u64,
+    service_stop_secs: u64,
+    service_health_secs: u64,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
 }
 
 pub fn router(manager: Manager, config: &Config) -> Router {
+    let services = services_for(&manager, config);
+    router_with(manager, config, services)
+}
+
+fn services_for(manager: &Manager, config: &Config) -> Services {
+    Services::new(
+        manager.clone(),
+        std::time::Duration::from_secs(config.service_stop_secs),
+        std::time::Duration::from_secs(config.service_health_secs.max(1)),
+    )
+}
+
+fn router_with(manager: Manager, config: &Config, services: Services) -> Router {
     // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
     let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
     let state = AppState {
@@ -222,17 +262,21 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         code_index: std::sync::Arc::default(),
         manager,
         terminals: Terminals::default(),
+        services,
         allowed_origins: std::sync::Arc::new(config.allowed_origins.clone()),
         check_host: config.addr.ip().is_loopback(),
         system: std::sync::Arc::new(SystemStatic {
             editor: config.editor.clone(),
             session_scan_secs: config.session_scan_secs,
             session_watch_secs: config.session_watch_secs,
+            service_stop_secs: config.service_stop_secs,
+            service_health_secs: config.service_health_secs,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
         }),
         sessions,
+        usage: std::sync::Arc::default(),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -261,6 +305,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .merge(routes::projects::routes())
         .merge(routes::sessions::routes())
         .merge(routes::terminals::routes())
+        .merge(routes::services::routes())
         .merge(routes::ws::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
@@ -367,7 +412,7 @@ mod tests {
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits { github_status_secs: 42, ..av_core::Limits::default() },
         };
         let manager = Manager::with_integrations(av_core::Store::in_memory().unwrap(), config.limits, integrations).unwrap();
@@ -514,7 +559,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec![script.display().to_string(), "-n".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
@@ -570,7 +615,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
@@ -646,7 +691,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
@@ -680,7 +725,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
@@ -780,7 +825,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(Manager::new(store).unwrap(), &config);
@@ -817,7 +862,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
@@ -857,7 +902,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(manager.clone(), &config);
@@ -901,7 +946,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(manager.clone(), &config);
@@ -948,7 +993,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
@@ -1029,7 +1074,7 @@ JSON
             store.save_task(&task).unwrap();
         }
         let manager = Manager::new(store).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0, limits: av_core::Limits::default() };
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS, limits: av_core::Limits::default() };
         let app = router(manager, &config);
         let (status, labels) = call(&app, Method::GET, "/api/labels", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -1072,7 +1117,7 @@ JSON
         // Chegou e ainda não foi lida: também é pendente.
         let unread = CommsEvent::Received { key: Some("m3".into()), from: Some("c".into()), from_session: None, handback: false, body: Some("ei".into()), delivered_at: at, read_at: None, delivery: Some("d3".into()), encrypted: false };
         store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got, unread]).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0, limits: av_core::Limits::default() };
+        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS, limits: av_core::Limits::default() };
         let manager = Manager::new(store).unwrap();
         manager.add_project(project, None).unwrap();
         let app = router(manager, &config);
@@ -1116,7 +1161,7 @@ JSON
             allowed_origins: Vec::new(),
             editor: vec!["code".into()],
             session_scan_secs: 0,
-            session_watch_secs: 0,
+            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
         };
         let app = router(manager, &config);
@@ -1129,5 +1174,508 @@ JSON
         // Regra sem condição é recusada com a mensagem do daemon.
         let (status, body) = call(&app, Method::PUT, "/api/label-rules", Some(json!([{ "label": "x" }]))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    #[cfg(unix)]
+    async fn wait_service(app: &Router, id: &str, status: &str) -> serde_json::Value {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            let (_, body) = call(app, Method::GET, &format!("/api/services/{id}"), None).await;
+            if body["status"] == status {
+                return body;
+            }
+            assert!(std::time::Instant::now() < deadline, "serviço não chegou a {status}: {body}");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
+    #[cfg(unix)]
+    async fn wait_pid_file(path: &std::path::Path) -> i32 {
+        for _ in 0..300 {
+            if let Some(pid) = std::fs::read_to_string(path).ok().and_then(|t| t.trim().parse().ok()) {
+                return pid;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("o serviço não gravou {}", path.display());
+    }
+
+    #[cfg(unix)]
+    fn alive(pid: i32) -> bool {
+        // SAFETY: sinal 0 só confere se o processo existe.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn servicos_rodam_param_pelo_grupo_e_reiniciam() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projeto");
+        std::fs::create_dir_all(project.join("api")).unwrap();
+        std::fs::write(project.join(".env"), "# ambiente\nFOO=arquivo\nBAR=\"arquivo\"\n").unwrap();
+        std::os::unix::fs::symlink(dir.path(), project.join("fora")).unwrap();
+        let project = project.canonicalize().unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
+            session_scan_secs: 0,
+            session_watch_secs: 0,
+            service_stop_secs: 1,
+            service_health_secs: service::DEFAULT_HEALTH_SECS,
+            limits: av_core::Limits::default(),
+        };
+        let services = services_for(&manager, &config);
+        let app = router_with(manager.clone(), &config, services.clone());
+        let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
+        let project_id = created["id"].as_str().unwrap().to_owned();
+        let list_uri = format!("/api/projects/{project_id}/services");
+        let mut bus = manager.subscribe();
+        let create = |body: serde_json::Value| {
+            let (app, uri) = (app.clone(), list_uri.clone());
+            async move {
+                let (status, body) = call(&app, Method::POST, &uri, Some(body)).await;
+                assert_eq!(status, StatusCode::CREATED, "{body}");
+                body["id"].as_str().unwrap().to_owned()
+            }
+        };
+        let action = |id: &str, what: &str| {
+            let (app, uri) = (app.clone(), format!("/api/services/{id}/{what}"));
+            async move { call(&app, Method::POST, &uri, None).await }
+        };
+
+        // Termina sozinho: `exited` com o código, o ambiente do arquivo sob o da configuração e a pasta.
+        let body = json!({
+            "name": "Eco", "command": "echo \"$FOO-$BAR\"; pwd; exit 3", "cwd": "api",
+            "env_file": ".env", "env": { "BAR": "config" }
+        });
+        let (status, eco) = call(&app, Method::POST, &list_uri, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{eco}");
+        assert_eq!((&eco["status"], &eco["pid"], &eco["exit_code"], &eco["started_at"]), (&json!("stopped"), &json!(null), &json!(null), &json!(null)));
+        assert_eq!((&eco["cwd"], &eco["env"]["BAR"]), (&json!("api"), &json!("config")));
+        let eco_id = eco["id"].as_str().unwrap().to_owned();
+        let (status, started) = action(&eco_id, "start").await;
+        assert_eq!(status, StatusCode::OK, "{started}");
+        assert!(started["started_at"].is_string());
+        let done = wait_service(&app, &eco_id, "exited").await;
+        assert_eq!((&done["exit_code"], &done["pid"]), (&json!(3), &json!(null)));
+        match services.pty(eco_id.parse().unwrap()).unwrap().attach() {
+            terminal::Attach::Exited(scrollback, 3) => {
+                let out = String::from_utf8_lossy(&scrollback);
+                assert!(out.contains("arquivo-config"), "{out}");
+                assert!(out.contains(&format!("{}/api", project.display())), "{out}");
+            }
+            _ => panic!("a execução deveria ter terminado com 3"),
+        }
+        let mut changes = 0;
+        while let Ok(msg) = bus.try_recv() {
+            changes += matches!(msg, av_core::BusMessage::ServicesChanged) as usize;
+        }
+        assert!(changes >= 3, "criar, iniciar e terminar avisam o barramento ({changes})");
+
+        // Ignora SIGTERM (e os filhos herdam): o stop espera o prazo e mata o grupo inteiro com SIGKILL.
+        let teimoso = create(json!({ "name": "Teimoso", "command": "trap '' TERM; sleep 300 & echo $! > teimoso.pid; sleep 300" })).await;
+        assert_eq!(action(&teimoso, "start").await.0, StatusCode::OK);
+        let child = wait_pid_file(&project.join("teimoso.pid")).await;
+        let running = wait_service(&app, &teimoso, "running").await;
+        assert!(running["pid"].is_number());
+        assert_eq!(action(&teimoso, "start").await.0, StatusCode::CONFLICT);
+        let before = std::time::Instant::now();
+        let (status, stopped) = action(&teimoso, "stop").await;
+        assert_eq!(status, StatusCode::OK, "{stopped}");
+        assert!(before.elapsed() >= std::time::Duration::from_secs(1));
+        assert_eq!((&stopped["status"], &stopped["pid"]), (&json!("stopped"), &json!(null)));
+        assert!(stopped["exit_code"].is_number());
+        assert!(!alive(child), "o filho em segundo plano sobreviveu ao stop");
+
+        // Reiniciar troca o processo, mata o grupo antigo e começa outro fluxo de log.
+        let termo = create(json!({ "name": "Termo", "command": "sleep 300 & echo $! > termo.pid; echo rodada; wait" })).await;
+        let (_, first) = action(&termo, "start").await;
+        let old_child = wait_pid_file(&project.join("termo.pid")).await;
+        let old_pty = services.pty(termo.parse().unwrap()).unwrap();
+        std::fs::remove_file(project.join("termo.pid")).unwrap();
+        let (status, second) = action(&termo, "restart").await;
+        assert_eq!(status, StatusCode::OK, "{second}");
+        assert_eq!(second["status"], "starting");
+        assert_ne!(first["pid"], second["pid"]);
+        assert!(!alive(old_child));
+        assert!(matches!(old_pty.attach(), terminal::Attach::Exited(..)), "o fluxo antigo recebe exit");
+        let new_child = wait_pid_file(&project.join("termo.pid")).await;
+        assert_ne!(new_child, old_child);
+
+        // Apagar um serviço rodando para o processo antes.
+        assert_eq!(call(&app, Method::DELETE, &format!("/api/services/{termo}"), None).await.0, StatusCode::NO_CONTENT);
+        assert!(!alive(new_child));
+        assert_eq!(call(&app, Method::GET, &format!("/api/services/{termo}"), None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(action(&termo, "start").await.0, StatusCode::NOT_FOUND);
+
+        // Pasta fora do projeto: `..` é recusado ao salvar; um link para fora, ao iniciar.
+        let (status, _) = call(&app, Method::POST, &list_uri, Some(json!({ "name": "X", "command": "true", "cwd": "../" }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let fora = create(json!({ "name": "Fora", "command": "true", "cwd": "fora" })).await;
+        let (status, body) = action(&fora, "start").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("fora da pasta do projeto"), "{body}");
+        let env_fora = create(json!({ "name": "Env fora", "command": "true", "env_file": "fora/x.env" })).await;
+        std::fs::write(dir.path().join("x.env"), "A=1\n").unwrap();
+        assert_eq!(action(&env_fora, "start").await.0, StatusCode::BAD_REQUEST);
+
+        let (_, list) = call(&app, Method::GET, &list_uri, None).await;
+        let names: Vec<_> = list.as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(names, ["Eco", "Env fora", "Fora", "Teimoso"]);
+        let (_, system) = call(&app, Method::GET, "/api/system", None).await;
+        assert_eq!(system["service_stop_secs"], 1);
+
+        // Remover o projeto para os serviços dele.
+        let ultimo = create(json!({ "name": "Último", "command": "sleep 300 & echo $! > ultimo.pid; wait" })).await;
+        assert_eq!(action(&ultimo, "start").await.0, StatusCode::OK);
+        let last_child = wait_pid_file(&project.join("ultimo.pid")).await;
+        assert_eq!(call(&app, Method::DELETE, &format!("/api/projects/{project_id}"), None).await.0, StatusCode::NO_CONTENT);
+        assert!(!alive(last_child));
+        assert_eq!(call(&app, Method::GET, "/api/services", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(services.running(), 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn consumo_do_daemon_e_dos_servicos_pelo_grupo() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().canonicalize().unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager, &service_config());
+        let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
+        let list_uri = format!("/api/projects/{}/services", created["id"].as_str().unwrap());
+
+        // Sem serviço: só o daemon, com memória e sem CPU na primeira amostra.
+        let (status, usage) = call(&app, Method::GET, "/api/usage", None).await;
+        assert_eq!(status, StatusCode::OK, "{usage}");
+        assert!(usage["daemon"]["rss_bytes"].as_u64().unwrap() > 0, "{usage}");
+        assert_eq!(usage["daemon"]["cpu_percent"], json!(null));
+        assert_eq!(usage["services"], json!({}));
+        assert!(usage["sampled_at"].is_string());
+
+        // O shell esperando dois `sleep` em segundo plano: três processos no grupo (com `wait`, o shell não
+        // troca a si mesmo pelo último comando).
+        let body = json!({ "name": "Dorme", "command": "sleep 300 & echo $! > filho.pid; sleep 300 & wait" });
+        let (status, svc) = call(&app, Method::POST, &list_uri, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{svc}");
+        let id = svc["id"].as_str().unwrap().to_owned();
+        assert_eq!(call(&app, Method::POST, &format!("/api/services/{id}/start"), None).await.0, StatusCode::OK);
+        wait_pid_file(&project.join("filho.pid")).await;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let entry = loop {
+            let (_, usage) = call(&app, Method::GET, "/api/usage", None).await;
+            let entry = usage["services"][&id].clone();
+            if entry["processes"].as_u64().is_some_and(|n| n >= 3) {
+                break entry;
+            }
+            assert!(std::time::Instant::now() < deadline, "o grupo não chegou a 3 processos: {usage}");
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        };
+        assert_eq!(entry["processes"], 3, "{entry}");
+        assert!(entry["rss_bytes"].as_u64().unwrap() > 0, "{entry}");
+
+        // Depois do cache: a CPU sai da diferença entre amostras, nunca negativa.
+        tokio::time::sleep(usage::CACHE_TTL + std::time::Duration::from_millis(100)).await;
+        let (_, usage) = call(&app, Method::GET, "/api/usage", None).await;
+        assert!(usage["services"][&id]["cpu_percent"].as_f64().is_some_and(|c| c >= 0.0), "{usage}");
+        assert!(usage["daemon"]["cpu_percent"].as_f64().is_some_and(|c| c >= 0.0), "{usage}");
+
+        // Parado, some da resposta na hora (o cache vale só para o mesmo conjunto de serviços).
+        assert_eq!(call(&app, Method::POST, &format!("/api/services/{id}/stop"), None).await.0, StatusCode::OK);
+        let (_, usage) = call(&app, Method::GET, "/api/usage", None).await;
+        assert_eq!(usage["services"], json!({}), "{usage}");
+    }
+
+    fn service_config() -> Config {
+        Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
+            session_scan_secs: 0,
+            session_watch_secs: 0,
+            service_stop_secs: 1,
+            service_health_secs: 1,
+            limits: av_core::Limits::default(),
+        }
+    }
+
+    /// Servidor HTTP local de teste: `/health` responde 200 ou 503 conforme `healthy`; `/redir`
+    /// redireciona para `/health`.
+    async fn health_server(healthy: std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::net::SocketAddr {
+        use std::sync::atomic::Ordering;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route(
+                "/health",
+                get(move || {
+                    let healthy = healthy.clone();
+                    async move {
+                        if healthy.load(Ordering::SeqCst) { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+                    }
+                }),
+            )
+            .route(
+                "/redir",
+                get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/health")]) }),
+            );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        addr
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn servico_mostra_a_porta_do_log_e_alterna_entre_running_e_ready_pela_saude() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projeto");
+        std::fs::create_dir_all(&project).unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = service_config();
+        // Intervalo curto só no teste; pela variável de ambiente o mínimo é 1 s.
+        let services = Services::new(manager.clone(), std::time::Duration::from_secs(1), std::time::Duration::from_millis(100));
+        let app = router_with(manager.clone(), &config, services.clone());
+        let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
+        let project_id = created["id"].as_str().unwrap().to_owned();
+        let healthy = std::sync::Arc::new(AtomicBool::new(false));
+        let addr = health_server(healthy.clone()).await;
+
+        // A marca do Spring sai com cor no meio; o serviço segue vivo.
+        let body = json!({
+            "name": "API",
+            "command": "printf 'INFO \\033[32mTomcat\\033[0m started on port(s): 4321 (http)\\n'; sleep 300",
+            "health_url": format!("http://127.0.0.1:{}/health", addr.port()),
+        });
+        let (status, api) = call(&app, Method::POST, &format!("/api/projects/{project_id}/services"), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{api}");
+        assert_eq!(api["port"], json!(null));
+        let id = api["id"].as_str().unwrap().to_owned();
+        let mut bus = manager.subscribe();
+        assert_eq!(call(&app, Method::POST, &format!("/api/services/{id}/start"), None).await.0, StatusCode::OK);
+
+        // Sem saúde respondendo 2xx: `running`, já com a porta.
+        let running = wait_service(&app, &id, "running").await;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut running = running;
+        while running["port"].is_null() {
+            assert!(std::time::Instant::now() < deadline, "a porta não apareceu: {running}");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            running = call(&app, Method::GET, &format!("/api/services/{id}"), None).await.1;
+        }
+        assert_eq!(running["port"], 4321);
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(call(&app, Method::GET, &format!("/api/services/{id}"), None).await.1["status"], "running");
+
+        // Saúde 2xx: `ready`; parou de responder: volta para `running`.
+        healthy.store(true, Ordering::SeqCst);
+        let ready = wait_service(&app, &id, "ready").await;
+        assert_eq!((&ready["port"], ready["pid"].is_number()), (&json!(4321), true));
+        healthy.store(false, Ordering::SeqCst);
+        wait_service(&app, &id, "running").await;
+        let mut changes = 0;
+        while let Ok(msg) = bus.try_recv() {
+            changes += matches!(msg, av_core::BusMessage::ServicesChanged) as usize;
+        }
+        assert!(changes >= 4, "start, running, porta, ready e volta avisam o barramento ({changes})");
+
+        // `ready` conta como rodando: parar funciona e a porta some com o processo.
+        healthy.store(true, Ordering::SeqCst);
+        wait_service(&app, &id, "ready").await;
+        assert_eq!(services.running(), 1);
+        let (status, stopped) = call(&app, Method::POST, &format!("/api/services/{id}/stop"), None).await;
+        assert_eq!(status, StatusCode::OK, "{stopped}");
+        assert_eq!((&stopped["status"], &stopped["port"], &stopped["pid"]), (&json!("stopped"), &json!(null), &json!(null)));
+
+        // Redirecionamento não é seguido (mesmo para um endereço local): nunca fica `ready`.
+        let body = json!({
+            "name": "Redireciona",
+            "command": "sleep 300",
+            "health_url": format!("http://localhost:{}/redir", addr.port()),
+        });
+        let (_, redir) = call(&app, Method::POST, &format!("/api/projects/{project_id}/services"), Some(body)).await;
+        let redir_id = redir["id"].as_str().unwrap().to_owned();
+        assert_eq!(call(&app, Method::POST, &format!("/api/services/{redir_id}/start"), None).await.0, StatusCode::OK);
+        wait_service(&app, &redir_id, "running").await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert_eq!(call(&app, Method::GET, &format!("/api/services/{redir_id}"), None).await.1["status"], "running");
+
+        // Host que não é local é recusado ao salvar.
+        let body = json!({ "name": "Fora", "command": "true", "health_url": "http://exemplo.com/health" });
+        let (status, _) = call(&app, Method::POST, &format!("/api/projects/{project_id}/services"), Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        services.stop_all().await;
+        let (_, system) = call(&app, Method::GET, "/api/system", None).await;
+        assert_eq!(system["service_health_secs"], 1);
+    }
+
+    #[tokio::test]
+    async fn sugestoes_perfis_e_resolucao_de_arquivo_do_stack_trace() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("loja");
+        let source = project.join("api/src/main/java/com/x");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("Pedido.java"), "class Pedido {}").unwrap();
+        std::fs::write(
+            project.join("api/pom.xml"),
+            "<project><artifactId>api</artifactId><build><plugins><plugin>\
+             <artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build></project>",
+        )
+        .unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager, &service_config());
+        let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
+        let id = created["id"].as_str().unwrap().to_owned();
+
+        let (status, list) = call(&app, Method::GET, &format!("/api/projects/{id}/services/suggestions"), None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(
+            list,
+            json!([{ "name": "api", "command": "mvn spring-boot:run", "cwd": "api", "env": {}, "profile": "java-spring", "source": "api/pom.xml" }])
+        );
+        // Só sugere: nada foi salvo.
+        assert_eq!(call(&app, Method::GET, &format!("/api/projects/{id}/services"), None).await.1, json!([]));
+
+        let (status, profiles) = call(&app, Method::GET, "/api/service-profiles", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(profiles[0]["id"], "java-spring");
+        assert!(profiles[0]["stack_frame"]["pattern"].as_str().unwrap().contains("(?<file>"));
+        assert!(profiles[0]["stack_frame"]["library"].as_array().unwrap().contains(&json!("java.")));
+        // Formatos de linha de log, que o app usa para colorir e compactar o log.
+        for profile in profiles.as_array().unwrap() {
+            let lines = profile["log_lines"].as_array().unwrap();
+            assert!(!lines.is_empty(), "{profile}");
+            assert!(lines.iter().all(|l| l.as_str().unwrap().contains("(?<level>")), "{profile}");
+        }
+
+        let resolve = |query: &str| {
+            let (app, uri) = (app.clone(), format!("/api/projects/{id}/resolve-source?profile=java-spring&{query}"));
+            async move { call(&app, Method::GET, &uri, None).await }
+        };
+        assert_eq!(
+            resolve("symbol=com.x.Pedido&file=Pedido.java").await,
+            (StatusCode::OK, json!({ "path": "api/src/main/java/com/x/Pedido.java" }))
+        );
+        // Classe de biblioteca, nome com caminho, `..` e link para fora: 404, nunca um caminho fora.
+        assert_eq!(resolve("symbol=org.springframework.boot.SpringApplication&file=SpringApplication.java").await.0, StatusCode::NOT_FOUND);
+        assert_eq!(resolve("symbol=com.x.Pedido&file=..%2F..%2FPedido.java").await.0, StatusCode::NOT_FOUND);
+        assert_eq!(resolve("symbol=..%2F..%2Fetc.passwd&file=passwd.java").await.0, StatusCode::NOT_FOUND);
+        #[cfg(unix)]
+        {
+            let fora = dir.path().join("fora/com/y");
+            std::fs::create_dir_all(&fora).unwrap();
+            std::fs::write(fora.join("Segredo.java"), "x").unwrap();
+            std::os::unix::fs::symlink(dir.path().join("fora/com/y"), project.join("api/src/main/java/com/y")).unwrap();
+            assert_eq!(resolve("symbol=com.y.Segredo&file=Segredo.java").await.0, StatusCode::NOT_FOUND);
+        }
+        assert_eq!(
+            call(&app, Method::GET, &format!("/api/projects/{}/resolve-source?profile=java-spring&symbol=a.B&file=B.java", uuid::Uuid::new_v4()), None).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn preparacao_roda_antes_no_mesmo_pty_e_falha_impede_o_principal() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projeto com espaço");
+        std::fs::create_dir_all(project.join("gera dor")).unwrap();
+        std::fs::create_dir_all(project.join("api")).unwrap();
+        let project = project.canonicalize().unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = service_config();
+        let services = services_for(&manager, &config);
+        let app = router_with(manager.clone(), &config, services.clone());
+        let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
+        let project_id = created["id"].as_str().unwrap().to_owned();
+        let list_uri = format!("/api/projects/{project_id}/services");
+        let create = |body: serde_json::Value| {
+            let (app, uri) = (app.clone(), list_uri.clone());
+            async move {
+                let (status, body) = call(&app, Method::POST, &uri, Some(body)).await;
+                assert_eq!(status, StatusCode::CREATED, "{body}");
+                body["id"].as_str().unwrap().to_owned()
+            }
+        };
+        let action = |id: &str, what: &str| {
+            let (app, uri) = (app.clone(), format!("/api/services/{id}/{what}"));
+            async move { call(&app, Method::POST, &uri, None).await }
+        };
+        let scrollback = |id: &str| match services.pty(id.parse().unwrap()).unwrap().attach() {
+            terminal::Attach::Exited(bytes, _) => String::from_utf8_lossy(&bytes).into_owned(),
+            terminal::Attach::Running(bytes, _) => String::from_utf8_lossy(&bytes).into_owned(),
+        };
+
+        // Roda antes, na pasta dela (com espaço), com o mesmo ambiente; a saída fica no mesmo log.
+        let id = create(json!({
+            "name": "Gerado", "command": "cat \"../gera dor/marca.txt\"; echo \"principal:$FOO\"; exit 4", "cwd": "api",
+            "env": { "FOO": "valor" },
+            "prepare": { "command": "sleep 1; echo \"preparo:$FOO\"; pwd; echo gerado > marca.txt", "cwd": "gera dor" }
+        }))
+        .await;
+        let (status, started) = action(&id, "start").await;
+        assert_eq!((status, &started["status"]), (StatusCode::OK, &json!("preparing")), "{started}");
+        assert!(started["pid"].is_number());
+        let done = wait_service(&app, &id, "exited").await;
+        assert_eq!(done["exit_code"], 4);
+        let out = scrollback(&id);
+        assert!(out.contains("preparo:valor"), "{out}");
+        assert!(out.contains(&format!("{}/gera dor", project.display())), "{out}");
+        assert!(out.contains("gerado") && out.contains("principal:valor"), "{out}");
+        assert!(out.find("preparo:").unwrap() < out.find("principal:").unwrap());
+
+        // Preparação que falha: `exited` com o código dela e o principal não roda.
+        let falha = create(json!({
+            "name": "Falha", "command": "touch rodou.txt",
+            "prepare": { "command": "echo quebrou; exit 7" }
+        }))
+        .await;
+        action(&falha, "start").await;
+        let done = wait_service(&app, &falha, "exited").await;
+        assert_eq!(done["exit_code"], 7);
+        assert!(!project.join("rodou.txt").exists());
+
+        // Só a preparação: termina em `exited` com o código dela e não sobe o serviço.
+        let so = create(json!({
+            "name": "Só prepara", "command": "touch principal.txt",
+            "prepare": { "command": "echo x >> conta.txt", "every_start": false }
+        }))
+        .await;
+        let (status, body) = action(&so, "prepare").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(wait_service(&app, &so, "exited").await["exit_code"], 0);
+        assert!(!project.join("principal.txt").exists());
+        // Sem `every_start`, a preparação que já deu certo não roda de novo no start.
+        action(&so, "start").await;
+        wait_service(&app, &so, "exited").await;
+        assert!(project.join("principal.txt").exists());
+        assert_eq!(std::fs::read_to_string(project.join("conta.txt")).unwrap(), "x\n");
+        // Serviço sem preparação: 400.
+        let sem = create(json!({ "name": "Sem", "command": "true" })).await;
+        assert_eq!(action(&sem, "prepare").await.0, StatusCode::BAD_REQUEST);
+
+        // Parar durante a preparação para o grupo inteiro (inclusive o filho em segundo plano).
+        let lento = create(json!({
+            "name": "Lento", "command": "touch lento.txt",
+            "prepare": { "command": "sleep 300 & echo $! > prep.pid; wait" }
+        }))
+        .await;
+        action(&lento, "start").await;
+        let child = wait_pid_file(&project.join("prep.pid")).await;
+        assert_eq!(call(&app, Method::GET, &format!("/api/services/{lento}"), None).await.1["status"], "preparing");
+        assert_eq!(services.running(), 1, "preparando conta como processo");
+        let (status, stopped) = action(&lento, "stop").await;
+        assert_eq!((status, &stopped["status"], &stopped["pid"]), (StatusCode::OK, &json!("stopped"), &json!(null)));
+        assert!(!alive(child));
+        assert!(!project.join("lento.txt").exists());
+
+        // Preparação que dá certo leva o serviço adiante: `starting` e depois `running`.
+        let sobe = create(json!({ "name": "Sobe", "command": "sleep 300", "prepare": { "command": "true" } })).await;
+        action(&sobe, "start").await;
+        let running = wait_service(&app, &sobe, "running").await;
+        assert!(running["pid"].is_number());
+        services.stop_all().await;
     }
 }

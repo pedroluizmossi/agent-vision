@@ -3,6 +3,8 @@ import {
   WORKSPACE_KEY,
   createWorkspaceStore,
   forgetWorkspace,
+  openFile,
+  openProjectFile,
   packWorkspaces,
   readWorkspaces,
   type StoredWorkspace,
@@ -82,4 +84,21 @@ test("o store grava com atraso, volta na próxima abertura e esquece tarefas apa
   expect(createWorkspaceStore().get("t1")).toBeUndefined();
   store.dispose();
   again.dispose();
+});
+
+test("abrir na linha: a aba guarda o pedido, e a linha não volta do armazenamento", () => {
+  const opened = openFile(base, "src/A.java", "edit", 42);
+  expect(opened.files).toEqual([{ path: "src/A.java", mode: "edit", goto: { line: 42, at: expect.any(Number) } }]);
+  expect(opened.active).toBe("src/A.java");
+  expect(openFile(opened, "src/A.java", "diff").files).toEqual([{ path: "src/A.java", mode: "diff" }]);
+  const stored = readWorkspaces({ v: 1, items: { k: { ...item(1), files: opened.files, active: "src/A.java" } } });
+  expect(stored.items.k.files).toEqual([{ path: "src/A.java", mode: "edit" }]);
+
+  const store = createWorkspaceStore();
+  openProjectFile(store, "p1", "api/src/main/java/com/x/A.java", 7);
+  expect(store.get("project:p1")).toMatchObject({
+    active: "api/src/main/java/com/x/A.java",
+    files: [{ path: "api/src/main/java/com/x/A.java", mode: "edit", goto: { line: 7 } }],
+  });
+  store.dispose();
 });

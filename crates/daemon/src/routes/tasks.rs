@@ -1,6 +1,6 @@
 //! Tarefas: lista, filtros, envio, ações, eventos, árvore, exportação, diff e worktree.
 
-use av_core::{ManagerError, ProjectScope, TaskFilter, TaskSpec};
+use av_core::{ManagerError, ProjectScope, SourceFilter, TaskFilter, TaskSpec};
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -68,7 +68,14 @@ struct FilterQuery {
     chat: Option<String>,
     /// `true`: só as tarefas principais (sem pai); `false`: só as subtarefas.
     roots: Option<String>,
+    /// Provedor dos itens de origem (`github`, `azure_devops`); vale junto com `source_ids`.
+    source: Option<String>,
+    /// Ids dos itens de origem, separados por vírgula (até [`SOURCE_IDS`]).
+    source_ids: Option<String>,
 }
+
+/// Quantos itens de origem um filtro aceita (a janela Work Items pede os da lista de uma vez).
+const SOURCE_IDS: usize = 200;
 
 impl FilterQuery {
     fn parse(self) -> Result<TaskFilter, ManagerError> {
@@ -104,6 +111,18 @@ impl FilterQuery {
             roots: parse(self.roots)
                 .map(|r| r.parse::<bool>().map_err(|_| invalid("roots", &r)))
                 .transpose()?,
+            source: match (parse(self.source), parse(self.source_ids)) {
+                (None, None) => None,
+                (Some(provider), Some(ids)) => {
+                    let ids: Vec<String> =
+                        ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect();
+                    if ids.is_empty() || ids.len() > SOURCE_IDS {
+                        return Err(invalid("source_ids", &ids.len().to_string()));
+                    }
+                    Some(SourceFilter { provider: provider.parse().map_err(ManagerError::Invalid)?, ids })
+                }
+                _ => return Err(ManagerError::Invalid("source e source_ids vão juntos".into())),
+            },
         })
     }
 }
@@ -399,4 +418,30 @@ async fn merge_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Resp
 
 async fn discard_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.discard_worktree(id).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use av_core::integrations::Provider;
+
+    fn source(provider: Option<&str>, ids: Option<&str>) -> Result<TaskFilter, ManagerError> {
+        FilterQuery { source: provider.map(Into::into), source_ids: ids.map(Into::into), ..FilterQuery::default() }
+            .parse()
+    }
+
+    #[test]
+    fn filtro_por_item_de_origem() {
+        let filter = source(Some("azure_devops"), Some("345, 346,,")).unwrap();
+        assert_eq!(
+            filter.source,
+            Some(SourceFilter { provider: Provider::AzureDevops, ids: vec!["345".into(), "346".into()] })
+        );
+        assert_eq!(source(None, None).unwrap().source, None);
+        assert!(source(Some("azure_devops"), None).is_err());
+        assert!(source(Some("gitlab"), Some("1")).is_err());
+        assert!(source(Some("github"), Some(",")).is_err());
+        let many = (0..=SOURCE_IDS).map(|n| n.to_string()).collect::<Vec<_>>().join(",");
+        assert!(source(Some("github"), Some(&many)).is_err());
+    }
 }

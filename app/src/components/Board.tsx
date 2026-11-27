@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Input, InputClear, InputGroup } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { CheckIcon, ListChecksIcon, Rows3Icon, SearchIcon, TagIcon, XIcon } from "lucide-react";
+import { Toggle } from "@ui-sdk/react/toggle";
+import { CheckIcon, ClipboardListIcon, ListChecksIcon, Rows3Icon, SearchIcon, TagIcon, XIcon } from "lucide-react";
 import { AGENT_LABEL, isAgentKind, type AgentKind, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import {
@@ -24,6 +25,10 @@ import { BOARD_PAGE, useLabels, useProjects } from "@/lib/daemon";
 import { pruneSelection, rangeIds } from "@/lib/bulk";
 import { BoardColumns } from "./board/BoardColumns";
 import { BulkBar } from "./board/BulkBar";
+import { ItemsSplit } from "./board/ItemsSplit";
+import type { ItemsLayout } from "./board/ItemsSplit";
+import type { LinkMode } from "./board/LinkOverlay";
+import { WorkItemsBoard } from "./board/WorkItemsBoard";
 import { LabelLanes } from "./board/LabelLanes";
 import { ProjectLane } from "./board/ProjectLane";
 import type { Selection } from "./board/board-view";
@@ -40,9 +45,27 @@ interface BoardPrefs {
   collapsed: Column[];
   /** Faixas recolhidas: id do projeto, `none`, ou `label:<etiqueta>` e `nolabel` por etiqueta. */
   closedLanes: string[];
+  /** O board de work items (Azure DevOps ou GitHub) ao lado do quadro. */
+  items: boolean;
+  /** Quais tarefas ganham linha até o item de onde saíram. */
+  links: LinkMode;
+  /** O board de work items ao lado do quadro ou embaixo dele. */
+  itemsLayout: ItemsLayout;
+  /** O board de work items ocupa a área inteira, sem o quadro de tarefas. */
+  itemsExpanded: boolean;
 }
 
-const DEFAULT_PREFS: BoardPrefs = { period: "week", groupBy: "none", collapsed: [], closedLanes: [] };
+const LINK_MODES: readonly LinkMode[] = ["active", "all", "none"];
+const DEFAULT_PREFS: BoardPrefs = {
+  period: "week",
+  groupBy: "none",
+  collapsed: [],
+  closedLanes: [],
+  items: false,
+  links: "active",
+  itemsLayout: "side",
+  itemsExpanded: false,
+};
 
 // O que vem do localStorage pode ser de outra versão ou ter sido editado à mão.
 // Versões antigas guardavam `grouped: true` para as faixas por projeto.
@@ -55,6 +78,10 @@ function readPrefs(raw: (Partial<BoardPrefs> & { grouped?: unknown }) | null): B
     groupBy: GROUPINGS.find((g) => g === raw?.groupBy) ?? (raw?.grouped === true ? "project" : DEFAULT_PREFS.groupBy),
     collapsed: list(raw?.collapsed, (v): v is Column => COLUMNS.includes(v as Column)),
     closedLanes: list(raw?.closedLanes, (v): v is string => typeof v === "string"),
+    items: raw?.items === true,
+    links: LINK_MODES.find((m) => m === raw?.links) ?? DEFAULT_PREFS.links,
+    itemsLayout: raw?.itemsLayout === "below" ? "below" : "side",
+    itemsExpanded: raw?.itemsExpanded === true,
   };
 }
 
@@ -114,6 +141,36 @@ export function Board({ projectId }: { projectId?: string }) {
     cursor,
     onCursor: setCursor,
   };
+
+  const tasksArea = (
+    <div ref={area} className="flex min-h-0 flex-1 flex-col">
+      {groupBy === "project" ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:px-8">
+          {[...projects.map((p) => ({ id: p.id, name: p.name })), { id: "none", name: t("board.noProject") }].map(
+            (project) => (
+              <ProjectLane
+                key={project.id}
+                name={project.name}
+                filter={{ ...filter, project: project.id }}
+                {...lane(project.id)}
+                view={view}
+              />
+            ),
+          )}
+        </div>
+      ) : groupBy === "label" ? (
+        <LabelLanes filter={filter} showProject={!projectId} lane={lane} view={view} />
+      ) : (
+        <BoardColumns
+          filter={filter}
+          pageSize={BOARD_PAGE}
+          {...view}
+          showProject={!projectId}
+          className="min-h-0 flex-1 p-4 md:px-8"
+        />
+      )}
+    </div>
+  );
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col">
@@ -230,6 +287,16 @@ export function Board({ projectId }: { projectId?: string }) {
               </SelectContent>
             </Select>
           </div>
+          <Toggle
+            pressed={prefs.items}
+            onPressedChange={(items) => update({ items })}
+            aria-label={t("board.workItemsToggle")}
+            title={t("board.workItemsHint")}
+            className="data-pressed:bg-muted data-pressed:text-fg gap-1.5"
+          >
+            <ClipboardListIcon aria-hidden className="size-4" />
+            <span className="hidden min-[1440px]:inline">{t("board.workItems")}</span>
+          </Toggle>
           <Button onClick={selection.active ? selection.stop : selection.start}>
             {selection.active ? <CheckIcon aria-hidden /> : <ListChecksIcon aria-hidden />}
             {t(selection.active ? "board.selectDone" : "board.select")}
@@ -237,33 +304,28 @@ export function Board({ projectId }: { projectId?: string }) {
         </div>
       </header>
 
-      <div ref={area} className="flex min-h-0 flex-1 flex-col">
-        {groupBy === "project" ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:px-8">
-            {[...projects.map((p) => ({ id: p.id, name: p.name })), { id: "none", name: t("board.noProject") }].map(
-              (project) => (
-                <ProjectLane
-                  key={project.id}
-                  name={project.name}
-                  filter={{ ...filter, project: project.id }}
-                  {...lane(project.id)}
-                  view={view}
-                />
-              ),
-            )}
-          </div>
-        ) : groupBy === "label" ? (
-          <LabelLanes filter={filter} showProject={!projectId} lane={lane} view={view} />
-        ) : (
-          <BoardColumns
-            filter={filter}
-            pageSize={BOARD_PAGE}
-            {...view}
-            showProject={!projectId}
-            className="min-h-0 flex-1 p-4 md:px-8"
-          />
-        )}
-      </div>
+      {prefs.items ? (
+        <ItemsSplit
+          links={prefs.links}
+          layout={prefs.itemsLayout}
+          expanded={prefs.itemsExpanded}
+          items={
+            <WorkItemsBoard
+              projectId={projectId}
+              links={prefs.links}
+              onLinksChange={(links) => update({ links })}
+              layout={prefs.itemsLayout}
+              onLayoutChange={(itemsLayout) => update({ itemsLayout, itemsExpanded: false })}
+              expanded={prefs.itemsExpanded}
+              onExpandedChange={(itemsExpanded) => update({ itemsExpanded })}
+              onClose={() => update({ items: false, itemsExpanded: false })}
+            />
+          }
+          tasks={tasksArea}
+        />
+      ) : (
+        tasksArea
+      )}
       {selection.active && selection.selected.size > 0 && <BulkBar selection={selection} />}
     </section>
   );

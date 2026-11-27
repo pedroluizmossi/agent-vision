@@ -67,6 +67,13 @@ import type {
   RepoStatus,
   SearchHit,
   SearchResult,
+  ProfileInfo,
+  ServiceConfig,
+  ServiceInput,
+  ServicePrepare,
+  ServiceSuggestion,
+  StackFramePattern,
+  SuggestionWarning,
   SessionList,
   SessionRef,
   SessionSearchHit,
@@ -93,7 +100,9 @@ import type {
   UsageRowSource,
   WaitReason,
   WorkItem,
+  WorkItemComment,
   WorkItemRef,
+  WorkItemRelative,
   WorktreeReport,
   WorktreeState,
 } from "@/bindings/core";
@@ -162,6 +171,13 @@ export type {
   RepoStatus,
   SearchHit,
   SearchResult,
+  ProfileInfo,
+  ServiceConfig,
+  ServiceInput,
+  ServicePrepare,
+  ServiceSuggestion,
+  StackFramePattern,
+  SuggestionWarning,
   SessionList,
   SessionRef,
   SessionSearchHit,
@@ -188,7 +204,9 @@ export type {
   UsageRowSource,
   WaitReason,
   WorkItem,
+  WorkItemComment,
   WorkItemRef,
+  WorkItemRelative,
   WorktreeReport,
   WorktreeState,
 };
@@ -238,6 +256,9 @@ export interface TaskFilter {
   chat?: boolean | "all";
   /** `true`: só as tarefas principais (sem `parent_id`). Daemon antigo ignora e traz todas. */
   roots?: boolean;
+  /** Só as que saíram destes itens; vale junto com `source_ids` (até 200). */
+  source?: IntegrationProvider;
+  source_ids?: string[];
 }
 
 function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
@@ -279,6 +300,12 @@ export interface SystemInfo {
   session_scan_secs?: number;
   /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
   session_watch_secs?: number;
+  /** Prazo entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`AV_SERVICE_STOP_SECS`). */
+  service_stop_secs?: number;
+  /** Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`). */
+  service_health_secs?: number;
+  /** Pastas extras onde as sugestões de serviço procuram JDKs (`AV_JDK_DIRS`). */
+  jdk_dirs?: string[];
   /** Pastas do Claude Code lidas, uma por conta, a principal primeiro (`AV_CLAUDE_HOMES`). */
   claude_homes?: string[];
   /** Pasta onde o statusline do Claude Code deixa os limites de cada conta (`AV_LIMITS_DIR`). */
@@ -302,12 +329,51 @@ export interface DaemonHealth {
   unknown_lines?: number | null;
   formats?: FormatStats[] | null;
   terminals?: number;
+  /** Serviços com processo. */
+  services?: number;
+}
+
+/** Consumo de um processo (`GET /usage`): `null` onde o daemon não sabe medir. */
+export interface ProcessUsage {
+  /** Memória residente (RSS), em bytes. */
+  rss_bytes: number | null;
+  /** CPU em porcentagem de um núcleo (passa de 100 com vários); `null` na primeira amostra. */
+  cpu_percent: number | null;
+}
+
+/** Consumo de um serviço: a soma do grupo de processos dele. */
+export interface ServiceUsage extends ProcessUsage {
+  processes: number | null;
+}
+
+/** Memória e CPU do daemon e dos serviços com processo (`GET /usage`), medidos no pedido. */
+export interface ResourceUsage {
+  daemon: ProcessUsage;
+  /** Pelo id do serviço; só os que têm processo. */
+  services: Record<string, ServiceUsage>;
+  sampled_at: string;
 }
 
 export interface SystemTools {
   integrations: ToolCheck[];
   editor: { command: string; path: string | null };
 }
+
+/** Estado de execução de um serviço (só na memória do daemon). */
+export type ServiceStatus = "stopped" | "preparing" | "starting" | "running" | "ready" | "stopping" | "exited";
+
+/** Um serviço nas respostas de `/services*`: a configuração mais o estado de execução, achatados. */
+export type Service = ServiceConfig & {
+  status: ServiceStatus;
+  /** Da última execução: `exited`, ou `stopped` depois de um stop (morte por sinal vem como 1). */
+  exit_code: number | null;
+  /** PID do shell, que também é o do grupo de processos; só enquanto há processo. */
+  pid: number | null;
+  /** Porta que o serviço anunciou no log (pelos perfis de linguagem), só enquanto há processo. */
+  port: number | null;
+  /** Início da última execução neste daemon; `null` se não rodou desde que ele subiu. */
+  started_at: string | null;
+};
 
 export interface TerminalTarget {
   /** `null`: shell do usuário, só em pastas de projetos ou de tarefas. */
@@ -662,8 +728,18 @@ export const api = {
   githubStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
-  workItems: (projectId: string, provider: IntegrationProvider, q: string, signal?: AbortSignal) =>
-    request<WorkItem[]>(`/projects/${projectId}/work-items?${new URLSearchParams({ provider, q })}`, { signal }),
+  /** `mine` e `sprint` trocam, só nesta consulta, os filtros da configuração das integrações. */
+  workItems: (
+    projectId: string,
+    provider: IntegrationProvider,
+    q: string,
+    signal?: AbortSignal,
+    filters: { mine?: boolean; sprint?: boolean; refresh?: boolean } = {},
+  ) => {
+    const params = new URLSearchParams({ provider, q });
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined) params.set(key, String(value));
+    return request<WorkItem[]>(`/projects/${projectId}/work-items?${params}`, { signal });
+  },
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${provider}`),
   integrationSettings: () => request<{ settings: IntegrationSettings; clis: CliStatus[] }>("/integrations"),
@@ -747,6 +823,35 @@ export const api = {
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
   terminalWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/terminals/${id}/ws`,
+  services: () => request<Service[]>("/services"),
+  resourceUsage: () => request<ResourceUsage>("/usage"),
+  createService: (projectId: string, input: ServiceInput) =>
+    request<Service>(`/projects/${projectId}/services`, { method: "POST", body: JSON.stringify(input) }),
+  updateService: (id: string, input: ServiceInput) =>
+    request<Service>(`/services/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  deleteService: (id: string) => request<void>(`/services/${id}`, { method: "DELETE" }),
+  startService: (id: string) => request<Service>(`/services/${id}/start`, { method: "POST" }),
+  /** Só responde depois que o processo sai (pode levar até `service_stop_secs`). */
+  stopService: (id: string) => request<Service>(`/services/${id}/stop`, { method: "POST" }),
+  restartService: (id: string) => request<Service>(`/services/${id}/restart`, { method: "POST" }),
+  /** Roda só a preparação; termina em `exited` com o código dela. */
+  prepareService: (id: string) => request<Service>(`/services/${id}/prepare`, { method: "POST" }),
+  /** Log do serviço, no protocolo dos terminais; 409 se ainda não rodou desde que o daemon subiu. */
+  serviceWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/services/${id}/ws`,
+  /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
+  serviceSuggestions: (projectId: string) => request<ServiceSuggestion[]>(`/projects/${projectId}/services/suggestions`),
+  /** Perfis de linguagem: os padrões de stack trace que o log transforma em link. */
+  serviceProfiles: () => request<ProfileInfo[]>("/service-profiles"),
+  /** Arquivo do projeto para um símbolo de stack trace; `null` se não achar (classe de biblioteca). */
+  resolveSource: async (projectId: string, ref: { profile: string; symbol: string; file: string }) => {
+    const query = new URLSearchParams(ref).toString();
+    try {
+      return await request<{ path: string }>(`/projects/${projectId}/resolve-source?${query}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
   claudeAccounts: () => request<ClaudeAccounts>("/accounts/claude"),
   /** Troca as pastas das contas do Claude Code; o daemon valida e devolve as contas em uso. */
   setClaudeAccounts: (setting: ClaudeAccountsSetting) =>

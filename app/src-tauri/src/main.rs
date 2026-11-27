@@ -6,9 +6,11 @@ mod links;
 use std::net::TcpStream;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use tauri::{Emitter, WindowEvent};
+use tauri::{Emitter, RunEvent, WindowEvent};
+use tokio::sync::oneshot;
 
 /// O daemon roda dentro do app e termina junto com ele.
 static EMBEDDED: AtomicBool = AtomicBool::new(false);
@@ -16,6 +18,35 @@ static EMBEDDED: AtomicBool = AtomicBool::new(false);
 static CLOSE_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
 /// Sem resposta da UI nesse tempo (webview travado), o segundo pedido fecha direto.
 const CLOSE_GRACE: Duration = Duration::from_secs(3);
+/// Folga, além de `AV_SERVICE_STOP_SECS`, para o daemon embutido terminar ao fechar o app.
+const SHUTDOWN_EXTRA: Duration = Duration::from_secs(5);
+
+/// O daemon embutido: o sinal de desligar o `serve` e o aviso de que ele terminou.
+struct EmbeddedDaemon {
+    stop: oneshot::Sender<()>,
+    done: mpsc::Receiver<()>,
+    wait: Duration,
+}
+
+static EMBEDDED_DAEMON: Mutex<Option<EmbeddedDaemon>> = Mutex::new(None);
+
+/// Ao sair do app, desliga o daemon embutido pelo caminho normal do `serve`, que para os serviços
+/// pelo grupo de processos (`SIGTERM`, `SIGKILL` depois do prazo). Sem isso, os processos dos
+/// serviços ficariam órfãos. Espera no máximo o prazo de parada mais uma folga: um cliente que
+/// segura uma conexão aberta não pode prender o fechamento.
+fn stop_embedded_daemon() {
+    let Some(daemon) = EMBEDDED_DAEMON.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+        return;
+    };
+    // O `serve` já terminou (falhou ao subir): não há o que parar.
+    if daemon.stop.send(()).is_err() {
+        return;
+    }
+    tracing::info!("parando o daemon embutido e os serviços");
+    if daemon.done.recv_timeout(daemon.wait).is_err() {
+        tracing::warn!("o daemon embutido não terminou em {:?}; fechando assim mesmo", daemon.wait);
+    }
+}
 
 /// A UI recebeu o pedido de fechar: está viva, então o próximo pedido volta a perguntar.
 #[tauri::command]
@@ -87,14 +118,30 @@ fn main() {
                 tracing::info!(addr = %config.addr, "usando daemon existente");
             } else {
                 EMBEDDED.store(true, Ordering::Relaxed);
+                let (stop, stopped) = oneshot::channel();
+                let (finished, done) = mpsc::channel();
+                let wait = Duration::from_secs(config.service_stop_secs) + SHUTDOWN_EXTRA;
+                *EMBEDDED_DAEMON.lock().unwrap_or_else(|e| e.into_inner()) = Some(EmbeddedDaemon { stop, done, wait });
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = av_daemon::serve(config, std::future::pending()).await {
+                    // Só desliga com o sinal; o `Sender` fica guardado até a saída do app.
+                    let shutdown = async move {
+                        if stopped.await.is_err() {
+                            std::future::pending::<()>().await;
+                        }
+                    };
+                    if let Err(e) = av_daemon::serve(config, shutdown).await {
                         tracing::error!("daemon embutido falhou: {e:#}");
                     }
+                    let _ = finished.send(());
                 });
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("erro ao iniciar o agent-vision");
+        .build(tauri::generate_context!())
+        .expect("erro ao iniciar o agent-vision")
+        .run(|_app, event| {
+            if let RunEvent::Exit = event {
+                stop_embedded_daemon();
+            }
+        });
 }

@@ -1,8 +1,9 @@
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
+import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/terminal-shader";
 
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "contrast"] as const;
+export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "contrast"] as const;
 export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", "amber", "pink", "violet"] as const;
 export const ACCENT_BLOCKS = ["off", "soft", "medium", "strong"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
@@ -68,6 +69,18 @@ export type UserSettings = {
   radius: Radius;
   reduceMotion: ReduceMotion;
   codeFontSize: CodeFontSize;
+  /** Efeitos de pós-processamento do terminal interno, aplicados em cadeia nesta ordem (`lib/terminal-shader.ts`). */
+  terminalEffects: TerminalEffect[];
+  /** Código GLSL do efeito `custom`, no formato do Shadertoy/Ghostty. */
+  terminalShaderCode: string;
+  /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
+  terminalFullBleed: boolean;
+  /** Cores no log da janela Serviços (nível, logger, stack trace), aplicadas pelo app (`lib/log-format.ts`). */
+  serviceLogColors: boolean;
+  /** Forma compacta do log dos serviços: sem a thread e o contexto vazio, UUIDs do contexto encurtados. */
+  serviceLogCompact: boolean;
+  /** Memória e CPU de cada serviço na janela Serviços e no mural ao vivo (`GET /usage`). */
+  serviceUsage: boolean;
   activityIndicator: ActivityIndicator;
   sessionMaxAge: SessionAge;
   taskTimeout: TaskTimeout;
@@ -138,6 +151,12 @@ export const DEFAULT_SETTINGS: UserSettings = {
   radius: "none",
   reduceMotion: "system",
   codeFontSize: "13",
+  terminalEffects: [],
+  terminalShaderCode: "",
+  terminalFullBleed: false,
+  serviceLogColors: true,
+  serviceLogCompact: false,
+  serviceUsage: true,
   activityIndicator: "count",
   sessionMaxAge: "0",
   taskTimeout: "0",
@@ -219,6 +238,16 @@ export function loadUserSettings(): UserSettings {
     radius: oneOf(RADII, values.radius, d.radius),
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
+    // `terminalShader` é o formato antigo, de um efeito só.
+    terminalEffects: readEffects(values.terminalEffects ?? [(values as { terminalShader?: unknown }).terminalShader]),
+    terminalShaderCode:
+      typeof values.terminalShaderCode === "string" && values.terminalShaderCode.length <= MAX_SHADER_LENGTH
+        ? values.terminalShaderCode
+        : d.terminalShaderCode,
+    terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),
+    serviceLogColors: bool(values.serviceLogColors, d.serviceLogColors),
+    serviceLogCompact: bool(values.serviceLogCompact, d.serviceLogCompact),
+    serviceUsage: bool(values.serviceUsage, d.serviceUsage),
     activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
     sessionMaxAge: oneOf(SESSION_AGES, values.sessionMaxAge, d.sessionMaxAge),
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),

@@ -22,6 +22,9 @@ import {
 import { toast } from "@ui-sdk/react/toast";
 import { ChevronDownIcon, CircleDotIcon, ClipboardListIcon, ExternalLinkIcon, XIcon } from "lucide-react";
 import type { IntegrationProvider, WorkItem, WorkItemRef } from "@/api";
+import { runCommand } from "@/lib/commands";
+import type { DelegateWorkItem, SourceTasksSummary } from "@/lib/work-items";
+import { STATUS_BG } from "./StatusBadge";
 import { INTEGRATION_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemon";
@@ -32,6 +35,30 @@ export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?
   return item.provider === "azure_devops" && item.kind ? `${item.kind} ${item.id}` : `#${item.id}`;
 }
 
+/** Abre o Delegar com o projeto e o item já escolhidos. */
+export function delegateWorkItem(projectId: string, item: WorkItem) {
+  runCommand("delegate", { kind: "work-item", projectId, item } satisfies DelegateWorkItem);
+}
+
+/** Quantas tarefas saíram do item, com a cor do estado (rodando, se alguma está ativa). */
+export function SourceTasksBadge({ summary }: { summary: SourceTasksSummary }) {
+  const { t } = useTranslation();
+  const label = t("workItems.tasks", { count: summary.count, status: t(`task.status.${summary.status}`) });
+  return (
+    <span role="img" aria-label={label} title={label} className="text-muted-fg inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">
+      <span
+        aria-hidden
+        className={cx(
+          "size-2 rounded-pill",
+          STATUS_BG[summary.status],
+          summary.status === "running" && "animate-pulse motion-reduce:animate-none",
+        )}
+      />
+      {summary.count}
+    </span>
+  );
+}
+
 export const toWorkItemRef = (item: WorkItem): WorkItemRef => ({
   provider: item.provider,
   id: item.id,
@@ -39,12 +66,7 @@ export const toWorkItemRef = (item: WorkItem): WorkItemRef => ({
   url: item.url,
 });
 
-/** Instruções iniciais a partir do item: título, descrição e o link de origem. */
-export function workItemPrompt(item: WorkItem, sourceLabel: string) {
-  return [item.title, item.body?.trim(), `${sourceLabel}: ${item.url}`].filter(Boolean).join("\n\n");
-}
-
-function ProviderIcon({ provider, className }: { provider: IntegrationProvider; className?: string }) {
+export function ProviderIcon({ provider, className }: { provider: IntegrationProvider; className?: string }) {
   const Icon = provider === "github" ? CircleDotIcon : ClipboardListIcon;
   return <Icon aria-hidden className={cx("text-brand shrink-0", className)} />;
 }
@@ -74,7 +96,7 @@ export function WorkItemLink({ source, className }: { source: WorkItemRef; class
   );
 }
 
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
     const id = setTimeout(() => setDebounced(value), ms);

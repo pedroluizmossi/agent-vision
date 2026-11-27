@@ -264,6 +264,69 @@ pub struct TemplateInput {
     pub isolated: bool,
 }
 
+/// Configuração de execução de um projeto (a janela Serviços): um comando que o daemon roda num
+/// PTY, como dono do processo. Só a configuração fica no banco; o estado de execução é do daemon.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ServiceConfig {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    /// Inclui o nome, único no projeto sem diferenciar maiúsculas.
+    #[serde(flatten)]
+    pub input: ServiceInput,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// O que o usuário edita num serviço. O projeto vem da rota e não muda depois.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ServiceInput {
+    #[serde(default)]
+    pub name: String,
+    /// Comando de shell, rodado por `$SHELL -lc`.
+    #[serde(default)]
+    pub command: String,
+    /// Pasta de trabalho relativa à do projeto; vazia é a raiz do projeto.
+    #[serde(default)]
+    pub cwd: String,
+    /// Variáveis de ambiente (nome → valor); valem sobre as de `env_file`.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+    /// Arquivo `.env` relativo à pasta do projeto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_file: Option<String>,
+    /// Endereço de saúde, só em host local (`localhost`, `127.0.0.1`, `[::1]`): com ele, o daemon
+    /// consulta em intervalo e o serviço fica `ready` enquanto a resposta for 2xx.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_url: Option<String>,
+    /// Preparação antes do comando ("Before launch" do IntelliJ), como `mvn -q generate-sources`.
+    /// Ausente nas linhas gravadas antes dela existir.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepare: Option<ServicePrepare>,
+}
+
+/// Comando de preparação de um serviço: roda antes do principal, no mesmo PTY e com o mesmo
+/// ambiente; se falhar, o principal não roda.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ServicePrepare {
+    /// Comando de shell, rodado por `$SHELL -lc`.
+    #[serde(default)]
+    pub command: String,
+    /// Pasta relativa à do projeto (vazia é a raiz), com as mesmas regras do `cwd` do serviço.
+    #[serde(default)]
+    pub cwd: String,
+    /// Roda a cada start (padrão). Desligado, só roda enquanto não houver uma preparação bem-sucedida
+    /// do mesmo comando e pasta desde que o daemon subiu (ou pelo `POST /services/{id}/prepare`).
+    #[serde(default = "default_true")]
+    pub every_start: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
 /// Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -586,6 +649,9 @@ pub enum BusMessage {
     LimitsUpdated(AgentLimits),
     /// Sessões locais das CLIs que ganharam conteúdo na última passada do indexador.
     SessionsChanged(Vec<SessionRef>),
+    /// Os serviços mudaram: configuração (criar, editar, apagar, projeto removido) ou estado de
+    /// execução (o daemon avisa por [`crate::Manager::notify_services_changed`]). O cliente relê a lista.
+    ServicesChanged,
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.
@@ -1011,6 +1077,15 @@ pub struct TaskFilter {
     pub chat: Option<bool>,
     /// `Some(true)`: só as tarefas principais (sem pai); `Some(false)`: só as subtarefas.
     pub roots: Option<bool>,
+    /// Só as tarefas que saíram destes itens (issues ou work items).
+    pub source: Option<SourceFilter>,
+}
+
+/// Itens de origem de um provedor (`TaskFilter.source`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFilter {
+    pub provider: crate::integrations::Provider,
+    pub ids: Vec<String>,
 }
 
 /// Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).

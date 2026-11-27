@@ -51,6 +51,14 @@ impl Provider {
         }
     }
 
+    /// Como aparece no JSON (`github`, `azure_devops`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Provider::Github => "github",
+            Provider::AzureDevops => "azure_devops",
+        }
+    }
+
     pub fn binary(self) -> &'static str {
         match self {
             Provider::Github => "gh",
@@ -62,6 +70,18 @@ impl Provider {
         match self {
             Provider::Github => "AV_GH_BIN",
             Provider::AzureDevops => "AV_AZ_BIN",
+        }
+    }
+}
+
+impl std::str::FromStr for Provider {
+    type Err = String;
+
+    fn from_str(value: &str) -> std::result::Result<Self, String> {
+        match value {
+            "github" => Ok(Provider::Github),
+            "azure_devops" => Ok(Provider::AzureDevops),
+            other => Err(format!("provedor inválido: {other}")),
         }
     }
 }
@@ -279,6 +299,61 @@ pub struct WorkItem {
     pub column: Option<String>,
     /// Descrição em texto. Só vem ao buscar um item; a lista não traz.
     pub body: Option<String>,
+    /// Item pai (Feature, Epic). Só no Azure DevOps e só ao buscar um item.
+    #[serde(default)]
+    pub parent: Option<WorkItemRelative>,
+    /// Itens filhos (as Tasks de uma User Story). Só no Azure DevOps e só ao buscar um item.
+    #[serde(default)]
+    pub children: Vec<WorkItemRelative>,
+    /// Os últimos comentários, do mais antigo ao mais novo. Só ao buscar um item.
+    #[serde(default)]
+    pub comments: Vec<WorkItemComment>,
+}
+
+impl WorkItem {
+    /// O item como a lista mostra: sem descrição, parentes nem comentários.
+    fn summary(self) -> Self {
+        WorkItem { body: None, parent: None, children: Vec::new(), comments: Vec::new(), ..self }
+    }
+}
+
+/// Pai ou filho de um work item, com o que basta para mostrar e abrir.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkItemRelative {
+    pub id: String,
+    pub title: String,
+    pub kind: Option<String>,
+    pub state: Option<String>,
+    pub url: String,
+}
+
+/// Comentário de uma issue ou work item, em texto.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkItemComment {
+    pub author: Option<String>,
+    pub created_at: Option<String>,
+    pub body: String,
+}
+
+/// Quantos comentários o item traz (os mais recentes).
+const COMMENT_LIMIT: usize = 10;
+/// Tamanho máximo de cada comentário, em caracteres: o texto vem de outras pessoas e vai para o prompt.
+const COMMENT_CHARS: usize = 4000;
+/// Quantos filhos o item traz.
+const CHILDREN_LIMIT: usize = 50;
+
+fn comment_of(author: Option<String>, created_at: Option<String>, body: &str) -> Option<WorkItemComment> {
+    let body = body.trim();
+    if body.is_empty() {
+        return None;
+    }
+    let mut text: String = body.chars().take(COMMENT_CHARS).collect();
+    if text.len() < body.len() {
+        text.push('…');
+    }
+    Some(WorkItemComment { author, created_at, body: text })
 }
 
 /// Estado do CI no último commit da branch padrão.
@@ -326,6 +401,9 @@ pub struct IntegrationInfo {
     pub binary: String,
     /// A CLI foi encontrada no PATH do daemon.
     pub available: bool,
+    /// O board tem time configurado: dá para filtrar pela sprint atual (só Azure DevOps).
+    #[serde(default)]
+    pub sprint: bool,
 }
 
 /// Nível do backlog do Azure Boards: qual categoria de work item listar.
@@ -781,9 +859,9 @@ impl Integrations {
             .into_iter()
             .map(|source| {
                 let provider = source.provider();
-                let (label, url) = match &source {
-                    Source::Github { remote, .. } => (remote.label(), remote.web_url()),
-                    Source::Azure(scope) => (scope.label(), scope.web_url()),
+                let (label, url, sprint) = match &source {
+                    Source::Github { remote, .. } => (remote.label(), remote.web_url(), false),
+                    Source::Azure(scope) => (scope.label(), scope.web_url(), scope.team.is_some()),
                 };
                 IntegrationInfo {
                     provider,
@@ -791,6 +869,7 @@ impl Integrations {
                     url,
                     binary: provider.binary().to_owned(),
                     available: self.program(provider).is_some(),
+                    sprint,
                 }
             })
             .collect())
@@ -1239,7 +1318,7 @@ impl Integration for GitHub {
         Box::pin(async move {
             if let Some(number) = numeric(query) {
                 return match self.get(number).await {
-                    Ok(item) => Ok(vec![WorkItem { body: None, ..item }]),
+                    Ok(item) => Ok(vec![item.summary()]),
                     Err(IntegrationError::NotFound(_)) => Ok(Vec::new()),
                     Err(e) => Err(e),
                 };
@@ -1262,7 +1341,7 @@ impl Integration for GitHub {
     fn get<'a>(&'a self, id: &'a str) -> BoxFuture<'a, WorkItem> {
         Box::pin(async move {
             let repo = self.repo();
-            let fields = format!("{GH_FIELDS},body");
+            let fields = format!("{GH_FIELDS},body,comments");
             let args = ["issue", "view", id, "--repo", &repo, "--json", &fields];
             match self.run(&args).await {
                 Err(IntegrationError::Cli(m)) if m.contains("Could not resolve") || m.contains("not found") => {
@@ -1314,7 +1393,25 @@ fn parse_gh_issue(issue: &Value) -> Result<WorkItem> {
         updated_at: text("updatedAt"),
         column: None,
         body: text("body"),
+        parent: None,
+        children: Vec::new(),
+        comments: parse_gh_comments(issue),
     })
+}
+
+/// Os últimos comentários da issue (`gh issue view --json comments`), do mais antigo ao mais novo.
+fn parse_gh_comments(issue: &Value) -> Vec<WorkItemComment> {
+    let all = issue["comments"].as_array().map(Vec::as_slice).unwrap_or_default();
+    all[all.len().saturating_sub(COMMENT_LIMIT)..]
+        .iter()
+        .filter_map(|c| {
+            comment_of(
+                c["author"]["login"].as_str().map(str::to_owned),
+                c["createdAt"].as_str().map(str::to_owned),
+                c["body"].as_str()?,
+            )
+        })
+        .collect()
 }
 
 // ------------------------------------------------------------- Azure DevOps
@@ -1399,6 +1496,40 @@ impl AzureDevOps {
         wiql
     }
 
+    /// Título, tipo e estado dos itens `ids` numa consulta só.
+    async fn relatives(&self, ids: impl Iterator<Item = u64>) -> Result<Vec<WorkItemRelative>> {
+        let ids: Vec<String> = ids.map(|id| id.to_string()).collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let scope = &self.scope;
+        let wiql = format!(
+            "SELECT [System.Id], [System.Title], [System.State], [System.WorkItemType], [System.TeamProject] \
+             FROM workitems WHERE [System.Id] IN ({})",
+            ids.join(", ")
+        );
+        let args = [
+            "boards", "query", "--org", &scope.organization, "--project", &scope.project, "--wiql", &wiql, "-o",
+            "json",
+        ];
+        let items = parse_ado_list(&json(&run(&self.program, &args).await?)?, &scope.organization, &scope.project)?;
+        Ok(items.into_iter().map(relative).collect())
+    }
+
+    /// Os últimos comentários do item. O `az boards` não tem comando para isso: vai pela API REST,
+    /// com a versão sem o sufixo `.N` (o `az devops invoke` converte a versão em número).
+    async fn comments(&self, project: &str, id: &str) -> Result<Vec<WorkItemComment>> {
+        let route_project = format!("project={project}");
+        let route_item = format!("workItemId={id}");
+        let top = format!("$top={COMMENT_LIMIT}");
+        let args = [
+            "devops", "invoke", "--area", "wit", "--resource", "comments", "--route-parameters", &route_project,
+            &route_item, "--query-parameters", &top, "order=desc", "--api-version", "7.1-preview", "--org",
+            &self.scope.organization, "-o", "json",
+        ];
+        Ok(parse_ado_comments(&json(&run(&self.program, &args).await?)?))
+    }
+
     async fn team_areas(&self, team: &str) -> Result<TeamAreas> {
         let scope = &self.scope;
         let args = [
@@ -1423,7 +1554,7 @@ impl Integration for AzureDevOps {
         Box::pin(async move {
             if let Some(id) = numeric(query) {
                 return match self.get(id).await {
-                    Ok(item) => Ok(vec![WorkItem { body: None, ..item }]),
+                    Ok(item) => Ok(vec![item.summary()]),
                     Err(IntegrationError::NotFound(_)) => Ok(Vec::new()),
                     Err(e) => Err(e),
                 };
@@ -1453,7 +1584,33 @@ impl Integration for AzureDevOps {
                 Err(IntegrationError::Cli(m)) if m.contains("does not exist") || m.contains("TF401232") => {
                     Err(IntegrationError::NotFound(id.to_owned()))
                 }
-                result => parse_ado_item(&json(&result?)?, &scope.organization, &scope.project),
+                result => {
+                    let value = json(&result?)?;
+                    let mut item = parse_ado_item(&value, &scope.organization, &scope.project)?;
+                    let project = value["fields"]["System.TeamProject"].as_str().unwrap_or(&scope.project).to_owned();
+                    let (parent, children) = parse_ado_relations(&value);
+                    // Parentes e comentários completam o item; se falharem, o item vem sem eles.
+                    let (relatives, comments) =
+                        tokio::join!(self.relatives(parent.iter().chain(&children).copied()), self.comments(&project, id));
+                    let mut relatives = relatives.unwrap_or_else(|e| {
+                        tracing::warn!("parentes do work item {id}: {e}");
+                        Vec::new()
+                    });
+                    if let Some(parent) = parent {
+                        let index = relatives.iter().position(|r| r.id == parent.to_string());
+                        item.parent = index.map(|i| relatives.remove(i));
+                    }
+                    // Na ordem das relações.
+                    item.children = children
+                        .iter()
+                        .filter_map(|child| relatives.iter().find(|r| r.id == child.to_string()).cloned())
+                        .collect();
+                    item.comments = comments.unwrap_or_else(|e| {
+                        tracing::warn!("comentários do work item {id}: {e}");
+                        Vec::new()
+                    });
+                    Ok(item)
+                }
             }
         })
     }
@@ -1529,7 +1686,57 @@ fn parse_ado_item(item: &Value, org: &str, project: &str) -> Result<WorkItem> {
         updated_at: text("System.ChangedDate"),
         column: text("System.BoardColumn"),
         body: (!sections.is_empty()).then(|| sections.join("\n\n")),
+        parent: None,
+        children: Vec::new(),
+        comments: Vec::new(),
     })
+}
+
+/// Ids do pai e dos filhos pelas relações do item (`az boards work-item show`, que expande tudo).
+fn parse_ado_relations(item: &Value) -> (Option<u64>, Vec<u64>) {
+    let mut parent = None;
+    let mut children = Vec::new();
+    for relation in item["relations"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        // `https://dev.azure.com/org/<guid>/_apis/wit/workItems/123`
+        let Some(id) = relation["url"]
+            .as_str()
+            .and_then(|url| url.rsplit_once("/workItems/"))
+            .and_then(|(_, id)| id.parse::<u64>().ok())
+        else {
+            continue;
+        };
+        match relation["rel"].as_str() {
+            Some("System.LinkTypes.Hierarchy-Reverse") => parent = Some(id),
+            Some("System.LinkTypes.Hierarchy-Forward") if children.len() < CHILDREN_LIMIT => children.push(id),
+            _ => {}
+        }
+    }
+    (parent, children)
+}
+
+/// Comentários da API de comentários (`az devops invoke`), que vêm do mais novo ao mais antigo.
+fn parse_ado_comments(value: &Value) -> Vec<WorkItemComment> {
+    let mut comments: Vec<WorkItemComment> = value["comments"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(|c| !c["isDeleted"].as_bool().unwrap_or(false))
+        .filter_map(|c| {
+            comment_of(
+                c["createdBy"]["displayName"].as_str().map(str::to_owned),
+                c["createdDate"].as_str().map(str::to_owned),
+                &html_to_text(c["text"].as_str()?),
+            )
+        })
+        .take(COMMENT_LIMIT)
+        .collect();
+    comments.reverse();
+    comments
+}
+
+fn relative(item: WorkItem) -> WorkItemRelative {
+    WorkItemRelative { id: item.id, title: item.title, kind: item.kind, state: item.state, url: item.url }
 }
 
 /// Texto legível de um campo HTML do Azure DevOps: quebras nos blocos, `- ` nos itens de lista,
@@ -2025,6 +2232,54 @@ exit 1
         let legacy = json!({"id": 1, "fields": {"System.Title": "x", "System.AssignedTo": "Ana <ana@acme.com>"}});
         assert_eq!(parse_ado_item(&legacy, "https://dev.azure.com/acme", "P").unwrap().assignees, ["Ana"]);
         assert!(parse_ado_list(&Value::Null, "o", "p").unwrap().is_empty());
+    }
+
+    #[test]
+    fn le_pai_filhos_e_comentarios_do_work_item() {
+        let item = json!({
+            "id": 345,
+            "fields": {"System.Title": "x"},
+            "relations": [
+                {"rel": "System.LinkTypes.Hierarchy-Reverse", "url": "https://dev.azure.com/acme/abc/_apis/wit/workItems/10"},
+                {"rel": "System.LinkTypes.Hierarchy-Forward", "url": "https://dev.azure.com/acme/abc/_apis/wit/workItems/401"},
+                {"rel": "ArtifactLink", "url": "vstfs:///Git/Ref/abc"},
+                {"rel": "System.LinkTypes.Related", "url": "https://dev.azure.com/acme/abc/_apis/wit/workItems/7"},
+                {"rel": "System.LinkTypes.Hierarchy-Forward", "url": "https://dev.azure.com/acme/abc/_apis/wit/workItems/402"}
+            ]
+        });
+        assert_eq!(parse_ado_relations(&item), (Some(10), vec![401, 402]));
+        assert_eq!(parse_ado_relations(&json!({"id": 1})), (None, vec![]));
+
+        // A API devolve do mais novo ao mais antigo; o item guarda na ordem de leitura.
+        let comments = parse_ado_comments(&json!({
+            "totalCount": 3,
+            "comments": [
+                {"text": "<p>Pronto para <b>QA</b></p>", "createdBy": {"displayName": "Bia"}, "createdDate": "2026-11-21T10:00:00Z"},
+                {"text": "apagado", "isDeleted": true, "createdBy": {"displayName": "Ana"}},
+                {"text": "<div>Faltou o &lt;total&gt;</div>", "createdBy": {"displayName": "Ana"}, "createdDate": "2026-11-20T10:00:00Z"}
+            ]
+        }));
+        assert_eq!(
+            comments.iter().map(|c| (c.author.as_deref(), c.body.as_str())).collect::<Vec<_>>(),
+            vec![(Some("Ana"), "Faltou o <total>"), (Some("Bia"), "Pronto para QA")]
+        );
+        assert!(parse_ado_comments(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn comentarios_da_issue_ficam_nos_ultimos_e_cortados() {
+        let long = "a".repeat(COMMENT_CHARS + 10);
+        let mut all: Vec<Value> = (0..12)
+            .map(|n| json!({"author": {"login": format!("u{n}")}, "body": format!("c{n}"), "createdAt": "2026-11-20T10:00:00Z"}))
+            .collect();
+        all.push(json!({"author": {"login": "longo"}, "body": long}));
+        all.push(json!({"author": {"login": "vazio"}, "body": "  "}));
+        let comments = parse_gh_comments(&json!({"comments": all}));
+        assert_eq!(comments.len(), COMMENT_LIMIT - 1);
+        assert_eq!(comments[0].author.as_deref(), Some("u4"));
+        let last = comments.last().unwrap();
+        assert_eq!(last.body.chars().count(), COMMENT_CHARS + 1);
+        assert!(last.body.ends_with('…'));
     }
 
     fn scope(team: Option<&str>) -> AzureScope {

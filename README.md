@@ -212,22 +212,39 @@ faixa e as sem etiqueta ficam em **Sem etiqueta**; as faixas repartem as tarefas
 **Carregar mais tarefas** busca a próxima página de todas as colunas. Essas preferências ficam no
 navegador (`av.board`).
 
+O botão **Work items** do cabeçalho abre, ao lado do quadro (em cima, em telas estreitas), o board do
+Azure DevOps do projeto, ou as issues do GitHub, com as colunas do board na ordem do fluxo (novo, em
+andamento, revisão, feito). Uma linha liga cada cartão do Azure às tarefas que saíram dele: tracejada
+na fila, andando enquanto o agent trabalha e tracejada quando o cartão está rolado para fora da
+coluna. **Linhas até as tarefas** escolhe entre só as ativas, todas ou nenhuma, e passar o mouse num
+item ou numa tarefa destaca as linhas dele. Os filtros **Atribuídos a mim** e **Sprint atual** são os
+mesmos da janela Work items; clicar num cartão abre o item nela, e o botão de enviar abre o Delegar
+com o item escolhido. Em **Todos os projetos**, o board mostra o projeto escolhido nele. No
+cabeçalho do board, **Mover para baixo das tarefas** (ou **para o lado**) troca a posição, e
+**Expandir** faz o board ocupar a área inteira do quadro (apertar de novo traz as tarefas de volta).
+O painel aberto, a posição, o expandido, o modo das linhas e os tamanhos ficam em `av.board` e
+`av.layout.board-items*`.
+
 O quadro funciona pelo teclado, fora de campos de texto e diálogos: `J`/`K` (ou ↓/↑) passam de um
 cartão a outro na coluna, `H`/`L` (ou ←/→) trocam de coluna, `Enter` abre a tarefa em foco, `X` marca
 ou desmarca (ligando o modo de seleção) e `Esc` limpa o foco e a seleção. Essas teclas aparecem na
 ajuda de atalhos (`?`) e mudam, como as outras, em **Configurações → Atalhos**.
 Cartões de tarefas paradas mostram quanto a tarefa rodou (ícone de cronômetro); as que rodam mostram o tempo correndo.
 
+Em **Configurações → Aparência → Tema**, **Anime** combina rosa e índigo com retícula de mangá no
+cabeçalho e sombras marcadas nos painéis. O tema acompanha o modo claro, escuro ou do sistema e
+pode ser experimentado na prévia antes de salvar.
+
 O layout é ajustável e fica salvo no navegador (`av.layout.*`):
 
 - **Janelas de ferramentas**, como numa IDE: **Projetos** (a lateral), **Chats e terminais** (o painel
-  de baixo) e **Ajuda** ficam numa posição (esquerda, direita ou embaixo), com um botão nas faixas das
+  de baixo), **Serviços** (ver [Serviços](#serviços)), **Work items** (ver [Integrações](#integrações)) e **Ajuda** ficam numa posição (esquerda, direita ou embaixo), com um botão nas faixas das
   bordas da tela. Clicar no botão abre e fecha; arrastar o botão para outra faixa, ou **Mover para** no
   menu ⋮ da janela, muda a posição. Uma janela por posição aparece de cada vez, e a largura (ou altura)
   de cada uma fica salva. O menu também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que
   continua aberta por baixo), **Flutuar**/**Encaixar** (a Ajuda) e **Ocultar**. Abrir ou fechar uma janela
   nunca recarrega a tela atual. Atalhos: `Alt+1` Projetos, `Alt+2` (ou `Ctrl+J`) Chats e terminais,
-  `Alt+3` Ajuda, `Shift+Esc` esconde a janela em foco, `Esc` devolve o foco à tela atual (e fecha a
+  `Alt+3` Ajuda, `Alt+4` Serviços, `Alt+5` Work items, `Shift+Esc` esconde a janela em foco, `Esc` devolve o foco à tela atual (e fecha a
   Ajuda flutuante) e `Ctrl+Shift+F12` esconde todas e, de novo, restaura. **Restaurar o layout padrão
   das janelas** fica na paleta. As faixas somem em **Configurações → Aparência → Barras das janelas de
   ferramentas** (os botões do cabeçalho e os atalhos continuam valendo). O estado fica em
@@ -313,9 +330,31 @@ tarefa rodando ou na fila com as últimas mensagens, ferramentas e erros do agen
 WebSocket, mais tempo e custo. Na mesma grade entram as sessões locais das CLIs mexidas há pouco
 (**Janela de sessão ativa no Ao vivo**, Configurações → Tarefas; padrão 5 min), com as últimas linhas,
 o projeto, o modelo e há quanto tempo estão abertas; a sessão de uma tarefa do av fica de fora, porque
-a tarefa já está no mural. Quando há subtarefas ativas, dá para escondê-las (a escolha fica em
-`av.live.subtasks`). Sem nada rodando, o mural oferece **Delegar tarefa** e lista as últimas tarefas
+a tarefa já está no mural. Sem nada rodando, o mural oferece **Delegar tarefa** e lista as últimas tarefas
 concluídas ou com falha.
+
+Os **ajudantes** de um cartão ficam numa faixa dentro dele, e não como cartões soltos: os subagents de
+uma sessão local (as sessões filhas mexidas na mesma janela, de qualquer nível, no máximo 12) e as
+subtarefas de uma tarefa (as ativas e as que terminaram nos últimos 5 min). A faixa começa aberta, com
+uma linha para cada ajudante: a última coisa que fez, o modelo ou agent, o tempo e o link para a tela
+dele. Recolhida, mostra só a contagem e um ponto por ajudante (cheio enquanto trabalha). No modo foco, a faixa vira
+uma coluna ao lado, com as últimas linhas de cada ajudante. Um subagent ativo mantém a sessão mãe no
+mural mesmo com o arquivo dela parado. **Subtarefas como cartões** (a escolha fica em
+`av.live.subtaskCards`, desligada por padrão) dá também um cartão próprio a cada subtarefa; uma
+subtarefa cuja mãe já terminou sempre aparece como cartão. Os subagents internos da CLI de uma tarefa
+(a ferramenta Agent, por exemplo) continuam só como linha de ferramenta no cartão da tarefa.
+
+Os **serviços com processo** (preparando, iniciando, rodando, pronto ou parando) ficam numa faixa
+própria no topo do mural, um cartão cada: nome, estado, porta (com link), tempo no ar, memória e CPU do
+grupo de processos (ver [Consumo de memória e CPU](#consumo-de-memória-e-cpu)), PID, projeto e
+os botões de abrir o log na janela Serviços, reiniciar e parar. O corpo mostra o fim do log ao vivo em
+forma compacta, uma entrada por linha (nível, logger sem o pacote e mensagem; contexto e thread ficam
+só na janela Serviços), com o stack trace recolhido na entrada do erro (a exceção e quantas linhas
+vieram depois). Com poucos cartões, eles crescem para ocupar a tela. O botão de **foco** de qualquer
+cartão (serviço, tarefa ou sessão) o mostra na área inteira; o mesmo botão ou `Esc` volta ao mural.
+O título de cada faixa (serviços; tarefas e sessões) recolhe ou mostra os cartões dela, e a escolha fica em
+`av.live.collapsed`. Na janela Serviços, o botão do cabeçalho recolhe a lista para o log ocupar a janela
+(`av.services.list`), e o botão **Ir para o fim do log** volta a acompanhar a saída depois de rolar para cima.
 
 A tela **Uso** (`#/usage`, no cabeçalho) mostra custo, número de tarefas, taxa de falha (só com
 tarefas), tokens e tempo de execução dos últimos 7, 30 ou 90 dias, cada um com a variação contra o
@@ -503,6 +542,15 @@ agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex
 O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
 Clicar de novo na mesma sessão reaproveita o terminal aberto. **Fechar terminal** encerra o
 processo. O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
+Em Configurações → Aparência → **Efeitos do terminal** dá para pôr shaders por cima dele: CRT,
+Brilho, Fósforo, Chuva, Estado e um shader seu, no formato do Shadertoy (o mesmo dos shaders do
+Ghostty: `mainImage(out vec4 fragColor, in vec2 fragCoord)`, com a imagem em `iChannel0`). Vários ao
+mesmo tempo formam uma cadeia, na ordem da lista (cada um recebe a imagem do anterior). **Estado**
+acende a borda: azul pulsando enquanto chega saída, âmbar quando ela para (a vez de quem usa), verde ou
+vermelha quando o processo termina; o eco do que se digita e o scrollback reenviado ao reconectar não
+contam. Precisa de WebGL2; efeitos com `iTime` ficam parados quando as animações estão reduzidas.
+O terminal fica numa caixa com os cantos do tema; **Terminal ocupa a área inteira** tira a margem e os
+cantos.
 
 **Painel inferior** (botão no cabeçalho, `Ctrl+J` ou a paleta) guarda chats e terminais soltos, em
 abas, abaixo de qualquer tela. O botão **Chats e terminais**, também no cabeçalho, abre o mesmo
@@ -702,9 +750,23 @@ configuração fica no SQLite do daemon.
 
 Em **Delegar tarefa**, escolha um item aberto (busca pelo título, ou pelo número). Quando o projeto
 tem as duas fontes, escolha antes entre GitHub e Azure DevOps. As instruções são preenchidas com o
-título, a descrição e o link do item (no Azure DevOps, também os passos para reproduzir e os
-critérios de aceite), e a tarefa guarda a origem, que aparece no cartão do quadro e na tela da
-tarefa.
+título, a descrição, os comentários mais recentes e o link do item (no Azure DevOps, também os passos
+para reproduzir, os critérios de aceite, o item pai e os filhos), e a tarefa guarda a origem, que
+aparece no cartão do quadro e na tela da tarefa. O conteúdo do item foi escrito por outras pessoas e
+vai para o prompt: cada comentário é cortado em 4000 caracteres. A tarefa se vincula a um item só:
+escolher outro item troca o texto do anterior no mesmo lugar (se ele não foi editado), desvincular
+tira o texto do item, e o vínculo volta ao reabrir o Delegar com o texto ainda no rascunho. Se as
+instruções citarem um item que não é o vinculado (texto editado ou projeto trocado), o Delegar avisa.
+
+A janela de ferramentas **Work items** (à direita, fechada no começo; `Alt+5` ou o botão na faixa)
+mostra os itens do projeto escolhido (o da tela de projeto aberta, se houver) agrupados pela coluna do
+board, ou pelo estado nas issues. Os botões **Atribuídos a mim** e **Sprint atual** (só com time
+configurado) trocam os filtros da configuração só na janela, e a escolha fica em `av.workItems`. Cada
+item mostra um selo com quantas tarefas saíram dele e o estado (rodando, se alguma está ativa; senão
+o da mais recente), atualizado ao vivo. Clicar abre o detalhe: descrição, pai e filhos (clicáveis),
+comentários recentes e as tarefas do item; **Delegar** abre o Delegar com o projeto e o item já
+escolhidos (o botão também aparece ao passar o mouse na lista). O botão de atualizar consulta a CLI de
+novo, sem a cópia de um minuto do daemon.
 
 Numa tarefa parada que saiu de uma issue ou work item, **Comentar na issue** (ou **no work item**)
 abre o resultado da tarefa (mensagem final, branch e custo) num campo editável e publica como
@@ -803,6 +865,134 @@ preenche o formulário a partir de um modelo para ajustar antes de enviar. Na pa
 no último projeto usado; **Modelos de tarefa** lista, roda e exclui. Os modelos ficam no banco do
 daemon (tabela `templates`). Um preset apagado depois de salvar o modelo deixa de ser usado. O prompt de um modelo pode ter variáveis `{{nome}}` (ex.: `Revise {{arquivo}}`): ao rodar, o app pede os valores antes de enviar.
 
+## Serviços
+
+Como a janela Services/Run do IntelliJ: por projeto, você cadastra configurações de execução (um
+comando qualquer, como `mvn spring-boot:run` ou `pnpm dev`) e o daemon roda cada uma como dono do
+processo, guarda o log e deixa os clientes acompanharem ao vivo.
+
+- A configuração `{name, command, cwd, env, env_file?, health_url?, prepare?}` fica no banco (tabela
+  `services`); o nome é único no projeto, sem diferenciar maiúsculas. `cwd` e `env_file` são
+  relativos à pasta do projeto (vazio é a raiz) e não podem sair dela, nem por link. `health_url`, se houver,
+  precisa ser `http(s)://` em host local (`localhost`, `127.0.0.1` ou `[::1]`, sem usuário nem senha).
+  Remover o projeto apaga os serviços dele (e para os que rodam).
+- O comando roda num PTY (o log mantém as cores) por `$SHELL -lc "<comando>"`, para carregar o PATH,
+  sdkman etc. O ambiente é o do daemon mais o `env_file` (`NOME=valor` por linha, `export` opcional,
+  linhas em branco e `#` ignoradas, aspas em volta do valor removidas), com o `env` da configuração
+  por cima. O perfil do shell de login ainda pode sobrescrever uma variável.
+- **Preparação** (`prepare: {command, cwd, every_start}`, como o "Before launch" do IntelliJ), por
+  exemplo `mvn -q generate-sources`: roda antes do comando, no mesmo PTY (a saída fica no mesmo log),
+  com o mesmo ambiente e na própria pasta (relativa ao projeto, com as regras do `cwd`). Se falhar, o
+  serviço fica `exited` com o código dela e o comando não roda. `every_start` (padrão `true`) roda a
+  cada start; desligado, só roda enquanto não houver uma preparação bem-sucedida do mesmo comando e
+  pasta desde que o daemon subiu. Parar durante a preparação para tudo (é o mesmo grupo de
+  processos). Por dentro, o processo é `/bin/sh -c` com um roteiro fixo que recebe o shell, a pasta e
+  os dois comandos como argumentos (nada do usuário é colado no roteiro): roda `$SHELL -lc
+  "<preparação>"` na pasta dela e, se deu certo, troca a si mesmo por `$SHELL -lc "<comando>"`.
+  `POST /services/{id}/prepare` roda só a preparação.
+- No máximo um processo por configuração. Estados: `stopped`, `preparing` (rodando a preparação),
+  `starting`, `running`, `ready`, `stopping` e `exited` (saiu sozinho, com `exit_code`). `starting`
+  vira `running` quando o processo segue vivo 1 s depois do fim da preparação (ou do start).
+- **Saúde:** com `health_url`, o daemon consulta o endereço a cada `AV_SERVICE_HEALTH_SECS` enquanto
+  há processo. Resposta 2xx deixa o serviço `ready`; outra resposta, erro ou demora acima de 2 s o
+  devolve a `running`. A URL é conferida de novo antes de cada consulta, o daemon não segue
+  redirecionamento nem usa proxy, `localhost` vai sempre para `127.0.0.1` e o corpo é ignorado: ele
+  nunca consulta endereços fora da máquina. Sem `health_url`, nada disso acontece.
+- **Porta:** o daemon lê a saída do serviço (sem as cores, juntando linhas partidas) e procura as
+  marcas dos perfis de linguagem, como `Tomcat started on port 8080` ou `Netty started on port(s):
+  8080`. A porta achada aparece em `port` enquanto há processo.
+- **Perfis de linguagem:** o que depende da linguagem fica num perfil (hoje **Java/Spring Boot** e
+  **Java/Maven**): sugestões de serviço, marcas de porta, formato de stack trace (com os pacotes das
+  bibliotecas conhecidas), formatos das linhas de log e URL de saúde sugerida.
+- **Sugestões:** `GET /projects/{id}/services/suggestions` lê os arquivos de build do projeto e
+  sugere serviços, sem salvar nem rodar nada. Spring Boot: `pom.xml` com `spring-boot-maven-plugin`
+  (fora do `<pluginManagement>`) sugere `./mvnw spring-boot:run` (com o wrapper mais perto, como
+  `../mvnw`) ou `mvn spring-boot:run`, um por módulo, com a pasta do módulo; `build.gradle(.kts)` com o
+  plugin `org.springframework.boot` sugere `./gradlew bootRun` ou `gradle bootRun`; `.run/*.run.xml` do
+  IntelliJ (Spring Boot, Application e Maven) vira sugestão quando dá para traduzir com segurança
+  (perfis, classe principal e metas conhecidas; variáveis de ambiente e argumentos de VM ficam de
+  fora). Com o Actuator, a URL de saúde sugerida é `http://localhost:<server.port>/actuator/health`
+  (porta de `application.properties`/`.yml`, ou 8080). O comando é sempre montado pelo daemon,
+  nunca copiado de um arquivo; a busca vai até 4 pastas abaixo da raiz, ignora pastas ocultas e de
+  build (`target`, `build`, `node_modules`...) e lê no máximo 200 arquivos de até 256 KiB. Serviços
+  já cadastrados (mesmo comando e pasta) não voltam como sugestão.
+- **Java/Maven sem Spring Boot:** um módulo `jar` (ou sem `packaging`) sem o `spring-boot-maven-plugin`
+  e com uma classe `public static void main(String` em `src/main/java` (até 8 pastas de pacote; lê
+  primeiro as classes terminadas em `Application`, `Server`, `Main` ou `App`, e até 25 arquivos por
+  módulo). Com `maven-assembly-plugin` `jar-with-dependencies` e classe principal no manifesto, sugere
+  `mvn -q package -DskipTests && java -jar "$(ls -t <saída>/*-jar-with-dependencies.jar | head -n 1)"`,
+  com a saída (`outputDirectory`) resolvida pelas propriedades do `pom.xml` e dos pais (ou procurada
+  em `target/` na hora). Sem assembly, sugere `mvn -q compile dependency:build-classpath … && java -cp
+  "target/classes:$(cat target/av-classpath.txt)" <classe>` (uma JVM própria, sem depender da
+  configuração do `exec-maven-plugin`); com mais de uma classe empatada, uma sugestão por classe (até
+  3), preferindo a que chama `SpringApplication.run` ou tem nome preferido. O wrapper (`./mvnw`,
+  `../../mvnw`) vale como no Spring Boot.
+  - **JDK:** a versão vem de `maven.compiler.release`/`source`/`target` ou `java.version`, no módulo
+    ou nos pais dentro do projeto. Se o JDK do ambiente do daemon (`JAVA_HOME` ou o `java` do `PATH`)
+    não for dessa versão e houver um instalado que seja, a sugestão traz `JAVA_HOME` nas variáveis e o
+    comando usa `"$JAVA_HOME/bin/java"`; sem nenhum, vem com um aviso (`warning: {kind:
+    "jdk_missing", required, found}`). A versão de cada JDK vem do arquivo `release` dele, sem rodar
+    nada, em `/usr/lib/jvm`, `/usr/lib64/jvm`, `/Library/Java/JavaVirtualMachines`,
+    `~/.sdkman/candidates/java`, `~/.jdks`, `~/.asdf/installs/java`, nas pastas de `~/.local/share` e
+    nas de `AV_JDK_DIRS`.
+  - **Preparação sugerida:** `mvn -q generate-sources` na pasta do `pom.xml` mais perto, acima do
+    módulo, que tenha execução de plugin na fase `generate-sources` e não seja pai dele (uma raiz que
+    só gera artefatos, por exemplo); um módulo com pasta `src-gen` sem esse `pom.xml` usa o mais alto
+    acima dele.
+- Parar manda `SIGTERM` ao grupo de processos inteiro (a JVM filha do Maven também) e `SIGKILL` se
+  ainda houver processo depois de `AV_SERVICE_STOP_SECS`. Desligar o daemon para todos.
+- O estado de execução fica só na memória: depois de reiniciar o daemon todo serviço volta parado,
+  e nada sobe sozinho. Cada start começa um log novo (o scrollback é zerado).
+
+No app, a janela de ferramentas **Serviços** (embaixo, fechada no começo; `Alt+4` ou o botão na faixa)
+lista os serviços agrupados por projeto, com o estado (ponto colorido e texto; **Pronto** quando a
+saúde responde), o tempo no ar, a memória e a CPU do grupo de processos, o PID e o código de saída da
+última execução. Quando o serviço
+anuncia a porta no log, a linha mostra `:8080`, que abre `http://localhost:8080` no navegador do
+sistema. Cada linha tem **Rodar**/**Parar** e **Reiniciar** (desligados
+nos estados intermediários, `starting` e `stopping`) e, no menu ⋮, **Editar** e **Apagar** (que pede
+confirmação e avisa quando o serviço está rodando). À direita, o log ao vivo do serviço escolhido, no
+mesmo terminal dos outros: dá para digitar nele, e `Ctrl+C` vai para o processo. Um serviço que ainda
+não rodou desde que o daemon subiu mostra um aviso no lugar do log; depois de um start ou restart, o
+log se reconecta à execução nova. **Preparando** tem cor própria e conta como processo vivo (parar e
+reiniciar valem); o menu ⋮ tem **Rodar só a preparação** para quem tem preparação. O **+** do cabeçalho
+cria um serviço no projeto do serviço escolhido (ou no da tela de projeto aberta; senão no primeiro), e
+o **+** de cada grupo, no projeto do grupo. O diálogo tem projeto, nome, comando, pasta, variáveis de
+ambiente e, em **Mais opções** (que abre sozinha quando há valor), arquivo `.env`, URL de saúde e a
+preparação. As sugestões do projeto aparecem no topo (nome, comando, preparação, arquivo de origem e
+aviso, se houver), e a primeira já vem aplicada, com a indicação de onde veio; escolher outra repreenche
+só o que você não editou, e trocar de projeto recarrega as sugestões. Sem sugestão, o nome do projeto
+vem como nome. Nada é salvo nem executado sem o **Salvar**; o aviso de campo obrigatório só aparece
+depois de tentar salvar e diz qual falta. Nas variáveis, os valores ficam mascarados (o olho de cada
+linha mostra) e **Colar lista** aceita pares `NOME=valor` separados por `;` (o formato do IntelliJ) ou
+um por linha, com `export` opcional: mostra quantas foram reconhecidas e quais nomes ficaram de fora
+antes de aplicar, e nome repetido substitui. Numa linha só, o `;` só separa antes de um nome em
+MAIÚSCULAS seguido de `=` (uma URL JDBC como `jdbc:sqlserver://h:1433;databaseName=x` fica inteira);
+com quebras de linha, só elas separam. Colar uma lista no nome de uma variável faz o mesmo. As
+variáveis ficam em texto puro no banco do daemon: para segredos, use o arquivo `.env`. Sem serviços, a
+janela mostra as sugestões de um projeto: escolher uma abre o diálogo preenchido. No log, linhas de stack
+trace como `at com.loja.Pedido.salvar(Pedido.java:42)` viram link: clicar abre o arquivo do projeto
+(preferindo `src/main/java`) no editor da visão do projeto, na linha; classe de biblioteca não abre
+nada. O app colore o log que chega sem cor (o daemon guarda e repassa os bytes originais): nível
+(`ERROR`/`FATAL` em vermelho e negrito, `WARN` em amarelo e negrito, `INFO` em verde, `DEBUG`/`TRACE`
+apagados), data, contexto, thread e PID apagados, logger em ciano e a mensagem na cor normal (em
+vermelho nas linhas de `ERROR`). As linhas seguintes herdam o nível: a exceção e o `Caused by:` em
+destaque, os frames do projeto na cor normal e os de biblioteca (JDK, Spring, Apache... ou sem arquivo)
+e o `... N more` apagados. Os formatos vêm dos perfis (no Java: `NÍVEL (contexto) [thread] Logger -
+mensagem`, `tempo [thread] NÍVEL logger - mensagem` e o padrão do Spring Boot), com um reconhecimento
+genérico do nível no começo da linha para as outras linguagens. Só entram cores ANSI básicas, que seguem
+a paleta do tema do terminal; linha que já vem colorida, ou com `\r` e outros controles, fica como está.
+O botão **Log compacto** acima do log (ou a ação de mesmo nome, sem tecla padrão) esconde a thread e o
+contexto vazio e encurta os UUIDs do contexto para 8 caracteres, sem cortar mensagem nem stack trace;
+ligar ou desligar refaz o log a partir do que o daemon guarda. As duas opções ficam em **Configurações →
+Aparência** (cores ligadas e compacto desligado por padrão). `Ctrl+F` com o foco na janela (ou a lupa
+acima do log) abre a busca no log: `Enter` e
+`Shift+Enter` vão para a próxima e a anterior, a contagem aparece ao lado e `Esc` fecha. Recusas do daemon (pasta ou `.env`
+inválidos, serviço já rodando) aparecem acima do log com a mensagem dele. Com o foco na janela,
+`Shift+F10` roda, `Ctrl+F2` para e `Ctrl+F5` reinicia o serviço escolhido (mudam em **Configurações →
+Atalhos**, onde também dá para pôr uma tecla em **Rodar só a preparação**, que vem sem). O app com o daemon embutido para os serviços ao fechar: o aviso de fechamento conta os
+serviços com processo, e o app espera até `AV_SERVICE_STOP_SECS` (mais 5 s de folga) para eles saírem.
+
 ## Orquestração entre agents
 
 Uma tarefa pode delegar subtarefas a outros agents. Toda tarefa com autonomia `edit` ou `full`
@@ -890,8 +1080,9 @@ Base: `http://127.0.0.1:7317/api`
 
 | Método | Rota                       | Descrição                                   |
 | ------ | -------------------------- | ------------------------------------------- |
-| GET    | `/health`                  | status do daemon; `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu |
+| GET    | `/health`                  | status do daemon; `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo |
 | GET    | `/system`                  | como o daemon está rodando: versão, endereço, PID, executável, início, banco, pasta de worktrees, endpoint MCP, limites de orquestração, validade do cache do GitHub em `limits.github_status_secs` e `formats` (linhas de log lidas e desconhecidas por agent e origem) |
+| GET    | `/usage`                   | memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido; ver [Consumo de memória e CPU](#consumo-de-memória-e-cpu) |
 | GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
 | GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
 | GET    | `/agents/{kind}/version?refresh=` | primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu |
@@ -965,7 +1156,7 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/sessions/{agent}/{id}`   | conversa de uma sessão local (mensagens, raciocínio e ferramentas) |
 | GET    | `/sessions/stats`          | estatísticas das sessões locais já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros |
 | GET    | `/sessions/{agent}/{id}/stats` | as mesmas estatísticas de uma sessão; 404 se ainda não foi indexada |
-| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5), com o último modelo (`model`), o começo (`started_at`) e até 5 linhas recentes (`recent`: `kind` `user`/`agent`/`tool`/`error`, `text` curto, `at`) lidas do fim do arquivo, e `task_id` como em `/sessions` |
+| GET    | `/sessions/active?minutes=` | sessões cujo arquivo mudou nos últimos N minutos (padrão 5), com o último modelo (`model`), o começo (`started_at`) e até 5 linhas recentes (`recent`: `kind` `user`/`agent`/`tool`/`error`, `text` curto, `at`) lidas do fim do arquivo, `task_id` como em `/sessions` e `children`: as sessões filhas (subagents) mexidas na mesma janela, até 12, cada uma com `id`, `title`, `last_event_at`, `model`, `started_at` e `recent`; uma filha mexida mantém a mãe na lista, e o `last_event_at` da mãe é o mais recente entre ela e as filhas |
 | POST   | `/sessions/scan`           | indexa as sessões locais agora: `{files, updated}` |
 | GET    | `/sessions/{agent}/{id}/info` | dados de uma sessão indexada no formato da lista, com `parent`: abre as sessões filhas (subagentes, teammates, workers), que `/sessions` não mostra; 404 se ainda não foi indexada |
 | GET    | `/sessions/{agent}/{id}/comms` | comunicação da sessão: `{node, parents, children, messages}`. `parents`/`children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`; `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`, com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved` |
@@ -979,12 +1170,26 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/projects/{id}/files?path=` | lista uma pasta do projeto, como `/tasks/{id}/files` |
 | GET/PUT | `/projects/{id}/file?path=` | lê e salva um arquivo do projeto, como `/tasks/{id}/file` |
 | GET    | `/projects/{id}/integrations` | fontes de itens do projeto: `[{provider, label, url, binary, available}]` |
-| GET    | `/projects/{id}/work-items?provider=&q=&refresh=` | issues/work items abertos (até 50) de `github` ou `azure_devops`; `q` busca no título ou pelo número. Guardados por 1 min. 502 se a CLI falhar |
-| GET    | `/projects/{id}/work-items/{item}?provider=` | um item com a descrição em texto |
+| GET    | `/projects/{id}/work-items?provider=&q=&refresh=&mine=&sprint=` | issues/work items abertos (até 50) de `github` ou `azure_devops`; `q` busca no título ou pelo número; `mine` e `sprint` trocam, só nesta consulta, o "só atribuídos a mim" e o "só a sprint atual" da configuração (`sprint=true` sem time responde 400). Guardados por 1 min. 502 se a CLI falhar |
+| GET    | `/projects/{id}/work-items/{item}?provider=` | um item com a descrição em texto, os 10 últimos comentários e, no Azure DevOps, o pai e os filhos |
 | GET    | `/integrations`            | configuração das integrações e onde estão `gh` e `az` |
 | POST   | `/integrations`            | salva a configuração (400 se inválida)      |
 | POST   | `/integrations/test`       | testa `{provider, settings}` sem salvar: conta do `gh` ou quantos itens o board devolve |
-| GET    | `/ws`                      | WebSocket com `task_updated`, `task_event`, `task_deleted`, `projects_changed` e `presets_changed` |
+| GET    | `/services`                | serviços de todos os projetos, como `/projects/{id}/services` |
+| GET    | `/projects/{id}/services`  | serviços do projeto, por nome: configuração e estado de execução (formato abaixo) |
+| POST   | `/projects/{id}/services`  | cria `{name, command, cwd?, env?, env_file?, health_url?, prepare?: {command, cwd?, every_start?}}` (201; 400 se inválido, 409 se o nome já existe no projeto) |
+| GET    | `/services/{id}`           | um serviço                                  |
+| PUT    | `/services/{id}`           | substitui a configuração, com o mesmo corpo; não reinicia (vale no próximo start) |
+| DELETE | `/services/{id}`           | para o processo, se roda, e apaga o serviço (204) |
+| POST   | `/services/{id}/start`     | roda o comando (409 se já roda; 400 se a pasta ou o `env_file` não existem ou saem do projeto) |
+| POST   | `/services/{id}/stop`      | para pelo grupo de processos e espera sair; sem processo, só devolve o estado |
+| POST   | `/services/{id}/restart`   | para (se roda) e roda de novo, com log novo |
+| POST   | `/services/{id}/prepare`   | roda só a preparação e termina em `exited` com o código dela (409 se já roda; 400 se o serviço não tem preparação) |
+| GET    | `/services/{id}/ws`        | WebSocket do log, no protocolo dos terminais (abaixo); 409 se o serviço ainda não rodou desde que o daemon subiu |
+| GET    | `/projects/{id}/services/suggestions` | sugestões dos perfis de linguagem: `[{name, command, cwd, env, health_url?, prepare?, profile, source, warning?}]` (formato de criação mais o perfil, o arquivo de origem e um aviso, como `{"kind":"jdk_missing","required":17,"found":21}`); só sugere, nada é salvo |
+| GET    | `/projects/{id}/resolve-source?profile=&symbol=&file=` | arquivo do projeto de uma linha de stack trace (`profile=java-spring&symbol=com.x.Pedido&file=Pedido.java`): `{"path": "api/src/main/java/com/x/Pedido.java"}`, ou 404 (não achado, como uma classe de biblioteca) |
+| GET    | `/service-profiles`        | perfis de linguagem: `[{id, label, stack_frame: {pattern, library} \| null, log_lines}]`; `pattern` é uma expressão regular (sintaxe do JavaScript) com os grupos `symbol`, `file` e `line`, e `library` os prefixos de símbolo das bibliotecas conhecidas; `log_lines` são expressões regulares das linhas de log, com os grupos `level`, `context`, `thread`, `logger`, `message`, `time` e `pid` (nenhum obrigatório) |
+| GET    | `/ws`                      | WebSocket com `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed` e `services_changed` |
 
 Em `GET /api/github/status`, `github` traz o ID do projeto (`project_id`), o nome do repositório
 (`repo`, no formato `owner/name`), `url`, `default_branch`, o estado do CI (`ci`, com valores
@@ -993,6 +1198,31 @@ Em `GET /api/github/status`, `github` traz o ID do projeto (`project_id`), o nom
 remota aparecem em `github.error` no item correspondente. Sem `refresh=true`, a rota reaproveita
 o estado remoto enquanto o cache estiver válido. Em caso de falha geral, o próximo `GET` pode
 tentar a consulta de novo.
+
+Um serviço nas respostas de `/services*` é a configuração mais o estado de execução:
+
+```json
+{
+  "id": "…", "project_id": "…", "name": "API", "command": "mvn spring-boot:run", "cwd": "api",
+  "env": { "SPRING_PROFILES_ACTIVE": "dev" }, "env_file": ".env", "health_url": "http://localhost:8080/actuator/health",
+  "created_at": "2026-11-27T10:00:00Z", "updated_at": "2026-11-27T10:00:00Z",
+  "status": "ready", "exit_code": null, "pid": 4242, "port": 8080, "started_at": "2026-11-27T10:05:00Z"
+}
+```
+
+`env_file`, `health_url` e `prepare` somem quando vazios. `status` é `stopped`, `preparing`, `starting`, `running`, `ready`
+(saúde respondendo 2xx), `stopping` ou `exited`; `exit_code` vem da última execução (`exited`, ou `stopped` depois de um stop; morte por
+sinal aparece como `1`); `pid` (também o do grupo de processos) e `port` (anunciada no log) só existem
+enquanto há processo;
+`started_at` é o início da última execução neste daemon. Toda mudança de configuração ou de estado
+manda `{"kind":"services_changed"}` no `/ws`, sem dados: o cliente relê a lista.
+
+O WebSocket de um serviço e o de um terminal (`/terminals/{id}/ws`) falam o mesmo protocolo: ao
+conectar, o daemon manda o log guardado (até 2 MiB) numa mensagem binária e depois a saída ao vivo;
+binário do cliente vai para o PTY (Ctrl+C é `\x03`); texto é controle: o cliente manda
+`{"type":"resize","cols":N,"rows":N}` e o daemon avisa `{"type":"exit","code":N}` quando a execução
+acaba e fecha. Depois de um restart, o socket antigo recebe `exit`; conecte de novo para seguir a
+execução nova. Se o cliente ficar para trás, o socket fecha e ele reconecta pelo log guardado.
 
 Filtros de `/tasks` e `/tasks/counts`, todos opcionais:
 
@@ -1006,6 +1236,43 @@ Filtros de `/tasks` e `/tasks/counts`, todos opcionais:
   aguardam revisão sempre aparecem).
 - `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
 - `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
+- `source` + `source_ids`: só as tarefas que saíram destes itens (`github` ou `azure_devops`, ids
+  separados por vírgula, até 200). Vão juntos.
+
+### Consumo de memória e CPU
+
+`GET /api/usage` mede na hora o daemon e os serviços com processo:
+
+```json
+{
+  "daemon": { "rss_bytes": 131072000, "cpu_percent": 0.4 },
+  "services": {
+    "5b0c…": { "rss_bytes": 912261120, "cpu_percent": 37.2, "processes": 3 }
+  },
+  "sampled_at": "2026-11-27T12:00:00.123Z"
+}
+```
+
+- `rss_bytes` é a memória residente; num serviço, a soma de **todos os processos do grupo** (o PID do
+  serviço é também o grupo, então a JVM filha do Maven entra), e `processes` conta quantos são.
+  `services` só traz os serviços com processo, pelo id.
+- `cpu_percent` é a porcentagem de **um núcleo** (100 = um núcleo inteiro; passa de 100 com vários),
+  pela diferença de tempo de CPU entre esta medição e a anterior dividida pelo tempo de relógio entre
+  elas. Vem `null` na primeira medição, num serviço que acabou de subir ou reiniciar e em medições
+  coladas demais (menos de 100 ms). A diferença é contada por processo: um filho que saiu entre duas
+  medições não entra (a CPU nunca fica negativa) e um que nasceu entra com todo o tempo dele.
+- Não há amostragem em segundo plano: o daemon só mede quando alguém pede, e o resultado vale por 2 s
+  para os pedidos seguintes (refeito antes disso se um serviço subiu ou parou). Ninguém pedindo, nada é
+  gasto.
+- Linux lê `/proc/<pid>/stat`; macOS roda `/bin/ps -axo pid=,pgid=,rss=,time=`. Em outra plataforma
+  os campos vêm `null`.
+- Fica fora de `/services` e do aviso `services_changed`: o estado muda pouco e o consumo, o tempo todo.
+
+O app pede a rota a cada 5 s só enquanto mostra o consumo (janela Serviços aberta ou mural ao vivo
+com serviços rodando, e a aba **Sistema** das Configurações) e para com a aba do navegador em segundo
+plano. **Configurações → Aparência → Mostrar o consumo dos serviços** (ligado por padrão) desliga a
+memória e a CPU na janela Serviços e no mural, e o app deixa de pedir por elas; a aba Sistema
+continua mostrando a do daemon.
 
 ### Segurança
 
@@ -1031,8 +1298,8 @@ CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambien
 **Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)** mostra a validade em segundos informada
 em `limits.github_status_secs` de `GET /api/system`.
 
-A aba também mostra a saúde do daemon (`GET /api/health`): tarefas rodando e na fila, tamanho do
-banco, clientes conectados e quantas atualizações clientes lentos perderam. Em **Ferramentas das
+A aba também mostra a saúde do daemon (`GET /api/health`): tarefas rodando e na fila, memória e CPU
+do processo do daemon (`GET /api/usage`), tamanho do banco, clientes conectados e quantas atualizações clientes lentos perderam. Em **Ferramentas das
 integrações** (`GET /api/system/tools`), o daemon roda de verdade o `gh` e o `az` e mostra se
 estão instalados, a versão e a conta logada (no `az`, também a extensão `azure-devops`), e se
 acha o editor do **Abrir no editor**. **Verificar de novo** repete a checagem.
@@ -1066,6 +1333,9 @@ eventos que faltam (`events?after=`), sem baixar as conversas de novo.
 | `AV_LIMITS_DIR` | `limits` ao lado do banco (onde o statusline do Claude Code deixa os limites de cada conta, em `claude_code/<conta>.json`) |
 | `AV_SESSION_SCAN_SECS` | `60` (intervalo da indexação das sessões locais, em segundos; `0` desliga) |
 | `AV_SESSION_WATCH_SECS` | `3` (intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga) |
+| `AV_SERVICE_STOP_SECS` | `10` (segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço; aparece em `service_stop_secs` de `GET /api/system`) |
+| `AV_SERVICE_HEALTH_SECS` | `5` (segundos entre consultas à `health_url` de um serviço rodando; mínimo 1; aparece em `service_health_secs` de `GET /api/system`) |
+| `AV_JDK_DIRS` | vazio (pastas extras, separadas por `:`, onde as sugestões de serviço procuram JDKs; cada uma pode ser um JDK ou uma pasta de JDKs; somam-se a `/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `~/.local/share/*` e afins; aparece em `jdk_dirs` de `GET /api/system`) |
 | `AV_PRUNE_DAYS`       | (vazio = desligado; apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam) |
 | `AV_RESUME_INTERRUPTED` | (vazio = desligado; `1`/`true` continua sozinho, ao subir, as tarefas do usuário que um reinício do daemon interrompeu, pela sessão da CLI) |
 | `AV_CLAUDE_BIN`       | `claude` no PATH                             |

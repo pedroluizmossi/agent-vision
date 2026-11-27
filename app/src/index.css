@@ -19,6 +19,7 @@
   --failed: light-dark(oklch(0.53 0.2 25), oklch(0.72 0.17 22));
   --cancelled: light-dark(oklch(0.55 0.13 70), oklch(0.82 0.14 85));
   --queued: light-dark(oklch(0.52 0.01 260), oklch(0.7 0.01 260));
+  --preparing: light-dark(oklch(0.5 0.2 300), oklch(0.76 0.14 300));
 
   /* Cores de marca dos provedores de IA (ver src/lib/brands.ts). Tons escuros no claro e
      claros no escuro, para manter o contraste do texto. Marcas monocromáticas usam o texto (exceto a OpenAI: o Codex usa azul). */
@@ -56,25 +57,32 @@
   --av-accent-neutral: var(--ui-foreground);
   --av-accent-indigo: light-dark(oklch(0.5 0.19 275), oklch(0.74 0.14 275));
   --av-accent-blue: light-dark(oklch(0.5 0.17 255), oklch(0.74 0.13 250));
-  --av-accent-cyan: light-dark(oklch(0.5 0.1 215), oklch(0.78 0.11 210));
+  --av-accent-cyan: light-dark(oklch(0.52 0.12 220), oklch(0.8 0.12 210));
   --av-accent-green: light-dark(oklch(0.5 0.13 155), oklch(0.78 0.15 155));
-  --av-accent-amber: light-dark(oklch(0.5 0.11 65), oklch(0.82 0.14 80));
+  --av-accent-amber: light-dark(oklch(0.55 0.14 55), oklch(0.82 0.14 75));
+
+  /* Sombra dos blocos (ver a regra de superfície abaixo): marca a borda de baixo no claro, quase
+     some no escuro, onde quem separa é o tom do bloco. Um shadow-* do Tailwind sobrescreve. */
+  --av-card-shadow:
+    0 1px 2px light-dark(oklch(0.25 0.02 265 / 0.06), oklch(0 0 0 / 0.25)),
+    0 2px 8px -2px light-dark(oklch(0.25 0.02 265 / 0.06), oklch(0 0 0 / 0.2));
   --av-accent-pink: light-dark(oklch(0.52 0.19 350), oklch(0.77 0.13 350));
   --av-accent-violet: light-dark(oklch(0.5 0.2 300), oklch(0.76 0.14 300));
   --av-on-accent: light-dark(oklch(0.99 0 0), oklch(0.18 0.01 265));
 }
 
-/* Grafite é o tema padrão: vale também sem atributo, antes do primeiro render. */
+/* Grafite é o tema padrão: vale também sem atributo, antes do primeiro render. Os blocos
+   (--av-surface) ficam um tom acima da página: branco sobre cinza no claro, mais claros no escuro. */
 :root,
 :root[data-av-preset="graphite"],
 [data-av-preview="graphite"] {
-  --av-surface: initial;
-  --ui-background: light-dark(oklch(0.995 0.002 265), oklch(0.16 0.005 265));
+  --ui-background: light-dark(oklch(0.972 0.003 265), oklch(0.155 0.005 265));
   --ui-foreground: light-dark(oklch(0.18 0.008 265), oklch(0.96 0.003 265));
-  --ui-muted: light-dark(oklch(0.965 0.004 265), oklch(0.215 0.006 265));
-  --ui-muted-foreground: light-dark(oklch(0.52 0.012 265), oklch(0.72 0.01 265));
-  --ui-border: light-dark(oklch(0.915 0.005 265), oklch(0.28 0.007 265));
+  --ui-muted: light-dark(oklch(0.945 0.004 265), oklch(0.24 0.006 265));
+  --ui-muted-foreground: light-dark(oklch(0.49 0.012 265), oklch(0.74 0.01 265));
+  --ui-border: light-dark(oklch(0.895 0.005 265), oklch(0.295 0.007 265));
   --ui-input: light-dark(oklch(0.64 0.01 265), oklch(0.52 0.01 265));
+  --av-surface: light-dark(oklch(1 0 0), oklch(0.195 0.006 265));
   --av-preset-primary: var(--ui-foreground);
   --av-preset-primary-foreground: var(--ui-background);
   --av-preset-ring: light-dark(oklch(0.55 0.01 265), oklch(0.7 0.01 265));
@@ -82,13 +90,13 @@
 
 :root[data-av-preset="indigo"],
 [data-av-preview="indigo"] {
-  --av-surface: initial;
-  --ui-background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
-  --ui-foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
-  --ui-muted: light-dark(oklch(0.967 0 0), oklch(0.226 0 0));
-  --ui-muted-foreground: light-dark(oklch(0.528 0 0), oklch(0.706 0 0));
-  --ui-border: light-dark(oklch(0.919 0 0), oklch(0.285 0 0));
-  --ui-input: light-dark(oklch(0.64 0 0), oklch(0.52 0 0));
+  --ui-background: light-dark(oklch(0.972 0.005 275), oklch(0.15 0.008 275));
+  --ui-foreground: light-dark(oklch(0.17 0.015 275), oklch(0.975 0.004 275));
+  --ui-muted: light-dark(oklch(0.945 0.008 275), oklch(0.24 0.012 275));
+  --ui-muted-foreground: light-dark(oklch(0.49 0.02 275), oklch(0.74 0.015 275));
+  --ui-border: light-dark(oklch(0.895 0.008 275), oklch(0.295 0.012 275));
+  --ui-input: light-dark(oklch(0.64 0.015 275), oklch(0.52 0.015 275));
+  --av-surface: light-dark(oklch(1 0 0), oklch(0.195 0.01 275));
   --av-preset-primary: var(--av-accent-indigo);
   --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.04 275));
   --av-preset-ring: var(--av-accent-indigo);
@@ -226,11 +234,200 @@
   --av-preset-ring: var(--av-preset-primary);
 }
 
-/* Blocos com borda ganham o fundo de superfície do tema; :where zera a especificidade e a camada
-   components perde para qualquer bg-* do Tailwind. Nos temas sem --av-surface nada muda. */
+:root[data-av-preset="anime"],
+[data-av-preview="anime"] {
+  --ui-background: light-dark(oklch(0.958 0.027 308), oklch(0.19 0.043 283));
+  --ui-foreground: light-dark(oklch(0.245 0.061 286), oklch(0.966 0.023 318));
+  --ui-muted: light-dark(oklch(0.904 0.048 305), oklch(0.316 0.073 286));
+  --ui-muted-foreground: light-dark(oklch(0.435 0.078 289), oklch(0.805 0.052 293));
+  --ui-border: light-dark(oklch(0.752 0.071 301), oklch(0.451 0.085 289));
+  --ui-input: light-dark(oklch(0.55 0.073 292), oklch(0.64 0.085 290));
+  --av-surface: light-dark(oklch(0.992 0.011 340), oklch(0.247 0.054 287));
+  --av-preset-primary: light-dark(oklch(0.468 0.196 340), oklch(0.82 0.137 340));
+  --av-preset-primary-foreground: light-dark(oklch(0.995 0.004 335), oklch(0.218 0.052 309));
+  --av-preset-ring: var(--av-preset-primary);
+  --av-card-shadow: 2px 2px 0 light-dark(oklch(0.844 0.068 303), oklch(0.135 0.031 281));
+  --av-anime-halftone: radial-gradient(
+    circle,
+    light-dark(oklch(0.496 0.155 325 / 0.18), oklch(0.79 0.13 312 / 0.19)) 1px,
+    transparent 1.4px
+  );
+  --av-anime-sky: linear-gradient(
+    112deg,
+    light-dark(oklch(0.915 0.049 338), oklch(0.284 0.077 322)),
+    var(--ui-background) 51%,
+    light-dark(oklch(0.917 0.048 280), oklch(0.272 0.082 279))
+  );
+}
+
+:root[data-av-preset="anime"] .app-header,
+[data-av-preview="anime"] {
+  background-image: var(--av-anime-halftone), var(--av-anime-sky);
+  background-size: 7px 7px, 100% 100%;
+}
+
+/* Vidro: a página é um papel de parede de gradientes e as superfícies são translúcidas. Fundo, blocos
+   e "muted" têm alfa; o que flutua sobre outro conteúdo (popovers, diálogos, painéis com bg-bg) ganha
+   desfoque logo abaixo. O foreground e o muted-foreground são mais fortes que nos outros temas porque o
+   fundo atrás do texto varia. O Vidro 3D herda tudo daqui e acrescenta profundidade (bloco seguinte). */
+:root:is([data-av-preset="glass"], [data-av-preset="glass3d"]),
+[data-av-preview="glass"],
+[data-av-preview="glass3d"] {
+  --ui-background: light-dark(oklch(0.985 0.006 280 / 0.62), oklch(0.2 0.025 278 / 0.6));
+  --ui-foreground: light-dark(oklch(0.17 0.03 278), oklch(0.975 0.006 278));
+  --ui-muted: light-dark(oklch(0.3 0.04 278 / 0.07), oklch(1 0 0 / 0.08));
+  --ui-muted-foreground: light-dark(oklch(0.41 0.035 278), oklch(0.8 0.02 278));
+  --ui-border: light-dark(oklch(0.3 0.04 278 / 0.14), oklch(1 0 0 / 0.13));
+  --ui-input: light-dark(oklch(0.3 0.04 278 / 0.38), oklch(1 0 0 / 0.32));
+  --ui-overlay: light-dark(oklch(0.95 0.02 280 / 0.45), oklch(0.1 0.03 278 / 0.55));
+  --av-surface: light-dark(oklch(1 0 0 / 0.58), oklch(0.32 0.03 278 / 0.4));
+  --av-glass-overlay: light-dark(oklch(0.99 0.005 280 / 0.8), oklch(0.22 0.025 278 / 0.82));
+  --av-preset-primary: light-dark(oklch(0.52 0.2 285), oklch(0.8 0.12 290));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.05 285));
+  --av-preset-ring: var(--av-preset-primary);
+  --av-card-shadow:
+    inset 0 1px 0 light-dark(oklch(1 0 0 / 0.8), oklch(1 0 0 / 0.07)),
+    0 10px 30px -14px light-dark(oklch(0.35 0.08 280 / 0.3), oklch(0 0 0 / 0.6));
+  --av-wallpaper:
+    radial-gradient(55rem 40rem at 100% 0%, light-dark(oklch(0.86 0.1 345 / 0.7), oklch(0.5 0.19 345 / 0.6)), transparent 70%),
+    radial-gradient(65rem 45rem at 75% 100%, light-dark(oklch(0.87 0.09 200 / 0.75), oklch(0.5 0.13 215 / 0.65)), transparent 70%),
+    radial-gradient(50rem 40rem at 0% 100%, light-dark(oklch(0.9 0.08 120 / 0.5), oklch(0.46 0.11 165 / 0.5)), transparent 70%),
+    light-dark(oklch(0.95 0.02 285), oklch(0.18 0.04 280));
+}
+
+/* Vidro 3D: luz vinda de cima. Os blocos ganham chanfro (luz na borda de cima, sombra na de baixo),
+   um brilho vertical (--av-surface-sheen) e sombra em camadas; botões ficam em relevo e afundam no
+   clique, campos ficam rebaixados e os cartões do quadro sobem no hover. A página escurece para baixo,
+   como um chão, em vez de ter manchas de luz. */
+:root[data-av-preset="glass3d"],
+[data-av-preview="glass3d"] {
+  --av-surface: light-dark(oklch(1 0 0 / 0.5), oklch(0.34 0.035 270 / 0.42));
+  --av-preset-primary: light-dark(oklch(0.5 0.19 265), oklch(0.78 0.13 260));
+  --av-preset-primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.05 265));
+  --av-surface-sheen: linear-gradient(
+    to bottom,
+    light-dark(oklch(1 0 0 / 0.45), oklch(1 0 0 / 0.07)),
+    transparent 55%
+  );
+  --av-card-shadow:
+    inset 0 1px 0 light-dark(oklch(1 0 0 / 0.95), oklch(1 0 0 / 0.16)),
+    inset 0 -1px 0 light-dark(oklch(0.3 0.05 270 / 0.1), oklch(0 0 0 / 0.4)),
+    0 1px 2px light-dark(oklch(0.3 0.06 270 / 0.14), oklch(0 0 0 / 0.45)),
+    0 12px 24px -10px light-dark(oklch(0.3 0.08 270 / 0.3), oklch(0 0 0 / 0.55)),
+    0 32px 60px -30px light-dark(oklch(0.3 0.1 270 / 0.4), oklch(0 0 0 / 0.75));
+  --av-raised-shadow:
+    inset 0 1px 0 light-dark(oklch(1 0 0 / 0.9), oklch(1 0 0 / 0.14)),
+    inset 0 -1px 0 light-dark(oklch(0.3 0.05 270 / 0.12), oklch(0 0 0 / 0.35)),
+    0 1px 2px light-dark(oklch(0.3 0.06 270 / 0.18), oklch(0 0 0 / 0.5)),
+    0 4px 10px -4px light-dark(oklch(0.3 0.08 270 / 0.25), oklch(0 0 0 / 0.5));
+  --av-pressed-shadow: inset 0 2px 4px light-dark(oklch(0.3 0.06 270 / 0.2), oklch(0 0 0 / 0.5));
+  --av-sunken-shadow: inset 0 2px 4px -1px light-dark(oklch(0.3 0.06 270 / 0.14), oklch(0 0 0 / 0.45));
+  --av-wallpaper:
+    radial-gradient(70rem 50rem at 100% 100%, light-dark(oklch(0.84 0.11 295 / 0.7), oklch(0.42 0.17 295 / 0.55)), transparent 70%),
+    radial-gradient(70rem 50rem at 0% 100%, light-dark(oklch(0.86 0.09 215 / 0.7), oklch(0.42 0.12 225 / 0.55)), transparent 70%),
+    linear-gradient(
+      to bottom,
+      light-dark(oklch(0.955 0.015 270), oklch(0.215 0.035 270)),
+      light-dark(oklch(0.87 0.04 275), oklch(0.12 0.035 275))
+    );
+}
+
+/* Fora de camada: vence o fundo da página (@layer base) e o bg-bg da miniatura nas Configurações. */
+:root:is([data-av-preset="glass"], [data-av-preset="glass3d"]),
+[data-av-preview="glass"],
+[data-av-preview="glass3d"] {
+  background: var(--av-wallpaper);
+}
+
+:root:is([data-av-preset="glass"], [data-av-preset="glass3d"]) body {
+  background: transparent;
+}
+
+@layer components {
+  :root:is([data-av-preset="glass"], [data-av-preset="glass3d"])
+    :is(
+      .bg-bg:not([data-task-card]),
+      [data-slot="popover-content"],
+      [data-slot="menu-content"],
+      [data-slot="select-content"],
+      [data-slot="combobox-content"],
+      [data-slot="autocomplete-content"],
+      [data-slot="hover-card-content"],
+      [data-slot="tooltip-content"],
+      [data-slot="date-picker-content"],
+      [data-slot="dialog-content"],
+      [data-slot="alert-dialog-content"],
+      [data-slot="drawer-content"],
+      [data-slot="command"],
+      [data-slot="toast"]
+    ) {
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+  }
+
+  /* O que abre por cima de tudo fica quase opaco: o texto de baixo não pode atravessar. */
+  :root:is([data-av-preset="glass"], [data-av-preset="glass3d"])
+    :is(
+      [data-slot="popover-content"],
+      [data-slot="menu-content"],
+      [data-slot="select-content"],
+      [data-slot="combobox-content"],
+      [data-slot="autocomplete-content"],
+      [data-slot="hover-card-content"],
+      [data-slot="date-picker-content"],
+      [data-slot="dialog-content"],
+      [data-slot="alert-dialog-content"],
+      [data-slot="drawer-content"],
+      [data-slot="toast"]
+    ) {
+    background-color: var(--av-glass-overlay);
+  }
+
+  /* Relevo do Vidro 3D. Na camada components, então um shadow-none (botões fantasma) ou shadow-* do
+     Tailwind continua valendo. */
+  :root[data-av-preset="glass3d"] :is([data-slot="button"], [data-slot="select-trigger"]) {
+    box-shadow: var(--av-raised-shadow);
+    transition: box-shadow 0.12s, translate 0.12s;
+  }
+
+  :root[data-av-preset="glass3d"] :is([data-slot="button"], [data-slot="select-trigger"]):active:not(:disabled) {
+    box-shadow: var(--av-pressed-shadow);
+    translate: 0 1px;
+  }
+
+  :root[data-av-preset="glass3d"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="input-group"]) {
+    box-shadow: var(--av-sunken-shadow);
+  }
+
+  :root[data-av-preset="glass3d"] [data-slot="dialog-content"],
+  :root[data-av-preset="glass3d"] [data-slot="alert-dialog-content"] {
+    box-shadow: var(--av-card-shadow);
+  }
+
+  :root[data-av-preset="glass3d"] [data-task-card] {
+    transition: box-shadow 0.15s, translate 0.15s;
+  }
+
+  :root[data-av-preset="glass3d"] [data-task-card]:hover:not([data-dragging]) {
+    translate: 0 -2px;
+  }
+}
+
+/* Sem backdrop-filter, o vidro vira cores sólidas para o texto continuar legível. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:is([data-av-preset="glass"], [data-av-preset="glass3d"]) {
+    --ui-background: light-dark(oklch(0.975 0.008 280), oklch(0.2 0.025 278));
+    --av-glass-overlay: var(--ui-background);
+  }
+}
+
+/* Blocos com borda ganham o fundo de superfície e a sombra do tema; :where zera a especificidade e a
+   camada components perde para qualquer bg-* ou shadow-* do Tailwind. */
 @layer components {
   :where(.border.border-line:is(.rounded-lg, .rounded-xl):not(.border-dashed)) {
     background-color: var(--av-surface, transparent);
+    background-image: var(--av-surface-sheen, none);
+    box-shadow: var(--av-card-shadow);
   }
 }
 
@@ -369,6 +566,7 @@
   --color-failed: var(--failed);
   --color-cancelled: var(--cancelled);
   --color-queued: var(--queued);
+  --color-preparing: var(--preparing);
   --color-claude: var(--claude);
   --color-codex: var(--codex);
   --color-brand: var(--brand);
@@ -457,3 +655,26 @@ pre code {
 [data-series="5"] { --series: var(--series-5); }
 [data-series="6"] { --series: var(--series-6); }
 @utility bg-series { background-color: var(--series); }
+
+/* Terminal com efeito (lib/terminal-shader.ts): a caixa e as camadas do xterm ficam sem fundo, porque
+   quem pinta é o shader; o que ele deixar transparente (os cantos curvos do CRT) mostra o painel, e não
+   um retângulo na cor do terminal. O !important vence o fundo que o app e o xterm põem no atributo style. */
+[data-av-shading],
+[data-av-shading] .xterm,
+[data-av-shading] .xterm .xterm-viewport,
+[data-av-shading] .xterm .xterm-scrollable-element,
+[data-av-shading] .xterm .xterm-screen {
+  background-color: transparent !important;
+}
+
+/* Linha do board de work items até uma tarefa rodando: o tracejado anda do item para a tarefa. */
+@keyframes av-link-flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+
+.link-flow {
+  stroke-dasharray: 8 3;
+  animation: av-link-flow 0.9s linear infinite;
+}
