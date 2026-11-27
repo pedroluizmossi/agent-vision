@@ -237,6 +237,11 @@ test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("sand"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Dusk" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("dusk"));
+  // Vidro e Vidro 3D: superfícies translúcidas sobre um papel de parede de gradientes.
+  for (const [name, id] of [["Glass", "glass"], ["Glass 3D", "glass3d"]]) {
+    fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name }));
+    await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe(id));
+  }
   // Temas criados pelos agents: Oliva (Codex), Orquídea (Oh My Pi) e Argila (Claude).
   for (const [name, id] of [["Olive", "olive"], ["Orchid", "orchid"], ["Clay", "clay"]]) {
     fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name }));
