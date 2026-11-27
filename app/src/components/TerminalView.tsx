@@ -14,6 +14,17 @@ import { AgentChip } from "@/components/StatusBadge";
 import { colorResolver, currentAppearance, subscribeAppearance } from "@/lib/appearance";
 import { terminalsQuery, useCloseTerminal, useOpenTerminal } from "@/lib/terminals";
 
+// Ícones das TUIs (Nerd Fonts) ficam na área de uso privado do Unicode, que a Geist Mono não tem.
+// O WebKitGTK acha uma fonte do sistema que tenha o caractere; o Firefox não faz isso nessa área e
+// mostra caixinhas. Listar as Nerd Fonts comuns no fim da pilha resolve nos dois.
+const NERD_FONTS = [
+  '"Symbols Nerd Font Mono"',
+  '"JetBrainsMono Nerd Font Mono"',
+  '"Hack Nerd Font Mono"',
+  '"FiraCode Nerd Font Mono"',
+  '"MesloLGS NF"',
+].join(", ");
+
 export function TerminalPage({ terminalId }: { terminalId: string }) {
   const { t } = useTranslation();
   // A lista em cache pode ser anterior ao terminal: só conclui "não encontrado" depois de buscar de novo.
@@ -161,7 +172,7 @@ export function TerminalScreen({
     };
 
     const style = getComputedStyle(el);
-    const fontFamily = style.getPropertyValue("--ui-font-mono").trim() || "monospace";
+    const fontFamily = `${style.getPropertyValue("--ui-font-mono").trim() || "monospace"}, ${NERD_FONTS}`;
     const fontSize = parseFloat(style.getPropertyValue("--av-code-font-size")) || 13;
     document.fonts
       .load(`${fontSize}px ${fontFamily}`)

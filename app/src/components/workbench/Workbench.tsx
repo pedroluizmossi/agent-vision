@@ -1,0 +1,293 @@
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { FolderTreeIcon, MessageCircleQuestionIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
+import { useActionKeysLabel } from "@/components/ActionKeys";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { cx } from "@/lib/cx";
+import { layoutStorage } from "@/lib/layout";
+import {
+  TOOL_WINDOWS,
+  isVisible,
+  toolWindows,
+  useLayout,
+  windowsAt,
+  type Anchor,
+  type Layout,
+} from "@/lib/tool-windows";
+import { ToolWindowContext } from "./ToolWindowMenu";
+
+const PANEL = "grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0";
+const DRAG_TYPE = "application/x-av-tool-window";
+
+/** Ícone, rótulo do botão na faixa e a ação que alterna cada janela (mostra o atalho na dica). */
+export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; action: string }> = {
+  projects: { icon: FolderTreeIcon, label: "sidebar.projects", action: "view.toggleSidebar" },
+  console: { icon: SquareTerminalIcon, label: "panel.consoleLabel", action: "view.togglePanel" },
+  help: { icon: MessageCircleQuestionIcon, label: "help.open", action: "help.assistant" },
+};
+
+const specOf = (id: string) => TOOL_WINDOWS.find((spec) => spec.id === id)!;
+
+const FOCUSABLE =
+  "[data-autofocus], [role='tab'][aria-selected='true'], textarea:not([disabled]), input:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])";
+
+/** Leva o foco para dentro da janela; o conteúdo pode ainda estar carregando (`lazy`). */
+function focusInside(el: HTMLElement) {
+  const target = () => el.querySelector<HTMLElement>(FOCUSABLE);
+  const found = target();
+  if (found) {
+    found.focus();
+    return () => {};
+  }
+  const observer = new MutationObserver(() => {
+    const next = target();
+    if (!next) return;
+    next.focus();
+    observer.disconnect();
+  });
+  observer.observe(el, { childList: true, subtree: true });
+  const stop = setTimeout(() => observer.disconnect(), 3000);
+  return () => {
+    clearTimeout(stop);
+    observer.disconnect();
+  };
+}
+
+function Frame({ id, floating = false, maximized = false, children }: {
+  id: string;
+  floating?: boolean;
+  maximized?: boolean;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const layout = useLayout();
+  // Pedido de foco ao abrir pelo teclado; também quando a janela já estava montada.
+  useEffect(() => {
+    if (!ref.current || !toolWindows.takeFocusRequest(id)) return;
+    return focusInside(ref.current);
+  }, [id, layout]);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.shiftKey) return;
+    // Esc no terminal, no editor, em menus e diálogos é deles.
+    const target = event.target as Element;
+    if (target.closest(".xterm, .monaco-editor, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']")) return;
+    event.preventDefault();
+    if (floating) toolWindows.hide(id);
+    else document.querySelector<HTMLElement>("[data-workbench-main]")?.focus();
+  };
+  return (
+    <div
+      ref={ref}
+      data-tool-window={id}
+      data-scope={`tool:${id}`}
+      onKeyDown={onKeyDown}
+      className={floating ? "contents" : cx(PANEL, "h-full")}
+    >
+      <ToolWindowContext value={{ id, floating, maximized }}>{children}</ToolWindowContext>
+    </div>
+  );
+}
+
+function StripeButton({ id, layout }: { id: string; layout: Layout }) {
+  const { t } = useTranslation();
+  const ui = TOOL_WINDOW_UI[id];
+  const keys = useActionKeysLabel(ui?.action ?? "");
+  if (!ui) return null;
+  const label = t(ui.label);
+  const visible = isVisible(layout, id);
+  return (
+    <Button
+      draggable
+      data-stripe-button={id}
+      aria-label={label}
+      title={keys ? `${label} (${keys})` : label}
+      aria-pressed={visible}
+      onClick={() => toolWindows.toggle(id, { focus: true })}
+      onDragStart={(event) => {
+        event.dataTransfer.setData(DRAG_TYPE, id);
+        event.dataTransfer.effectAllowed = "move";
+      }}
+      className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg size-8 border-transparent bg-transparent p-0 shadow-none"
+    >
+      <ui.icon aria-hidden className="size-4" />
+    </Button>
+  );
+}
+
+/** Um grupo de botões de uma posição; soltar um botão arrastado aqui move a janela. */
+function StripeGroup({ anchor, available, layout, className }: {
+  anchor: Anchor;
+  available: readonly string[];
+  layout: Layout;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const [over, setOver] = useState(false);
+  const ids = windowsAt(layout, anchor, available);
+  const accepts = (event: DragEvent) => event.dataTransfer.types.includes(DRAG_TYPE);
+  return (
+    <div
+      role="group"
+      aria-label={t(`toolWindow.stripe.${anchor}`)}
+      data-over={over ? "" : undefined}
+      onDragOver={(event) => {
+        if (!accepts(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        setOver(false);
+        const id = event.dataTransfer.getData(DRAG_TYPE);
+        if (!id || !available.includes(id)) return;
+        event.preventDefault();
+        const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-stripe-button]")]
+          .filter((b) => b.dataset.stripeButton !== id);
+        const index = buttons.findIndex((b) => {
+          const rect = b.getBoundingClientRect();
+          return event.clientY < rect.top + rect.height / 2;
+        });
+        toolWindows.move(id, anchor, index === -1 ? buttons.length : index);
+      }}
+      className={cx(
+        "flex min-h-10 flex-col items-center gap-1 rounded-md p-0.5",
+        "data-over:bg-primary/10 data-over:outline-primary data-over:outline-2 data-over:outline-dashed",
+        className,
+      )}
+    >
+      {ids.map((id) => <StripeButton key={id} id={id} layout={layout} />)}
+    </div>
+  );
+}
+
+function Stripe({ side, available, layout }: { side: "left" | "right"; available: readonly string[]; layout: Layout }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      aria-label={t(`toolWindow.stripes.${side}`)}
+      role="group"
+      className={cx(
+        "border-line bg-bg flex w-10 shrink-0 flex-col items-center gap-2 py-1.5",
+        side === "left" ? "border-e" : "border-s",
+      )}
+    >
+      {side === "left" ? (
+        <>
+          <StripeGroup anchor="left" available={available} layout={layout} />
+          <StripeGroup anchor="bottom" available={available} layout={layout} className="mt-auto" />
+        </>
+      ) : (
+        <StripeGroup anchor="right" available={available} layout={layout} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Área de trabalho do app: a tela atual no centro e as janelas de ferramentas em volta, com as
+ * faixas de botões nas bordas. A tela atual fica sempre no mesmo lugar da árvore: abrir, fechar,
+ * mover ou ocupar a tela com uma janela nunca a remonta.
+ */
+export function Workbench({ contents, available, stripes, children }: {
+  contents: Record<string, ReactNode>;
+  available: readonly string[];
+  stripes: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const layout = useLayout();
+  const wide = useMediaQuery("(min-width: 720px)");
+  const usable = (id: string | null) => (id && available.includes(id) ? id : null);
+  const maximized = usable(layout.maximized);
+  const docked = (anchor: Anchor) => {
+    const id = usable(layout.visible[anchor]);
+    return id && id !== maximized ? id : null;
+  };
+  const left = docked("left");
+  const right = docked("right");
+  const bottom = docked("bottom");
+  const frame = (id: string) => <Frame id={id}>{contents[id]}</Frame>;
+  const sidePanel = (id: string) => {
+    const spec = specOf(id);
+    return (
+      <ResizablePanel
+        key={`tw-${id}`}
+        id={`tw-${id}`}
+        defaultSize={wide ? `${spec.size}px` : 35}
+        minSize={wide ? `${spec.minSize}px` : 15}
+        maxSize={wide ? "60%" : 70}
+        className={PANEL}
+      >
+        {frame(id)}
+      </ResizablePanel>
+    );
+  };
+  const handle = (id: string) => (
+    <ResizableHandle
+      key={`handle-${id}`}
+      aria-label={t("toolWindow.resize", { title: t(specOf(id).title) })}
+      title={t("toolWindow.resizeHint")}
+    />
+  );
+
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      {stripes && <Stripe side="left" available={available} layout={layout} />}
+      <Resizable
+        key={wide ? "wide" : "narrow"}
+        orientation={wide ? "horizontal" : "vertical"}
+        autoSaveId={wide ? "workbench" : "workbench-narrow"}
+        storage={layoutStorage}
+        aria-label={t("toolWindow.workbench")}
+        className="min-h-0 min-w-0 flex-1 rounded-none border-0"
+      >
+        {left && sidePanel(left)}
+        {left && handle(left)}
+        <ResizablePanel key="center" id="center" minSize={wide ? "320px" : 25} className={PANEL}>
+          <Resizable
+            orientation="vertical"
+            autoSaveId="workbench-bottom"
+            storage={layoutStorage}
+            aria-label={t("toolWindow.center")}
+            className="min-h-0 rounded-none border-0"
+          >
+            <ResizablePanel key="main" id="main" minSize={20} className={PANEL}>
+              <div
+                data-workbench-main=""
+                tabIndex={-1}
+                hidden={!!maximized}
+                inert={!!maximized}
+                className={cx(PANEL, "h-full outline-none", maximized && "hidden")}
+              >
+                {children}
+              </div>
+              {maximized && <Frame id={maximized} maximized>{contents[maximized]}</Frame>}
+            </ResizablePanel>
+            {bottom && handle(bottom)}
+            {bottom && (
+              <ResizablePanel
+                key={`tw-${bottom}`}
+                id={`tw-${bottom}`}
+                defaultSize={`${specOf(bottom).size}px`}
+                minSize={`${specOf(bottom).minSize}px`}
+                maxSize="85%"
+                className="min-h-0 min-w-0 p-0"
+              >
+                {frame(bottom)}
+              </ResizablePanel>
+            )}
+          </Resizable>
+        </ResizablePanel>
+        {right && handle(right)}
+        {right && sidePanel(right)}
+      </Resizable>
+      {stripes && <Stripe side="right" available={available} layout={layout} />}
+      {layout.floating.filter((id) => available.includes(id)).map((id) => (
+        <Frame key={id} id={id} floating>{contents[id]}</Frame>
+      ))}
+    </div>
+  );
+}

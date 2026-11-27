@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +13,7 @@ import { runCommand } from "@/lib/commands";
 import { keys, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { projectOf } from "@/lib/usage";
 import { ChatView } from "./ChatView";
+import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 /** Valor do seletor para a conversa sem projeto (só o code-index). */
@@ -58,19 +59,18 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
   const chat = useTask(chatId ?? "");
   const conversation = chatId && chat.data ? chat.data : null;
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  // Flutuando, fica presa no canto inferior direito com tamanho próprio; encaixada, ocupa a posição.
+  const floating = useToolWindow()?.floating ?? true;
 
   return (
     <section
       aria-label={t("help.title")}
-      style={{ width: size.w, height: size.h }}
-      className="border-line bg-bg fixed right-4 bottom-18 z-40 flex max-h-[calc(100dvh-6rem)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border shadow-xl"
+      style={floating ? { width: size.w, height: size.h } : undefined}
+      className={floating
+        ? "border-line bg-bg fixed right-14 bottom-4 z-40 flex max-h-[calc(100dvh-6rem)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border shadow-xl"
+        : "bg-bg flex h-full min-h-0 min-w-0 flex-col"}
     >
-      <ResizeGrip size={size} onResize={setSaved} />
+      {floating && <ResizeGrip size={size} onResize={setSaved} />}
       <header className="border-line flex items-center gap-2 border-b py-2 ps-5 pe-3">
         <span className="bg-primary/15 text-primary rounded-pill flex size-7 shrink-0 items-center justify-center">
           <BotMessageSquareIcon aria-hidden className="size-4" />
@@ -85,6 +85,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
               <PlusIcon aria-hidden className="size-4" />
             </Button>
           )}
+          <ToolWindowMenu id="help" />
           <Button className={ghost} aria-label={t("help.close")} title={t("help.close")} onClick={onClose}>
             <XIcon aria-hidden className="size-4" />
           </Button>

@@ -30,6 +30,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
 import { ChatView } from "./ChatView";
 import { TerminalScreen } from "./TerminalView";
+import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
 const AUTONOMIES: Autonomy[] = ["read_only", "edit", "full"];
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -116,6 +117,7 @@ export function BottomPanel() {
             >
               {state.maximized ? <Minimize2Icon aria-hidden className="size-4" /> : <Maximize2Icon aria-hidden className="size-4" />}
             </Button>
+            <ToolWindowMenu id="console" />
             <Button aria-label={t("panel.hide")} title={t("panel.hide")} onClick={() => panel.setOpen(false)} className={ghost}>
               <ChevronDownIcon aria-hidden className="size-4" />
             </Button>

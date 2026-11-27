@@ -18,7 +18,7 @@ import {
   type Grouping,
   type Period,
 } from "@/lib/board";
-import { isTypingTarget } from "@/lib/commands";
+import { useActionHandler, type ActionContext } from "@/lib/actions";
 import { useUserSettings } from "@/lib/settings-context";
 import { BOARD_PAGE, useLabels, useProjects } from "@/lib/daemon";
 import { pruneSelection, rangeIds } from "@/lib/bulk";
@@ -105,7 +105,7 @@ export function Board({ projectId }: { projectId?: string }) {
   // O cartão em foco pelo teclado. Só um id na memória; as colunas continuam vindo do daemon.
   const [cursor, setCursor] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
-  useBoardKeys(area, { cursor, setCursor, selection, enabled: settings.keyboardShortcuts });
+  useBoardKeys(area, { cursor, setCursor, selection });
   const view = {
     collapsed: prefs.collapsed,
     onToggleColumn: toggleColumn,
@@ -269,17 +269,6 @@ export function Board({ projectId }: { projectId?: string }) {
   );
 }
 
-const MOVES: Record<string, CursorMove> = {
-  j: "down",
-  ArrowDown: "down",
-  k: "up",
-  ArrowUp: "up",
-  h: "left",
-  ArrowLeft: "left",
-  l: "right",
-  ArrowRight: "right",
-};
-
 const cardsIn = (scope: ParentNode) => [...scope.querySelectorAll<HTMLElement>("[data-task-card]")];
 
 /** Os ids de cada coluna de um grupo, na ordem da tela; colunas recolhidas ficam vazias. */
@@ -287,80 +276,81 @@ const gridOf = (root: Element) =>
   [...root.querySelectorAll("[data-board-column]")].map((list) => cardsIn(list).map((card) => card.dataset.taskCard!));
 
 /**
- * Teclas do quadro (`BOARD_SHORTCUTS`): j/k e ↓/↑ na coluna, h/l e ←/→ entre colunas, Enter
- * abre, x marca e Esc limpa. Valem fora de campos de texto, diálogos e menus; as setas só com
- * o foco num cartão (ou em lugar nenhum), para não roubar as de outros controles.
+ * Teclas do quadro (ações `board.*`, escopo `board`): j/k e ↓/↑ na coluna, h/l e ←/→ entre colunas,
+ * Enter abre, x marca e Esc limpa. O despacho já ignora campos de texto, diálogos e menus; as
+ * setas só valem com o foco num cartão (ou em lugar nenhum), para não roubar as de outros controles.
  */
 function useBoardKeys(
   area: React.RefObject<HTMLElement | null>,
-  options: { cursor: string | null; setCursor: (id: string | null) => void; selection: Selection; enabled: boolean },
+  options: { cursor: string | null; setCursor: (id: string | null) => void; selection: Selection },
 ) {
   const navigate = useNavigate();
   const latest = useRef(options);
   latest.current = options;
-  const { enabled } = options;
 
-  useEffect(() => {
-    if (!enabled) return;
-    const listener = (event: KeyboardEvent) => {
-      const container = area.current;
-      if (!container || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isTypingTarget(event.target)) return;
-      // Diálogos, menus e listas de opções abertas (a lateral tem um listbox fixo, por isso o gatilho).
-      const popup = "dialog[open], [role='dialog'], [role='alertdialog'], [role='menu'], [aria-haspopup][aria-expanded='true']";
-      if (document.querySelector(popup)) return;
-      // Um cartão sendo arrastado fica com as teclas.
-      if (container.querySelector("[data-moving]")) return;
-      const { cursor, setCursor, selection } = latest.current;
-      const target = event.target instanceof Element ? event.target : null;
-      const onCard = !!target?.closest("[data-task-card]") && container.contains(target);
-      const idle = !target || target === document.body || target === document.documentElement;
+  /** O que a tecla precisa saber; `null` quando o quadro não deve tratar agora. */
+  const read = (ctx: ActionContext) => {
+    const container = area.current;
+    // Um cartão sendo arrastado fica com as teclas.
+    if (!container || container.querySelector("[data-moving]")) return null;
+    const { cursor } = latest.current;
+    const target = ctx.event?.target instanceof Element ? ctx.event.target : null;
+    const onCard = !!target?.closest("[data-task-card]") && container.contains(target);
+    const idle = !target || target === document.body || target === document.documentElement;
+    // O cartão em foco: de preferência o que tem o foco do navegador (as faixas por
+    // etiqueta repetem cartões), senão o primeiro com esse id.
+    const focused = document.activeElement?.closest<HTMLElement>("[data-task-card]");
+    const card =
+      cursor === null
+        ? undefined
+        : focused?.dataset.taskCard === cursor && container.contains(focused)
+          ? focused
+          : cardsIn(container).find((el) => el.dataset.taskCard === cursor);
+    return { container, cursor, target, onCard, idle, card };
+  };
 
-      // O cartão em foco: de preferência o que tem o foco do navegador (as faixas por
-      // etiqueta repetem cartões), senão o primeiro com esse id.
-      const focused = document.activeElement?.closest<HTMLElement>("[data-task-card]");
-      const card =
-        cursor === null
-          ? undefined
-          : focused?.dataset.taskCard === cursor && container.contains(focused)
-            ? focused
-            : cardsIn(container).find((el) => el.dataset.taskCard === cursor);
+  const move = (direction: CursorMove) => (ctx: ActionContext) => {
+    const state = read(ctx);
+    if (!state) return false;
+    const { container, cursor, onCard, idle, card } = state;
+    if (ctx.event?.key.startsWith("Arrow") && !onCard && !idle) return false;
+    const root =
+      card?.closest("[data-board-root]") ??
+      [...container.querySelectorAll("[data-board-root]")].find((r) => cardsIn(r).length > 0);
+    if (!root) return false;
+    const next = moveCursor(gridOf(root), card ? cursor : null, direction);
+    if (!next) return false;
+    latest.current.setCursor(next);
+    cardsIn(root).find((c) => c.dataset.taskCard === next)?.querySelector<HTMLElement>("a[href]")?.focus();
+    return true;
+  };
 
-      const move = MOVES[event.key];
-      if (move) {
-        if (event.key.startsWith("Arrow") && !onCard && !idle) return;
-        const root =
-          card?.closest("[data-board-root]") ??
-          [...container.querySelectorAll("[data-board-root]")].find((r) => cardsIn(r).length > 0);
-        if (!root) return;
-        const next = moveCursor(gridOf(root), card ? cursor : null, move);
-        if (!next) return;
-        event.preventDefault();
-        setCursor(next);
-        const el = cardsIn(root).find((c) => c.dataset.taskCard === next);
-        el?.querySelector<HTMLElement>("a[href]")?.focus();
-        return;
-      }
-      if (!card || !cursor) return;
-      if (event.key === "Enter") {
-        // Em botões e caixas do cartão, o Enter é deles.
-        if (!idle && !(onCard && !target!.closest("button, [role='checkbox'], [role='button']"))) return;
-        event.preventDefault();
-        void navigate({ to: "/tasks/$taskId", params: { taskId: cursor }, search: (s) => s });
-      } else if (event.key === "x") {
-        event.preventDefault();
-        const column = card.closest("[data-board-column]");
-        const ids = column ? cardsIn(column).map((c) => c.dataset.taskCard!) : [cursor];
-        if (!selection.active) selection.start();
-        selection.pick(ids, cursor, !selection.selected.has(cursor), false);
-      } else if (event.key === "Escape") {
-        setCursor(null);
-        if (card.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
-      }
-    };
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, [enabled, area, navigate]);
+  useActionHandler("board.down", move("down"));
+  useActionHandler("board.up", move("up"));
+  useActionHandler("board.left", move("left"));
+  useActionHandler("board.right", move("right"));
+  useActionHandler("board.open", (ctx) => {
+    const state = read(ctx);
+    if (!state?.card || !state.cursor) return false;
+    // Em botões e caixas do cartão, o Enter é deles.
+    if (!state.idle && !(state.onCard && !state.target!.closest("button, [role='checkbox'], [role='button']"))) return false;
+    void navigate({ to: "/tasks/$taskId", params: { taskId: state.cursor }, search: (s) => s });
+  });
+  useActionHandler("board.select", (ctx) => {
+    const state = read(ctx);
+    if (!state?.card || !state.cursor) return false;
+    const { selection } = latest.current;
+    const column = state.card.closest("[data-board-column]");
+    const ids = column ? cardsIn(column).map((c) => c.dataset.taskCard!) : [state.cursor];
+    if (!selection.active) selection.start();
+    selection.pick(ids, state.cursor, !selection.selected.has(state.cursor), false);
+  });
+  useActionHandler("board.clear", (ctx) => {
+    const state = read(ctx);
+    if (!state?.card || !state.cursor) return false;
+    latest.current.setCursor(null);
+    if (state.card.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  });
 }
 
 const NONE: ReadonlySet<string> = new Set();

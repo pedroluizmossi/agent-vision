@@ -1,3 +1,4 @@
+import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
@@ -185,6 +186,7 @@ export function ProjectSidebar({
               </Button>
             )}
             <AddProjectDialog disabled={disabled} />
+            <ToolWindowMenu id="projects" />
           </div>
         </div>
         <p className="text-muted-fg text-xs">{t("sidebar.tasks")}</p>

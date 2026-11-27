@@ -10,17 +10,16 @@ import {
   createRouter,
   type RouterHistory,
   useNavigate,
+  useParams,
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
-import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable";
 import { DAEMON_ADDR } from "@/api";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
-import { HelpBot } from "@/components/HelpBot";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { DndButton } from "@/components/DndButton";
@@ -39,6 +38,8 @@ import {
 } from "@/lib/daemon";
 import { compareIds } from "@/lib/compare";
 import { useCommand } from "@/lib/commands";
+import { configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
+import "@/lib/app-actions";
 import { cx } from "@/lib/cx";
 import { costToday } from "@/lib/cost-today";
 import { money } from "@/lib/format";
@@ -49,14 +50,17 @@ import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings 
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateTaskTableSearch } from "@/router-search";
 import { useDocumentTitle } from "@/hooks/use-document-title";
-import { useMediaQuery } from "@/hooks/use-media-query";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
-import { layoutStorage } from "@/lib/layout";
+import { CloseGuard } from "@/components/CloseGuard";
 import { panel, usePanel } from "@/lib/bottom-panel";
+import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
+import { Workbench } from "@/components/workbench/Workbench";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
 // O painel puxa o xterm (terminais): só carrega quando abre.
 const BottomPanel = lazy(() => import("@/components/BottomPanel").then((m) => ({ default: m.BottomPanel })));
+// O painel de ajuda puxa o chat (transcript, markdown); só carrega quando abre.
+const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
 const SearchView = lazyScreen(() => import("@/components/SearchView").then((m) => m.SearchView));
 const CompareView = lazyScreen(() => import("@/components/CompareView").then((m) => m.CompareView));
@@ -83,8 +87,6 @@ function ScreenLoading() {
   return <p role="status" className="text-muted-fg p-8 text-sm">{t("router.loadingScreen")}</p>;
 }
 
-const SIDEBAR_PANEL = "sidebar";
-
 function AppShell() {
   const { t } = useTranslation();
   const [settings, setSettings] = useState(loadUserSettings);
@@ -103,39 +105,26 @@ function AppShell() {
   useSummaryReminder(settings);
   const connection = useDaemonSync();
   const { data: counts } = useTaskCounts(settings.countSubtasks);
-  const wide = useMediaQuery("(min-width: 720px)");
-  const [shell] = useState(createResizableController);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  // O layout salvo só é lido quando o grupo monta; acompanha o estado da lateral depois disso.
-  useEffect(() => setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL)), [shell, wide]);
-  const toggleSidebar = () => {
-    if (shell.isCollapsed(SIDEBAR_PANEL)) shell.expand(SIDEBAR_PANEL);
-    else shell.collapse(SIDEBAR_PANEL);
-    setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL));
-  };
+  const layout = useLayout();
+  const sidebarCollapsed = !isVisible(layout, "projects");
+  const toggleSidebar = () => toolWindows.toggle("projects");
   useCommand("toggle-sidebar", toggleSidebar);
   const panelState = usePanel();
   const fullscreen = panelState.open && panelState.maximized;
   const docked = panelState.open && !panelState.maximized;
   useCommand("toggle-panel", panel.toggle);
   useCommand("new-chat", panel.newChat);
-  // Ctrl+J (⌘J no Mac) abre e fecha o painel, até com o foco num campo ou no terminal.
-  // Desligar os atalhos nas preferências desliga este também.
-  useEffect(() => {
-    if (!settings.keyboardShortcuts) return;
-    const listener = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "j") return;
-      event.preventDefault();
-      panel.toggle();
-    };
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, [settings.keyboardShortcuts]);
+  useActionRouting();
+  useLayoutEffect(
+    () => configureShortcuts({ keymap: settings.keymap, enabled: settings.keyboardShortcuts }),
+    [settings.keymap, settings.keyboardShortcuts],
+  );
+  useShortcutDispatcher();
   const completed = counts?.completed ?? 0;
   const failed = counts?.failed ?? 0;
 
   return (
-    <div className="flex h-dvh flex-col overflow-clip">
+    <div className="relative flex h-dvh flex-col overflow-clip">
       {/* Uma linha só a partir de 1280px. Os rótulos de menor prioridade voltam conforme a largura
           sobra: o nome em 1440px, a busca em 2xl e o resto em 1800px. */}
       <header className="border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 xl:flex-nowrap min-[1800px]:gap-x-6">
@@ -199,7 +188,7 @@ function AppShell() {
             <PanelBottomIcon aria-hidden />
           </Button>
           <DndButton />
-          <CommandPalette keyboardShortcuts={settings.keyboardShortcuts} />
+          <CommandPalette />
           <SettingsDialog settings={settings} onPreview={setPreview} onSave={(next) => {
             saveUserSettings(next);
             setSettings(next);
@@ -225,64 +214,24 @@ function AppShell() {
       <main className="flex min-h-0 flex-1">
         <UserSettingsContext value={appearance}>
         <TaskWorkspaceProvider>
-          {/* Larga: lateral à esquerda; estreita: lateral em cima. Cada uma guarda o próprio tamanho. */}
-          <Resizable
-            key={wide ? "wide" : "narrow"}
-            orientation={wide ? "horizontal" : "vertical"}
-            autoSaveId={wide ? "shell" : "shell-narrow"}
-            storage={layoutStorage}
-            controller={shell}
-            onLayoutCommit={() => setSidebarCollapsed(shell.isCollapsed(SIDEBAR_PANEL))}
-            className="min-h-0 flex-1 rounded-none border-0"
+          <Workbench
+            available={settings.helpBot ? ["projects", "console", "help"] : ["projects", "console"]}
+            stripes={appearance.toolWindowStripes}
+            contents={{
+              projects: (
+                <ProjectSidebar
+                  disabled={connection !== "online"}
+                  indicator={appearance.activityIndicator}
+                  sessionActivity={appearance.sessionActivity}
+                />
+              ),
+              console: <Suspense fallback={null}><BottomPanel /></Suspense>,
+              help: <Suspense fallback={null}><HelpPanel onClose={() => toolWindows.hide("help")} /></Suspense>,
+            }}
           >
-            <ResizablePanel
-              id={SIDEBAR_PANEL}
-              defaultSize={wide ? "280px" : 40}
-              minSize={wide ? "200px" : 15}
-              maxSize={wide ? "50%" : 75}
-              collapsible
-              className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0"
-            >
-              <ProjectSidebar
-                disabled={connection !== "online"}
-                indicator={appearance.activityIndicator}
-                sessionActivity={appearance.sessionActivity}
-              />
-            </ResizablePanel>
-            <ResizableHandle aria-label={t("layout.resizeSidebar")} title={t("layout.resizeSidebarHint")} />
-            <ResizablePanel
-              id="content"
-              minSize={wide ? "320px" : 25}
-              className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0"
-            >
-              {docked ? (
-                <Resizable orientation="vertical" autoSaveId="bottom-panel" storage={layoutStorage} className="min-h-0 rounded-none border-0">
-                  <ResizablePanel id="main" minSize={20} className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0">
-                    <Outlet />
-                  </ResizablePanel>
-                  <ResizableHandle aria-label={t("panel.resize")} />
-                  <ResizablePanel id="panel" defaultSize={35} minSize={12} className="min-h-0 min-w-0 p-0">
-                    <Suspense fallback={null}>
-                      <BottomPanel />
-                    </Suspense>
-                  </ResizablePanel>
-                </Resizable>
-              ) : fullscreen ? (
-                <>
-                  {/* Em tela cheia o painel toma o lugar da tela atual, que continua montada e escondida. */}
-                  <div hidden inert className="hidden">
-                    <Outlet />
-                  </div>
-                  <Suspense fallback={null}>
-                    <BottomPanel />
-                  </Suspense>
-                </>
-              ) : (
-                <Outlet />
-              )}
-            </ResizablePanel>
-          </Resizable>
-          <HelpBot />
+            <Outlet />
+          </Workbench>
+          <CloseGuard />
         </TaskWorkspaceProvider>
         </UserSettingsContext>
       </main>
@@ -541,6 +490,14 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
   }
+}
+
+/** As ações recebem a rota atual e como navegar (`lib/actions.ts`). */
+function useActionRouting() {
+  const navigate = useNavigate();
+  const location = useRouterState({ select: (s) => s.location.pathname });
+  const params = useParams({ strict: false }) as Record<string, string>;
+  setActionRoute({ pathname: location, params, navigate: (to) => void navigate({ to }) });
 }
 
 /** Reabre a última tela (tarefa, sessão, filtro) quando o app começa na tela inicial, e acompanha a navegação. */
