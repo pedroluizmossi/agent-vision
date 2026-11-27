@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type UsageRow } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
 
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-01-01T00:00:00Z" };
 
@@ -22,7 +23,7 @@ let n = 0;
 function task(days: number, status: Task["status"], seconds: number, extra: Partial<Task> = {}): Task {
   const start = ago(days, 10);
   n++;
-  return {
+  return { ...taskDefaults,
     id: `${String(n).padStart(8, "0")}-2222-3333-4444-555555555555`, agent: "claude_code", prompt: `tarefa ${n}`,
     cwd: "/projetos/meu app", role: null, model: "opus", autonomy: "edit", status, created_at: start.toISOString(),
     started_at: start.toISOString(), finished_at: new Date(start.getTime() + seconds * 1000).toISOString(),
@@ -30,7 +31,7 @@ function task(days: number, status: Task["status"], seconds: number, extra: Part
   };
 }
 
-const usageRow = (days: number, cost: number, extra: Partial<UsageRow> = {}): UsageRow => ({
+const usageRow = (days: number, cost: number, extra: Partial<UsageRow> = {}): UsageRow => ({ ...usageRowDefaults,
   day: day(days), agent: "claude_code", model: "opus", cwd: "/projetos/meu app", tasks: 1, failed: 0, cost_usd: cost, duration_s: 60, ...extra,
 });
 

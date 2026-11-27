@@ -1,0 +1,43 @@
+import type { ActiveSession, Task, UsageRow } from "@/api";
+import type { LocalSession } from "@/lib/sessions";
+
+// Valores padrão dos campos que o daemon sempre envia (os tipos vêm do Rust, `app/src/bindings/core.ts`).
+// As fixtures dos testes espalham estes objetos e definem só o que importa para o caso.
+
+/** Campos de `Task` que a maioria dos testes não usa. */
+export const taskDefaults = {
+  role: null,
+  model: null,
+  effort: null,
+  isolated: false,
+  source: null,
+  preset_id: null,
+  instructions: null,
+  delegates_to: null,
+  max_cost_usd: null,
+  worktree: null,
+  parent_id: null,
+  root_id: null,
+} satisfies Partial<Task>;
+
+/** Campos de `UsageRow` que a maioria dos testes não usa. */
+export const usageRowDefaults = {
+  tokens_in: 0,
+  tokens_out: 0,
+  api_equivalent_usd: 0,
+  estimated_usd: 0,
+  source: "task",
+} satisfies Partial<UsageRow>;
+
+/** Campos de `ActiveSession` que a maioria dos testes não usa. */
+export const activeSessionDefaults = {
+  model: null,
+  started_at: null,
+  recent: [],
+  task_id: null,
+} satisfies Partial<ActiveSession>;
+
+/** Campos de `LocalSession` que a maioria dos testes não usa. */
+export const sessionDefaults = {
+  task_id: null,
+} satisfies Partial<LocalSession>;

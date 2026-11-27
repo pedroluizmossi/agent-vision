@@ -5,6 +5,8 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type UsageRow } from "@/api";
 import { createAppRouter } from "@/router";
+import { usageRowDefaults } from "@/test/fixtures";
+import { sessionDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -15,8 +17,8 @@ function today(offset = 0) {
 }
 
 const rows: UsageRow[] = [
-  { day: today(), agent: "claude_code", model: "opus", cwd: "/projetos/meu app", tasks: 3, failed: 1, cost_usd: 4.5, duration_s: 3600, tokens_in: 12000, tokens_out: 800 },
-  { day: today(1), agent: "codex", model: null, cwd: "/tmp/avulso", tasks: 1, failed: 0, cost_usd: 0.5, duration_s: 1800 },
+  { ...usageRowDefaults, day: today(), agent: "claude_code", model: "opus", cwd: "/projetos/meu app", tasks: 3, failed: 1, cost_usd: 4.5, duration_s: 3600, tokens_in: 12000, tokens_out: 800 },
+  { ...usageRowDefaults, day: today(1), agent: "codex", model: null, cwd: "/tmp/avulso", tasks: 1, failed: 0, cost_usd: 0.5, duration_s: 1800 },
 ];
 
 afterEach(() => {
@@ -35,7 +37,7 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   // Uma linha do período anterior (de 30 a 59 dias atrás) para a comparação.
   const usage = vi.spyOn(api, "usage").mockResolvedValue([
     ...rows,
-    { day: today(40), agent: "codex", model: null, cwd: "/tmp/avulso", tasks: 2, failed: 0, cost_usd: 2.5, duration_s: 60 },
+    { ...usageRowDefaults, day: today(40), agent: "codex", model: null, cwd: "/tmp/avulso", tasks: 2, failed: 0, cost_usd: 2.5, duration_s: 60 },
   ]);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -194,7 +196,7 @@ test("a tela de uso mostra os limites do plano e o equivalente em API das assina
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "usage").mockResolvedValue([
-    { day: today(), agent: "codex", model: "gpt-6.2-sol", cwd: "/tmp/x", tasks: 2, failed: 0, cost_usd: 0, duration_s: 60, api_equivalent_usd: 3.2 },
+    { ...usageRowDefaults, day: today(), agent: "codex", model: "gpt-6.2-sol", cwd: "/tmp/x", tasks: 2, failed: 0, cost_usd: 0, duration_s: 60, api_equivalent_usd: 3.2 },
   ]);
   vi.spyOn(api, "limits").mockResolvedValue([
     {
@@ -274,7 +276,7 @@ test("a legenda esconde uma série do gráfico e a tabela ordena e leva às tare
 test("nas sessões a tela de uso esconde a taxa de falha e marca o custo estimado", async () => {
   mockBase();
   vi.spyOn(api, "usage").mockResolvedValue([
-    { day: today(), agent: "codex", model: "gpt-5", cwd: "/projetos/meu app", tasks: 2, failed: 0, cost_usd: 1.5, duration_s: 600, estimated_usd: 1.5, source: "session" },
+    { ...usageRowDefaults, day: today(), agent: "codex", model: "gpt-5", cwd: "/projetos/meu app", tasks: 2, failed: 0, cost_usd: 1.5, duration_s: 600, estimated_usd: 1.5, source: "session" },
   ]);
   const costliest = vi.spyOn(api, "costliestTasks").mockResolvedValue([]);
   const stat = {
@@ -288,7 +290,7 @@ test("nas sessões a tela de uso esconde a taxa de falha e marca o custo estimad
     { ...stat, id: "s3", api_equivalent_usd: 99, last_at: "2020-01-01T00:00:00Z" },
   ]);
   vi.spyOn(api, "sessions").mockResolvedValue({
-    sessions: [{ id: "s1", agent: "claude_code", title: "migrar o banco", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    sessions: [{ ...sessionDefaults, id: "s1", agent: "claude_code", title: "migrar o banco", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
     unreadable: 0,
   });
   const tools = vi.spyOn(api, "toolUsage").mockResolvedValue([{ agent: "claude_code", tool: "Bash", calls: 40, tasks: 3 }]);

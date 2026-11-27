@@ -1,0 +1,572 @@
+//! Ciclo de vida das tarefas: delega para a CLI, acompanha a saída,
+//! persiste eventos e publica tudo no barramento.
+//!
+//! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
+//! turno), `tasks` (ciclo de vida), `task_data` (consulta e manutenção), `delegation`, `projects` (e
+//! worktrees), `presets` (e modelos de tarefa), `accounts`, `sessions` (indexação e comms), `limits`,
+//! `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
+//!
+//! # Regras das tarefas
+//!
+//! - **Do usuário:** `pinned`, `notes` e `labels` (`annotate`; etiquetas normalizadas por
+//!   `normalize_labels`, regra que o app repete em `lib/labels.ts`). `Runner::save` relê os três e a marca
+//!   `chat` do banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela
+//!   rodava; o reenvio copia as etiquetas. Etiquetas automáticas: `LabelRule` (chave `label_rules` em
+//!   `settings`), aplicadas no `submit_inner` só sem pai.
+//! - **Chats do painel** (`TaskSpec.chat`): o daemon filtra `chat = Some(false)` quando a query não traz
+//!   `chat`, então listas, contagens e CSV ficam sem eles; `promote_chat` desliga a marca.
+//! - **Envio** (`prepare_spec`, também usado pela prévia `preview`): copia o preset (`role`,
+//!   `instructions`, `delegates_to`, `max_cost_usd`) e acrescenta as `instructions` do projeto mais
+//!   específico que contém a pasta, então editar um preset nunca muda tarefas existentes. Critérios de
+//!   aceite (`criteria`) vão normalizados para as instruções, sem repetir no reenvio, e para o prompt da
+//!   revisão. `account` é validada aqui e herdada por subtarefas e pela revisão.
+//! - **Teto diário:** `Limits.max_daily_cost` e `ProjectDefaults.max_daily_cost`; `submit_inner` recusa
+//!   envios do usuário (sem pai) acima do teto.
+//! - **Esperas antes de abrir a CLI**, nesta ordem, cada uma gravada em `Task.waiting` (`WaitReason`) e
+//!   limpa quando a CLI abre: horário (`start_at`, relendo o relógio a cada minuto; `repeat_daily` cria a
+//!   próxima com `schedule_next`), dependência (`after`: bus + checagem a cada 2 s; se a anterior falhar, a
+//!   tarefa é cancelada sem abrir a CLI), pausa do projeto (`Project.paused`; subtarefas não param) e vaga
+//!   (`Limits.max_running`: um `Semaphore` FIFO por projeto em `slot_for`; subtarefas não entram na fila, o
+//!   pai ocupa a vaga). `start_now` marca a tarefa em `forced` e acorda o `Runner` (`force_wake`), que pula
+//!   todas.
+//! - **Eventos:** `Runner::emit` junta em `pending` e `flush_events` grava numa transação e só depois
+//!   publica no bus; as linhas já prontas no stdout (até `EVENT_BATCH`) entram na mesma transação, e `save`
+//!   grava os pendentes antes.
+//! - **Fim do turno:** `failure_kind` classifica a falha (`FailureKind::classify`); `timeout_secs` encerra
+//!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`). Concluída com worktree aberta e `review_with`,
+//!   `start_review` cria a subtarefa de revisão só leitura com o diff. Falha no primeiro turno com
+//!   `auto_retry` chama `schedule_auto_retry` (espera `retry_delay_secs` × tentativa e reenvia com uma
+//!   tentativa a menos).
+//! - **Subida do daemon:** `build` marca como falha (`interrupted`) o que rodava quando ele caiu, menos as
+//!   agendadas que não começaram; `serve` chama `resume_scheduled` e, com `Limits.resume_interrupted`,
+//!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
+
+mod accounts;
+mod delegation;
+mod limits;
+mod presets;
+mod projects;
+mod runner;
+mod sessions;
+mod settings;
+mod stats;
+mod task_data;
+mod tasks;
+
+pub use stats::EstimateQuery;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use chrono::Utc;
+use tokio::process::Command;
+use tokio::sync::{broadcast, oneshot};
+use uuid::Uuid;
+
+use crate::cache::TtlCache;
+use crate::adapters::Orchestration;
+use crate::git::GitError;
+use crate::integrations::{Integrations, RepoStatus};
+use crate::model::{AgentInfo, AgentKind, Autonomy, BusMessage, Project, TaskStatus};
+use crate::store::Store;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ManagerError {
+    #[error("tarefa não encontrada: {0}")]
+    NotFound(Uuid),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("a tarefa {0} não está em execução")]
+    NotRunning(Uuid),
+    #[error("a tarefa {0} ainda está em execução")]
+    Busy(Uuid),
+    #[error("projeto não encontrado: {0}")]
+    ProjectNotFound(Uuid),
+    #[error("preset não encontrado: {0}")]
+    PresetNotFound(Uuid),
+    #[error("modelo de tarefa não encontrado: {0}")]
+    TemplateNotFound(Uuid),
+    #[error("{0}")]
+    Conflict(String),
+    #[error(transparent)]
+    Internal(#[from] anyhow::Error),
+}
+
+impl From<GitError> for ManagerError {
+    fn from(e: GitError) -> Self {
+        match e {
+            GitError::Invalid(m) => ManagerError::Invalid(m),
+            GitError::Conflict(m) => ManagerError::Conflict(m),
+            GitError::Other(e) => ManagerError::Internal(e),
+        }
+    }
+}
+
+pub type Result<T> = std::result::Result<T, ManagerError>;
+
+#[derive(Clone)]
+pub struct Manager {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    store: Store,
+    bus: broadcast::Sender<BusMessage>,
+    running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
+    /// Tarefas na fila que o usuário mandou começar já, furando as esperas.
+    forced: Mutex<std::collections::HashSet<Uuid>>,
+    /// Hora do último evento de cada tarefa com a CLI aberta (para achar agent parado).
+    activity: Mutex<HashMap<Uuid, chrono::DateTime<Utc>>>,
+    force_wake: tokio::sync::Notify,
+    /// Caminhos explícitos das CLIs (env `AV_CLAUDE_BIN` / `AV_CODEX_BIN` ou testes).
+    binaries: HashMap<AgentKind, PathBuf>,
+    /// Onde ficam as worktrees das tarefas.
+    worktrees: PathBuf,
+    /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
+    models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
+    /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
+    versions: TtlCache<AgentKind, String>,
+    /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
+    git: TtlCache<Uuid, Option<crate::GitInfo>>,
+    integrations: Arc<Integrations>,
+    /// Só o estado remoto. O git local tem seu próprio cache e invalidação.
+    github: TtlCache<(), Vec<RepoStatus>>,
+    /// Endpoint MCP do daemon (sem o id da tarefa); vazio enquanto ninguém ligou a orquestração.
+    orchestration: OnceLock<Orchestration>,
+    limits: Limits,
+    /// Vagas por projeto (ou pasta fora de projetos) quando `limits.max_running` existe.
+    slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+    /// Tarefas do usuário que este reinício interrompeu e que podem continuar pela sessão.
+    interrupted: Mutex<Vec<Uuid>>,
+    /// Mensagens do barramento que algum ouvinte perdeu por ficar para trás.
+    bus_lagged: std::sync::atomic::AtomicU64,
+    /// Linhas de log que nenhum parser reconheceu, por agent e origem, desde a subida.
+    formats: crate::formats::FormatWatch,
+    /// Últimos limites de uso de cada agent e conta (gravados em `settings`, chave `usage_limits`).
+    usage_limits: Mutex<HashMap<crate::session_stats::LimitKey, crate::model::AgentLimits>>,
+    /// `~/.codex` (ou `CODEX_HOME`), de onde vêm os limites do Codex. Vazio nos testes.
+    codex_home: OnceLock<PathBuf>,
+    /// Pastas de histórico das CLIs que o indexador de sessões lê. Vazio nos testes.
+    session_homes: crate::sessions::SharedHomes,
+    /// Pastas do Claude Code achadas sozinhas (a principal primeiro), para o modo automático.
+    claude_detected: Mutex<Vec<PathBuf>>,
+    /// Apelidos das contas do Claude Code, pelo nome da conta.
+    claude_labels: Mutex<HashMap<String, String>>,
+    /// Pasta onde o statusline do Claude Code deixa os limites de cada conta ([`crate::statusline`]).
+    limits_dir: OnceLock<PathBuf>,
+    /// Uma passada do indexador por vez.
+    scan_lock: tokio::sync::Mutex<()>,
+}
+
+/// Janela do laço quente do indexador: sessões com o arquivo mexido nos últimos 10 min.
+pub const HOT_SESSION_SECS: i64 = 10 * 60;
+
+/// Chave em `settings` dos últimos limites de uso.
+const USAGE_LIMITS_KEY: &str = "usage_limits";
+
+/// Apelidos de uma configuração de contas, pelo nome da conta.
+fn claude_labels(setting: &crate::model::ClaudeAccountsSetting) -> HashMap<String, String> {
+    setting
+        .folders
+        .iter()
+        .filter_map(|f| Some((crate::sessions::claude_account(Path::new(&f.path)), f.label.clone()?)))
+        .collect()
+}
+
+/// Mensagem enviada à CLI ao continuar sozinho uma tarefa interrompida (a mesma do app).
+pub const RESUME_MESSAGE: &str = "A execução anterior foi interrompida (o orquestrador reiniciou). Continue de onde parou.";
+
+/// Retrato de [`Manager::health`].
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Health {
+    pub running: u64,
+    pub queued: u64,
+    /// Tarefas com um `Runner` vivo (rodando ou esperando vaga, horário ou dependência).
+    pub processes: usize,
+    /// Clientes ouvindo o barramento (WebSockets, webhook, esperas).
+    pub subscribers: usize,
+    /// Mensagens perdidas por ouvintes lentos desde a subida.
+    pub bus_lagged: u64,
+    pub db_bytes: Option<u64>,
+    /// Linhas de log das CLIs que nenhum parser reconheceu, por agent e origem.
+    pub formats: Vec<crate::formats::FormatStats>,
+}
+
+/// Estado local e remoto de um projeto cadastrado com remote do GitHub.
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ProjectRepoStatus {
+    pub project: Project,
+    pub git: Option<crate::GitInfo>,
+    pub github: RepoStatus,
+}
+
+/// Limites do gerenciador e validade do cache de estado do GitHub.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct Limits {
+    /// Níveis de subtarefa abaixo da tarefa do usuário (`AV_MAX_DEPTH`).
+    pub max_depth: u32,
+    /// Subtarefas rodando ao mesmo tempo (`AV_MAX_SUBTASKS`).
+    pub max_active: usize,
+    /// Custo somado, em dólares, a partir do qual não se delega mais (`AV_MAX_TREE_COST`).
+    pub max_cost: Option<f64>,
+    /// Tarefas do usuário rodando ao mesmo tempo por projeto (`AV_MAX_RUNNING`); as outras
+    /// esperam na fila, na ordem de envio. `None`: sem limite.
+    #[serde(default)]
+    pub max_running: Option<usize>,
+    /// Gasto somado das tarefas criadas nas últimas 24 h a partir do qual novos envios do usuário
+    /// são recusados (`AV_MAX_DAILY_COST`, em dólares). `None`: sem teto.
+    #[serde(default)]
+    pub max_daily_cost: Option<f64>,
+    /// Espera antes de cada tentativa automática, multiplicada pelo número da tentativa
+    /// (`AV_RETRY_DELAY`, em segundos).
+    pub retry_delay_secs: u64,
+    /// Apaga sozinho, uma vez por dia, as tarefas encerradas há mais destes dias (`AV_PRUNE_DAYS`).
+    pub prune_days: Option<u32>,
+    /// Ao subir, continua sozinho as tarefas do usuário que o reinício interrompeu (`AV_RESUME_INTERRUPTED`).
+    #[serde(default)]
+    pub resume_interrupted: bool,
+    /// Validade do estado remoto do GitHub (`AV_GITHUB_STATUS_SECS`, em segundos).
+    pub github_status_secs: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_depth: 2,
+            max_active: 4,
+            max_cost: None,
+            max_running: None,
+            max_daily_cost: None,
+            retry_delay_secs: 10,
+            prune_days: None,
+            resume_interrupted: false,
+            github_status_secs: 180,
+        }
+    }
+}
+
+impl Limits {
+    pub fn from_env() -> Self {
+        fn var<T: std::str::FromStr>(name: &str) -> Option<T> {
+            std::env::var(name).ok()?.trim().parse().ok()
+        }
+        let default = Self::default();
+        Self {
+            max_depth: var("AV_MAX_DEPTH").unwrap_or(default.max_depth),
+            max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active),
+            max_cost: var("AV_MAX_TREE_COST"),
+            max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
+            max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
+            retry_delay_secs: var("AV_RETRY_DELAY").unwrap_or(default.retry_delay_secs),
+            prune_days: var::<u32>("AV_PRUNE_DAYS").filter(|d| *d > 0),
+            resume_interrupted: std::env::var("AV_RESUME_INTERRUPTED")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
+            github_status_secs: var("AV_GITHUB_STATUS_SECS").unwrap_or(default.github_status_secs),
+        }
+    }
+}
+
+/// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
+#[derive(Debug, Clone)]
+pub struct Delegation {
+    /// Nome ou id de um preset. Com ele, o que não for informado aqui vem do preset.
+    pub preset: Option<String>,
+    /// Obrigatório quando não há preset.
+    pub agent: Option<AgentKind>,
+    pub prompt: String,
+    pub role: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// Nunca passa da autonomia de quem delega.
+    pub autonomy: Option<Autonomy>,
+    /// `None`: isola numa worktree se a subtarefa puder escrever e a pasta for um repositório.
+    pub isolated: Option<bool>,
+}
+
+const MODELS_TTL: Duration = Duration::from_secs(10 * 60);
+const GIT_TTL: Duration = Duration::from_secs(5);
+
+impl Manager {
+    pub fn new(store: Store) -> anyhow::Result<Self> {
+        Self::with_binaries(store, env_binaries())
+    }
+
+    /// As worktrees ficam em `AV_WORKTREES` ou numa pasta temporária; `open` usa a pasta do banco.
+    pub fn with_binaries(
+        store: Store,
+        binaries: HashMap<AgentKind, PathBuf>,
+    ) -> anyhow::Result<Self> {
+        let worktrees = std::env::var_os("AV_WORKTREES")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("agent-vision-worktrees"));
+        Self::build(store, binaries, worktrees, Limits::from_env(), Integrations::default())
+    }
+
+    /// Como [`Manager::with_binaries`], com limites explícitos em vez dos do ambiente.
+    pub fn with_limits(
+        store: Store,
+        binaries: HashMap<AgentKind, PathBuf>,
+        limits: Limits,
+    ) -> anyhow::Result<Self> {
+        let worktrees = std::env::temp_dir().join("agent-vision-worktrees");
+        Self::build(store, binaries, worktrees, limits, Integrations::default())
+    }
+
+    /// Usa integrações explícitas, por exemplo com as CLIs substituídas nos testes.
+    pub fn with_integrations(store: Store, limits: Limits, integrations: Integrations) -> anyhow::Result<Self> {
+        let worktrees = std::env::temp_dir().join("agent-vision-worktrees");
+        Self::build(store, env_binaries(), worktrees, limits, integrations)
+    }
+
+    fn build(
+        store: Store,
+        binaries: HashMap<AgentKind, PathBuf>,
+        worktrees: PathBuf,
+        limits: Limits,
+        integrations: Integrations,
+    ) -> anyhow::Result<Self> {
+        // Processos de uma execução anterior do daemon morreram com ele.
+        let mut interrupted = Vec::new();
+        for mut task in store.tasks_with_status(TaskStatus::Running)?
+            .into_iter()
+            .chain(store.tasks_with_status(TaskStatus::Queued)?)
+            // Agendadas que ainda não começaram voltam a esperar (`resume_scheduled`).
+            .filter(|t| t.spec.start_at.is_none() || t.started_at.is_some())
+        {
+            task.status = TaskStatus::Failed;
+            task.finished_at = Some(Utc::now());
+            task.summary = Some("interrompida: o daemon foi reiniciado".into());
+            task.interrupted = task.session_id.is_some();
+            store.save_task(&task)?;
+            if task.interrupted && task.parent_id.is_none() {
+                interrupted.push(task.id);
+            }
+        }
+        if store.mark_once("presets_seeded")? && store.list_presets()?.is_empty() {
+            for preset in crate::presets::starter() {
+                store.save_preset(&preset)?;
+            }
+        }
+        let usage_limits = store
+            .setting(USAGE_LIMITS_KEY)?
+            .and_then(|data| serde_json::from_str::<Vec<crate::model::AgentLimits>>(&data).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|l| ((l.agent, l.account.clone()), l))
+            .collect();
+        let (bus, _) = broadcast::channel(4096);
+        Ok(Self {
+            inner: Arc::new(Inner {
+                store,
+                bus,
+                running: Mutex::new(HashMap::new()),
+                forced: Mutex::new(Default::default()),
+                activity: Mutex::new(HashMap::new()),
+                force_wake: tokio::sync::Notify::new(),
+                binaries,
+                worktrees,
+                models: TtlCache::new(MODELS_TTL),
+                versions: TtlCache::new(MODELS_TTL),
+                git: TtlCache::new(GIT_TTL),
+                integrations: Arc::new(integrations),
+                github: TtlCache::new(Duration::from_secs(limits.github_status_secs)),
+                orchestration: OnceLock::new(),
+                limits,
+                slots: Mutex::new(HashMap::new()),
+                interrupted: Mutex::new(interrupted),
+                bus_lagged: Default::default(),
+                formats: Default::default(),
+                usage_limits: Mutex::new(usage_limits),
+                codex_home: OnceLock::new(),
+                session_homes: Default::default(),
+                claude_detected: Default::default(),
+                claude_labels: Default::default(),
+                limits_dir: OnceLock::new(),
+                scan_lock: tokio::sync::Mutex::new(()),
+            }),
+        })
+    }
+
+    pub fn open(db_path: &Path) -> anyhow::Result<Self> {
+        Self::open_with_limits(db_path, Limits::from_env())
+    }
+
+    /// Abre o banco com os limites da configuração do daemon.
+    pub fn open_with_limits(db_path: &Path, limits: Limits) -> anyhow::Result<Self> {
+        let worktrees = std::env::var_os("AV_WORKTREES").map(PathBuf::from).unwrap_or_else(|| {
+            db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
+        });
+        let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
+        if let Some(homes) = crate::sessions::Homes::from_env() {
+            manager.set_codex_home(homes.codex.clone());
+            manager.set_session_homes(homes);
+        }
+        let limits_dir = std::env::var_os("AV_LIMITS_DIR")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| db_path.parent().unwrap_or(Path::new(".")).join("limits"));
+        manager.set_limits_dir(limits_dir);
+        Ok(manager)
+    }
+
+    pub fn limits(&self) -> Limits {
+        self.inner.limits
+    }
+
+    /// Onde ficam as worktrees das tarefas isoladas.
+    pub fn worktrees_dir(&self) -> &Path {
+        &self.inner.worktrees
+    }
+
+    /// Endpoint MCP de orquestração (sem o id da tarefa), se estiver ligado.
+    pub fn orchestration_url(&self) -> Option<&str> {
+        self.inner.orchestration.get().map(|o| o.url.as_str())
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<BusMessage> {
+        self.inner.bus.subscribe()
+    }
+
+    pub fn agents(&self) -> Vec<AgentInfo> {
+        AgentKind::ALL
+            .iter()
+            .map(|&kind| {
+                let path = self.resolve_binary(kind);
+                AgentInfo {
+                    kind,
+                    label: kind.label().into(),
+                    binary: kind.binary().into(),
+                    available: path.is_some(),
+                    path: path.map(|p| p.display().to_string()),
+                    accounts: match (kind, self.homes()) {
+                        (AgentKind::ClaudeCode, Some(homes)) => {
+                            let labels = self.inner.claude_labels.lock().unwrap();
+                            homes
+                                .claude
+                                .iter()
+                                .map(|h| {
+                                    let name = crate::sessions::claude_account(h);
+                                    crate::model::AccountInfo { label: labels.get(&name).cloned(), name }
+                                })
+                                .collect()
+                        }
+                        _ => Vec::new(),
+                    },
+                }
+            })
+            .collect()
+    }
+
+    /// Catálogo de modelos da CLI, guardado por alguns minutos. `refresh` força uma nova consulta.
+    pub async fn models(&self, kind: AgentKind, refresh: bool) -> Result<Vec<crate::ModelInfo>> {
+        let program = self.program_for(kind)?;
+        self.inner
+            .models
+            .get(kind, refresh, || async {
+                crate::catalog::models(kind, &program).await.map_err(ManagerError::Internal)
+            })
+            .await
+    }
+
+    /// Versão que a CLI informa em `--version` (primeira linha), para diagnosticar falhas.
+    pub async fn agent_version(&self, kind: AgentKind, refresh: bool) -> Result<String> {
+        let program = self.program_for(kind)?;
+        self.inner
+            .versions
+            .get(kind, refresh, || async {
+                let mut cmd = Command::new(&program);
+                cmd.arg("--version")
+                    .stdin(Stdio::null())
+                    .kill_on_drop(true)
+                    .env_remove("CLAUDECODE")
+                    .env_remove("CLAUDE_CODE_ENTRYPOINT");
+                let output = tokio::time::timeout(Duration::from_secs(15), cmd.output())
+                    .await
+                    .map_err(|_| ManagerError::Invalid(format!("`{} --version` não respondeu em 15 s", kind.binary())))?
+                    .map_err(|e| ManagerError::Invalid(format!("não deu para rodar `{}`: {e}", kind.binary())))?;
+                let text = if output.stdout.is_empty() { &output.stderr } else { &output.stdout };
+                let line = String::from_utf8_lossy(text).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_owned();
+                if !output.status.success() || line.is_empty() {
+                    return Err(ManagerError::Invalid(format!(
+                        "`{} --version` falhou ({}): {line}",
+                        kind.binary(),
+                        output.status
+                    )));
+                }
+                Ok(line)
+            })
+            .await
+    }
+
+    /// Catálogo já consultado, sem abrir a CLI; vazio se ninguém pediu ainda.
+    pub fn cached_models(&self, kind: AgentKind) -> Vec<crate::ModelInfo> {
+        self.inner.models.peek(&kind).unwrap_or_default()
+    }
+
+    fn program_for(&self, kind: AgentKind) -> Result<PathBuf> {
+        self.resolve_binary(kind).ok_or_else(|| {
+            ManagerError::Invalid(format!(
+                "`{}` não foi encontrado no PATH do daemon (ou defina {})",
+                kind.binary(),
+                binary_env_var(kind)
+            ))
+        })
+    }
+
+    fn resolve_binary(&self, kind: AgentKind) -> Option<PathBuf> {
+        match self.inner.binaries.get(&kind) {
+            Some(p) => which::which(p).ok(),
+            None => which::which(kind.binary()).ok(),
+        }
+    }
+
+    fn publish(&self, msg: BusMessage) {
+        // Sem assinantes não é erro.
+        let _ = self.inner.bus.send(msg);
+    }
+}
+
+/// libgit2 é síncrona; não pode segurar uma thread do runtime.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> std::result::Result<T, GitError> + Send + 'static,
+) -> Result<T> {
+    Ok(tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)??)
+}
+
+/// Início (UTC) do período de `days` dias locais, contando o de hoje, no fuso `tz` (minutos).
+fn usage_since(days: u32, tz: i32) -> chrono::DateTime<Utc> {
+    let days = days.clamp(1, 366);
+    let offset = chrono::Duration::minutes(tz.into());
+    let local_today = (Utc::now() + offset).date_naive();
+    let start = local_today - chrono::Days::new(u64::from(days - 1));
+    start.and_hms_opt(0, 0, 0).expect("meia-noite").and_utc() - offset
+}
+
+fn env_binaries() -> HashMap<AgentKind, PathBuf> {
+    AgentKind::ALL
+        .iter()
+        .filter_map(|&k| std::env::var_os(binary_env_var(k)).map(|p| (k, PathBuf::from(p))))
+        .collect()
+}
+
+fn binary_env_var(kind: AgentKind) -> &'static str {
+    match kind {
+        AgentKind::ClaudeCode => "AV_CLAUDE_BIN",
+        AgentKind::Codex => "AV_CODEX_BIN",
+        AgentKind::Omp => "AV_OMP_BIN",
+    }
+}
+
+fn expand_home(path: &str) -> PathBuf {
+    let path = path.trim();
+    if let Some(rest) = path.strip_prefix("~")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        return PathBuf::from(home).join(rest.trim_start_matches('/'));
+    }
+    PathBuf::from(path)
+}

@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -14,7 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const running: Task = {
+const running: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555", agent: "claude_code", prompt: "Corrigir a paginação da lista de tarefas", cwd: "/projetos/meu app",
   role: null, model: null, autonomy: "edit", status: "running", created_at: new Date().toISOString(), started_at: new Date().toISOString(),
   finished_at: null, exit_code: null, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,

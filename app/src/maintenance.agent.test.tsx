@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 afterEach(() => {
   localStorage.clear();
@@ -45,7 +46,7 @@ test("manutenção conta antes de apagar tarefas antigas", async () => {
 });
 
 test("worktrees abertas mostram tamanho e descartam só depois de confirmar", async () => {
-  const task = {
+  const task = { ...taskDefaults,
     id: "aaaaaaaa-2222-3333-4444-555555555555",
     agent: "codex" as const,
     prompt: "refatorar o login",

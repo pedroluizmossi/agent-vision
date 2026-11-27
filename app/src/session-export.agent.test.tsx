@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
 import { createAppRouter } from "@/router";
+import { sessionDefaults } from "@/test/fixtures";
 
 afterEach(() => {
   localStorage.clear();
@@ -18,7 +19,7 @@ test("a sessão local exporta a conversa em Markdown", async () => {
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "sessions").mockResolvedValue({
-    sessions: [{ agent: "codex", id: "s-local", title: "Ajustar o CSS", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    sessions: [{ ...sessionDefaults, agent: "codex", id: "s-local", title: "Ajustar o CSS", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
     unreadable: 0,
   });
   vi.spyOn(api, "sessionConversation").mockResolvedValue([

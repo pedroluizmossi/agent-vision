@@ -4,13 +4,13 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { CopyIcon } from "lucide-react";
-import { api, type TaskPreview, type TaskSpec } from "@/api";
+import { api, type TaskPreview, type TaskSpecInput } from "@/api";
 
 const commandLine = (preview: TaskPreview) =>
   [preview.program, ...preview.args.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a))].join(" ");
 
 /** Mostra o que o agent vai receber (instruções finais e comando da CLI), pedido ao daemon ao abrir. */
-export function SpecPreview({ spec, disabled }: { spec: () => TaskSpec; disabled: boolean }) {
+export function SpecPreview({ spec, disabled }: { spec: () => TaskSpecInput; disabled: boolean }) {
   const { t } = useTranslation();
   const [preview, setPreview] = useState<TaskPreview | null>(null);
   const [error, setError] = useState<string | null>(null);

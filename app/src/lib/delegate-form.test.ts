@@ -1,0 +1,265 @@
+import { expect, test } from "vitest";
+import type { Preset, Project, Task, TaskTemplate } from "@/api";
+import {
+  SUBMITTED_PATCH,
+  buildSpec,
+  compareSpecs,
+  defaultProject,
+  defaultScheduleTime,
+  delegateReducer,
+  initialFields,
+  isScheduleInvalid,
+  isTask,
+  openFields,
+  parseCriteria,
+  projectDefaultsPatch,
+  taskPatch,
+  templateInput,
+  templatePatch,
+  waitableTasks,
+  type DelegateDefaults,
+  type DelegateFields,
+  type SpecContext,
+} from "@/lib/delegate-form";
+import { taskDefaults } from "@/test/fixtures";
+
+const DEFAULTS: DelegateDefaults = {
+  agent: "claude_code",
+  autonomy: "edit",
+  taskTimeout: "30",
+  defaultModels: { codex: "gpt-5" },
+};
+
+function preset(extra: Partial<Preset> = {}): Preset {
+  return {
+    id: "p1",
+    name: "Revisor",
+    description: "",
+    agent: "codex",
+    model: "gpt-5-mini",
+    effort: "high",
+    autonomy: "read_only",
+    isolated: true,
+    instructions: "",
+    delegates_to: [],
+    max_cost_usd: null,
+    created_at: "2026-11-24T00:00:00Z",
+    updated_at: "2026-11-24T00:00:00Z",
+    ...extra,
+  };
+}
+
+function project(extra: Partial<Project> = {}): Project {
+  return { id: "proj", name: "Projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z", ...extra };
+}
+
+function task(extra: Partial<Task> = {}): Task {
+  return { ...taskDefaults,
+    id: "t1",
+    agent: "claude_code",
+    prompt: "Corrigir o login",
+    cwd: "/home/dev/projeto",
+    role: null,
+    model: null,
+    autonomy: "edit",
+    status: "running",
+    created_at: "2026-11-24T11:00:00Z",
+    started_at: "2026-11-24T11:00:00Z",
+    finished_at: null,
+    exit_code: null,
+    session_id: null,
+    cost_usd: null,
+    summary: null,
+    retry_of: null,
+    turns: 1,
+    ...extra,
+  };
+}
+
+const fields = (extra: Partial<DelegateFields> = {}): DelegateFields => ({ ...initialFields(DEFAULTS), ...extra });
+
+const ctx = (extra: Partial<SpecContext> = {}): SpecContext => ({
+  prompt: "Corrigir o login",
+  cwd: "/home/dev/projeto",
+  preset: undefined,
+  presets: [],
+  isolated: false,
+  waitable: [],
+  ...extra,
+});
+
+test("abrir volta aos padrões, com o modelo padrão do agent, e não tem a conta", () => {
+  expect(initialFields(DEFAULTS).timeout).toBe(30);
+  const open = openFields({ ...DEFAULTS, agent: "codex" }, "proj");
+  expect(open).toMatchObject({ agent: "codex", projectId: "proj", model: "gpt-5", role: "", alsoTo: [], criteria: "" });
+  expect("account" in open).toBe(false);
+});
+
+test("escolher um preset preenche agent, modelo, esforço, autonomia e worktree", () => {
+  const presets = [preset()];
+  const next = delegateReducer(fields(), { type: "role", value: " revisor ", presets });
+  expect(next).toMatchObject({ role: " revisor ", agent: "codex", model: "gpt-5-mini", effort: "high", autonomy: "read_only", presetIsolate: true });
+  // Continuar digitando o mesmo preset não desfaz ajustes.
+  const adjusted = { ...next, autonomy: "edit" as const };
+  expect(delegateReducer(adjusted, { type: "role", value: "Revisor", presets }).autonomy).toBe("edit");
+  // Uma função livre tira a worktree do preset.
+  expect(delegateReducer(next, { type: "role", value: "outra", presets }).presetIsolate).toBeNull();
+});
+
+test("trocar o agent usa o modelo padrão dele e limpa o esforço", () => {
+  const state = fields({ model: "x", effort: "high" });
+  expect(delegateReducer(state, { type: "agent", agent: "codex", defaultModels: DEFAULTS.defaultModels })).toMatchObject({ agent: "codex", model: "gpt-5", effort: null });
+  expect(delegateReducer(state, { type: "agent", agent: "claude_code", defaultModels: {} })).toBe(state);
+});
+
+test("marcar e desmarcar agents para comparar", () => {
+  const on = delegateReducer(fields(), { type: "compare", agent: "codex", on: true });
+  expect(on.alsoTo).toEqual(["codex"]);
+  expect(delegateReducer(on, { type: "compare", agent: "codex", on: false }).alsoTo).toEqual([]);
+});
+
+test("padrões do projeto: preset, agent, autonomia (nunca total) e worktree", () => {
+  const presets = [preset({ autonomy: "full" })];
+  expect(projectDefaultsPatch(project(), presets, {})).toEqual({});
+  expect(projectDefaultsPatch(project({ defaults: { preset_id: "p1" } }), presets, {})).toMatchObject({
+    role: "Revisor", agent: "codex", autonomy: "edit", presetIsolate: true,
+  });
+  expect(projectDefaultsPatch(project({ defaults: { agent: "codex", autonomy: "full", isolated: false } }), [], DEFAULTS.defaultModels)).toEqual({
+    agent: "codex", model: "gpt-5", presetIsolate: false,
+  });
+  // Com preset, o agent do projeto vale, mas o modelo continua o do preset.
+  expect(projectDefaultsPatch(project({ defaults: { preset_id: "p1", agent: "omp" } }), presets, DEFAULTS.defaultModels)).toMatchObject({
+    agent: "omp", model: "gpt-5-mini",
+  });
+});
+
+test("modelo: usa o nome do preset e só troca o projeto se ele existe", () => {
+  const template: TaskTemplate = {
+    id: "tpl", created_at: "", updated_at: "", name: "Testes", agent: "codex", prompt: "rode", project_id: "sumiu",
+    preset_id: "p1", role: "x", model: null, effort: null, autonomy: "full", isolated: false,
+  };
+  const patch = templatePatch(template, [preset()], [project()]);
+  expect(patch).toMatchObject({ role: "Revisor", autonomy: "edit", presetIsolate: false });
+  expect("projectId" in patch).toBe(false);
+  expect(templatePatch({ ...template, project_id: "proj" }, [], [project()])).toMatchObject({ role: "x", projectId: "proj" });
+});
+
+test("editar e reenviar copia a tarefa e acha o projeto pela pasta", () => {
+  const patch = taskPatch(task({ cwd: "/home/dev/projeto/sub", account: "claude-work", autonomy: "full" }), [], [project()]);
+  expect(patch).toMatchObject({ projectId: "proj", account: "claude-work", autonomy: "edit", presetIsolate: false, role: "" });
+  expect(isTask(task())).toBe(true);
+  expect(isTask({ prompt: "x" })).toBe(false);
+});
+
+test("agenda: próxima hora cheia e horário inválido ou no passado", () => {
+  const now = new Date(2026, 10, 24, 10, 25).getTime();
+  expect(defaultScheduleTime(now)).toBe("2026-11-24T11:00");
+  expect(isScheduleInvalid(null, now)).toBe(false);
+  expect(isScheduleInvalid({ at: "", daily: false }, now)).toBe(true);
+  expect(isScheduleInvalid({ at: "2026-11-24T09:00", daily: false }, now)).toBe(true);
+  expect(isScheduleInvalid({ at: "2026-11-24T11:00", daily: true }, now)).toBe(false);
+});
+
+test("critérios: um por linha, sem linhas vazias", () => {
+  expect(parseCriteria(" passa no CI \n\n  sem warnings ")).toEqual(["passa no CI", "sem warnings"]);
+});
+
+test("projeto inicial: o da tarefa aberta, o último usado ou o primeiro", () => {
+  const projects = [project(), project({ id: "outro", path: "/home/dev/outro" })];
+  expect(defaultProject(projects, "/home/dev/outro/src", "proj")).toBe("outro");
+  expect(defaultProject(projects, null, "outro")).toBe("outro");
+  expect(defaultProject(projects, null, "sumiu")).toBe("proj");
+  expect(defaultProject([], null, null)).toBeNull();
+});
+
+test("só tarefas principais ativas do projeto podem ser esperadas", () => {
+  const tasks = [
+    task({ id: "a" }),
+    task({ id: "b", status: "completed" }),
+    task({ id: "c", parent_id: "a" }),
+    task({ id: "d", cwd: "/home/dev/outro" }),
+  ];
+  expect(waitableTasks(tasks, project(), [project()]).map((t) => t.id)).toEqual(["a"]);
+  expect(waitableTasks(tasks, undefined, [project()])).toEqual([]);
+});
+
+test("o pedido só leva os campos opcionais quando valem", () => {
+  expect(buildSpec(fields({ role: " revisor " }), ctx())).toEqual({
+    agent: "claude_code",
+    prompt: "Corrigir o login",
+    cwd: "/home/dev/projeto",
+    role: "revisor",
+    preset_id: null,
+    model: null,
+    effort: null,
+    autonomy: "edit",
+    isolated: false,
+    source: null,
+    timeout_secs: 1800,
+  });
+});
+
+test("o pedido com preset, espera, agenda, critérios, revisão e conta", () => {
+  const p = preset();
+  const spec = buildSpec(
+    fields({
+      role: "Revisor",
+      model: " gpt-5 ",
+      after: "a",
+      schedule: { at: "2026-11-24T11:00", daily: true },
+      autoRetry: 2,
+      timeout: 0,
+      criteria: "passa no CI",
+      reviewWith: "p1",
+      account: "claude-work",
+    }),
+    ctx({ preset: p, presets: [p], isolated: true, waitable: [task({ id: "a" })] }),
+  );
+  expect(spec).toMatchObject({
+    role: null,
+    preset_id: "p1",
+    model: "gpt-5",
+    after: "a",
+    start_at: new Date("2026-11-24T11:00").toISOString(),
+    repeat_daily: true,
+    auto_retry: 2,
+    criteria: ["passa no CI"],
+    review_with: "p1",
+    account: "claude-work",
+  });
+  expect(spec).not.toHaveProperty("timeout_secs");
+  // Espera por tarefa que já não está ativa, revisão sem worktree e conta de outro agent não vão.
+  const other = buildSpec(fields({ agent: "codex", after: "x", reviewWith: "p1", account: "claude-work" }), ctx({ presets: [p] }));
+  expect(other).not.toHaveProperty("after");
+  expect(other).not.toHaveProperty("review_with");
+  expect(other).not.toHaveProperty("account");
+});
+
+test("comparar manda o mesmo pedido aos outros agents, sempre na worktree", () => {
+  const specs = compareSpecs(fields({ alsoTo: ["claude_code", "codex", "omp"], role: " x ", model: "m" }), "rode", "/p");
+  expect(specs).toEqual([
+    { agent: "codex", prompt: "rode", cwd: "/p", role: "x", autonomy: "edit", isolated: true, source: null },
+    { agent: "omp", prompt: "rode", cwd: "/p", role: "x", autonomy: "edit", isolated: true, source: null },
+  ]);
+});
+
+test("salvar como modelo", () => {
+  expect(templateInput(" Testes ", fields({ role: "Revisor" }), { prompt: "rode", projectId: "proj", preset: preset(), isolated: true })).toEqual({
+    name: "Testes",
+    agent: "claude_code",
+    prompt: "rode",
+    project_id: "proj",
+    preset_id: "p1",
+    role: null,
+    model: null,
+    effort: null,
+    autonomy: "edit",
+    isolated: true,
+  });
+});
+
+test("depois de enviar, a conta, a autonomia e os limites ficam", () => {
+  expect(Object.keys(SUBMITTED_PATCH)).not.toContain("account");
+  expect(Object.keys(SUBMITTED_PATCH)).not.toContain("autonomy");
+  expect(Object.keys(SUBMITTED_PATCH)).not.toContain("timeout");
+});

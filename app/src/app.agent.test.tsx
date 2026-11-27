@@ -5,8 +5,10 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type ModelInfo, type Preset, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
+import { sessionDefaults } from "@/test/fixtures";
 
-const task: Task = {
+const task: Task = { ...taskDefaults,
   id: "11111111-2222-3333-4444-555555555555",
   agent: "claude_code",
   prompt: "liste os arquivos",
@@ -127,9 +129,9 @@ test("lê sessões só dos projetos cadastrados e agrupa o resto por diretório"
   // Sem Tauri: o navegador lê as sessões pelo daemon, como o desktop.
   const sessions = vi.spyOn(api, "sessions").mockResolvedValue({
     sessions: [
-      { agent: "claude_code", id: "shared", title: "Revisar a interface", cwd: `${task.cwd}/sub`, updated_at_ms: 2, archived: false },
-      { agent: "codex", id: "shared", title: "Ajustar os testes", cwd: task.cwd, updated_at_ms: 1, archived: true },
-      { agent: "codex", id: "other", title: "Sessão avulsa", cwd: null, updated_at_ms: 3, archived: false },
+      { ...sessionDefaults, agent: "claude_code", id: "shared", title: "Revisar a interface", cwd: `${task.cwd}/sub`, updated_at_ms: 2, archived: false },
+      { ...sessionDefaults, agent: "codex", id: "shared", title: "Ajustar os testes", cwd: task.cwd, updated_at_ms: 1, archived: true },
+      { ...sessionDefaults, agent: "codex", id: "other", title: "Sessão avulsa", cwd: null, updated_at_ms: 3, archived: false },
     ],
     unreadable: 0,
   });
@@ -414,7 +416,7 @@ test("a tarefa mostra a árvore que delegou e o custo somado", async () => {
 test("o que conta como sessão ativa segue a configuração", async () => {
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({
-    sessions: [{ agent: "claude_code", id: "agora", title: "Em uso", cwd: task.cwd, updated_at_ms: Date.now(), archived: false }],
+    sessions: [{ ...sessionDefaults, agent: "claude_code", id: "agora", title: "Em uso", cwd: task.cwd, updated_at_ms: Date.now(), archived: false }],
     unreadable: 0,
   });
   const activity = () => screen.getByRole("button", { name: "Projeto projeto" }).querySelector("[data-activity]");

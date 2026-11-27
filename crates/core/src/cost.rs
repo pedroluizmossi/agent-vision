@@ -8,6 +8,12 @@
 //! - Num plano por assinatura não há gasto por token: o valor vira equivalente em API
 //!   (`api_equivalent`), que não é gasto mas conta nos tetos. O custo que o Oh My Pi informa é sempre o
 //!   preço de lista (ele calcula mesmo com login por assinatura), então também vira equivalente em API.
+//!
+//! Nas tarefas o custo fica **gravado** (`cost_usd`, `api_equivalent_usd`, `Task.usage_by_model`) pelo
+//! `Runner::finish_turn`, porque os tetos e as estatísticas somam em SQL e o plano de cada turno não volta
+//! depois; nas sessões locais ele é calculado na consulta. No Codex, `finish_turn` lê plano e modelo da
+//! sessão (`sessions::codex_turn`) e estima com `ModelPrice::cost` pelos tokens do turno
+//! (`TokenUsage.cached` separa o cache); o preço vem de `Manager::model_price`.
 
 use crate::model::{AgentKind, ModelPrice, TokenUsage};
 

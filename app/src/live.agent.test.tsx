@@ -4,8 +4,9 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type ActiveSession, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
+import { activeSessionDefaults, taskDefaults } from "@/test/fixtures";
 
-const base: Task = {
+const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar o banco", cwd: "/p", role: null, model: null,
   autonomy: "edit", status: "running", created_at: "2026-11-24T00:00:00Z", started_at: new Date().toISOString(), finished_at: null,
   exit_code: null, session_id: null, cost_usd: 0.12, summary: null, retry_of: null, turns: 1,
@@ -98,11 +99,11 @@ test("sem nada rodando, o mural convida a delegar e lista as últimas que termin
 
 test("sessões locais ativas entram no mesmo mural, com linhas recentes e link", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", liveSessionMinutes: "15" }));
-  const { router, active } = setup([base], [{
+  const { router, active } = setup([base], [{ ...activeSessionDefaults,
     agent: "claude_code", id: "s1", cwd: "/projetos/meu app", title: "Corrigir o login", model: "opus",
     last_event_at: new Date().toISOString(), started_at: new Date(Date.now() - 5 * 60_000).toISOString(),
     recent: [{ kind: "user", text: "conserta o login", at: null }, { kind: "tool", text: "Bash npm test", at: null }],
-  }, {
+  }, { ...activeSessionDefaults,
     // Sessão da própria tarefa: a tarefa já está no mural.
     agent: "codex", id: "s2", cwd: "/p", title: "sessão da tarefa", task_id: base.id, last_event_at: new Date().toISOString(),
   }]);

@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Project, type Task, type UsageRow } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -13,7 +14,7 @@ const projects: Project[] = [
   { id: "p2", name: "lib", path: "/home/dev/lib", created_at: "2026-11-24T00:00:00Z" },
 ];
 
-const created: Task = {
+const created: Task = { ...taskDefaults,
   id: "99999999-2222-3333-4444-555555555555",
   agent: "codex",
   prompt: "corrija o teste",
@@ -34,9 +35,9 @@ const created: Task = {
 };
 
 const usage: UsageRow[] = [
-  { day: "2026-11-24", agent: "claude_code", model: "opus", cwd: "/home/dev/app", tasks: 3, failed: 1, cost_usd: 3, duration_s: 300 },
-  { day: "2026-11-23", agent: "claude_code", model: null, cwd: "/home/dev/app", tasks: 1, failed: 0, cost_usd: 1, duration_s: 100 },
-  { day: "2026-11-23", agent: "codex", model: null, cwd: "/home/dev/lib", tasks: 2, failed: 0, cost_usd: 0.5, duration_s: 90 },
+  { ...usageRowDefaults, day: "2026-11-24", agent: "claude_code", model: "opus", cwd: "/home/dev/app", tasks: 3, failed: 1, cost_usd: 3, duration_s: 300 },
+  { ...usageRowDefaults, day: "2026-11-23", agent: "claude_code", model: null, cwd: "/home/dev/app", tasks: 1, failed: 0, cost_usd: 1, duration_s: 100 },
+  { ...usageRowDefaults, day: "2026-11-23", agent: "codex", model: null, cwd: "/home/dev/lib", tasks: 2, failed: 0, cost_usd: 0.5, duration_s: 90 },
 ];
 
 class FakeSocket {

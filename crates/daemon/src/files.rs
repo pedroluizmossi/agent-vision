@@ -15,7 +15,8 @@ use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{AppState, error, manager_error};
+use crate::AppState;
+use crate::routes::{error, manager_error};
 
 const MAX_TEXT: usize = 256 * 1024;
 const MAX_ENTRIES: usize = 2000;

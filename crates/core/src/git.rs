@@ -2,6 +2,12 @@
 //!
 //! Não usamos o binário `git`: o `git status` executa comandos da configuração do repositório
 //! (`core.fsmonitor`, filtros, hooks), e os agents editam essas pastas. A libgit2 só lê os dados.
+//!
+//! Também cuida das worktrees das tarefas isoladas (`TaskSpec.isolated`; o agent roda em `Task::run_dir()`,
+//! não em `spec.cwd`): `create_worktree` (branch `av/<id>`), `review` (diff contra o commit de partida),
+//! `patch` (o diff como `.patch`), `merge` (commit do que estiver solto + fast-forward ou commit de merge,
+//! sem sobrescrever mudanças locais do projeto) e `remove_worktree`. `recent_commits` liga o histórico às
+//! tarefas pelo `worktree.commit`, e `file_index` lista os arquivos para o `@arquivo` do Delegar.
 
 use std::path::Path;
 
@@ -15,7 +21,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{TaskWorktree, WorktreeState};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct GitInfo {
     /// Raiz do repositório (pode ficar acima da pasta do projeto).
     pub root: String,
@@ -33,7 +40,8 @@ pub struct GitInfo {
     pub conflicted: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct GitCommit {
     pub id: String,
     pub short_id: String,
@@ -174,7 +182,8 @@ impl From<std::io::Error> for GitError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum FileChange {
     Added,
@@ -183,7 +192,8 @@ pub enum FileChange {
     Renamed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct FileDiff {
     pub path: String,
     /// Caminho anterior, quando o arquivo foi renomeado.
@@ -199,7 +209,8 @@ pub struct FileDiff {
 }
 
 /// O que a tarefa mudou em relação ao commit de onde partiu.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct TaskReview {
     pub files: Vec<FileDiff>,
     /// Arquivos além de `MAX_FILES`, que ficaram de fora.

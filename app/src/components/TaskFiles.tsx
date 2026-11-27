@@ -196,7 +196,13 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
                       onClick={() => open(file.path, file.change === "added" ? "edit" : "diff")}
                       className="hover:bg-muted data-pressed:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-2 py-1 text-start shadow-none"
                     >
-                      <span title={file.path} className="min-w-0 truncate font-mono text-xs">{file.path}</span>
+                      <span title={file.path} className="min-w-0 flex-1 truncate font-mono text-xs">{file.path}</span>
+                      {!file.binary && (
+                        <span className="shrink-0 text-xs tabular-nums">
+                          <span className="text-completed">+{file.additions}</span>{" "}
+                          <span className="text-failed">−{file.deletions}</span>
+                        </span>
+                      )}
                       <span className="text-muted-fg shrink-0 text-xs">{t(`review.change.${file.change}`)}</span>
                     </Button>
                   </li>

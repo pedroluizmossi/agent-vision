@@ -3,9 +3,10 @@ import type { Task, TaskStatus } from "@/api";
 import { applyFilter, isFiltered } from "@/components/ProjectSidebar";
 import { taskLink } from "@/components/TaskExport";
 import { documentTitle, unseenFailures } from "@/hooks/use-document-title";
+import { taskDefaults } from "@/test/fixtures";
 
 function task(id: string, status: TaskStatus, extra: Partial<Task> = {}): Task {
-  return {
+  return { ...taskDefaults,
     id,
     agent: "codex",
     prompt: id,

@@ -44,6 +44,7 @@ import {
   LIVE_SESSION_MINUTES,
   LIMIT_WARN_PERCENTS,
   COMMS_PENDING_DAYS,
+  REPO_STATUS_REFRESH_MINUTES,
   SUMMARY_TIMES,
   SESSION_ACTIVITY,
   CODE_FONT_SIZES,
@@ -493,7 +494,24 @@ export function SettingsDialog({
               <ClaudeAccountsSettings />
             </TabsPanel>
 
-            <TabsPanel value="integrations"className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+            <TabsPanel value="integrations" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+              <Choice
+                label={t("settings.repoStatusOnlyAttention")}
+                description={t("settings.repoStatusOnlyAttentionDescription")}
+                value={draft.repoStatusOnlyAttention ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("repoStatusOnlyAttention", v === "on")}
+              />
+              <Choice
+                label={t("settings.repoStatusRefreshMinutes")}
+                description={t("settings.repoStatusRefreshMinutesDescription")}
+                value={String(draft.repoStatusRefreshMinutes)}
+                options={REPO_STATUS_REFRESH_MINUTES.map((m) => [String(m), timeoutLabel(m, t)])}
+                onChange={(v) => {
+                  const minutes = REPO_STATUS_REFRESH_MINUTES.find((m) => String(m) === v);
+                  if (minutes !== undefined) set("repoStatusRefreshMinutes", minutes);
+                }}
+              />
               {integrationsValue ? (
                 <IntegrationsSettings
                   value={integrationsValue}
@@ -715,6 +733,13 @@ function SystemPanel({ active }: { active: boolean }) {
               <Row label={t("settings.system.sessionWatch")}>
                 {info.session_watch_secs > 0
                   ? t("settings.system.sessionScanEvery", { count: info.session_watch_secs })
+                  : t("settings.system.off")}
+              </Row>
+            )}
+            {limits.github_status_secs != null && (
+              <Row label={t("settings.system.githubStatusCache")}>
+                {limits.github_status_secs > 0
+                  ? t("settings.system.githubStatusCacheSeconds", { count: limits.github_status_secs })
                   : t("settings.system.off")}
               </Row>
             )}

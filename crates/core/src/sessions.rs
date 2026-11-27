@@ -1,6 +1,21 @@
 //! Sessões locais das CLIs (Claude Code, Codex, Oh My Pi), lidas do histórico que cada uma
 //! guarda em disco. **Somente leitura** e só dentro dos projetos cadastrados: nada aqui escreve
 //! nessas pastas nem lê sessões de outros diretórios.
+//!
+//! Lê `~/.claude` (ou `CLAUDE_CONFIG_DIR`) e as outras contas do Claude (`Homes.claude`: a principal
+//! primeiro, depois `AV_CLAUDE_HOMES` ou as `~/.claude-*` com `projects`; a conta é o nome da pasta,
+//! [`claude_account`], e vai em `Session.account`), `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`. As
+//! pastas ficam em `SharedHomes`, a mesma instância no `Manager` e no `SessionReader` do daemon;
+//! `Manager::set_claude_accounts` troca as pastas e apaga do índice o que era das contas que saíram.
+//!
+//! - As sessões filhas, fora da lista, abrem pelo arquivo do índice (`indexed_conversation`).
+//! - Mensagens de outros agents que a CLI não grava como texto (Codex `agent_message`, Oh My Pi
+//!   `irc:incoming` e `async-result`) entram na conversa no envelope `<agent-message from kind encrypted>`,
+//!   que o app lê em `lib/agent-messages.ts`.
+//! - `session_place` acha a pasta e a conta de uma sessão para `Manager::continue_session` e para o
+//!   terminal.
+//! - `search` procura o texto sem acentos nos títulos, mensagens e nomes de ferramentas, com limites de
+//!   sessões, bytes e tempo; os trechos usam `MARK_START`/`MARK_END` do `store.rs`.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -15,7 +30,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use crate::model::AgentKind as Agent;
 use crate::store::{MARK_END, MARK_START};
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "LocalSession")]
 pub struct Session {
     id: String,
     agent: Agent,
@@ -27,13 +43,15 @@ pub struct Session {
     task_id: Option<String>,
     /// Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     account: Option<String>,
     /// Subagente do Codex: a sessão a que pertence ([`crate::comms::codex::owner`]).
     #[serde(skip)]
     parent: Option<String>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct SessionList {
     sessions: Vec<Session>,
     unreadable: usize,
@@ -44,26 +62,34 @@ pub struct SessionList {
 
 type SessionPaths = HashMap<(Agent, String), PathBuf>;
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ConversationEvent {
     ts: Option<String>,
     #[serde(flatten)]
     kind: ConversationKind,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ConversationKind {
     UserMessage { text: String },
     Message { text: String },
     Thinking { text: String },
-    ToolCall { id: String, name: String, input: Value },
+    ToolCall {
+        id: String,
+        name: String,
+        #[ts(type = "unknown")]
+        input: Value,
+    },
     ToolResult { id: String, output: String, is_error: bool },
 }
 
 /// Sessão que casou com uma busca, com até [`MAX_SNIPPETS`] trechos marcados entre
 /// [`MARK_START`] e [`MARK_END`].
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "SessionSearchHit")]
 pub struct SessionHit {
     session: Session,
     snippets: Vec<String>,

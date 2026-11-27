@@ -5,8 +5,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { recentPrompts, stepHistory } from "@/lib/prompt-history";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
-const base: Task = {
+const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555",
   agent: "codex",
   prompt: "rodar os testes",
