@@ -49,6 +49,7 @@ fn spec() -> TaskSpec {
         criteria: Vec::new(),
         timeout_secs: None,
         chat: false,
+        code_index: false,
         account: None,
     }
 }
@@ -635,6 +636,43 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
     assert!(!args.contains("mcp"), "{args}");
 }
 
+#[tokio::test]
+async fn o_assistente_do_code_index_le_pelo_mcp_mas_nao_delega() {
+    let bin = fake_claude(
+        r#"read prompt
+printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' "$(echo "$@" | tr -d '"\\\n')""#,
+    );
+    let mgr = manager(bin);
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
+
+    // Banco novo já traz o assistente; pedir de novo devolve o mesmo preset.
+    let assistant = mgr.ensure_code_index_assistant().unwrap();
+    assert!(assistant.code_index);
+    assert_eq!(assistant.autonomy, Autonomy::ReadOnly);
+    assert_eq!(mgr.ensure_code_index_assistant().unwrap().id, assistant.id);
+    assert_eq!(mgr.presets().unwrap().iter().filter(|p| p.code_index).count(), 1);
+
+    // O acesso vem do preset, e a tarefa só leitura recebe o MCP do daemon para as ferramentas.
+    let task = mgr
+        .submit(TaskSpec { preset_id: Some(assistant.id), autonomy: Autonomy::ReadOnly, ..spec() })
+        .unwrap();
+    assert!(task.spec.code_index);
+    let done = wait_terminal(&mgr, task.id).await;
+    let args = done.summary.clone().unwrap();
+    assert!(args.contains(&format!("http://127.0.0.1:7317/mcp/{}", task.id)), "{args}");
+    assert!(!mgr.can_delegate(&done), "só lê e o preset não delega");
+    assert!(Manager::uses_code_index(&done));
+
+    // O Oh My Pi não recebe: a extensão dele só tem as ferramentas de orquestração.
+    let mut omp = done.clone();
+    omp.spec.agent = AgentKind::Omp;
+    assert!(!Manager::uses_code_index(&omp));
+
+    // Apagado, o assistente volta com o nome padrão.
+    mgr.delete_preset(assistant.id).unwrap();
+    assert_ne!(mgr.ensure_code_index_assistant().unwrap().id, assistant.id);
+}
+
 // ------------------------------------------------------------------ presets
 
 fn preset_input(name: &str) -> av_core::PresetInput {
@@ -649,6 +687,7 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         instructions: "Responda sempre em versos.".into(),
         delegates_to: Vec::new(),
         max_cost_usd: None,
+        code_index: false,
     }
 }
 
@@ -1782,6 +1821,7 @@ async fn duplicar_preset_copia_tudo_com_nome_livre() {
         .create_preset(av_core::PresetInput {
             delegates_to: vec![target.id],
             max_cost_usd: Some(2.5),
+            code_index: false,
             ..preset_input("Poeta")
         })
         .unwrap();

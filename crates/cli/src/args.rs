@@ -331,6 +331,7 @@ mod tests {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            code_index: false,
             account: None,
         };
         let specs = also_specs(&base, &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp, AgentKind::Codex]);

@@ -724,6 +724,46 @@ pub fn recent_commits(path: &Path, limit: usize) -> anyhow::Result<Option<Vec<Gi
     Ok(Some(out))
 }
 
+/// Distância entre o HEAD da pasta e um commit conhecido por outra ferramenta (ex.: o que o
+/// code-index indexou).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CommitDistance {
+    /// HEAD local, abreviado.
+    pub head: String,
+    /// Commits do HEAD que o outro commit não tem.
+    pub ahead: usize,
+    /// Commits do outro que o HEAD não tem.
+    pub behind: usize,
+}
+
+/// Compara o HEAD do repositório de `path` com `commit` (hash completo ou abreviado, só hexadecimal:
+/// o valor vem de fora e não pode virar uma expressão do `revparse`). `Ok(None)` fora de um
+/// repositório, sem commits ou quando o commit não existe no clone local (falta um `fetch`).
+pub fn distance_to(path: &Path, commit: &str) -> anyhow::Result<Option<CommitDistance>> {
+    let commit = commit.trim();
+    if !(4..=40).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+    let repo = match Repository::discover(path) {
+        Ok(repo) => repo,
+        Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(head) = repo.head().ok().and_then(|h| h.peel_to_commit().ok()) else {
+        return Ok(None);
+    };
+    let other = match repo.revparse_single(commit).and_then(|o| o.peel_to_commit()) {
+        Ok(other) => other,
+        Err(e) if matches!(e.code(), ErrorCode::NotFound | ErrorCode::Ambiguous) => return Ok(None),
+        Err(e) if e.class() == git2::ErrorClass::Object => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let (ahead, behind) = repo.graph_ahead_behind(head.id(), other.id())?;
+    let head = head.as_object().short_id().ok().and_then(|b| b.as_str().map(str::to_owned))
+        .unwrap_or_else(|| head.id().to_string()[..7].to_owned());
+    Ok(Some(CommitDistance { head, ahead, behind }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -747,6 +787,26 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("av-git-{name}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn distancia_entre_o_head_e_um_commit_de_fora() {
+        let dir = temp_dir("distance");
+        let repo = Repository::init(&dir).unwrap();
+        let first = commit(&repo, "a.txt", "1", "primeiro");
+        commit(&repo, "a.txt", "2", "segundo");
+        commit(&repo, "a.txt", "3", "terceiro");
+        let short = &first.to_string()[..7];
+        let d = distance_to(&dir, short).unwrap().unwrap();
+        assert_eq!((d.ahead, d.behind), (2, 0));
+        assert_eq!(d.head.len(), 7);
+        assert_eq!(distance_to(&dir, &first.to_string()).unwrap().unwrap().ahead, 2);
+        // Commit que o clone não tem, ou texto que não é hash: sem resposta, sem erro.
+        assert_eq!(distance_to(&dir, "0123456789abcdef0123456789abcdef01234567").unwrap(), None);
+        assert_eq!(distance_to(&dir, "HEAD~1").unwrap(), None);
+        assert_eq!(distance_to(&dir, "").unwrap(), None);
+        let outside = temp_dir("distance-outside");
+        assert_eq!(distance_to(&outside, short).unwrap(), None);
     }
 
     #[test]

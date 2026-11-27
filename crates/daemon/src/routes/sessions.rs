@@ -280,6 +280,7 @@ async fn continue_session(
         criteria: Vec::new(),
         timeout_secs: None,
         chat: body.chat,
+        code_index: false,
         account,
     };
     match s.manager.continue_session(spec, id) {

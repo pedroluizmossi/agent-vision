@@ -130,6 +130,7 @@ impl Manager {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            code_index: false,
             // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
             account: parent.spec.account.clone().filter(|_| agent == AgentKind::ClaudeCode && parent.spec.agent == AgentKind::ClaudeCode),
         };
@@ -156,20 +157,33 @@ impl Manager {
     }
 
     /// Quem só lê não delega (a subtarefa também só leria), nem quem já está no último nível.
-    pub(super) fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {
-        let base = self.inner.orchestration.get()?;
+    pub fn can_delegate(&self, task: &Task) -> bool {
         if task.spec.autonomy == Autonomy::ReadOnly {
-            return None;
+            return false;
         }
         // Preset sem ninguém para quem delegar.
         if task.spec.delegates_to.as_ref().is_some_and(Vec::is_empty) {
-            return None;
+            return false;
         }
         if task.parent_id.is_some() {
-            let tree = self.inner.store.tree(task.root()).ok()?;
+            let Ok(tree) = self.inner.store.tree(task.root()) else { return false };
             if depth(&tree, task) >= self.inner.limits.max_depth {
-                return None;
+                return false;
             }
+        }
+        true
+    }
+
+    /// As ferramentas do code-index chegam pelo mesmo MCP do daemon, também a quem só lê. O Oh My
+    /// Pi fica de fora: a extensão dele só conhece as ferramentas de orquestração.
+    pub fn uses_code_index(task: &Task) -> bool {
+        task.spec.code_index && task.spec.agent != AgentKind::Omp
+    }
+
+    pub(super) fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {
+        let base = self.inner.orchestration.get()?;
+        if !Self::uses_code_index(task) && !self.can_delegate(task) {
+            return None;
         }
         Some(Orchestration { url: format!("{}/{}", base.url, task.id), ..base.clone() })
     }
