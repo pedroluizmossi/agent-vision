@@ -1,0 +1,264 @@
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { useParams } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@ui-sdk/react/button";
+import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { BotMessageSquareIcon, PlusIcon, SendIcon, SettingsIcon, XIcon } from "lucide-react";
+import { api, type Project } from "@/api";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { runCommand } from "@/lib/commands";
+import { keys, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { projectOf } from "@/lib/usage";
+import { ChatView } from "./ChatView";
+
+const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
+/** Valor do seletor para a conversa sem projeto (só o code-index). */
+const NONE = "none";
+
+/** Tamanho do painel, em px. O CSS ainda limita ao que cabe na janela. */
+interface Size {
+  w: number;
+  h: number;
+}
+const DEFAULT_SIZE: Size = { w: 416, h: 608 };
+const MIN_SIZE: Size = { w: 320, h: 360 };
+const STEP = 32;
+
+function clampSize(value: unknown): Size {
+  const v = value as Partial<Size> | null;
+  const num = (n: unknown, fallback: number, min: number) =>
+    typeof n === "number" && Number.isFinite(n) ? Math.max(min, Math.round(n)) : fallback;
+  return { w: num(v?.w, DEFAULT_SIZE.w, MIN_SIZE.w), h: num(v?.h, DEFAULT_SIZE.h, MIN_SIZE.h) };
+}
+
+/** Projeto da tela atual (visão do projeto, quadro do projeto ou tarefa), se houver. */
+function useScreenProject(projects: Project[]): Project | null {
+  const params = useParams({ strict: false }) as { projectId?: string; taskId?: string };
+  const task = useTask(params.taskId ?? "").data;
+  if (params.projectId) return projects.find((p) => p.id === params.projectId) ?? null;
+  if (task) return projectOf(task.cwd, projects);
+  return null;
+}
+
+/**
+ * Chat de ajuda flutuante. Cada conversa é uma tarefa `chat` do preset "Assistente code-index"
+ * (criado na primeira pergunta se não existir). Sem projeto, roda na pasta própria do assistente e
+ * responde só pelo code-index; com projeto, também lê os arquivos dele. A conversa aberta e o
+ * tamanho do painel ficam guardados.
+ */
+export function HelpPanel({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const projects = useProjects().data ?? [];
+  const [chatId, setChatId] = usePersistentState<string | null>("av.help.chat", null);
+  const [saved, setSaved] = usePersistentState<Size>("av.layout.help", DEFAULT_SIZE, 300);
+  const size = clampSize(saved);
+  const chat = useTask(chatId ?? "");
+  const conversation = chatId && chat.data ? chat.data : null;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <section
+      aria-label={t("help.title")}
+      style={{ width: size.w, height: size.h }}
+      className="border-line bg-bg fixed right-4 bottom-18 z-40 flex max-h-[calc(100dvh-6rem)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border shadow-xl"
+    >
+      <ResizeGrip size={size} onResize={setSaved} />
+      <header className="border-line flex items-center gap-2 border-b py-2 ps-5 pe-3">
+        <span className="bg-primary/15 text-primary rounded-pill flex size-7 shrink-0 items-center justify-center">
+          <BotMessageSquareIcon aria-hidden className="size-4" />
+        </span>
+        <div className="flex min-w-0 flex-col">
+          <h2 className="text-sm font-medium">{t("help.title")}</h2>
+          <p className="text-muted-fg truncate text-xs">{t("help.subtitle")}</p>
+        </div>
+        <div className="ms-auto flex items-center">
+          {conversation && (
+            <Button className={ghost} aria-label={t("help.newConversation")} title={t("help.newConversation")} onClick={() => setChatId(null)}>
+              <PlusIcon aria-hidden className="size-4" />
+            </Button>
+          )}
+          <Button className={ghost} aria-label={t("help.close")} title={t("help.close")} onClick={onClose}>
+            <XIcon aria-hidden className="size-4" />
+          </Button>
+        </div>
+      </header>
+      <div className="min-h-0 flex-1">
+        {conversation
+          ? <ChatView task={conversation} compact />
+          : <NewQuestion projects={projects} onStarted={setChatId} />}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Alça no canto superior esquerdo: o painel fica preso no canto inferior direito, então arrastar para
+ * cima e para a esquerda aumenta. Setas mudam de 32 em 32 px; duplo clique volta ao tamanho padrão.
+ */
+function ResizeGrip({ size, onResize }: { size: Size; onResize: (size: Size) => void }) {
+  const { t } = useTranslation();
+  const drag = useRef<{ x: number; y: number; size: Size } | null>(null);
+  const resize = (next: Size) => onResize(clampSize({
+    w: Math.min(next.w, window.innerWidth - 32),
+    h: Math.min(next.h, window.innerHeight - 96),
+  }));
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, size };
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const start = drag.current;
+    if (!start) return;
+    resize({ w: start.size.w + (start.x - e.clientX), h: start.size.h + (start.y - e.clientY) });
+  };
+  const onPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    drag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    const delta = { ArrowLeft: [STEP, 0], ArrowRight: [-STEP, 0], ArrowUp: [0, STEP], ArrowDown: [0, -STEP] }[e.key];
+    if (!delta) return;
+    e.preventDefault();
+    resize({ w: size.w + delta[0], h: size.h + delta[1] });
+  };
+
+  return (
+    <button
+      type="button"
+      aria-label={t("help.resize")}
+      title={t("help.resizeHint")}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onKeyDown={onKeyDown}
+      onDoubleClick={() => onResize(DEFAULT_SIZE)}
+      className="group focus-visible:outline-primary absolute top-0 left-0 z-10 size-4 cursor-nwse-resize touch-none rounded-tl-lg focus-visible:outline-2"
+    >
+      <span aria-hidden className="border-muted-fg/60 group-hover:border-primary absolute top-1 left-1 size-2 border-t-2 border-l-2" />
+    </button>
+  );
+}
+
+function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: (taskId: string) => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const submit = useSubmitTask();
+  const screen = useScreenProject(projects);
+  // A escolha feita aqui vale para as próximas conversas; sem escolha, sugere o projeto da tela.
+  const [stored, setStored] = usePersistentState<string | null>("av.help.project", null);
+  const choice = stored ?? screen?.id ?? NONE;
+  const project = choice === NONE ? null : (projects.find((p) => p.id === choice) ?? null);
+  const [question, setQuestion] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const connection = useQuery({ queryKey: keys.codeIndexSettings, queryFn: api.codeIndex, staleTime: 60_000 }).data;
+  const indexReady = connection ? connection.settings.enabled && !connection.connection.problem : true;
+  // Sem projeto e sem índice, o assistente não teria de onde tirar a resposta.
+  const nothingToRead = !project && !indexReady;
+  const canSend = !nothingToRead && question.trim() !== "" && !submit.isPending;
+  const suggestions = project
+    ? [t("help.suggestion.where"), t("help.suggestion.project", { project: project.name }), t("help.suggestion.who", { project: project.name })]
+    : [t("help.suggestion.where"), t("help.suggestion.repo"), t("help.suggestion.lib")];
+
+  const send = async (text: string) => {
+    if (nothingToRead || !text.trim() || submit.isPending) return;
+    setError(null);
+    try {
+      const { preset, cwd } = await api.codeIndexAssistant();
+      void qc.invalidateQueries({ queryKey: keys.presets });
+      const task = await submit.mutateAsync({
+        agent: preset.agent,
+        model: preset.model,
+        effort: preset.effort,
+        autonomy: preset.autonomy,
+        preset_id: preset.id,
+        chat: true,
+        cwd: project?.path ?? cwd,
+        prompt: text.trim(),
+      });
+      onStarted(task.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <form
+      aria-label={t("help.ask")}
+      className="flex h-full flex-col gap-3 overflow-y-auto p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send(question);
+      }}
+    >
+      <div className="flex flex-col gap-2 text-sm">
+        <p>{t("help.greeting")}</p>
+        {!indexReady && (
+          <div className="bg-queued/10 text-queued flex items-start gap-2 rounded-md p-2 text-xs">
+            <p className="flex-1">{project ? t("help.noIndex") : t("help.noIndexNoProject")}</p>
+            <Button className="h-auto shrink-0 px-2 py-1 text-xs" onClick={() => runCommand("settings")}>
+              <SettingsIcon aria-hidden className="size-3.5" /> {t("help.configure")}
+            </Button>
+          </div>
+        )}
+      </div>
+      <ul aria-label={t("help.suggestions")} className="flex flex-col gap-1.5">
+        {suggestions.map((text) => (
+          <li key={text}>
+            <button
+              type="button"
+              disabled={nothingToRead || submit.isPending}
+              onClick={() => void send(text)}
+              className="border-line hover:bg-muted w-full rounded-md border px-3 py-2 text-start text-sm disabled:opacity-50"
+            >
+              {text}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-auto flex flex-col gap-2">
+        <Field invalid={error != null}>
+          <FieldLabel className="sr-only">{t("help.question")}</FieldLabel>
+          <Textarea
+            autoResize
+            submitShortcut="enter"
+            value={question}
+            onValueChange={setQuestion}
+            placeholder={t("help.placeholder")}
+            className="max-h-40 min-h-16 w-full"
+          />
+          {error && <FieldError match>{error}</FieldError>}
+        </Field>
+        <div className="flex items-center gap-2">
+          <Select
+            value={choice}
+            onValueChange={(value) => typeof value === "string" && setStored(value)}
+            items={[{ value: NONE, label: t("help.noProject") }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+          >
+            <SelectTrigger aria-label={t("help.context")} title={t("help.contextHint")} className="h-8 min-w-0 flex-1 justify-between text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>{t("help.noProject")}</SelectItem>
+              {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Button type="submit" disabled={!canSend} className="bg-primary text-primary-fg border-primary h-8">
+            <SendIcon aria-hidden /> {submit.isPending ? t("help.sending") : t("help.send")}
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+}

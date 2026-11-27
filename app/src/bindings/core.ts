@@ -529,12 +529,16 @@ isolated: boolean, instructions: string,
 /**
  * Presets que este pode chamar. Vazio: não delega.
  */
-delegates_to: Array<string>, max_cost_usd: number | null, created_at: string, updated_at: string, };
+delegates_to: Array<string>, max_cost_usd: number | null, 
+/**
+ * As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
+ */
+code_index: boolean, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -806,6 +810,11 @@ timeout_secs?: number | null,
  */
 chat?: boolean, 
 /**
+ * Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
+ * Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
+ */
+code_index?: boolean, 
+/**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
@@ -952,6 +961,11 @@ timeout_secs?: number | null,
  * peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
  */
 chat?: boolean, 
+/**
+ * Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
+ * Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
+ */
+code_index?: boolean, 
 /**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.

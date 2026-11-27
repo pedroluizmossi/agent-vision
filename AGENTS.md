@@ -80,7 +80,9 @@ não pode ser quebrado.
   `manager_error`). Rota nova vai no arquivo do assunto; as camadas (`guard`, CORS) são aplicadas no
   `router()` depois dos `merge`, então valem para todas.
 - `mcp.rs`: servidor MCP (Streamable HTTP sem sessão) em `/mcp/{id da tarefa}`, só JSON-RPC por
-  POST. O id no caminho identifica quem delega. `serve` liga a orquestração com
+  POST. O id no caminho identifica quem chama. Cada tarefa vê as ferramentas de orquestração se
+  `Manager::can_delegate` e as do code-index se `Manager::uses_code_index` (preset com `code_index`,
+  menos Oh My Pi); a checagem vale também no `tools/call`. `serve` liga a orquestração com
   `Manager::enable_orchestration`, e `adapters.rs` injeta o endpoint em cada CLI
   (`Turn.orchestration`): `--mcp-config` no Claude, `-c mcp_servers.agent_vision.*` no Codex e
   `--extension` + `AV_MCP_URL` no Oh My Pi, que não aceita servidor MCP por execução.
@@ -90,6 +92,12 @@ não pode ser quebrado.
   na transição para um estado final, faz o POST (reqwest). Configuração na tabela `settings`
   (`Manager::load_setting`/`save_setting`, chave `webhook`); o core continua sem rede. A configuração
   filtra por `projects` e `labels`.
+- `code_index.rs`: integração com o code-index (outro projeto, servidor próprio). Login do
+  `code-index login` (env ou `credentials.toml`), sem guardar token; configuração na tabela `settings`
+  (chave `code_index`). `GET /api/projects/{id}/code-index` junta cartão, arquivos centrais, docs,
+  dependências e vulnerabilidades (cache de 5 min; projeto local dos dependentes e distância do HEAD
+  calculados a cada pedido), e o `CodeIndex` repassa as ferramentas do MCP do code-index para o
+  `mcp.rs`. O conteúdo do índice não é confiável: só campos conhecidos, com tamanho limitado.
 - `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
   `/api/projects/{id}/integrations` e `/work-items`. `GET /api/system/tools` usa `Integrations::check`
   (versão, conta e extensão do `az`, rodando as CLIs).
@@ -147,6 +155,11 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   estado do formulário fica no hook `useDelegateForm` (reducer), e as regras puras (montar o
   `TaskSpecInput`, presets, agenda, comparação) em `lib/delegate-form.ts`, com testes.
 - Markdown com Streamdown e código com Shiki (`lib/highlighter.tsx`).
+- code-index: `components/ProjectCodeIndex.tsx` (seção da visão do projeto, com
+  `DelegateDependentsDialog`), `CodeIndexSettings.tsx` (Configurações → Integrações) e o botão de ajuda
+  `HelpBot.tsx` (montado no `router.tsx`, carrega `HelpPanel.tsx` sob demanda; conversa aberta, projeto
+  escolhido e tamanho do painel em `av.help.chat`, `av.help.project` e `av.layout.help`). Prompts e hook em
+  `lib/code-index.ts`. O chat de uma tarefa (`ChatView.tsx`) é o mesmo do painel inferior e do bot.
 - Comunicação entre agents: hooks em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore
   de tarefas muda e ao reindexar sessões) e a aba em `components/CommsPanel.tsx`.
 
@@ -192,7 +205,8 @@ Um agent novo passa por todas as camadas:
     por triggers em `tasks`/`events` e preenchido no `open` quando a tabela nasce (`init_search`).
   - `templates(id, name UNIQUE NOCASE, data)`: modelos de tarefa (`TaskTemplate` em JSON), CRUD e
     `run_template` no `Manager`.
-  - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps).
+  - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps;
+    `webhook`; `code_index`).
   - `session_files(agent, id, ...)`, `session_usage(agent, id, hour, model, ...)` e
     `session_tools(agent, id, hour, tool, calls)`: índice das sessões locais das CLIs (`session_stats.rs`);
     dá para apagar as três, o indexador refaz (o `open` apaga as duas primeiras quando cria `session_tools`).

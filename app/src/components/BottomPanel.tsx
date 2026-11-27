@@ -1,10 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowDownIcon,
-  ArrowUpRightIcon,
   ChevronDownIcon,
   Maximize2Icon,
   MessageSquareIcon,
@@ -12,22 +10,12 @@ import {
   PlusIcon,
   RotateCcwIcon,
   SendIcon,
-  SquareIcon,
-  SquareKanbanIcon,
   SquareTerminalIcon,
   XIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
-import {
-  ScrollArea,
-  ScrollAreaContent,
-  ScrollAreaScrollbar,
-  ScrollAreaScrollToEnd,
-  ScrollAreaThumb,
-  ScrollAreaViewport,
-} from "@ui-sdk/react/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
@@ -36,24 +24,12 @@ import { AGENT_LABEL, api, isTerminal, type AgentKind, type Autonomy, type Task 
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { panel, usePanel, type PanelTab } from "@/lib/bottom-panel";
 import { cx } from "@/lib/cx";
-import {
-  useAgents,
-  useCancelTask,
-  useChats,
-  usePromoteChat,
-  useProjects,
-  useSubmitTask,
-  useTask,
-  useTaskEvents,
-} from "@/lib/daemon";
-import { basename, cost } from "@/lib/format";
+import { useAgents, useChats, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { basename } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
-import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { terminalsQuery } from "@/lib/terminals";
-import { AgentChip } from "./StatusBadge";
-import { Composer } from "./TaskView";
+import { ChatView } from "./ChatView";
 import { TerminalScreen } from "./TerminalView";
-import { Transcript } from "./Transcript";
 
 const AUTONOMIES: Autonomy[] = ["read_only", "edit", "full"];
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -437,84 +413,4 @@ function ChatConversation({ taskId }: { taskId: string }) {
     );
   }
   return <ChatView task={task.data} />;
-}
-
-function ChatView({ task }: { task: Task }) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const events = useTaskEvents(task.id).data ?? [];
-  const chat = useTaskChat(task, events);
-  const cancel = useCancelTask();
-  const promote = usePromoteChat();
-  const [message, setMessage] = useState("");
-  const running = !isTerminal(task.status);
-  const errorKey = taskChatErrorKey(chat.error);
-  const spent = cost(task.cost_usd);
-
-  return (
-    <div className="grid h-full min-h-0 grid-rows-[max-content_minmax(0,1fr)_max-content]">
-      <div className="border-line text-muted-fg flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-xs">
-        <AgentChip agent={task.agent} />
-        <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>
-        <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>
-        {spent && <span className="tabular-nums">{spent}</span>}
-        <div className="ms-auto flex items-center gap-1">
-          {running && (
-            <Button className={cx(ghost, "text-failed text-xs")} onClick={() => cancel.mutate(task.id)}>
-              <SquareIcon aria-hidden className="size-3.5" /> {t("panel.stop")}
-            </Button>
-          )}
-          {task.chat ? (
-            <Button
-              className={cx(ghost, "text-xs")}
-              disabled={promote.isPending}
-              title={t("panel.promoteHint")}
-              onClick={() =>
-                promote
-                  .mutateAsync(task.id)
-                  .then(() => toast.success(t("panel.promoted")))
-                  .catch((e: Error) => toast.error(t("panel.promoteError"), { description: e.message }))
-              }
-            >
-              <SquareKanbanIcon aria-hidden className="size-3.5" /> {t("panel.promote")}
-            </Button>
-          ) : (
-            <span>{t("panel.onBoard")}</span>
-          )}
-          <Button
-            className={cx(ghost, "text-xs")}
-            onClick={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}
-          >
-            <ArrowUpRightIcon aria-hidden className="size-3.5" /> {t("panel.openFull")}
-          </Button>
-        </div>
-      </div>
-      <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
-        <ScrollAreaViewport className="h-full overscroll-y-contain">
-          <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-3">
-            <Transcript messages={chat.messages} running={running} showTechnical={false} />
-          </ScrollAreaContent>
-        </ScrollAreaViewport>
-        <ScrollAreaScrollbar>
-          <ScrollAreaThumb />
-        </ScrollAreaScrollbar>
-        <ScrollAreaScrollToEnd
-          aria-label={t("task.scrollToEnd")}
-          className="bg-bg absolute right-6 bottom-3 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0"
-        >
-          <ArrowDownIcon aria-hidden />
-        </ScrollAreaScrollToEnd>
-      </ScrollArea>
-      <Composer
-        text={message}
-        setText={setMessage}
-        inputRef={null}
-        disabled={running}
-        canContinue={task.session_id != null || running}
-        closed={false}
-        onSend={(text) => chat.sendMessage(text)}
-        error={errorKey ? t(errorKey) : (chat.error?.message ?? null)}
-      />
-    </div>
-  );
 }
