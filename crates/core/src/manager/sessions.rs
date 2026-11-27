@@ -79,9 +79,10 @@ impl Manager {
         }
     }
 
-    /// Sessões com o arquivo mexido nos últimos `minutes` minutos, com o último modelo, o começo e as
-    /// últimas linhas da conversa (lidas do fim do arquivo, só nos projetos cadastrados). Faz I/O de
-    /// disco: no daemon, chame por `blocking`.
+    /// Sessões com o arquivo mexido nos últimos `minutes` minutos (ou com uma filha mexida nesse tempo),
+    /// com o último modelo, o começo e as últimas linhas da conversa (lidas do fim do arquivo, só nos
+    /// projetos cadastrados), e o mesmo para as filhas da janela. Faz I/O de disco: no daemon, chame
+    /// por `blocking`.
     pub fn active_sessions(&self, minutes: u32) -> Result<Vec<crate::session_stats::ActiveSession>> {
         let since = Utc::now() - chrono::Duration::minutes(minutes.clamp(1, 24 * 60).into());
         let mut sessions = self.inner.store.recent_session_files(since.timestamp())?;
@@ -100,6 +101,16 @@ impl Manager {
                 session.cwd.as_deref(),
                 &projects,
             );
+            for child in &mut session.children {
+                let Some(path) = child.path.as_deref() else { continue };
+                child.recent = crate::sessions::recent_lines(
+                    std::path::Path::new(path),
+                    session.agent,
+                    &child.id,
+                    child.cwd.as_deref(),
+                    &projects,
+                );
+            }
         }
         Ok(sessions)
     }

@@ -31,6 +31,7 @@ beforeEach(() => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "services").mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -75,5 +76,30 @@ test("com o daemon embutido e tarefas rodando, pergunta antes de fechar", async 
 
   handler!({ payload: { embedded: true } });
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Fechar mesmo assim" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("confirm_close"));
+});
+
+test("com o daemon embutido, conta os serviços com processo", async () => {
+  vi.spyOn(api, "taskCounts").mockResolvedValue(counts(0));
+  const base = {
+    project_id: "p1", command: "pnpm dev", cwd: "", env: {}, created_at: "", updated_at: "", exit_code: null, port: null,
+  };
+  vi.mocked(api.services).mockResolvedValue([
+    { ...base, id: "s1", name: "API", status: "running", pid: 1, started_at: "2026-11-27T10:00:00Z" },
+    { ...base, id: "s2", name: "Front", status: "stopping", pid: 2, started_at: "2026-11-27T10:00:00Z" },
+    { ...base, id: "s3", name: "Worker", status: "exited", pid: null, started_at: "2026-11-27T10:00:00Z" },
+    // `ready` (saúde respondendo) também tem processo.
+    { ...base, id: "s4", name: "Pedidos", status: "ready", pid: 4, port: 8080, started_at: "2026-11-27T10:00:00Z" },
+  ]);
+  renderApp();
+  await waitFor(() => expect(handler).not.toBeNull());
+  handler!({ payload: { embedded: true } });
+  const dialog = await screen.findByRole("alertdialog", { name: "Fechar o agent-vision?" });
+  expect(within(dialog).getByText(/3 serviços estão rodando/)).toBeTruthy();
+
+  // Daemon de fora: os serviços seguem rodando nele.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  handler!({ payload: { embedded: false } });
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("confirm_close"));
 });

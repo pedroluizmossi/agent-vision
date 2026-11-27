@@ -34,6 +34,7 @@ import { useAgentVersion, useAgents, useHealth, useIntegrationSettings, useSaveI
 import { IntegrationsSettings } from "./IntegrationsSettings";
 import { TerminalEffectsField } from "./TerminalEffectsField";
 import { bytes, cost, count, dateTime, money } from "@/lib/format";
+import { useResourceUsage, usageParts } from "@/lib/services";
 import { cx } from "@/lib/cx";
 import { notifyTest } from "@/lib/notify";
 import { timeoutLabel } from "@/lib/timeout";
@@ -300,6 +301,27 @@ export function SettingsDialog({
                 code={draft.terminalShaderCode}
                 onEffectsChange={(effects) => set("terminalEffects", effects)}
                 onCodeChange={(code) => set("terminalShaderCode", code)}
+              />
+              <Choice
+                label={t("settings.serviceLogColors")}
+                description={t("settings.serviceLogColorsDescription")}
+                value={draft.serviceLogColors ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("serviceLogColors", v === "on")}
+              />
+              <Choice
+                label={t("settings.serviceLogCompact")}
+                description={t("settings.serviceLogCompactDescription")}
+                value={draft.serviceLogCompact ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("serviceLogCompact", v === "on")}
+              />
+              <Choice
+                label={t("settings.serviceUsage")}
+                description={t("settings.serviceUsageDescription")}
+                value={draft.serviceUsage ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("serviceUsage", v === "on")}
               />
               <Choice
                 label={t("settings.reduceMotion")}
@@ -683,6 +705,7 @@ function SystemPanel({ active }: { active: boolean }) {
   const { t } = useTranslation();
   const system = useSystem(active);
   const health = useHealth(active).data;
+  const usage = usageParts(t, useResourceUsage(active).data?.daemon);
   const agents = useAgents().data ?? [];
   const info = system.data;
   const offline = system.isError;
@@ -719,6 +742,7 @@ function SystemPanel({ active }: { active: boolean }) {
                   {t("settings.system.activeTasksValue", { running: health.tasks.running, queued: health.tasks.queued })}
                 </Row>
               )}
+              {usage.length > 0 && <Row label={t("settings.system.usage")}>{usage.join(" · ")}</Row>}
               {health?.db_bytes != null && <Row label={t("settings.system.dbSize")}>{bytes(health.db_bytes)}</Row>}
               {health?.subscribers != null && <Row label={t("settings.system.subscribers")}>{health.subscribers}</Row>}
               {health?.bus_lagged != null && (
@@ -775,6 +799,27 @@ function SystemPanel({ active }: { active: boolean }) {
                 {info.session_watch_secs > 0
                   ? t("settings.system.sessionScanEvery", { count: info.session_watch_secs })
                   : t("settings.system.off")}
+              </Row>
+            )}
+            {info.service_stop_secs != null && (
+              <Row label={t("settings.system.serviceStop")}>
+                {t("settings.system.serviceStopSeconds", { count: info.service_stop_secs })}
+              </Row>
+            )}
+            {info.service_health_secs != null && (
+              <Row label={t("settings.system.serviceHealth")}>
+                {t("settings.system.sessionScanEvery", { count: info.service_health_secs })}
+              </Row>
+            )}
+            {info.jdk_dirs != null && (
+              <Row label={t("settings.system.jdkDirs")}>
+                {info.jdk_dirs.length > 0 ? (
+                  <span className="flex flex-col font-mono text-xs">
+                    {info.jdk_dirs.map((dir) => <span key={dir} className="break-all">{dir}</span>)}
+                  </span>
+                ) : (
+                  t("settings.system.jdkDirsDefault")
+                )}
               </Row>
             )}
             {limits.github_status_secs != null && (

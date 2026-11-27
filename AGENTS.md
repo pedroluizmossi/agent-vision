@@ -46,6 +46,17 @@ não pode ser quebrado.
   `manager/mod.rs`. **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`):
   editar um preset nunca muda tarefas existentes. Campos do usuário (`pinned`, `notes`, `labels`,
   `chat`) são relidos do banco pelo `Runner::save`; um campo novo desse tipo precisa do mesmo cuidado.
+- `service_profiles/`: perfis de linguagem dos serviços (`LanguageProfile`; `spring.rs`, Java/Spring Boot, e
+  `java.rs`, Java/Maven sem Spring Boot, que pula os módulos do Spring para não repetir sugestão; `jdk.rs` acha os
+  JDKs instalados pelo arquivo `release`, sem executar nada, em lugares fixos e em `AV_JDK_DIRS`, e chega aos
+  perfis pelo `SuggestContext`, que os testes montam com pastas temporárias):
+  sugestões a partir dos arquivos de build, marcas de porta no log (`LogScanner`), padrão de stack trace (com os
+  prefixos de biblioteca), formatos das linhas de log (`log_lines`, regex no dialeto do JavaScript que só o app
+  aplica; o teste do core confere que `app/src/lib/log-format.test.ts` usa os mesmos textos) e onde
+  achar o arquivo de um símbolo (`resolve_source`), e a validação da URL de saúde (`local_health_url`, só host
+  local). O núcleo dos serviços não sabe de linguagem: um perfil novo é um arquivo ao lado, listado em `PROFILES`.
+  O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
+  Uma sugestão pode trazer preparação (`ServicePrepare`) e aviso (`SuggestionWarning`, traduzido no app pelo `kind`).
 - `orchestration.rs`: ferramentas de delegação entre agents. A tabela `TOOLS` é a fonte única do JSON
   Schema do MCP e da extensão do Oh My Pi (`omp_extension.ts`). Uma tarefa só alcança as próprias
   subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
@@ -74,7 +85,7 @@ não pode ser quebrado.
   `AV_ALLOWED_ORIGINS`) e a segurança: só `127.0.0.1`, `Host` local (contra DNS rebinding) e
   `Origin` numa lista permitida (Vite dev em `:1420` e Tauri). Não afrouxe essas checagens: o
   daemon executa processos com acesso ao disco.
-- `routes/`: handlers por assunto (`tasks`, `projects`, `sessions`, `stats`, `presets`, `settings`,
+- `routes/`: handlers por assunto (`tasks`, `projects`, `services`, `sessions`, `stats`, `presets`, `settings`,
   `system`, `terminals`, `ws`), cada um com `pub(crate) fn routes() -> Router<AppState>` e as structs de
   query/body que só ele usa; `routes/mod.rs` tem os helpers comuns (`blocking`, `respond`, `error`,
   `manager_error`). Rota nova vai no arquivo do assunto; as camadas (`guard`, CORS) são aplicadas no
@@ -101,6 +112,21 @@ não pode ser quebrado.
 - `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
   `/api/projects/{id}/integrations` e `/work-items`. `GET /api/system/tools` usa `Integrations::check`
   (versão, conta e extensão do `az`, rodando as CLIs).
+- `service.rs` + `routes/services.rs`: execução dos serviços (janela Serviços; configuração em
+  `manager/services.rs`, estado só na memória). Usa o `Pty` de `terminal.rs` (com observador da saída, que acha a
+  porta pelo `LogScanner` do core), roda `$SHELL -lc` (com preparação, `/bin/sh -c PREPARE_SCRIPT`, roteiro fixo
+  que recebe os comandos como argumentos e marca o fim da preparação com uma sequência OSC de código aleatório:
+  `preparing` → `starting`) e para pelo grupo de processos (`SIGTERM`, `SIGKILL` depois
+  de `AV_SERVICE_STOP_SECS`). Saúde: com `health_url`, consulta a cada `AV_SERVICE_HEALTH_SECS` (`running` ↔
+  `ready`), só host local, conferido de novo antes de cada consulta, sem redirecionamento nem proxy. As rotas
+  também expõem os perfis de linguagem (sugestões, padrões de stack trace e `resolve-source`, que confere o
+  caminho com as regras de `files.rs`). Regras no `//!`.
+- `usage.rs`: memória (RSS) e CPU do daemon e dos serviços (soma do grupo de processos, PGID = PID do
+  serviço) para `GET /api/usage`. Mede só no pedido (sem laço em segundo plano), com cache de 2 s e a
+  amostra anterior guardada por PID para a CPU. Linux lê `/proc/<pid>/stat`; macOS roda `/bin/ps` com
+  argumentos fixos (a análise fica numa função pura testada em qualquer plataforma). No app, o hook
+  `useResourceUsage` (`lib/services.ts`) só pede enquanto a janela Serviços, o mural com serviços ou a aba
+  Sistema estão montados, e a preferência `serviceUsage` desliga o pedido da janela e do mural.
 - `terminal.rs`: PTY (`portable-pty`) com um shell solto (`TerminalSpec.agent` vazio: `$SHELL -l`, só em
   pastas que `known_dir` aceita: projetos e worktrees) ou a TUI interativa do agent, retomando a sessão
   (`claude --resume`, `codex resume`, `omp --resume`). Mantém scrollback para reconectar.
@@ -145,6 +171,21 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   montado no `router.tsx`. **A tela atual (`<Outlet />`) nunca muda de lugar na árvore**: janelas entram e saem
   como painéis irmãos, e a tela cheia esconde o `main` sem desmontá-lo. Janela nova: spec em `TOOL_WINDOWS`,
   ícone e ação em `TOOL_WINDOW_UI`, ação de alternar em `lib/app-actions.ts` e conteúdo no `router.tsx`.
+- Janela Serviços (`services`): `components/ServicesPanel.tsx` (carregado com `lazy`, puxa o xterm), com a lista por
+  projeto e o log do escolhido em `ThemedTerminalScreen` (o `TerminalScreen` aceita `url`/`queryKey` para falar com
+  `/api/services/{id}/ws`, mesmo protocolo dos terminais; a chave `runKey` muda a cada execução e reconecta),
+  `ServiceDialog.tsx` (criar/editar, com `ServiceSuggestions`) e hooks em `lib/services.ts` (`services_changed` só
+  invalida o cache; as sugestões têm chave própria; a primeira sugestão já preenche o diálogo, só nos campos que o
+  usuário não editou; colar variáveis em `lib/env-paste.ts`). Ações `services.start|stop|restart|prepare|find|compact` no escopo
+  `tool:services`, tratadas pelo painel. O log usa os extras do `TerminalScreen` (`links`, `onTerminal`,
+  `searchable`, `transform`): `lib/log-format.ts` (`LogFormatter`) colore e compacta as linhas entre o WebSocket e
+  o xterm, com os padrões dos perfis e as preferências `serviceLogColors`/`serviceLogCompact` (mudar uma refaz a tela
+  pela chave e reconecta; ação `services.compact`); sem `transform`, o `TerminalScreen` escreve os bytes direto. O
+  stack trace vira link por `lib/stack-trace.ts` (padrões vindos de `GET /api/service-profiles`) e abre
+  o arquivo com `openProjectFile` (`lib/task-workspace.tsx`, aba com `goto`) na visão do projeto, que tem o editor de
+  arquivos; a busca carrega `@xterm/addon-search` sob demanda. A porta abre pelo `openExternal`
+  (`open_url` aceita `http://` só em host local). O `CloseGuard` conta os serviços com
+  processo do daemon embutido, e o `main.rs` do Tauri desliga o `serve` embutido no `RunEvent::Exit`.
 - Painel inferior (a janela `console`): `components/BottomPanel.tsx` (carregado com `lazy`, puxa o xterm); abas em
   `lib/bottom-panel.ts` (`av.layout.panel`), aberto e tela cheia vêm de `toolWindows`. Chats usam
   `useChats`/`usePromoteChat`; `upsertTask` tira os chats da lista e `matchesBoard` do quadro.
@@ -179,16 +220,25 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   mesma; conversa aberta, projeto escolhido e tamanho flutuante em `av.help.chat`, `av.help.project` e
   `av.layout.help`). Prompts e hook em `lib/code-index.ts`. O chat de uma tarefa (`ChatView.tsx`) é o mesmo do
   painel inferior e da ajuda.
+- Mural ao vivo (`components/LiveWall.tsx`): tarefas ativas, sessões locais e os serviços com processo, estes numa
+  faixa própria. O cartão de serviço lê o WebSocket de log do serviço sem xterm (`lib/service-live.ts`:
+  `appendTail` vira o fluxo em entradas com nível, logger e mensagem, usando os formatos dos perfis de
+  `lib/log-format.ts`, e recolhe o stack trace na entrada anterior). O modo foco é estado da tela, não da rota.
+  `selectService` (`lib/services.ts`) escolhe o serviço na janela Serviços a partir de outra tela.
+  Ajudantes ficam dentro do cartão do pai (`HelperStrip`, e `HelperColumn` no foco): subagents de uma sessão vêm
+  em `ActiveSession.children` (`Store::recent_session_files` agrupa as sessões filhas pela raiz) e subtarefas saem
+  de `parent_id` nas tarefas já carregadas. Não crie cartão solto para ajudante, a não ser pela opção do usuário.
 - Comunicação entre agents: hooks em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore
   de tarefas muda e ao reindexar sessões) e a aba em `components/CommsPanel.tsx`.
 
 ### `app/src-tauri`
 
-- `main.rs`: usa um daemon já rodando ou sobe um embutido, registra `tauri-plugin-dialog`
+- `main.rs`: usa um daemon já rodando ou sobe um embutido (no `RunEvent::Exit` manda o sinal de desligar do `serve`,
+  que para os serviços, e espera até `AV_SERVICE_STOP_SECS` + 5 s), registra `tauri-plugin-dialog`
   (seletor de pasta) e `tauri-plugin-notification` (que substitui `window.Notification`, usado
   por `app/src/lib/notify.ts`) e, no Linux, `webkit_render_defaults` define `__NV_DISABLE_EXPLICIT_SYNC=1` com driver NVIDIA (mantém o
   DMA-BUF e a taxa do monitor) ou `WEBKIT_DISABLE_DMABUF_RENDERER=1` nos outros.
-- `links.rs`: comando `open_url`, que abre links `https://` no navegador do sistema
+- `links.rs`: comando `open_url`, que abre links `https://` (e `http://` só em host local, a porta de um serviço) no navegador do sistema
   (`app/src/lib/links.ts`).
 
 ## Adicionar ou mudar um agent
@@ -225,6 +275,8 @@ Um agent novo passa por todas as camadas:
     por triggers em `tasks`/`events` e preenchido no `open` quando a tabela nasce (`init_search`).
   - `templates(id, name UNIQUE NOCASE, data)`: modelos de tarefa (`TaskTemplate` em JSON), CRUD e
     `run_template` no `Manager`.
+  - `services(id, project_id, name NOCASE, data)`: configurações da janela Serviços (`ServiceConfig` em
+    JSON), nome único por projeto; `delete_project` apaga as do projeto.
   - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps;
     `webhook`; `code_index`).
   - `session_files(agent, id, ...)`, `session_usage(agent, id, hour, model, ...)` e

@@ -7,7 +7,7 @@ import { useActionCatalog, type ActionCategory, type ActionDef } from "@/lib/act
 import { bindingsFor, chordOf, findConflicts, isModified, keysOf, type Chord, type Keymap } from "@/lib/keymap";
 import { BindingList } from "./ActionKeys";
 
-const CATEGORIES: ActionCategory[] = ["go", "view", "window", "tasks", "help", "board"];
+const CATEGORIES: ActionCategory[] = ["go", "view", "window", "tasks", "services", "help", "board"];
 const SECOND_KEY_WAIT = 1000;
 
 /**

@@ -454,9 +454,40 @@ pub struct ActiveSession {
     /// Tarefa do av dona da sessão ([`crate::Store::session_task_ids`]).
     #[serde(default)]
     pub task_id: Option<String>,
+    /// Sessões filhas (subagentes, teammates, workers, de qualquer nível) mexidas na mesma janela, da
+    /// mais recente para a mais antiga, no máximo [`ACTIVE_CHILDREN`]. Uma filha ativa mantém a mãe na
+    /// lista mesmo com o arquivo da mãe parado.
+    #[serde(default)]
+    pub children: Vec<ActiveChild>,
     /// Arquivo da sessão, para ler as últimas linhas; não sai na API.
     #[serde(skip)]
     pub path: Option<String>,
+}
+
+/// Quantas sessões filhas uma sessão ativa lista.
+pub const ACTIVE_CHILDREN: usize = 12;
+
+/// Sessão filha de uma sessão ativa (mesmo agent da mãe).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ActiveChild {
+    pub id: String,
+    pub title: Option<String>,
+    pub last_event_at: DateTime<Utc>,
+    /// Último modelo usado pela filha (pelo índice).
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Primeiro evento da filha (pelo índice).
+    #[serde(default)]
+    pub started_at: Option<DateTime<Utc>>,
+    /// Últimas linhas da conversa da filha, como em [`ActiveSession::recent`].
+    #[serde(default)]
+    pub recent: Vec<ActiveLine>,
+    /// Arquivo e pasta da filha, para ler as últimas linhas; não saem na API.
+    #[serde(skip)]
+    pub path: Option<String>,
+    #[serde(skip)]
+    pub cwd: Option<String>,
 }
 
 /// Tipo de uma linha recente de uma sessão ativa.
@@ -824,6 +855,20 @@ mod tests {
         assert_eq!(sessions, 2, "aaaa conta uma vez em cada modelo e bbbb não tem uso: {usage:?}");
         let active = store.recent_session_files(0).unwrap();
         assert!(active.iter().all(|s| s.id != "a1b2"));
+        // O subagente vem dentro da sessão que o criou, com o modelo e o título dele.
+        let pai = active.iter().find(|s| s.id == "aaaa").unwrap();
+        let [filha] = &pai.children[..] else { panic!("{:?}", pai.children) };
+        assert_eq!((filha.id.as_str(), filha.model.as_deref()), ("a1b2", Some("claude-haiku-5-5")));
+        assert!(filha.path.as_deref().is_some_and(|p| p.ends_with(".jsonl")));
+        assert!(pai.last_event_at >= filha.last_event_at);
+        assert!(active.iter().find(|s| s.id == "bbbb").unwrap().children.is_empty());
+        // Uma filha mexida na janela mantém a mãe na lista, mesmo com o arquivo da mãe parado.
+        store.set_session_mtime("aaaa", 100);
+        store.set_session_mtime("a1b2", 5000);
+        let recentes = store.recent_session_files(4000).unwrap();
+        let pai = recentes.iter().find(|s| s.id == "aaaa").expect("a mãe segue na lista pela filha");
+        assert_eq!((pai.children.len(), pai.last_event_at.timestamp()), (1, 5000));
+        assert!(store.recent_session_files(6000).unwrap().iter().all(|s| s.id != "aaaa"));
         // Modelo e começo vêm do índice (o primeiro balde de uso: a primeira resposta); o modelo é o
         // último da própria sessão, não o do subagente.
         let a = active.iter().find(|s| s.id == "aaaa").unwrap();

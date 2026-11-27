@@ -131,6 +131,12 @@ pub(crate) async fn project_save(
     run(state, Scope::Project, id, move |root| save_text(root, &query.path, body)).await
 }
 
+/// `path` (relativo a `root`) é um arquivo regular que dá para abrir pelas mesmas regras do editor:
+/// cada pasta aberta por descritor sem seguir links, nada em `.git`, o arquivo sem ser link.
+pub(crate) fn regular_file_inside(root: &Path, path: &str) -> bool {
+    parent(root, path).and_then(|(dir, name)| open_file(&dir, name)).is_ok()
+}
+
 fn read_path(root: &Path, path: &str) -> Result<Document, FileError> {
     let (dir, name) = parent(root, path)?;
     read_text(&dir, name)

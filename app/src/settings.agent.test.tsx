@@ -27,6 +27,7 @@ function setupDaemon() {
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
     { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
   ]);
+  vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -303,6 +304,11 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
     ],
     editor: { command: "code", path: null },
   });
+  const usage = vi.spyOn(api, "resourceUsage").mockResolvedValue({
+    daemon: { rss_bytes: 130_000_000, cpu_percent: 0.4 },
+    services: {},
+    sampled_at: "2026-11-24T05:10:00Z",
+  });
   const version = vi.spyOn(api, "agentVersion")
     .mockResolvedValueOnce({ version: "2.1.0 (Claude Code)" })
     .mockRejectedValue(new Error("travou"));
@@ -311,6 +317,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
   // Só consulta o daemon quando a aba abre.
   expect(system).not.toHaveBeenCalled();
+  expect(usage).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
 
   const value = async (label: string) =>
@@ -330,6 +337,7 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(await value("Clientes conectados")).toBe("2");
   expect(await value("Atualizações perdidas")).toBe("0");
   expect(await value("Tamanho do banco")).toBe("3 MB");
+  expect((await value("Memória e CPU"))?.replace(/\s/g, " ")).toBe("130 MB · CPU 0,4%");
 
   // As integrações dizem se estão instaladas, a versão e se há login.
   const list = await within(dialog).findByRole("list", { name: "Ferramentas das integrações" });
@@ -467,4 +475,38 @@ test("efeitos do terminal: o formato antigo vira lista e código grande demais v
   localStorage.setItem("av.settings", JSON.stringify({ terminalShader: "none", terminalFullBleed: "sim" }));
   expect(loadUserSettings().terminalEffects).toEqual([]);
   expect(loadUserSettings().terminalFullBleed).toBe(false);
+});
+
+test("logs dos serviços: colorir (ligado por padrão) e compacto (desligado) na aba Aparência", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Colorir os logs dos serviços" })).getByRole("radio", { name: "Desligado" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Logs dos serviços compactos" })).getByRole("radio", { name: "Ligado" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  await waitFor(() => expect(loadUserSettings()).toMatchObject({ serviceLogColors: false, serviceLogCompact: true }));
+});
+
+test("consumo dos serviços: ligado por padrão, desligado na aba Aparência e validado na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().serviceUsage).toBe(true);
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Mostrar o consumo dos serviços" })).getByRole("radio", { name: "Desligado" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  await waitFor(() => expect(loadUserSettings().serviceUsage).toBe(false));
+  localStorage.setItem("av.settings", JSON.stringify({ serviceUsage: "não" }));
+  expect(loadUserSettings().serviceUsage).toBe(true);
+});
+
+test("logs dos serviços: valor inválido guardado volta ao padrão", () => {
+  localStorage.setItem("av.settings", JSON.stringify({ serviceLogColors: "sim", serviceLogCompact: 1 }));
+  expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });
 });

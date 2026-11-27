@@ -102,7 +102,7 @@ async fn close_terminal(State(s): State<AppState>, Path(id): Path<Uuid>) -> Resp
 
 async fn terminal_ws(State(s): State<AppState>, Path(id): Path<Uuid>, ws: WebSocketUpgrade) -> Response {
     match s.terminals.get(id) {
-        Some(term) => ws.on_upgrade(move |socket| pipe_terminal(socket, term)),
+        Some(term) => ws.on_upgrade(move |socket| pipe_pty(socket, term.pty())),
         None => error(StatusCode::NOT_FOUND, "terminal não encontrado"),
     }
 }
@@ -116,7 +116,8 @@ enum TerminalControl {
 /// Binário nos dois sentidos é o fluxo do PTY. Texto é controle:
 /// o cliente manda `{"type":"resize"}`; o daemon avisa `{"type":"exit","code":N}`.
 /// Se o cliente ficar para trás, o socket fecha e ele reconecta pelo scrollback.
-async fn pipe_terminal(mut socket: WebSocket, term: std::sync::Arc<terminal::Terminal>) {
+/// Também serve o WebSocket dos serviços (`routes::services`), com o mesmo protocolo.
+pub(super) async fn pipe_pty(mut socket: WebSocket, term: std::sync::Arc<terminal::Pty>) {
     let exit_message = |code: i32| Message::Text(json!({ "type": "exit", "code": code }).to_string().into());
     let mut rx = match term.attach() {
         Attach::Exited(scrollback, code) => {

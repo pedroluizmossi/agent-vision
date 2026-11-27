@@ -10,11 +10,13 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { api, type TaskFile } from "@/api";
+import { hasProcess } from "@/lib/services";
 import { CLOSE_REQUESTED, tauri, type CloseRequest } from "@/lib/tauri";
 import { isDraftVolatile, useWorkspaceStore, type DraftRef, type WorkspaceStore } from "@/lib/task-workspace";
 
 interface Pending {
   running: number;
+  services: number;
   drafts: DraftRef[];
 }
 
@@ -35,9 +37,18 @@ async function activeTasks(): Promise<number> {
   }
 }
 
+/** Serviços com processo; o app para todos ao fechar, junto com o daemon embutido. */
+async function liveServices(): Promise<number> {
+  try {
+    return (await api.services()).filter((s) => hasProcess(s.status)).length;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Antes de fechar o app: rascunhos que não couberam no armazenamento se perdem, e o daemon embutido
- * leva junto as tarefas rodando. Só pergunta nesses casos; o resto do workspace volta na próxima abertura.
+ * leva junto as tarefas e os serviços rodando. Só pergunta nesses casos; o resto do workspace volta na próxima abertura.
  */
 export function CloseGuard() {
   const { t } = useTranslation();
@@ -63,9 +74,9 @@ export function CloseGuard() {
       void desktop.core.invoke("close_ack");
       store.flush();
       const drafts = volatileDrafts(store);
-      void (payload.embedded ? activeTasks() : Promise.resolve(0)).then((running) => {
-        if (drafts.length === 0 && running === 0) void desktop.core.invoke("confirm_close");
-        else setPending({ running, drafts });
+      void Promise.all(payload.embedded ? [activeTasks(), liveServices()] : [0, 0]).then(([running, services]) => {
+        if (drafts.length === 0 && running === 0 && services === 0) void desktop.core.invoke("confirm_close");
+        else setPending({ running, services, drafts });
       });
     }).then((unlisten) => {
       if (disposed) unlisten();
@@ -111,6 +122,7 @@ export function CloseGuard() {
         <AlertDialogTitle className="text-lg font-semibold">{t("closeGuard.title")}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg flex flex-col gap-2 text-sm">
           {!!pending?.running && <span>{t("closeGuard.running", { count: pending.running })}</span>}
+          {!!pending?.services && <span>{t("closeGuard.services", { count: pending.services })}</span>}
           {!!pending?.drafts.length && <span>{t("closeGuard.drafts", { count: pending.drafts.length })}</span>}
         </AlertDialogDescription>
         {!!pending?.drafts.length && (

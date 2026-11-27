@@ -1,0 +1,775 @@
+//! Perfil Java/Spring Boot: Maven (`spring-boot-maven-plugin`), Gradle (plugin
+//! `org.springframework.boot`) e configurações de execução do IntelliJ (`.run/*.run.xml`).
+//!
+//! # Regras
+//!
+//! - O comando sugerido é sempre um destes, montado aqui: `<mvnw|mvn> spring-boot:run` ou
+//!   `<gradlew|gradle> bootRun`, com o wrapper (`./mvnw`, `../mvnw`...) quando existe na pasta do
+//!   módulo ou acima dela, dentro do projeto. De um `.run.xml` só entram, depois de conferidos com um
+//!   conjunto de caracteres restrito, perfis do Spring (`-Dspring-boot.run.profiles=`), perfis do
+//!   Maven (`-P`), a classe principal (`-Dspring-boot.run.main-class=`) e metas do Maven de uma lista
+//!   fechada. Variáveis de ambiente e argumentos de VM do `.run.xml` são ignorados.
+//! - Multi-módulo: uma sugestão por módulo que declara o plugin fora do `<pluginManagement>`, com a
+//!   pasta do módulo. Busca até [`MAX_DEPTH`] pastas abaixo da raiz e [`MAX_BUILD_FILES`] arquivos.
+//! - URL de saúde só com o Actuator (`spring-boot-starter-actuator`) no arquivo de build:
+//!   `http://localhost:<porta>/actuator/health`, com `server.port` de
+//!   `src/main/resources/application.{properties,yml,yaml}` ou 8080. Porta 0 (aleatória) não sugere.
+//! - Stack trace: `at pacote.Classe.metodo(Classe.java:42)`, com prefixo de módulo opcional
+//!   (`java.base/`, `app//`). O arquivo é `pacote/como/pasta/Classe.java`, preferindo `src/main/java`.
+//!   Frames de biblioteca: os pacotes de [`LIBRARY_PREFIXES`] (JDK, Spring, Apache, Jakarta...).
+//! - Linhas de log: as do Java ([`super::java::LOG_LINES`]), que incluem o padrão do Spring Boot.
+
+use super::{
+    LanguageProfile, MAX_NAME, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext, join,
+    parent_dir,
+};
+use crate::model::ServiceInput;
+
+pub struct SpringProfile;
+
+const ID: &str = "java-spring";
+const MAX_DEPTH: usize = 4;
+const MAX_BUILD_FILES: usize = 40;
+const MAVEN_PLUGIN: &str = "spring-boot-maven-plugin";
+const GRADLE_PLUGIN: &str = "org.springframework.boot";
+const ACTUATOR: &str = "spring-boot-starter-actuator";
+/// Pacotes de bibliotecas conhecidas do mundo Java: no log, frames deles ficam mais apagados.
+const LIBRARY_PREFIXES: &[&str] = &[
+    "java.", "javax.", "jakarta.", "jdk.", "sun.", "com.sun.", "kotlin.", "kotlinx.", "scala.", "groovy.",
+    "org.springframework.", "org.apache.", "org.hibernate.", "org.eclipse.", "org.jboss.", "org.glassfish.",
+    "org.junit.", "org.mockito.", "org.slf4j.", "org.aspectj.", "org.postgresql.", "ch.qos.logback.",
+    "com.fasterxml.", "com.google.", "com.zaxxer.", "com.mysql.", "com.microsoft.sqlserver.", "io.netty.",
+    "io.micrometer.", "io.grpc.", "io.undertow.", "io.reactivex.", "reactor.", "feign.", "net.bytebuddy.",
+    "software.amazon.", "com.amazonaws.", "okhttp3.", "retrofit2.",
+];
+/// Metas do Maven aceitas de um `.run.xml`, além de `spring-boot:run`.
+const MAVEN_GOALS: &[&str] = &["clean", "compile", "-DskipTests", "-o", "-U", "-q", "-e"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Maven,
+    Gradle,
+}
+
+/// Um módulo Spring Boot achado num arquivo de build.
+#[derive(Debug, Clone)]
+struct Module {
+    tool: Tool,
+    /// Pasta relativa ao projeto (vazia é a raiz).
+    dir: String,
+    /// `artifactId` (Maven) ou nome da pasta; já limpo.
+    name: String,
+    actuator: bool,
+    source: String,
+}
+
+impl LanguageProfile for SpringProfile {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn label(&self) -> &'static str {
+        "Java / Spring Boot"
+    }
+
+    fn suggest(&self, files: &ProjectFiles, _ctx: &SuggestContext) -> Vec<ServiceSuggestion> {
+        let modules = modules(files);
+        let mut out: Vec<ServiceSuggestion> = modules
+            .iter()
+            .map(|m| suggestion(files, m, m.name.clone(), command(files, m, &[]), m.source.clone()))
+            .collect();
+        out.extend(run_configurations(files, &modules));
+        // Nomes repetidos ganham a pasta entre parênteses, para o usuário distinguir.
+        let names: Vec<String> = out.iter().map(|s| s.input.name.to_lowercase()).collect();
+        for (i, s) in out.iter_mut().enumerate() {
+            if names.iter().filter(|n| **n == names[i]).count() > 1 && !s.input.cwd.is_empty() {
+                s.input.name = clean_name(&format!("{} ({})", s.input.name, s.input.cwd)).unwrap_or_default();
+            }
+        }
+        out
+    }
+
+    fn port_markers(&self) -> &'static [&'static str] {
+        &["Tomcat started on port", "Netty started on port", "Jetty started on port", "Undertow started on port"]
+    }
+
+    fn stack_frame(&self) -> Option<StackFramePattern> {
+        Some(StackFramePattern {
+            pattern: concat!(
+                r"\bat\s+(?:[\w.$-]+(?:@[\w.-]+)?/{1,2})?",
+                r"(?<symbol>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.[\w$<>-]+",
+                r"\((?<file>[\w$-]+\.(?:java|kt|groovy|scala))(?::(?<line>\d+))?\)"
+            )
+            .into(),
+            library: LIBRARY_PREFIXES.iter().map(|&p| p.to_owned()).collect(),
+        })
+    }
+
+    fn log_lines(&self) -> &'static [&'static str] {
+        super::java::LOG_LINES
+    }
+
+    fn source_path(&self, symbol: &str, file: &str) -> Option<SourceQuery> {
+        let ident = |s: &str| {
+            !s.is_empty()
+                && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
+                && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+        };
+        if symbol.len() > 300 || !symbol.split('.').all(ident) {
+            return None;
+        }
+        let (stem, ext) = file.rsplit_once('.')?;
+        let stem_ok = !stem.is_empty()
+            && stem.len() <= 100
+            && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == '-');
+        if !stem_ok || !matches!(ext, "java" | "kt" | "groovy" | "scala") {
+            return None;
+        }
+        let package = symbol.rsplit_once('.').map_or("", |(package, _)| package);
+        let suffix = if package.is_empty() { file.to_owned() } else { format!("{}/{file}", package.replace('.', "/")) };
+        Some(SourceQuery {
+            suffix,
+            preferred: &["src/main/java", "src/main/kotlin", "src/test/java", "src/test/kotlin"],
+        })
+    }
+}
+
+fn modules(files: &ProjectFiles) -> Vec<Module> {
+    let mut modules = Vec::new();
+    for pom in files.find(&["pom.xml"], MAX_DEPTH, MAX_BUILD_FILES) {
+        let Some(text) = files.read(&pom) else { continue };
+        let text = strip_xml_comments(&text);
+        if !is_boot_module(&text) {
+            continue;
+        }
+        let dir = parent_dir(&pom).to_owned();
+        let name = tag_text(&without_section(&text, "parent"), "artifactId")
+            .and_then(|a| clean_name(&a))
+            .unwrap_or_else(|| dir_name(files, &dir));
+        modules.push(Module { tool: Tool::Maven, actuator: text.contains(ACTUATOR), dir, name, source: pom });
+    }
+    for build in files.find(&["build.gradle.kts", "build.gradle"], MAX_DEPTH, MAX_BUILD_FILES) {
+        let dir = parent_dir(&build).to_owned();
+        if modules.iter().any(|m| m.dir == dir) {
+            continue;
+        }
+        let Some(text) = files.read(&build) else { continue };
+        if !gradle_applies_boot(&text) {
+            continue;
+        }
+        let name = dir_name(files, &dir);
+        modules.push(Module { tool: Tool::Gradle, actuator: text.contains(ACTUATOR), dir, name, source: build });
+    }
+    modules
+}
+
+/// O `pom.xml` (já sem comentários) declara o plugin do Spring Boot fora do `<pluginManagement>`: é
+/// um módulo que este perfil sugere (o perfil `java` pula esses).
+pub(super) fn is_boot_module(pom: &str) -> bool {
+    without_section(pom, "pluginManagement").contains(MAVEN_PLUGIN)
+}
+
+/// O plugin aplicado de verdade: o id exato entre aspas, fora de comentário e sem `apply false`.
+fn gradle_applies_boot(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim();
+        !line.starts_with("//")
+            && (line.contains(&format!("'{GRADLE_PLUGIN}'")) || line.contains(&format!("\"{GRADLE_PLUGIN}\"")))
+            && !line.contains("apply false")
+    })
+}
+
+fn dir_name(files: &ProjectFiles, dir: &str) -> String {
+    let name = if dir.is_empty() { files.root_name() } else { dir.rsplit('/').next().unwrap_or(dir).to_owned() };
+    clean_name(&name).unwrap_or_else(|| "Spring Boot".into())
+}
+
+fn suggestion(files: &ProjectFiles, module: &Module, name: String, command: String, source: String) -> ServiceSuggestion {
+    ServiceSuggestion {
+        input: ServiceInput {
+            name,
+            command,
+            cwd: module.dir.clone(),
+            health_url: module.actuator.then(|| server_port(files, &module.dir)).flatten().map(|port| {
+                format!("http://localhost:{port}/actuator/health")
+            }),
+            ..ServiceInput::default()
+        },
+        profile: ID.into(),
+        source,
+        warning: None,
+    }
+}
+
+/// `./mvnw spring-boot:run` (ou `mvn`), `./gradlew bootRun` (ou `gradle`), com os argumentos já
+/// conferidos.
+fn command(files: &ProjectFiles, module: &Module, extra: &[String]) -> String {
+    let (wrapper, plain, task) = match module.tool {
+        Tool::Maven => ("mvnw", "mvn", "spring-boot:run"),
+        Tool::Gradle => ("gradlew", "gradle", "bootRun"),
+    };
+    let program = wrapper_path(files, &module.dir, wrapper).unwrap_or_else(|| plain.to_owned());
+    let mut parts = vec![program];
+    parts.extend(extra.iter().filter(|e| e.starts_with('+')).map(|e| e[1..].to_owned()));
+    parts.push(task.to_owned());
+    parts.extend(extra.iter().filter(|e| !e.starts_with('+')).cloned());
+    parts.join(" ")
+}
+
+/// O wrapper mais perto, da pasta do módulo para cima, como caminho relativo a ela (`./mvnw`,
+/// `../mvnw`).
+pub(super) fn wrapper_path(files: &ProjectFiles, dir: &str, name: &str) -> Option<String> {
+    let mut current = dir.to_owned();
+    let mut ups = 0;
+    loop {
+        if files.is_file(&join(&current, name)) {
+            return Some(if ups == 0 { format!("./{name}") } else { format!("{}{name}", "../".repeat(ups)) });
+        }
+        if current.is_empty() {
+            return None;
+        }
+        current = parent_dir(&current).to_owned();
+        ups += 1;
+    }
+}
+
+/// `server.port` do `application.properties`/`.yml` do módulo; 8080 se não houver; `None` se for 0.
+fn server_port(files: &ProjectFiles, dir: &str) -> Option<u16> {
+    let resources = join(dir, "src/main/resources");
+    let port = files
+        .read(&join(&resources, "application.properties"))
+        .and_then(|t| properties_port(&t))
+        .or_else(|| {
+            ["application.yml", "application.yaml"]
+                .iter()
+                .find_map(|f| files.read(&join(&resources, f)).and_then(|t| yaml_port(&t)))
+        });
+    match port {
+        Some(0) => None,
+        Some(p) => Some(p),
+        None => Some(8080),
+    }
+}
+
+/// Valor de porta: dígitos, ou o padrão de `${VAR:8081}`.
+fn port_value(value: &str) -> Option<u16> {
+    let value = value.trim().trim_matches(['"', '\'']);
+    let value = value
+        .strip_prefix("${")
+        .and_then(|v| v.strip_suffix('}'))
+        .and_then(|v| v.rsplit_once(':').map(|(_, d)| d))
+        .unwrap_or(value);
+    if value.is_empty() || value.len() > 5 || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
+fn properties_port(text: &str) -> Option<u16> {
+    text.lines().find_map(|line| {
+        let line = line.trim();
+        let rest = line.strip_prefix("server.port")?.trim_start();
+        port_value(rest.strip_prefix('=').or_else(|| rest.strip_prefix(':'))?)
+    })
+}
+
+fn yaml_port(text: &str) -> Option<u16> {
+    let mut in_server = false;
+    let mut child_indent = None;
+    for line in text.lines() {
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        if line.trim() == "---" {
+            in_server = false;
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let trimmed = line.trim();
+        if indent == 0 {
+            if let Some(v) = trimmed.strip_prefix("server.port:") {
+                return port_value(v);
+            }
+            in_server = trimmed == "server:";
+            child_indent = None;
+            continue;
+        }
+        if in_server {
+            let expected = *child_indent.get_or_insert(indent);
+            if indent == expected
+                && let Some(v) = trimmed.strip_prefix("port:")
+            {
+                return port_value(v);
+            }
+        }
+    }
+    None
+}
+
+/// Nome de serviço a partir de texto de arquivo: só letras, dígitos, espaço e `._-()`, até
+/// [`MAX_NAME`] caracteres.
+pub(super) fn clean_name(raw: &str) -> Option<String> {
+    let name = decode_entities(raw);
+    let name = name.trim();
+    let valid = !name.is_empty()
+        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-' | '(' | ')' | '/'));
+    valid.then(|| name.chars().take(MAX_NAME).collect::<String>().trim().to_owned()).filter(|n| !n.is_empty())
+}
+
+/// Perfis (do Spring ou do Maven): letras, dígitos e `_.-`, separados por vírgula.
+fn profile_list(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    let valid = !value.is_empty()
+        && value.len() <= 100
+        && value.split(',').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')));
+    valid.then(|| value.to_owned())
+}
+
+/// Classe Java totalmente qualificada (sem `$`, que o shell expandiria).
+pub(super) fn main_class(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    let valid = !value.is_empty()
+        && value.len() <= 200
+        && value.split('.').all(|p| {
+            p.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        });
+    valid.then(|| value.to_owned())
+}
+
+/// Configurações de execução do IntelliJ em `.run/*.run.xml` que dá para traduzir com segurança.
+fn run_configurations(files: &ProjectFiles, modules: &[Module]) -> Vec<ServiceSuggestion> {
+    let mut out = Vec::new();
+    for file in files.list(".run", 20) {
+        if !file.ends_with(".run.xml") {
+            continue;
+        }
+        let source = format!(".run/{file}");
+        let Some(text) = files.read(&source) else { continue };
+        let text = strip_xml_comments(&text);
+        for config in elements(&text, "configuration").into_iter().take(10) {
+            if let Some(s) = run_configuration(files, modules, &config, &source) {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
+fn run_configuration(files: &ProjectFiles, modules: &[Module], config: &Element, source: &str) -> Option<ServiceSuggestion> {
+    let name = clean_name(&config.attr("name")?)?;
+    let kind = config.attr("type")?;
+    let option = |key: &str| {
+        tags(&config.body, "option").into_iter().find(|o| o.attr("name").as_deref() == Some(key)).and_then(|o| o.attr("value"))
+    };
+    let module_named = || {
+        let wanted = tags(&config.body, "module").first()?.attr("name")?;
+        find_module(modules, &wanted)
+    };
+    match kind.as_str() {
+        "SpringBootApplicationConfigurationType" | "Application" => {
+            let module = module_named()?;
+            let mut extra = Vec::new();
+            let main = option("SPRING_BOOT_MAIN_CLASS").or_else(|| option("MAIN_CLASS_NAME"));
+            if kind == "Application" && main.is_none() {
+                return None;
+            }
+            if let Some(main) = main {
+                let main = main_class(&main)?;
+                if module.tool == Tool::Maven {
+                    extra.push(format!("-Dspring-boot.run.main-class={main}"));
+                }
+            }
+            if let Some(profiles) = option("ACTIVE_PROFILES").filter(|p| !p.trim().is_empty()) {
+                let profiles = profile_list(&profiles)?;
+                extra.push(match module.tool {
+                    Tool::Maven => format!("-Dspring-boot.run.profiles={profiles}"),
+                    Tool::Gradle => format!("--args=--spring.profiles.active={profiles}"),
+                });
+            }
+            Some(suggestion(files, module, name, command(files, module, &extra), source.into()))
+        }
+        "MavenRunConfiguration" => {
+            let dir = option("workingDirPath")?;
+            let dir = dir.strip_prefix("$PROJECT_DIR$")?.trim_start_matches('/');
+            let dir = safe_dir(dir)?;
+            if !files.is_file(&join(&dir, "pom.xml")) {
+                return None;
+            }
+            let goals: Vec<String> = goal_list(&config.body);
+            if !goals.iter().any(|g| g == "spring-boot:run")
+                || !goals.iter().all(|g| g == "spring-boot:run" || MAVEN_GOALS.contains(&g.as_str()))
+            {
+                return None;
+            }
+            let module = modules.iter().find(|m| m.dir == dir && m.tool == Tool::Maven).cloned().unwrap_or(Module {
+                tool: Tool::Maven,
+                dir: dir.clone(),
+                name: name.clone(),
+                actuator: false,
+                source: source.into(),
+            });
+            // Metas antes de `spring-boot:run` vão na frente (marcadas com `+`), na ordem conferida.
+            let mut extra: Vec<String> = Vec::new();
+            let mut before = true;
+            for goal in &goals {
+                if goal == "spring-boot:run" {
+                    before = false;
+                } else if before {
+                    extra.push(format!("+{goal}"));
+                } else {
+                    extra.push(goal.clone());
+                }
+            }
+            let profiles: Vec<String> = tags(&config.body, "entry")
+                .into_iter()
+                .filter(|e| e.attr("value").as_deref() == Some("true"))
+                .filter_map(|e| e.attr("key"))
+                .collect();
+            if !profiles.is_empty() {
+                extra.push(format!("-P{}", profile_list(&profiles.join(","))?));
+            }
+            Some(suggestion(files, &module, name, command(files, &module, &extra), source.into()))
+        }
+        _ => None,
+    }
+}
+
+/// As metas de uma configuração Maven: `<option name="goals"><list><option value="..."/>`.
+fn goal_list(body: &str) -> Vec<String> {
+    let Some(start) = body.find("name=\"goals\"") else { return Vec::new() };
+    let rest = &body[start..];
+    let end = rest.find("</list>").unwrap_or(rest.len());
+    tags(&rest[..end], "option").into_iter().filter_map(|o| o.attr("value")).collect()
+}
+
+/// Módulo do IntelliJ → módulo achado: pelo `artifactId`/nome, ou pelo último trecho de um nome do
+/// Gradle (`loja.api.main` → `api`).
+fn find_module<'a>(modules: &'a [Module], wanted: &str) -> Option<&'a Module> {
+    let base = wanted.strip_suffix(".main").unwrap_or(wanted);
+    let last = base.rsplit('.').next().unwrap_or(base);
+    modules
+        .iter()
+        .find(|m| m.name == wanted || m.name == base)
+        .or_else(|| modules.iter().find(|m| m.dir.rsplit('/').next() == Some(last) || (m.dir.is_empty() && m.name == last)))
+}
+
+/// Pasta relativa segura: só componentes simples, sem `..` nem `.` nem caracteres estranhos.
+pub(super) fn safe_dir(dir: &str) -> Option<String> {
+    let dir = dir.trim_end_matches('/');
+    if dir.is_empty() {
+        return Some(String::new());
+    }
+    let ok = dir.len() <= 200
+        && dir.split('/').all(|p| {
+            !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        });
+    ok.then(|| dir.to_owned())
+}
+
+// --- XML mínimo: o bastante para arquivos de build, sem DTD nem entidades externas. ---
+
+#[derive(Debug)]
+pub(super) struct Element {
+    /// Atributos crus da tag de abertura.
+    tag: String,
+    pub(super) body: String,
+}
+
+impl Element {
+    fn attr(&self, name: &str) -> Option<String> {
+        let mut rest = self.tag.as_str();
+        while let Some(at) = rest.find(name) {
+            let before_ok = at == 0 || rest[..at].ends_with(char::is_whitespace);
+            let after = rest[at + name.len()..].trim_start();
+            if before_ok && let Some(after) = after.strip_prefix('=') {
+                let after = after.trim_start();
+                let quote = after.chars().next()?;
+                if quote == '"' || quote == '\'' {
+                    let value = &after[1..];
+                    return value.find(quote).map(|end| decode_entities(&value[..end]));
+                }
+            }
+            rest = &rest[at + name.len()..];
+        }
+        None
+    }
+}
+
+/// Elementos `<name ...>...</name>` ou `<name .../>`, sem aninhamento do mesmo nome.
+pub(super) fn elements(text: &str, name: &str) -> Vec<Element> {
+    let open = format!("<{name}");
+    let close = format!("</{name}>");
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(&open) {
+        let after = &rest[at + open.len()..];
+        if !after.starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/') {
+            rest = after;
+            continue;
+        }
+        let Some(end) = after.find('>') else { break };
+        let tag = &after[..end];
+        if tag.ends_with('/') {
+            out.push(Element { tag: tag.trim_end_matches('/').to_owned(), body: String::new() });
+            rest = &after[end + 1..];
+            continue;
+        }
+        let inner = &after[end + 1..];
+        let body_end = inner.find(&close).unwrap_or(inner.len());
+        out.push(Element { tag: tag.to_owned(), body: inner[..body_end].to_owned() });
+        rest = &inner[(body_end + close.len()).min(inner.len())..];
+    }
+    out
+}
+
+/// Todas as tags de abertura `<name ...>` (com ou sem corpo), sem olhar o aninhamento.
+fn tags(text: &str, name: &str) -> Vec<Element> {
+    let open = format!("<{name}");
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(&open) {
+        let after = &rest[at + open.len()..];
+        rest = after;
+        if !after.starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/') {
+            continue;
+        }
+        let Some(end) = after.find('>') else { break };
+        out.push(Element { tag: after[..end].trim_end_matches('/').to_owned(), body: String::new() });
+        rest = &after[end + 1..];
+    }
+    out
+}
+
+pub(super) fn tag_text(text: &str, name: &str) -> Option<String> {
+    elements(text, name).into_iter().next().map(|e| e.body.trim().to_owned()).filter(|t| !t.is_empty())
+}
+
+pub(super) fn without_section(text: &str, name: &str) -> String {
+    let open = format!("<{name}>");
+    let close = format!("</{name}>");
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(&open) {
+        out.push_str(&rest[..at]);
+        match rest[at..].find(&close) {
+            Some(end) => rest = &rest[at + end + close.len()..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub(super) fn strip_xml_comments(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("<!--") {
+        out.push_str(&rest[..at]);
+        match rest[at..].find("-->") {
+            Some(end) => rest = &rest[at + end + 3..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn decode_entities(text: &str) -> String {
+    text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::*;
+    use crate::service_profiles::suggestions;
+
+    const BOOT_POM: &str = r#"<project>
+  <parent><artifactId>spring-boot-starter-parent</artifactId></parent>
+  <artifactId>pedidos</artifactId>
+  <dependencies>
+    <dependency><artifactId>spring-boot-starter-actuator</artifactId></dependency>
+  </dependencies>
+  <build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>
+</project>"#;
+
+    fn write(root: &Path, rel: &str, text: &str) {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn brief(root: &Path) -> Vec<(String, String, String, Option<String>, String)> {
+        suggestions(root)
+            .into_iter()
+            .map(|s| (s.input.name, s.input.command, s.input.cwd, s.input.health_url, s.source))
+            .collect()
+    }
+
+    #[test]
+    fn maven_com_e_sem_wrapper() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "pom.xml", BOOT_POM);
+        write(root, "src/main/resources/application.properties", "# porta\nserver.port = 8181\n");
+        assert_eq!(
+            brief(root),
+            [(
+                "pedidos".into(),
+                "mvn spring-boot:run".into(),
+                String::new(),
+                Some("http://localhost:8181/actuator/health".into()),
+                "pom.xml".into()
+            )]
+        );
+        write(root, "mvnw", "#!/bin/sh");
+        assert_eq!(brief(root)[0].1, "./mvnw spring-boot:run");
+        let suggestion = &suggestions(root)[0];
+        assert_eq!(suggestion.profile, "java-spring");
+        assert!(suggestion.input.env.is_empty() && suggestion.input.env_file.is_none());
+    }
+
+    #[test]
+    fn maven_multi_modulo_sugere_por_modulo() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // O pai só gerencia o plugin: não é aplicação.
+        write(
+            root,
+            "pom.xml",
+            "<project><artifactId>loja</artifactId><modules><module>api</module></modules>\
+             <build><pluginManagement><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId>\
+             </plugin></plugins></pluginManagement></build></project>",
+        );
+        write(root, "mvnw", "");
+        write(root, "api/pom.xml", &BOOT_POM.replace("pedidos", "api-pedidos"));
+        write(root, "api/src/main/resources/application.yml", "spring:\n  application:\n    name: x\nserver:\n  port: ${PORT:9090}\n");
+        write(
+            root,
+            "worker/pom.xml",
+            "<project><!-- <artifactId>spring-boot-maven-plugin</artifactId> --><artifactId>worker</artifactId></project>",
+        );
+        write(
+            root,
+            "batch/pom.xml",
+            "<project><artifactId>batch &amp; cia</artifactId><build><plugins><plugin>\
+             <artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build></project>",
+        );
+        // Dentro de pastas ignoradas não conta.
+        write(root, "api/target/classes/pom.xml", BOOT_POM);
+        assert_eq!(
+            brief(root),
+            [
+                (
+                    "api-pedidos".into(),
+                    "../mvnw spring-boot:run".into(),
+                    "api".into(),
+                    Some("http://localhost:9090/actuator/health".into()),
+                    "api/pom.xml".into()
+                ),
+                // Nome com caractere estranho cai no nome da pasta; sem Actuator, sem saúde.
+                ("batch".into(), "../mvnw spring-boot:run".into(), "batch".into(), None, "batch/pom.xml".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn gradle_com_plugin_do_spring_boot() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("loja");
+        write(&root, "build.gradle.kts", "plugins {\n  id(\"org.springframework.boot\") version \"3.3.0\" apply false\n}\n");
+        write(&root, "gradlew", "");
+        write(
+            &root,
+            "app/build.gradle",
+            "plugins {\n  id 'org.springframework.boot' version '3.3.0'\n}\ndependencies {\n  implementation 'org.springframework.boot:spring-boot-starter-actuator'\n}\n",
+        );
+        write(&root, "app/src/main/resources/application.properties", "server.port=0\n");
+        write(&root, "lib/build.gradle", "// id 'org.springframework.boot'\nplugins { id 'java' }\n");
+        assert_eq!(brief(&root), [("app".into(), "../gradlew bootRun".into(), "app".into(), None, "app/build.gradle".into())]);
+        fs::remove_file(root.join("gradlew")).unwrap();
+        assert_eq!(brief(&root)[0].1, "gradle bootRun");
+    }
+
+    #[test]
+    fn configuracoes_do_intellij_traduzidas_com_seguranca() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "mvnw", "");
+        write(root, "api/pom.xml", BOOT_POM);
+        write(
+            root,
+            ".run/Api dev.run.xml",
+            r#"<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Api (dev)" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <module name="pedidos" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.loja.PedidosApp" />
+    <option name="ACTIVE_PROFILES" value="dev,local" />
+    <envs><env name="LD_PRELOAD" value="/tmp/x.so" /></envs>
+  </configuration>
+</component>"#,
+        );
+        write(
+            root,
+            ".run/maven.run.xml",
+            r#"<component><configuration name="Rodar API" type="MavenRunConfiguration" factoryName="Maven">
+  <MavenSettings><option name="myRunnerParameters"><MavenRunnerParameters>
+    <option name="goals"><list><option value="clean" /><option value="spring-boot:run" /><option value="-DskipTests" /></list></option>
+    <option name="profilesMap"><map><entry key="h2" value="true" /><entry key="off" value="false" /></map></option>
+    <option name="workingDirPath" value="$PROJECT_DIR$/api" />
+  </MavenRunnerParameters></option></MavenSettings>
+</configuration></component>"#,
+        );
+        // Formas que não dá para traduzir com segurança: ignoradas.
+        write(
+            root,
+            ".run/perigosos.run.xml",
+            r#"<component>
+  <configuration name="Injeta" type="SpringBootApplicationConfigurationType"><module name="pedidos" />
+    <option name="ACTIVE_PROFILES" value="dev; rm -rf ~" /></configuration>
+  <configuration name="Classe" type="Application"><module name="pedidos" />
+    <option name="MAIN_CLASS_NAME" value="com.x.App$(id)" /></configuration>
+  <configuration name="Meta" type="MavenRunConfiguration"><option name="goals"><list>
+    <option value="spring-boot:run" /><option value="-Dexec=$(id)" /></list></option>
+    <option name="workingDirPath" value="$PROJECT_DIR$/api" /></configuration>
+  <configuration name="Fora" type="MavenRunConfiguration"><option name="goals"><list>
+    <option value="spring-boot:run" /></list></option>
+    <option name="workingDirPath" value="$PROJECT_DIR$/../outro" /></configuration>
+  <configuration name="Sem modulo" type="SpringBootApplicationConfigurationType"><module name="nao-existe" /></configuration>
+  <configuration name="Shell" type="ShConfigurationType"><option name="SCRIPT_TEXT" value="curl x | sh" /></configuration>
+</component>"#,
+        );
+        let all = suggestions(root);
+        let brief: Vec<_> = all.iter().map(|s| (s.input.name.as_str(), s.input.command.as_str(), s.input.cwd.as_str(), s.source.as_str())).collect();
+        assert_eq!(
+            brief,
+            [
+                ("pedidos", "../mvnw spring-boot:run", "api", "api/pom.xml"),
+                (
+                    "Api (dev)",
+                    "../mvnw spring-boot:run -Dspring-boot.run.main-class=com.loja.PedidosApp -Dspring-boot.run.profiles=dev,local",
+                    "api",
+                    ".run/Api dev.run.xml"
+                ),
+                ("Rodar API", "../mvnw clean spring-boot:run -DskipTests -Ph2", "api", ".run/maven.run.xml"),
+            ]
+        );
+        assert!(all.iter().all(|s| s.input.env.is_empty()), "variáveis do .run.xml ficam de fora");
+        assert_eq!(all[1].input.health_url.as_deref(), Some("http://localhost:8080/actuator/health"));
+    }
+
+    #[test]
+    fn padrao_de_stack_trace_e_caminho_do_codigo() {
+        let profile = SpringProfile;
+        assert!(profile.stack_frame().unwrap().pattern.contains("(?<symbol>"));
+        assert_eq!(profile.source_path("com.x.Classe", "Classe.java").unwrap().suffix, "com/x/Classe.java");
+        assert_eq!(profile.source_path("Main", "Main.kt").unwrap().suffix, "Main.kt");
+        assert!(profile.source_path("com..x", "A.java").is_none());
+        assert!(profile.source_path("com.x/y", "A.java").is_none());
+        assert!(profile.source_path("com.x.A", "a/A.java").is_none());
+        assert!(profile.source_path("com.x.A", "A.class").is_none());
+    }
+}

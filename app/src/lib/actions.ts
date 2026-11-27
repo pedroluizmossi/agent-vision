@@ -17,7 +17,7 @@ import {
  * nome, ícone, atalho padrão e escopo, e quem trata cada uma. A paleta, a ajuda do `?` e a tela de
  * atalhos leem daqui; um único listener de teclado (`useShortcutDispatcher`) dispara os atalhos.
  */
-export type ActionCategory = "go" | "view" | "tasks" | "help" | "board" | "window";
+export type ActionCategory = "go" | "view" | "tasks" | "help" | "board" | "window" | "services";
 
 /** Onde o foco está quando a tecla chega: campo de texto, editor (Monaco) ou terminal (xterm). */
 export type TargetKind = "input" | "editor" | "terminal";

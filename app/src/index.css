@@ -19,6 +19,7 @@
   --failed: light-dark(oklch(0.53 0.2 25), oklch(0.72 0.17 22));
   --cancelled: light-dark(oklch(0.55 0.13 70), oklch(0.82 0.14 85));
   --queued: light-dark(oklch(0.52 0.01 260), oklch(0.7 0.01 260));
+  --preparing: light-dark(oklch(0.5 0.2 300), oklch(0.76 0.14 300));
 
   /* Cores de marca dos provedores de IA (ver src/lib/brands.ts). Tons escuros no claro e
      claros no escuro, para manter o contraste do texto. Marcas monocromáticas usam o texto (exceto a OpenAI: o Codex usa azul). */
@@ -533,6 +534,7 @@
   --color-failed: var(--failed);
   --color-cancelled: var(--cancelled);
   --color-queued: var(--queued);
+  --color-preparing: var(--preparing);
   --color-claude: var(--claude);
   --color-codex: var(--codex);
   --color-brand: var(--brand);
