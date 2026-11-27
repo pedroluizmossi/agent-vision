@@ -653,6 +653,10 @@ cd app && pnpm dev        # http://localhost:1420
 A função (`--role`) vira `--append-system-prompt` no Claude Code e no Oh My Pi;
 no Codex, vira um preâmbulo no prompt.
 
+Exceção no Claude Code: uma tarefa `read-only` que consulta o code-index (preset com **Consulta o
+code-index**) roda com `--permission-mode dontAsk --tools Read,Grep,Glob --strict-mcp-config`, porque o
+modo `plan` bloqueia as ferramentas MCP. Ela só tem as ferramentas de leitura e o MCP do daemon.
+
 `av send` retoma a sessão da CLI pelo ID. No Oh My Pi, o adapter passa `--resume <id>`
 e envia o novo prompt pelo stdin. Cada turno é um processo novo; o custo exibido é a soma dos turnos.
 
@@ -692,13 +696,55 @@ comentário pelo `gh issue comment` ou `az boards work-item update --discussion`
 As integrações ficam em `crates/core/src/integrations.rs`, atrás da trait `Integration` (listar,
 ler e comentar). Abrir PRs fica para depois.
 
+### code-index
+
+O code-index (projeto `database-index`) é um índice de código e documentação que roda num servidor
+próprio. Com ele configurado, o agent-vision mostra na visão de cada projeto o que o índice sabe do
+repositório e dá às tarefas as ferramentas de busca dele.
+
+- **Login:** o mesmo do `code-index login`. O daemon lê `CODE_INDEX_URL`/`CODE_INDEX_TOKEN` ou
+  `~/.config/code-index/credentials.toml` (`CODE_INDEX_CREDENTIALS` muda o caminho), com a regra da
+  CLI do code-index: o token do arquivo só vale para o servidor gravado com ele. O daemon não guarda
+  token; em **Configurações → Integrações → code-index** ficam só o liga/desliga e uma URL opcional,
+  com **Testar conexão** (dono do token e scopes). O token só vai no header `Authorization` das
+  chamadas do daemon e nunca chega ao app nem às CLIs.
+- **Visão do projeto:** o projeto é ligado ao repo do índice pelo remote do git. A seção mostra o
+  resumo do repo (cartão), dono no DDD, camada e linguagem, o commit indexado comparado ao seu HEAD,
+  **Por onde começar** (os arquivos mais chamados; clicar abre o Delegar com a referência),
+  documentação ligada, **Quem usa** (repos dependentes, com a versão que usam; os que também são
+  projetos seus viram link), **Bibliotecas internas desatualizadas** e vulnerabilidades do
+  Dependency-Track. Cada bloco tem uma ação: **Delegar correção** (vulnerabilidades), **Delegar
+  atualização** (libs internas atrás da última versão) e **Delegar nos dependentes** (uma tarefa por
+  projeto local que usa este repo, numa worktree própria, com as libs dele no prompt). O daemon guarda
+  a consulta por 5 minutos; **Atualizar** pede de novo.
+- **Ferramentas nas tarefas:** um preset com **Consulta o code-index** faz as tarefas dele receberem,
+  pelo MCP do daemon (`/mcp/{tarefa}`), as ferramentas do MCP do code-index (`search_code`,
+  `find_symbol`, `find_callers`, `impact`, `read_file_lines`...). O daemon repassa cada chamada com o
+  token. Vale para Claude Code e Codex; o Oh My Pi ainda não recebe (a extensão dele só tem as
+  ferramentas de orquestração). Uma tarefa que só lê recebe as ferramentas de leitura, mas nunca as de
+  delegação, nem chamando pelo nome.
+- **Botão de ajuda:** o botão flutuante no canto (ou **Perguntar ao assistente** na paleta, `Ctrl+K`)
+  abre um chat com o preset **Assistente code-index**: Claude Code (`sonnet`), só leitura, sem
+  delegação e com teto de US$ 1 por conversa. Ele responde perguntas sobre o código e a documentação
+  citando `repo/caminho:linha`. O preset vem pronto num banco novo e, num banco existente, é criado na
+  primeira pergunta; dá para editá-lo como qualquer preset (o botão procura pelo nome). O projeto é
+  opcional: **Sem projeto (só o code-index)** roda a conversa numa pasta vazia do assistente (`help`, ao
+  lado do banco), e escolher um projeto deixa ele ler também os arquivos desse projeto. Sem escolha
+  salva, o painel sugere o projeto da tela atual. A conversa é uma tarefa `chat` como as do painel
+  inferior e continua aberta ao reabrir o botão. O painel redimensiona pela alça do canto superior
+  esquerdo (setas também; duplo clique volta ao tamanho padrão) e guarda o tamanho.
+  **Configurações → Geral → Botão de ajuda** esconde o botão.
+
+Sem o code-index configurado, a seção da visão do projeto não aparece, e o assistente só responde com
+um projeto escolhido, lendo os arquivos dele.
+
 ## Presets de agent
 
 Um preset é um agent já configurado para um papel: nome, descrição de quando usar, CLI, modelo,
 esforço, autonomia, se roda em worktree própria, instruções, para quais presets pode delegar e
 um teto de custo. Ficam no banco do daemon e são editados no app, no botão **Presets de agent**
-do cabeçalho. Um banco novo já vem com quatro exemplos editáveis: Tech lead, Implementador,
-Revisor e Investigador. No diálogo, **Duplicar** cria uma cópia editável do preset aberto e **Usar agora** abre o Delegar com ele escolhido.
+do cabeçalho. Um banco novo já vem com cinco exemplos editáveis: Tech lead, Implementador,
+Revisor, Investigador e Assistente code-index. No diálogo, **Duplicar** cria uma cópia editável do preset aberto e **Usar agora** abre o Delegar com ele escolhido.
 
 Onde usar:
 
@@ -719,6 +765,9 @@ Como funciona:
 - **Pode delegar para**: com a lista vazia, as tarefas do preset não recebem as ferramentas de
   delegação. Com presets marcados, só delegam para eles. Uma tarefa sem preset continua livre
   para delegar a qualquer preset ou agent.
+- **Consulta o code-index**: as tarefas do preset recebem as ferramentas de busca do code-index pelo
+  MCP do daemon (ver [code-index](#code-index)). Um banco novo também traz o **Assistente code-index**,
+  usado pelo botão de ajuda.
 - **Teto de custo**: vale por tarefa, somando os turnos. O Claude Code (`--max-budget-usd`) e o
   Oh My Pi (`--max-cost`) recebem o que ainda resta; o Codex não tem opção equivalente. Atingido
   o teto, a tarefa não aceita novas mensagens.
@@ -821,6 +870,10 @@ Base: `http://127.0.0.1:7317/api`
 | GET    | `/tasks/counts`            | quantidade por status, mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review` |
 | GET/POST | `/webhook`               | webhook de fim de tarefa `{enabled, url, format: json\|text, completed, failed, cancelled, review, subtasks, projects, labels}` (`projects`: pastas; `labels`: etiquetas; vazios valem tudo) |
 | POST   | `/webhook/test`            | manda um aviso de exemplo com a configuração enviada, sem salvar |
+| GET/POST | `/code-index`            | integração com o code-index: `{settings: {enabled, url}, connection: {url, url_origin, token_origin, credentials_file, insecure, problem}}` (nunca o token); o POST salva `settings` |
+| POST   | `/code-index/test`         | confere a conexão com a configuração enviada, sem salvar → `{url, subject, scopes, can_read}` |
+| POST   | `/code-index/assistant`    | `{preset, cwd}`: o preset **Assistente code-index** (o existente, pelo nome, ou um novo) e a pasta das conversas sem projeto (`help` ao lado do banco, criada aqui) |
+| GET    | `/projects/{id}/code-index?refresh=` | o que o code-index sabe do repo do projeto: `status` `disabled`, `not_configured`, `no_remote`, `not_indexed` ou `indexed` (com `repo`, `local`, `central_files`, `docs`, `used_by`, `outdated`, `vulnerabilities`, `partial`...). Guardado por 5 min; `refresh=true` consulta de novo |
 | GET    | `/config/export`           | presets, modelos e configurações dos projetos num JSON portátil `{version, presets, templates, projects}` |
 | POST   | `/config/import`           | importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}` |
 | GET    | `/worktrees`               | worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}` |
@@ -991,6 +1044,8 @@ eventos que faltam (`events?after=`), sem baixar as conversas de novo.
 | `AV_GH_BIN`           | `gh` no PATH (integração com o GitHub)       |
 | `AV_GITHUB_STATUS_SECS` | `180` (validade do cache remoto do GitHub, em segundos). Com `0`, o daemon não guarda o resultado remoto entre consultas. Requisições simultâneas ainda podem compartilhar uma consulta em andamento |
 | `AV_AZ_BIN`           | `az` no PATH (integração com o Azure DevOps) |
+| `CODE_INDEX_URL`, `CODE_INDEX_TOKEN` | (vazio; servidor e token do code-index, que vencem o arquivo do `code-index login`) |
+| `CODE_INDEX_CREDENTIALS` | `$XDG_CONFIG_HOME/code-index/credentials.toml` (o arquivo do `code-index login`) |
 | `VITE_AV_ADDR` (UI)   | `127.0.0.1:7317`                             |
 
 ## Desenvolvimento
