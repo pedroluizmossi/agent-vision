@@ -888,7 +888,13 @@ JSON
 
     #[tokio::test]
     async fn mcp_de_tarefa_que_so_le_nao_entrega_nem_aceita_delegacao() {
-        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        // A tarefa fica agendada e nenhuma CLI roda; o binário só precisa existir (o CI não tem `claude`).
+        let bin = std::env::current_exe().unwrap();
+        let manager = Manager::with_binaries(
+            av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, bin)].into(),
+        )
+        .unwrap();
         let config = Config {
             addr: DEFAULT_ADDR.parse().unwrap(),
             db_path: PathBuf::new(),
