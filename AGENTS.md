@@ -211,7 +211,10 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   um cartão só pede a ação por `onMove` (cancelar ou reenviar) e o cartão muda de coluna quando
   o daemon avisa. Não guarde ordem ou coluna de cartão no app. A pasta também guarda as peças da tela
   do quadro (`TaskCard`, `ColumnsGrid`, lanes, `BulkBar`; o que elas compartilham em `board-view.ts`);
-  `components/Board.tsx` fica só com a tela.
+  `components/Board.tsx` fica só com a tela. O board de work items ao lado do quadro (`WorkItemsBoard`, dentro de
+  `ItemsSplit`) só mostra itens; as linhas até as tarefas vêm do `LinkOverlay`, que mede o DOM pelos atributos
+  `data-work-item` (cartão do item) e `data-source`/`data-status` (cartão da tarefa), com a geometria pura em
+  `lib/link-geometry.ts`.
 - `src/components/delegate/`: seções do Delegar (`AgentSection`, `PromptField`, `RunSection`...). O
   estado do formulário fica no hook `useDelegateForm` (reducer), e as regras puras (montar o
   `TaskSpecInput`, presets, agenda, comparação) em `lib/delegate-form.ts`, com testes.
@@ -231,8 +234,10 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   em `ActiveSession.children` (`Store::recent_session_files` agrupa as sessões filhas pela raiz) e subtarefas saem
   de `parent_id` nas tarefas já carregadas. Não crie cartão solto para ajudante, a não ser pela opção do usuário.
 - Janela Work Items (`workItems`): `components/WorkItemsPanel.tsx` (carregado com `lazy`), com a lista do projeto
-  agrupada pela coluna do board, o detalhe do item e o selo das tarefas de cada um. Regras puras em
-  `lib/work-items.ts` (agrupar, resumo das tarefas, `workItemPrompt`, preferência `av.workItems`); as tarefas de um
+  agrupada pela coluna do board, o detalhe do item e o selo das tarefas de cada um. Regras em
+  `lib/work-items.ts` (agrupar, ordem das colunas, resumo das tarefas, `workItemPrompt`, preferência `av.workItems`
+  compartilhada com o board do quadro por `useWorkItemsView`, `selectWorkItem` para abrir um item de outra tela) e a
+  lista do projeto em `hooks/use-project-work-items.ts`; as tarefas de um
   item vêm de `GET /api/tasks?source=&source_ids=` (`useSourceTasks`), que o `upsertTask` mantém ao vivo. Delegar a
   partir da janela manda `runCommand("delegate", { kind: "work-item", ... })` (`applyWorkItem` no formulário).
 - Comunicação entre agents: hooks em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore

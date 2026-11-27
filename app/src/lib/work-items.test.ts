@@ -5,6 +5,7 @@ import {
   DEFAULT_WORK_ITEMS_VIEW,
   groupWorkItems,
   isDelegateWorkItem,
+  orderColumns,
   readWorkItemsView,
   summarizeSourceTasks,
   workItemPrompt,
@@ -115,3 +116,17 @@ test("a preferência da janela volta ao padrão com valores estranhos", () => {
   expect(isDelegateWorkItem({ kind: "work-item", projectId: "p1", item: item("1") })).toBe(true);
   expect(isDelegateWorkItem({ kind: "prefill", prompt: "", cwd: "" })).toBe(false);
 });
+
+test("as colunas do board seguem o fluxo: novo, em andamento, revisão, feito", () => {
+  const names = (list: string[]) =>
+    orderColumns(groupWorkItems(list.map((column, i) => item(String(i), { column: column || null, state: null })))).map((g) => g.name);
+  expect(names(["Closed", "Code Review", "Doing", "", "Bloqueado", "New"])).toEqual([
+    "New",
+    "Doing",
+    "Bloqueado",
+    "Code Review",
+    "Closed",
+    "",
+  ]);
+});
+

@@ -212,6 +212,19 @@ faixa e as sem etiqueta ficam em **Sem etiqueta**; as faixas repartem as tarefas
 **Carregar mais tarefas** busca a próxima página de todas as colunas. Essas preferências ficam no
 navegador (`av.board`).
 
+O botão **Work items** do cabeçalho abre, ao lado do quadro (em cima, em telas estreitas), o board do
+Azure DevOps do projeto, ou as issues do GitHub, com as colunas do board na ordem do fluxo (novo, em
+andamento, revisão, feito). Uma linha liga cada cartão do Azure às tarefas que saíram dele: tracejada
+na fila, andando enquanto o agent trabalha e tracejada quando o cartão está rolado para fora da
+coluna. **Linhas até as tarefas** escolhe entre só as ativas, todas ou nenhuma, e passar o mouse num
+item ou numa tarefa destaca as linhas dele. Os filtros **Atribuídos a mim** e **Sprint atual** são os
+mesmos da janela Work items; clicar num cartão abre o item nela, e o botão de enviar abre o Delegar
+com o item escolhido. Em **Todos os projetos**, o board mostra o projeto escolhido nele. No
+cabeçalho do board, **Mover para baixo das tarefas** (ou **para o lado**) troca a posição, e
+**Expandir** faz o board ocupar a área inteira do quadro (apertar de novo traz as tarefas de volta).
+O painel aberto, a posição, o expandido, o modo das linhas e os tamanhos ficam em `av.board` e
+`av.layout.board-items*`.
+
 O quadro funciona pelo teclado, fora de campos de texto e diálogos: `J`/`K` (ou ↓/↑) passam de um
 cartão a outro na coluna, `H`/`L` (ou ←/→) trocam de coluna, `Enter` abre a tarefa em foco, `X` marca
 ou desmarca (ligando o modo de seleção) e `Esc` limpa o foco e a seleção. Essas teclas aparecem na

@@ -634,3 +634,15 @@ pre code {
 [data-av-shading] .xterm .xterm-screen {
   background-color: transparent !important;
 }
+
+/* Linha do board de work items até uma tarefa rodando: o tracejado anda do item para a tarefa. */
+@keyframes av-link-flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+
+.link-flow {
+  stroke-dasharray: 8 3;
+  animation: av-link-flow 0.9s linear infinite;
+}
