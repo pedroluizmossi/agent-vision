@@ -1,5 +1,6 @@
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
+import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/terminal-shader";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "contrast"] as const;
@@ -68,6 +69,12 @@ export type UserSettings = {
   radius: Radius;
   reduceMotion: ReduceMotion;
   codeFontSize: CodeFontSize;
+  /** Efeitos de pós-processamento do terminal interno, aplicados em cadeia nesta ordem (`lib/terminal-shader.ts`). */
+  terminalEffects: TerminalEffect[];
+  /** Código GLSL do efeito `custom`, no formato do Shadertoy/Ghostty. */
+  terminalShaderCode: string;
+  /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
+  terminalFullBleed: boolean;
   activityIndicator: ActivityIndicator;
   sessionMaxAge: SessionAge;
   taskTimeout: TaskTimeout;
@@ -138,6 +145,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   radius: "none",
   reduceMotion: "system",
   codeFontSize: "13",
+  terminalEffects: [],
+  terminalShaderCode: "",
+  terminalFullBleed: false,
   activityIndicator: "count",
   sessionMaxAge: "0",
   taskTimeout: "0",
@@ -219,6 +229,13 @@ export function loadUserSettings(): UserSettings {
     radius: oneOf(RADII, values.radius, d.radius),
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
+    // `terminalShader` é o formato antigo, de um efeito só.
+    terminalEffects: readEffects(values.terminalEffects ?? [(values as { terminalShader?: unknown }).terminalShader]),
+    terminalShaderCode:
+      typeof values.terminalShaderCode === "string" && values.terminalShaderCode.length <= MAX_SHADER_LENGTH
+        ? values.terminalShaderCode
+        : d.terminalShaderCode,
+    terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),
     activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
     sessionMaxAge: oneOf(SESSION_AGES, values.sessionMaxAge, d.sessionMaxAge),
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),

@@ -503,6 +503,15 @@ agent no mesmo diretório, retomando a conversa (`claude --resume <id>` / `codex
 O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
 Clicar de novo na mesma sessão reaproveita o terminal aberto. **Fechar terminal** encerra o
 processo. O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
+Em Configurações → Aparência → **Efeitos do terminal** dá para pôr shaders por cima dele: CRT,
+Brilho, Fósforo, Chuva, Estado e um shader seu, no formato do Shadertoy (o mesmo dos shaders do
+Ghostty: `mainImage(out vec4 fragColor, in vec2 fragCoord)`, com a imagem em `iChannel0`). Vários ao
+mesmo tempo formam uma cadeia, na ordem da lista (cada um recebe a imagem do anterior). **Estado**
+acende a borda: azul pulsando enquanto chega saída, âmbar quando ela para (a vez de quem usa), verde ou
+vermelha quando o processo termina; o eco do que se digita e o scrollback reenviado ao reconectar não
+contam. Precisa de WebGL2; efeitos com `iTime` ficam parados quando as animações estão reduzidas.
+O terminal fica numa caixa com os cantos do tema; **Terminal ocupa a área inteira** tira a margem e os
+cantos.
 
 **Painel inferior** (botão no cabeçalho, `Ctrl+J` ou a paleta) guarda chats e terminais soltos, em
 abas, abaixo de qualquer tela. O botão **Chats e terminais**, também no cabeçalho, abre o mesmo

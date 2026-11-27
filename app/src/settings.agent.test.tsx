@@ -433,3 +433,38 @@ test("contagem no título da janela segue a preferência", async () => {
   renderApp();
   await waitFor(() => expect(document.title).toBe("(2 ▶) agent-vision"));
 });
+
+test("efeitos do terminal: liga vários, muda a ordem e o personalizado mostra o código", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  const effects = within(dialog.getByRole("group", { name: "Efeitos do terminal" }));
+  expect(dialog.queryByRole("textbox", { name: "Código do shader (GLSL)" })).toBeNull();
+  fireEvent.click(effects.getByRole("checkbox", { name: "CRT" }));
+  fireEvent.click(effects.getByRole("checkbox", { name: "Brilho" }));
+  // CRT foi ligado primeiro; subir o Brilho põe ele antes na cadeia.
+  expect((effects.getByRole("button", { name: "Subir CRT" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(effects.getByRole("button", { name: "Subir Brilho" }));
+  fireEvent.click(effects.getByRole("checkbox", { name: "Personalizado" }));
+  const code = await dialog.findByRole("textbox", { name: "Código do shader (GLSL)" });
+  fireEvent.click(dialog.getByRole("button", { name: "Começar pelo exemplo CRT" }));
+  expect((code as HTMLTextAreaElement).value).toContain("void mainImage");
+  fireEvent.change(code, { target: { value: "void mainImage(out vec4 c, in vec2 f) { c = texture(iChannel0, f / iResolution.xy); }" } });
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Terminal ocupa a área inteira" })).getByRole("radio", { name: "Ligado" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  await waitFor(() => expect(loadUserSettings().terminalEffects).toEqual(["glow", "crt", "custom"]));
+  expect(loadUserSettings().terminalFullBleed).toBe(true);
+  expect(loadUserSettings().terminalShaderCode).toContain("iChannel0");
+});
+
+test("efeitos do terminal: o formato antigo vira lista e código grande demais volta ao padrão", () => {
+  localStorage.setItem("av.settings", JSON.stringify({ terminalShader: "crt", terminalShaderCode: "x".repeat(20_001) }));
+  expect(loadUserSettings().terminalEffects).toEqual(["crt"]);
+  expect(loadUserSettings().terminalShaderCode).toBe("");
+  localStorage.setItem("av.settings", JSON.stringify({ terminalShader: "none", terminalFullBleed: "sim" }));
+  expect(loadUserSettings().terminalEffects).toEqual([]);
+  expect(loadUserSettings().terminalFullBleed).toBe(false);
+});
