@@ -75,6 +75,12 @@ export type UserSettings = {
   terminalShaderCode: string;
   /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
   terminalFullBleed: boolean;
+  /** Cores no log da janela Serviços (nível, logger, stack trace), aplicadas pelo app (`lib/log-format.ts`). */
+  serviceLogColors: boolean;
+  /** Forma compacta do log dos serviços: sem a thread e o contexto vazio, UUIDs do contexto encurtados. */
+  serviceLogCompact: boolean;
+  /** Memória e CPU de cada serviço na janela Serviços e no mural ao vivo (`GET /usage`). */
+  serviceUsage: boolean;
   activityIndicator: ActivityIndicator;
   sessionMaxAge: SessionAge;
   taskTimeout: TaskTimeout;
@@ -148,6 +154,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   terminalEffects: [],
   terminalShaderCode: "",
   terminalFullBleed: false,
+  serviceLogColors: true,
+  serviceLogCompact: false,
+  serviceUsage: true,
   activityIndicator: "count",
   sessionMaxAge: "0",
   taskTimeout: "0",
@@ -236,6 +245,9 @@ export function loadUserSettings(): UserSettings {
         ? values.terminalShaderCode
         : d.terminalShaderCode,
     terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),
+    serviceLogColors: bool(values.serviceLogColors, d.serviceLogColors),
+    serviceLogCompact: bool(values.serviceLogCompact, d.serviceLogCompact),
+    serviceUsage: bool(values.serviceUsage, d.serviceUsage),
     activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
     sessionMaxAge: oneOf(SESSION_AGES, values.sessionMaxAge, d.sessionMaxAge),
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),

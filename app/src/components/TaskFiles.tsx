@@ -537,6 +537,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         ref={editor}
         uri={modelUri(scope, path)}
         label={label}
+        goto={tab.goto}
         value={content.text}
         readOnly={readOnly}
         onChange={onChange}

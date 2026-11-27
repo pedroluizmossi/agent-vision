@@ -12,6 +12,7 @@ use crate::AppState;
 
 pub(super) mod presets;
 pub(super) mod projects;
+pub(super) mod services;
 pub(super) mod sessions;
 pub(super) mod settings;
 pub(super) mod stats;
@@ -58,7 +59,8 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         ManagerError::NotFound(_)
         | ManagerError::ProjectNotFound(_)
         | ManagerError::PresetNotFound(_)
-        | ManagerError::TemplateNotFound(_) => {
+        | ManagerError::TemplateNotFound(_)
+        | ManagerError::ServiceNotFound(_) => {
             StatusCode::NOT_FOUND
         }
         ManagerError::Invalid(_) => StatusCode::BAD_REQUEST,

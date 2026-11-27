@@ -1,14 +1,14 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { RotateCcwIcon, SquareTerminalIcon, XIcon } from "lucide-react";
-import { Terminal, type ITheme } from "@xterm/xterm";
+import { Terminal, type ILink, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api, AGENT_LABEL, type TerminalInfo } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { colorResolver, currentAppearance, subscribeAppearance } from "@/lib/appearance";
@@ -113,6 +113,12 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
   );
 }
 
+/** `TerminalScreen` que se refaz quando a aparência muda (o xterm lê as cores do tema só ao abrir). */
+export function ThemedTerminalScreen({ runKey, ...props }: Parameters<typeof TerminalScreen>[0] & { runKey: string }) {
+  const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
+  return <TerminalScreen key={`${runKey}:${appearance}`} {...props} />;
+}
+
 // Cor do tema para cada estado do efeito de estado; "esperando você" usa o âmbar.
 const STATUS_TOKEN: Record<TerminalStatus, string | null> = {
   none: null,
@@ -128,14 +134,56 @@ const ECHO_MS = 250;
 // Ao (re)conectar, o daemon reenvia o scrollback inteiro: essa saída também não conta.
 const REPLAY_MS = 1000;
 
+/**
+ * Transformação da saída antes do xterm (o log dos serviços colore e compacta as linhas): recebe os
+ * bytes do fluxo e entrega texto por `write`, quando quiser (pode segurar uma linha incompleta).
+ */
+export interface OutputTransform {
+  write: (bytes: Uint8Array) => void;
+  /** Fim do fluxo: entrega o que estiver segurando. */
+  flush: () => void;
+  /** O fluxo recomeça (a cada conexão o daemon reenvia o scrollback). */
+  reset: () => void;
+  dispose: () => void;
+}
+
+/** Trecho de uma linha do terminal que vira link (índices de caractere, `end` exclusivo). */
+export interface TerminalLink {
+  start: number;
+  end: number;
+  activate: () => void;
+}
+
+/**
+ * A tela do xterm ligada a um WebSocket no protocolo dos terminais do daemon. Por padrão, o de um
+ * terminal (`id`); `url` aponta para outro fluxo no mesmo protocolo (o log de um serviço), e
+ * `queryKey` é a lista revalidada quando o fluxo acaba ou cai. Só o log dos serviços usa os extras:
+ * `links` (trechos clicáveis de cada linha, como stack traces), `onTerminal` (o xterm aberto, para a
+ * busca), `searchable` (liga a API do xterm que a busca usa para marcar as ocorrências) e `transform`
+ * (cria, ao montar, quem transforma a saída antes do xterm). Sem `transform`, os bytes vão direto.
+ */
 export function TerminalScreen({
   id,
   label,
   onExit,
+  url,
+  queryKey = terminalsQuery.queryKey,
+  autoFocus = true,
+  links,
+  onTerminal,
+  searchable = false,
+  transform,
 }: {
   id: string;
   label: string;
   onExit: (code: number) => void;
+  url?: string;
+  queryKey?: QueryKey;
+  autoFocus?: boolean;
+  links?: (line: string) => TerminalLink[];
+  onTerminal?: (term: Terminal | undefined) => void;
+  searchable?: boolean;
+  transform?: (write: (text: string) => void) => OutputTransform;
 }) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
@@ -174,6 +222,13 @@ export function TerminalScreen({
     control.setStatus(status.current, color, status.current === "working" && !reduceMotion);
   });
   const inputLabel = t("terminal.input");
+  const revalidate = useEffectEvent(() => void qc.invalidateQueries({ queryKey }));
+  const shouldFocus = useEffectEvent(() => autoFocus);
+  const linkFinder = useEffectEvent(() => links);
+  const findLinks = useEffectEvent((line: string) => links?.(line) ?? []);
+  const announce = useEffectEvent((term: Terminal | undefined) => onTerminal?.(term));
+  const proposedApi = useEffectEvent(() => searchable);
+  const makeTransform = useEffectEvent((write: (text: string) => void) => transform?.(write));
   const updateLabels = useEffectEvent(() => {
     termRef.current?.element?.setAttribute("aria-label", label);
     termRef.current?.textarea?.setAttribute("aria-label", inputLabel);
@@ -199,6 +254,7 @@ export function TerminalScreen({
     let socket: WebSocket | undefined;
     let retry: number | undefined;
     let term: Terminal | undefined;
+    let output: OutputTransform | undefined;
     const fit = new FitAddon();
     const resize = new ResizeObserver(() => fit.fit());
     const encoder = new TextEncoder();
@@ -223,33 +279,36 @@ export function TerminalScreen({
       term && send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
 
     const connect = () => {
-      const ws = new WebSocket(api.terminalWsUrl(id));
+      const ws = new WebSocket(url ?? api.terminalWsUrl(id));
       ws.binaryType = "arraybuffer";
       socket = ws;
       ws.onopen = () => {
         // O daemon reenvia o scrollback inteiro a cada conexão.
         replayUntil = performance.now() + REPLAY_MS;
         term?.reset();
+        output?.reset();
         sendSize();
       };
       ws.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
         if (typeof event.data !== "string") {
-          term?.write(new Uint8Array(event.data));
+          if (output) output.write(new Uint8Array(event.data));
+          else term?.write(new Uint8Array(event.data));
           onOutput();
           return;
         }
         const message = JSON.parse(event.data) as { type: string; code?: number };
         if (message.type === "exit") {
           exited = true;
+          output?.flush();
           showStatus(message.code === 0 ? "done" : "failed");
           onExit(message.code ?? -1);
-          void qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
+          revalidate();
         }
       };
       ws.onclose = () => {
         if (disposed || exited) return;
         // Se o terminal sumiu do daemon, a página sai desta tela ao revalidar a lista.
-        void qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
+        revalidate();
         retry = window.setTimeout(connect, 1000);
       };
     };
@@ -268,6 +327,8 @@ export function TerminalScreen({
           cursorBlink: true,
           scrollback: 10_000,
           theme,
+          // As marcas da busca usam `registerDecoration`, ainda proposta no xterm.
+          allowProposedApi: proposedApi(),
         });
         // O espaçamento em volta do texto leva a cor do terminal, para a caixa ser uma peça só.
         box.current!.style.backgroundColor = theme.background ?? "";
@@ -275,8 +336,27 @@ export function TerminalScreen({
         term.open(el);
         enableWebgl(term);
         termRef.current = term;
+        const opened = term;
+        output = makeTransform((text) => opened.write(text));
         setReady(term);
         updateLabels();
+        if (linkFinder()) {
+          opened.registerLinkProvider({
+            provideLinks(y, callback) {
+              const text = opened.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
+              const found = findLinks(text).map((link): ILink => ({
+                range: { start: { x: link.start + 1, y }, end: { x: link.end, y } },
+                text: text.slice(link.start, link.end),
+                activate: (event) => {
+                  event.preventDefault();
+                  link.activate();
+                },
+              }));
+              callback(found.length ? found : undefined);
+            },
+          });
+        }
+        announce(term);
         fit.fit();
         resize.observe(el);
         term.onData((data) => {
@@ -286,7 +366,7 @@ export function TerminalScreen({
         // Relatórios de mouse fora do UTF-8 chegam como string de bytes.
         term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
         term.onResize(sendSize);
-        term.focus();
+        if (shouldFocus()) term.focus();
         connect();
       })
       .catch((e: Error) => setError(e.message));
@@ -297,11 +377,13 @@ export function TerminalScreen({
       resize.disconnect();
       clearTimeout(retry);
       socket?.close();
+      output?.dispose();
       termRef.current = null;
       setReady(undefined);
+      if (term) announce(undefined);
       term?.dispose();
     };
-  }, [id, onExit, qc]);
+  }, [id, url, onExit]);
 
   if (error) {
     return (

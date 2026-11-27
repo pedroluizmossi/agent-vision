@@ -1,13 +1,24 @@
-//! Abre links externos (issues, work items) no navegador padrão do sistema.
+//! Abre links externos (issues, work items) e o endereço local de um serviço (a porta que ele
+//! anunciou no log) no navegador padrão do sistema.
 
 use std::process::{Command, Stdio};
 
-/// Só `https://`, sem espaços nem caracteres de controle: o endereço vai como argumento para
-/// o abridor do sistema, e nada além de páginas web deve sair por aqui.
+/// `https://`, ou `http://` só em host local (`localhost`, `127.0.0.1`, `[::1]`, com porta opcional),
+/// sem espaços nem caracteres de controle: o endereço vai como argumento para o abridor do sistema,
+/// e nada além de páginas web deve sair por aqui.
 fn valid(url: &str) -> bool {
-    url.starts_with("https://")
-        && url.len() <= 2048
-        && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
+    let scheme_ok = url.starts_with("https://")
+        || url.strip_prefix("http://").is_some_and(|rest| {
+            let authority = &rest[..rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len())];
+            let host = match authority.strip_prefix("[::1]") {
+                Some(port) => ("[::1]", port),
+                None => authority.split_once(':').map_or((authority, ""), |(h, _)| (h, &authority[h.len()..])),
+            };
+            let port_ok = host.1.is_empty()
+                || host.1.strip_prefix(':').is_some_and(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()));
+            matches!(host.0, "localhost" | "127.0.0.1" | "[::1]") && port_ok
+        });
+    scheme_ok && url.len() <= 2048 && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
 }
 
 #[tauri::command]
@@ -40,5 +51,16 @@ mod tests {
         assert!(!super::valid("file:///etc/passwd"));
         assert!(!super::valid("https://a.com/ --flag"));
         assert!(!super::valid("https://a.com/\"x"));
+    }
+
+    #[test]
+    fn http_so_em_host_local() {
+        assert!(super::valid("http://localhost:8080"));
+        assert!(super::valid("http://127.0.0.1:8080/actuator"));
+        assert!(super::valid("http://[::1]:9000/"));
+        assert!(!super::valid("http://localhost.exemplo.com:8080"));
+        assert!(!super::valid("http://localhost@exemplo.com"));
+        assert!(!super::valid("http://localhost:80x"));
+        assert!(!super::valid("http://127.0.0.2/"));
     }
 }

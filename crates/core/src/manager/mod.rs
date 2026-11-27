@@ -3,7 +3,7 @@
 //!
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `tasks` (ciclo de vida), `task_data` (consulta e manutenção), `delegation`, `projects` (e
-//! worktrees), `presets` (e modelos de tarefa), `accounts`, `sessions` (indexação e comms), `limits`,
+//! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
 //! `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
@@ -47,6 +47,7 @@ mod limits;
 mod presets;
 mod projects;
 mod runner;
+mod services;
 mod sessions;
 mod settings;
 mod stats;
@@ -89,6 +90,8 @@ pub enum ManagerError {
     PresetNotFound(Uuid),
     #[error("modelo de tarefa não encontrado: {0}")]
     TemplateNotFound(Uuid),
+    #[error("serviço não encontrado: {0}")]
+    ServiceNotFound(Uuid),
     #[error("{0}")]
     Conflict(String),
     #[error(transparent)]

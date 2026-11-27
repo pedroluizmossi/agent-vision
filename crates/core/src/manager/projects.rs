@@ -347,12 +347,17 @@ impl Manager {
     }
 
     /// Só tira o diretório da lista; as tarefas dele continuam guardadas.
+    /// Remove o projeto e os serviços dele (o daemon para os que estiverem rodando).
     pub fn remove_project(&self, id: Uuid) -> Result<()> {
+        let had_services = !self.inner.store.list_services(Some(id))?.is_empty();
         if !self.inner.store.delete_project(id)? {
             return Err(ManagerError::ProjectNotFound(id));
         }
         self.inner.github.clear();
         self.publish(BusMessage::ProjectsChanged);
+        if had_services {
+            self.publish(BusMessage::ServicesChanged);
+        }
         Ok(())
     }
 

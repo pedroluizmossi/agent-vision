@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderTreeIcon, MessageCircleQuestionIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
+import { FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { useActionKeysLabel } from "@/components/ActionKeys";
@@ -26,6 +26,7 @@ export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; a
   projects: { icon: FolderTreeIcon, label: "sidebar.projects", action: "view.toggleSidebar" },
   console: { icon: SquareTerminalIcon, label: "panel.consoleLabel", action: "view.togglePanel" },
   help: { icon: MessageCircleQuestionIcon, label: "help.open", action: "help.assistant" },
+  services: { icon: ServerIcon, label: "services.title", action: "view.toggleServices" },
 };
 
 const specOf = (id: string) => TOOL_WINDOWS.find((spec) => spec.id === id)!;

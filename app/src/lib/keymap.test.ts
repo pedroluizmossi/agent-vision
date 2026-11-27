@@ -58,3 +58,8 @@ test("o keymap salvo é conferido e normalizado", () => {
   expect(readKeymap("lixo")).toEqual({});
   expect(readKeymap({ a: ["Ctrl+J", "ctrl+j", 3, ""], b: "x", c: [] })).toEqual({ a: ["mod+j"], c: [] });
 });
+
+test("os atalhos padrão do app não brigam entre si", async () => {
+  const { APP_ACTIONS } = await import("./app-actions");
+  expect(findConflicts(bindingsFor(APP_ACTIONS, {})).map(([a, b]) => [a.action, b.action])).toEqual([]);
+});

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import {
@@ -45,7 +45,7 @@ import { costToday } from "@/lib/cost-today";
 import { money } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
 import i18n, { applyLanguage } from "@/lib/i18n";
-import { UserSettingsContext } from "@/lib/settings-context";
+import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateTaskTableSearch } from "@/router-search";
@@ -59,6 +59,8 @@ import { Workbench } from "@/components/workbench/Workbench";
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
 // O painel puxa o xterm (terminais): só carrega quando abre.
 const BottomPanel = lazy(() => import("@/components/BottomPanel").then((m) => ({ default: m.BottomPanel })));
+// A janela Serviços também puxa o xterm (o log de cada serviço).
+const ServicesPanel = lazy(() => import("@/components/ServicesPanel").then((m) => ({ default: m.ServicesPanel })));
 // O painel de ajuda puxa o chat (transcript, markdown); só carrega quando abre.
 const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
@@ -92,6 +94,14 @@ function AppShell() {
   const [settings, setSettings] = useState(loadUserSettings);
   const [preview, setPreview] = useState<UserSettings | null>(null);
   const appearance = preview ?? settings;
+  const updateSettings = useCallback(
+    (patch: Partial<UserSettings>) => {
+      const next = { ...settings, ...patch };
+      saveUserSettings(next);
+      setSettings(next);
+    },
+    [settings],
+  );
   useLayoutEffect(() => applyAppearance(document.documentElement, appearance), [appearance]);
   useLayoutEffect(() => {
     const update = () => applyLanguage(settings.language);
@@ -213,9 +223,10 @@ function AppShell() {
 
       <main className="flex min-h-0 flex-1">
         <UserSettingsContext value={appearance}>
+        <UpdateUserSettingsContext value={updateSettings}>
         <TaskWorkspaceProvider>
           <Workbench
-            available={settings.helpBot ? ["projects", "console", "help"] : ["projects", "console"]}
+            available={settings.helpBot ? ["projects", "console", "services", "help"] : ["projects", "console", "services"]}
             stripes={appearance.toolWindowStripes}
             contents={{
               projects: (
@@ -226,6 +237,7 @@ function AppShell() {
                 />
               ),
               console: <Suspense fallback={null}><BottomPanel /></Suspense>,
+              services: <Suspense fallback={null}><ServicesPanel /></Suspense>,
               help: <Suspense fallback={null}><HelpPanel onClose={() => toolWindows.hide("help")} /></Suspense>,
             }}
           >
@@ -233,6 +245,7 @@ function AppShell() {
           </Workbench>
           <CloseGuard />
         </TaskWorkspaceProvider>
+        </UpdateUserSettingsContext>
         </UserSettingsContext>
       </main>
     </div>

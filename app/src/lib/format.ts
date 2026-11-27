@@ -145,3 +145,11 @@ export function bytes(n: number): string {
     maximumFractionDigits: value < 10 && i > 0 ? 1 : 0,
   }).format(value);
 }
+
+/** Porcentagem já em 0–100 (passa de 100 na CPU com vários núcleos): uma casa abaixo de 10. */
+export function percent(value: number): string {
+  return new Intl.NumberFormat(i18n.resolvedLanguage, {
+    style: "percent",
+    maximumFractionDigits: Math.abs(value) < 10 ? 1 : 0,
+  }).format(value / 100);
+}

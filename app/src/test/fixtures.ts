@@ -35,6 +35,7 @@ export const activeSessionDefaults = {
   started_at: null,
   recent: [],
   task_id: null,
+  children: [],
 } satisfies Partial<ActiveSession>;
 
 /** Campos de `LocalSession` que a maioria dos testes não usa. */

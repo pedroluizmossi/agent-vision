@@ -1,4 +1,5 @@
-//! Saúde do daemon, informações do sistema e as CLIs dos agents (versão e modelos).
+//! Saúde do daemon, informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
+//! agents (versão e modelos).
 
 use av_core::AgentKind;
 use axum::extract::{Path, Query, State};
@@ -16,6 +17,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/health", get(health))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
+        .route("/api/usage", get(usage))
         .route("/api/agents", get(agents))
         .route("/api/agents/{kind}/models", get(agent_models))
         .route("/api/agents/{kind}/version", get(agent_version))
@@ -37,7 +39,18 @@ async fn health(State(s): State<AppState>) -> Json<serde_json::Value> {
         "unknown_lines": health.as_ref().map(|h| h.formats.iter().map(|f| f.unknown_lines).sum::<u64>()),
         "formats": health.as_ref().map(|h| &h.formats),
         "terminals": s.terminals.list().len(),
+        "services": s.services.running(),
     }))
+}
+
+/// Memória e CPU do daemon e dos serviços com processo. Mede na hora (com cache curto), fora das
+/// threads do runtime; os grupos vêm só do estado dos serviços.
+async fn usage(State(s): State<AppState>) -> Response {
+    let (usage, processes) = (s.usage.clone(), s.services.processes());
+    match tokio::task::spawn_blocking(move || usage.report(processes)).await {
+        Ok(report) => Json(report).into_response(),
+        Err(e) => super::error(axum::http::StatusCode::INTERNAL_SERVER_ERROR, &format!("falha ao medir: {e}")),
+    }
 }
 
 /// Confere as ferramentas externas de verdade: `gh` e `az` (versão e login) e o editor.
@@ -67,6 +80,13 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "editor": s.system.editor.join(" "),
         "session_scan_secs": s.system.session_scan_secs,
         "session_watch_secs": s.system.session_watch_secs,
+        "service_stop_secs": s.system.service_stop_secs,
+        "service_health_secs": s.system.service_health_secs,
+        // Pastas extras de JDKs das sugestões de serviço (`AV_JDK_DIRS`), além dos lugares conhecidos.
+        "jdk_dirs": av_core::service_profiles::jdk::configured_dirs()
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>(),
         "claude_homes": s.manager.claude_homes(),
         "limits_dir": s.manager.limits_dir().map(|p| p.display().to_string()),
         "spent_last_day": s.manager.spent_last_day().ok(),
