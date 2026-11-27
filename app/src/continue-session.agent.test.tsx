@@ -103,7 +103,7 @@ test("sessão local continua como chat do painel, sem sair da sessão", async ()
   await waitFor(() =>
     expect(start).toHaveBeenCalledWith("claude_code", "s-local", { prompt: "continue daqui", autonomy: "read_only", chat: true }),
   );
-  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.layout.panel")!)).toMatchObject({ open: true }));
+  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.layout.windows")!).visible.bottom).toBe("console"));
   const saved = JSON.parse(localStorage.getItem("av.layout.panel")!);
   expect(saved.tabs).toContainEqual(expect.objectContaining({ kind: "chat", taskId: task.id }));
   expect(router.state.location.pathname).toBe("/sessions/claude_code/s-local");

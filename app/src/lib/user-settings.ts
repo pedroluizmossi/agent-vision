@@ -1,3 +1,4 @@
+import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 
 export const THEMES = ["system", "light", "dark"] as const;
@@ -80,8 +81,10 @@ export type UserSettings = {
   commsShowInferred: boolean;
   repoStatusOnlyAttention: boolean;
   repoStatusRefreshMinutes: RepoStatusRefreshMinutes;
-  /** Botão flutuante do assistente de ajuda (code-index). */
+  /** Janela de ajuda do assistente (code-index). */
   helpBot: boolean;
+  /** Faixas com os botões das janelas de ferramentas nas bordas da tela. */
+  toolWindowStripes: boolean;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
   notifyCompleted: boolean;
@@ -100,6 +103,8 @@ export type UserSettings = {
   editorSplit: EditorSplit;
   /** Atalhos de uma tecla (`n`, `?`, `g h`...). O Ctrl+K da paleta vale sempre. */
   keyboardShortcuts: boolean;
+  /** Atalhos mudados pelo usuário, por id de ação (`lib/app-actions.ts`); lista vazia tira o atalho. */
+  keymap: Keymap;
   /** Tarefas rodando e falhas não vistas no título da janela/aba. */
   titleCounts: boolean;
   /** Gasto das tarefas criadas hoje no cabeçalho, ao lado das contagens. */
@@ -146,6 +151,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   repoStatusOnlyAttention: true,
   repoStatusRefreshMinutes: 5,
   helpBot: true,
+  toolWindowStripes: true,
   notifications: true,
   notifyCompleted: true,
   notifyFailed: true,
@@ -158,6 +164,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   openFiles: true,
   editorSplit: "horizontal",
   keyboardShortcuts: true,
+  keymap: {},
   titleCounts: true,
   showCostToday: true,
   boardTreeCost: true,
@@ -225,6 +232,7 @@ export function loadUserSettings(): UserSettings {
     repoStatusOnlyAttention: bool(values.repoStatusOnlyAttention, d.repoStatusOnlyAttention),
     repoStatusRefreshMinutes: REPO_STATUS_REFRESH_MINUTES.find((m) => m === values.repoStatusRefreshMinutes) ?? d.repoStatusRefreshMinutes,
     helpBot: bool(values.helpBot, d.helpBot),
+    toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),
@@ -240,6 +248,7 @@ export function loadUserSettings(): UserSettings {
     openFiles: bool(values.openFiles, d.openFiles),
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,
+    keymap: readKeymap(values.keymap),
     titleCounts: bool(values.titleCounts, d.titleCounts),
     showCostToday: bool(values.showCostToday, d.showCostToday),
     boardTreeCost: bool(values.boardTreeCost, d.boardTreeCost),

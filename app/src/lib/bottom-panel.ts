@@ -1,29 +1,35 @@
 import { useSyncExternalStore } from "react";
+import { toolWindows, useLayout } from "@/lib/tool-windows";
 
 /**
- * Painel inferior solto: abas de terminal (shell ou TUI de agent, processos do daemon) e de chat
- * (tarefas com `chat: true`). Aqui fica só o que está aberto na tela, em `av.layout.panel`; os
- * terminais e as conversas continuam no daemon quando a aba fecha.
+ * Painel de chats e terminais (a tool window `console`): abas de terminal (shell ou TUI de agent,
+ * processos do daemon) e de chat (tarefas com `chat: true`). Aqui ficam só as abas abertas, em
+ * `av.layout.panel`; aberto, posição e tela cheia são do gerenciador de janelas. Os terminais e as
+ * conversas continuam no daemon quando a aba fecha.
  */
 export type PanelTab =
   | { id: string; kind: "terminal"; terminalId: string }
   /** `taskId` vazio: chat novo, ainda escolhendo agent e pasta. */
   | { id: string; kind: "chat"; taskId: string | null };
 
-export interface PanelState {
-  open: boolean;
-  /** Ocupa a área toda abaixo do cabeçalho (lateral e tela atual ficam por baixo). */
-  maximized: boolean;
+interface Tabs {
   tabs: PanelTab[];
   active: string | null;
 }
 
-const KEY = "av.layout.panel";
-const EMPTY: PanelState = { open: false, maximized: false, tabs: [], active: null };
+export interface PanelState extends Tabs {
+  open: boolean;
+  /** Ocupa a área toda da tela atual (que continua montada, escondida). */
+  maximized: boolean;
+}
 
-export function readPanel(raw: unknown): PanelState {
+export const CONSOLE = "console";
+const KEY = "av.layout.panel";
+const EMPTY: Tabs = { tabs: [], active: null };
+
+export function readPanel(raw: unknown): Tabs {
   if (!raw || typeof raw !== "object") return EMPTY;
-  const value = raw as Partial<PanelState>;
+  const value = raw as Partial<Tabs>;
   const tabs = (Array.isArray(value.tabs) ? value.tabs : []).filter(
     (tab): tab is PanelTab =>
       !!tab && typeof tab.id === "string" &&
@@ -31,10 +37,10 @@ export function readPanel(raw: unknown): PanelState {
         (tab.kind === "chat" && (tab.taskId === null || typeof tab.taskId === "string"))),
   );
   const active = tabs.some((tab) => tab.id === value.active) ? value.active! : (tabs.at(-1)?.id ?? null);
-  return { open: value.open === true, maximized: value.maximized === true, tabs, active };
+  return { tabs, active };
 }
 
-function load(): PanelState {
+function load(): Tabs {
   try {
     return readPanel(JSON.parse(localStorage.getItem(KEY) ?? "null"));
   } catch {
@@ -42,15 +48,16 @@ function load(): PanelState {
   }
 }
 
-let state: PanelState = load();
+let state: Tabs | null = null;
 const listeners = new Set<() => void>();
+const current = () => (state ??= load());
 
-function set(next: PanelState) {
+function set(next: Tabs) {
   state = next;
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
-    // Armazenamento indisponível: o painel vale só nesta visita.
+    // Armazenamento indisponível: as abas valem só nesta visita.
   }
   for (const listener of listeners) listener();
 }
@@ -61,7 +68,10 @@ const subscribe = (listener: () => void) => {
 };
 
 export function usePanel(): PanelState {
-  return useSyncExternalStore(subscribe, () => state);
+  const tabs = useSyncExternalStore(subscribe, current);
+  const layout = useLayout();
+  const open = Object.values(layout.visible).includes(CONSOLE) || layout.floating.includes(CONSOLE);
+  return { ...tabs, open, maximized: open && layout.maximized === CONSOLE };
 }
 
 type NewTab = PanelTab extends infer T ? (T extends PanelTab ? Omit<T, "id"> : never) : never;
@@ -69,42 +79,61 @@ type NewTab = PanelTab extends infer T ? (T extends PanelTab ? Omit<T, "id"> : n
 let counter = 0;
 const newId = () => `${Date.now().toString(36)}-${(counter++).toString(36)}`;
 
+const isOpen = () => {
+  const layout = toolWindows.get();
+  return Object.values(layout.visible).includes(CONSOLE) || layout.floating.includes(CONSOLE);
+};
+
 /** Abre a aba (ou a que já mostra o mesmo terminal ou chat) e mostra o painel. */
 function show(tab: NewTab) {
-  const same = state.tabs.find(
+  const { tabs } = current();
+  const same = tabs.find(
     (t) =>
       (t.kind === "terminal" && tab.kind === "terminal" && t.terminalId === tab.terminalId) ||
       // Um chat novo ainda sem mensagem também é reaproveitado.
       (t.kind === "chat" && tab.kind === "chat" && t.taskId === tab.taskId),
   );
-  if (same) return set({ ...state, open: true, active: same.id });
-  const added = { ...tab, id: newId() } as PanelTab;
-  set({ ...state, open: true, tabs: [...state.tabs, added], active: added.id });
+  if (same) set({ tabs, active: same.id });
+  else {
+    const added = { ...tab, id: newId() } as PanelTab;
+    set({ tabs: [...tabs, added], active: added.id });
+  }
+  toolWindows.show(CONSOLE);
 }
 
 export const panel = {
-  toggle: () => set({ ...state, open: !state.open }),
-  /** Esconder sempre volta ao painel embaixo para a próxima vez. */
-  setOpen: (open: boolean) => set({ ...state, open, maximized: open && state.maximized }),
+  toggle: () => toolWindows.toggle(CONSOLE, { focus: true }),
+  /** Esconder sempre volta ao painel encaixado para a próxima vez. */
+  setOpen: (open: boolean) => (open ? toolWindows.show(CONSOLE) : toolWindows.hide(CONSOLE)),
   /** O botão do cabeçalho: abre em tela cheia, ou fecha se já estiver assim. */
-  toggleFullscreen: () =>
-    set(state.open && state.maximized ? { ...state, open: false, maximized: false } : { ...state, open: true, maximized: true }),
-  setMaximized: (maximized: boolean) => set({ ...state, open: true, maximized }),
-  select: (id: string) => set({ ...state, active: id }),
+  toggleFullscreen: () => {
+    const layout = toolWindows.get();
+    if (isOpen() && layout.maximized === CONSOLE) toolWindows.hide(CONSOLE);
+    else toolWindows.setMaximized(CONSOLE, true);
+  },
+  setMaximized: (maximized: boolean) => toolWindows.setMaximized(CONSOLE, maximized),
+  select: (id: string) => set({ ...current(), active: id }),
   openTerminal: (terminalId: string) => show({ kind: "terminal", terminalId }),
   newChat: () => show({ kind: "chat", taskId: null }),
   openChat: (taskId: string) => show({ kind: "chat", taskId }),
   /** O chat novo da aba `id` foi enviado e virou a tarefa `taskId`. */
-  bindChat: (id: string, taskId: string) =>
-    set({ ...state, tabs: state.tabs.map((t) => (t.id === id && t.kind === "chat" ? { ...t, taskId } : t)) }),
+  bindChat: (id: string, taskId: string) => {
+    const { tabs, active } = current();
+    set({ active, tabs: tabs.map((t) => (t.id === id && t.kind === "chat" ? { ...t, taskId } : t)) });
+  },
   close: (id: string) => {
-    const i = state.tabs.findIndex((t) => t.id === id);
+    const { tabs: before, active: was } = current();
+    const i = before.findIndex((t) => t.id === id);
     if (i === -1) return;
-    const tabs = state.tabs.filter((t) => t.id !== id);
-    const active = state.active === id ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? null) : state.active;
-    const open = tabs.length > 0 && state.open;
-    set({ open, maximized: open && state.maximized, tabs, active });
+    const tabs = before.filter((t) => t.id !== id);
+    const active = was === id ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? null) : was;
+    set({ tabs, active });
+    if (tabs.length === 0) toolWindows.hide(CONSOLE);
   },
   /** Só para os testes: volta ao que está gravado. */
-  reload: () => set(load()),
+  reload: () => {
+    state = null;
+    toolWindows.reload();
+    for (const listener of listeners) listener();
+  },
 };

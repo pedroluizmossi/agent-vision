@@ -1,3 +1,4 @@
+import { ActionKeys } from "@/components/ActionKeys";
 import { memo } from "react";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
@@ -9,7 +10,6 @@ import {
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogShortcut,
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
@@ -53,9 +53,9 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
 
   return (
     <Dialog open={open} onOpenChange={form.onOpenChange}>
-      <DialogTrigger shortcut={defaults.keyboardShortcuts ? "n" : undefined} disabled={disabled || projects.length === 0}
+      <DialogTrigger disabled={disabled || projects.length === 0}
         title={projects.length === 0 ? t("delegate.noProject") : undefined} className="bg-primary text-primary-fg border-primary">
-        <PlusIcon /> {t("delegate.title")} <DialogShortcut className="opacity-70" />
+        <PlusIcon /> {t("delegate.title")} <ActionKeys id="tasks.delegate" first className="opacity-70 [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:text-inherit" />
       </DialogTrigger>
       <DialogBackdrop />
       <DialogContent className="h-[min(58rem,calc(100dvh-2rem))] w-[min(84rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0">

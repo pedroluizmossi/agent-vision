@@ -1,3 +1,4 @@
+import { KeymapSettings } from "@/components/KeymapSettings";
 import { useEffect, useState } from "react";
 import { useCommand } from "@/lib/commands";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
@@ -62,7 +63,7 @@ import {
   type UserSettings,
 } from "@/lib/user-settings";
 
-const TABS = ["general", "appearance", "sidebar", "tasks", "notifications", "accounts", "integrations", "maintenance", "system"] as const;
+const TABS = ["general", "appearance", "sidebar", "tasks", "shortcuts", "notifications", "accounts", "integrations", "maintenance", "system"] as const;
 type SettingsTab = (typeof TABS)[number];
 
 export function SettingsDialog({
@@ -101,7 +102,11 @@ export function SettingsDialog({
     }
     setOpen(next);
   };
-  useCommand("settings", () => change(true));
+  useCommand("settings", (payload) => {
+    change(true);
+    const tab = (payload as { tab?: unknown } | undefined)?.tab;
+    if (isOneOf(TABS, tab)) setTab(tab);
+  });
 
   return (
     <Dialog open={open} onOpenChange={change}>
@@ -288,6 +293,13 @@ export function SettingsDialog({
                 options={[["system", t("settings.followSystem")], ["always", t("settings.always")], ["never", t("settings.never")]]}
                 onChange={(v) => isOneOf(MOTIONS, v) && set("reduceMotion", v)}
               />
+              <Choice
+                label={t("settings.toolWindowStripes")}
+                description={t("settings.toolWindowStripesDescription")}
+                value={draft.toolWindowStripes ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("toolWindowStripes", v === "on")}
+              />
             </TabsPanel>
 
             <TabsPanel value="sidebar" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
@@ -401,13 +413,6 @@ export function SettingsDialog({
                 onChange={(v) => (v === "vertical" || v === "horizontal") && set("editorSplit", v)}
               />
               <Choice
-                label={t("settings.keyboardShortcuts")}
-                description={t("settings.keyboardShortcutsDescription")}
-                value={draft.keyboardShortcuts ? "on" : "off"}
-                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
-                onChange={(v) => v && set("keyboardShortcuts", v === "on")}
-              />
-              <Choice
                 label={t("settings.warnDuplicatePrompt")}
                 description={t("settings.warnDuplicatePromptDescription")}
                 value={draft.warnDuplicatePrompt ? "on" : "off"}
@@ -429,6 +434,17 @@ export function SettingsDialog({
                 onChange={(v) => v && set("commsShowInferred", v === "on")}
               />
               <LabelRulesSettings />
+            </TabsPanel>
+
+            <TabsPanel value="shortcuts" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">
+              <Choice
+                label={t("settings.keyboardShortcuts")}
+                description={t("settings.keyboardShortcutsDescription")}
+                value={draft.keyboardShortcuts ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("keyboardShortcuts", v === "on")}
+              />
+              <KeymapSettings value={draft.keymap} onChange={(keymap) => set("keymap", keymap)} />
             </TabsPanel>
 
             <TabsPanel value="notifications" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">

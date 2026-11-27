@@ -2,6 +2,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { api } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
+import { panel } from "@/lib/bottom-panel";
 
 // Com a suíte inteira em paralelo, montar o app às vezes passa de 1 s; `findBy*`/`waitFor` esperam até 5 s.
 configure({ asyncUtilTimeout: 5000 });
@@ -10,6 +11,11 @@ vi.mock("@/components/CodeEditor", () => import("./code-editor-stub"));
 
 // Cada teste pode sobrescrever as listas vazias do daemon.
 beforeEach(() => {
+  // Workspace e janelas são gravados ao desmontar o app; cada teste começa do zero.
+  localStorage.removeItem("av.workspace");
+  localStorage.removeItem("av.layout.windows");
+  localStorage.removeItem("av.layout.panel");
+  panel.reload();
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "githubStatus").mockResolvedValue([]);

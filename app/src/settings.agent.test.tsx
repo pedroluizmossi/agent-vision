@@ -92,10 +92,11 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   await run(option("Avisar dos limites do plano", "90%"));
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
-  await run(option("Atalhos de uma tecla", "Desligado"));
   await run(option("Avisar de pedido repetido no Delegar", "Desligado"));
   await run(option("Mensagens pendentes entre agents", "30 dias"));
   await run(option("Mostrar mensagens inferidas", "Desligado"));
+  openTab("Atalhos");
+  await run(option("Atalhos de teclado", "Desligado"));
   await run({ ref: "Salvar configurações", action: "press" });
   expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
   expect(JSON.parse(localStorage.getItem("av.settings")!).sessionMaxAge).toBe("30");

@@ -1,0 +1,124 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api } from "@/api";
+import { createAppRouter } from "@/router";
+
+// O xterm não roda no jsdom.
+vi.mock("@/components/TerminalView", () => ({
+  TerminalScreen: ({ label }: { label: string }) => <div role="img" aria-label={label} />,
+  TerminalPage: () => null,
+}));
+
+const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
+
+beforeEach(() => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "codeIndex").mockResolvedValue({
+    settings: { enabled: true, url: "" },
+    connection: { url: "http://localhost:8765", url_origin: "file", token_origin: "file", credentials_file: null, insecure: false, problem: null },
+  });
+});
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function renderApp() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/"] }))} />
+    </QueryClientProvider>,
+  );
+}
+
+const stripe = (name: string) => within(screen.getByRole("group", { name }));
+const menu = async (title: string) => {
+  fireEvent.click(screen.getByRole("button", { name: `Opções da janela ${title}` }));
+  return screen.findByRole("menu");
+};
+
+test("as janelas mudam de posição pelo menu e pela faixa, e a tela atual nunca remonta", async () => {
+  renderApp();
+  const heading = await screen.findByRole("heading", { name: "Visão geral" });
+  expect(stripe("Esquerda").getByRole("button", { name: "Projetos" }).getAttribute("aria-pressed")).toBe("true");
+
+  // Projetos para a direita.
+  await menu("Projetos");
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Mover para" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Direita" }));
+  await waitFor(() => expect(stripe("Direita").getByRole("button", { name: "Projetos" })).toBeTruthy());
+  expect(stripe("Esquerda").queryByRole("button", { name: "Projetos" })).toBeNull();
+  expect(screen.getByRole("complementary", { name: "Projetos" })).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem("av.layout.windows")!).windows.projects.anchor).toBe("right");
+
+  // Abrir, ocupar a tela e fechar o painel de baixo pela faixa não remonta a visão geral.
+  fireEvent.click(stripe("Embaixo").getByRole("button", { name: "Chats e terminais" }));
+  const region = await screen.findByRole("region", { name: "Painel" });
+  fireEvent.click(within(region).getByRole("button", { name: "Ocupar a janela" }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Visão geral" })).toBeNull());
+  fireEvent.click(stripe("Embaixo").getByRole("button", { name: "Chats e terminais" }));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Painel" })).toBeNull());
+  expect(screen.getByRole("heading", { name: "Visão geral" })).toBe(heading);
+});
+
+test("atalhos das janelas: Alt+número alterna, Shift+Esc esconde a do foco e Ctrl+Shift+F12 esconde todas", async () => {
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+
+  fireEvent.keyDown(document.body, { key: "¡", code: "Digit1", altKey: true });
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projetos" })).toBeNull());
+  fireEvent.keyDown(document.body, { key: "™", code: "Digit2", altKey: true });
+  const region = await screen.findByRole("region", { name: "Painel" });
+  // Abrir pelo teclado leva o foco para dentro da janela.
+  await waitFor(() => expect(region.contains(document.activeElement)).toBe(true));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape", shiftKey: true });
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Painel" })).toBeNull());
+  // O foco volta para a tela atual.
+  await waitFor(() => expect(document.activeElement?.hasAttribute("data-workbench-main")).toBe(true));
+
+  fireEvent.keyDown(document.body, { key: "¡", code: "Digit1", altKey: true });
+  expect(await screen.findByRole("complementary", { name: "Projetos" })).toBeTruthy();
+  fireEvent.keyDown(document.body, { key: "F12", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projetos" })).toBeNull());
+  fireEvent.keyDown(document.body, { key: "F12", ctrlKey: true, shiftKey: true });
+  expect(await screen.findByRole("complementary", { name: "Projetos" })).toBeTruthy();
+});
+
+test("a ajuda flutua por padrão, encaixa à direita pelo menu e o Esc a fecha só flutuando", async () => {
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  fireEvent.click(stripe("Direita").getByRole("button", { name: "Perguntar ao assistente" }));
+  const floating = await screen.findByRole("region", { name: "Ajuda" });
+  expect(floating.style.width).toBe("416px");
+
+  await menu("Ajuda");
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Encaixar" }));
+  const docked = await screen.findByRole("region", { name: "Ajuda" });
+  await waitFor(() => expect(docked.style.width).toBe(""));
+  expect(screen.getByRole("separator", { name: "Redimensionar Ajuda" })).toBeTruthy();
+  // Encaixada, o Esc só devolve o foco para a tela atual.
+  fireEvent.keyDown(within(docked).getByRole("textbox", { name: "Pergunta" }), { key: "Escape" });
+  await waitFor(() => expect(document.activeElement?.hasAttribute("data-workbench-main")).toBe(true));
+  expect(screen.getByRole("region", { name: "Ajuda" })).toBeTruthy();
+
+  await menu("Ajuda");
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Flutuar" }));
+  const again = await screen.findByRole("region", { name: "Ajuda" });
+  fireEvent.keyDown(within(again).getByRole("textbox", { name: "Pergunta" }), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Ajuda" })).toBeNull());
+});
