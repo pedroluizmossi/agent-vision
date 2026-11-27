@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -23,43 +23,28 @@ import {
   UserIcon,
 } from "lucide-react";
 import type { IntegrationProvider, WorkItem, WorkItemRelative } from "@/api";
-import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useProjectWorkItems } from "@/hooks/use-project-work-items";
 import { INTEGRATION_BRAND } from "@/lib/brands";
 import { runCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
-import {
-  useProjectIntegrations,
-  useProjects,
-  useRefreshWorkItems,
-  useSourceTasks,
-  useWorkItems,
-  workItemQuery,
-  type WorkItemFilters,
-} from "@/lib/daemon";
+import { useProjects, useRefreshWorkItems, workItemQuery } from "@/lib/daemon";
 import { dateTime } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { toolWindows } from "@/lib/tool-windows";
 import {
-  WORK_ITEMS_KEY,
-  DEFAULT_WORK_ITEMS_VIEW,
   groupWorkItems,
-  readWorkItemsView,
-  summarizeSourceTasks,
-  type DelegateWorkItem,
+  onWorkItemSelected,
+  takePendingWorkItem,
+  useWorkItemsView,
   type SourceTasksSummary,
-  type WorkItemsView,
 } from "@/lib/work-items";
 import { Markdown } from "./Content";
-import { STATUS_BG, StatusBadge } from "./StatusBadge";
-import { ProviderIcon, useDebounced, workItemNumber } from "./WorkItems";
+import { StatusBadge } from "./StatusBadge";
+import { ProviderIcon, SourceTasksBadge, delegateWorkItem, useDebounced, workItemNumber } from "./WorkItems";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 const pressable = cx(ghost, "data-pressed:bg-muted data-pressed:text-fg");
-
-function delegate(projectId: string, item: WorkItem) {
-  runCommand("delegate", { kind: "work-item", projectId, item } satisfies DelegateWorkItem);
-}
 
 function open(url: string, message: string) {
   openExternal(url).catch((e: Error) => toast.error(message, { description: e.message }));
@@ -73,9 +58,7 @@ function open(url: string, message: string) {
 export function WorkItemsPanel() {
   const { t } = useTranslation();
   const projects = useProjects().data ?? [];
-  const [stored, setStored] = usePersistentState<WorkItemsView>(WORK_ITEMS_KEY, DEFAULT_WORK_ITEMS_VIEW);
-  const view = readWorkItemsView(stored);
-  const update = (patch: Partial<WorkItemsView>) => setStored({ ...view, ...patch });
+  const [view, update] = useWorkItemsView();
 
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const routeProject = /^\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null;
@@ -83,28 +66,21 @@ export function WorkItemsPanel() {
   const projectId = known(view.projectId) ?? known(routeProject) ?? projects[0]?.id ?? null;
   const project = projects.find((p) => p.id === projectId);
 
-  const sources = useProjectIntegrations(projectId ?? undefined);
-  const source = sources.data?.find((s) => s.provider === view.provider) ?? sources.data?.[0];
-  const provider: IntegrationProvider = source?.provider ?? "github";
-
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), 300);
-  const filters: WorkItemFilters = { mine: view.mine, ...(source?.sprint && { sprint: view.sprint }) };
-  const items = useWorkItems(projectId ?? "", provider, q, !!projectId && source?.available === true, filters);
-  const list = useMemo(() => items.data ?? [], [items.data]);
-  const ids = useMemo(() => list.map((item) => item.id), [list]);
-  const tasks = useSourceTasks(projectId ?? "", provider, ids);
-  const summaries = useMemo(() => summarizeSourceTasks(tasks.data ?? []), [tasks.data]);
+  const { sources, source, provider, filters, ready, items, list, summaries } = useProjectWorkItems(projectId, view, q);
   const refresh = useRefreshWorkItems();
 
-  const [selected, setSelected] = useState<string | null>(null);
+  // O board ao lado do quadro abre um item aqui; fechada, a janela lê a escolha ao montar.
+  const [selected, setSelected] = useState<string | null>(() => takePendingWorkItem()?.id ?? null);
+  useEffect(() => onWorkItemSelected((selection) => setSelected(selection.id)), []);
   const qc = useQueryClient();
   const [delegating, setDelegating] = useState<string | null>(null);
   const delegateFromList = async (id: string) => {
     if (!projectId) return;
     setDelegating(id);
     try {
-      delegate(projectId, await qc.fetchQuery(workItemQuery(projectId, provider, id)));
+      delegateWorkItem(projectId, await qc.fetchQuery(workItemQuery(projectId, provider, id)));
     } catch (e) {
       toast.error(t("workItems.loadError"), { description: e instanceof Error ? e.message : undefined });
     } finally {
@@ -112,7 +88,6 @@ export function WorkItemsPanel() {
     }
   };
 
-  const ready = !!projectId && source?.available === true;
   return (
     <section
       aria-label={t("workItems.title")}
@@ -319,25 +294,6 @@ function WorkItemRow({ item, summary, delegating, onOpen, onDelegate }: {
   );
 }
 
-/** Quantas tarefas saíram do item, com a cor do estado (rodando, se alguma está ativa). */
-export function SourceTasksBadge({ summary }: { summary: SourceTasksSummary }) {
-  const { t } = useTranslation();
-  const label = t("workItems.tasks", { count: summary.count, status: t(`task.status.${summary.status}`) });
-  return (
-    <span role="img" aria-label={label} title={label} className="text-muted-fg inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">
-      <span
-        aria-hidden
-        className={cx(
-          "size-2 rounded-pill",
-          STATUS_BG[summary.status],
-          summary.status === "running" && "animate-pulse motion-reduce:animate-none",
-        )}
-      />
-      {summary.count}
-    </span>
-  );
-}
-
 function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }: {
   projectId: string;
   provider: IntegrationProvider;
@@ -378,7 +334,7 @@ function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }
               </ul>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button className="bg-primary text-primary-fg border-primary h-auto px-2.5 py-1 text-sm" onClick={() => delegate(projectId, data)}>
+              <Button className="bg-primary text-primary-fg border-primary h-auto px-2.5 py-1 text-sm" onClick={() => delegateWorkItem(projectId, data)}>
                 <SendIcon aria-hidden className="size-3.5" /> {t("workItems.delegate")}
               </Button>
               <Button className="h-auto px-2.5 py-1 text-sm" onClick={() => open(data.url, t("workItems.openError"))}>

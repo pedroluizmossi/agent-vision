@@ -1,5 +1,7 @@
-// Regras puras da janela Work Items e do prompt montado a partir de um item. Os textos traduzidos
-// chegam prontos em `labels`; nada aqui fala com o daemon.
+// Regras da janela Work Items, do board ao lado do quadro e do prompt montado a partir de um item,
+// mais a preferência `av.workItems`. Os textos traduzidos chegam prontos em `labels`; nada aqui fala
+// com o daemon.
+import { useSyncExternalStore } from "react";
 import { isTerminal, type Task, type TaskStatus, type WorkItem } from "@/api";
 
 /** Um grupo da lista: a coluna do board (Azure Boards) ou, sem ela, o estado do item. */
@@ -20,6 +22,31 @@ export function groupWorkItems(items: readonly WorkItem[]): WorkItemGroup[] {
   }
   return [...groups].map(([name, grouped]) => ({ name, items: grouped }));
 }
+
+// O board do Azure não informa a ordem das colunas pela CLI: a ordem segue o fluxo comum dos
+// processos (novo, em andamento, revisão, feito), e as colunas que nada reconhece ficam no meio.
+const STAGES: readonly RegExp[] = [
+  /new|to ?do|proposed|backlog|novo|a fazer|pendente|design/i,
+  /active|doing|progress|committed|develop|andamento|fazendo|ativo|approved/i,
+  /review|resolved|test|qa|homolog|valida|revis|ready|pronto/i,
+  /done|closed|complete|conclu|fechad|finaliz|removed/i,
+];
+
+const stageOf = (name: string) => {
+  const stage = STAGES.findIndex((pattern) => pattern.test(name));
+  return stage === -1 ? 1.5 : stage;
+};
+
+/** Colunas na ordem do fluxo; empates mantêm a ordem em que apareceram. */
+export function orderColumns(groups: readonly WorkItemGroup[]): WorkItemGroup[] {
+  return groups
+    .map((group, index) => ({ group, index, stage: group.name ? stageOf(group.name) : 4 }))
+    .sort((a, b) => a.stage - b.stage || a.index - b.index)
+    .map(({ group }) => group);
+}
+
+/** Identifica o item nos atributos `data-work-item` e `data-source` dos cartões. */
+export const sourceKey = (provider: string, id: string) => `${provider}:${id}`;
 
 /** O que as tarefas de um item dizem, para o selo da lista. */
 export interface SourceTasksSummary {
@@ -129,4 +156,92 @@ export function readWorkItemsView(raw: unknown): WorkItemsView {
     mine: typeof value.mine === "boolean" ? value.mine : DEFAULT_WORK_ITEMS_VIEW.mine,
     sprint: typeof value.sprint === "boolean" ? value.sprint : DEFAULT_WORK_ITEMS_VIEW.sprint,
   };
+}
+
+// A janela e o board leem a mesma preferência; o cache acompanha o texto guardado, então um
+// `localStorage` limpo (ou mudado em outra aba) volta a valer.
+let cachedRaw: string | null | undefined;
+let cachedView: WorkItemsView = DEFAULT_WORK_ITEMS_VIEW;
+const viewListeners = new Set<() => void>();
+
+function readStored(): string | null {
+  try {
+    return localStorage.getItem(WORK_ITEMS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function snapshot(): WorkItemsView {
+  const raw = readStored();
+  if (raw !== cachedRaw) {
+    cachedRaw = raw;
+    try {
+      cachedView = readWorkItemsView(raw ? JSON.parse(raw) : null);
+    } catch {
+      cachedView = DEFAULT_WORK_ITEMS_VIEW;
+    }
+  }
+  return cachedView;
+}
+
+export function updateWorkItemsView(patch: Partial<WorkItemsView>) {
+  const next = { ...snapshot(), ...patch };
+  const raw = JSON.stringify(next);
+  try {
+    localStorage.setItem(WORK_ITEMS_KEY, raw);
+  } catch {
+    // Armazenamento indisponível: vale só nesta sessão.
+  }
+  cachedRaw = readStored() === raw ? raw : cachedRaw;
+  cachedView = next;
+  viewListeners.forEach((listener) => listener());
+}
+
+function subscribeView(listener: () => void) {
+  viewListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    viewListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+/** Os filtros da janela Work Items, que o board ao lado do quadro também segue. */
+export function useWorkItemsView() {
+  const view = useSyncExternalStore(subscribeView, snapshot, snapshot);
+  return [view, updateWorkItemsView] as const;
+}
+
+/** Item escolhido em outra tela (o board ao lado do quadro) para abrir na janela Work Items. */
+export interface WorkItemSelection {
+  projectId: string;
+  provider: "github" | "azure_devops";
+  id: string;
+}
+
+const SELECT_EVENT = "av:work-item-select";
+let pendingSelection: WorkItemSelection | null = null;
+
+/** Abre o item na janela Work Items, esteja ela montada ou não (a janela fechada lê ao montar). */
+export function selectWorkItem(selection: WorkItemSelection) {
+  updateWorkItemsView({ projectId: selection.projectId, provider: selection.provider });
+  pendingSelection = selection;
+  window.dispatchEvent(new CustomEvent<WorkItemSelection>(SELECT_EVENT, { detail: selection }));
+}
+
+/** A escolha feita antes de a janela montar; lida uma vez só. */
+export function takePendingWorkItem(): WorkItemSelection | null {
+  const pending = pendingSelection;
+  pendingSelection = null;
+  return pending;
+}
+
+export function onWorkItemSelected(listener: (selection: WorkItemSelection) => void) {
+  const handle = (event: Event) => {
+    pendingSelection = null;
+    listener((event as CustomEvent<WorkItemSelection>).detail);
+  };
+  window.addEventListener(SELECT_EVENT, handle);
+  return () => window.removeEventListener(SELECT_EVENT, handle);
 }
