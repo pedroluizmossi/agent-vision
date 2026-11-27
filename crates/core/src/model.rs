@@ -151,6 +151,10 @@ pub struct TaskSpec {
     /// peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
+    /// Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub code_index: bool,
     /// Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
     /// `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -189,6 +193,9 @@ pub struct Preset {
     pub delegates_to: Vec<Uuid>,
     #[serde(default)]
     pub max_cost_usd: Option<f64>,
+    /// As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
+    #[serde(default)]
+    pub code_index: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -215,6 +222,8 @@ pub struct PresetInput {
     pub delegates_to: Vec<Uuid>,
     #[serde(default)]
     pub max_cost_usd: Option<f64>,
+    #[serde(default)]
+    pub code_index: bool,
 }
 
 /// Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo

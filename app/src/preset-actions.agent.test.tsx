@@ -7,7 +7,7 @@ import { createAppRouter } from "@/router";
 
 const reviewer: Preset = {
   id: "rev", name: "Revisor", description: "revisa diffs", agent: "codex", model: "gpt-6.2-sol", effort: "high", autonomy: "read_only",
-  isolated: false, instructions: "Seja direto.", delegates_to: [], max_cost_usd: 2, created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
+  isolated: false, instructions: "Seja direto.", delegates_to: [], max_cost_usd: 2, code_index: false, created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
 };
 
 afterEach(() => {

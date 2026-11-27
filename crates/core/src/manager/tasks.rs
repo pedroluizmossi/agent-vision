@@ -153,6 +153,7 @@ impl Manager {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            code_index: false,
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
@@ -307,6 +308,7 @@ impl Manager {
             spec.instructions = Some(preset.instructions).filter(|text| !text.is_empty());
             spec.delegates_to = Some(preset.delegates_to);
             spec.max_cost_usd = preset.max_cost_usd;
+            spec.code_index = preset.code_index;
         }
         if !spec.criteria.is_empty() {
             let list: Vec<String> = spec.criteria.iter().map(|c| format!("- {c}")).collect();

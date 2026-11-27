@@ -80,6 +80,8 @@ export type UserSettings = {
   commsShowInferred: boolean;
   repoStatusOnlyAttention: boolean;
   repoStatusRefreshMinutes: RepoStatusRefreshMinutes;
+  /** Botão flutuante do assistente de ajuda (code-index). */
+  helpBot: boolean;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
   notifyCompleted: boolean;
@@ -143,6 +145,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   commsShowInferred: true,
   repoStatusOnlyAttention: true,
   repoStatusRefreshMinutes: 5,
+  helpBot: true,
   notifications: true,
   notifyCompleted: true,
   notifyFailed: true,
@@ -221,6 +224,7 @@ export function loadUserSettings(): UserSettings {
     commsShowInferred: bool(values.commsShowInferred, d.commsShowInferred),
     repoStatusOnlyAttention: bool(values.repoStatusOnlyAttention, d.repoStatusOnlyAttention),
     repoStatusRefreshMinutes: REPO_STATUS_REFRESH_MINUTES.find((m) => m === values.repoStatusRefreshMinutes) ?? d.repoStatusRefreshMinutes,
+    helpBot: bool(values.helpBot, d.helpBot),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),

@@ -20,7 +20,7 @@ test("revisão automática envia o preset revisor quando a tarefa é isolada", a
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
   vi.spyOn(api, "presets").mockResolvedValue([{
     id: "rev", name: "Revisor", description: "", agent: "codex", model: null, effort: null, autonomy: "read_only", isolated: false,
-    instructions: "", delegates_to: [], max_cost_usd: null, created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
+    instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
   }]);
   vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue({

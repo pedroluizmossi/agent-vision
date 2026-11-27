@@ -61,6 +61,7 @@ impl Manager {
             instructions: input.instructions.trim().to_owned(),
             delegates_to,
             max_cost_usd: input.max_cost_usd,
+            code_index: input.code_index,
             created_at: existing.map_or(now, |p| p.created_at),
             updated_at: now,
         };
@@ -69,6 +70,16 @@ impl Manager {
         }
         self.publish(BusMessage::PresetsChanged);
         Ok(preset)
+    }
+
+    /// O agent de ajuda do app ([`crate::presets::code_index_assistant`]): devolve o preset com esse
+    /// nome, se existir (mesmo editado), ou o cria.
+    pub fn ensure_code_index_assistant(&self) -> Result<Preset> {
+        let name = crate::presets::CODE_INDEX_ASSISTANT;
+        if let Some(found) = self.presets()?.into_iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
+            return Ok(found);
+        }
+        self.create_preset(crate::presets::code_index_assistant())
     }
 
     /// Apaga o preset e o tira da lista de quem podia delegar para ele. As tarefas já criadas
@@ -103,6 +114,7 @@ impl Manager {
             instructions: original.instructions.clone(),
             delegates_to: original.delegates_to.clone(),
             max_cost_usd: original.max_cost_usd,
+            code_index: original.code_index,
         })
     }
 
@@ -232,6 +244,7 @@ impl Manager {
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
+            code_index: false,
             account: None,
         })
     }

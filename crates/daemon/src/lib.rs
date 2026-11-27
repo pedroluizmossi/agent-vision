@@ -3,6 +3,7 @@
 //! Ele é o dono dos processos dos agents. A CLI `av` e o app Tauri são só clientes,
 //! então fechar a UI não interrompe nada.
 
+mod code_index;
 #[cfg(unix)]
 mod editor;
 mod files;
@@ -196,6 +197,7 @@ struct AppState {
     manager: Manager,
     terminals: Terminals,
     integrations: std::sync::Arc<av_core::integrations::Integrations>,
+    code_index: std::sync::Arc<code_index::CodeIndex>,
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
     /// O que `GET /api/system` mostra e não muda enquanto o daemon roda.
@@ -217,6 +219,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
     let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
     let state = AppState {
         integrations: manager.integrations(),
+        code_index: std::sync::Arc::default(),
         manager,
         terminals: Terminals::default(),
         allowed_origins: std::sync::Arc::new(config.allowed_origins.clone()),
@@ -259,7 +262,7 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .merge(routes::sessions::routes())
         .merge(routes::terminals::routes())
         .merge(routes::ws::routes())
-        // Handlers que moram nos próprios módulos (editor, integrações, webhook e MCP).
+        // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))
         .route("/api/projects/{id}/open-editor", post(editor::open_project))
@@ -269,6 +272,10 @@ pub fn router(manager: Manager, config: &Config) -> Router {
         .route("/api/integrations/test", post(integrations::test_connection))
         .route("/api/webhook", get(webhook::get_settings).post(webhook::save_settings))
         .route("/api/webhook/test", post(webhook::test))
+        .route("/api/code-index", get(code_index::get_settings).post(code_index::save_settings))
+        .route("/api/code-index/test", post(code_index::test))
+        .route("/api/code-index/assistant", post(code_index::assistant))
+        .route("/api/projects/{id}/code-index", get(code_index::project))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
         .route("/mcp/{task}", post(mcp::post))
@@ -877,6 +884,59 @@ JSON
         assert_eq!(body["formats"][0]["unknown_types"][0]["name"], "token_usage_v2");
         let (_, system) = call(&app, Method::GET, "/api/system", None).await;
         assert_eq!(system["formats"][0]["unknown_lines"], 1);
+    }
+
+    #[tokio::test]
+    async fn mcp_de_tarefa_que_so_le_nao_entrega_nem_aceita_delegacao() {
+        // A tarefa fica agendada e nenhuma CLI roda; o binário só precisa existir (o CI não tem `claude`).
+        let bin = std::env::current_exe().unwrap();
+        let manager = Manager::with_binaries(
+            av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, bin)].into(),
+        )
+        .unwrap();
+        let config = Config {
+            addr: DEFAULT_ADDR.parse().unwrap(),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
+            session_scan_secs: 0,
+            session_watch_secs: 0,
+            limits: av_core::Limits::default(),
+        };
+        let app = router(manager.clone(), &config);
+        // O code-index desligado: a tarefa existe, mas sem ferramentas de leitura nem de delegação.
+        let (status, _) = call(&app, Method::POST, "/api/code-index", Some(json!({ "enabled": false, "url": "" }))).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, body) = call(&app, Method::POST, "/api/code-index/assistant", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let preset = &body["preset"];
+        assert_eq!(preset["code_index"], true);
+        // Sem projeto, a conversa roda numa pasta própria do assistente, criada pela rota.
+        let dir = PathBuf::from(body["cwd"].as_str().unwrap());
+        assert!(dir.is_dir(), "{dir:?}");
+        let task = manager
+            .submit(av_core::TaskSpec {
+                preset_id: Some(preset["id"].as_str().unwrap().parse().unwrap()),
+                // Agendada: fica na fila e nenhuma CLI roda no teste.
+                start_at: Some(chrono::Utc::now() + chrono::Duration::days(1)),
+                ..serde_json::from_value(json!({ "agent": "claude_code", "prompt": "onde fica o login?", "cwd": dir, "autonomy": "read_only" })).unwrap()
+            })
+            .unwrap();
+        let uri = format!("/mcp/{}", task.id);
+        let rpc = |id: u32, method: &str, params: serde_json::Value| {
+            Some(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+        };
+        let (_, body) = call(&app, Method::POST, &uri, rpc(1, "tools/list", json!({}))).await;
+        assert_eq!(body["result"]["tools"], json!([]));
+        let delegate = rpc(2, "tools/call", json!({ "name": "delegate", "arguments": { "agent": "claude", "prompt": "x" } }));
+        let (_, body) = call(&app, Method::POST, &uri, delegate).await;
+        assert_eq!(body["result"]["isError"], true);
+        assert_eq!(body["result"]["content"][0]["text"], "esta tarefa não pode delegar");
+        let other = rpc(3, "tools/call", json!({ "name": "search_code", "arguments": {} }));
+        let (_, body) = call(&app, Method::POST, &uri, other).await;
+        assert_eq!(body["result"]["content"][0]["text"], "ferramenta desconhecida: search_code");
+        let _ = manager.cancel(task.id);
     }
 
     #[tokio::test]
