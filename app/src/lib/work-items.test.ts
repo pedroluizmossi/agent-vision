@@ -5,7 +5,10 @@ import {
   DEFAULT_WORK_ITEMS_VIEW,
   groupWorkItems,
   isDelegateWorkItem,
+  itemLabelFromUrl,
   orderColumns,
+  otherSourceLinks,
+  replaceWorkItemBlock,
   readWorkItemsView,
   summarizeSourceTasks,
   workItemPrompt,
@@ -130,3 +133,31 @@ test("as colunas do board seguem o fluxo: novo, em andamento, revisão, feito", 
   ]);
 });
 
+test("o bloco de outro item toma o lugar do anterior, e o texto do usuário fica onde estava", () => {
+  const a = "Item A\n\nOrigem: https://x/_workitems/edit/1";
+  const b = "Item B\n\nOrigem: https://x/_workitems/edit/2";
+  expect(replaceWorkItemBlock("", null, a)).toBe(a);
+  expect(replaceWorkItemBlock("revise:", null, a)).toBe(`revise:\n\n${a}`);
+  expect(replaceWorkItemBlock(`revise:\n\n${a}\n\nfoco em segurança`, a, b)).toBe(`revise:\n\n${b}\n\nfoco em segurança`);
+  expect(replaceWorkItemBlock(`revise:\n\n${a}`, a, null)).toBe("revise:");
+  // Editado à mão: o anterior não aparece inteiro, então o novo vai no fim.
+  expect(replaceWorkItemBlock(`Item A editado\n\nOrigem: https://x/_workitems/edit/1`, a, b)).toBe(
+    `Item A editado\n\nOrigem: https://x/_workitems/edit/1\n\n${b}`,
+  );
+});
+
+test("acha os links de origem que não são do item vinculado", () => {
+  const prompt = [
+    "revise",
+    "Source: https://dev.azure.com/o/P/_workitems/edit/183022",
+    "Origem: PTFCTZ-1",
+    "Origem: https://dev.azure.com/o/P/_workitems/edit/89566",
+    "Origem: https://dev.azure.com/o/P/_workitems/edit/183022",
+  ].join("\n");
+  expect(otherSourceLinks(prompt, "https://dev.azure.com/o/P/_workitems/edit/89566")).toEqual([
+    "https://dev.azure.com/o/P/_workitems/edit/183022",
+  ]);
+  expect(otherSourceLinks(prompt, null)).toHaveLength(2);
+  expect(itemLabelFromUrl("https://dev.azure.com/o/P/_workitems/edit/183022")).toBe("#183022");
+  expect(itemLabelFromUrl("https://github.com/d/r/issues/12")).toBe("#12");
+});

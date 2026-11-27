@@ -305,7 +305,8 @@ Um agent novo passa por todas as camadas:
   `app/src/lib/task-workspace.tsx` (`av.workspace`: abas e rascunhos do editor), `app/src/lib/sidebar-state.ts` (`av.sidebar`:
   projetos expandidos, seções recolhidas, filtro de sessões e última tela), `app/src/lib/work-items.ts`
   (`av.workItems`: projeto, fonte e filtros da janela Work Items) e
-  `app/src/hooks/use-persistent-state.ts` (inclui o rascunho não enviado do Delegar, `av.delegateDraft`;
+  `app/src/hooks/use-persistent-state.ts` (inclui o rascunho não enviado do Delegar, `av.delegateDraft`, e o item
+  cujo texto está nele, `av.delegateDraftItem`;
   o histórico de prompts vem das tarefas do daemon, `lib/prompt-history.ts`).
   Nunca guarde tarefas, projetos ou histórico ali; eles vêm da API do daemon.
 

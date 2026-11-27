@@ -1,11 +1,16 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { act } from "@testing-library/react";
+import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type IntegrationInfo, type Task, type WorkItem } from "@/api";
 import { createAppRouter } from "@/router";
 import { integrationInfoDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
 
+const agent = createAgent();
+const setPrompt = (value: string) =>
+  act(() => agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: [value] }] }));
 const project = { id: "p1", name: "loja", path: "/projetos/loja", created_at: "2026-11-24T00:00:00Z" };
 const board: IntegrationInfo = {
   ...integrationInfoDefaults,
@@ -44,6 +49,8 @@ const linked: Task = {
 } as Task;
 
 beforeEach(() => {
+  // O rascunho do Delegar é gravado de novo ao desmontar, depois do `afterEach` do teste anterior.
+  localStorage.clear();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   localStorage.setItem(
     "av.layout.windows",
@@ -137,4 +144,39 @@ test("projeto sem GitHub nem Azure DevOps aponta para as integrações", async (
   const view = await panel();
   expect(await view.findByText(/loja não tem remote do GitHub nem board do Azure DevOps/)).toBeTruthy();
   expect(view.getByRole("button", { name: "Abrir integrações" })).toBeTruthy();
+});
+
+test("delegar outro item troca o texto do anterior, e reabrir o Delegar devolve o vínculo", async () => {
+  vi.spyOn(api, "workItem").mockImplementation(async (_project, _provider, id) =>
+    id === "345" ? { ...story, body: "Corpo do checkout." } : { ...other, body: "Corpo do cupom." },
+  );
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  renderApp();
+  const view = await panel();
+  fireEvent.click(await view.findByRole("button", { name: "Delegar Checkout em duas etapas" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const prompt = () => dialog.getByRole("textbox", { name: /Instruções/ }) as HTMLTextAreaElement;
+  await waitFor(() => expect(prompt().value).toContain("Corpo do checkout."));
+  await setPrompt(`apenas revisa o item abaixo.\n\n${prompt().value}`);
+  await waitFor(() => expect(prompt().value.startsWith("apenas revisa")).toBe(true));
+
+  fireEvent.click(view.getByRole("button", { name: "Delegar Cupom de desconto" }));
+  await waitFor(() => expect(prompt().value).toContain("Corpo do cupom."));
+  expect(prompt().value.startsWith("apenas revisa o item abaixo.\n\nCupom de desconto")).toBe(true);
+  expect(prompt().value).not.toContain("Corpo do checkout.");
+  expect(await dialog.findByRole("link", { name: /#346\s*Cupom de desconto/ })).toBeTruthy();
+  expect(dialog.queryByRole("status", { name: /citam/ })).toBeNull();
+
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getAllByRole("button", { name: /Delegar/ }).find((b) => b.textContent?.includes("Delegar"))!);
+  const reopened = within(await screen.findByRole("dialog"));
+  expect(await reopened.findByRole("link", { name: /#346\s*Cupom de desconto/ })).toBeTruthy();
+
+  // Desvincular tira o texto do item; um link de outro item escrito à mão ganha aviso.
+  fireEvent.click(reopened.getByRole("button", { name: "Desvincular item" }));
+  const field = reopened.getByRole("textbox", { name: /Instruções/ }) as HTMLTextAreaElement;
+  await waitFor(() => expect(field.value).toBe("apenas revisa o item abaixo."));
+  await setPrompt(`${field.value}\n\nOrigem: ${story.url}`);
+  expect(await reopened.findByText("As instruções citam #345, mas nenhum item está vinculado à tarefa.")).toBeTruthy();
 });

@@ -2,7 +2,7 @@
 // mais a preferência `av.workItems`. Os textos traduzidos chegam prontos em `labels`; nada aqui fala
 // com o daemon.
 import { useSyncExternalStore } from "react";
-import { isTerminal, type Task, type TaskStatus, type WorkItem } from "@/api";
+import { isTerminal, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
 
 /** Um grupo da lista: a coluna do board (Azure Boards) ou, sem ela, o estado do item. */
 export interface WorkItemGroup {
@@ -116,6 +116,40 @@ export function workItemPrompt(item: WorkItem, labels: WorkItemPromptLabels) {
   }
   parts.push(`${labels.source}: ${item.url}`);
   return parts.join("\n\n");
+}
+
+/**
+ * Troca nas instruções o bloco de um item (`previous`, como foi inserido) pelo de outro, no mesmo
+ * lugar; `next` nulo só tira o bloco. Se o bloco anterior foi editado e não aparece inteiro, o novo
+ * vai no fim e o que sobrou do anterior fica (o Delegar avisa por `otherSourceLinks`).
+ */
+export function replaceWorkItemBlock(prompt: string, previous: string | null, next: string | null): string {
+  const at = previous ? prompt.lastIndexOf(previous) : -1;
+  const before = (at === -1 ? prompt : prompt.slice(0, at)).trimEnd();
+  const after = at === -1 ? "" : prompt.slice(at + previous!.length).trimStart();
+  return [before, next, after].filter((part): part is string => !!part).join("\n\n");
+}
+
+// A linha de origem que `workItemPrompt` põe no fim do bloco, nos dois idiomas do app.
+const SOURCE_LINE = /^(?:Origem|Source): (https?:\/\/\S+)\s*$/gm;
+
+/** Links de origem nas instruções que não são do item vinculado, sem repetir, na ordem do texto. */
+export function otherSourceLinks(prompt: string, linkedUrl: string | null): string[] {
+  const found = [...prompt.matchAll(SOURCE_LINE)].map((match) => match[1]!);
+  return [...new Set(found)].filter((url) => url !== linkedUrl);
+}
+
+/** `#183022` a partir do link de um work item ou issue; o próprio link se não reconhecer. */
+export const itemLabelFromUrl = (url: string) => {
+  const id = /\/(?:_workitems\/edit|issues)\/(\d+)/.exec(url)?.[1];
+  return id ? `#${id}` : url;
+};
+
+/** O item inserido no rascunho do Delegar: o vínculo e o bloco de texto, como foi inserido. */
+export interface DraftWorkItem {
+  projectId: string | null;
+  source: WorkItemRef;
+  block: string;
 }
 
 /** Payload de `runCommand("delegate")` que abre o Delegar com o item já escolhido. */
