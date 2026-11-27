@@ -58,6 +58,8 @@ export const keys = {
   usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
   githubStatus: ["github-status"] as const,
+  codeIndexSettings: ["code-index"] as const,
+  codeIndex: (projectId: string) => ["code-index", "project", projectId] as const,
   events: (id: string) => ["events", id] as const,
   chats: ["chats"] as const,
   review: (id: string) => ["review", id] as const,

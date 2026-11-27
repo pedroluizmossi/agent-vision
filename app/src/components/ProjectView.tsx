@@ -22,6 +22,7 @@ import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectCommits } from "./ProjectCommits";
 import { ProjectHealth } from "./ProjectHealth";
+import { ProjectCodeIndex } from "./ProjectCodeIndex";
 import { RepoStatusSummary } from "./RepoStatusSummary";
 
 /** Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. */
@@ -95,6 +96,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
           )}
         </section>
       )}
+
+      <ProjectCodeIndex project={project} />
 
       <ProjectHealth project={project} projects={projects} tasks={mine} />
 

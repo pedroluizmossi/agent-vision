@@ -48,6 +48,7 @@ function blank(defaults: UserSettings): PresetInput {
     instructions: "",
     delegates_to: [],
     max_cost_usd: null,
+    code_index: false,
   };
 }
 
@@ -247,6 +248,20 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
                   <FieldDescription>{t("presets.isolateHint")}</FieldDescription>
                 </div>
                 <Switch checked={draft.isolated} onCheckedChange={(value) => set("isolated", value)}>
+                  <SwitchThumb />
+                </Switch>
+              </div>
+            </Field>
+
+            <Field>
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <FieldLabel>{t("presets.codeIndex")}</FieldLabel>
+                  <FieldDescription>
+                    {draft.agent === "omp" ? t("presets.codeIndexOmp") : t("presets.codeIndexHint")}
+                  </FieldDescription>
+                </div>
+                <Switch checked={draft.code_index} onCheckedChange={(value) => set("code_index", value)}>
                   <SwitchThumb />
                 </Switch>
               </div>
