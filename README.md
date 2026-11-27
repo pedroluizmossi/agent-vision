@@ -170,6 +170,17 @@ bloqueado. **Mensagens pendentes entre agents** lista as mensagens entre sessõe
 não chegaram ou chegaram sem ser lidas (`GET /api/comms/pending`), dos últimos dias escolhidos em
 **Configurações → Tarefas → Mensagens pendentes entre agents** (padrão 7); cada linha abre a sessão
 de quem enviou. **Personalizar** move ou esconde qualquer bloco.
+
+Na **Visão geral**, o bloco **Repositórios** mostra o estado do CI da branch padrão, pull requests
+e issues dos projetos cadastrados com remote GitHub. Cada um desses projetos também tem um resumo
+na própria tela. Por padrão, o bloco mostra só repositórios que precisam de atenção, com os erros
+de consulta sempre visíveis, e o app verifica atualizações a cada 5 minutos. Em **Configurações →
+Integrações**, dá para desligar o filtro do bloco e escolher um intervalo de 1, 5, 10, 15 ou 30
+minutos para a visão geral e a tela do projeto. Se a consulta falhar por falta de autenticação,
+o app sugere `gh auth login`.
+O av reconhece remotes `*.ghe.com`. Para reconhecer um host Enterprise próprio, configure-o no
+`gh` com `gh auth login --hostname <host>` ou indique-o em `GH_HOST`.
+
 O **Quadro** mostra as tarefas em colunas por estado. As tarefas isoladas que terminaram e ainda
 não foram mescladas ficam em **Em revisão**, com o resumo do diff. Arrastar um cartão para
 **Cancelada** interrompe a tarefa, para **Na fila** a reenvia como tarefa nova, e de **Em revisão**
@@ -801,7 +812,7 @@ Base: `http://127.0.0.1:7317/api`
 | Método | Rota                       | Descrição                                   |
 | ------ | -------------------------- | ------------------------------------------- |
 | GET    | `/health`                  | status do daemon; `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu |
-| GET    | `/system`                  | como o daemon está rodando: versão, endereço, PID, executável, início, banco, pasta de worktrees, endpoint MCP, limites de orquestração e `formats` (linhas de log lidas e desconhecidas por agent e origem) |
+| GET    | `/system`                  | como o daemon está rodando: versão, endereço, PID, executável, início, banco, pasta de worktrees, endpoint MCP, limites de orquestração, validade do cache do GitHub em `limits.github_status_secs` e `formats` (linhas de log lidas e desconhecidas por agent e origem) |
 | GET    | `/agents`                  | CLIs suportadas e se estão instaladas       |
 | GET    | `/agents/{kind}/models?refresh=&cached=` | modelos da CLI: `{id, name, description, provider, default, efforts, default_effort}`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI |
 | GET    | `/agents/{kind}/version?refresh=` | primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu |
@@ -864,6 +875,7 @@ Base: `http://127.0.0.1:7317/api`
 | PUT    | `/projects/{id}`           | muda `{name?, instructions?, defaults?}` (`defaults`: `{agent?, preset_id?, autonomy?, isolated?}`); as instruções vão para toda tarefa nova do projeto |
 | DELETE | `/projects/{id}`           | remove o projeto da lista                   |
 | GET    | `/projects/{id}/git`       | branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório) |
+| GET    | `/github/status?refresh=true` | `[{project, git, github}]` apenas dos projetos cadastrados com remote GitHub. `git` traz o estado local e `github` traz o estado remoto. `refresh=true` força só a consulta remota. O estado local segue o cache do git |
 | GET    | `/projects/{id}/base?path=` | texto do arquivo no HEAD do projeto (`null` se não existia) |
 | GET    | `/sessions`                | sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}`; `task_id` é a tarefa do av dona da sessão (a sessão da tarefa ou uma descendente dela), ou `null` |
 | GET    | `/sessions/search?q=&limit=` | busca de texto nas sessões locais dos projetos cadastrados (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200 |
@@ -890,6 +902,14 @@ Base: `http://127.0.0.1:7317/api`
 | POST   | `/integrations`            | salva a configuração (400 se inválida)      |
 | POST   | `/integrations/test`       | testa `{provider, settings}` sem salvar: conta do `gh` ou quantos itens o board devolve |
 | GET    | `/ws`                      | WebSocket com `task_updated`, `task_event`, `task_deleted`, `projects_changed` e `presets_changed` |
+
+Em `GET /api/github/status`, `github` traz o ID do projeto (`project_id`), o nome do repositório
+(`repo`, no formato `owner/name`), `url`, `default_branch`, o estado do CI (`ci`, com valores
+`success`, `failure`, `pending` ou `none`), `ci_url` e `pushed_at` (último push). As contagens são
+`open_prs`, `my_prs`, `my_prs_failing`, `review_requested` e `open_issues`. Falhas da consulta
+remota aparecem em `github.error` no item correspondente. Sem `refresh=true`, a rota reaproveita
+o estado remoto enquanto o cache estiver válido. Em caso de falha geral, o próximo `GET` pode
+tentar a consulta de novo.
 
 Filtros de `/tasks` e `/tasks/counts`, todos opcionais:
 
@@ -925,6 +945,8 @@ esses padrões. Autonomia total só pode ser escolhida por tarefa.
 A aba **Sistema** é somente leitura. Ela mostra o estado do daemon (endereço, versão, processo,
 banco e pasta de worktrees), o servidor MCP e os limites da orquestração, e o caminho de cada
 CLI de agent que o daemon encontrou. Esses valores vêm das variáveis de ambiente abaixo.
+**Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)** mostra a validade em segundos informada
+em `limits.github_status_secs` de `GET /api/system`.
 
 A aba também mostra a saúde do daemon (`GET /api/health`): tarefas rodando e na fila, tamanho do
 banco, clientes conectados e quantas atualizações clientes lentos perderam. Em **Ferramentas das
@@ -967,6 +989,7 @@ eventos que faltam (`events?after=`), sem baixar as conversas de novo.
 | `AV_CODEX_BIN`        | `codex` no PATH                              |
 | `AV_OMP_BIN`          | `omp` no PATH                                |
 | `AV_GH_BIN`           | `gh` no PATH (integração com o GitHub)       |
+| `AV_GITHUB_STATUS_SECS` | `180` (validade do cache remoto do GitHub, em segundos). Com `0`, o daemon não guarda o resultado remoto entre consultas. Requisições simultâneas ainda podem compartilhar uma consulta em andamento |
 | `AV_AZ_BIN`           | `az` no PATH (integração com o Azure DevOps) |
 | `VITE_AV_ADDR` (UI)   | `127.0.0.1:7317`                             |
 
@@ -981,3 +1004,7 @@ cd app && pnpm build       # typecheck + build do frontend
 
 `cargo build` na raiz ignora o crate Tauri (`default-members`); use
 `cargo build -p agent-vision-app` ou `pnpm tauri build` para o app.
+
+Os tipos do TypeScript em `app/src/bindings/` saem dos tipos Rust do core (ts-rs) e são regravados pelo
+`cargo test`. Depois de mudar um tipo que a API devolve, rode `cargo test -p av-core export_bindings` e
+commite o arquivo gerado; o CI falha se ele ficar diferente.

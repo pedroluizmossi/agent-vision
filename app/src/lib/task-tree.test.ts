@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { Task } from "@/api";
 import { aggregateStatus, branchIds, buildTaskTree, countStatuses, nestSubtasks, summarizeTree } from "./task-tree";
+import { taskDefaults } from "@/test/fixtures";
 
-const base: Task = {
+const base: Task = { ...taskDefaults,
   id: "raiz",
   agent: "claude_code",
   prompt: "planeje",
@@ -105,7 +106,7 @@ describe("aggregateStatus", () => {
 
 describe("nestSubtasks", () => {
   test("põe filhos e netos dentro da raiz, na ordem da lista", () => {
-    const solo = { ...base, id: "solo", root_id: undefined };
+    const solo = { ...base, id: "solo", root_id: null };
     const nested = nestSubtasks([solo, root, a, a1, b]);
     expect(nested.map((n) => n.task.id)).toEqual(["solo", "raiz"]);
     expect(nested[1].subtasks.map((t) => t.id)).toEqual(["a", "a1", "b"]);

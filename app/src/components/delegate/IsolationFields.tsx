@@ -1,0 +1,58 @@
+import { useTranslation } from "react-i18next";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import type { Preset } from "@/api";
+
+/** Valor do Select para "sem revisão". */
+const NOW = "now";
+
+/** Worktree própria e, com ela, o preset que revisa o diff ao concluir. */
+export function IsolationFields({ isolated, canIsolate, comparing, onIsolateChange, presets, reviewWith, onReviewWithChange }: {
+  isolated: boolean;
+  canIsolate: boolean;
+  comparing: boolean;
+  onIsolateChange: (value: boolean) => void;
+  presets: Preset[];
+  reviewWith: string | null;
+  onReviewWithChange: (id: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Field>
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <FieldLabel>{t("delegate.isolate")}</FieldLabel>
+            <FieldDescription>
+              {t(canIsolate ? "delegate.isolateHint" : "delegate.isolateUnavailable")}
+            </FieldDescription>
+          </div>
+          <Switch checked={isolated} onCheckedChange={onIsolateChange} disabled={!canIsolate || comparing}>
+            <SwitchThumb />
+          </Switch>
+        </div>
+      </Field>
+
+      {isolated && presets.length > 0 && (
+        <Field>
+          <FieldLabel>{t("delegate.reviewWith")}</FieldLabel>
+          <Select
+            value={reviewWith ?? NOW}
+            onValueChange={(value) => onReviewWithChange(typeof value === "string" && value !== NOW ? value : null)}
+            items={[{ value: NOW, label: t("delegate.reviewNone") }, ...presets.map((p) => ({ value: p.id, label: p.name }))]}
+          >
+            <SelectTrigger className="w-full justify-between">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NOW}>{t("delegate.reviewNone")}</SelectItem>
+              {presets.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <FieldDescription>{t("delegate.reviewHint")}</FieldDescription>
+        </Field>
+      )}
+    </>
+  );
+}

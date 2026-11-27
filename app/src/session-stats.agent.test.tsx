@@ -5,6 +5,8 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, api, type SessionStats, type UsageRow } from "@/api";
 import { createAppRouter } from "@/router";
+import { activeSessionDefaults, usageRowDefaults } from "@/test/fixtures";
+import { sessionDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
@@ -30,8 +32,8 @@ function setup({ projects = [project] }: { projects?: (typeof project)[] } = {})
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "sessions").mockResolvedValue({
     sessions: [
-      { agent: "codex", id: "s1", title: "Corrigir o login", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 60_000, archived: false },
-      { agent: "claude_code", id: "s2", title: "Sem custo", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 120_000, archived: false },
+      { ...sessionDefaults, agent: "codex", id: "s1", title: "Corrigir o login", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 60_000, archived: false },
+      { ...sessionDefaults, agent: "claude_code", id: "s2", title: "Sem custo", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 120_000, archived: false },
     ],
     unreadable: 0,
   });
@@ -60,10 +62,10 @@ afterEach(() => {
 test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as sessões", async () => {
   setup();
   const taskRows: UsageRow[] = [
-    { day: today(), agent: "claude_code", model: "opus", cwd: "/projetos/meu app", tasks: 3, failed: 1, cost_usd: 4.5, duration_s: 3600 },
+    { ...usageRowDefaults, day: today(), agent: "claude_code", model: "opus", cwd: "/projetos/meu app", tasks: 3, failed: 1, cost_usd: 4.5, duration_s: 3600 },
   ];
   const sessionRows: UsageRow[] = [
-    { day: today(), agent: "codex", model: "gpt-5.5", cwd: "/projetos/meu app", tasks: 2, failed: 0, cost_usd: 1.25, duration_s: 600, api_equivalent_usd: 7, source: "session" },
+    { ...usageRowDefaults, day: today(), agent: "codex", model: "gpt-5.5", cwd: "/projetos/meu app", tasks: 2, failed: 0, cost_usd: 1.25, duration_s: 600, api_equivalent_usd: 7, source: "session" },
   ];
   const usage = vi.spyOn(api, "usage").mockImplementation(async (_days, source = "tasks") =>
     source === "sessions" ? sessionRows : source === "all" ? [...taskRows, ...sessionRows] : taskRows);
@@ -153,8 +155,8 @@ test("o ao vivo lista as sessões ativas e abre a sessão ao clicar", async () =
   vi.spyOn(api, "sessionStats").mockResolvedValue([]);
   vi.spyOn(api, "sessionStat").mockResolvedValue(stats);
   const active = vi.spyOn(api, "activeSessions").mockResolvedValue([
-    { agent: "codex", id: "s1", cwd: "/projetos/meu app", title: "Corrigir o login", last_event_at: new Date(Date.now() - 3 * 60_000).toISOString() },
-    { agent: "claude_code", id: "s9", cwd: null, title: null, last_event_at: new Date().toISOString() },
+    { ...activeSessionDefaults, agent: "codex", id: "s1", cwd: "/projetos/meu app", title: "Corrigir o login", last_event_at: new Date(Date.now() - 3 * 60_000).toISOString() },
+    { ...activeSessionDefaults, agent: "claude_code", id: "s9", cwd: null, title: null, last_event_at: new Date().toISOString() },
   ]);
   const router = renderAt("/live");
 

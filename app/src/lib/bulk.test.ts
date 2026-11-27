@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
 import type { Task, TaskWorktree } from "@/api";
 import { bulkApplies, bulkSummary, bulkTargets, pruneSelection, rangeIds, runBulk } from "./bulk";
+import { taskDefaults } from "@/test/fixtures";
 
 function task(id: string, status: Task["status"], extra: Partial<Task> = {}): Task {
-  return {
+  return { ...taskDefaults,
     id,
     agent: "claude_code",
     prompt: id,

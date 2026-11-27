@@ -20,7 +20,8 @@ pub const OTHER_TYPES: &str = "(outros)";
 pub const NO_TYPE: &str = "(sem tipo)";
 
 /// De onde veio a linha.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum FormatSource {
     /// Saída ao vivo da CLI numa tarefa (`adapters::parse_line`).
@@ -79,14 +80,16 @@ pub fn type_name(value: &serde_json::Value) -> String {
 }
 
 /// Um tipo desconhecido e quantas linhas dele apareceram.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct UnknownType {
     pub name: String,
     pub count: u64,
 }
 
 /// Formato lido de um agent numa origem, desde que o daemon subiu.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct FormatStats {
     pub agent: AgentKind,
     pub source: FormatSource,

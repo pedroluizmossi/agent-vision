@@ -2,6 +2,12 @@
 //! informa, mensagens, ferramentas e limites do plano. O arquivo de cada sessão é lido aos poucos (só o
 //! que foi acrescentado desde a última leitura) e o resultado vai para o SQLite em baldes por hora e
 //! modelo. **Somente leitura** nas pastas das CLIs.
+//!
+//! `scan` lê só o que cada arquivo ganhou desde a última passada (`session_files`: posição e `ParseState`;
+//! baldes por hora e modelo em `session_usage`), deixa de fora as sessões das tarefas do av
+//! (`Store::task_session_ids`) e devolve leituras de limite do plano, que `Manager::merge_limits` junta às
+//! guardadas. O daemon chama `Manager::scan_sessions` a cada `AV_SESSION_SCAN_SECS`. O custo é calculado na
+//! consulta (`Manager::session_cost`), não gravado. Os subagentes (`SessionFile.parent`) somam no pai.
 
 use std::collections::HashMap;
 
@@ -406,7 +412,8 @@ fn omp_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out: 
 }
 
 /// Estatísticas de uma sessão já indexada (`GET /api/sessions/stats`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct SessionStats {
     pub agent: AgentKind,
     pub id: String,
@@ -427,7 +434,8 @@ pub struct SessionStats {
 }
 
 /// Sessão com o arquivo mexido há pouco (`GET /api/sessions/active`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ActiveSession {
     pub agent: AgentKind,
     pub id: String,
@@ -452,7 +460,8 @@ pub struct ActiveSession {
 }
 
 /// Tipo de uma linha recente de uma sessão ativa.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum ActiveLineKind {
     User,
@@ -462,7 +471,8 @@ pub enum ActiveLineKind {
 }
 
 /// Linha recente de uma sessão ativa: texto curto, numa linha só.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ActiveLine {
     pub kind: ActiveLineKind,
     pub text: String,

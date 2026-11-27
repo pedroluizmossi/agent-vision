@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type IntegrationInfo, type IntegrationSettings, type Project, type Task, type WorkItem } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 const claude = { kind: "claude_code" as const, label: "Claude Code", binary: "claude", path: "/bin/claude", available: true };
@@ -24,10 +25,11 @@ const issue: WorkItem = {
   labels: ["bug"],
   assignees: ["ana"],
   updated_at: "2026-11-20T10:00:00Z",
+  column: null,
   body: null,
 };
 
-const task: Task = {
+const task: Task = { ...taskDefaults,
   id: "11111111-2222-3333-4444-555555555555",
   agent: "claude_code",
   prompt: "Login quebra",

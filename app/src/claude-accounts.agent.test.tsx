@@ -28,7 +28,7 @@ test("contas do claude: lista as achadas sozinhas e salva apelidos", async () =>
   vi.spyOn(api, "claudeAccounts").mockResolvedValue(detected);
   const save = vi.spyOn(api, "setClaudeAccounts").mockImplementation(async (setting) => ({
     automatic: setting.automatic,
-    accounts: detected.accounts.map((a, i) => ({ ...a, label: setting.folders[i]?.label ?? null })),
+    accounts: detected.accounts.map((a, i) => ({ ...a, label: setting.folders[i]?.label ?? undefined })),
   }));
   renderSettings();
   const list = within(await screen.findByRole("list", { name: "Contas" }));

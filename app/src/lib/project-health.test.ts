@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Project, Task, UsageRow } from "@/api";
 import { change, localDay, median, sortGroups, summarizeHealth, validPeriod } from "@/lib/project-health";
+import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
 
 const projects: Project[] = [
   { id: "a", name: "app", path: "/p/app", created_at: "" },
@@ -8,7 +9,7 @@ const projects: Project[] = [
 ];
 const today = new Date(2026, 10, 24, 15);
 
-const row = (day: string, cost: number, extra: Partial<UsageRow> = {}): UsageRow => ({
+const row = (day: string, cost: number, extra: Partial<UsageRow> = {}): UsageRow => ({ ...usageRowDefaults,
   day, agent: "claude_code", model: "opus", cwd: "/p/app", tasks: 1, failed: 0, cost_usd: cost, duration_s: 60, ...extra,
 });
 
@@ -16,7 +17,7 @@ let n = 0;
 const at = (day: number, hour = 12) => new Date(2026, 10, day, hour).toISOString();
 function task(day: number, status: Task["status"], seconds: number | null, extra: Partial<Task> = {}): Task {
   const created = at(day);
-  return {
+  return { ...taskDefaults,
     id: `t${++n}`, agent: "claude_code", prompt: "p", cwd: "/p/app", role: null, model: "opus", autonomy: "edit", status,
     created_at: created, started_at: seconds == null ? null : created,
     finished_at: seconds == null ? null : new Date(Date.parse(created) + seconds * 1000).toISOString(),

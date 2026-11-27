@@ -1,12 +1,13 @@
 import { expect, test } from "vitest";
 import type { Task } from "@/api";
 import { findDuplicate, normalizePrompt, similarPrompts } from "@/lib/duplicate-prompt";
+import { taskDefaults } from "@/test/fixtures";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const inProject = (cwd: string) => cwd.startsWith("/home/dev/projeto");
 
 function task(extra: Partial<Task> = {}): Task {
-  return {
+  return { ...taskDefaults,
     id: "t1",
     agent: "claude_code",
     prompt: "Corrigir o login",

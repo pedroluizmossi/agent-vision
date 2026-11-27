@@ -35,6 +35,7 @@ export const HOME_BLOCKS = [
   "attention",
   "recent",
   "projects",
+  "repoStatus",
   "agentStats",
   "agents",
   "limits",
@@ -55,7 +56,7 @@ export const DEFAULT_HOME_LAYOUT: HomeLayout = {
   zones: {
     top: ["stats"],
     main: ["quickDelegate", "active", "attention", "recent"],
-    side: ["projects", "limits", "commsPending", "agentStats", "agents"],
+    side: ["projects", "repoStatus", "limits", "commsPending", "agentStats", "agents"],
   },
   hidden: [],
 };

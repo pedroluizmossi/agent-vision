@@ -1,0 +1,136 @@
+import { useRef, useState, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
+import { HistoryIcon, StarIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { toast } from "@ui-sdk/react/toast";
+import { useFavoritePrompts, useSetFavoritePrompts } from "@/lib/daemon";
+import { cx } from "@/lib/cx";
+import { isFavorite, stepHistory, toggleFavorite } from "@/lib/prompt-history";
+import { insertReference, typedMention } from "@/lib/file-match";
+import { FileReferencePicker } from "@/components/FileReferencePicker";
+import { PromptMenu } from "./PromptMenu";
+
+const ghostButton = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none";
+
+/** As instruções: `@arquivo`, favoritos, prompts recentes (também por ↑/↓) e o erro do envio. */
+export function PromptField({ projectId, prompt, onPromptChange, promptRef, history, historyIndex, onHistoryIndexChange, error }: {
+  projectId: string | undefined;
+  prompt: string;
+  onPromptChange: (prompt: string) => void;
+  promptRef: RefObject<HTMLTextAreaElement | null>;
+  history: string[];
+  historyIndex: number;
+  onHistoryIndexChange: (index: number) => void;
+  error: string | null;
+}) {
+  const { t } = useTranslation();
+  const favorites = useFavoritePrompts().data ?? [];
+  const setFavorites = useSetFavoritePrompts();
+  const favorite = isFavorite(favorites, prompt);
+  // `@arquivo`: o seletor abre pelo botão ou ao digitar `@`; `mention` é a posição desse `@`.
+  const [filePicker, setFilePicker] = useState(false);
+  const [mention, setMention] = useState<number | null>(null);
+  const caret = useRef(0);
+
+  return (
+    <Field invalid={error != null} className="flex min-h-80 flex-1 flex-col">
+      <span className="flex flex-wrap items-center justify-between gap-2">
+        <FieldLabel>{t("delegate.instructions")}</FieldLabel>
+        <span className="flex items-center gap-1">
+          <FileReferencePicker
+            projectId={projectId}
+            open={filePicker}
+            onOpenChange={(next) => {
+              setFilePicker(next);
+              if (!next) setMention(null);
+            }}
+            onPick={(path) => {
+              const result = insertReference(prompt, path, mention != null ? { mention } : { caret: caret.current });
+              onPromptChange(result.text);
+              setMention(null);
+              setFilePicker(false);
+              requestAnimationFrame(() => {
+                promptRef.current?.focus();
+                promptRef.current?.setSelectionRange(result.caret, result.caret);
+              });
+            }}
+          />
+          {prompt.trim() && (
+            <Button
+              aria-pressed={favorite}
+              aria-label={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
+              title={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
+              disabled={setFavorites.isPending}
+              onClick={() => setFavorites.mutate(toggleFavorite(favorites, prompt), {
+                onError: (e) => toast.error(t("delegate.favoriteError"), { description: e.message }),
+              })}
+              className={ghostButton}
+            >
+              <StarIcon aria-hidden className={cx("size-3.5", favorite && "fill-current text-primary")} />
+            </Button>
+          )}
+          <PromptMenu
+            prompts={favorites}
+            icon={<StarIcon aria-hidden className="size-3.5" />}
+            label={t("delegate.favorites")}
+            className={ghostButton}
+            onPick={(text) => onPromptChange(text)}
+          />
+          <PromptMenu
+            prompts={history}
+            icon={<HistoryIcon aria-hidden className="size-3.5" />}
+            label={t("delegate.recentPrompts")}
+            className={ghostButton}
+            onPick={(text, index) => {
+              onPromptChange(text);
+              onHistoryIndexChange(index);
+            }}
+          />
+        </span>
+      </span>
+      <Textarea
+        autoFocus
+        rows={10}
+        value={prompt}
+        ref={promptRef}
+        onValueChange={(value) => {
+          const at = projectId ? typedMention(prompt, value) : null;
+          onPromptChange(value);
+          onHistoryIndexChange(-1);
+          if (at != null) {
+            setMention(at);
+            setFilePicker(true);
+          }
+        }}
+        // Guarda o cursor ao sair do campo: o botão de arquivo insere ali.
+        onBlur={(event: React.FocusEvent<HTMLTextAreaElement>) => {
+          caret.current = event.currentTarget.selectionStart;
+        }}
+        onKeyDown={(event) => {
+          // ↑/↓ percorrem os prompts recentes só com o campo vazio ou já navegando no histórico.
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (prompt.trim() && historyIndex === -1) return;
+          const next = stepHistory(historyIndex, event.key === "ArrowUp" ? 1 : -1, history.length);
+          if (next === historyIndex) return;
+          event.preventDefault();
+          onHistoryIndexChange(next);
+          onPromptChange(next === -1 ? "" : history[next]);
+        }}
+        submitShortcut="mod+enter"
+        required
+        placeholder={t("delegate.instructionsPlaceholder")}
+        className="min-h-56 flex-1 resize-none font-mono text-sm leading-relaxed"
+      />
+      {error !== null ? (
+        <FieldError match>
+          {error ? t("projects.errorWithDetail", { message: t("delegate.submitError"), detail: error }) : t("delegate.submitError")}
+        </FieldError>
+      ) : (
+        <FieldDescription>{t("delegate.submitShortcut")}</FieldDescription>
+      )}
+    </Field>
+  );
+}

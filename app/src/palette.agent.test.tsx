@@ -6,10 +6,11 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createSequenceMatcher, formatKeys } from "@/lib/commands";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
-const task: Task = {
+const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555",
   agent: "codex",
   prompt: "corrigir o login quebrado",

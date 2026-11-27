@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TaskTemplate } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -26,7 +27,7 @@ const template: TaskTemplate = {
   updated_at: "2026-11-24T00:00:00Z",
 };
 
-const started: Task = {
+const started: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555",
   agent: "codex",
   prompt: template.prompt,

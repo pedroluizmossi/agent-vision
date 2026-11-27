@@ -2,27 +2,41 @@
 //!
 //! Cada serviço implementa [`Integration`] usando a CLI oficial (`gh`, `az` com a extensão
 //! `azure-devops`), que já tem o login do usuário: o daemon não guarda token nenhum. A
-//! integração de um projeto é descoberta pelo remote do git (`github.com`, `dev.azure.com`).
+//! integração de um projeto é descoberta pelo remote do git (`github.com`, hosts do GitHub
+//! Enterprise configurados no `gh` e `dev.azure.com`).
 //!
-//! Por ora elas só leem: listam issues/work items abertos e trazem um item com a descrição,
-//! para delegar uma tarefa a partir dele.
+//! Leem issues/work items abertos (`TaskSpec.source` guarda a origem) e comentam neles
+//! (`Integration::comment`). A configuração (`IntegrationSettings`) fica na tabela `settings`; `sources`
+//! decide quais valem para um projeto (GitHub pelo remote, Azure DevOps pelo board configurado ou pelo
+//! remote). Um serviço novo é uma variante em `Provider`/`Source` e uma implementação de [`Integration`].
+//!
+//! Estado dos repositórios (`GET /api/github/status`): [`Integrations::github_status`] consulta os remotes
+//! GitHub dos projetos cadastrados em lotes de até 50 repositórios por host com
+//! `gh api graphql --hostname <host>`. `Manager::github_status` (`manager/projects.rs`) guarda o resultado
+//! num cache próprio, separado do git local, com validade `Limits.github_status_secs`
+//! (`AV_GITHUB_STATUS_SECS`, padrão 180); adicionar ou remover um projeto invalida esse cache.
 
-use std::collections::HashMap;
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
 use std::future::Future;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use git2::Repository;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::process::Command;
+use uuid::Uuid;
 
 use crate::cache::TtlCache;
 
 /// Serviço de onde vêm os itens de trabalho.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "IntegrationProvider")]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
     Github,
@@ -93,7 +107,9 @@ impl Remote {
     /// Página do repositório (GitHub) ou do quadro (Azure DevOps).
     pub fn web_url(&self) -> String {
         match self {
-            Remote::Github { host, owner, repo } => format!("https://{host}/{owner}/{repo}"),
+            Remote::Github { host, owner, repo } => {
+                format!("https://{host}/{}/{}", encode_segment(owner), encode_segment(repo))
+            }
             Remote::AzureDevops { organization, project, .. } => {
                 format!("{}/{}/_workitems", organization.trim_end_matches('/'), encode_segment(project))
             }
@@ -101,17 +117,22 @@ impl Remote {
     }
 
     /// Reconhece remotes do GitHub e do Azure DevOps (HTTPS ou SSH).
+    /// Hosts Enterprise próprios precisam de `GH_HOST` ou de uma entrada no `hosts.yml` do gh.
     pub fn parse(url: &str) -> Option<Remote> {
+        Self::parse_with_github_host(url, |host| configured_github_hosts().contains(host))
+    }
+
+    fn parse_with_github_host(url: &str, enterprise_host: impl FnOnce(&str) -> bool) -> Option<Remote> {
         let url = url.trim();
-        // SSH no formato scp: `git@host:caminho`.
-        let (host, path) = if let Some(rest) = url.strip_prefix("git@") {
-            rest.split_once(':')?
-        } else {
-            let rest = url.split_once("://")?.1;
+        let (host, path) = if let Some((_, rest)) = url.split_once("://") {
             let (authority, path) = rest.split_once('/')?;
             // Tira usuário (`org@dev.azure.com`) e porta.
             let host = authority.rsplit('@').next()?;
             (host.split(':').next()?, path)
+        } else {
+            // SSH no formato scp. No GHE.com o usuário pode ser o nome do tenant.
+            let (authority, path) = url.split_once(':')?;
+            (authority.split_once('@')?.1, path)
         };
         let host = host.to_ascii_lowercase();
         let parts: Vec<&str> = path.trim_matches('/').split('/').filter(|p| !p.is_empty()).collect();
@@ -148,12 +169,68 @@ impl Remote {
                 repo: decode(&strip_git(repo)),
             });
         }
-        if host == "github.com" || host.starts_with("github.") {
-            let [owner, repo] = parts[..] else { return None };
+        if let [owner, repo] = parts[..]
+            && valid_github_host(&host)
+            && (known_github_host(&host) || enterprise_host(&host))
+        {
             return Some(Remote::Github { host, owner: owner.to_owned(), repo: strip_git(repo) });
         }
         None
     }
+}
+
+fn valid_github_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|label| {
+            label.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                && label.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+                && label.len() <= 63
+                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+fn explicit_github_host(host: &str) -> bool {
+    std::env::var("GH_HOST").is_ok_and(|configured| configured.eq_ignore_ascii_case(host))
+}
+
+fn known_github_host(host: &str) -> bool {
+    host == "github.com"
+        || host.strip_suffix(".ghe.com").is_some_and(|tenant| !tenant.is_empty() && !tenant.contains('.'))
+        || explicit_github_host(host)
+}
+
+fn configured_github_hosts() -> HashSet<String> {
+    let env_path = |var| std::env::var_os(var).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let dir = env_path("GH_CONFIG_DIR")
+        .or_else(|| env_path("XDG_CONFIG_HOME").map(|path| path.join("gh")))
+        .or_else(|| env_path("HOME").map(|path| path.join(".config/gh")));
+    // Um caminho relativo pode cair dentro do projeto. Só a configuração local do usuário dá confiança ao host.
+    let Some(dir) = dir.filter(|path| path.is_absolute()) else { return HashSet::new() };
+    let path = dir.join("hosts.yml");
+    const MAX_HOST_CONFIG: u64 = 1024 * 1024;
+    if !path.metadata().is_ok_and(|info| info.is_file() && info.len() <= MAX_HOST_CONFIG) {
+        return HashSet::new();
+    }
+    let mut yaml = String::new();
+    if std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_HOST_CONFIG + 1).read_to_string(&mut yaml))
+        .is_ok_and(|len| len as u64 <= MAX_HOST_CONFIG)
+    {
+        parse_github_hosts(&yaml)
+    } else {
+        HashSet::new()
+    }
+}
+
+fn parse_github_hosts(yaml: &str) -> HashSet<String> {
+    // No formato gerado pelo gh cada host é uma chave simples na primeira coluna.
+    // Só extraímos os nomes dessas chaves. Credenciais e usuários ficam dentro do mapa.
+    yaml.lines()
+        .filter_map(|line| line.trim_end().strip_suffix(':'))
+        .filter(|host| valid_github_host(host))
+        .map(str::to_ascii_lowercase)
+        .collect()
 }
 
 /// Remote do repositório que contém `path`: `origin`, depois `upstream`, depois o primeiro
@@ -171,14 +248,18 @@ pub fn detect(path: &Path) -> anyhow::Result<Option<Remote>> {
         "upstream" => 1,
         _ => 2,
     });
+    let configured = OnceCell::new();
     Ok(names
         .into_iter()
         .filter_map(|name| repo.find_remote(name).ok())
-        .find_map(|remote| remote.url().and_then(Remote::parse)))
+        .find_map(|remote| remote.url().and_then(|url| {
+            Remote::parse_with_github_host(url, |host| configured.get_or_init(configured_github_hosts).contains(host))
+        })))
 }
 
 /// Issue do GitHub ou work item do Azure DevOps.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct WorkItem {
     pub provider: Provider,
     /// Número da issue ou id do work item.
@@ -200,8 +281,42 @@ pub struct WorkItem {
     pub body: Option<String>,
 }
 
+/// Estado do CI no último commit da branch padrão.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum CiState {
+    Success,
+    Failure,
+    Pending,
+    #[default]
+    None,
+}
+
+/// Resumo de um repositório GitHub associado a um projeto do av.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub struct RepoStatus {
+    pub project_id: Uuid,
+    pub repo: String,
+    pub url: String,
+    pub default_branch: Option<String>,
+    pub ci: CiState,
+    /// Link de um dos dez primeiros checks da branch padrão, com preferência por falhas.
+    pub ci_url: Option<String>,
+    pub open_prs: u64,
+    pub my_prs: u64,
+    pub my_prs_failing: u64,
+    pub review_requested: u64,
+    pub open_issues: u64,
+    pub pushed_at: Option<String>,
+    pub error: Option<String>,
+}
+
 /// Uma fonte de itens disponível para um projeto, para a UI.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct IntegrationInfo {
     pub provider: Provider,
     /// `dono/repo` ou `org/projeto/time`.
@@ -214,7 +329,8 @@ pub struct IntegrationInfo {
 }
 
 /// Nível do backlog do Azure Boards: qual categoria de work item listar.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum BacklogLevel {
     /// Todos os tipos.
@@ -238,14 +354,16 @@ impl BacklogLevel {
 }
 
 /// Configuração das integrações, guardada pelo daemon e editada na tela de configurações.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(default)]
 pub struct IntegrationSettings {
     pub github: GithubSettings,
     pub azure_devops: AzureSettings,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(default)]
 pub struct GithubSettings {
     /// Lista as issues dos projetos cujo remote é do GitHub.
@@ -260,7 +378,8 @@ impl Default for GithubSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(default)]
 pub struct AzureSettings {
     pub enabled: bool,
@@ -412,7 +531,8 @@ fn sources(remote: Option<&Remote>, settings: &IntegrationSettings) -> Vec<Sourc
 }
 
 /// Situação da CLI de um serviço.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct CliStatus {
     pub provider: Provider,
     pub binary: String,
@@ -421,7 +541,8 @@ pub struct CliStatus {
 }
 
 /// Estado real de uma CLI de integração (`GET /api/system/tools`).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ToolCheck {
     pub provider: Provider,
     pub binary: String,
@@ -436,7 +557,8 @@ pub struct ToolCheck {
 }
 
 /// Resultado de "Testar conexão".
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct ConnectionTest {
     /// Conta logada na CLI, quando ela informa (GitHub).
     pub account: Option<String>,
@@ -505,6 +627,13 @@ impl Default for Integrations {
     }
 }
 
+fn integration_program(provider: Provider, override_path: Option<&Path>) -> Option<PathBuf> {
+    let configured = override_path
+        .map(Path::to_path_buf)
+        .or_else(|| std::env::var_os(provider.env_var()).map(PathBuf::from));
+    which::which(configured.unwrap_or_else(|| provider.binary().into())).ok()
+}
+
 impl Integrations {
     /// `binaries` troca o executável de um serviço (testes). Sem ele vale `AV_GH_BIN`/`AV_AZ_BIN` ou o PATH.
     pub fn with_binaries(binaries: HashMap<Provider, PathBuf>) -> Self {
@@ -512,17 +641,78 @@ impl Integrations {
     }
 
     fn program(&self, provider: Provider) -> Option<PathBuf> {
-        let configured = self
-            .binaries
-            .get(&provider)
-            .cloned()
-            .or_else(|| std::env::var_os(provider.env_var()).map(PathBuf::from));
-        which::which(configured.unwrap_or_else(|| provider.binary().into())).ok()
+        integration_program(provider, self.binaries.get(&provider).map(PathBuf::as_path))
     }
 
     fn require(&self, provider: Provider) -> Result<PathBuf> {
         self.program(provider)
             .ok_or(IntegrationError::Missing(provider.binary(), provider.env_var()))
+    }
+
+    /// Consulta só os remotes do GitHub fornecidos, na ordem de entrada.
+    ///
+    /// PRs próprios e CI usam os nós quando a página está completa. No overflow usam
+    /// o índice do GitHub Search, que também conta pedidos para equipes. O índice pode
+    /// demorar a refletir mudanças, então as buscas nunca reduzem as contagens dos nós.
+    /// Usamos `issueCount`, sem paginar os resultados
+    /// de Search (dos quais a API disponibiliza até 1.000).
+    pub async fn github_status(&self, repos: &[(Uuid, Remote)]) -> Vec<RepoStatus> {
+        self.github_status_with(repos, configured_github_hosts).await
+    }
+
+    async fn github_status_with(
+        &self,
+        repos: &[(Uuid, Remote)],
+        configured_hosts: impl FnOnce() -> HashSet<String>,
+    ) -> Vec<RepoStatus> {
+        let mut by_host = HashMap::<String, Vec<_>>::new();
+        let mut statuses = Vec::new();
+        for (project_id, remote) in repos {
+            let Remote::Github { host, owner, repo } = remote else { continue };
+            let mut status = RepoStatus {
+                project_id: *project_id,
+                repo: remote.label(),
+                ..RepoStatus::default()
+            };
+            if !valid_github_host(host) {
+                status.error = Some("host do GitHub inválido".into());
+            } else if !valid_github_repo(owner, repo) {
+                status.error = Some("dono ou nome do repositório do GitHub inválido".into());
+            } else {
+                by_host
+                    .entry(host.to_ascii_lowercase())
+                    .or_default()
+                    .push((statuses.len(), owner.as_str(), repo.as_str()));
+                status.url = remote.web_url();
+            }
+            statuses.push(status);
+        }
+        if by_host.is_empty() {
+            return statuses;
+        }
+        let program = match self.require(Provider::Github) {
+            Ok(program) => program,
+            Err(error) => {
+                for status in statuses.iter_mut().filter(|status| status.error.is_none()) {
+                    status.error = Some(error.to_string());
+                }
+                return statuses;
+            }
+        };
+        let configured = by_host.keys().any(|host| !known_github_host(host)).then(configured_hosts);
+        for (host, repos) in by_host {
+            if !known_github_host(&host) && !configured.as_ref().is_some_and(|hosts| hosts.contains(&host)) {
+                let error = format!("host do GitHub Enterprise ausente na configuração do gh: {host}");
+                for (index, _, _) in repos {
+                    statuses[index].error = Some(error.clone());
+                }
+                continue;
+            }
+            for batch in repos.chunks(GITHUB_STATUS_BATCH) {
+                github_status_batch(&program, &host, batch, &mut statuses).await;
+            }
+        }
+        statuses
     }
 
     /// Onde estão `gh` e `az`.
@@ -701,6 +891,19 @@ async fn detect_blocking(path: PathBuf) -> Result<Option<Remote>> {
 
 /// Roda a CLI sem perguntas interativas nem cor e devolve o stdout.
 async fn run(program: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    run_stdout(program, integration_command(program, args)).await
+}
+
+async fn run_stdout(program: &Path, command: Command) -> Result<Vec<u8>> {
+    let output = run_output(program, command).await?;
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(cli_error(&output))
+    }
+}
+
+fn integration_command(program: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -712,13 +915,30 @@ async fn run(program: &Path, args: &[&str]) -> Result<Vec<u8>> {
         .env("AZURE_CORE_ONLY_SHOW_ERRORS", "true")
         .env("AZURE_CORE_NO_COLOR", "true")
         .env("AZURE_CORE_COLLECT_TELEMETRY", "false");
-    let output = tokio::time::timeout(TIMEOUT, command.output())
+    command
+}
+
+fn github_command(program: &Path, args: &[&str], host: &str) -> Command {
+    let mut command = integration_command(program, args);
+    // O gh aceita tokens de ambiente para vários hosts. Repasse os tokens ao Enterprise
+    // indicado por GH_HOST e use a conta cadastrada no gh para os demais hosts Enterprise.
+    if host != "github.com" && !explicit_github_host(host) {
+        for key in ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] {
+            command.env_remove(key);
+        }
+    }
+    command.env("GH_HOST", host);
+    command
+}
+
+async fn run_output(program: &Path, mut command: Command) -> Result<Output> {
+    tokio::time::timeout(TIMEOUT, command.output())
         .await
         .map_err(|_| IntegrationError::Cli(format!("{} não respondeu em {}s", program.display(), TIMEOUT.as_secs())))?
-        .map_err(|e| IntegrationError::Other(format!("falha ao executar {}: {e}", program.display())))?;
-    if output.status.success() {
-        return Ok(output.stdout);
-    }
+        .map_err(|e| IntegrationError::Other(format!("falha ao executar {}: {e}", program.display())))
+}
+
+fn cli_error(output: &Output) -> IntegrationError {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let message: String = stderr
         .lines()
@@ -727,7 +947,7 @@ async fn run(program: &Path, args: &[&str]) -> Result<Vec<u8>> {
         .collect::<Vec<_>>()
         .join(" ");
     let message = if message.is_empty() { format!("terminou com {}", output.status) } else { message };
-    Err(IntegrationError::Cli(message.chars().take(500).collect()))
+    IntegrationError::Cli(message.chars().take(500).collect())
 }
 
 fn json(bytes: &[u8]) -> Result<Value> {
@@ -745,6 +965,248 @@ fn numeric(query: Option<&str>) -> Option<&str> {
 
 // ------------------------------------------------------------------- GitHub
 
+const GITHUB_STATUS_BATCH: usize = 50;
+const GITHUB_STATUS_SEARCHES: [(&str, &str); 3] = [
+    ("mine", "author:@me"),
+    ("failing", "author:@me status:failure"),
+    ("review", "review-requested:@me"),
+];
+
+fn valid_github_repo(owner: &str, repo: &str) -> bool {
+    // O qualificador repo: precisa conter um único par dono/nome, sem sintaxe de busca.
+    let name_char = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_');
+    !owner.is_empty()
+        && owner.bytes().all(name_char)
+        && !matches!(repo, "" | "." | "..")
+        && repo.bytes().all(|byte| name_char(byte) || byte == b'.')
+}
+
+// Cada repositório pode carregar 20 PRs com 10 revisores e um commit por PR.
+const GITHUB_STATUS_FRAGMENT: &str = r#"
+fragment RepoStatusFields on Repository {
+  nameWithOwner
+  url
+  pushedAt
+  defaultBranchRef {
+    name
+    target {
+      ... on Commit {
+        statusCheckRollup {
+          state
+          contexts(first: 10) {
+            nodes {
+              ... on CheckRun { detailsUrl conclusion }
+              ... on StatusContext { targetUrl state }
+            }
+          }
+        }
+      }
+    }
+  }
+  pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) {
+    totalCount
+    nodes {
+      author { login }
+      reviewRequests(first: 10) {
+        nodes { requestedReviewer { ... on User { login } } }
+      }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    }
+  }
+  issues(states: OPEN, first: 1) { totalCount }
+}
+"#;
+
+fn github_status_query(batch: &[(usize, &str, &str)]) -> String {
+    let mut query = String::from("query { viewer { login }\n");
+    for (alias, (_, owner, repo)) in batch.iter().enumerate() {
+        // Literais String do GraphQL aceitam o escape de strings JSON.
+        let literal = |value: &str| serde_json::to_string(value).expect("serializar uma string em JSON");
+        writeln!(
+            query, "r{alias}: repository(owner: {}, name: {}) {{ ...RepoStatusFields }}", literal(owner), literal(repo),
+        ).expect("escrever em uma String");
+        for (suffix, qualifier) in GITHUB_STATUS_SEARCHES {
+            let search = literal(&format!("repo:{owner}/{repo} is:pr is:open {qualifier}"));
+            writeln!(query, "r{alias}_{suffix}: search(type: ISSUE, first: 1, query: {search}) {{ issueCount }}")
+                .expect("escrever em uma String");
+        }
+    }
+    query.push_str("}\n");
+    query.push_str(GITHUB_STATUS_FRAGMENT);
+    query
+}
+
+async fn github_status_batch(program: &Path, host: &str, batch: &[(usize, &str, &str)], statuses: &mut [RepoStatus]) {
+    let query = format!("query={}", github_status_query(batch));
+    let command = github_command(program, &["api", "graphql", "--hostname", host, "-f", &query], host);
+    // O gh sai com erro quando GraphQL devolve `errors`, mesmo com `data` para outros aliases.
+    let output = match run_output(program, command).await {
+        Ok(output) => output,
+        Err(error) => {
+            for (index, _, _) in batch {
+                statuses[*index].error = Some(error.to_string());
+            }
+            return;
+        }
+    };
+    if host != "github.com" && output.status.code() == Some(4) {
+        let error = format!("Autenticação necessária no GitHub Enterprise. Execute gh auth login --hostname {host}");
+        for (index, _, _) in batch {
+            statuses[*index].error = Some(error.clone());
+        }
+        return;
+    }
+    let response = json(&output.stdout);
+    let value = response.as_ref().unwrap_or(&Value::Null);
+    let data = &value["data"];
+    let viewer = data.pointer("/viewer/login").and_then(Value::as_str).filter(|login| !login.is_empty());
+    let errors = value["errors"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let error_for = |scope: Option<&str>| {
+        errors.iter().find_map(|error| {
+            let path = error.pointer("/path/0").and_then(Value::as_str);
+            if scope == path { error["message"].as_str() } else { None }
+        })
+    };
+    let global_error = error_for(None).or_else(|| value["message"].as_str());
+    let cli_error = (!output.status.success()).then(|| cli_error(&output).to_string());
+
+    for (alias, (index, _, _)) in batch.iter().enumerate() {
+        let alias = format!("r{alias}");
+        let repo = &data[&alias];
+        let status = &mut statuses[*index];
+        let alias_error = error_for(Some(&alias));
+        if repo.is_object() {
+            let search_count = |suffix| {
+                let alias = format!("{alias}_{suffix}");
+                if error_for(Some(&alias)).is_some() { None } else { data[alias]["issueCount"].as_u64() }
+            };
+            let search = RepoSearch {
+                mine: search_count("mine"),
+                failing: search_count("failing"),
+                review: search_count("review"),
+            };
+            *status = parse_repo_status(repo, viewer, search, status);
+            let viewer_error = viewer.is_none().then(|| {
+                error_for(Some("viewer")).or(global_error).unwrap_or("login do GitHub ausente na resposta")
+            });
+            let errors = [alias_error, viewer_error, status.error.as_deref()].into_iter().flatten().collect::<Vec<_>>();
+            status.error = (!errors.is_empty()).then(|| errors.join(". "));
+        } else {
+            status.error = alias_error
+                .or(global_error)
+                .map(str::to_owned)
+                .or_else(|| cli_error.clone())
+                .or_else(|| response.as_ref().err().map(ToString::to_string))
+                .or_else(|| Some("repositório ausente na resposta do GitHub".into()));
+        }
+    }
+}
+
+fn github_ci_state(state: &Value) -> CiState {
+    match state.as_str() {
+        Some("SUCCESS") => CiState::Success,
+        Some("ERROR" | "FAILURE") => CiState::Failure,
+        Some("EXPECTED" | "PENDING") => CiState::Pending,
+        _ => CiState::None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct RepoSearch {
+    mine: Option<u64>,
+    failing: Option<u64>,
+    review: Option<u64>,
+}
+
+fn parse_repo_status(value: &Value, viewer: Option<&str>, search: RepoSearch, fallback: &RepoStatus) -> RepoStatus {
+    let canonical_repo = value["nameWithOwner"].as_str();
+    // Os aliases Search desta resposta foram escopados ao nome pedido.
+    let renamed = canonical_repo.is_some_and(|repo| !repo.eq_ignore_ascii_case(&fallback.repo));
+    let search = if renamed { RepoSearch::default() } else { search };
+    let branch = &value["defaultBranchRef"];
+    let rollup = &branch["target"]["statusCheckRollup"];
+    let ci = github_ci_state(&rollup["state"]);
+    let mut check_urls = rollup
+        .pointer("/contexts/nodes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|node| {
+            let url = node["detailsUrl"].as_str().or_else(|| node["targetUrl"].as_str()).filter(|url| !url.is_empty())?;
+            let failed = github_ci_state(&node["state"]) == CiState::Failure
+                || matches!(
+                    node["conclusion"].as_str(),
+                    Some("FAILURE" | "TIMED_OUT" | "STARTUP_FAILURE" | "ACTION_REQUIRED" | "CANCELLED")
+                );
+            Some((failed, url))
+        });
+    let ci_url = if ci == CiState::Failure {
+        check_urls.clone().find(|(failed, _)| *failed).or_else(|| check_urls.next())
+    } else {
+        check_urls.next()
+    };
+    let prs = &value["pullRequests"];
+    let total = prs["totalCount"].as_u64();
+    let nodes = prs["nodes"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let complete = total == Some(nodes.len() as u64) && nodes.iter().all(Value::is_object) && viewer.is_some();
+    let mut status = RepoStatus {
+        project_id: fallback.project_id,
+        repo: canonical_repo.unwrap_or(&fallback.repo).to_owned(),
+        url: value["url"].as_str().unwrap_or(&fallback.url).to_owned(),
+        default_branch: branch["name"].as_str().map(str::to_owned),
+        ci,
+        ci_url: ci_url.map(|(_, url)| url.to_owned()),
+        open_prs: total.unwrap_or_default(),
+        open_issues: value["issues"]["totalCount"].as_u64().unwrap_or_default(),
+        pushed_at: value["pushedAt"].as_str().map(str::to_owned),
+        ..RepoStatus::default()
+    };
+    let is_viewer = |login: &Value| {
+        login.as_str().zip(viewer).is_some_and(|(login, viewer)| login.eq_ignore_ascii_case(viewer))
+    };
+    for pr in nodes {
+        if is_viewer(&pr["author"]["login"]) {
+            status.my_prs += 1;
+            let state = &pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"];
+            if github_ci_state(state) == CiState::Failure {
+                status.my_prs_failing += 1;
+            }
+        }
+        if pr
+            .pointer("/reviewRequests/nodes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .any(|request| is_viewer(&request["requestedReviewer"]["login"]))
+        {
+            status.review_requested += 1;
+        }
+    }
+    let mut partial = Vec::new();
+    let mut apply_search = |search, count: &mut u64, label| match search {
+        Some(search) => *count = (*count).max(search),
+        None => partial.push(label),
+    };
+    if !complete && total != Some(0) {
+        apply_search(search.mine, &mut status.my_prs, "PRs próprios");
+        apply_search(search.failing, &mut status.my_prs_failing, "PRs próprios com falha");
+    }
+    if total != Some(0) {
+        apply_search(search.review, &mut status.review_requested, "pedidos de revisão");
+    }
+    if total.is_none() {
+        partial.push("total de PRs");
+    }
+    if value["issues"]["totalCount"].as_u64().is_none() {
+        partial.push("total de issues");
+    }
+    status.error = (!partial.is_empty()).then(|| {
+        let reason = if renamed && total != Some(0) { " após mudança no nome do repositório" } else { "" };
+        format!("dados parciais do GitHub{reason}: {}", partial.join(", "))
+    });
+    status
+}
+
 struct GitHub {
     remote: Remote,
     assigned_to_me: bool,
@@ -760,6 +1222,11 @@ impl GitHub {
             Remote::Github { host, owner, repo } => format!("{host}/{owner}/{repo}"),
             Remote::AzureDevops { .. } => unreachable!("GitHub com remote do Azure DevOps"),
         }
+    }
+
+    async fn run(&self, args: &[&str]) -> Result<Vec<u8>> {
+        let Remote::Github { host, .. } = &self.remote else { unreachable!("GitHub com remote do Azure DevOps") };
+        run_stdout(&self.program, github_command(&self.program, args, host)).await
     }
 }
 
@@ -788,7 +1255,7 @@ impl Integration for GitHub {
             if let Some(q) = query {
                 args.extend(["--search", q]);
             }
-            parse_gh_list(&json(&run(&self.program, &args).await?)?)
+            parse_gh_list(&json(&self.run(&args).await?)?)
         })
     }
 
@@ -797,7 +1264,7 @@ impl Integration for GitHub {
             let repo = self.repo();
             let fields = format!("{GH_FIELDS},body");
             let args = ["issue", "view", id, "--repo", &repo, "--json", &fields];
-            match run(&self.program, &args).await {
+            match self.run(&args).await {
                 Err(IntegrationError::Cli(m)) if m.contains("Could not resolve") || m.contains("not found") => {
                     Err(IntegrationError::NotFound(id.to_owned()))
                 }
@@ -809,7 +1276,7 @@ impl Integration for GitHub {
     fn comment<'a>(&'a self, id: &'a str, body: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let repo = self.repo();
-            run(&self.program, &["issue", "comment", id, "--repo", &repo, "--body", body]).await?;
+            self.run(&["issue", "comment", id, "--repo", &repo, "--body", body]).await?;
             Ok(())
         })
     }
@@ -1209,6 +1676,310 @@ mod tests {
 
         assert_eq!(remote.label(), "acme/Meu Projeto");
         assert_eq!(remote.web_url(), "https://dev.azure.com/acme/Meu%20Projeto/_workitems");
+    }
+
+    #[test]
+    fn reconhece_enterprise_pelo_host_configurado() {
+        let hosts = parse_github_hosts("Codigo.Empresa.Test:\n    user: ana\n    user.interno.test:\n");
+        let parse = |url| Remote::parse_with_github_host(url, |host| hosts.contains(host));
+        assert_eq!(
+            parse("git@Codigo.Empresa.Test:dono/app.git"),
+            Some(github_remote("codigo.empresa.test", "app")),
+        );
+        assert_eq!(
+            parse("empresa@empresa.ghe.com:dono/app.git"),
+            Some(github_remote("empresa.ghe.com", "app")),
+        );
+        assert_eq!(parse("https://empresa.ghe.com.intruso.test/dono/app.git"), None);
+        assert_eq!(parse("https://pages.empresa.ghe.com/dono/app.git"), None);
+        assert_eq!(parse("https://user.interno.test/dono/app.git"), None);
+        assert_eq!(parse("git@github.intruso.test:dono/app.git"), None);
+        assert_eq!(parse("https://gitlab.empresa.test/dono/app.git"), None);
+        assert_eq!(parse("https://codigo.empresa.test/grupo/subgrupo/app.git"), None);
+        assert!(!valid_github_host("github.com/"));
+        assert!(!valid_github_host("-github.com"));
+    }
+
+    #[test]
+    fn le_estado_do_repositorio_do_github() {
+        // Rollup reduzido da resposta publicada em https://stackoverflow.com/questions/66303023.
+        // Os metadados e PRs são exemplos para exercitar as contagens pessoais.
+        let ci_url = "https://travis-ci.com/github/a-t-0/Code-LatexReportTemplate/builds/211162054";
+        let repo = json!({
+            "nameWithOwner": "a-t-0/Code-LatexReportTemplate",
+            "url": "https://github.com/a-t-0/Code-LatexReportTemplate",
+            "pushedAt": "2020-12-29T13:12:26Z",
+            "defaultBranchRef": {
+                "name": "main",
+                "target": {"statusCheckRollup": {
+                    "state": "SUCCESS",
+                    "contexts": {"nodes": [
+                        {"detailsUrl": ci_url}
+                    ]}
+                }}
+            },
+            "pullRequests": {
+                "totalCount": 5,
+                "nodes": [
+                    {"author": {"login": "Ana"}, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "ERROR"}}}]}},
+                    {"author": {"login": "ana"}, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "EXPECTED"}}}]}},
+                    {"author": {"login": "bia"}, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]},
+                     "reviewRequests": {"nodes": [{ "requestedReviewer": {"login": "ana"}}, {"requestedReviewer": {}}]}},
+                    {"author": null, "reviewRequests": {"nodes": [{"requestedReviewer": null}]}},
+                    {"author": {"login": "ana"}, "commits": {"nodes": []}}
+                ]
+            },
+            "issues": {"totalCount": 12}
+        });
+        let fallback = RepoStatus {
+            project_id: Uuid::new_v4(),
+            repo: "a-t-0/code-latexreporttemplate".into(),
+            ..RepoStatus::default()
+        };
+        let search = RepoSearch { mine: Some(4), failing: Some(2), review: Some(2) };
+        let status = parse_repo_status(&repo, Some("ana"), search, &fallback);
+        assert_eq!(status.project_id, fallback.project_id);
+        assert_eq!(status.repo, "a-t-0/Code-LatexReportTemplate");
+        assert_eq!(status.url, repo["url"].as_str().unwrap());
+        assert_eq!(status.default_branch.as_deref(), Some("main"));
+        assert_eq!(status.pushed_at.as_deref(), Some("2020-12-29T13:12:26Z"));
+        assert_eq!(status.ci, CiState::Success);
+        assert_eq!(status.ci_url.as_deref(), Some(ci_url));
+        assert_eq!((status.open_prs, status.open_issues), (5, 12));
+        assert_eq!((status.my_prs, status.my_prs_failing, status.review_requested), (3, 1, 2));
+        assert_eq!(status.error, None);
+        let partial = parse_repo_status(&repo, Some("ana"), RepoSearch::default(), &fallback);
+        assert_eq!((partial.my_prs, partial.my_prs_failing, partial.review_requested), (3, 1, 1));
+        assert_eq!(partial.error.as_deref(), Some("dados parciais do GitHub: pedidos de revisão"));
+        let serialized = serde_json::to_value(&status).unwrap();
+        assert_eq!(serialized["ci"], "success");
+        assert_eq!(serde_json::from_value::<RepoStatus>(serialized).unwrap(), status);
+
+        let empty = json!({"defaultBranchRef": null, "pullRequests": {"totalCount": 0}, "issues": {"totalCount": 0}});
+        let no_branch = parse_repo_status(&empty, None, RepoSearch::default(), &fallback);
+        assert_eq!(no_branch, fallback);
+        let legacy_check = json!({"defaultBranchRef": {"target": {"statusCheckRollup": {
+            "state": "FAILURE", "contexts": {"nodes": [
+                null,
+                {"detailsUrl": "https://ci.test/pass", "conclusion": "SUCCESS"},
+                {"targetUrl": "https://ci.test/fail", "state": "ERROR"},
+                {"detailsUrl": "https://ci.test/timeout", "conclusion": "TIMED_OUT"}
+            ]}
+        }}}});
+        let status = parse_repo_status(&legacy_check, None, RepoSearch::default(), &fallback);
+        assert_eq!(status.ci, CiState::Failure);
+        assert_eq!(status.ci_url.as_deref(), Some("https://ci.test/fail"));
+    }
+
+    #[test]
+    fn escapa_os_argumentos_do_graphql() {
+        let query = github_status_query(&[(0, "dono\") { viewer { login } } #", "repo\\nome\n")]);
+        assert!(query.contains(r#"r0: repository(owner: "dono\") { viewer { login } } #", name: "repo\\nome\n")"#));
+        assert_eq!(query.lines().filter(|line| line.contains(": repository(")).count(), 1);
+        assert!(!valid_github_repo("owner is:public", "repo"));
+        assert!(!valid_github_repo("owner", "repo\" OR repo:outside/private"));
+        assert!(!valid_github_repo("owner", "repo%20is%3Apublic"));
+        assert!(valid_github_repo("owner-ghe", ".github"));
+    }
+
+    #[test]
+    fn indica_contagens_parciais_quando_a_pagina_e_a_busca_estao_incompletas() {
+        let repo = json!({
+            "pullRequests": {"totalCount": 100, "nodes": [{
+                "author": {"login": "ana"},
+                "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}
+            }]},
+            "issues": {"totalCount": 6}
+        });
+        let search = RepoSearch { review: Some(22), ..RepoSearch::default() };
+        let status = parse_repo_status(&repo, Some("ana"), search, &RepoStatus::default());
+        assert_eq!((status.open_prs, status.my_prs, status.my_prs_failing, status.review_requested), (100, 1, 1, 22));
+        assert_eq!(status.error.as_deref(), Some("dados parciais do GitHub: PRs próprios, PRs próprios com falha"));
+    }
+
+    #[test]
+    fn busca_atrasada_preserva_contagens_observadas_nos_prs() {
+        let repo = json!({
+            "nameWithOwner": "Dono/Projeto",
+            "pullRequests": {"totalCount": 21, "nodes": [
+                {"author": {"login": "ana"},
+                 "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}},
+                {"author": {"login": "bia"},
+                 "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "ana"}}]}}
+            ]},
+            "issues": {"totalCount": 6}
+        });
+        let fallback = RepoStatus { repo: "dono/projeto".into(), ..RepoStatus::default() };
+        let search = RepoSearch { mine: Some(0), failing: Some(0), review: Some(0) };
+        let status = parse_repo_status(&repo, Some("ana"), search, &fallback);
+        assert_eq!((status.my_prs, status.my_prs_failing, status.review_requested), (1, 1, 1));
+        assert_eq!(status.error, None);
+    }
+
+    #[test]
+    fn remove_tokens_de_ambiente_ao_consultar_enterprise_sem_gh_host_explicito() {
+        let host = format!("av-{}.ghe.com", Uuid::new_v4());
+        let command = github_command(Path::new("gh"), &[], &host);
+        let envs: HashMap<_, _> = command.as_std().get_envs().collect();
+        assert_eq!(envs.get(std::ffi::OsStr::new("GH_HOST")).copied().flatten(), Some(host.as_ref()));
+        for key in ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] {
+            assert_eq!(envs.get(std::ffi::OsStr::new(key)), Some(&None));
+        }
+    }
+
+    fn github_remote(host: &str, repo: &str) -> Remote {
+        Remote::Github { host: host.into(), owner: "dono".into(), repo: repo.into() }
+    }
+
+    #[cfg(unix)]
+    fn github_for_test(script: &str) -> (PathBuf, Integrations) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("av-gh-status-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let gh = dir.join("gh");
+        std::fs::write(&gh, format!("#!/bin/sh\n{script}")).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, Integrations::with_binaries(HashMap::from([(Provider::Github, gh)])))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn consulta_repos_por_host_e_lote_na_ordem_da_entrada() {
+        let (dir, integrations) = github_for_test(r#"
+[ "$1 $2 $3 $5" = "api graphql --hostname -f" ] || exit 2
+printf '|%s\n%s\n' "$4" "$6" >> "${0}.log"
+case "$4" in
+    github.com) login=ana ;;
+    codigo.empresa.test) login=bia ;;
+    sem-login.ghe.com)
+        echo "To get started with GitHub CLI, please run: gh auth login" >&2
+        exit 4
+        ;;
+    *) echo "host inesperado" >&2; exit 1 ;;
+esac
+printf '{"data":{"viewer":{"login":"%s"},"r0":{"pullRequests":{"totalCount":1,"nodes":[{"author":{"login":"bia"}}]},"issues":{"totalCount":0}},"r0_review":{"issueCount":0}}}\n' "$login"
+"#);
+        let request = |host, repo: &str| (Uuid::new_v4(), github_remote(host, repo));
+        let mut repos = vec![
+            request("github.com", "primeiro"),
+            request("codigo.empresa.test", "interno"),
+            request("github.intruso.test", "intruso"),
+            request("github.com/nao-e-host", "invalido"),
+            request("sem-login.ghe.com", "diagnostico"),
+            request("github.com", "fuga repo:outro/app"),
+            (Uuid::new_v4(), Remote::parse("https://dev.azure.com/acme/projeto/_git/app").unwrap()),
+        ];
+        repos.extend((1..51).map(|n| request("github.com", &format!("repo-{n}"))));
+        let statuses = integrations.github_status_with(&repos, || parse_github_hosts("codigo.empresa.test:\n")).await;
+        assert_eq!(
+            statuses.iter().map(|status| status.project_id).collect::<Vec<_>>(),
+            repos.iter().filter(|(_, remote)| remote.provider() == Provider::Github).map(|(id, _)| *id).collect::<Vec<_>>(),
+        );
+        assert_eq!((statuses[0].open_prs, statuses[0].my_prs), (1, 0));
+        assert_eq!((statuses[1].open_prs, statuses[1].my_prs), (1, 1));
+        assert_eq!(
+            statuses[2].error.as_deref(),
+            Some("host do GitHub Enterprise ausente na configuração do gh: github.intruso.test"),
+        );
+        assert_eq!(statuses[3].error.as_deref(), Some("host do GitHub inválido"));
+        assert_eq!(
+            statuses[4].error.as_deref(),
+            Some("Autenticação necessária no GitHub Enterprise. Execute gh auth login --hostname sem-login.ghe.com"),
+        );
+        assert_eq!(statuses[5].error.as_deref(), Some("dono ou nome do repositório do GitHub inválido"));
+        assert_eq!(statuses.last().unwrap().open_prs, 1);
+
+        let log = std::fs::read_to_string(dir.join("gh.log")).unwrap();
+        let aliases = |host: &str| {
+            log.split('|').filter_map(|part| {
+                let (received_host, query) = part.split_once('\n')?;
+                (received_host == host).then(|| query.lines().filter(|line| line.contains(": repository(")).count())
+            }).collect::<Vec<_>>()
+        };
+        assert_eq!(aliases("github.com"), [50, 1]);
+        assert_eq!(aliases("codigo.empresa.test"), [1]);
+        assert_eq!(aliases("sem-login.ghe.com"), [1]);
+        assert!(!log.contains("intruso"));
+        assert!(!log.contains("invalido"));
+        assert!(!log.contains("fuga"));
+        assert!(log.contains(r#"r49: repository(owner: "dono", name: "repo-49")"#));
+        assert!(log.contains(r#"r0: repository(owner: "dono", name: "repo-50")"#));
+        assert_eq!(log.matches(": search(type: ISSUE, first: 1, query:").count(), 53 * 3);
+        assert!(log.contains(r#"r49_mine: search(type: ISSUE, first: 1, query: "repo:dono/repo-49 is:pr is:open author:@me") { issueCount }"#));
+        assert!(log.contains(r#"r49_failing: search(type: ISSUE, first: 1, query: "repo:dono/repo-49 is:pr is:open author:@me status:failure") { issueCount }"#));
+        assert!(log.contains(r#"r49_review: search(type: ISSUE, first: 1, query: "repo:dono/repo-49 is:pr is:open review-requested:@me") { issueCount }"#));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn preserva_aliases_ok_quando_gh_sai_com_erro_graphql() {
+        let (dir, integrations) = github_for_test(r#"
+case "$6" in
+    *sem-json*) echo "gh: falha de conexão" >&2; exit 1 ;;
+esac
+cat <<'EOF'
+{"data":{
+  "viewer":{"login":"ana"},
+  "r0":{"nameWithOwner":"Dono/Primeiro","url":"https://github.com/Dono/Primeiro","issues":{"totalCount":4},"pullRequests":{"totalCount":0}},
+  "r1":null,
+  "r2":{"nameWithOwner":"Dono/Ultimo","pullRequests":{"totalCount":45,"nodes":[{"author":{"login":"ana"}}]},"issues":{"totalCount":0}},
+  "r2_mine":{"issueCount":8},
+  "r2_failing":{"issueCount":3},
+  "r2_review":{"issueCount":12},
+  "r3":{"nameWithOwner":"Dono/Parcial","pushedAt":"2020-01-02T00:00:00Z","issues":null,"pullRequests":{"totalCount":1,"nodes":[{"reviewRequests":{"nodes":[{"requestedReviewer":{"login":"ana"}}]}}]}},
+  "r3_review":null,
+  "r4":{"nameWithOwner":"Dono/Novo","url":"https://github.com/Dono/Novo","issues":{"totalCount":5},"pullRequests":{
+    "totalCount":35,"nodes":[
+      {"author":{"login":"ana"},"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}},
+      {"author":{"login":"bia"},"reviewRequests":{"nodes":[{"requestedReviewer":{"login":"ana"}}]}}
+    ]
+  }},
+  "r4_mine":{"issueCount":12},
+  "r4_failing":{"issueCount":4},
+  "r4_review":{"issueCount":19}
+},"errors":[
+  {"path":["r1"],"message":"Could not resolve to a Repository"},
+  {"path":["r3","issues"],"message":"Issues unavailable"},
+  {"path":["r3_review"],"message":"Search unavailable"}
+]}
+EOF
+echo "gh: Could not resolve to a Repository, Issues unavailable" >&2
+exit 1
+"#);
+        let repos = ["primeiro", "inacessivel", "ultimo", "parcial", "antigo"]
+            .map(|repo| (Uuid::new_v4(), github_remote("github.com", repo)));
+        let statuses = integrations.github_status(&repos).await;
+        assert_eq!((statuses[0].repo.as_str(), statuses[0].open_issues), ("Dono/Primeiro", 4));
+        assert_eq!(statuses[0].error, None);
+        assert_eq!(statuses[1].repo, "dono/inacessivel");
+        assert_eq!(statuses[1].url, "https://github.com/dono/inacessivel");
+        assert_eq!(statuses[1].error.as_deref(), Some("Could not resolve to a Repository"));
+        assert_eq!((statuses[2].repo.as_str(), statuses[2].open_prs), ("Dono/Ultimo", 45));
+        assert_eq!((statuses[2].my_prs, statuses[2].my_prs_failing, statuses[2].review_requested), (8, 3, 12));
+        assert_eq!(statuses[2].error, None);
+        assert_eq!(statuses[3].pushed_at.as_deref(), Some("2020-01-02T00:00:00Z"));
+        assert_eq!(statuses[3].review_requested, 1);
+        assert_eq!(
+            statuses[3].error.as_deref(),
+            Some("Issues unavailable. dados parciais do GitHub: pedidos de revisão, total de issues"),
+        );
+        let renamed = &statuses[4];
+        assert_eq!(renamed.project_id, repos[4].0);
+        assert_eq!(renamed.repo, "Dono/Novo");
+        assert_eq!(renamed.url, "https://github.com/Dono/Novo");
+        assert_eq!((renamed.open_prs, renamed.open_issues), (35, 5));
+        assert_eq!((renamed.my_prs, renamed.my_prs_failing, renamed.review_requested), (1, 1, 1));
+        assert_eq!(
+            renamed.error.as_deref(),
+            Some("dados parciais do GitHub após mudança no nome do repositório: PRs próprios, PRs próprios com falha, pedidos de revisão"),
+        );
+
+        let repos = ["sem-json", "outro"].map(|repo| (Uuid::new_v4(), github_remote("github.com", repo)));
+        let statuses = integrations.github_status(&repos).await;
+        assert!(statuses.iter().all(|status| status.error.as_deref() == Some("gh: falha de conexão")));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -4,9 +4,11 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
+import { sessionDefaults } from "@/test/fixtures";
 
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
-const base: Task = {
+const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar o banco", cwd: "/projetos/meu app", role: null,
   model: null, autonomy: "edit", status: "running", created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null,
   exit_code: null, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
@@ -31,11 +33,11 @@ test("a visão do projeto junta git, tarefas, custo e sessões, e abre pela late
     ahead: 1, behind: 0, staged: 1, unstaged: 1, untracked: 0, conflicted: 0,
   });
   vi.spyOn(api, "usage").mockResolvedValue([
-    { day: "2026-11-24", agent: "codex", model: null, cwd: "/projetos/meu app/sub", tasks: 2, failed: 0, cost_usd: 1.25, duration_s: 10 },
-    { day: "2026-11-24", agent: "codex", model: null, cwd: "/outro", tasks: 1, failed: 0, cost_usd: 9, duration_s: 10 },
+    { ...usageRowDefaults, day: "2026-11-24", agent: "codex", model: null, cwd: "/projetos/meu app/sub", tasks: 2, failed: 0, cost_usd: 1.25, duration_s: 10 },
+    { ...usageRowDefaults, day: "2026-11-24", agent: "codex", model: null, cwd: "/outro", tasks: 1, failed: 0, cost_usd: 9, duration_s: 10 },
   ]);
   vi.spyOn(api, "sessions").mockResolvedValue({
-    sessions: [{ agent: "claude_code", id: "s1", title: "Ajustar o CSS", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
+    sessions: [{ ...sessionDefaults, agent: "claude_code", id: "s1", title: "Ajustar o CSS", cwd: "/projetos/meu app", updated_at_ms: Date.now(), archived: false }],
     unreadable: 0,
   });
   vi.spyOn(api, "projectCommits").mockResolvedValue([

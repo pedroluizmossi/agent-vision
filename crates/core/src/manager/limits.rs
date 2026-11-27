@@ -1,0 +1,135 @@
+//! Limites de uso dos planos por assinatura e preços dos modelos.
+//!
+//! - **Claude, no stream:** `EventKind::RateLimit` (do `rate_limit_event`) não vai para o log;
+//!   `Runner::emit` entrega a `record_limits`, que guarda o último estado por agent e conta (chave
+//!   `usage_limits` em `settings`; as tarefas usam a conta principal, que `usage_limits()` põe primeiro) e
+//!   publica `BusMessage::LimitsUpdated`.
+//! - **Claude, pelo statusline:** [`crate::statusline`] lê o que o statusline grava em
+//!   `<AV_LIMITS_DIR>/claude_code/<conta>.json`, a cada passada do indexador (`statusline_limits`).
+//!   `statusline::install`/`remove` (botão na aba Contas) trocam só o `statusLine` do `settings.json` da
+//!   conta, guardando o anterior em `<AV_LIMITS_DIR>/statusline-backup/`: é a única escrita nas pastas do
+//!   Claude, e só a pedido do usuário.
+//! - **Codex:** não manda no stream; no fim do turno, `sessions::codex_limits` lê o fim da sessão da
+//!   tarefa.
+//! - **Preço** (`model_price`): chave `model_prices` em `settings`, depois o catálogo do Oh My Pi
+//!   (`catalog::codex_price_in`) e a tabela embutida `catalog::OPENAI_PRICES` (atualize junto com a página
+//!   de preços da OpenAI).
+
+use std::collections::HashMap;
+
+use chrono::Utc;
+
+use crate::model::{AgentKind, BusMessage};
+
+use super::{Manager, USAGE_LIMITS_KEY};
+
+/// Chave em `settings` dos preços definidos pelo usuário, por modelo (`ModelPrice`).
+const MODEL_PRICES_KEY: &str = "model_prices";
+
+impl Manager {
+    /// Junta às leituras das sessões as do statusline ([`crate::statusline`]), ficando com a mais nova
+    /// de cada conta. Faz I/O de disco: chame fora do runtime.
+    pub(super) fn statusline_limits(&self, readings: &mut HashMap<crate::session_stats::LimitKey, crate::session_stats::LimitReading>) {
+        let Some(dir) = self.inner.limits_dir.get() else { return };
+        for (key, reading) in crate::statusline::read(dir) {
+            match readings.get_mut(&key) {
+                // A sessão só grava a janela que bloqueou; o statusline traz todas.
+                Some(old) if old.at > reading.at => {}
+                _ => {
+                    readings.insert(key, reading);
+                }
+            }
+        }
+    }
+
+    /// Limites lidos numa sessão: só valem se forem mais novos que os guardados, e trocam só as
+    /// janelas que trazem (o Claude grava na sessão só a janela que bloqueou).
+    pub(super) fn merge_limits(&self, agent: AgentKind, account: Option<String>, reading: crate::session_stats::LimitReading) {
+        let merged = {
+            let map = self.inner.usage_limits.lock().unwrap();
+            let old = map.get(&(agent, account.clone()));
+            if old.is_some_and(|old| old.updated_at >= reading.at) {
+                return;
+            }
+            let mut limits: Vec<_> = old
+                .map(|o| o.limits.iter().filter(|l| !reading.limits.iter().any(|n| n.window == l.window)).cloned().collect())
+                .unwrap_or_default();
+            limits.extend(reading.limits);
+            crate::model::AgentLimits { agent, account, limits, plan: reading.plan.or_else(|| old.and_then(|o| o.plan.clone())), updated_at: reading.at }
+        };
+        self.store_limits(merged);
+    }
+
+    /// Últimos limites de uso informados por cada agent e conta. Em cada agent, a conta que o daemon
+    /// usa vem primeiro (é a das tarefas, a que o aviso do Delegar olha) e as outras pelo nome.
+    pub fn usage_limits(&self) -> Vec<crate::model::AgentLimits> {
+        let mut list: Vec<_> = self.inner.usage_limits.lock().unwrap().values().cloned().collect();
+        let claude = self.default_account(AgentKind::ClaudeCode);
+        list.sort_by(|a, b| {
+            let other = |l: &crate::model::AgentLimits| l.agent == AgentKind::ClaudeCode && l.account.is_some() && l.account != claude;
+            (a.agent.as_str(), other(a), &a.account).cmp(&(b.agent.as_str(), other(b), &b.account))
+        });
+        list
+    }
+
+    /// Guarda os limites que um agent acabou de informar e avisa os clientes.
+    pub(super) fn record_limits(&self, agent: AgentKind, account: Option<String>, limits: Vec<crate::model::UsageLimit>, plan: Option<String>) {
+        if limits.is_empty() {
+            return;
+        }
+        let account = account.or_else(|| self.default_account(agent));
+        self.store_limits(crate::model::AgentLimits { agent, account, limits, plan, updated_at: Utc::now() });
+    }
+
+    fn store_limits(&self, entry: crate::model::AgentLimits) {
+        let key = (entry.agent, entry.account.clone());
+        let all: Vec<_> = {
+            let mut map = self.inner.usage_limits.lock().unwrap();
+            if map.get(&key).is_some_and(|old| old.limits == entry.limits && old.plan == entry.plan) {
+                // Igual ao último: só a hora muda; não vale uma gravação a cada turno.
+                map.insert(key, entry);
+                return;
+            }
+            map.insert(key, entry.clone());
+            map.values().cloned().collect()
+        };
+        if let Err(e) = self.save_setting(USAGE_LIMITS_KEY, &all) {
+            tracing::warn!("falha ao gravar os limites de uso: {e:#}");
+        }
+        self.publish(BusMessage::LimitsUpdated(entry));
+    }
+
+    /// Preço por milhão de tokens de um modelo: o que o usuário definiu (chave `model_prices` em
+    /// `settings`), o catálogo do Oh My Pi e, para o Codex, a tabela embutida da OpenAI.
+    pub async fn model_price(&self, agent: AgentKind, model: &str) -> Option<crate::model::ModelPrice> {
+        let custom: HashMap<String, crate::model::ModelPrice> = self.load_setting(MODEL_PRICES_KEY).unwrap_or_default();
+        if let Some(price) = custom.get(model) {
+            return Some(*price);
+        }
+        let omp = self.models(AgentKind::Omp, false).await.ok();
+        match agent {
+            AgentKind::Codex => omp
+                .and_then(|omp| crate::catalog::codex_price_in(&omp, model))
+                .or_else(|| crate::catalog::builtin_openai_price(model)),
+            AgentKind::ClaudeCode => omp.and_then(|omp| crate::catalog::claude_price_in(&omp, model)),
+            // O Oh My Pi grava o custo; não precisa de preço.
+            AgentKind::Omp => None,
+        }
+    }
+
+    /// Limites, plano e modelo da sessão `thread_id` do Codex. Procura nas pastas de hoje e de ontem
+    /// e, numa sessão retomada, nas do dia em que ela começou (`started`), onde o Codex continua gravando.
+    pub(super) fn codex_turn(&self, thread_id: &str, started: chrono::DateTime<Utc>) -> Option<crate::sessions::CodexTurn> {
+        let home = self.inner.codex_home.get()?;
+        let now = chrono::Local::now();
+        let started = started.with_timezone(&chrono::Local);
+        let mut days: Vec<String> = Vec::new();
+        for d in [now, now - chrono::Duration::days(1), started, started - chrono::Duration::days(1)] {
+            let day = d.format("%Y/%m/%d").to_string();
+            if !days.contains(&day) {
+                days.push(day);
+            }
+        }
+        crate::sessions::codex_turn(home, thread_id, &days)
+    }
+}

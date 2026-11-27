@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Task, type TaskSpec } from "@/api";
+import { api, type Task, type TaskSpecInput } from "@/api";
 import { createAppRouter } from "@/router";
 
 const agent = createAgent();
@@ -33,7 +33,7 @@ test("comparar agents manda o mesmo pedido isolado para cada CLI e abre a compar
     { kind: "omp", label: "Oh My Pi", binary: "omp", path: null, available: false },
   ]);
   let n = 0;
-  const submit = vi.spyOn(api, "submit").mockImplementation(async (spec: TaskSpec) => ({
+  const submit = vi.spyOn(api, "submit").mockImplementation(async (spec: TaskSpecInput) => ({
     ...spec, id: `${++n}0000000-2222-3333-4444-555555555555`, status: "queued", created_at: "2026-11-24T00:00:00Z",
     started_at: null, finished_at: null, exit_code: null, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
   }) as Task);

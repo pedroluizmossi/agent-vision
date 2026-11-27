@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import type { UsageRow } from "@/api";
 import { agentStats } from "@/lib/agent-stats";
+import { usageRowDefaults } from "@/test/fixtures";
 
-const row = (extra: Partial<UsageRow>): UsageRow => ({
+const row = (extra: Partial<UsageRow>): UsageRow => ({ ...usageRowDefaults,
   day: "2026-11-24", agent: "claude_code", model: "opus", cwd: "/p", tasks: 1, failed: 0, cost_usd: 0, duration_s: 0, ...extra,
 });
 

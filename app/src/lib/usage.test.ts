@@ -3,13 +3,14 @@ import type { Project, UsageRow } from "@/api";
 import {
   NO_PROJECT, OTHER, axisTicks, change, dailyTotals, metricValue, periodDays, projectOf, rowsInPeriod, sumUsage, summarizeUsage,
 } from "@/lib/usage";
+import { usageRowDefaults } from "@/test/fixtures";
 
 const projects: Project[] = [
   { id: "a", name: "app", path: "/p/app", created_at: "" },
   { id: "b", name: "lib", path: "/p/app/lib", created_at: "" },
 ];
 
-const row = (day: string, cwd: string, cost: number, extra: Partial<UsageRow> = {}): UsageRow => ({
+const row = (day: string, cwd: string, cost: number, extra: Partial<UsageRow> = {}): UsageRow => ({ ...usageRowDefaults,
   day, agent: "claude_code", model: "opus", cwd, tasks: 1, failed: 0, cost_usd: cost, duration_s: 60, ...extra,
 });
 

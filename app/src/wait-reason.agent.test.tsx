@@ -4,8 +4,9 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
-const base: Task = {
+const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "esperando vaga", cwd: "/p", role: null, model: null,
   autonomy: "edit", status: "queued", created_at: new Date().toISOString(), started_at: null, finished_at: null, exit_code: null,
   session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1, waiting: "slot",

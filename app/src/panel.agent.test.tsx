@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TerminalInfo } from "@/api";
 import { panel } from "@/lib/bottom-panel";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
 
 // O xterm não roda no jsdom: a tela do terminal vira um marcador com o rótulo.
 vi.mock("@/components/TerminalView", () => ({
@@ -14,7 +15,7 @@ vi.mock("@/components/TerminalView", () => ({
 
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
 
-const chat: Task = {
+const chat: Task = { ...taskDefaults,
   id: "c0ffee00-2222-3333-4444-555555555555",
   agent: "claude_code",
   prompt: "Onde fica a autenticação?",

@@ -6,10 +6,12 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { panel } from "@/lib/bottom-panel";
 import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
+import { sessionDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
-const task: Task = {
+const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555",
   agent: "claude_code",
   prompt: "agora rode os testes",
@@ -48,7 +50,7 @@ function setup() {
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "sessions").mockResolvedValue({
-    sessions: [{ agent: "claude_code", id: "s-local", title: "Ajustar o login", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 60_000, archived: false }],
+    sessions: [{ ...sessionDefaults, agent: "claude_code", id: "s-local", title: "Ajustar o login", cwd: "/projetos/meu app", updated_at_ms: Date.now() - 60_000, archived: false }],
     unreadable: 0,
   });
   vi.spyOn(api, "sessionConversation").mockResolvedValue([]);
