@@ -20,6 +20,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
+import { HelpBot } from "@/components/HelpBot";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { DndButton } from "@/components/DndButton";
@@ -281,6 +282,7 @@ function AppShell() {
               )}
             </ResizablePanel>
           </Resizable>
+          <HelpBot />
         </TaskWorkspaceProvider>
         </UserSettingsContext>
       </main>

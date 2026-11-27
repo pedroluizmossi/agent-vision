@@ -41,6 +41,7 @@ import {
   SettingsIcon,
   SquareKanbanIcon,
   type LucideIcon,
+  MessageCircleQuestionIcon,
   MessageSquareIcon,
   PanelBottomIcon,
 } from "lucide-react";
@@ -132,6 +133,7 @@ export function CommandPalette({ keyboardShortcuts }: { keyboardShortcuts: boole
     { value: "cmd:toggle-sidebar", label: t("palette.toggleSidebar"), icon: PanelLeftIcon, keys: keysOf("toggleSidebar") },
     { value: "cmd:toggle-panel", label: t("panel.toggle"), icon: PanelBottomIcon, keywords: ["terminal", "chat", "painel", "panel"], keys: keysOf("togglePanel") },
     { value: "cmd:new-chat", label: t("panel.newChat"), icon: MessageSquareIcon, keywords: ["chat", "conversa", "conversation"] },
+    { value: "cmd:help", label: t("help.palette"), icon: MessageCircleQuestionIcon, keywords: ["ajuda", "help", "code-index", "pergunta", "question"] },
     { value: "cmd:shortcuts", label: t("palette.shortcuts"), icon: KeyboardIcon, keywords: ["keyboard", "hotkeys", "teclado"], keys: keysOf("shortcuts") },
   ];
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useCommand } from "@/lib/commands";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { WebhookSettings } from "@/components/WebhookSettings";
+import { CodeIndexSettings } from "@/components/CodeIndexSettings";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { ClaudeAccountsSettings } from "@/components/ClaudeAccountsSettings";
 import { useTranslation } from "react-i18next";
@@ -170,6 +171,13 @@ export function SettingsDialog({
                 value={draft.showCostToday ? "on" : "off"}
                 options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
                 onChange={(v) => v && set("showCostToday", v === "on")}
+              />
+              <Choice
+                label={t("settings.helpBot")}
+                description={t("settings.helpBotDescription")}
+                value={draft.helpBot ? "on" : "off"}
+                options={[["on", t("settings.notificationsOn")], ["off", t("settings.notificationsOff")]]}
+                onChange={(v) => v && set("helpBot", v === "on")}
               />
               <Choice
                 label={t("settings.countSubtasks")}
@@ -523,6 +531,7 @@ export function SettingsDialog({
                   {integrations.isError ? integrations.error.message : t("integrations.loading")}
                 </p>
               )}
+              <CodeIndexSettings />
             </TabsPanel>
 
             <TabsPanel value="maintenance" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1">

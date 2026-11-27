@@ -340,6 +340,108 @@ export interface WebhookSettings {
   labels?: string[];
 }
 
+/** Integração com o code-index (configuração do daemon, `GET/POST /code-index`). O login é o do `code-index login`. */
+export interface CodeIndexSettings {
+  enabled: boolean;
+  /** Servidor; vazio usa o do ambiente ou do `code-index login`. */
+  url: string;
+}
+
+export type CodeIndexOrigin = "settings" | "env" | "file";
+
+/** Como o daemon alcança o code-index (nunca inclui o token). */
+export interface CodeIndexConnection {
+  url: string | null;
+  url_origin: CodeIndexOrigin | null;
+  token_origin: CodeIndexOrigin | null;
+  credentials_file: string | null;
+  /** `http://` fora desta máquina: o token trafega sem TLS. */
+  insecure: boolean;
+  /** Por que não dá para consultar; `null` quando há URL e token. */
+  problem: string | null;
+}
+
+export interface CodeIndexTest {
+  url: string;
+  subject: string | null;
+  scopes: string[];
+  can_read: boolean;
+}
+
+export interface CodeIndexRepo {
+  name: string;
+  display_name: string;
+  status: string | null;
+  language: string | null;
+  layer: string | null;
+  owners: string[];
+  summary: string | null;
+  tags: string[];
+  card_stale: boolean;
+  commit: string | null;
+  indexed_at: string | null;
+  default_branch: string | null;
+  files: number;
+}
+
+export interface CodeIndexOverview {
+  status: "indexed";
+  server: string;
+  repo: CodeIndexRepo;
+  /** HEAD local contra o commit indexado; `null` quando o clone não tem esse commit. */
+  local: { head: string; ahead: number; behind: number } | null;
+  entrypoints: string[];
+  central_files: { path: string; callers: number; files: number; symbol: string | null; line: number | null }[];
+  docs: { title: string; url: string | null }[];
+  docs_total: number;
+  api_pages: number;
+  uses: number;
+  /** Repos que usam este, com o projeto local correspondente quando houver. */
+  used_by: CodeIndexDependent[];
+  used_by_total: number;
+  /** Bibliotecas internas que este repo usa numa versão anterior à última. */
+  outdated: (CodeIndexLibUse & { repo: string })[];
+  vulnerabilities: {
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+    stale: boolean;
+    fetched_at: string | null;
+    project_url: string | null;
+    libs: { lib: string; version: string | null; worst: string | null; ids: string[] }[];
+  } | null;
+  /** Seções que o servidor não entregou. */
+  partial: string[];
+  fetched_at: string;
+}
+
+export interface CodeIndexLibUse {
+  lib: string;
+  version: string | null;
+  latest: string | null;
+  behind: boolean;
+  /** Manifesto onde a versão é declarada, no repo que usa. */
+  path: string | null;
+  line: number | null;
+}
+
+export interface CodeIndexDependent {
+  name: string;
+  display_name: string;
+  project_id: string | null;
+  project_name: string | null;
+  libs: CodeIndexLibUse[];
+}
+
+/** O que o code-index sabe do repositório do projeto (`GET /projects/{id}/code-index`). */
+export type ProjectCodeIndex =
+  | { status: "disabled" }
+  | { status: "not_configured"; problem: string }
+  | { status: "no_remote" }
+  | { status: "not_indexed"; remote: string }
+  | CodeIndexOverview;
+
 /** Pacote portátil de presets e modelos (`GET /config/export`); o daemon valida na importação. */
 export type ConfigBundle = { version: number; presets: unknown[]; templates: unknown[] };
 
@@ -512,6 +614,16 @@ export const api = {
   /** Manda um aviso de exemplo com a configuração da tela, sem salvar. */
   testWebhook: (settings: WebhookSettings) =>
     request<{ ok: boolean }>("/webhook/test", { method: "POST", body: JSON.stringify(settings) }),
+  codeIndex: () => request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index"),
+  saveCodeIndex: (settings: CodeIndexSettings) =>
+    request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index", { method: "POST", body: JSON.stringify(settings) }),
+  /** Confere a conexão com a configuração da tela, sem salvar. */
+  testCodeIndex: (settings: CodeIndexSettings) =>
+    request<CodeIndexTest>("/code-index/test", { method: "POST", body: JSON.stringify(settings) }),
+  /** O agent de ajuda (preset "Assistente code-index", o existente ou um novo) e a pasta das conversas sem projeto. */
+  codeIndexAssistant: () => request<{ preset: Preset; cwd: string }>("/code-index/assistant", { method: "POST" }),
+  projectCodeIndex: (id: string, refresh = false) =>
+    request<ProjectCodeIndex>(`/projects/${id}/code-index${refresh ? "?refresh=true" : ""}`),
   /** Comenta na issue/work item de onde a tarefa saiu. */
   commentOnSource: (id: string, body: string) =>
     request<{ ok: boolean; url: string }>(`/tasks/${id}/source/comment`, { method: "POST", body: JSON.stringify({ body }) }),
