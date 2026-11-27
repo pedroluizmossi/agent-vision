@@ -1,6 +1,7 @@
 import {
   BotIcon,
   ChartColumnIcon,
+  ClipboardListIcon,
   HistoryIcon,
   HouseIcon,
   KeyboardIcon,
@@ -143,6 +144,16 @@ export const APP_ACTIONS: ActionDef[] = [
     keys: ["alt+4"],
     allowIn: ["input", "editor", "terminal"],
     run: () => toolWindows.toggle("services", { focus: true }),
+  },
+  {
+    id: "view.toggleWorkItems",
+    title: "workItems.toggle",
+    icon: ClipboardListIcon,
+    category: "window",
+    keywords: ["work items", "azure", "boards", "issues", "sprint", "backlog", "itens"],
+    keys: ["alt+5"],
+    allowIn: ["input", "editor", "terminal"],
+    run: () => toolWindows.toggle("workItems", { focus: true }),
   },
   {
     id: "window.hideAll",

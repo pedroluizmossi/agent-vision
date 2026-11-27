@@ -100,7 +100,9 @@ import type {
   UsageRowSource,
   WaitReason,
   WorkItem,
+  WorkItemComment,
   WorkItemRef,
+  WorkItemRelative,
   WorktreeReport,
   WorktreeState,
 } from "@/bindings/core";
@@ -202,7 +204,9 @@ export type {
   UsageRowSource,
   WaitReason,
   WorkItem,
+  WorkItemComment,
   WorkItemRef,
+  WorkItemRelative,
   WorktreeReport,
   WorktreeState,
 };
@@ -252,6 +256,9 @@ export interface TaskFilter {
   chat?: boolean | "all";
   /** `true`: só as tarefas principais (sem `parent_id`). Daemon antigo ignora e traz todas. */
   roots?: boolean;
+  /** Só as que saíram destes itens; vale junto com `source_ids` (até 200). */
+  source?: IntegrationProvider;
+  source_ids?: string[];
 }
 
 function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
@@ -721,8 +728,18 @@ export const api = {
   githubStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
-  workItems: (projectId: string, provider: IntegrationProvider, q: string, signal?: AbortSignal) =>
-    request<WorkItem[]>(`/projects/${projectId}/work-items?${new URLSearchParams({ provider, q })}`, { signal }),
+  /** `mine` e `sprint` trocam, só nesta consulta, os filtros da configuração das integrações. */
+  workItems: (
+    projectId: string,
+    provider: IntegrationProvider,
+    q: string,
+    signal?: AbortSignal,
+    filters: { mine?: boolean; sprint?: boolean; refresh?: boolean } = {},
+  ) => {
+    const params = new URLSearchParams({ provider, q });
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined) params.set(key, String(value));
+    return request<WorkItem[]>(`/projects/${projectId}/work-items?${params}`, { signal });
+  },
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${provider}`),
   integrationSettings: () => request<{ settings: IntegrationSettings; clis: CliStatus[] }>("/integrations"),

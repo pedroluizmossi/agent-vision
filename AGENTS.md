@@ -75,7 +75,9 @@ não pode ser quebrado.
   chamadas ao binário `git`**: o `git status` executa comandos da config do repositório e os agents
   editam essas pastas.
 - `integrations.rs`: GitHub e Azure DevOps pelas CLIs `gh`/`az`, que já têm o login; o daemon não guarda
-  tokens. Inclui o estado dos repositórios GitHub (CI, PRs, issues), com cache próprio no `Manager`.
+  tokens. Inclui o estado dos repositórios GitHub (CI, PRs, issues), com cache próprio no `Manager`. Buscar um item
+  (`get`) traz também os últimos comentários e, no Azure DevOps, pai e filhos (uma WIQL por id) e os comentários
+  por `az devops invoke` (versão da API sem o `.N`); se essas consultas extras falharem, o item vem sem elas.
 - `tests/manager.rs`: integração com uma CLI falsa (script shell) via `Manager::with_binaries` e
   `Store::in_memory()`.
 
@@ -228,6 +230,11 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   Ajudantes ficam dentro do cartão do pai (`HelperStrip`, e `HelperColumn` no foco): subagents de uma sessão vêm
   em `ActiveSession.children` (`Store::recent_session_files` agrupa as sessões filhas pela raiz) e subtarefas saem
   de `parent_id` nas tarefas já carregadas. Não crie cartão solto para ajudante, a não ser pela opção do usuário.
+- Janela Work Items (`workItems`): `components/WorkItemsPanel.tsx` (carregado com `lazy`), com a lista do projeto
+  agrupada pela coluna do board, o detalhe do item e o selo das tarefas de cada um. Regras puras em
+  `lib/work-items.ts` (agrupar, resumo das tarefas, `workItemPrompt`, preferência `av.workItems`); as tarefas de um
+  item vêm de `GET /api/tasks?source=&source_ids=` (`useSourceTasks`), que o `upsertTask` mantém ao vivo. Delegar a
+  partir da janela manda `runCommand("delegate", { kind: "work-item", ... })` (`applyWorkItem` no formulário).
 - Comunicação entre agents: hooks em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore
   de tarefas muda e ao reindexar sessões) e a aba em `components/CommsPanel.tsx`.
 
@@ -265,7 +272,7 @@ Um agent novo passa por todas as camadas:
   - `tasks(id, status, created_at, data)`: `data` é o `Task` inteiro em JSON; as outras colunas
     existem só para índice e ordenação. Paginação por cursor (`before` = id da última tarefa).
     O índice `tasks_root` (sobre `$.root_id`) atende a consulta da árvore de delegação; `tasks_status`,
-    `tasks_cwd` e `tasks_parent` atendem os filtros. O filtro de pasta usa o intervalo
+    `tasks_cwd`, `tasks_parent` e `tasks_source` (`$.source.id`) atendem os filtros. O filtro de pasta usa o intervalo
     [`pasta/`, `pasta0`) para o `tasks_cwd` valer (expressões precisam ser idênticas às do índice).
   - `events(task_id, seq, data)`: log de eventos por tarefa, só de inserção (`TaskEvent` em
     JSON), lido de forma incremental com `events(task_id, after)`.
@@ -291,7 +298,8 @@ Um agent novo passa por todas as camadas:
   `app/src/lib/user-settings.ts` (`av.settings`), `app/src/lib/layout.ts` (`av.layout.*`: tamanhos dos
   painéis, detalhes da tarefa e blocos da visão geral), `app/src/lib/tool-windows.ts` (`av.layout.windows`),
   `app/src/lib/task-workspace.tsx` (`av.workspace`: abas e rascunhos do editor), `app/src/lib/sidebar-state.ts` (`av.sidebar`:
-  projetos expandidos, seções recolhidas, filtro de sessões e última tela) e
+  projetos expandidos, seções recolhidas, filtro de sessões e última tela), `app/src/lib/work-items.ts`
+  (`av.workItems`: projeto, fonte e filtros da janela Work Items) e
   `app/src/hooks/use-persistent-state.ts` (inclui o rascunho não enviado do Delegar, `av.delegateDraft`;
   o histórico de prompts vem das tarefas do daemon, `lib/prompt-history.ts`).
   Nunca guarde tarefas, projetos ou histórico ali; eles vêm da API do daemon.
