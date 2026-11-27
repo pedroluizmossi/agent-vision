@@ -215,13 +215,24 @@ navegador (`av.board`).
 O quadro funciona pelo teclado, fora de campos de texto e diálogos: `J`/`K` (ou ↓/↑) passam de um
 cartão a outro na coluna, `H`/`L` (ou ←/→) trocam de coluna, `Enter` abre a tarefa em foco, `X` marca
 ou desmarca (ligando o modo de seleção) e `Esc` limpa o foco e a seleção. Essas teclas aparecem na
-ajuda de atalhos (`?`) e seguem a opção de atalhos de uma tecla das Configurações.
+ajuda de atalhos (`?`) e mudam, como as outras, em **Configurações → Atalhos**.
 Cartões de tarefas paradas mostram quanto a tarefa rodou (ícone de cronômetro); as que rodam mostram o tempo correndo.
 
 O layout é ajustável e fica salvo no navegador (`av.layout.*`):
 
-- A **lateral** de projetos pode ser arrastada para mudar de largura (em telas estreitas, de
-  altura) e recolhida pelo botão no canto do cabeçalho, com clique duplo ou Enter na alça.
+- **Janelas de ferramentas**, como numa IDE: **Projetos** (a lateral), **Chats e terminais** (o painel
+  de baixo) e **Ajuda** ficam numa posição (esquerda, direita ou embaixo), com um botão nas faixas das
+  bordas da tela. Clicar no botão abre e fecha; arrastar o botão para outra faixa, ou **Mover para** no
+  menu ⋮ da janela, muda a posição. Uma janela por posição aparece de cada vez, e a largura (ou altura)
+  de cada uma fica salva. O menu também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que
+  continua aberta por baixo), **Flutuar**/**Encaixar** (a Ajuda) e **Ocultar**. Abrir ou fechar uma janela
+  nunca recarrega a tela atual. Atalhos: `Alt+1` Projetos, `Alt+2` (ou `Ctrl+J`) Chats e terminais,
+  `Alt+3` Ajuda, `Shift+Esc` esconde a janela em foco, `Esc` devolve o foco à tela atual (e fecha a
+  Ajuda flutuante) e `Ctrl+Shift+F12` esconde todas e, de novo, restaura. **Restaurar o layout padrão
+  das janelas** fica na paleta. As faixas somem em **Configurações → Aparência → Barras das janelas de
+  ferramentas** (os botões do cabeçalho e os atalhos continuam valendo). O estado fica em
+  `av.layout.windows`; os tamanhos, em `av.layout.workbench*`.
+- A **lateral** de projetos também abre e fecha pelo botão no canto do cabeçalho.
 - Na tela da tarefa, os detalhes (diretório, issue, modelo, custo, tokens, subtarefas, etiquetas,
   critérios e notas) ficam num painel à direita; **Ocultar detalhes** (ou o X do painel) fecha o
   painel para dar espaço à conversa. Em telas estreitas o painel abre por cima da conversa.
@@ -350,10 +361,15 @@ primeiros 16 MiB de cada arquivo e para depois de 4 s. O histórico das CLIs con
 
 A **paleta de comandos** (`Ctrl+K`, `⌘K` no macOS, ou o botão de busca no cabeçalho) navega
 para a visão geral, o quadro, as sessões, o quadro de um projeto ou uma tarefa recente (busca pelo
-prompt, id, agent ou função) e roda ações: delegar, presets, configurações, mostrar/ocultar a
-lateral. Fora de campos de texto também valem atalhos de uma tecla: `N` delega, `?` mostra a lista
-de atalhos, `G` e depois `H`/`B`/`S` vai para início, quadro ou sessões, e `[` recolhe a lateral.
-Desligue-os em **Configurações → Tarefas → Atalhos de uma tecla** (o `Ctrl+K` continua valendo).
+prompt, id, agent ou função) e roda as ações do app (delegar, presets, configurações, janelas...),
+cada uma com o atalho em vigor ao lado. Fora de campos de texto também valem atalhos de uma tecla:
+`N` delega, `?` mostra a lista de atalhos, `G` e depois `H`/`B`/`S` vai para início, quadro ou
+sessões, e `[` recolhe a lateral. **Configurações → Atalhos** lista todas as ações: **Mudar** grava a
+tecla pressionada (um acorde com modificador, como `Ctrl+Shift+B`, ou duas teclas soltas em
+sequência, como `G B`), **Tirar** deixa a ação sem atalho, **Padrão** volta ao original, e a mesma
+tecla em duas ações do mesmo lugar é avisada. Teclas do quadro só valem nele e podem repetir as do
+resto do app. A mesma aba desliga todos os atalhos (o `Ctrl+K` continua valendo); o `?` também
+leva até ela por **Personalizar**.
 Digitar um id ou prefixo de id (8+ dígitos hexadecimais, com ou sem hífens) oferece **Abrir tarefa
 …**, que procura nas tarefas carregadas e, com o id completo, no daemon.
 
@@ -506,7 +522,8 @@ modos. O **+** abre:
 - **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.
 
 Fechar a aba de um terminal encerra o processo; a de um chat só sai da tela. Esconder o painel não
-encerra nada. O tamanho e as abas abertas ficam salvos (`av.layout.panel`).
+encerra nada. As abas abertas ficam salvas (`av.layout.panel`); posição, tamanho e tela cheia são da
+janela de ferramentas **Chats e terminais** (ver acima).
 
 **Isolar numa worktree** (ao delegar, ou `av run -w`) faz o agent trabalhar numa branch própria
 (`av/<id>`), numa `git worktree` fora da pasta do projeto, para que vários agents não se
@@ -628,12 +645,12 @@ avisam (por padrão não), onde avisar (sistema + app, só no app ou só do sist
 bipe curto. O botão **Testar notificação** mostra um aviso de exemplo com as escolhas atuais. Em **Avisar quando uma tarefa passar de (US$)**, o app avisa uma vez, enquanto a tarefa roda, quando o custo dela passa do valor escolhido (vazio desliga).
 
 > **Wayland/NVIDIA:** o WebKitGTK pode derrubar a janela com
-> `Error 71 (Protocol error) dispatching to Wayland display`. O app define
-> `WEBKIT_DISABLE_DMABUF_RENDERER=1` automaticamente no Linux. Se ainda falhar, tente também
-> `__NV_DISABLE_EXPLICIT_SYNC=1 pnpm tauri dev`.
-> Um monitor a 240 Hz não garante que a janela acompanhe essa frequência. Em
-> Wayland/NVIDIA, o caminho de renderização usado sem DMA-BUF pode entregar
-> quadros com menos frequência que o monitor.
+> `Error 71 (Protocol error) dispatching to Wayland display`. A causa é o renderizador DMA-BUF
+> com a sincronização explícita do driver NVIDIA. Com o driver NVIDIA (`/proc/driver/nvidia`), o app
+> define `__NV_DISABLE_EXPLICIT_SYNC=1` e mantém o DMA-BUF, o caminho rápido de renderização;
+> com outros drivers, define `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Valores que você já
+> tenha no ambiente têm a vez: `WEBKIT_DISABLE_DMABUF_RENDERER=1` resolve o erro em qualquer driver,
+> mas em monitores de alta frequência a janela fica visivelmente mais lenta.
 
 ### Só a UI no navegador
 
@@ -723,7 +740,8 @@ repositório e dá às tarefas as ferramentas de busca dele.
   token. Vale para Claude Code e Codex; o Oh My Pi ainda não recebe (a extensão dele só tem as
   ferramentas de orquestração). Uma tarefa que só lê recebe as ferramentas de leitura, mas nunca as de
   delegação, nem chamando pelo nome.
-- **Botão de ajuda:** o botão flutuante no canto (ou **Perguntar ao assistente** na paleta, `Ctrl+K`)
+- **Ajuda:** a janela de ferramentas **Ajuda** (botão **Perguntar ao assistente** na faixa da direita,
+  `Alt+3` ou a paleta)
   abre um chat com o preset **Assistente code-index**: Claude Code (`sonnet`), só leitura, sem
   delegação e com teto de US$ 1 por conversa. Ele responde perguntas sobre o código e a documentação
   citando `repo/caminho:linha`. O preset vem pronto num banco novo e, num banco existente, é criado na
@@ -731,9 +749,10 @@ repositório e dá às tarefas as ferramentas de busca dele.
   opcional: **Sem projeto (só o code-index)** roda a conversa numa pasta vazia do assistente (`help`, ao
   lado do banco), e escolher um projeto deixa ele ler também os arquivos desse projeto. Sem escolha
   salva, o painel sugere o projeto da tela atual. A conversa é uma tarefa `chat` como as do painel
-  inferior e continua aberta ao reabrir o botão. O painel redimensiona pela alça do canto superior
-  esquerdo (setas também; duplo clique volta ao tamanho padrão) e guarda o tamanho.
-  **Configurações → Geral → Botão de ajuda** esconde o botão.
+  inferior e continua aberta ao reabrir a janela. Ela começa flutuando no canto inferior direito, onde
+  redimensiona pela alça do canto superior esquerdo (setas também; duplo clique volta ao tamanho
+  padrão) e guarda o tamanho; **Encaixar**, no menu ⋮, a põe na posição dela como as outras janelas.
+  **Configurações → Geral → Janela de ajuda** esconde a janela.
 
 Sem o code-index configurado, a seção da visão do projeto não aparece, e o assistente só responde com
 um projeto escolhido, lendo os arquivos dele.
@@ -853,6 +872,17 @@ No Linux e macOS, o editor abre arquivos de texto UTF-8 de até 256 KiB. Use **S
 ou `Ctrl+S` (`⌘S` no macOS). Se o arquivo tiver mudado no disco, o editor mostra a versão atual
 para comparar com sua edição antes de uma nova tentativa. **Referenciar no chat** insere o
 caminho e, quando houver uma seleção no editor, o intervalo de linhas na próxima mensagem.
+
+As abas abertas, os rascunhos não salvos e a mensagem ainda não enviada de cada tarefa (e de cada
+projeto, nas sessões locais) ficam guardados no navegador (`av.workspace`) e voltam ao reabrir o app.
+Se o arquivo mudou no disco enquanto isso (um agent editou), o editor mostra a versão do disco antes de
+deixar salvar, como no conflito ao salvar. Rascunho nunca sai por idade: acima de 40 tarefas, saem
+primeiro as que não têm rascunho, e um rascunho grande demais (mais de 1 milhão de caracteres, ou além
+de 3 milhões no total) fica só na memória, marcado com ○ na aba em vez de ●. Fechar a aba de um arquivo
+com alterações por salvar pergunta antes (Salvar, Descartar ou Cancelar). No app desktop, fechar a
+janela pergunta antes só quando há algo a perder: rascunhos que ficaram só na memória ou tarefas
+rodando no daemon embutido (o que sobe com o app e termina com ele); com o daemon de fora (`av daemon`),
+as tarefas continuam e o app fecha direto.
 
 ## API
 
