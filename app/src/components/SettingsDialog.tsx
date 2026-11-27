@@ -655,6 +655,7 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   olive: "settings.olive",
   orchid: "settings.orchid",
   clay: "settings.clay",
+  anime: "settings.anime",
   glass: "settings.glass",
   glass3d: "settings.glass3d",
   contrast: "settings.highContrast",

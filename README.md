@@ -231,6 +231,10 @@ ou desmarca (ligando o modo de seleção) e `Esc` limpa o foco e a seleção. Es
 ajuda de atalhos (`?`) e mudam, como as outras, em **Configurações → Atalhos**.
 Cartões de tarefas paradas mostram quanto a tarefa rodou (ícone de cronômetro); as que rodam mostram o tempo correndo.
 
+Em **Configurações → Aparência → Tema**, **Anime** combina rosa e índigo com retícula de mangá no
+cabeçalho e sombras marcadas nos painéis. O tema acompanha o modo claro, escuro ou do sistema e
+pode ser experimentado na prévia antes de salvar.
+
 O layout é ajustável e fica salvo no navegador (`av.layout.*`):
 
 - **Janelas de ferramentas**, como numa IDE: **Projetos** (a lateral), **Chats e terminais** (o painel

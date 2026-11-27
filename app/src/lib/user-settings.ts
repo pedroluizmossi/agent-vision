@@ -3,7 +3,7 @@ import { isAgentKind, type AgentKind, type Autonomy } from "@/api";
 import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/terminal-shader";
 
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "contrast"] as const;
+export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "contrast"] as const;
 export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", "amber", "pink", "violet"] as const;
 export const ACCENT_BLOCKS = ["off", "soft", "medium", "strong"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
