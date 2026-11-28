@@ -34,6 +34,7 @@ import {
   type PresetUsage,
 } from "@/api";
 import { useDeletePreset, useDuplicatePreset, usePresetUsage, usePresets, useSavePreset } from "@/lib/daemon";
+import { usePlugins } from "@/lib/plugins";
 import { count, money } from "@/lib/format";
 import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
@@ -84,6 +85,7 @@ function blank(defaults: UserSettings): PresetInput {
     max_cost_usd: null,
     code_index: false,
     mcp_servers: [],
+    plugin_tools: [],
   };
 }
 
@@ -315,6 +317,13 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
               onChange={(next) => set("mcp_servers", next)}
             />
 
+            <PluginToolsFields
+              selected={draft.plugin_tools ?? []}
+              omp={draft.agent === "omp"}
+              open={open}
+              onChange={(next) => set("plugin_tools", next)}
+            />
+
             <Field>
               <FieldLabel>{t("presets.instructions")}</FieldLabel>
               <Textarea
@@ -515,6 +524,67 @@ function McpServersFields({
       >
         <PlusIcon aria-hidden="true" /> {t("presets.mcpAdd")}
       </Button>
+    </FieldSet>
+  );
+}
+
+/** Teto de plugins por preset (o mesmo do core). */
+const MAX_PLUGIN_TOOLS = 8;
+
+/**
+ * Plugins cujas ferramentas as tarefas do preset recebem: os ligados que oferecem ferramentas. Um id já
+ * escolhido cujo plugin saiu da lista (desligado, removido, sem ferramentas) continua marcado, com aviso,
+ * para o usuário tirar.
+ */
+function PluginToolsFields({
+  selected,
+  omp,
+  open,
+  onChange,
+}: {
+  selected: string[];
+  omp: boolean;
+  open: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const plugins = usePlugins(open);
+  const available = (plugins.data ?? []).filter((p) => p.status === "enabled" && p.manifest?.contributes.tools);
+  const missing = selected.filter((id) => !available.some((p) => p.id === id));
+  const rows = [
+    ...available.map((p) => ({ id: p.id, name: p.manifest?.name ?? p.id, gone: false })),
+    ...missing.map((id) => ({ id, name: id, gone: true })),
+  ];
+  const toggle = (id: string, on: boolean) =>
+    onChange(on ? [...selected.filter((s) => s !== id), id] : selected.filter((s) => s !== id));
+  return (
+    <FieldSet>
+      <FieldLegend>{t("presets.plugins")}</FieldLegend>
+      <FieldDescription>{omp ? t("presets.pluginsOmp") : t("presets.pluginsHint")}</FieldDescription>
+      {plugins.isError && <p role="alert" className="text-failed text-sm">{plugins.error.message}</p>}
+      {plugins.isSuccess && rows.length === 0 && <p className="text-muted-fg text-sm">{t("presets.pluginsNone")}</p>}
+      {rows.map((row) => {
+        const checked = selected.includes(row.id);
+        return (
+          <label key={row.id} className="flex items-start gap-2 text-sm">
+            <Checkbox
+              checked={checked}
+              disabled={!checked && selected.length >= MAX_PLUGIN_TOOLS}
+              onCheckedChange={(value) => toggle(row.id, value === true)}
+              className="mt-0.5"
+            >
+              <CheckboxIndicator>
+                <CheckIcon aria-hidden="true" />
+              </CheckboxIndicator>
+            </Checkbox>
+            <span className="flex min-w-0 flex-col">
+              <span>{row.name}</span>
+              <code className="text-muted-fg font-mono text-xs">{row.id}</code>
+              {row.gone && <span className="text-failed text-xs">{t("presets.pluginsGone")}</span>}
+            </span>
+          </label>
+        );
+      })}
     </FieldSet>
   );
 }
