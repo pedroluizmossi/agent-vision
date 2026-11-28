@@ -76,9 +76,22 @@ jobs:
       - run: cargo test --locked -p av-daemon sandbox
         env:
           AV_REQUIRE_SANDBOX: "1"
+      # Os plugins rodando de verdade dentro do `sandbox-exec` (o exemplo `plugin_exemplo`): é isto que
+      # sustenta `MACOS_SANDBOX_VERIFIED` em `crates/daemon/src/plugins/host.rs`.
+      - run: "cargo test --locked -p av-daemon plugins::"
+        env:
+          AV_REQUIRE_SANDBOX: "1"
       # Só o módulo `process` (`terminate`, usado pelo `sandbox::stop`); o filtro sem `::` pegaria
       # também testes de outros módulos com "processo" no nome.
       - run: "cargo test --locked -p av-core process::"
+        env:
+          AV_REQUIRE_SANDBOX: "1"
+      # A trava do banco (`store::`) e os testes de integração do core com banco em arquivo: um deles
+      # solta o banco e o reabre enquanto o processo cria filhos.
+      - run: "cargo test --locked -p av-core store::"
+        env:
+          AV_REQUIRE_SANDBOX: "1"
+      - run: cargo test --locked -p av-core --test manager -- desligar_encerra_as_clis varias_tarefas_gravam
         env:
           AV_REQUIRE_SANDBOX: "1"
 
