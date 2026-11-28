@@ -65,6 +65,7 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod api_tokens;
 mod delegation;
 mod limits;
 mod presets;

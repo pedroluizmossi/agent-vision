@@ -19,14 +19,60 @@ barramento e o dos terminais e serviços estão em [WebSocket](websocket.md); as
   `invalid`, `conflict` e `internal`, que dizem o motivo. As recusas das próprias rotas (parâmetro
   inválido, caminho fora do projeto) vêm só com `error`.
 - Toda rota passa pelas checagens de `Host` e `Origin` descritas em [Segurança](../conceitos/seguranca.md).
-- **Autenticação:** toda rota exige o token mestre em `Authorization: Bearer <token>`, menos
-  `GET /api/health`. O token fica no arquivo `token` ao lado do banco (modo `0600`); `av token show` o
+- **Autenticação:** toda rota exige uma credencial em `Authorization: Bearer <token>`, menos
+  `GET /api/health`: o token mestre, que alcança tudo, ou um [token com escopo](#tokens-com-escopo), que
+  só alcança as rotas dos [escopos](#escopos-dos-tokens) dele. O token fica no arquivo `token` ao lado do banco (modo `0600`); `av token show` o
   imprime. Sem credencial, ou com uma errada, a resposta é `401` com
   `{"error": "credencial ausente ou inválida", "code": "unauthorized"}`. O servidor MCP (`/mcp/{task}`)
   não aceita o token mestre: só o token da própria tarefa, que o daemon entrega à CLI do agent (ver
   [MCP](mcp.md) e [Segurança](../conceitos/seguranca.md#token-da-api)). Exemplo:
-  `curl -H "Authorization: Bearer $(av token show)" http://127.0.0.1:7317/api/tasks`.
+  `curl -H "Authorization: Bearer $(av token show)" http://127.0.0.1:7317/api/tasks`. Um token com escopo
+  numa rota fora dos escopos dele recebe `403` com `{"error": "...", "code": "forbidden"}`.
 - IDs de tarefa, projeto, preset, modelo, serviço e terminal são UUIDs.
+
+## Tokens com escopo
+
+Arquivo: `crates/daemon/src/routes/tokens.rs`. Só o token mestre alcança estas rotas. Uso em
+[Automação](../guias/automacao.md); regras em [Segurança](../conceitos/seguranca.md#identidades-e-o-que-cada-uma-alcança).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/tokens` | Tokens com escopo, mais antigos primeiro: `[{id, name, scopes, created_at, last_used_at}]` (nunca o valor nem o hash). `last_used_at` é atualizado no máximo uma vez por minuto. |
+| POST | `/api/tokens` | Cria `{name, scopes}` → 201 com `{id, name, scopes, created_at, token}`. `token` (`avt_` + 64 hex) aparece só aqui: o daemon guarda o SHA-256. `name` de 1 a 64 caracteres, ao menos um escopo, todos conhecidos; no máximo 50 tokens (400 em qualquer recusa). |
+| DELETE | `/api/tokens/{id}` | Revoga o token (204); ele para de valer no pedido seguinte. 404 com `code: "token_not_found"` se não existe. |
+
+### Escopos dos tokens
+
+A tabela fica em `crates/daemon/src/scopes.rs` (`ROUTES`), que vale para tokens com escopo e para
+plugins. **Negar por padrão:** rota que não está aqui é só do token mestre. Fora de qualquer escopo ficam
+tudo o que abre shell, lê ou grava arquivos (terminais, `/files`, `/file`, `/base`, `/review`, `/patch`,
+`/changes` do projeto, `/file-index`), serviços, abrir no editor, configurações do daemon, tokens,
+sistema e versões e modelos das CLIs. `GET /api/health` responde a qualquer identidade (o detalhe é só do
+mestre).
+
+| Escopo | O que alcança | Rotas |
+| ------ | ------------- | ----- |
+| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`; `POST /api/tasks/wait` |
+| `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
+| `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
+| `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
+| `projects:read` | Ler projetos | `GET /api/projects`, `/api/projects/{id}/git`, `/commits`, `/api/github/status` |
+| `projects:write` | Mudar projetos | `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
+| `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |
+| `presets:write` | Mudar presets e modelos de tarefa | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate`, e o mesmo em `/api/templates` |
+| `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento) |
+| `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}` |
+| `work_items:write` | Comentar na origem | `POST /api/tasks/{id}/source/comment` |
+| `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
+
+## Feed de mudanças
+
+Arquivo: `crates/daemon/src/routes/changes.rs`. Conceito em
+[Armazenamento](../conceitos/armazenamento.md#feed-de-mudanças); uso em [Automação](../guias/automacao.md).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/changes?after=&limit=` | Mudanças das tarefas depois do cursor `after` (padrão 0: do começo do que está guardado), em ordem, até `limit` (padrão 100, de 1 a 1000): `{changes: [{seq, task_id, kind, from_status, to_status, at}], next, reset}`. `kind` é `created`, `status` ou `deleted`. Guarde `next` e peça a partir dele; página vazia devolve o mesmo cursor. `reset: true` avisa que o cursor ficou para trás da retenção (7 dias, 100 000 linhas) ou não é deste banco: releia as listas e siga por `next`. |
 
 ## Sistema e agents
 
@@ -78,12 +124,15 @@ inválido responde 400.
 - `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
 - `source` + `source_ids`: só as tarefas que saíram destes itens (`github` ou `azure_devops`, ids
   separados por vírgula, até 200). Vão juntos; um sem o outro responde 400.
+- `meta.<chave>=<valor>` (só em `/api/tasks`): só as tarefas com este par em `meta`; vários pares valem
+  juntos (até 20). Ex.: `meta.ci.build=812`. Chave fora da regra responde 400.
+- `client_ref` (só em `/api/tasks`): só a tarefa enviada com este `client_ref`.
 
 ### Criar e controlar
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| POST | `/api/tasks` | Delega e responde 201 com a tarefa. Corpo: ver [abaixo](#corpo-de-post-apitasks). |
+| POST | `/api/tasks` | Delega e responde 201 com a tarefa; com um `client_ref` que já existe, 200 com a tarefa que o usou, sem criar outra. Corpo: ver [abaixo](#corpo-de-post-apitasks). |
 | POST | `/api/tasks/preview` | Mesmo corpo de `POST /api/tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin, labels}` (o que a CLI receberia). |
 | GET | `/api/tasks/{id}` | Detalhes da tarefa. |
 | DELETE | `/api/tasks/{id}` | Apaga a tarefa, as subtarefas e os eventos (409 se alguma roda). |
@@ -96,6 +145,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/retry` | Reenvia como nova tarefa. |
 | POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
 | POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota e etiqueta a tarefa `{pinned?, notes?, labels?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada. |
+| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele (403). |
 | POST | `/api/tasks/{id}/source/comment` | Comenta `{body}` na issue ou work item de onde a tarefa saiu (pelo `gh`/`az`). |
 | POST | `/api/tasks/{id}/open-editor` | Abre a pasta da tarefa (a worktree, se houver) no editor `AV_EDITOR`. |
 | POST | `/api/tasks/wait` | `{ids, timeout_secs}` (de 1 a 100 ids; `timeout_secs` padrão 30, até 300): segura a resposta até as tarefas pararem ou o prazo acabar e devolve o estado delas. O `av wait` repete até acabar. |
@@ -146,6 +196,8 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `timeout_secs` | Tempo máximo de cada turno; passado, a CLI é encerrada e a tarefa falha. |
 | `chat` | Conversa solta do painel inferior: fica fora do quadro, das listas e das contagens. |
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`); vazio usa a conta do daemon. |
+| `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
+| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). |
 
 ### Worktree e revisão
 
@@ -391,5 +443,5 @@ Handlers em `crates/daemon/src/code_index.rs`. Uso em [code-index](../guias/inte
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento: `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed` e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed` e `resync`. Ver [WebSocket](websocket.md). |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |

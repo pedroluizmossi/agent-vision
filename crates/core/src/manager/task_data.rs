@@ -23,13 +23,15 @@ impl Manager {
     }
 
     /// Como [`Manager::list_tasks`], só com as tarefas que têm todos estes pares em `meta`
-    /// (chaves conferidas por [`crate::model::validate_meta_key`]; até [`crate::model::MAX_META_KEYS`] pares).
+    /// (chaves conferidas por [`crate::model::validate_meta_key`]; até [`crate::model::MAX_META_KEYS`] pares)
+    /// e, com `client_ref`, só a tarefa enviada com ele.
     pub fn list_tasks_with_meta(
         &self,
         limit: usize,
         before: Option<Uuid>,
         filter: &TaskFilter,
         meta: &[(String, String)],
+        client_ref: Option<&str>,
     ) -> Result<Vec<Task>> {
         if meta.len() > crate::model::MAX_META_KEYS {
             return Err(ManagerError::Invalid(format!(
@@ -41,8 +43,12 @@ impl Manager {
             crate::model::validate_meta_key(key).map_err(ManagerError::Invalid)?;
             crate::model::validate_meta_value(key, value).map_err(ManagerError::Invalid)?;
         }
+        if let Some(client_ref) = client_ref {
+            crate::model::valid_client_ref(client_ref).map_err(ManagerError::Invalid)?;
+        }
         let mut filter = self.store_filter(filter)?;
         filter.meta = meta.to_vec();
+        filter.client_ref = client_ref.map(str::to_owned);
         let cursor = before.map(|id| self.get_task(id)).transpose()?;
         Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
     }
@@ -98,6 +104,7 @@ impl Manager {
             roots: filter.roots,
             source: filter.source.as_ref().map(|s| (s.provider.as_str().to_owned(), s.ids.clone())),
             meta: Vec::new(),
+            client_ref: None,
         })
     }
 
@@ -284,6 +291,11 @@ impl Manager {
         };
         let next = changes.last().map_or(after.max(oldest.saturating_sub(1)).min(last), |c| c.seq);
         Ok(TaskChanges { changes, next, reset })
+    }
+
+    /// O último `seq` do feed (0 sem nenhuma mudança): o cursor de quem só quer o que vier depois.
+    pub fn last_change_seq(&self) -> Result<u64> {
+        Ok(self.inner.store.last_change_seq()?)
     }
 
     /// Retenção do feed de mudanças: [`crate::store::CHANGES_KEEP_DAYS`] dias e no máximo

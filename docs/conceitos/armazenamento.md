@@ -59,6 +59,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `templates` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os modelos de tarefa. |
 | `services` | `id`, `project_id`, `name`, `data` | As configurações da janela Serviços, com nome único por projeto. Remover o projeto apaga os serviços dele. O estado de execução fica só na memória do daemon. |
 | `settings` | `key`, `data` | Configurações do daemon em JSON, uma por chave (ver abaixo). |
+| `api_tokens` | `id`, `name`, `hash` (único), `scopes`, `created_at`, `last_used_at` | Os tokens com escopo da API, para sistemas externos. Só o SHA-256 do valor (`hash`), nunca o valor; `scopes` é uma lista JSON; `last_used_at` é gravado no máximo uma vez por minuto por token. Ver [Segurança](seguranca.md#token-da-api). |
 | `session_files`, `session_usage`, `session_tools` | | O índice das sessões locais das CLIs ([abaixo](#índice-das-sessões-locais)). |
 | `comms_events` | `agent`, `session`, `seq`, `kind`, `key`, `aux`, `at`, `data` | O que cada sessão local viu da comunicação entre agents. |
 | `task_changes` | `seq`, `task_id`, `kind`, `from_status`, `to_status`, `at` | O feed durável de mudanças das tarefas ([abaixo](#feed-de-mudanças)). |
@@ -99,7 +100,8 @@ Chaves conhecidas de `settings`:
 | `label_rules` | As regras de etiqueta automática. |
 | `presets_seeded`, `comms_index_version` | Marcas internas: os presets de exemplo já foram criados uma vez; versão do extrator do índice de comunicação. |
 
-Nenhuma delas guarda token: as integrações usam o login das CLIs `gh` e `az` e do `code-index`.
+Nenhuma delas guarda token: as integrações usam o login das CLIs `gh` e `az` e do `code-index`. Os
+tokens com escopo que o próprio daemon emite ficam em `api_tokens`, só o hash.
 
 ### Feed de mudanças
 
@@ -120,7 +122,11 @@ reinício do daemon.
   (0 é o começo do que existe), o próximo cursor e `reset` quando o cursor ficou para trás do que a
   retenção guardou ou não é deste banco. Com `reset`, o cliente relê as listas e segue pelo novo cursor.
 - **Retenção:** 7 dias e no máximo 100 000 linhas (`CHANGES_KEEP_DAYS`, `CHANGES_MAX_ROWS`). A poda roda
-  junto da limpeza de tarefas e em `Manager::trim_changes`, que não depende de `AV_PRUNE_DAYS`.
+  junto da limpeza de tarefas e em `Manager::trim_changes`, que não depende de `AV_PRUNE_DAYS`: o daemon a
+  chama ao subir e depois a cada hora.
+- **Na API:** `GET /api/changes?after=&limit=` ([API REST](../referencia/api-rest.md#feed-de-mudanças)),
+  com o escopo `events:read` para tokens externos. O webhook também segue o feed (ver
+  [Webhook](../guias/integracoes/webhook.md)).
 
 Num banco de antes do feed, a tabela nasce vazia no `open`: o histórico começa a partir dali.
 

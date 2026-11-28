@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::AppState;
 
+pub(super) mod changes;
 pub(super) mod presets;
 pub(super) mod projects;
 pub(super) mod services;
@@ -19,6 +20,7 @@ pub(super) mod stats;
 pub(super) mod system;
 pub(super) mod tasks;
 pub(super) mod terminals;
+pub(super) mod tokens;
 pub(super) mod ws;
 
 // ------------------------------------------------------------ compartilhados

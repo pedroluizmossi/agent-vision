@@ -328,7 +328,8 @@ enum Command {
         #[command(subcommand)]
         action: Option<FavoritesAction>,
     },
-    /// Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600).
+    /// Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo,
+    /// para sistemas externos.
     Token {
         #[command(subcommand)]
         action: TokenAction,
@@ -342,6 +343,24 @@ enum TokenAction {
     /// Troca o token por um novo. O daemon só lê o arquivo ao subir: pare o daemon (e o app) antes;
     /// com o daemon no ar, o comando recusa.
     Rotate,
+    /// Cria um token com escopo para um sistema externo. O valor aparece uma única vez: o daemon guarda
+    /// só o hash. Escopos: tasks:read, tasks:write, tasks:delete, worktrees:write, projects:read,
+    /// projects:write, presets:read, presets:write, events:read, work_items:read, work_items:write,
+    /// stats:read.
+    Create {
+        /// Nome do token (de 1 a 64 caracteres), para reconhecer quem usa.
+        name: String,
+        /// Escopo do token; repita para dar mais de um (`--scope tasks:read --scope events:read`).
+        #[arg(long = "scope", value_name = "ESCOPO", required = true)]
+        scopes: Vec<String>,
+    },
+    /// Lista os tokens com escopo (sem o valor): id, nome, escopos, criação e último uso.
+    List,
+    /// Revoga um token com escopo pelo id (ou o começo dele); ele para de valer na hora.
+    Revoke {
+        /// Id do token, ou um prefixo único.
+        id: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -935,6 +954,41 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let path = av_daemon::token::path_for(&db).expect("banco em arquivo");
             eprintln!("token trocado em {}; vale na próxima subida do daemon", path.display());
         }
+        Command::Token { action: TokenAction::Create { name, scopes } } => {
+            client.ensure_daemon().await?;
+            let created = client.create_token(&name, &scopes).await?;
+            if cli.json {
+                print_json(&created)?;
+            } else {
+                println!("{}", created.token);
+                eprintln!(
+                    "token {} ({}) criado com {}; guarde o valor acima: ele não aparece de novo",
+                    created.id,
+                    created.name,
+                    created.scopes.join(", ")
+                );
+            }
+        }
+        Command::Token { action: TokenAction::List } => {
+            client.ensure_daemon().await?;
+            let tokens = client.tokens().await?;
+            if cli.json {
+                print_json(&tokens)?;
+            } else if tokens.is_empty() {
+                println!("nenhum token com escopo");
+            } else {
+                for token in &tokens {
+                    println!("{}", render::api_token_line(token, color()));
+                }
+            }
+        }
+        Command::Token { action: TokenAction::Revoke { id } } => {
+            client.ensure_daemon().await?;
+            let tokens = client.tokens().await?;
+            let token = args::find_api_token(&tokens, &id)?;
+            client.revoke_token(token.id).await?;
+            eprintln!("token {} ({}) revogado", token.id, token.name);
+        }
         Command::Favorites { action } => {
             let current = client.favorite_prompts().await?;
             let list = match action {
@@ -1328,6 +1382,20 @@ mod tests {
         assert!(matches!(parse(&["token", "show"]).unwrap().command, Command::Token { action: TokenAction::Show }));
         assert!(matches!(parse(&["token", "rotate"]).unwrap().command, Command::Token { action: TokenAction::Rotate }));
         assert!(parse(&["token"]).is_err());
+    }
+
+    #[test]
+    fn token_create_list_e_revoke() {
+        let cli = parse(&["token", "create", "ci", "--scope", "tasks:read", "--scope", "events:read"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Token { action: TokenAction::Create { ref name, ref scopes } }
+                if name == "ci" && scopes == &["tasks:read", "events:read"]
+        ));
+        assert!(parse(&["token", "create", "ci"]).is_err(), "sem escopo");
+        assert!(matches!(parse(&["token", "list"]).unwrap().command, Command::Token { action: TokenAction::List }));
+        let cli = parse(&["token", "revoke", "1f8"]).unwrap();
+        assert!(matches!(cli.command, Command::Token { action: TokenAction::Revoke { ref id } } if id == "1f8"));
     }
 
     #[test]

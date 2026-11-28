@@ -35,6 +35,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Arquivos da tarefa](guias/arquivos-da-tarefa.md)
 - [Serviços](guias/servicos.md): rodar e acompanhar os serviços dos projetos.
 - [Statusline do Claude Code](guias/statusline.md)
+- [Automação pela API](guias/automacao.md): um sistema externo com token com escopo, envio idempotente,
+  `meta` e o feed de mudanças.
 
 ### Integrações
 

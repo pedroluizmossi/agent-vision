@@ -12,3 +12,5 @@ license = "MIT"
 [workspace.dependencies]
 av-core = { path = "crates/core" }
 av-daemon = { path = "crates/daemon" }
+# Hash dos tokens com escopo da API (o daemon guarda só o SHA-256).
+sha2 = "0.10"

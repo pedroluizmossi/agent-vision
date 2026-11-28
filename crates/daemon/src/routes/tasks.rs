@@ -1,10 +1,12 @@
 //! Tarefas: lista, filtros, envio, ações, eventos, árvore, exportação, diff e worktree.
 
-use av_core::{ManagerError, ProjectScope, SourceFilter, TaskFilter, TaskSpec};
-use axum::extract::{Path, Query, State};
+use std::collections::BTreeMap;
+
+use av_core::{ManagerError, ProjectScope, SourceFilter, SubmitOptions, TaskFilter, TaskSpec};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -12,6 +14,7 @@ use uuid::Uuid;
 
 use super::{BaseQuery, blocking, error, manager_error, respond};
 use crate::AppState;
+use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -27,6 +30,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
+        .route("/api/tasks/{id}/meta", put(set_meta))
         .route("/api/tasks/{id}/promote", post(promote_chat))
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/export", get(export_task))
@@ -127,17 +131,52 @@ impl FilterQuery {
     }
 }
 
+/// Prefixo dos filtros de `meta` na lista: `meta.<chave>=<valor>` (a chave já tem o namespace,
+/// como em `meta.workflow.step=revisar`).
+const META_FILTER: &str = "meta.";
+
+/// Filtros de automação da lista: pares de `meta` e `client_ref`.
+#[derive(Default)]
+struct AutomationFilters {
+    meta: Vec<(String, String)>,
+    client_ref: Option<String>,
+}
+
+/// Os pares `meta.<chave>=<valor>` e o `client_ref` da query string da lista.
+fn automation_filters(pairs: Vec<(String, String)>) -> Result<AutomationFilters, ManagerError> {
+    let mut found = AutomationFilters::default();
+    for (key, value) in pairs {
+        if let Some(key) = key.strip_prefix(META_FILTER) {
+            found.meta.push((key.to_owned(), value));
+        } else if key == "client_ref" && !value.is_empty() && found.client_ref.replace(value).is_some() {
+            return Err(ManagerError::Invalid("client_ref aparece mais de uma vez".into()));
+        }
+    }
+    Ok(found)
+}
+
 async fn list_tasks(
     State(s): State<AppState>,
     Query(q): Query<ListQuery>,
     Query(filter): Query<FilterQuery>,
+    Query(pairs): Query<Vec<(String, String)>>,
 ) -> Response {
     let filter = match filter.parse() {
         Ok(f) => f,
         Err(e) => return manager_error(e),
     };
+    let AutomationFilters { meta, client_ref } = match automation_filters(pairs) {
+        Ok(found) => found,
+        Err(e) => return manager_error(e),
+    };
     let limit = q.limit.unwrap_or(200).min(1000);
-    respond(blocking(&s.manager, move |m| m.list_tasks(limit, q.before, &filter)).await)
+    if meta.is_empty() && client_ref.is_none() {
+        return respond(blocking(&s.manager, move |m| m.list_tasks(limit, q.before, &filter)).await);
+    }
+    respond(
+        blocking(&s.manager, move |m| m.list_tasks_with_meta(limit, q.before, &filter, &meta, client_ref.as_deref()))
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -292,11 +331,102 @@ async fn preview_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> 
     respond(s.manager.preview(spec))
 }
 
-async fn create_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> Response {
-    match s.manager.submit(spec) {
-        Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
+/// Se o namespace de `meta` é de um plugin instalado: um token externo não grava nele (o plugin grava
+/// só no dele, e o usuário, pelo token mestre, em todos). Hoje não há registro de plugins, então nada
+/// é reservado; o registro de plugins (fase D1 da decisão 0011) preenche esta consulta.
+pub(crate) fn reserved_namespace(_state: &AppState, _namespace: &str) -> bool {
+    false
+}
+
+/// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace, o token
+/// externo fora dos namespaces de plugins, o mestre em todos. As outras regras da chave (formato,
+/// tamanho) ficam com o core.
+/// Devolve a recusa (403) da primeira chave proibida, se houver.
+fn check_meta_keys<'a>(state: &AppState, caller: &Caller, keys: impl IntoIterator<Item = &'a String>) -> Option<Response> {
+    keys.into_iter()
+        .find(|key| {
+            let namespace = av_core::meta_namespace(key);
+            match caller {
+                Caller::Master => false,
+                Caller::Plugin { .. } => caller.meta_namespace() != Some(namespace),
+                Caller::External { .. } => reserved_namespace(state, namespace),
+            }
+        })
+        .map(|key| forbidden_meta(key))
+}
+
+fn forbidden_meta(key: &str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({ "error": format!("sem permissão para gravar a chave de meta \"{key}\""), "code": "forbidden" })),
+    )
+        .into_response()
+}
+
+/// `POST /api/tasks`: o `TaskSpec` com, ao lado, `meta` (mapa inicial) e `client_ref` (envio
+/// idempotente). Responde 201 quando criou e 200 quando devolveu a tarefa que já usava o `client_ref`.
+async fn create_task(
+    State(s): State<AppState>,
+    caller: Option<Extension<Caller>>,
+    Json(mut body): Json<serde_json::Value>,
+) -> Response {
+    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+    let (meta, client_ref) = match body.as_object_mut() {
+        Some(object) => (object.remove("meta"), object.remove("client_ref")),
+        None => (None, None),
+    };
+    let meta: BTreeMap<String, String> = match meta.filter(|m| !m.is_null()).map(serde_json::from_value).transpose() {
+        Ok(meta) => meta.unwrap_or_default(),
+        Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("meta inválido: {e}")),
+    };
+    let client_ref: Option<String> =
+        match client_ref.filter(|c| !c.is_null()).map(serde_json::from_value).transpose() {
+            Ok(client_ref) => client_ref,
+            Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("client_ref inválido: {e}")),
+        };
+    let spec: TaskSpec = match serde_json::from_value(body) {
+        Ok(spec) => spec,
+        Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("corpo inválido: {e}")),
+    };
+    if let Some(denied) = check_meta_keys(&s, &caller, meta.keys()) {
+        return denied;
+    }
+    // Plugin: o teto de autonomia (`max_autonomy`) é aplicado pelo hospedeiro de plugins (fase D2).
+    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref }) {
+        Ok((task, true)) => (StatusCode::CREATED, Json(task)).into_response(),
+        Ok((task, false)) => (StatusCode::OK, Json(task)).into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+#[derive(Deserialize)]
+struct MetaBody {
+    /// Chaves a gravar.
+    #[serde(default)]
+    set: BTreeMap<String, String>,
+    /// Chaves a apagar.
+    #[serde(default)]
+    unset: Vec<String>,
+}
+
+/// `PUT /api/tasks/{id}/meta`: grava `set` e apaga `unset` numa operação só; devolve a tarefa.
+async fn set_meta(
+    State(s): State<AppState>,
+    caller: Option<Extension<Caller>>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<MetaBody>,
+) -> Response {
+    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+    if let Some(key) = body.unset.iter().find(|key| body.set.contains_key(*key)) {
+        return manager_error(ManagerError::Invalid(format!("a chave de meta \"{key}\" está em set e em unset")));
+    }
+    if let Some(denied) = check_meta_keys(&s, &caller, body.set.keys().chain(&body.unset)) {
+        return denied;
+    }
+    let mut changes: BTreeMap<String, Option<String>> = body.set.into_iter().map(|(k, v)| (k, Some(v))).collect();
+    changes.extend(body.unset.into_iter().map(|k| (k, None)));
+    let namespace = caller.meta_namespace().map(str::to_owned);
+    respond(blocking(&s.manager, move |m| m.set_meta(id, changes, namespace.as_deref())).await)
 }
 
 async fn get_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

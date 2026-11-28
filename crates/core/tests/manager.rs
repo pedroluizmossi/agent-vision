@@ -3098,7 +3098,7 @@ async fn lista_filtra_por_um_e_por_dois_pares_de_meta() {
     }
     let found = |pairs: &[(&str, &str)]| {
         let pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-        let mut got: Vec<Uuid> = mgr.list_tasks_with_meta(50, None, &all(), &pairs).unwrap().into_iter().map(|t| t.id).collect();
+        let mut got: Vec<Uuid> = mgr.list_tasks_with_meta(50, None, &all(), &pairs, None).unwrap().into_iter().map(|t| t.id).collect();
         got.sort();
         got
     };
@@ -3109,7 +3109,7 @@ async fn lista_filtra_por_um_e_por_dois_pares_de_meta() {
     assert_eq!(found(&[]).len(), 4);
     // A chave vem do cliente: fora do formato é erro, não SQL.
     let bad = vec![("w.\"x') OR 1=1 --".to_owned(), "a".to_owned())];
-    assert!(matches!(mgr.list_tasks_with_meta(50, None, &all(), &bad), Err(av_core::ManagerError::Invalid(_))));
+    assert!(matches!(mgr.list_tasks_with_meta(50, None, &all(), &bad, None), Err(av_core::ManagerError::Invalid(_))));
 }
 
 #[tokio::test]

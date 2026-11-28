@@ -14,6 +14,15 @@ use serde::de::DeserializeOwned;
 use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
 
+/// Resposta de `POST /api/tokens`: o único momento em que o valor do token aparece.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct CreatedToken {
+    pub id: Uuid,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub token: String,
+}
+
 pub struct Client {
     addr: String,
     base: String,
@@ -41,6 +50,23 @@ impl Client {
             eprintln!("aviso: {e:#}");
             None
         });
+        self.use_token(token);
+    }
+
+    /// Só para os testes: um cliente com este token, sem ler `AV_TOKEN` nem o arquivo.
+    #[cfg(test)]
+    fn with_token(addr: &str, token: &str) -> Self {
+        let client = Self {
+            addr: addr.to_string(),
+            base: format!("http://{addr}/api"),
+            http: std::sync::RwLock::new(reqwest::Client::new()),
+            token: std::sync::RwLock::new(None),
+        };
+        client.use_token(Some(token.to_owned()));
+        client
+    }
+
+    fn use_token(&self, token: Option<String>) {
         let mut headers = reqwest::header::HeaderMap::new();
         if let Some(value) = token.as_deref().and_then(|t| reqwest::header::HeaderValue::from_str(&format!("Bearer {t}")).ok()) {
             let mut value = value;
@@ -388,6 +414,26 @@ impl Client {
         }))
     }
 
+    /// Tokens com escopo da API (sem o valor).
+    pub async fn tokens(&self) -> anyhow::Result<Vec<av_core::store::ApiToken>> {
+        self.get("/tokens").await
+    }
+
+    /// Cria um token com escopo; a resposta traz o valor, uma única vez.
+    pub async fn create_token(&self, name: &str, scopes: &[String]) -> anyhow::Result<CreatedToken> {
+        self.post("/tokens", Some(&serde_json::json!({ "name": name, "scopes": scopes }))).await
+    }
+
+    pub async fn revoke_token(&self, id: Uuid) -> anyhow::Result<()> {
+        let resp = self
+            .http()
+            .delete(format!("{}/tokens/{id}", self.base))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        check(resp).await.map(|_| ())
+    }
+
     /// Aceita o UUID completo ou um prefixo único (como no `docker ps`).
     pub async fn resolve(&self, id_or_prefix: &str) -> anyhow::Result<Uuid> {
         if let Ok(id) = id_or_prefix.parse() {
@@ -465,6 +511,7 @@ async fn check(resp: Response) -> anyhow::Result<Response> {
     let msg = body["error"].as_str().unwrap_or("erro desconhecido");
     match status {
         StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST | StatusCode::CONFLICT => bail!("{msg}"),
+        StatusCode::FORBIDDEN => bail!("o daemon recusou o pedido: {msg}"),
         StatusCode::UNAUTHORIZED => bail!(
             "o daemon recusou a credencial: o token vem de `AV_TOKEN` ou do arquivo `token` ao lado do banco \
              (`AV_DB`); confira com `av token show` (depois de `av token rotate`, reinicie o daemon)"
@@ -489,8 +536,54 @@ fn encode(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn codifica_a_busca_para_a_url() {
         assert_eq!(super::encode("ação & x=1"), "a%C3%A7%C3%A3o%20%26%20x%3D1");
+    }
+
+    #[tokio::test]
+    async fn token_create_list_e_revoke_no_daemon() {
+        let dir = tempfile::tempdir().unwrap();
+        // Uma porta livre para o daemon de teste (o `serve` não devolve a que o sistema escolheu).
+        let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let config = av_daemon::Config { addr, db_path: dir.path().join("agent-vision.db"), ..av_daemon::Config::for_tests() };
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let daemon = tokio::spawn(av_daemon::serve(config, async move {
+            let _ = stopped.await;
+        }));
+        let master = Client::with_token(&addr.to_string(), av_daemon::TEST_TOKEN);
+        for _ in 0..100 {
+            if master.health().await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let created = master.create_token("ci", &["tasks:read".into()]).await.unwrap();
+        assert!(created.token.starts_with("avt_"));
+        let tokens = master.tokens().await.unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!((tokens[0].id, tokens[0].name.as_str()), (created.id, "ci"));
+        let err = master.create_token("x", &["admin".into()]).await.unwrap_err();
+        assert!(err.to_string().contains("escopo desconhecido"), "{err}");
+
+        // O token criado lê tarefas e não cria token nenhum.
+        let ci = Client::with_token(&addr.to_string(), &created.token);
+        assert!(ci.tasks(10).await.unwrap().is_empty());
+        let err = ci.create_token("outro", &["tasks:read".into()]).await.unwrap_err();
+        assert!(err.to_string().contains("recusou o pedido"), "{err}");
+
+        // Revoga pelo prefixo do id, como o `av token revoke`.
+        let prefix = &created.id.simple().to_string()[..6];
+        let found = crate::args::find_api_token(&tokens, prefix).unwrap();
+        master.revoke_token(found.id).await.unwrap();
+        assert!(master.tokens().await.unwrap().is_empty());
+        let err = ci.tasks(10).await.unwrap_err();
+        assert!(err.to_string().contains("recusou a credencial"), "{err}");
+
+        let _ = stop.send(());
+        daemon.await.unwrap().unwrap();
     }
 }

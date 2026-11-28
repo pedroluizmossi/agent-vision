@@ -14,6 +14,12 @@ Os três passam pelas mesmas checagens de `Host` e `Origin` das rotas HTTP (ver
 
 Sem credencial, o upgrade responde `401`.
 
+Um [token com escopo](api-rest.md#escopos-dos-tokens) (`avt_...`) também abre o barramento, pelos mesmos
+dois jeitos, se tiver o escopo `events:read`; sem ele, o upgrade responde `403`. Os WebSockets dos
+terminais e dos serviços são só do token mestre. O barramento é ao vivo e perde o que acontece com o
+cliente desconectado (ver `resync` abaixo); para acompanhar tarefas sem perder nada, um sistema externo
+segue o feed durável `GET /api/changes` (ver [Automação](../guias/automacao.md)).
+
 ## Barramento: `/api/ws`
 
 `GET /api/ws` (em `crates/daemon/src/routes/ws.rs`) repassa ao cliente cada `BusMessage` do

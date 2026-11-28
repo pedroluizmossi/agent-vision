@@ -53,7 +53,7 @@ Valem em qualquer posição da linha de comando.
 - [`av comment`](#av-comment): Comenta na issue ou work item de onde a tarefa saiu. Sem texto, manda o resultado, a branch e o custo da tarefa.
 - [`av config`](#av-config): Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
 - [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
-- [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600).
+- [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
 
 ### `av daemon`
 
@@ -587,13 +587,13 @@ av favorites rm <NUMBER>
 
 ### `av token`
 
-Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600).
+Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
 
 ```sh
 av token <subcomando>
 ```
 
-Subcomandos: `av token show`, `av token rotate`.
+Subcomandos: `av token show`, `av token rotate`, `av token create`, `av token list`, `av token revoke`.
 
 ### `av token show`
 
@@ -610,4 +610,40 @@ Troca o token por um novo. O daemon só lê o arquivo ao subir: pare o daemon (e
 ```sh
 av token rotate
 ```
+
+### `av token create`
+
+Cria um token com escopo para um sistema externo. O valor aparece uma única vez: o daemon guarda só o hash. Escopos: tasks:read, tasks:write, tasks:delete, worktrees:write, projects:read, projects:write, presets:read, presets:write, events:read, work_items:read, work_items:write, stats:read.
+
+```sh
+av token create [opções] <NAME>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<NAME>` | sim | Nome do token (de 1 a 64 caracteres), para reconhecer quem usa. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--scope <ESCOPO>` | - | Escopo do token; repita para dar mais de um (`--scope tasks:read --scope events:read`). |
+
+### `av token list`
+
+Lista os tokens com escopo (sem o valor): id, nome, escopos, criação e último uso.
+
+```sh
+av token list
+```
+
+### `av token revoke`
+
+Revoga um token com escopo pelo id (ou o começo dele); ele para de valer na hora.
+
+```sh
+av token revoke <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do token, ou um prefixo único. |
 
