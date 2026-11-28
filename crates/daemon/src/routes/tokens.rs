@@ -1,5 +1,6 @@
-//! Tokens com escopo da API (`/api/tokens`), para sistemas externos. Só o token mestre alcança estas
-//! rotas (não há escopo para elas em [`crate::scopes::ROUTES`]).
+//! Tokens com escopo da API (`/api/tokens`), para sistemas externos, e a lista dos escopos que existem
+//! (`GET /api/scopes`). Só o token mestre alcança estas rotas (não há escopo para elas em
+//! [`crate::scopes::ROUTES`]).
 //!
 //! O valor é `avt_` + 64 dígitos hexadecimais (o prefixo o distingue do token mestre) e aparece uma
 //! única vez, na resposta da criação. O banco guarda só o SHA-256 dele; o `guard` calcula o hash do
@@ -34,6 +35,13 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/tokens", get(list).post(create))
         .route("/api/tokens/{id}", delete(revoke))
+        .route("/api/scopes", get(scopes))
+}
+
+/// Os escopos que existem (`scopes::ALL`), com a descrição: a fonte da lista do app (tokens e plugins).
+async fn scopes() -> Response {
+    let list: Vec<_> = crate::scopes::ALL.iter().map(|(name, description)| json!({ "name": name, "description": description })).collect();
+    Json(list).into_response()
 }
 
 /// SHA-256 do token, em hexadecimal: o que o banco guarda.

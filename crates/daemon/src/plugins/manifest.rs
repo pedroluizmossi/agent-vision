@@ -78,6 +78,14 @@ struct RawContributes {
     tools: bool,
     #[serde(default)]
     settings: Option<String>,
+    #[serde(default)]
+    work_items: Option<RawWorkItems>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawWorkItems {
+    label: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -123,7 +131,20 @@ pub struct Contributes {
     /// Arquivo do esquema das configurações, relativo à pasta do plugin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings: Option<String>,
+    /// É uma fonte de work items (`work_items/*`); o id da fonte é o do plugin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_items: Option<WorkItemsContribution>,
 }
+
+/// `[contributes] work_items = { label = "Jira" }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorkItemsContribution {
+    /// Nome da fonte na tela (até [`MAX_SOURCE_LABEL`] caracteres).
+    pub label: String,
+}
+
+/// Teto do rótulo da fonte de work items.
+pub const MAX_SOURCE_LABEL: usize = 40;
 
 /// O que o plugin pede. Os escopos ficam em ordem e sem repetição, para comparar com o aprovado.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +203,17 @@ pub fn load(dir: &Path, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifes
 
     let permissions = check_permissions(raw.permissions, is_known_scope)?;
 
+    let work_items = match raw.contributes.work_items {
+        Some(w) => {
+            // As embutidas têm o mesmo espaço de ids (`azure_devops` não cabe num id de plugin).
+            if raw.id == av_core::integrations::ProviderId::GITHUB {
+                return Err("um plugin com o id `github` não pode ser fonte de work items (é o id da integração embutida)".into());
+            }
+            Some(WorkItemsContribution { label: clean_line("contributes.work_items.label", &w.label, MAX_SOURCE_LABEL)? })
+        }
+        None => None,
+    };
+
     let settings_schema = match &raw.contributes.settings {
         Some(file) => {
             let path = inside(&root, file, "contributes.settings")?;
@@ -202,6 +234,7 @@ pub fn load(dir: &Path, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifes
             events: raw.contributes.events,
             tools: raw.contributes.tools,
             settings: raw.contributes.settings,
+            work_items,
         },
         permissions,
         program,
@@ -579,6 +612,22 @@ max_autonomy = "edit"
         assert_eq!(m.program, dir.canonicalize().unwrap().join("bin/plugin"));
         assert!(m.contributes.events && m.contributes.tools);
         assert_eq!(m.settings_schema.unwrap().fields.len(), 4);
+    }
+
+    #[test]
+    fn contribuicao_de_work_items_com_rotulo() {
+        let com = VALIDO.replace("tools = true", "tools = true\nwork_items = { label = \"Jira\" }");
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &com);
+        assert_eq!(load(&dir, &known).unwrap().contributes.work_items, Some(WorkItemsContribution { label: "Jira".into() }));
+        assert!(erro(&VALIDO.replace("tools = true", "tools = true\nwork_items = { label = \"\" }")).contains("work_items.label"));
+        let longo = format!("tools = true\nwork_items = {{ label = \"{}\" }}", "x".repeat(MAX_SOURCE_LABEL + 1));
+        assert!(erro(&VALIDO.replace("tools = true", &longo)).contains("work_items.label"));
+        assert!(erro(&VALIDO.replace("tools = true", "tools = true\nwork_items = { label = \"J\", extra = 1 }")).contains("extra"));
+        // `github` é o id da embutida.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "github", &com.replace("id = \"workflow\"", "id = \"github\""));
+        assert!(load(&dir, &known).unwrap_err().contains("github"));
     }
 
     #[test]

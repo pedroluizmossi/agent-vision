@@ -5,10 +5,20 @@
 //! integração de um projeto é descoberta pelo remote do git (`github.com`, hosts do GitHub
 //! Enterprise configurados no `gh` e `dev.azure.com`).
 //!
-//! Leem issues/work items abertos (`TaskSpec.source` guarda a origem) e comentam neles
-//! (`Integration::comment`). A configuração (`IntegrationSettings`) fica na tabela `settings`; `sources`
-//! decide quais valem para um projeto (GitHub pelo remote, Azure DevOps pelo board configurado ou pelo
-//! remote). Um serviço novo é uma variante em `Provider`/`Source` e uma implementação de [`Integration`].
+//! Leem issues/work items abertos (`TaskSpec.source` guarda a origem), comentam neles
+//! (`Integration::comment`) e mudam o estado deles (`Integration::states`/`set_state`: `gh issue
+//! close`/`reopen`; `az boards work-item update --state`, com os estados do tipo do item lidos pela API
+//! REST). A configuração (`IntegrationSettings`) fica na tabela `settings`; `sources` decide quais valem
+//! para um projeto (GitHub pelo remote, Azure DevOps pelo board configurado ou pelo remote).
+//!
+//! **Fontes por registro:** o provedor de um item é um id de texto ([`ProviderId`]; `"github"` e
+//! `"azure_devops"` como sempre foram gravados). As duas embutidas ficam em [`Provider`]/`Source`; outras
+//! chegam de fora do core por [`ExternalSources`] (o daemon registra as dos plugins com
+//! [`Integrations::set_external`]) e valem só para projetos cadastrados ([`ProjectRef::id`]). O formato do
+//! id do item é de cada fonte ([`Integration::item_id`]: dígitos nas embutidas, [`text_item_id`] nas
+//! externas), e o conteúdo de uma fonte externa passa por [`untrusted`] (só campos conhecidos, com tetos).
+//! Uma fonte embutida nova é uma variante em `Provider`/`Source` e uma implementação de [`Integration`];
+//! uma externa é só a implementação, entregue pelo [`ExternalSources`].
 //!
 //! Estado dos repositórios (`GET /api/github/status`): [`Integrations::github_status`] consulta os remotes
 //! GitHub dos projetos cadastrados em lotes de até 50 repositórios por host com
@@ -34,9 +44,109 @@ use uuid::Uuid;
 
 use crate::cache::TtlCache;
 
-/// Serviço de onde vêm os itens de trabalho.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+/// Id da fonte de um item (`github`, `azure_devops` ou o id de uma fonte externa, como um plugin):
+/// texto no formato `[a-z][a-z0-9_-]{1,31}`.
+///
+/// É um texto, e não um enum, para que fontes de fora do core (plugins) caibam sem mexer aqui. O JSON é o
+/// mesmo de quando era um enum (`"github"`, `"azure_devops"`): tarefas e filtros antigos continuam
+/// valendo. O que é só das duas fontes embutidas (binário da CLI, `AV_GH_BIN`/`AV_AZ_BIN`, checagens)
+/// fica em [`Provider`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, ts_rs::TS)]
 #[ts(export, export_to = "core.ts", rename = "IntegrationProvider")]
+pub struct ProviderId(String);
+
+// À mão (e não `#[serde(try_from)]`, que o ts-rs não entende): texto no JSON, conferido na leitura.
+impl Serialize for ProviderId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for ProviderId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        Self::new(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
+impl ProviderId {
+    pub const GITHUB: &str = "github";
+    pub const AZURE_DEVOPS: &str = "azure_devops";
+
+    /// Confere o formato. Erro com a mensagem para a API.
+    pub fn new(id: impl Into<String>) -> std::result::Result<Self, String> {
+        let id = id.into();
+        if valid_provider_id(&id) { Ok(Self(id)) } else { Err(format!("provedor inválido: {}", clip_id(&id))) }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// A fonte embutida com este id, se for uma.
+    pub fn builtin(&self) -> Option<Provider> {
+        self.0.parse().ok()
+    }
+}
+
+/// `[a-z][a-z0-9_-]{1,31}`.
+pub fn valid_provider_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    (2..=32).contains(&bytes.len())
+        && bytes[0].is_ascii_lowercase()
+        && bytes.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-')
+}
+
+fn clip_id(id: &str) -> String {
+    id.chars().filter(|c| !c.is_control()).take(40).collect()
+}
+
+impl TryFrom<String> for ProviderId {
+    type Error = String;
+    fn try_from(value: String) -> std::result::Result<Self, String> {
+        Self::new(value)
+    }
+}
+
+impl From<ProviderId> for String {
+    fn from(value: ProviderId) -> Self {
+        value.0
+    }
+}
+
+impl From<Provider> for ProviderId {
+    fn from(value: Provider) -> Self {
+        Self(value.as_str().to_owned())
+    }
+}
+
+impl std::str::FromStr for ProviderId {
+    type Err = String;
+    fn from_str(value: &str) -> std::result::Result<Self, String> {
+        Self::new(value)
+    }
+}
+
+impl std::fmt::Display for ProviderId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl PartialEq<Provider> for ProviderId {
+    fn eq(&self, other: &Provider) -> bool {
+        self.0 == other.as_str()
+    }
+}
+
+impl PartialEq<&str> for ProviderId {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+/// As duas fontes embutidas: o que só elas têm (CLI, variável do binário, checagens, configuração).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "BuiltinProvider")]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
     Github,
@@ -54,9 +164,13 @@ impl Provider {
     /// Como aparece no JSON (`github`, `azure_devops`).
     pub fn as_str(self) -> &'static str {
         match self {
-            Provider::Github => "github",
-            Provider::AzureDevops => "azure_devops",
+            Provider::Github => ProviderId::GITHUB,
+            Provider::AzureDevops => ProviderId::AZURE_DEVOPS,
         }
+    }
+
+    pub fn id(self) -> ProviderId {
+        self.into()
     }
 
     pub fn binary(self) -> &'static str {
@@ -281,7 +395,7 @@ pub fn detect(path: &Path) -> anyhow::Result<Option<Remote>> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct WorkItem {
-    pub provider: Provider,
+    pub provider: ProviderId,
     /// Número da issue ou id do work item.
     pub id: String,
     pub title: String,
@@ -335,6 +449,51 @@ pub struct WorkItemComment {
     pub author: Option<String>,
     pub created_at: Option<String>,
     pub body: String,
+}
+
+/// Um estado para o qual o item pode ir (`GET .../work-items/{item}/states`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkItemState {
+    /// O que vai em `set_state` (`open`/`closed` no GitHub, o nome do estado no Azure DevOps).
+    pub id: String,
+    pub label: String,
+    /// É o estado atual do item.
+    pub current: bool,
+}
+
+/// O projeto cuja fonte se consulta. `id` é `None` numa pasta fora dos projetos cadastrados (o
+/// comentário de uma tarefa avulsa): só as fontes embutidas valem ali.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRef {
+    pub id: Option<Uuid>,
+    pub path: PathBuf,
+    pub name: String,
+}
+
+impl From<PathBuf> for ProjectRef {
+    fn from(path: PathBuf) -> Self {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        Self { id: None, path, name }
+    }
+}
+
+/// Uma fonte que vem de fora do core (o daemon registra as dos plugins por [`ExternalSources`]).
+pub struct ExternalSource {
+    pub provider: ProviderId,
+    /// Nome para a tela.
+    pub name: String,
+    /// O que a tela mostra ao lado do nome.
+    pub label: String,
+    pub url: String,
+    pub integration: Box<dyn Integration>,
+}
+
+/// Ponto de extensão das fontes: quem está fora do core (o daemon, com os plugins) diz que outras
+/// fontes valem para um projeto. O core não sabe de onde elas vêm; só chama [`Integration`].
+pub trait ExternalSources: Send + Sync {
+    /// As fontes extras do projeto. Ids iguais aos das embutidas são ignorados.
+    fn sources<'a>(&'a self, project: &'a ProjectRef) -> Pin<Box<dyn Future<Output = Vec<ExternalSource>> + Send + 'a>>;
 }
 
 /// Quantos comentários o item traz (os mais recentes).
@@ -393,13 +552,16 @@ pub struct RepoStatus {
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct IntegrationInfo {
-    pub provider: Provider,
-    /// `dono/repo` ou `org/projeto/time`.
+    pub provider: ProviderId,
+    /// Nome da fonte para a tela (`GitHub`, `Azure DevOps` ou o rótulo do plugin).
+    pub name: String,
+    /// `dono/repo` ou `org/projeto/time` (numa fonte de plugin, o rótulo dela).
     pub label: String,
-    /// Repositório ou board no navegador.
+    /// Repositório ou board no navegador (vazio numa fonte de plugin sem página).
     pub url: String,
+    /// A CLI da fonte embutida (`gh`, `az`); vazio numa fonte externa.
     pub binary: String,
-    /// A CLI foi encontrada no PATH do daemon.
+    /// A CLI foi encontrada no PATH do daemon (a fonte externa listada está sempre disponível).
     pub available: bool,
     /// O board tem time configurado: dá para filtrar pela sprint atual (só Azure DevOps).
     #[serde(default)]
@@ -647,7 +809,7 @@ pub struct ConnectionTest {
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum IntegrationError {
     #[error("nenhuma integração de {0} vale para este projeto; confira as configurações")]
-    NotConfigured(&'static str),
+    NotConfigured(String),
     #[error("`{0}` não foi encontrado no PATH do daemon (ou defina {1})")]
     Missing(&'static str, &'static str),
     #[error("item não encontrado: {0}")]
@@ -668,19 +830,48 @@ impl From<anyhow::Error> for IntegrationError {
 }
 
 type Result<T> = std::result::Result<T, IntegrationError>;
-type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
+/// O futuro que as operações de uma [`Integration`] devolvem.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
-/// Um serviço de itens de trabalho. As implementações chamam a CLI do serviço.
+/// Um serviço de itens de trabalho. As embutidas chamam a CLI do serviço; as externas, o que o daemon
+/// registrou (um plugin).
 pub trait Integration: Send + Sync {
     /// Identifica o recorte consultado, para guardar as listas.
     fn key(&self) -> String;
+    /// O id do item no formato desta fonte, já limpo, ou `None` se não serve. O padrão é o das embutidas:
+    /// só dígitos, com `#` opcional na frente ([`numeric_item_id`]).
+    fn item_id(&self, raw: &str) -> Option<String> {
+        numeric_item_id(raw)
+    }
     /// Itens abertos, mais recentes primeiro. `query` filtra pelo título; um número busca o item.
     fn list<'a>(&'a self, query: Option<&'a str>) -> BoxFuture<'a, Vec<WorkItem>>;
     /// O item com a descrição.
     fn get<'a>(&'a self, id: &'a str) -> BoxFuture<'a, WorkItem>;
     /// Comenta no item (o resultado de uma tarefa, por exemplo).
     fn comment<'a>(&'a self, id: &'a str, body: &'a str) -> BoxFuture<'a, ()>;
+    /// Os estados para os quais o item pode ir, com o atual marcado.
+    fn states<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Vec<WorkItemState>>;
+    /// Muda o estado do item para `state` (um `id` de [`Integration::states`]).
+    fn set_state<'a>(&'a self, id: &'a str, state: &'a str) -> BoxFuture<'a, ()>;
 }
+
+/// Id das fontes embutidas: só dígitos, com `#` opcional na frente.
+pub fn numeric_item_id(raw: &str) -> Option<String> {
+    let id = raw.trim().trim_start_matches('#');
+    (!id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())).then(|| id.to_owned())
+}
+
+/// Id de uma fonte externa: `[A-Za-z0-9._:#/-]{1,128}`.
+pub fn text_item_id(raw: &str) -> Option<String> {
+    let id = raw.trim();
+    (!id.is_empty()
+        && id.len() <= 128
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'#' | b'/' | b'-')))
+    .then(|| id.to_owned())
+}
+
+/// Teto do nome de um estado pedido.
+const STATE_CHARS: usize = 128;
 
 /// Quantos itens a lista devolve.
 pub const LIST_LIMIT: usize = 50;
@@ -696,7 +887,10 @@ fn for_source(source: Source, program: PathBuf) -> Box<dyn Integration> {
 /// Integrações dos projetos, com as listas guardadas por um minuto.
 pub struct Integrations {
     binaries: HashMap<Provider, PathBuf>,
-    lists: TtlCache<(String, String), Vec<WorkItem>>,
+    /// Chave: (fonte, recorte, busca).
+    lists: TtlCache<(ProviderId, String, String), Vec<WorkItem>>,
+    /// Fontes de fora do core (os plugins), registradas pelo daemon.
+    external: std::sync::RwLock<Option<std::sync::Arc<dyn ExternalSources>>>,
 }
 
 impl Default for Integrations {
@@ -715,7 +909,23 @@ fn integration_program(provider: Provider, override_path: Option<&Path>) -> Opti
 impl Integrations {
     /// `binaries` troca o executável de um serviço (testes). Sem ele vale `AV_GH_BIN`/`AV_AZ_BIN` ou o PATH.
     pub fn with_binaries(binaries: HashMap<Provider, PathBuf>) -> Self {
-        Self { binaries, lists: TtlCache::new(Duration::from_secs(60)) }
+        Self { binaries, lists: TtlCache::new(Duration::from_secs(60)), external: std::sync::RwLock::new(None) }
+    }
+
+    /// Registra quem fornece as fontes externas (o daemon, com os plugins). Substitui o anterior.
+    pub fn set_external(&self, external: std::sync::Arc<dyn ExternalSources>) {
+        *self.external.write().unwrap_or_else(|e| e.into_inner()) = Some(external);
+    }
+
+    /// As fontes externas do projeto, sem as que repetem o id de uma embutida.
+    async fn external_sources(&self, project: &ProjectRef) -> Vec<ExternalSource> {
+        let external = self.external.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(external) = external else { return Vec::new() };
+        let mut out: Vec<ExternalSource> =
+            external.sources(project).await.into_iter().filter(|s| s.provider.builtin().is_none()).collect();
+        out.sort_by(|a, b| a.provider.cmp(&b.provider));
+        out.dedup_by(|a, b| a.provider == b.provider);
+        out
     }
 
     fn program(&self, provider: Provider) -> Option<PathBuf> {
@@ -852,10 +1062,16 @@ impl Integrations {
         check
     }
 
-    /// Fontes de itens do projeto em `path`, sem chamar as CLIs.
-    pub async fn sources(&self, path: PathBuf, settings: &IntegrationSettings) -> Result<Vec<IntegrationInfo>> {
-        let remote = detect_blocking(path).await?;
-        Ok(sources(remote.as_ref(), settings)
+    /// Fontes de itens do projeto, sem chamar as CLIs: as embutidas (pelo remote e pela configuração)
+    /// e, depois delas, as externas ([`ExternalSources`]).
+    pub async fn sources(
+        &self,
+        project: impl Into<ProjectRef>,
+        settings: &IntegrationSettings,
+    ) -> Result<Vec<IntegrationInfo>> {
+        let project = project.into();
+        let remote = detect_blocking(project.path.clone()).await?;
+        let mut out: Vec<IntegrationInfo> = sources(remote.as_ref(), settings)
             .into_iter()
             .map(|source| {
                 let provider = source.provider();
@@ -864,7 +1080,8 @@ impl Integrations {
                     Source::Azure(scope) => (scope.label(), scope.web_url(), scope.team.is_some()),
                 };
                 IntegrationInfo {
-                    provider,
+                    provider: provider.id(),
+                    name: provider.label().to_owned(),
                     label,
                     url,
                     binary: provider.binary().to_owned(),
@@ -872,68 +1089,129 @@ impl Integrations {
                     sprint,
                 }
             })
-            .collect())
+            .collect();
+        out.extend(self.external_sources(&project).await.into_iter().map(|source| IntegrationInfo {
+            provider: source.provider,
+            name: source.name,
+            label: source.label,
+            url: source.url,
+            binary: String::new(),
+            available: true,
+            sprint: false,
+        }));
+        Ok(out)
     }
 
     async fn integration(
         &self,
-        path: PathBuf,
-        provider: Provider,
+        project: ProjectRef,
+        provider: &ProviderId,
         settings: &IntegrationSettings,
     ) -> Result<Box<dyn Integration>> {
-        let remote = detect_blocking(path).await?;
-        let source = sources(remote.as_ref(), settings)
+        if let Some(builtin) = provider.builtin() {
+            let remote = detect_blocking(project.path).await?;
+            let source = sources(remote.as_ref(), settings)
+                .into_iter()
+                .find(|s| s.provider() == builtin)
+                .ok_or_else(|| IntegrationError::NotConfigured(builtin.label().to_owned()))?;
+            return Ok(for_source(source, self.require(builtin)?));
+        }
+        self.external_sources(&project)
+            .await
             .into_iter()
-            .find(|s| s.provider() == provider)
-            .ok_or(IntegrationError::NotConfigured(provider.label()))?;
-        Ok(for_source(source, self.require(provider)?))
+            .find(|s| &s.provider == provider)
+            .map(|s| s.integration)
+            .ok_or_else(|| IntegrationError::NotConfigured(provider.to_string()))
+    }
+
+    /// A integração e o id do item já no formato dela (`NotFound` se o id não serve à fonte).
+    async fn integration_for_item(
+        &self,
+        project: ProjectRef,
+        provider: &ProviderId,
+        settings: &IntegrationSettings,
+        id: &str,
+    ) -> Result<(Box<dyn Integration>, String)> {
+        let integration = self.integration(project, provider, settings).await?;
+        let id = integration.item_id(id).ok_or_else(|| IntegrationError::NotFound(clip_id(id)))?;
+        Ok((integration, id))
     }
 
     pub async fn list(
         &self,
-        path: PathBuf,
-        provider: Provider,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
         settings: &IntegrationSettings,
         query: Option<&str>,
         refresh: bool,
     ) -> Result<Vec<WorkItem>> {
-        let integration = self.integration(path, provider, settings).await?;
+        let provider = provider.into();
+        let integration = self.integration(project.into(), &provider, settings).await?;
         let query = query.map(str::trim).filter(|q| !q.is_empty());
-        let key = (integration.key(), query.unwrap_or_default().to_owned());
+        let key = (provider, integration.key(), query.unwrap_or_default().to_owned());
         self.lists.get(key, refresh, || integration.list(query)).await
     }
 
     pub async fn get(
         &self,
-        path: PathBuf,
-        provider: Provider,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
         settings: &IntegrationSettings,
         id: &str,
     ) -> Result<WorkItem> {
-        let id = id.trim().trim_start_matches('#');
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(IntegrationError::NotFound(id.to_owned()));
-        }
-        self.integration(path, provider, settings).await?.get(id).await
+        let (integration, id) = self.integration_for_item(project.into(), &provider.into(), settings, id).await?;
+        integration.get(&id).await
     }
 
     /// Comenta `body` no item `id`, pela mesma fonte que o projeto usa para listar.
     pub async fn comment(
         &self,
-        path: PathBuf,
-        provider: Provider,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
         settings: &IntegrationSettings,
         id: &str,
         body: &str,
     ) -> Result<()> {
-        let id = id.trim().trim_start_matches('#');
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(IntegrationError::NotFound(id.to_owned()));
-        }
+        let (integration, id) = self.integration_for_item(project.into(), &provider.into(), settings, id).await?;
         if body.trim().is_empty() {
             return Err(IntegrationError::Invalid("o comentário está vazio".into()));
         }
-        self.integration(path, provider, settings).await?.comment(id, body).await
+        integration.comment(&id, body).await
+    }
+
+    /// Os estados para os quais o item pode ir, com o atual marcado.
+    pub async fn states(
+        &self,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
+        settings: &IntegrationSettings,
+        id: &str,
+    ) -> Result<Vec<WorkItemState>> {
+        let (integration, id) = self.integration_for_item(project.into(), &provider.into(), settings, id).await?;
+        integration.states(&id).await
+    }
+
+    /// Muda o estado do item e descarta as listas guardadas da fonte (o item muda de coluna ou sai dela).
+    pub async fn set_state(
+        &self,
+        project: impl Into<ProjectRef>,
+        provider: impl Into<ProviderId>,
+        settings: &IntegrationSettings,
+        id: &str,
+        state: &str,
+    ) -> Result<()> {
+        let provider = provider.into();
+        let (integration, id) = self.integration_for_item(project.into(), &provider, settings, id).await?;
+        let state = state.trim();
+        if state.is_empty() || state.chars().count() > STATE_CHARS || state.chars().any(char::is_control) {
+            return Err(IntegrationError::Invalid(format!(
+                "estado inválido: informe de 1 a {STATE_CHARS} caracteres, sem caracteres de controle"
+            )));
+        }
+        let result = integration.set_state(&id, state).await;
+        // Mesmo com erro: a CLI pode ter mudado o item antes de falhar.
+        self.lists.retain(|(source, _, _)| source != &provider);
+        result
     }
 
     /// Confere a CLI e o login com a configuração dada (antes de salvar). No GitHub pergunta a
@@ -1359,6 +1637,70 @@ impl Integration for GitHub {
             Ok(())
         })
     }
+
+    /// `open` e `closed`. Um pull request (o `gh issue view` também os acha) só devolve o estado atual:
+    /// a fonte lista issues, e o estado de um PR não muda por aqui.
+    fn states<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Vec<WorkItemState>> {
+        Box::pin(async move {
+            let (state, pull) = self.issue_state(id).await?;
+            if pull || !matches!(state.as_str(), "open" | "closed") {
+                return Ok(vec![WorkItemState { label: capitalize(&state), id: state, current: true }]);
+            }
+            Ok(GH_STATES
+                .iter()
+                .map(|(value, label)| WorkItemState { id: (*value).into(), label: (*label).into(), current: state == *value })
+                .collect())
+        })
+    }
+
+    fn set_state<'a>(&'a self, id: &'a str, state: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let action = match state {
+                "open" => "reopen",
+                "closed" => "close",
+                other => {
+                    return Err(IntegrationError::Invalid(format!(
+                        "estado do GitHub inválido: {} (use open ou closed)",
+                        clip_id(other)
+                    )));
+                }
+            };
+            let (_, pull) = self.issue_state(id).await?;
+            if pull {
+                return Err(IntegrationError::Invalid(format!(
+                    "#{id} é um pull request: a fonte do GitHub só muda o estado de issues"
+                )));
+            }
+            let repo = self.repo();
+            self.run(&["issue", action, id, "--repo", &repo]).await?;
+            Ok(())
+        })
+    }
+}
+
+/// Os estados de uma issue no `gh`.
+const GH_STATES: [(&str, &str); 2] = [("open", "Open"), ("closed", "Closed")];
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+impl GitHub {
+    /// O estado em minúsculas e se o número é de um pull request.
+    async fn issue_state(&self, id: &str) -> Result<(String, bool)> {
+        let repo = self.repo();
+        let args = ["issue", "view", id, "--repo", &repo, "--json", "state,url"];
+        let value = match self.run(&args).await {
+            Err(IntegrationError::Cli(m)) if m.contains("Could not resolve") || m.contains("not found") => {
+                return Err(IntegrationError::NotFound(id.to_owned()));
+            }
+            result => json(&result?)?,
+        };
+        let state = value["state"].as_str().unwrap_or_default().to_lowercase();
+        let pull = value["url"].as_str().is_some_and(|url| url.contains("/pull/"));
+        Ok((state, pull))
+    }
 }
 
 fn parse_gh_list(value: &Value) -> Result<Vec<WorkItem>> {
@@ -1379,7 +1721,7 @@ fn parse_gh_issue(issue: &Value) -> Result<WorkItem> {
     };
     let text = |key: &str| issue[key].as_str().map(str::to_owned);
     Ok(WorkItem {
-        provider: Provider::Github,
+        provider: Provider::Github.id(),
         id: issue["number"]
             .as_u64()
             .ok_or_else(|| IntegrationError::Other("issue sem número".into()))?
@@ -1625,6 +1967,85 @@ impl Integration for AzureDevOps {
             Ok(())
         })
     }
+
+    /// Os estados do tipo do item no processo do projeto (`workItemTypeStates` pela API REST, já que o
+    /// `az boards` não lista). Se a lista falhar, só o estado atual: mudar continua possível e o erro, se
+    /// houver, vem do `az` ao mudar.
+    fn states<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Vec<WorkItemState>> {
+        Box::pin(async move {
+            let scope = &self.scope;
+            let args = [
+                "boards", "work-item", "show", "--id", id, "--expand", "none", "--fields",
+                "System.State,System.WorkItemType,System.TeamProject", "--org", &scope.organization, "-o", "json",
+            ];
+            let value = match run(&self.program, &args).await {
+                Err(IntegrationError::Cli(m)) if m.contains("does not exist") || m.contains("TF401232") => {
+                    return Err(IntegrationError::NotFound(id.to_owned()));
+                }
+                result => json(&result?)?,
+            };
+            let fields = &value["fields"];
+            let current = fields["System.State"].as_str().unwrap_or_default().to_owned();
+            let only_current = || {
+                (!current.is_empty())
+                    .then(|| WorkItemState { id: current.clone(), label: current.clone(), current: true })
+                    .into_iter()
+                    .collect::<Vec<_>>()
+            };
+            let (Some(kind), project) = (
+                fields["System.WorkItemType"].as_str(),
+                fields["System.TeamProject"].as_str().unwrap_or(&scope.project),
+            ) else {
+                return Ok(only_current());
+            };
+            let route_project = format!("project={project}");
+            let route_type = format!("type={kind}");
+            let args = [
+                "devops", "invoke", "--area", "wit", "--resource", "workItemTypeStates", "--route-parameters",
+                &route_project, &route_type, "--api-version", "7.1-preview", "--org", &scope.organization, "-o", "json",
+            ];
+            match run(&self.program, &args).await.and_then(|bytes| json(&bytes)) {
+                Ok(value) => {
+                    let states = parse_ado_states(&value, &current);
+                    Ok(if states.is_empty() { only_current() } else { states })
+                }
+                Err(e) => {
+                    tracing::warn!("estados do tipo {kind} (work item {id}): {e}");
+                    Ok(only_current())
+                }
+            }
+        })
+    }
+
+    fn set_state<'a>(&'a self, id: &'a str, state: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let scope = &self.scope;
+            let args =
+                ["boards", "work-item", "update", "--id", id, "--state", state, "--org", &scope.organization, "-o", "none"];
+            match run(&self.program, &args).await {
+                Err(IntegrationError::Cli(m)) if m.contains("does not exist") || m.contains("TF401232") => {
+                    Err(IntegrationError::NotFound(id.to_owned()))
+                }
+                Err(IntegrationError::Cli(m)) => {
+                    Err(IntegrationError::Cli(format!("o Azure DevOps recusou o estado {state}: {m}")))
+                }
+                result => result.map(|_| ()),
+            }
+        })
+    }
+}
+
+/// Estados de um tipo de work item (`{"value": [{"name", "category"}]}`), na ordem do processo.
+fn parse_ado_states(value: &Value, current: &str) -> Vec<WorkItemState> {
+    value["value"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|state| state["name"].as_str().filter(|n| !n.is_empty()))
+        .take(50)
+        .map(|name| WorkItemState { id: name.to_owned(), label: name.to_owned(), current: name == current })
+        .collect()
 }
 
 fn html_escape(text: &str) -> String {
@@ -1673,7 +2094,7 @@ fn parse_ado_item(item: &Value, org: &str, project: &str) -> Result<WorkItem> {
     .collect();
     let item_project = text("System.TeamProject").unwrap_or_else(|| project.to_owned());
     Ok(WorkItem {
-        provider: Provider::AzureDevops,
+        provider: Provider::AzureDevops.id(),
         id: id.to_string(),
         title: text("System.Title").unwrap_or_default(),
         kind: text("System.WorkItemType"),
@@ -1813,6 +2234,160 @@ fn decode_entities(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+// ------------------------------------------------- conteúdo de uma fonte externa
+
+/// Tetos do que uma fonte externa (um plugin) devolve: o conteúdo não é confiável e vai para a tela e
+/// para o prompt dos agents.
+pub mod untrusted {
+    use super::*;
+
+    pub const TITLE_CHARS: usize = 300;
+    pub const BODY_CHARS: usize = 20_000;
+    /// `kind`, `state`, `column`, rótulos e pessoas.
+    pub const SHORT_CHARS: usize = 100;
+    pub const LABELS: usize = 20;
+    pub const URL_CHARS: usize = 2048;
+    pub const STATES: usize = 50;
+
+    /// Uma linha: sem caracteres de controle, espaços nas pontas tirados, cortada em `max` caracteres.
+    fn line(value: &Value, max: usize) -> Option<String> {
+        let text: String = value.as_str()?.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        let text = text.trim();
+        (!text.is_empty()).then(|| text.chars().take(max).collect())
+    }
+
+    /// Texto de várias linhas: só `\n` e `\t` passam entre os caracteres de controle.
+    fn text(value: &Value, max: usize) -> Option<String> {
+        let text: String =
+            value.as_str()?.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(max + 1).collect();
+        let mut text = text.trim().to_owned();
+        if text.chars().count() > max {
+            text = text.chars().take(max).collect();
+            text.push('…');
+        }
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Só `https://`, sem espaço nem controle; o resto vira vazio.
+    pub fn url(value: &Value) -> String {
+        match value.as_str() {
+            Some(url)
+                if url.len() <= URL_CHARS
+                    && url.strip_prefix("https://").is_some_and(|rest| !rest.is_empty())
+                    && !url.chars().any(|c| c.is_whitespace() || c.is_control()) =>
+            {
+                url.to_owned()
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// Data RFC 3339 válida, normalizada; o resto vira `None`.
+    fn date(value: &Value) -> Option<String> {
+        let parsed = chrono::DateTime::parse_from_rfc3339(value.as_str()?.trim()).ok()?;
+        Some(parsed.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    }
+
+    fn list(value: &Value, max_items: usize) -> Vec<String> {
+        value
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|v| line(v, SHORT_CHARS))
+            .take(max_items)
+            .collect()
+    }
+
+    fn relative(value: &Value) -> Option<WorkItemRelative> {
+        Some(WorkItemRelative {
+            id: value["id"].as_str().and_then(text_item_id)?,
+            title: line(&value["title"], TITLE_CHARS)?,
+            kind: line(&value["kind"], SHORT_CHARS),
+            state: line(&value["state"], SHORT_CHARS),
+            url: url(&value["url"]),
+        })
+    }
+
+    /// Um item no formato de [`WorkItem`], só com os campos conhecidos e dentro dos tetos. `provider` é o da
+    /// fonte, nunca o que veio no JSON. Erro (com o motivo) quando falta `id` ou `title`, ou o `id` está
+    /// fora do formato de [`text_item_id`].
+    pub fn item(provider: &ProviderId, value: &Value) -> std::result::Result<WorkItem, String> {
+        if !value.is_object() {
+            return Err("o item não é um objeto".into());
+        }
+        let id = value["id"].as_str().ok_or("item sem `id` de texto")?;
+        let id = text_item_id(id).ok_or("`id` fora do formato [A-Za-z0-9._:#/-]{1,128}")?;
+        let title = line(&value["title"], TITLE_CHARS).ok_or("item sem `title`")?;
+        let comments = value["comments"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let comments = comments[comments.len().saturating_sub(COMMENT_LIMIT)..]
+            .iter()
+            .filter_map(|c| {
+                comment_of(line(&c["author"], SHORT_CHARS), date(&c["created_at"]), &text(&c["body"], COMMENT_CHARS)?)
+            })
+            .collect();
+        Ok(WorkItem {
+            provider: provider.clone(),
+            id,
+            title,
+            kind: line(&value["kind"], SHORT_CHARS),
+            state: line(&value["state"], SHORT_CHARS),
+            url: url(&value["url"]),
+            labels: list(&value["labels"], LABELS),
+            assignees: list(&value["assignees"], LABELS),
+            updated_at: date(&value["updated_at"]),
+            column: line(&value["column"], SHORT_CHARS),
+            body: text(&value["body"], BODY_CHARS),
+            parent: relative(&value["parent"]),
+            children: value["children"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(relative)
+                .take(CHILDREN_LIMIT)
+                .collect(),
+            comments,
+        })
+    }
+
+    /// A lista: até [`LIST_LIMIT`] itens, como a lista mostra (sem descrição, parentes nem comentários).
+    /// Devolve também os avisos (item descartado, lista cortada) para o log de quem mandou.
+    pub fn items(provider: &ProviderId, value: &Value) -> std::result::Result<(Vec<WorkItem>, Vec<String>), String> {
+        let list = value.as_array().ok_or("`items` não é uma lista")?;
+        let mut warnings = Vec::new();
+        let mut out = Vec::new();
+        for (index, raw) in list.iter().enumerate() {
+            if out.len() == LIST_LIMIT {
+                warnings.push(format!("a lista passou de {LIST_LIMIT} itens: o resto foi descartado"));
+                break;
+            }
+            match item(provider, raw) {
+                Ok(item) => out.push(item.summary()),
+                Err(why) => warnings.push(format!("item {index} descartado: {why}")),
+            }
+        }
+        Ok((out, warnings))
+    }
+
+    /// Os estados (`[{id, label, current}]`), só os bem formados e até [`STATES`].
+    pub fn states(value: &Value) -> std::result::Result<Vec<WorkItemState>, String> {
+        let list = value.as_array().ok_or("`states` não é uma lista")?;
+        Ok(list
+            .iter()
+            .filter_map(|s| {
+                let id = line(&s["id"], STATE_CHARS)?;
+                Some(WorkItemState {
+                    label: line(&s["label"], SHORT_CHARS).unwrap_or_else(|| id.clone()),
+                    id,
+                    current: s["current"].as_bool().unwrap_or(false),
+                })
+            })
+            .take(STATES)
+            .collect())
+    }
 }
 
 /// Decodifica `%XX` de um trecho de URL.
@@ -2381,6 +2956,69 @@ exit 1
         settings.github.enabled = false;
         settings.azure_devops.enabled = false;
         assert!(providers(Some(&github), &settings).is_empty());
+    }
+
+    #[test]
+    fn item_de_fonte_externa_so_com_campos_conhecidos_e_tetos() {
+        let jira: ProviderId = "jira".parse().unwrap();
+        let raw = json!({
+            "provider": "github",
+            "id": "PROJ-12",
+            "title": "  Tela\u{1b}[31m branca  ",
+            "kind": "Bug",
+            "state": "To Do",
+            "url": "http://intranet/PROJ-12",
+            "labels": ["ui", 3, "x".repeat(500)],
+            "assignees": "ana",
+            "updated_at": "ontem",
+            "body": format!("linha\u{7}\n{}", "y".repeat(untrusted::BODY_CHARS + 10)),
+            "parent": { "id": "PROJ-1", "title": "Épico", "url": "https://jira.example/PROJ-1" },
+            "children": [{ "id": "a b", "title": "inválido" }, { "id": "PROJ-13", "title": "Filho" }],
+            "comments": [{ "author": "ana", "created_at": "2026-11-28T10:00:00-03:00", "body": "ok" }, { "body": 1 }],
+            "script": "<script>",
+        });
+        let item = untrusted::item(&jira, &raw).unwrap();
+        assert_eq!(item.provider, jira, "o provedor é o da fonte, não o do JSON");
+        assert_eq!(item.title, "Tela [31m branca");
+        assert_eq!(item.url, "", "url que não é https sai");
+        assert_eq!(item.labels.len(), 2);
+        assert_eq!(item.labels[1].chars().count(), untrusted::SHORT_CHARS);
+        assert!(item.assignees.is_empty());
+        assert_eq!(item.updated_at, None);
+        let body = item.body.unwrap();
+        assert!(body.starts_with("linha\n") && body.ends_with('…'));
+        assert_eq!(item.parent.unwrap().url, "https://jira.example/PROJ-1");
+        assert_eq!(item.children.len(), 1);
+        assert_eq!(item.comments.len(), 1);
+        assert_eq!(item.comments[0].created_at.as_deref(), Some("2026-11-28T13:00:00Z"));
+
+        for bad in [json!({ "title": "sem id" }), json!({ "id": "a b", "title": "t" }), json!({ "id": "x" }), json!("x")] {
+            assert!(untrusted::item(&jira, &bad).is_err(), "{bad}");
+        }
+        let many: Vec<Value> = (0..LIST_LIMIT + 5).map(|i| json!({ "id": format!("K-{i}"), "title": "t", "body": "b" })).collect();
+        let mut list = vec![json!({ "id": 1 })];
+        list.extend(many);
+        let (items, warnings) = untrusted::items(&jira, &Value::Array(list)).unwrap();
+        assert_eq!(items.len(), LIST_LIMIT);
+        assert!(items.iter().all(|i| i.body.is_none()), "a lista vem sem descrição");
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(untrusted::items(&jira, &json!({})).is_err());
+
+        let states = untrusted::states(&json!([{ "id": "done", "label": "Feito", "current": true }, { "label": "sem id" }, { "id": "todo" }])).unwrap();
+        assert_eq!(states.len(), 2);
+        assert_eq!((states[1].id.as_str(), states[1].label.as_str(), states[1].current), ("todo", "todo", false));
+    }
+
+    #[test]
+    fn ids_dos_itens_por_fonte() {
+        assert_eq!(numeric_item_id(" #12 ").as_deref(), Some("12"));
+        assert_eq!(numeric_item_id("PROJ-1"), None);
+        assert_eq!(text_item_id(" PROJ-1 ").as_deref(), Some("PROJ-1"));
+        assert_eq!(text_item_id("org/repo#3").as_deref(), Some("org/repo#3"));
+        assert_eq!(text_item_id("a b"), None);
+        assert_eq!(text_item_id(&"x".repeat(129)), None);
+        assert!(valid_provider_id("azure_devops") && valid_provider_id("meu-plugin"));
+        assert!(!valid_provider_id("x") && !valid_provider_id("Jira") && !valid_provider_id(&"a".repeat(33)));
     }
 
     #[test]

@@ -161,6 +161,11 @@ current_sprint: boolean, };
 export type BacklogLevel = "all" | "requirements" | "features" | "epics";
 
 /**
+ * As duas fontes embutidas: o que só elas têm (CLI, variável do binário, checagens, configuração).
+ */
+export type BuiltinProvider = "github" | "azure_devops";
+
+/**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" };
@@ -212,7 +217,7 @@ export type ClaudeFolder = { path: string, label?: string | null, };
 /**
  * Situação da CLI de um serviço.
  */
-export type CliStatus = { provider: IntegrationProvider, binary: string, 
+export type CliStatus = { provider: BuiltinProvider, binary: string, 
 /**
  * Caminho encontrado, se houver.
  */
@@ -396,15 +401,23 @@ warnings: Array<string>, };
  */
 export type IntegrationInfo = { provider: IntegrationProvider, 
 /**
- * `dono/repo` ou `org/projeto/time`.
+ * Nome da fonte para a tela (`GitHub`, `Azure DevOps` ou o rótulo do plugin).
+ */
+name: string, 
+/**
+ * `dono/repo` ou `org/projeto/time` (numa fonte de plugin, o rótulo dela).
  */
 label: string, 
 /**
- * Repositório ou board no navegador.
+ * Repositório ou board no navegador (vazio numa fonte de plugin sem página).
  */
-url: string, binary: string, 
+url: string, 
 /**
- * A CLI foi encontrada no PATH do daemon.
+ * A CLI da fonte embutida (`gh`, `az`); vazio numa fonte externa.
+ */
+binary: string, 
+/**
+ * A CLI foi encontrada no PATH do daemon (a fonte externa listada está sempre disponível).
  */
 available: boolean, 
 /**
@@ -413,9 +426,15 @@ available: boolean,
 sprint: boolean, };
 
 /**
- * Serviço de onde vêm os itens de trabalho.
+ * Id da fonte de um item (`github`, `azure_devops` ou o id de uma fonte externa, como um plugin):
+ * texto no formato `[a-z][a-z0-9_-]{1,31}`.
+ *
+ * É um texto, e não um enum, para que fontes de fora do core (plugins) caibam sem mexer aqui. O JSON é o
+ * mesmo de quando era um enum (`"github"`, `"azure_devops"`): tarefas e filtros antigos continuam
+ * valendo. O que é só das duas fontes embutidas (binário da CLI, `AV_GH_BIN`/`AV_AZ_BIN`, checagens)
+ * fica em [`Provider`].
  */
-export type IntegrationProvider = "github" | "azure_devops";
+export type IntegrationProvider = string;
 
 /**
  * Configuração das integrações, guardada pelo daemon e editada na tela de configurações.
@@ -1295,7 +1314,7 @@ cache_write?: number, };
 /**
  * Estado real de uma CLI de integração (`GET /api/system/tools`).
  */
-export type ToolCheck = { provider: IntegrationProvider, binary: string, 
+export type ToolCheck = { provider: BuiltinProvider, binary: string, 
 /**
  * Caminho encontrado; `None`: não está instalada.
  */
@@ -1431,6 +1450,19 @@ export type WorkItemRef = { provider: IntegrationProvider, id: string, title: st
  * Pai ou filho de um work item, com o que basta para mostrar e abrir.
  */
 export type WorkItemRelative = { id: string, title: string, kind: string | null, state: string | null, url: string, };
+
+/**
+ * Um estado para o qual o item pode ir (`GET .../work-items/{item}/states`).
+ */
+export type WorkItemState = { 
+/**
+ * O que vai em `set_state` (`open`/`closed` no GitHub, o nome do estado no Azure DevOps).
+ */
+id: string, label: string, 
+/**
+ * É o estado atual do item.
+ */
+current: boolean, };
 
 /**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.

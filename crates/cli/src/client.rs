@@ -228,6 +228,28 @@ impl Client {
         self.post(&format!("/tasks/{id}/source/comment"), Some(&serde_json::json!({ "body": body }))).await
     }
 
+    /// Estados para os quais o item pode ir (`GET /api/projects/{id}/work-items/{item}/states`).
+    pub async fn work_item_states(
+        &self,
+        project: Uuid,
+        provider: &str,
+        item: &str,
+    ) -> anyhow::Result<Vec<av_core::integrations::WorkItemState>> {
+        self.get(&format!("/projects/{project}/work-items/{}/states?provider={}", encode(item), encode(provider))).await
+    }
+
+    /// Muda o estado do item na origem.
+    pub async fn set_work_item_state(
+        &self,
+        project: Uuid,
+        provider: &str,
+        item: &str,
+        state: &str,
+    ) -> anyhow::Result<serde_json::Value> {
+        let body = serde_json::json!({ "provider": provider, "state": state });
+        self.post(&format!("/projects/{project}/work-items/{}/state", encode(item)), Some(&body)).await
+    }
+
     /// Presets e modelos de tarefa num JSON portátil.
     pub async fn config_export(&self) -> anyhow::Result<serde_json::Value> {
         self.get("/config/export").await

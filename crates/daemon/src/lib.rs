@@ -362,6 +362,8 @@ pub(crate) fn router_parts(
     // Log dos plugins ao lado do banco, fora da pasta de cada plugin (ele não apaga o próprio log).
     let plugin_logs = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|d| d.join("plugin-logs"));
     let plugin_hosts = plugins::host::Hosts::new(registry.clone(), manager.clone(), plugin_logs, plugin_options);
+    // As fontes de work items dos plugins entram nas integrações do core pelo ponto de extensão dele.
+    manager.integrations().set_external(std::sync::Arc::new(plugins::work_items::PluginSources::new(&plugin_hosts)));
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
@@ -442,6 +444,8 @@ pub(crate) fn router_parts(
         .route("/api/projects/{id}/code-index", get(code_index::project))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
+        .route("/api/projects/{id}/work-items/{item}/states", get(integrations::work_item_states))
+        .route("/api/projects/{id}/work-items/{item}/state", post(integrations::set_work_item_state))
         .route("/mcp/{task}", post(mcp::post))
         // As camadas vêm depois de todos os `merge`, para valerem em todas as rotas. No axum a camada
         // aplicada por último roda primeiro, e as duas rodam depois do roteamento (por rota): o pedido
@@ -2075,6 +2079,63 @@ JSON
         assert!(!contains(&token), "o valor do token foi gravado");
         assert!(!contains(&token[4..]), "o valor do token (sem o prefixo) foi gravado");
         assert!(contains(&routes::tokens::hash(&token)), "o hash do token não está no banco");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn estado_do_work_item_pelas_rotas_com_escopo() {
+        use av_core::integrations::{Integrations, Provider};
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("gh.log");
+        let gh = dir.path().join("gh");
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$2\" in\n  view) echo '{{\"state\":\"OPEN\",\"url\":\"https://github.com/org/app/issues/7\"}}' ;;\n  close|reopen) ;;\n  *) exit 1 ;;\nesac\n",
+            log.display()
+        );
+        std::fs::write(&gh, script).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
+        let manager =
+            Manager::with_integrations(av_core::Store::in_memory().unwrap(), av_core::Limits::default(), integrations).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let path = repo_com_remote(dir.path().join("app"), "https://github.com/org/app.git");
+        let project = manager.add_project(path.to_str().unwrap(), None).unwrap();
+        let states = format!("/api/projects/{}/work-items/7/states?provider=github", project.id);
+        let state = format!("/api/projects/{}/work-items/7/state", project.id);
+        let close = json!({ "provider": "github", "state": "closed" });
+
+        let (_, reader) = scoped_token(&app, &["work_items:read"]).await;
+        let (status, body) = call_with(&app, Method::GET, &states, None, Some(&reader)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body, json!([{ "id": "open", "label": "Open", "current": true }, { "id": "closed", "label": "Closed", "current": false }]));
+        let (status, body) = call_with(&app, Method::POST, &state, Some(close.clone()), Some(&reader)).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{body}");
+        assert!(!std::fs::read_to_string(&log).unwrap().contains("issue close"));
+
+        let (_, writer) = scoped_token(&app, &["work_items:write"]).await;
+        assert_eq!(call_with(&app, Method::GET, &states, None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
+        let (status, body) = call_with(&app, Method::POST, &state, Some(close), Some(&writer)).await;
+        assert_eq!((status, body), (StatusCode::OK, json!({ "ok": true })));
+        assert!(std::fs::read_to_string(&log).unwrap().contains("issue close 7 --repo org/app"));
+        // Estado fora da lista, fonte sem configuração e item fora do formato.
+        let bad = json!({ "provider": "github", "state": "merged" });
+        assert_eq!(call(&app, Method::POST, &state, Some(bad)).await.0, StatusCode::BAD_REQUEST);
+        let jira = json!({ "provider": "jira", "state": "Done" });
+        assert_eq!(call(&app, Method::POST, &state, Some(jira)).await.0, StatusCode::BAD_REQUEST);
+        let uri = format!("/api/projects/{}/work-items/PROJ-1/states?provider=github", project.id);
+        assert_eq!(call(&app, Method::GET, &uri, None).await.0, StatusCode::NOT_FOUND);
+        let uri = format!("/api/projects/{}/work-items/7/states?provider=Jira!", project.id);
+        assert_eq!(call(&app, Method::GET, &uri, None).await.0, StatusCode::BAD_REQUEST);
+
+        // A lista dos escopos vem do daemon, só para o mestre.
+        let (status, scopes) = call(&app, Method::GET, "/api/scopes", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(scopes.as_array().unwrap().len(), scopes::ALL.len());
+        assert_eq!(scopes[0]["name"], scopes::ALL[0].0);
+        assert!(scopes[0]["description"].is_string());
+        assert_eq!(call_with(&app, Method::GET, "/api/scopes", None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
     }
 
     #[cfg(unix)]

@@ -40,6 +40,7 @@ Arquivo: `crates/daemon/src/routes/tokens.rs`. Só o token mestre alcança estas
 | GET | `/api/tokens` | Tokens com escopo, mais antigos primeiro: `[{id, name, scopes, created_at, last_used_at}]` (nunca o valor nem o hash). `last_used_at` é atualizado no máximo uma vez por minuto. |
 | POST | `/api/tokens` | Cria `{name, scopes}` → 201 com `{id, name, scopes, created_at, token}`. `token` (`avt_` + 64 hex) aparece só aqui: o daemon guarda o SHA-256. `name` de 1 a 64 caracteres, ao menos um escopo, todos conhecidos; no máximo 50 tokens (400 em qualquer recusa). |
 | DELETE | `/api/tokens/{id}` | Revoga o token (204); ele para de valer no pedido seguinte. 404 com `code: "token_not_found"` se não existe. |
+| GET | `/api/scopes` | Os escopos que existem, na ordem da tabela abaixo: `[{name, description}]`. É a lista que o app usa nos tokens e nos plugins. |
 
 ### Escopos dos tokens
 
@@ -61,8 +62,8 @@ mestre).
 | `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |
 | `presets:write` | Mudar presets e modelos de tarefa | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate`, e o mesmo em `/api/templates` |
 | `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento) |
-| `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}` |
-| `work_items:write` | Comentar na origem | `POST /api/tasks/{id}/source/comment` |
+| `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states` |
+| `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state` |
 | `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
 
 ## Feed de mudanças
@@ -387,10 +388,14 @@ agent.
 | POST | `/api/terminals/{id}/close` | Fecha o terminal (204; 404 se não existe). |
 | GET | `/api/terminals/{id}/ws` | WebSocket do terminal ([protocolo](websocket.md#terminais-e-serviços)); 404 se não existe. |
 
-## Integrações (GitHub e Azure DevOps)
+## Integrações (GitHub, Azure DevOps e fontes de plugins)
 
 Montadas em `crates/daemon/src/lib.rs`, handlers em `crates/daemon/src/integrations.rs`. Uso em
-[GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md).
+[GitHub](../guias/integracoes/github.md), [Azure DevOps](../guias/integracoes/azure-devops.md) e
+[Fonte por plugin](../guias/integracoes/fonte-por-plugin.md). O `provider` das rotas é um id de texto:
+`github`, `azure_devops` ou o id de um plugin com `contributes.work_items`; fora do formato
+`[a-z][a-z0-9_-]{1,31}` responde 400. O `{item}` vai codificado no caminho (`%2F`, `%23`): é só dígitos nas
+fontes embutidas e `[A-Za-z0-9._:#/-]{1,128}` numa fonte de plugin; fora do formato da fonte, 404.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
@@ -398,9 +403,11 @@ Montadas em `crates/daemon/src/lib.rs`, handlers em `crates/daemon/src/integrati
 | POST | `/api/integrations` | Salva a configuração (400 se inválida). |
 | POST | `/api/integrations/test` | Testa `{provider, settings}` sem salvar: conta do `gh` ou quantos itens o board devolve. |
 | GET | `/api/github/status?refresh=true` | `[{project, git, github}]` apenas dos projetos cadastrados com remote GitHub. Detalhes [abaixo](#apigithubstatus). |
-| GET | `/api/projects/{id}/integrations` | Fontes de itens do projeto: `[{provider, label, url, binary, available}]`. |
-| GET | `/api/projects/{id}/work-items?provider=&q=&refresh=&mine=&sprint=` | Issues/work items abertos (até 50) de `github` ou `azure_devops`. `q` busca no título ou pelo número; `mine` e `sprint` trocam, só nesta consulta, o "só atribuídos a mim" e o "só a sprint atual" da configuração (`sprint=true` sem time responde 400). Guardados por 1 min. 502 se a CLI falhar. |
+| GET | `/api/projects/{id}/integrations` | Fontes de itens do projeto: `[{provider, name, label, url, binary, available, sprint}]`. As embutidas vêm primeiro; depois, as dos plugins ligados, aprovados e não bloqueados (`name` e `label` com o rótulo do manifesto, `binary` vazio, `available: true`). |
+| GET | `/api/projects/{id}/work-items?provider=&q=&refresh=&mine=&sprint=` | Issues/work items abertos (até 50) da fonte. `q` busca no título ou pelo número; `mine` e `sprint` trocam, só nesta consulta, o "só atribuídos a mim" e o "só a sprint atual" da configuração (`sprint=true` sem time responde 400; uma fonte de plugin ignora os dois). Guardados por 1 min. 400 se a fonte não vale para o projeto; 502 se a CLI ou o plugin falhar. |
 | GET | `/api/projects/{id}/work-items/{item}?provider=` | Um item com a descrição em texto, os 10 últimos comentários e, no Azure DevOps, o pai e os filhos. |
+| GET | `/api/projects/{id}/work-items/{item}/states?provider=` | Os estados para os quais o item pode ir: `[{id, label, current}]`, com o atual em `current`. GitHub: `open` e `closed` (um pull request devolve só o estado atual); Azure DevOps: os estados do tipo do item no processo do projeto (se a lista falhar, só o atual). |
+| POST | `/api/projects/{id}/work-items/{item}/state` | Muda o estado do item na origem: `{provider, state}`, com `state` um `id` de `/states` → `{ok: true}`. GitHub: `gh issue close`/`reopen` (400 para outro estado ou para um pull request); Azure DevOps: `az boards work-item update --state` (o erro do `az` volta em 502). Descarta as listas guardadas da fonte. |
 
 O comentário na origem de uma tarefa é `POST /api/tasks/{id}/source/comment` (em [Tarefas](#criar-e-controlar)).
 

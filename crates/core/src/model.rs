@@ -491,7 +491,7 @@ fn default_true() -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct WorkItemRef {
-    pub provider: crate::integrations::Provider,
+    pub provider: crate::integrations::ProviderId,
     pub id: String,
     pub title: String,
     pub url: String,
@@ -1379,7 +1379,7 @@ pub struct TaskFilter {
 /// Itens de origem de um provedor (`TaskFilter.source`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceFilter {
-    pub provider: crate::integrations::Provider,
+    pub provider: crate::integrations::ProviderId,
     pub ids: Vec<String>,
 }
 

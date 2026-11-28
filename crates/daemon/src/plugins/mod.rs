@@ -9,6 +9,7 @@
 //!   as ferramentas, e guarda o log ([`logs`]).
 //! - [`rpc`]: o JSON-RPC por linha na entrada e saída padrão do plugin.
 //! - [`bridge`]: o método `api` do plugin, repassado ao roteador do daemon com a identidade dele.
+//! - [`work_items`]: as fontes de work items dos plugins, registradas no `Integrations` do core.
 
 pub mod bridge;
 pub mod host;
@@ -16,6 +17,7 @@ pub mod logs;
 pub mod manifest;
 pub mod registry;
 pub mod rpc;
+pub mod work_items;
 
 pub use manifest::{Manifest, Permissions, SettingsSchema};
 pub use registry::{Approval, LogLine, PluginError, PluginInfo, PluginStatus, Registry, Runtime, RuntimeState};

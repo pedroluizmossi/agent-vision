@@ -89,6 +89,11 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlCache<K, V> {
     pub(crate) fn clear(&self) {
         self.slots.lock().unwrap().clear();
     }
+
+    /// Fica só com as chaves em que `keep` diz sim (as outras são descartadas, como em [`Self::clear`]).
+    pub(crate) fn retain(&self, mut keep: impl FnMut(&K) -> bool) {
+        self.slots.lock().unwrap().retain(|key, _| keep(key));
+    }
 }
 
 #[cfg(test)]
