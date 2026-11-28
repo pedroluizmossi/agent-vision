@@ -43,6 +43,7 @@ import type {
   GithubSettings,
   HourActivity,
   ImportReport,
+  BuiltinProvider,
   IntegrationInfo,
   IntegrationProvider,
   IntegrationSettings,
@@ -108,6 +109,7 @@ import type {
   WorkItemComment,
   WorkItemRef,
   WorkItemRelative,
+  WorkItemState,
   WorktreeReport,
   WorktreeState,
 } from "@/bindings/core";
@@ -151,6 +153,7 @@ export type {
   GithubSettings,
   HourActivity,
   ImportReport,
+  BuiltinProvider,
   IntegrationInfo,
   IntegrationProvider,
   IntegrationSettings,
@@ -216,6 +219,7 @@ export type {
   WorkItemComment,
   WorkItemRef,
   WorkItemRelative,
+  WorkItemState,
   WorktreeReport,
   WorktreeState,
 };
@@ -357,7 +361,7 @@ export interface PluginManifest {
   api: number;
   description?: string;
   command: string[];
-  contributes: { events: boolean; tools: boolean; settings?: string };
+  contributes: { events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
   permissions: PluginPermissions;
 }
 
@@ -494,6 +498,12 @@ export interface ApiToken {
   scopes: string[];
   created_at: string;
   last_used_at: string | null;
+}
+
+/** Um escopo da API (`GET /scopes`), com a descrição do daemon. */
+export interface ApiScope {
+  name: string;
+  description: string;
 }
 
 /** Resposta de `POST /tokens`: o único momento em que o valor (`token`) aparece. */
@@ -850,6 +860,8 @@ export const api = {
   worktrees: () => request<WorktreeReport>("/worktrees"),
   /** Tokens com escopo da API (só o token mestre lista, cria e revoga). */
   tokens: () => request<ApiToken[]>("/tokens"),
+  /** Os escopos que o daemon conhece, na ordem dele (`scopes::ALL`). */
+  scopes: () => request<ApiScope[]>("/scopes"),
   createToken: (name: string, scopes: string[]) =>
     request<CreatedApiToken>("/tokens", { method: "POST", body: JSON.stringify({ name, scopes }) }),
   revokeToken: (id: string) => request<void>(`/tokens/${id}`, { method: "DELETE" }),
@@ -935,11 +947,22 @@ export const api = {
     return request<WorkItem[]>(`/projects/${projectId}/work-items?${params}`, { signal });
   },
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
-    request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${provider}`),
+    request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
+  /** Estados para os quais o item pode ir, com o atual marcado. */
+  workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
+    request<WorkItemState[]>(
+      `/projects/${projectId}/work-items/${encodeURIComponent(id)}/states?provider=${encodeURIComponent(provider)}`,
+    ),
+  /** Muda o estado do item na origem. */
+  setWorkItemState: (projectId: string, provider: IntegrationProvider, id: string, state: string) =>
+    request<{ ok: boolean }>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}/state`, {
+      method: "POST",
+      body: JSON.stringify({ provider, state }),
+    }),
   integrationSettings: () => request<{ settings: IntegrationSettings; clis: CliStatus[] }>("/integrations"),
   saveIntegrationSettings: (settings: IntegrationSettings) =>
     request<IntegrationSettings>("/integrations", { method: "POST", body: JSON.stringify(settings) }),
-  testIntegration: (provider: IntegrationProvider, settings: IntegrationSettings) =>
+  testIntegration: (provider: BuiltinProvider, settings: IntegrationSettings) =>
     request<ConnectionTest>("/integrations/test", { method: "POST", body: JSON.stringify({ provider, settings }) }),
   events: (id: string, after?: number) =>
     request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),

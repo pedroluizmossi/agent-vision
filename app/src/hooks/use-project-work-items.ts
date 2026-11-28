@@ -7,7 +7,8 @@ import { summarizeSourceTasks, type WorkItemsView } from "@/lib/work-items";
 export function useProjectWorkItems(projectId: string | null, view: WorkItemsView, q = "") {
   const sources = useProjectIntegrations(projectId ?? undefined);
   const source = sources.data?.find((s) => s.provider === view.provider) ?? sources.data?.[0];
-  const provider: IntegrationProvider = source?.provider ?? "github";
+  // Sem fonte, as consultas ficam desligadas (`ready`/`ids` vazios); o id vazio só preenche a chave.
+  const provider: IntegrationProvider = source?.provider ?? "";
   const filters: WorkItemFilters = { mine: view.mine, ...(source?.sprint && { sprint: view.sprint }) };
   const ready = !!projectId && source?.available === true;
   const items = useWorkItems(projectId ?? "", provider, q, ready, filters);

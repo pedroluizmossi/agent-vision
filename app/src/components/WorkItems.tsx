@@ -20,19 +20,19 @@ import {
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
-import { ChevronDownIcon, CircleDotIcon, ClipboardListIcon, ExternalLinkIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, CircleDotIcon, ClipboardListIcon, ExternalLinkIcon, ListChecksIcon, XIcon } from "lucide-react";
 import type { IntegrationProvider, WorkItem, WorkItemRef } from "@/api";
 import { runCommand } from "@/lib/commands";
 import type { DelegateWorkItem, SourceTasksSummary } from "@/lib/work-items";
 import { STATUS_BG } from "./StatusBadge";
-import { INTEGRATION_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
+import { isBuiltinProvider, itemNumber, sourceBrand, sourceItemLabel, sourceName } from "@/lib/work-item-sources";
 
-/** `#12` no GitHub; `Bug 345` ou `#345` no Azure DevOps. */
+/** `#12` no GitHub; `Bug 345` ou `#345` no Azure DevOps; o próprio id numa fonte de plugin. */
 export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?: string | null }) {
-  return item.provider === "azure_devops" && item.kind ? `${item.kind} ${item.id}` : `#${item.id}`;
+  return itemNumber(item.provider, item.id, item.kind);
 }
 
 /** Abre o Delegar com o projeto e o item já escolhidos. */
@@ -66,8 +66,9 @@ export const toWorkItemRef = (item: WorkItem): WorkItemRef => ({
   url: item.url,
 });
 
+/** Ícone da fonte: os das embutidas, um genérico nas outras. */
 export function ProviderIcon({ provider, className }: { provider: IntegrationProvider; className?: string }) {
-  const Icon = provider === "github" ? CircleDotIcon : ClipboardListIcon;
+  const Icon = provider === "github" ? CircleDotIcon : provider === "azure_devops" ? ClipboardListIcon : ListChecksIcon;
   return <Icon aria-hidden className={cx("text-brand shrink-0", className)} />;
 }
 
@@ -78,7 +79,7 @@ export function WorkItemLink({ source, className }: { source: WorkItemRef; class
     <a
       href={source.url}
       draggable={false}
-      data-brand={INTEGRATION_BRAND[source.provider]}
+      data-brand={sourceBrand(source.provider)}
       title={t("workItems.open", { title: source.title })}
       onClick={(e) => {
         e.preventDefault();
@@ -90,7 +91,7 @@ export function WorkItemLink({ source, className }: { source: WorkItemRef; class
       className={cx("inline-flex min-w-0 items-center gap-1 no-underline hover:underline", className)}
     >
       <ProviderIcon provider={source.provider} className="size-3.5" />
-      <span className="shrink-0 font-medium tabular-nums">#{source.id}</span>
+      <span className="shrink-0 font-medium tabular-nums">{itemNumber(source.provider, source.id)}</span>
       <span className="truncate">{source.title}</span>
     </a>
   );
@@ -129,19 +130,20 @@ export function WorkItemPicker({
   const [query, setQuery] = useState("");
   const [picking, setPicking] = useState(false);
   const q = useDebounced(query.trim(), 300);
-  const provider = integration?.provider ?? "github";
+  const provider = integration?.provider ?? "";
   const items = useWorkItems(projectId, provider, q, open && integration?.available === true);
   const byId = new Map((items.data ?? []).map((item) => [item.id, item]));
 
   if (!integration) return null;
-  const label = t(`workItems.label.${provider}`);
+  // "Issue do GitHub" nas embutidas; o nome que o daemon manda numa fonte de plugin.
+  const label = isBuiltinProvider(provider) ? sourceItemLabel(t, provider) : sourceName(t, provider, integration);
   // Projeto com repositório no GitHub e board no Azure DevOps: escolhe de onde puxar.
   const switcher = sources.length > 1 && !value && (
     <SegmentedControl
       aria-label={t("workItems.source")}
       value={provider}
       onValueChange={(next) => {
-        if (next !== "github" && next !== "azure_devops") return;
+        if (typeof next !== "string") return;
         setChosen(next);
         setQuery("");
       }}
@@ -150,7 +152,7 @@ export function WorkItemPicker({
       <SegmentedControlIndicator />
       {sources.map((source) => (
         <SegmentedControlItem key={source.provider} value={source.provider}>
-          {t(`workItems.provider.${source.provider}`)}
+          {sourceName(t, source.provider, source)}
         </SegmentedControlItem>
       ))}
     </SegmentedControl>
@@ -179,7 +181,7 @@ export function WorkItemPicker({
 
   if (value) {
     return (
-      <div className="flex flex-col gap-1" data-brand={INTEGRATION_BRAND[provider]}>
+      <div className="flex flex-col gap-1" data-brand={sourceBrand(provider)}>
         <span className="text-sm font-medium">{label}</span>
         <div className="border-line flex min-w-0 items-center gap-2 rounded-lg border px-2 py-1.5 text-sm">
           <WorkItemLink source={value} className="flex-1" />
@@ -198,7 +200,7 @@ export function WorkItemPicker({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]" data-brand={INTEGRATION_BRAND[provider]}>
+    <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]" data-brand={sourceBrand(provider)}>
       {switcher}
       <Combobox
         key={provider}
@@ -268,17 +270,19 @@ export function WorkItemPicker({
       </Combobox>
       <FieldDescription className="flex items-center gap-1">
         {t("workItems.hint", { repo: integration.label })}
-        <a
-          href={integration.url}
-          onClick={(e) => {
-            e.preventDefault();
-            void openExternal(integration.url);
-          }}
-          aria-label={t("workItems.openRepo", { repo: integration.label })}
-          className="text-muted-fg inline-flex"
-        >
-          <ExternalLinkIcon aria-hidden className="size-3" />
-        </a>
+        {integration.url && (
+          <a
+            href={integration.url}
+            onClick={(e) => {
+              e.preventDefault();
+              void openExternal(integration.url);
+            }}
+            aria-label={t("workItems.openRepo", { repo: integration.label })}
+            className="text-muted-fg inline-flex"
+          >
+            <ExternalLinkIcon aria-hidden className="size-3" />
+          </a>
+        )}
       </FieldDescription>
     </div>
   );

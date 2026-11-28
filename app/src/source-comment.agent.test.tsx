@@ -66,3 +66,29 @@ test("comentar na issue abre com o resultado para editar e publica", async () =>
   await waitFor(() => expect(comment).toHaveBeenLastCalledWith(task.id, field.value));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Comentar na issue" })).toBeNull());
 });
+
+test("tarefa de uma fonte de plugin usa os textos genéricos, sem chave crua", async () => {
+  const fromPlugin: Task = {
+    ...task,
+    source: { provider: "jira", id: "PROJ-12", title: "Tela branca", url: "https://jira.example/browse/PROJ-12" },
+  };
+  vi.spyOn(api, "tasks").mockResolvedValue([fromPlugin]);
+  vi.spyOn(api, "task").mockResolvedValue(fromPlugin);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "taskTree").mockResolvedValue([fromPlugin]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${fromPlugin.id}`] }))} /></QueryClientProvider>);
+
+  await chooseMore("Comentar no item de origem");
+  expect(await screen.findByRole("dialog", { name: "Comentar no item de origem" })).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/sourceComment\.open\.|workItems\.label\./);
+});

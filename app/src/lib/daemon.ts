@@ -80,6 +80,8 @@ export const keys = {
     ["source-tasks", projectId, provider, ids] as const,
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     ["work-item", projectId, provider, id] as const,
+  workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
+    ["work-item-states", projectId, provider, id] as const,
   presets: ["presets"] as const,
   favorites: ["favorite-prompts"] as const,
   labels: ["labels"] as const,
@@ -339,6 +341,38 @@ export const workItemQuery = (projectId: string, provider: IntegrationProvider, 
     staleTime: 60_000,
     retry: false,
   });
+
+/** Estados para os quais o item pode ir (só busca com `enabled`: o menu aberto). */
+export function useWorkItemStates(projectId: string, provider: IntegrationProvider, id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.workItemStates(projectId, provider, id),
+    queryFn: () => api.workItemStates(projectId, provider, id),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/**
+ * Muda o estado do item na origem e relê o item, os estados e as listas da fonte no projeto (o daemon
+ * descarta as listas guardadas; o item pode mudar de coluna ou sair dela).
+ */
+export function useSetWorkItemState() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, provider, id, state }: {
+      projectId: string;
+      provider: IntegrationProvider;
+      id: string;
+      state: string;
+    }) => api.setWorkItemState(projectId, provider, id, state),
+    onSettled: (_data, _error, { projectId, provider, id }) => {
+      void qc.invalidateQueries({ queryKey: keys.workItem(projectId, provider, id) });
+      void qc.invalidateQueries({ queryKey: keys.workItemStates(projectId, provider, id) });
+      void qc.invalidateQueries({ queryKey: ["work-items", projectId, provider] });
+    },
+  });
+}
 
 /** Configuração das integrações (tela de configurações) e onde estão `gh` e `az`. */
 export function useIntegrationSettings(enabled: boolean) {

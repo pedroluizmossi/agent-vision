@@ -1,4 +1,4 @@
-import type { AgentKind, IntegrationProvider } from "@/api";
+import type { AgentKind, BuiltinProvider } from "@/api";
 
 /**
  * Marcas de IA com cor própria. A cor de cada uma fica em `--brand-<marca>` (`index.css`) e é
@@ -25,8 +25,8 @@ export const BRANDS = [
 
 export type Brand = (typeof BRANDS)[number];
 
-/** Cor das integrações (GitHub, Azure DevOps). */
-export const INTEGRATION_BRAND: Record<IntegrationProvider, Brand> = {
+/** Cor das integrações embutidas (GitHub, Azure DevOps); outra fonte usa `other` (`lib/work-item-sources.ts`). */
+export const INTEGRATION_BRAND: Record<BuiltinProvider, Brand> = {
   github: "github",
   azure_devops: "azure",
 };

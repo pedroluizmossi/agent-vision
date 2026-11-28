@@ -78,6 +78,7 @@ import { FailureHint } from "./FailureHint";
 import { StallBadge } from "./StallBadge";
 import { FollowUpButton } from "./FollowUpButton";
 import { timeoutLabel } from "@/lib/timeout";
+import { sourceCommentLabel, sourceItemLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
@@ -357,7 +358,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <Meta label={t("task.directory")} value={task.cwd} mono wide />
               {task.source && (
                 <div className="col-span-2 min-w-0">
-                  <dt className="text-muted-fg text-xs">{t(`workItems.label.${task.source.provider}`)}</dt>
+                  <dt className="text-muted-fg text-xs">{sourceItemLabel(t, task.source.provider)}</dt>
                   <dd className="mt-0.5 flex min-w-0">
                     <WorkItemLink source={task.source} />
                   </dd>
@@ -468,7 +469,7 @@ function MoreActions({ task, compareWith, subtasks }: { task: Task; compareWith:
           )}
           {task.source && (
             <MenuItem onSelect={() => comment.open()}>
-              <MessageSquareReplyIcon aria-hidden className="size-3.5" /> {t(`sourceComment.open.${task.source.provider}`)}
+              <MessageSquareReplyIcon aria-hidden className="size-3.5" /> {sourceCommentLabel(t, task.source.provider)}
             </MenuItem>
           )}
           <MenuItem onSelect={() => void openInEditor()}>
