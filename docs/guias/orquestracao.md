@@ -17,7 +17,9 @@ Toda tarefa com autonomia `edit` ou `full` recebe as ferramentas de delegação,
 
 Uma tarefa que só tem o code-index liberado (preset com **Consulta o code-index**) recebe o mesmo endpoint
 MCP, mas só com as ferramentas do code-index; o daemon confere de novo no `tools/call`, então chamar uma
-ferramenta de delegação pelo nome também é recusado.
+ferramenta de delegação pelo nome também é recusado. O mesmo vale para um preset com
+[servidores MCP](presets-e-modelos.md#servidores-mcp): as ferramentas deles (`<servidor>__<ferramenta>`)
+chegam pelo mesmo endpoint, e o `tools/call` só atende nome que está no catálogo daquela tarefa.
 
 ## Ferramentas
 
