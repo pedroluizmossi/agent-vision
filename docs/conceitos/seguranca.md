@@ -129,6 +129,52 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
   banco, não sai nas respostas da API e não chega à CLI do agent: o daemon repassa as chamadas MCP com
   o token.
 
+### Sandbox dos plugins
+
+Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md). Código em
+`crates/daemon/src/sandbox/`: bubblewrap (`bwrap`) no Linux e `sandbox-exec` com perfil gerado
+(`deny default`) no macOS. Todo processo de plugin abre por `sandbox::command`, que recusa quando o
+sandbox não está disponível: **sem a ferramenta, ou se o teste real dela falhar, o plugin fica
+bloqueado**, com o motivo. Não há variável nem opção para desligar. O daemon testa uma vez, na
+primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)).
+
+O que o sandbox garante:
+
+- **Arquivos:** a pasta do plugin só para leitura e a pasta `data` dele para leitura e escrita, a
+  única gravável além de um temporário privado (`/tmp` em memória no Linux, um `TMPDIR` próprio no
+  macOS). Nada do seu `HOME`, da pasta de dados do daemon (banco, token) nem dos projetos. O
+  diretório de trabalho e o `HOME` do plugin são a pasta `data`.
+- **Ambiente:** o plugin recebe só as variáveis que o daemon escolhe, mais `PATH`, `HOME` e
+  `TMPDIR`; nenhuma variável do daemon passa (nem tokens que estejam no ambiente dele).
+- **Rede:** sem a permissão de rede, nenhuma conexão sai, nem para `127.0.0.1` (no Linux, o plugin
+  fica num namespace de rede vazio; no macOS, `deny network*`). Assim ele não alcança a API do
+  daemon nem os serviços locais.
+- **Interpretador:** o executável tem de ser do sistema ou da pasta do plugin; um `node` em `~/.nvm`
+  (ou no `/opt/homebrew` do macOS) é recusado com o motivo.
+- **Processos (Linux):** namespaces de usuário, PID, IPC, UTS e cgroup, sem capabilities
+  (`--cap-drop ALL`), sessão própria e `--die-with-parent`. Encerrar o plugin derruba todos os
+  processos dele, inclusive os que rodam em segundo plano ou em outra sessão, e ele morre junto se
+  o daemon morrer. No bwrap 0.8 ou mais novo, o plugin também não cria user namespaces aninhados.
+
+O que ele **não** garante:
+
+- **Sem filtro de syscalls** (seccomp): o plugin fala com o kernel inteiro. Uma falha do kernel ou do
+  bwrap é uma fuga.
+- **Sem limite de CPU, memória, disco ou número de processos**: um plugin pode deixar a máquina lenta
+  ou encher o disco pela pasta `data`.
+- **Com a permissão de rede, a rede é a sua**: o plugin alcança a internet, a rede local e todo
+  serviço em `127.0.0.1`, inclusive a porta do daemon (que pede token) e os serviços dos projetos. Não
+  há lista de domínios.
+- **O sistema fica legível**: `/usr` inteiro e, no Linux, de `/etc` o `ld.so.cache`, o `localtime`
+  e o `alternatives` (com rede, também a configuração de DNS e os certificados públicos). `passwd` e
+  `group` ficam de fora. No macOS, `/usr`, `/bin`, `/sbin` e `/System` são legíveis, e o nome, o
+  tamanho e as datas de qualquer arquivo também (o conteúdo e a listagem de pastas não).
+- **No macOS não há isolamento de PID**: o plugin vê os outros processos, o encerramento é pelo grupo
+  de processos, e um processo que sai do grupo (`setsid`) sobrevive ao fim do plugin. O perfil do
+  macOS só roda no CI (job `sandbox-macos`); as máquinas de desenvolvimento são Linux.
+- **O que o plugin faz pela API** não passa pelo sandbox: tarefas que ele cria rodam agents fora do
+  sandbox, dentro da autonomia aprovada no plugin.
+
 ### Entre agents
 
 Uma tarefa só alcança as próprias subtarefas, e a autonomia de uma subtarefa nunca passa da do pai.
