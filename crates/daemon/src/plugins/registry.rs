@@ -73,6 +73,20 @@ pub struct Approval {
     pub max_autonomy: Option<Autonomy>,
     pub command: Vec<String>,
     pub version: String,
+    /// O que o plugin oferecia quando foi aprovado (`events`, `tools`, `work_items`). Passar a oferecer
+    /// ferramentas aos agents ou itens à tela muda o alcance dele, então também pede nova aprovação.
+    #[serde(default)]
+    pub contributes: Vec<String>,
+}
+
+/// As contribuições do manifesto que entram na aprovação, em ordem fixa.
+fn contributions(m: &Manifest) -> Vec<String> {
+    let c = &m.contributes;
+    [("events", c.events), ("tools", c.tools), ("work_items", c.work_items.is_some())]
+        .into_iter()
+        .filter(|(_, on)| *on)
+        .map(|(name, _)| name.to_owned())
+        .collect()
 }
 
 /// Corpo de `POST /api/plugins/{id}/enable`: as permissões que a tela mostrou.
@@ -475,6 +489,7 @@ fn approval_of(m: &Manifest) -> Approval {
         max_autonomy: m.permissions.max_autonomy,
         command: m.command.clone(),
         version: m.version.clone(),
+        contributes: contributions(m),
     }
 }
 
@@ -495,6 +510,9 @@ fn changes(approved: &Approval, m: &Manifest) -> Vec<&'static str> {
     }
     if approved.max_autonomy != m.permissions.max_autonomy {
         out.push("max_autonomy");
+    }
+    if approved.contributes != contributions(m) {
+        out.push("contributes");
     }
     out
 }
@@ -651,6 +669,16 @@ max_autonomy = "edit"
 
         // Só a versão mudou: continua ligado.
         let manifesto = MANIFESTO.replace("0.1.0", "0.2.0");
+        std::fs::write(dir.join("plugin.toml"), manifesto.replace("ID", "fluxo")).unwrap();
+        assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::Enabled);
+
+        // Passou a oferecer ferramentas aos agents: o alcance mudou, pede aprovação de novo.
+        let com_ferramentas = manifesto.replace("events = true", "events = true\ntools = true");
+        std::fs::write(dir.join("plugin.toml"), com_ferramentas.replace("ID", "fluxo")).unwrap();
+        let mudou = registry.get(&m, "fluxo").unwrap();
+        assert_eq!(mudou.status, PluginStatus::NeedsApproval);
+        assert_eq!(mudou.changes, vec!["contributes"]);
+        assert!(registry.approved(&m).unwrap().is_empty());
         std::fs::write(dir.join("plugin.toml"), manifesto.replace("ID", "fluxo")).unwrap();
         assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::Enabled);
 

@@ -57,7 +57,9 @@ jobs:
           test -z "$(git status --porcelain docs/referencia/cli.md docs/referencia/mcp.md)"
 
   # O perfil do `sandbox-exec` só pode ser testado num macOS de verdade: as máquinas de
-  # desenvolvimento são Linux. Enquanto este job não passar, os plugins ficam bloqueados no macOS.
+  # desenvolvimento são Linux. Uma negação que faltar no perfil aborta o processo antes do `main`
+  # (SIGABRT, sem stderr); o motivo aparece em `sudo log show --last 5m --predicate
+  # 'eventMessage CONTAINS "Sandbox:"' --style compact`.
   sandbox-macos:
     name: Sandbox (macOS)
     runs-on: macos-latest
@@ -74,7 +76,9 @@ jobs:
       - run: cargo test --locked -p av-daemon sandbox
         env:
           AV_REQUIRE_SANDBOX: "1"
-      - run: cargo test --locked -p av-core process
+      # Só o módulo `process` (`terminate`, usado pelo `sandbox::stop`); o filtro sem `::` pegaria
+      # também testes de outros módulos com "processo" no nome.
+      - run: "cargo test --locked -p av-core process::"
         env:
           AV_REQUIRE_SANDBOX: "1"
 

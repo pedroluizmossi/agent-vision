@@ -195,9 +195,10 @@ Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-iden
 sandbox não está disponível: **sem a ferramenta, ou se o teste real dela falhar, o plugin fica
 bloqueado**, com o motivo. Não há variável nem opção para desligar. O daemon testa uma vez, na
 primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)); a aba
-**Sistema** e a seção **Plugins** mostram a ferramenta e a versão, ou o motivo. No macOS, os plugins ficam
-bloqueados até o perfil do `sandbox-exec` ser dado como conferido no CI (`MACOS_SANDBOX_VERIFIED` em
-`crates/daemon/src/plugins/host.rs`); não existe o caminho contrário, de rodar sem sandbox.
+**Sistema** e a seção **Plugins** mostram a ferramenta e a versão, ou o motivo. No macOS, o perfil do
+`sandbox-exec` só pode ser conferido no CI (job `sandbox-macos`); a constante `MACOS_SANDBOX_VERIFIED` em
+`crates/daemon/src/plugins/host.rs` registra que ele passou e, posta em `false`, volta a bloquear os
+plugins lá. Não existe o caminho contrário, de rodar sem sandbox.
 
 O que o sandbox garante:
 
@@ -229,10 +230,17 @@ O que ele **não** garante:
 - **O sistema fica legível**: `/usr` inteiro e, no Linux, de `/etc` o `ld.so.cache`, o `localtime`
   e o `alternatives` (com rede, também a configuração de DNS e os certificados públicos). `passwd` e
   `group` ficam de fora. No macOS, `/usr`, `/bin`, `/sbin` e `/System` são legíveis, e o nome, o
-  tamanho e as datas de qualquer arquivo também (o conteúdo e a listagem de pastas não).
+  tamanho e as datas de qualquer arquivo também (o conteúdo não). Das listagens de pasta fora dessas,
+  só a da raiz `/` é visível: o dyld a lê ao iniciar qualquer processo, e sem ela o processo é
+  abortado antes de começar.
 - **No macOS não há isolamento de PID**: o plugin vê os outros processos, o encerramento é pelo grupo
-  de processos, e um processo que sai do grupo (`setsid`) sobrevive ao fim do plugin. O perfil do
-  macOS só roda no CI (job `sandbox-macos`); as máquinas de desenvolvimento são Linux.
+  de processos, e um processo que sai do grupo (`setsid`) sobrevive ao fim do plugin (os que ficam
+  no grupo, mesmo em segundo plano, morrem). Também não há `--die-with-parent`: se o daemon morrer
+  sem chamar o encerramento, o plugin pode continuar rodando. O perfil do macOS só roda no CI (job
+  `sandbox-macos`); as máquinas de desenvolvimento são Linux.
+- **No macOS o `sandbox-exec` é uma interface que a Apple marca como obsoleta** e o formato do perfil
+  (SBPL) não é documentado; uma atualização do sistema pode mudar o que ele exige. Se o teste real
+  falhar, os plugins ficam bloqueados com o motivo, em vez de rodarem sem sandbox.
 - **O que o plugin faz pela API** não passa pelo sandbox: tarefas que ele cria rodam agents fora do
   sandbox, dentro da autonomia aprovada no plugin.
 

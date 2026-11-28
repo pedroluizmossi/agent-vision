@@ -36,7 +36,7 @@ plugin de exemplo pronto para copiar ([referência](../referencia/plugins.md)).
 | Inválido | O manifesto ou o esquema tem erro; a tela mostra a mensagem. Não dá para ligar. |
 | Desligado | Padrão de um plugin novo, ou desligado por você. |
 | Ligado | Você aprovou as permissões e o manifesto continua pedindo as mesmas. |
-| Precisa de aprovação | Estava ligado, mas o manifesto mudou `command`, `network`, `scopes` ou `max_autonomy` desde a aprovação. A tela mostra o que mudou, e o processo dele é encerrado. Mudar só a `version` não pede aprovação. |
+| Precisa de aprovação | Estava ligado, mas o manifesto mudou `command`, `network`, `scopes`, `max_autonomy` ou o que o plugin oferece (`events`, `tools`, `work_items`) desde a aprovação. A tela mostra o que mudou, e o processo dele é encerrado. Mudar só a `version` não pede aprovação. |
 
 ## Aprovação
 

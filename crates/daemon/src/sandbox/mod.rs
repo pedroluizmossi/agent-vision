@@ -433,6 +433,8 @@ mod tests {
         assert!(profile.starts_with("(version 1)\n(deny default)\n"));
         assert!(profile.contains("(allow process-fork)"));
         assert!(profile.contains("(allow process-exec)"));
+        // Sem ler a raiz, o dyld aborta o processo (SIGABRT) antes do `main`.
+        assert!(profile.contains("(allow file-read-data (literal \"/\"))"));
         assert!(profile.contains("(allow signal (target same-sandbox))"));
         assert!(profile.contains("(subpath \"/System\")"));
         assert!(profile.contains("(subpath \"/private/var/db/dyld\")"));
