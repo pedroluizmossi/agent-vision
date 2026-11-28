@@ -12,8 +12,68 @@ barramento e o dos terminais e serviços estão em [WebSocket](websocket.md); as
 - Erros respondem `{"error": "mensagem"}`. O status segue o tipo do erro: `404` (tarefa, projeto,
   preset, modelo ou serviço não encontrado), `400` (pedido inválido), `409` (conflito: já roda, não
   está rodando, nome repetido) e `500` (erro interno).
+- Os erros do `Manager` trazem também `code`, um nome estável para o cliente tratar ou traduzir sem
+  depender do texto (que é em português e pode mudar): `task_not_found`, `project_not_found`,
+  `preset_not_found`, `template_not_found`, `service_not_found`, `task_not_running`, `task_busy`,
+  `invalid`, `conflict` e `internal`. O app traduz os de texto fixo e mostra o texto do daemon em
+  `invalid`, `conflict` e `internal`, que dizem o motivo. As recusas das próprias rotas (parâmetro
+  inválido, caminho fora do projeto) vêm só com `error`.
 - Toda rota passa pelas checagens de `Host` e `Origin` descritas em [Segurança](../conceitos/seguranca.md).
+- **Autenticação:** toda rota exige uma credencial em `Authorization: Bearer <token>`, menos
+  `GET /api/health`: o token mestre, que alcança tudo, ou um [token com escopo](#tokens-com-escopo), que
+  só alcança as rotas dos [escopos](#escopos-dos-tokens) dele. O token fica no arquivo `token` ao lado do banco (modo `0600`); `av token show` o
+  imprime. Sem credencial, ou com uma errada, a resposta é `401` com
+  `{"error": "credencial ausente ou inválida", "code": "unauthorized"}`. O servidor MCP (`/mcp/{task}`)
+  não aceita o token mestre: só o token da própria tarefa, que o daemon entrega à CLI do agent (ver
+  [MCP](mcp.md) e [Segurança](../conceitos/seguranca.md#token-da-api)). Exemplo:
+  `curl -H "Authorization: Bearer $(av token show)" http://127.0.0.1:7317/api/tasks`. Um token com escopo
+  numa rota fora dos escopos dele recebe `403` com `{"error": "...", "code": "forbidden"}`.
 - IDs de tarefa, projeto, preset, modelo, serviço e terminal são UUIDs.
+
+## Tokens com escopo
+
+Arquivo: `crates/daemon/src/routes/tokens.rs`. Só o token mestre alcança estas rotas. Uso em
+[Automação](../guias/automacao.md); regras em [Segurança](../conceitos/seguranca.md#identidades-e-o-que-cada-uma-alcança).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/tokens` | Tokens com escopo, mais antigos primeiro: `[{id, name, scopes, created_at, last_used_at}]` (nunca o valor nem o hash). `last_used_at` é atualizado no máximo uma vez por minuto. |
+| POST | `/api/tokens` | Cria `{name, scopes}` → 201 com `{id, name, scopes, created_at, token}`. `token` (`avt_` + 64 hex) aparece só aqui: o daemon guarda o SHA-256. `name` de 1 a 64 caracteres, ao menos um escopo, todos conhecidos; no máximo 50 tokens (400 em qualquer recusa). |
+| DELETE | `/api/tokens/{id}` | Revoga o token (204); ele para de valer no pedido seguinte. 404 com `code: "token_not_found"` se não existe. |
+| GET | `/api/scopes` | Os escopos que existem, na ordem da tabela abaixo: `[{name, description}]`. É a lista que o app usa nos tokens e nos plugins. |
+
+### Escopos dos tokens
+
+A tabela fica em `crates/daemon/src/scopes.rs` (`ROUTES`), que vale para tokens com escopo e para
+plugins. **Negar por padrão:** rota que não está aqui é só do token mestre. Fora de qualquer escopo ficam
+tudo o que abre shell, lê ou grava arquivos (terminais, `/files`, `/file`, `/base`, `/review`, `/patch`,
+`/changes` do projeto, `/file-index`), serviços, abrir no editor, configurações do daemon, tokens,
+sistema e versões e modelos das CLIs. `GET /api/health` responde a qualquer identidade (o detalhe é só do
+mestre).
+
+| Escopo | O que alcança | Rotas |
+| ------ | ------------- | ----- |
+| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`; `POST /api/tasks/wait` |
+| `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
+| `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
+| `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
+| `projects:read` | Ler projetos | `GET /api/projects`, `/api/projects/{id}/git`, `/commits`, `/api/github/status` |
+| `projects:write` | Mudar projetos | `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
+| `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |
+| `presets:write` | Mudar presets e modelos de tarefa | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate`, e o mesmo em `/api/templates` |
+| `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento) |
+| `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states` |
+| `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state` |
+| `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
+
+## Feed de mudanças
+
+Arquivo: `crates/daemon/src/routes/changes.rs`. Conceito em
+[Armazenamento](../conceitos/armazenamento.md#feed-de-mudanças); uso em [Automação](../guias/automacao.md).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/changes?after=&limit=` | Mudanças das tarefas depois do cursor `after` (padrão 0: do começo do que está guardado), em ordem, até `limit` (padrão 100, de 1 a 1000): `{changes: [{seq, task_id, kind, from_status, to_status, at}], next, reset}`. `kind` é `created`, `status` ou `deleted`. Guarde `next` e peça a partir dele; página vazia devolve o mesmo cursor. `reset: true` avisa que o cursor ficou para trás da retenção (7 dias, 100 000 linhas) ou não é deste banco: releia as listas e siga por `next`. |
 
 ## Sistema e agents
 
@@ -21,8 +81,8 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/health` | Status do daemon: `ok`, `version`, `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
-| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
+| GET | `/api/health` | Única rota sem credencial: sem o token responde só `{ok, version}`. Com o token, o status do daemon: `ok`, `version`, `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
+| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `plugin_sandbox` (`{available: true, tool, version}` ou `{available: false, reason}`: o sandbox dos plugins), `bwrap_bin` (o `AV_BWRAP_BIN` em uso, ou `null`), `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
 | GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, path, version, account, extension, error}], editor: {command, path}}`. `extension` é a versão da extensão `azure-devops` do `az`; `path` nulo quer dizer não instalado. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
 | GET | `/api/agents` | CLIs suportadas e se estão instaladas (caminho encontrado). Com mais de uma conta do Claude Code, traz as contas em `accounts`. |
@@ -65,12 +125,15 @@ inválido responde 400.
 - `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
 - `source` + `source_ids`: só as tarefas que saíram destes itens (`github` ou `azure_devops`, ids
   separados por vírgula, até 200). Vão juntos; um sem o outro responde 400.
+- `meta.<chave>=<valor>` (só em `/api/tasks`): só as tarefas com este par em `meta`; vários pares valem
+  juntos (até 20). Ex.: `meta.ci.build=812`. Chave fora da regra responde 400.
+- `client_ref` (só em `/api/tasks`): só a tarefa enviada com este `client_ref`.
 
 ### Criar e controlar
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| POST | `/api/tasks` | Delega e responde 201 com a tarefa. Corpo: ver [abaixo](#corpo-de-post-apitasks). |
+| POST | `/api/tasks` | Delega e responde 201 com a tarefa; com um `client_ref` que já existe, 200 com a tarefa que o usou, sem criar outra. Corpo: ver [abaixo](#corpo-de-post-apitasks). Um plugin não passa da autonomia aprovada nem sai dos projetos cadastrados (403), aqui e em `/retry`, `/messages`, `/api/templates/{id}/run` e `/api/sessions/{agent}/{id}/continue`; ver [Plugins](plugins.md#tarefas-criadas-por-um-plugin). |
 | POST | `/api/tasks/preview` | Mesmo corpo de `POST /api/tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin, labels}` (o que a CLI receberia). |
 | GET | `/api/tasks/{id}` | Detalhes da tarefa. |
 | DELETE | `/api/tasks/{id}` | Apaga a tarefa, as subtarefas e os eventos (409 se alguma roda). |
@@ -83,6 +146,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/retry` | Reenvia como nova tarefa. |
 | POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
 | POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota e etiqueta a tarefa `{pinned?, notes?, labels?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada. |
+| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). |
 | POST | `/api/tasks/{id}/source/comment` | Comenta `{body}` na issue ou work item de onde a tarefa saiu (pelo `gh`/`az`). |
 | POST | `/api/tasks/{id}/open-editor` | Abre a pasta da tarefa (a worktree, se houver) no editor `AV_EDITOR`. |
 | POST | `/api/tasks/wait` | `{ids, timeout_secs}` (de 1 a 100 ids; `timeout_secs` padrão 30, até 300): segura a resposta até as tarefas pararem ou o prazo acabar e devolve o estado delas. O `av wait` repete até acabar. |
@@ -133,6 +197,8 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `timeout_secs` | Tempo máximo de cada turno; passado, a CLI é encerrada e a tarefa falha. |
 | `chat` | Conversa solta do painel inferior: fica fora do quadro, das listas e das contagens. |
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`); vazio usa a conta do daemon. |
+| `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
+| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). |
 
 ### Worktree e revisão
 
@@ -220,7 +286,7 @@ Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets e modelos](../gu
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/presets` | Presets de agent. |
-| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?}` (409 se o nome já existe, sem diferenciar maiúsculas). |
+| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?, mcp_servers?, plugin_tools?}` (409 se o nome já existe, sem diferenciar maiúsculas; `mcp_servers` é uma lista de `{name, url, token_env?}`, ver [Presets](../guias/presets-e-modelos.md#servidores-mcp); `plugin_tools` é uma lista de ids de plugins, até 8, cujas ferramentas as tarefas do preset recebem, ver [Plugins](plugins.md#ferramentas)). |
 | PUT | `/api/presets/{id}` | Substitui o preset, com o mesmo corpo. |
 | DELETE | `/api/presets/{id}` | Apaga o preset e o tira de quem delegava para ele. |
 | POST | `/api/presets/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |
@@ -322,10 +388,14 @@ agent.
 | POST | `/api/terminals/{id}/close` | Fecha o terminal (204; 404 se não existe). |
 | GET | `/api/terminals/{id}/ws` | WebSocket do terminal ([protocolo](websocket.md#terminais-e-serviços)); 404 se não existe. |
 
-## Integrações (GitHub e Azure DevOps)
+## Integrações (GitHub, Azure DevOps e fontes de plugins)
 
 Montadas em `crates/daemon/src/lib.rs`, handlers em `crates/daemon/src/integrations.rs`. Uso em
-[GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md).
+[GitHub](../guias/integracoes/github.md), [Azure DevOps](../guias/integracoes/azure-devops.md) e
+[Fonte por plugin](../guias/integracoes/fonte-por-plugin.md). O `provider` das rotas é um id de texto:
+`github`, `azure_devops` ou o id de um plugin com `contributes.work_items`; fora do formato
+`[a-z][a-z0-9_-]{1,31}` responde 400. O `{item}` vai codificado no caminho (`%2F`, `%23`): é só dígitos nas
+fontes embutidas e `[A-Za-z0-9._:#/-]{1,128}` numa fonte de plugin; fora do formato da fonte, 404.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
@@ -333,9 +403,11 @@ Montadas em `crates/daemon/src/lib.rs`, handlers em `crates/daemon/src/integrati
 | POST | `/api/integrations` | Salva a configuração (400 se inválida). |
 | POST | `/api/integrations/test` | Testa `{provider, settings}` sem salvar: conta do `gh` ou quantos itens o board devolve. |
 | GET | `/api/github/status?refresh=true` | `[{project, git, github}]` apenas dos projetos cadastrados com remote GitHub. Detalhes [abaixo](#apigithubstatus). |
-| GET | `/api/projects/{id}/integrations` | Fontes de itens do projeto: `[{provider, label, url, binary, available}]`. |
-| GET | `/api/projects/{id}/work-items?provider=&q=&refresh=&mine=&sprint=` | Issues/work items abertos (até 50) de `github` ou `azure_devops`. `q` busca no título ou pelo número; `mine` e `sprint` trocam, só nesta consulta, o "só atribuídos a mim" e o "só a sprint atual" da configuração (`sprint=true` sem time responde 400). Guardados por 1 min. 502 se a CLI falhar. |
+| GET | `/api/projects/{id}/integrations` | Fontes de itens do projeto: `[{provider, name, label, url, binary, available, sprint}]`. As embutidas vêm primeiro; depois, as dos plugins ligados, aprovados e não bloqueados (`name` e `label` com o rótulo do manifesto, `binary` vazio, `available: true`). |
+| GET | `/api/projects/{id}/work-items?provider=&q=&refresh=&mine=&sprint=` | Issues/work items abertos (até 50) da fonte. `q` busca no título ou pelo número; `mine` e `sprint` trocam, só nesta consulta, o "só atribuídos a mim" e o "só a sprint atual" da configuração (`sprint=true` sem time responde 400; uma fonte de plugin ignora os dois). Guardados por 1 min. 400 se a fonte não vale para o projeto; 502 se a CLI ou o plugin falhar. |
 | GET | `/api/projects/{id}/work-items/{item}?provider=` | Um item com a descrição em texto, os 10 últimos comentários e, no Azure DevOps, o pai e os filhos. |
+| GET | `/api/projects/{id}/work-items/{item}/states?provider=` | Os estados para os quais o item pode ir: `[{id, label, current}]`, com o atual em `current`. GitHub: `open` e `closed` (um pull request devolve só o estado atual); Azure DevOps: os estados do tipo do item no processo do projeto (se a lista falhar, só o atual). |
+| POST | `/api/projects/{id}/work-items/{item}/state` | Muda o estado do item na origem: `{provider, state}`, com `state` um `id` de `/states` → `{ok: true}`. GitHub: `gh issue close`/`reopen` (400 para outro estado ou para um pull request); Azure DevOps: `az boards work-item update --state` (o erro do `az` volta em 502). Descarta as listas guardadas da fonte. |
 
 O comentário na origem de uma tarefa é `POST /api/tasks/{id}/source/comment` (em [Tarefas](#criar-e-controlar)).
 
@@ -374,9 +446,26 @@ Handlers em `crates/daemon/src/code_index.rs`. Uso em [code-index](../guias/inte
 | POST | `/api/code-index/assistant` | `{preset, cwd}`: o preset **Assistente code-index** (o existente, pelo nome, ou um novo) e a pasta das conversas sem projeto (`help` ao lado do banco, criada aqui). |
 | GET | `/api/projects/{id}/code-index?refresh=` | O que o code-index sabe do repositório do projeto: `status` `disabled`, `not_configured`, `no_remote`, `not_indexed` ou `indexed` (com `repo`, `local`, `central_files`, `docs`, `used_by`, `outdated`, `vulnerabilities`, `partial`...). Guardado por 5 min; `refresh=true` consulta de novo. |
 
+## Plugins
+
+Arquivo: `crates/daemon/src/routes/plugins.rs` (regras em `crates/daemon/src/plugins/`). Uso em
+[Plugins](../guias/plugins.md); o protocolo do plugin está em [Plugins: manifesto e protocolo](plugins.md). Só
+com o token mestre. Ligar, desligar e salvar a configuração já reconciliam o hospedeiro: o plugin sobe, para
+ou recebe `config_changed` antes da resposta.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/plugins` | Os plugins da pasta, em ordem de `id`: `[{id, status, error, dir, manifest, has_settings, enabled, approved, approved_at, changes, runtime}]`. `status` é `invalid` (com `error`), `disabled`, `needs_approval` (com `changes`: o que mudou entre `command`, `network`, `scopes` e `max_autonomy`) ou `enabled`. `manifest` traz `{id, name, version, api, description, command, contributes: {events, tools, settings}, permissions: {network, scopes, max_autonomy}}` (o que ele pede); `approved` é `{network, scopes, max_autonomy, command, version}`. `runtime` é o estado de execução: `not_started`, `starting`, `running`, `blocked` ou `crashed` (os dois com `runtime_reason`) ou `stopped` (ver [Plugins](../guias/plugins.md#estados-de-execução)). |
+| POST | `/api/plugins/{id}/enable` | Liga com as permissões que a tela mostrou: `{network, scopes, max_autonomy, command}`. Se não baterem com o manifesto atual, `409` com `code` `approval_mismatch`; manifesto inválido, `409` com `plugin_invalid`. Cria a pasta `data` do plugin (`0700`) e, se ele sobe com o daemon, abre o processo. Devolve o plugin. |
+| POST | `/api/plugins/{id}/disable` | Desliga e encerra o processo (responde depois de encerrado). Devolve o plugin. |
+| GET, PUT | `/api/plugins/{id}/config` | `{schema, values}`: o esquema das configurações (`{fields: [{key, label, type, options, default, description}]}` ou `null`) e os valores, com os padrões. O PUT recebe o objeto de valores, confere contra o esquema (`400` se não bater) e devolve o mesmo formato. |
+| GET | `/api/plugins/{id}/logs` | As últimas 500 linhas do log do plugin, mais antigas primeiro: `[{at, stream, level?, line}]`. `stream` é `stderr` (saída de erro do processo), `plugin` (método `log`, com `level`) ou `host` (avisos do daemon: subiu, caiu, linha inválida, lote não confirmado). Vazio se ele nunca rodou desde que o daemon subiu; o histórico fica no arquivo `plugin-logs/<id>.log` ao lado do banco. |
+
+Plugin que não existe responde `404` com `code` `plugin_not_found`.
+
 ## WebSocket e MCP
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento: `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed` e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed` e `resync`. Ver [WebSocket](websocket.md). |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |

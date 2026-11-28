@@ -48,6 +48,8 @@ impl Manager {
         if delegates_to.iter().any(|target| Some(*target) == id || !all.iter().any(|p| p.id == *target)) {
             return invalid("um preset só pode delegar para outros presets que existem");
         }
+        let mcp_servers = crate::model::validate_mcp_servers(&input.mcp_servers).map_err(ManagerError::Invalid)?;
+        let plugin_tools = crate::model::validate_plugin_tools(&input.plugin_tools).map_err(ManagerError::Invalid)?;
         let now = Utc::now();
         let preset = Preset {
             id: id.unwrap_or_else(Uuid::new_v4),
@@ -62,6 +64,8 @@ impl Manager {
             delegates_to,
             max_cost_usd: input.max_cost_usd,
             code_index: input.code_index,
+            mcp_servers,
+            plugin_tools,
             created_at: existing.map_or(now, |p| p.created_at),
             updated_at: now,
         };
@@ -115,6 +119,8 @@ impl Manager {
             delegates_to: original.delegates_to.clone(),
             max_cost_usd: original.max_cost_usd,
             code_index: original.code_index,
+            mcp_servers: original.mcp_servers.clone(),
+            plugin_tools: original.plugin_tools.clone(),
         })
     }
 
@@ -203,6 +209,19 @@ impl Manager {
         project: Option<Uuid>,
         vars: &std::collections::HashMap<String, String>,
     ) -> Result<Task> {
+        self.run_template_with(id, project, vars, crate::SubmitOptions::default(), |_| Ok(()))
+    }
+
+    /// Como [`Manager::run_template`], com o `meta` inicial de `options` e uma conferência `check` da
+    /// especificação montada, antes do envio (o daemon aplica ali o teto de autonomia de um plugin).
+    pub fn run_template_with(
+        &self,
+        id: Uuid,
+        project: Option<Uuid>,
+        vars: &std::collections::HashMap<String, String>,
+        options: crate::SubmitOptions,
+        check: impl FnOnce(&TaskSpec) -> Result<()>,
+    ) -> Result<Task> {
         let template = self
             .templates()?
             .into_iter()
@@ -222,7 +241,7 @@ impl Manager {
             .ok_or(ManagerError::ProjectNotFound(project_id))?;
         // Preset apagado depois de salvar o modelo: segue sem ele, com a função livre.
         let preset_id = input.preset_id.filter(|id| self.presets().is_ok_and(|all| all.iter().any(|p| p.id == *id)));
-        self.submit(TaskSpec {
+        let spec = TaskSpec {
             agent: input.agent,
             prompt: input.prompt,
             cwd: project.path,
@@ -245,7 +264,11 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
             account: None,
-        })
+        };
+        check(&spec)?;
+        self.submit_with(spec, options).map(|(task, _)| task)
     }
 }

@@ -1,0 +1,20 @@
+# Manifesto do plugin de exemplo (ver docs/referencia/plugins.md). A pasta instalada fica assim:
+#   plugins/exemplo/plugin.toml
+#   plugins/exemplo/settings.schema.json
+#   plugins/exemplo/bin/plugin   (cópia de target/debug/examples/plugin_exemplo)
+id = "exemplo"
+name = "Plugin de exemplo"
+version = "0.1.0"
+api = 1
+description = "Registra no log as mudanças das tarefas, oferece as ferramentas eco e contar_tarefas e uma fonte de work items de exemplo."
+command = ["bin/plugin"]
+
+[contributes]
+events = true
+tools = true
+work_items = { label = "Exemplo" }
+settings = "settings.schema.json"
+
+[permissions]
+network = false
+scopes = ["tasks:read", "events:read"]

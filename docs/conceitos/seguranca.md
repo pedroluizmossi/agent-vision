@@ -20,10 +20,13 @@ conteúdo que o daemon lê mas não controla.
 ## De quem
 
 - **Outras máquinas da rede**: não devem alcançar a porta.
+- **Outros usuários da mesma máquina** e processos que não rodam como você: alcançam `127.0.0.1`, mas
+  não leem o arquivo do token.
 - **Sites abertos no navegador**: uma página qualquer pode tentar mandar requisições para
   `127.0.0.1` (CSRF) ou apontar um domínio dela para `127.0.0.1` (DNS rebinding).
 - **Conteúdo não confiável**: arquivos dos projetos (que agents e terceiros editam), a configuração
-  dos repositórios git, a resposta do servidor do code-index e caminhos vindos do cliente.
+  dos repositórios git, a resposta do servidor do code-index e dos servidores MCP dos presets, e caminhos
+  vindos do cliente.
 
 O usuário local e os agents que ele mesmo delegou são confiáveis dentro da autonomia escolhida (ver
 [Autonomia](../referencia/autonomia.md)); o agent-vision não é uma sandbox contra eles.
@@ -42,8 +45,76 @@ Checagens em `crates/daemon/src/lib.rs` (`guard`), aplicadas a todas as rotas, i
 - **`Origin` numa lista permitida**: uma requisição sem `Origin` (a CLI) passa; com `Origin`, só as
   conhecidas (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). Outra
   origem responde 403. Para adicionar origens, use `AV_ALLOWED_ORIGINS`.
+- **Credencial em toda rota** (ver abaixo), menos `GET /api/health`. Sem ela, `401` com
+  `{"error": "...", "code": "unauthorized"}`.
 
 Não afrouxe essas checagens.
+
+### Token da API
+
+Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
+
+- **Token mestre.** O daemon guarda um token no arquivo `token`, ao lado do banco
+  (`~/.local/share/agent-vision/token` no Linux, ou na pasta de `AV_DB`), com modo `0600`; o arquivo
+  nasce na primeira subida (`crates/daemon/src/token.rs`) e, se alguém afrouxar o modo, volta para
+  `0600` na leitura. O app desktop (pelo comando `daemon_token` do shell) e a CLI `av` (arquivo ou
+  `AV_TOKEN`) mandam o token em `Authorization: Bearer <token>`. Nos WebSockets o navegador não manda
+  cabeçalho: o app pede os subprotocolos `av.v1` e `av.token.<token>` (`Sec-WebSocket-Protocol`), e o
+  daemon responde com `av.v1`. No `pnpm dev` pelo navegador, o proxy do Vite lê o arquivo e põe o
+  cabeçalho, e o token não chega ao JavaScript. A comparação é em tempo constante.
+- **`GET /api/health` é livre**: sem o token, só responde `ok` e a versão; com ele, o resto.
+- **Token por tarefa no MCP.** `/mcp/{task}` só aceita o token daquela tarefa, criado quando o turno
+  abre e descartado quando ele acaba (e no desligamento), só em memória. O mestre é recusado ali, e o
+  token de uma tarefa não abre o MCP de outra nem o resto da API. As CLIs recebem o token pela
+  variável `AV_MCP_TOKEN`, nunca no argv (que qualquer usuário vê no `ps`): o Claude Code expande
+  `${AV_MCP_TOKEN}` no cabeçalho do `--mcp-config`, o Codex lê pela chave `bearer_token_env_var` e a
+  extensão do Oh My Pi lê a variável.
+- **Tokens com escopo** (sistemas externos). O usuário cria pelo mestre (`av token create <nome> --scope
+  ...` ou `POST /api/tokens`) um token `avt_<64 hex>`, que só alcança as rotas dos escopos dele. O valor
+  aparece uma única vez, na criação: o banco guarda só o SHA-256 (tabela `api_tokens`), e o daemon acha
+  o token pelo hash do que o pedido apresenta. `av token revoke` (ou `DELETE /api/tokens/{id}`) apaga a
+  linha, e o token para de valer no pedido seguinte. No máximo 50 tokens. Os escopos e as rotas de
+  cada um estão em [API REST](../referencia/api-rest.md#escopos-dos-tokens).
+- **Troca:** `av token rotate` grava um token novo; o daemon só lê o arquivo ao subir, então o comando
+  recusa com o daemon no ar. Pare o daemon (e o app), troque e suba de novo.
+- **`GET /api/system` não mostra o token.**
+
+### Identidades e o que cada uma alcança
+
+O `guard` resolve quem chama num `Caller` (`crates/daemon/src/scopes.rs`) e põe nas extensões do
+pedido; uma camada por rota (`scopes::enforce`, um `route_layer` que roda depois do roteamento, com o
+padrão da rota) confere o escopo. Para tokens com escopo e plugins vale **negar por padrão**: rota fora
+da tabela de escopos responde `403` com `code: "forbidden"`, e um teste percorre todas as rotas do
+daemon para garantir isso.
+
+| Quem | Credencial | Alcance |
+| ---- | ---------- | ------- |
+| Usuário (app, CLI `av`) | Token mestre | Tudo. |
+| Sistema externo | Token com escopo (`avt_...`) | Só as rotas dos escopos dele e `GET /api/health` (que, sem o mestre, mostra só `ok` e a versão). |
+| Tarefa (a CLI do agent) | Token da tarefa | Só `/mcp/{id daquela tarefa}`. |
+| Plugin | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar, com teto de autonomia nas tarefas (ver [abaixo](#o-que-um-plugin-alcança)). |
+
+- **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava arquivos (terminais,
+  arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
+  editor, configurações do daemon (integrações, webhook, code-index, contas, favoritos, regras de
+  etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões
+  e modelos das CLIs, que abrem processos) e a reindexação das sessões.
+- **`tasks:write` executa código**: a tarefa criada roda a CLI do agent com a autonomia pedida, fora de
+  qualquer sandbox. Um token externo é do usuário e segue as regras normais do envio, sem teto próprio de
+  autonomia.
+- **`meta`**: um token externo grava em qualquer namespace, menos no de um plugin instalado (o namespace
+  de um plugin é o id dele, e vale para todo plugin na pasta, ligado ou não); um plugin só grava no
+  próprio, menos a marca de origem `<id>.by`, que só o daemon grava.
+- **Identidade de plugin dentro do processo**: o `guard` aceita um `Caller::Plugin` que já chega nas
+  extensões do pedido, porque extensões não vêm da rede (o servidor HTTP monta cada pedido com as
+  extensões vazias, e nenhum cabeçalho vira extensão). Qualquer outra identidade já presente é
+  descartada, e a credencial é conferida como sempre.
+
+O que o token protege: outros usuários da máquina, processos sem acesso ao seu `HOME` (um plugin num
+sandbox, por exemplo) e um daemon com `AV_ADDR` fora de loopback, que sem token ficaria aberto a quem
+alcançasse a porta. O que ele **não** protege: um agent com autonomia de escrita, ou qualquer processo
+que roda como você, lê o arquivo `token` e fala com a API como você. Os agents que você delega
+continuam confiáveis dentro da autonomia escolhida.
 
 ### Só pastas que o daemon conhece
 
@@ -67,6 +138,20 @@ Não afrouxe essas checagens.
   editam essas pastas.
 - **code-index**: a resposta do índice não é confiável. O daemon só aceita campos conhecidos, com
   tamanho limitado.
+- **Ferramentas MCP de fora** (code-index e servidores MCP dos presets, `crates/daemon/src/tool_sources.rs`):
+  descrição, instruções e resultado vão para um agent e não são confiáveis. Só passam `name`, `title`,
+  `description` e `inputSchema`; o nome final só `[A-Za-z0-9_-]{1,64}`; descrição até 4.000 caracteres,
+  instruções até 8.000 (marcadas como texto do servidor), `inputSchema` até 32 KiB (acima, a ferramenta
+  sai), até 64 ferramentas por servidor. Nome que colide com o de outra fonte perde (a orquestração vem
+  primeiro). O `tools/call` só atende nome do catálogo daquela tarefa, e o resultado passa de 512 KiB vira
+  erro de ferramenta. Cada resposta HTTP tem teto de 4 MiB, inclusive no SSE.
+- **Work items de uma fonte de plugin** (`crates/daemon/src/plugins/work_items.rs`, regras em
+  `av_core::integrations::untrusted`): o que o plugin devolve vai para a tela e para o prompt. Só os campos
+  conhecidos de um item passam, sem caracteres de controle e com tetos (título 300 caracteres, descrição
+  20.000, comentários os 10 últimos com 4.000 cada, até 50 itens na lista, 20 rótulos, 50 filhos); o
+  provedor é sempre o id do plugin, o link só `https://` (o resto vira vazio), as datas são conferidas, e um
+  item fora do formato é descartado com aviso no log do plugin. O id do item é `[A-Za-z0-9._:#/-]{1,128}`.
+  Cada pedido tem 30 s.
 - **URL de saúde dos serviços**: só host local, conferido de novo antes de cada consulta, sem
   redirecionamento nem proxy.
 - **Links no app desktop**: o comando `open_url` (`app/src-tauri/src/links.rs`) só abre `https://` e,
@@ -74,12 +159,18 @@ Não afrouxe essas checagens.
 
 ### Saídas de rede
 
-O `av-core` não faz rede. O daemon faz requisições HTTP em só três lugares:
+O `av-core` não faz rede. O daemon faz requisições HTTP em só quatro lugares:
 
 - **Webhook** (`crates/daemon/src/webhook.rs`): o POST de fim de tarefa, para a URL que o usuário
   configurou ([Webhook](../guias/integracoes/webhook.md)).
 - **code-index** (`crates/daemon/src/code_index.rs`): o servidor configurado, com o login do
   `code-index login`, que o daemon lê e não guarda.
+- **Servidores MCP dos presets** (`crates/daemon/src/mcp_client.rs`): só quando uma tarefa do preset abre
+  o MCP do daemon. URL `https://`, ou `http://` só em loopback (o token não trafega sem TLS fora da
+  máquina); redirecionamento só para o mesmo esquema, host e porta; servidor em loopback não passa pelo
+  proxy do ambiente. O token sai de uma variável de ambiente do daemon, lida a cada pedido. Uma tarefa
+  enviada sem preset não escolhe variável: senão, quem pode criar tarefas mandaria qualquer variável do
+  daemon para um servidor dele.
 - **Saúde dos serviços** (`crates/daemon/src/service.rs`): só host local, como descrito acima.
 
 GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o login; o daemon roda essas CLIs e
@@ -90,10 +181,96 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
 - **Sessões das CLIs são somente leitura.** O daemon lê as sessões do Claude Code, do Codex e do Oh My
   Pi só dentro dos projetos cadastrados e nunca escreve nessas pastas. A única exceção é o statusline
   do Claude Code, e só quando o usuário pede pelo botão (ver [Statusline](../guias/statusline.md)).
-- **O daemon não guarda tokens.** GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
+- **O daemon não guarda tokens de terceiros.** O único segredo que ele guarda é o próprio token
+  mestre (arquivo `0600`, acima). GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
   login. O token do code-index vem do ambiente ou do arquivo do `code-index login`, nunca é salvo no
   banco, não sai nas respostas da API e não chega à CLI do agent: o daemon repassa as chamadas MCP com
-  o token.
+  o token. Os servidores MCP dos presets guardam só o **nome** da variável de ambiente com o token.
+
+### Sandbox dos plugins
+
+Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md). Código em
+`crates/daemon/src/sandbox/`: bubblewrap (`bwrap`) no Linux e `sandbox-exec` com perfil gerado
+(`deny default`) no macOS. Todo processo de plugin abre por `sandbox::command`, que recusa quando o
+sandbox não está disponível: **sem a ferramenta, ou se o teste real dela falhar, o plugin fica
+bloqueado**, com o motivo. Não há variável nem opção para desligar. O daemon testa uma vez, na
+primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)); a aba
+**Sistema** e a seção **Plugins** mostram a ferramenta e a versão, ou o motivo. No macOS, o perfil do
+`sandbox-exec` só pode ser conferido no CI (job `sandbox-macos`); a constante `MACOS_SANDBOX_VERIFIED` em
+`crates/daemon/src/plugins/host.rs` registra que ele passou e, posta em `false`, volta a bloquear os
+plugins lá. Não existe o caminho contrário, de rodar sem sandbox.
+
+O que o sandbox garante:
+
+- **Arquivos:** a pasta do plugin só para leitura e a pasta `data` dele para leitura e escrita, a
+  única gravável além de um temporário privado (`/tmp` em memória no Linux, um `TMPDIR` próprio no
+  macOS). Nada do seu `HOME`, da pasta de dados do daemon (banco, token) nem dos projetos. O
+  diretório de trabalho e o `HOME` do plugin são a pasta `data`.
+- **Ambiente:** o plugin recebe só as variáveis que o daemon escolhe, mais `PATH`, `HOME` e
+  `TMPDIR`; nenhuma variável do daemon passa (nem tokens que estejam no ambiente dele).
+- **Rede:** sem a permissão de rede, nenhuma conexão sai, nem para `127.0.0.1` (no Linux, o plugin
+  fica num namespace de rede vazio; no macOS, `deny network*`). Assim ele não alcança a API do
+  daemon nem os serviços locais.
+- **Interpretador:** o executável tem de ser do sistema ou da pasta do plugin; um `node` em `~/.nvm`
+  (ou no `/opt/homebrew` do macOS) é recusado com o motivo.
+- **Processos (Linux):** namespaces de usuário, PID, IPC, UTS e cgroup, sem capabilities
+  (`--cap-drop ALL`), sessão própria e `--die-with-parent`. Encerrar o plugin derruba todos os
+  processos dele, inclusive os que rodam em segundo plano ou em outra sessão, e ele morre junto se
+  o daemon morrer. No bwrap 0.8 ou mais novo, o plugin também não cria user namespaces aninhados.
+
+O que ele **não** garante:
+
+- **Sem filtro de syscalls** (seccomp): o plugin fala com o kernel inteiro. Uma falha do kernel ou do
+  bwrap é uma fuga.
+- **Sem limite de CPU, memória, disco ou número de processos**: um plugin pode deixar a máquina lenta
+  ou encher o disco pela pasta `data`.
+- **Com a permissão de rede, a rede é a sua**: o plugin alcança a internet, a rede local e todo
+  serviço em `127.0.0.1`, inclusive a porta do daemon (que pede token) e os serviços dos projetos. Não
+  há lista de domínios.
+- **O sistema fica legível**: `/usr` inteiro e, no Linux, de `/etc` o `ld.so.cache`, o `localtime`
+  e o `alternatives` (com rede, também a configuração de DNS e os certificados públicos). `passwd` e
+  `group` ficam de fora. No macOS, `/usr`, `/bin`, `/sbin` e `/System` são legíveis, e o nome, o
+  tamanho e as datas de qualquer arquivo também (o conteúdo não). Das listagens de pasta fora dessas,
+  só a da raiz `/` é visível: o dyld a lê ao iniciar qualquer processo, e sem ela o processo é
+  abortado antes de começar.
+- **No macOS não há isolamento de PID**: o plugin vê os outros processos, o encerramento é pelo grupo
+  de processos, e um processo que sai do grupo (`setsid`) sobrevive ao fim do plugin (os que ficam
+  no grupo, mesmo em segundo plano, morrem). Também não há `--die-with-parent`: se o daemon morrer
+  sem chamar o encerramento, o plugin pode continuar rodando. O perfil do macOS só roda no CI (job
+  `sandbox-macos`); as máquinas de desenvolvimento são Linux.
+- **No macOS o `sandbox-exec` é uma interface que a Apple marca como obsoleta** e o formato do perfil
+  (SBPL) não é documentado; uma atualização do sistema pode mudar o que ele exige. Se o teste real
+  falhar, os plugins ficam bloqueados com o motivo, em vez de rodarem sem sandbox.
+- **O que o plugin faz pela API** não passa pelo sandbox: tarefas que ele cria rodam agents fora do
+  sandbox, dentro da autonomia aprovada no plugin.
+
+### O que um plugin alcança
+
+O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outras regras
+(`crates/daemon/src/plugins/`; protocolo em [Plugins: manifesto e protocolo](../referencia/plugins.md)):
+
+- **Escopos aprovados, negar por padrão.** O plugin chama a API pelo próprio canal stdio (a ponte repassa
+  ao roteador do daemon com a identidade dele), e só alcança as rotas dos escopos que você aprovou ao
+  ligar. Terminais, arquivos, serviços, configurações, tokens, plugins e sistema ficam de fora para
+  qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+- **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara
+  roda como você, com a autonomia pedida. Por isso o plugin tem um **teto de autonomia**
+  (`max_autonomy`, aprovado junto) que vale no envio, no reenvio, na mensagem que continua uma tarefa, no
+  modelo e na sessão continuada, inclusive para tarefas acima do teto que não são dele; e só cria ou
+  continua tarefas **dentro de projetos cadastrados**. Com `full`, o agent roda sem sandbox nem
+  aprovações: aprovar `full` num plugin é dar a ele o que um agent `full` faz.
+- **Age sobre qualquer tarefa do escopo.** Não há posse: com `tasks:write` ele cancela ou anota qualquer
+  tarefa, com `tasks:delete` apaga qualquer uma. As tarefas que ele cria ou reenvia levam `meta`
+  `<id>.by = "plugin"`, para você saber a origem.
+- **Ferramentas para agents** só chegam às tarefas cujo preset lista o plugin, e o que elas devolvem é
+  conteúdo não confiável (acima).
+- **Fonte de work items** (`contributes.work_items`): o daemon pergunta ao plugin, e a resposta é conteúdo
+  não confiável (acima). A contribuição não dá acesso a outras fontes: para ler ou mudar itens do GitHub,
+  do Azure DevOps ou de outro plugin, ele precisa dos escopos `work_items:*` na ponte, como qualquer rota.
+- **Mudou o manifesto, para.** Um manifesto que passa a pedir outra coisa (`command`, rede, escopos,
+  autonomia) volta a pedir aprovação, e o processo é encerrado na hora.
+- **Log fora do alcance dele.** O log do plugin fica em `plugin-logs/` ao lado do banco, fora da pasta
+  `data`: ele não apaga nem reescreve o que registrou.
 
 ### Entre agents
 

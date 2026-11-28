@@ -24,8 +24,10 @@ ausente, salvo quando a tabela diz outra coisa.
 | -------- | ------ | --------- | -------------- |
 | `AV_ADDR` | `127.0.0.1:7317` | Endereço do daemon. A CLI `av` também lê (`--addr`). Na porta 0, o sistema escolhe a porta. Fora de loopback, a checagem de `Host` é desligada (ver [Segurança](../conceitos/seguranca.md)). | sim (endereço) |
 | `AV_DB` | `~/.local/share/agent-vision/agent-vision.db` no Linux (`dirs::data_dir()/agent-vision/agent-vision.db`; no macOS, `~/Library/Application Support`) | Caminho do banco SQLite. | sim |
+| `AV_TOKEN` | vazio (lê o arquivo `token` ao lado do banco) | Token mestre que a CLI `av` manda ao daemon. Sem a variável, a CLI lê o arquivo `token` da pasta de `AV_DB` (ou da padrão), que o daemon cria na primeira subida com modo `0600`. O daemon não lê a variável: o token dele é sempre o do arquivo (ver [Segurança](../conceitos/seguranca.md#token-da-api)). | não (o token nunca aparece) |
 | `AV_ALLOWED_ORIGINS` | vazio | Origens extras aceitas no cabeçalho `Origin`, separadas por vírgula. Somam-se às padrão (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). | não |
 | `AV_WORKTREES` | pasta `worktrees` ao lado do banco | Onde ficam as worktrees das tarefas isoladas. | sim |
+| `AV_PLUGINS_DIR` | `plugins` ao lado do banco | Pasta dos plugins, uma subpasta por plugin (ver [Plugins](../guias/plugins.md)). | sim |
 | `AV_LIMITS_DIR` | `limits` ao lado do banco | Onde o statusline do Claude Code deixa os limites de cada conta, em `claude_code/<conta>.json` (ver [Statusline](../guias/statusline.md)). | sim |
 
 ### Orquestração, fila e custos
@@ -56,7 +58,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
-| `AV_SERVICE_STOP_SECS` | `10` | Segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`service_stop_secs` de `GET /api/system`). O app desktop espera esse tempo mais 5 s ao fechar o daemon embutido. | sim |
+| `AV_SERVICE_STOP_SECS` | `10` | Segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`service_stop_secs` de `GET /api/system`). O app desktop espera esse tempo mais 8 s ao fechar o daemon embutido. | sim |
 | `AV_SERVICE_HEALTH_SECS` | `5` | Segundos entre consultas à `health_url` de um serviço rodando; mínimo 1 (`0` vale o padrão) (`service_health_secs` de `GET /api/system`). | sim |
 | `AV_JDK_DIRS` | vazio | Pastas extras, separadas por `:`, onde as sugestões de serviço procuram JDKs; cada uma pode ser um JDK ou uma pasta de JDKs. Somam-se a `/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `~/.local/share/*` e afins (`jdk_dirs` de `GET /api/system`). | sim |
 
@@ -71,6 +73,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | `AV_AZ_BIN` | `az` no PATH | Integração com o Azure DevOps. | sim (Ferramentas das integrações) |
 | `AV_GITHUB_STATUS_SECS` | `180` | Validade do cache remoto do estado do GitHub, em segundos (`limits.github_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)**) |
 | `AV_EDITOR` | `code` | Programa e argumentos do **Abrir no editor** (ex.: `zed`, `code -n`, `idea`). | sim |
+| `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins). Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, ao subir; instalar depois pede reiniciar (`bwrap_bin` e `plugin_sandbox` de `GET /api/system`). | sim (e o estado do sandbox também na seção **Plugins**) |
 
 ### Passada pelo daemon aos agents
 
@@ -78,11 +81,22 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | -------- | --------- |
 | `AV_MCP_URL` | Não é lida pelo daemon: ele a define no ambiente do Oh My Pi com o endpoint MCP da tarefa, e a extensão de orquestração (`omp_extension.ts`) repassa as chamadas para lá. Ver [MCP](mcp.md). |
 
+### Passada pelo daemon aos plugins
+
+O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HOME` (a pasta `data` dele),
+`TMPDIR` e estas (ver [Plugins: manifesto e protocolo](plugins.md#o-processo)).
+
+| Variável | Descrição |
+| -------- | --------- |
+| `AV_PLUGIN_ID` | O `id` do plugin. |
+| `AV_PLUGIN_API` | A versão do protocolo entre daemon e plugin (`1`). |
+
 ### Só de teste
 
 | Variável | Descrição |
 | -------- | --------- |
 | `AV_REAL_PROJECT` | Usada só num teste do core (`service_profiles/java.rs`) que confere a detecção de serviços num projeto real, só lendo: `AV_REAL_PROJECT=/caminho cargo test -p av-core ...`. Sem ela, o teste não faz nada. |
+| `AV_REQUIRE_SANDBOX` | Lida só nos testes do sandbox e do hospedeiro de plugins (`cargo test -p av-daemon sandbox`, `cargo test -p av-daemon plugins`, ver [Desenvolvimento](../contribuir/desenvolvimento.md)). Com `1`, um sandbox indisponível (ou o plugin de exemplo não compilado) faz os testes falharem em vez de pular; o CI usa. |
 
 ## Outras variáveis
 
@@ -101,7 +115,7 @@ No Linux, o app desktop também define `__NV_DISABLE_EXPLICIT_SYNC=1` (driver NV
 ## O que aparece na aba Sistema
 
 Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
-`AV_MCP_URL` e `AV_REAL_PROJECT`, que não configuram o daemon). As CLIs de agents aparecem pelo
+`AV_MCP_URL`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
 caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
 (`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
 ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver

@@ -8,11 +8,13 @@ Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma
 
 - Claude Code e Codex recebem as ferramentas pelo servidor MCP do daemon em `/mcp/{id da tarefa}`.
 - O Oh My Pi recebe as mesmas ferramentas por uma extensão, com o prefixo `av_` (`av_delegate`, `av_wait`...), que repassa cada chamada ao mesmo endpoint (variável `AV_MCP_URL`).
+- Cada turno recebe um token só daquela tarefa, na variável `AV_MCP_TOKEN` (nunca no argv), que a CLI manda em `Authorization: Bearer`. O servidor recusa com `401` outro token, inclusive o mestre, e o de um turno que já acabou; ver [Segurança](../conceitos/seguranca.md).
 - O mesmo servidor MCP também pode expor as ferramentas do code-index, quando o preset liga o acesso e a integração está configurada. Elas vêm do servidor do code-index e não são listadas aqui; veja [code-index](../guias/integracoes/code-index.md).
+- E as dos servidores MCP HTTP do preset, com o nome `<servidor>__<ferramenta>`; veja [Presets](../guias/presets-e-modelos.md#servidores-mcp). O Oh My Pi não recebe as do code-index nem as dos servidores do preset: a extensão dele só conhece as desta página.
 
 Orientação que o servidor entrega à CLI junto com as ferramentas:
 
-> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent ou com paralelismo; cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
+> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `delegate` com `notify` para encerrar o seu turno e ser acordado com o resultado em vez de esperar, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent ou com paralelismo; cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
 
 ## Ferramentas
 
@@ -45,6 +47,7 @@ Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo
 | `effort` | string | não | Esforço de raciocínio (low, medium, high...). |
 | `autonomy` | string | não | read-only, edit ou full. Padrão: a do preset ou a sua. |
 | `isolated` | boolean | não | Rodar numa worktree própria. Padrão: sim quando a subtarefa pode escrever e a pasta é um repositório git. |
+| `notify` | boolean | não | Avisar você quando a subtarefa terminar, em vez de você esperar com `wait`: encerre o seu turno e o agent-vision abre um turno novo em você com o resultado. Com várias subtarefas com `notify`, o aviso vem uma vez só, quando todas terminarem. Se você ler o fim dela antes com `wait` ou `result`, o aviso não vem. |
 
 ### `wait`
 
@@ -71,6 +74,7 @@ Manda uma nova instrução para uma subtarefa parada, que continua a mesma conve
 |---|---|---|---|
 | `id` | string | sim | Id da subtarefa (ou o começo dele). |
 | `message` | string | sim | A instrução. |
+| `notify` | boolean | não | Avisar você quando a subtarefa terminar, em vez de você esperar com `wait`: encerre o seu turno e o agent-vision abre um turno novo em você com o resultado. Com várias subtarefas com `notify`, o aviso vem uma vez só, quando todas terminarem. Se você ler o fim dela antes com `wait` ou `result`, o aviso não vem. |
 
 ### `cancel`
 

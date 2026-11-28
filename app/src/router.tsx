@@ -21,7 +21,7 @@ import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
-import { SettingsDialog } from "@/components/SettingsDialog";
+import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
@@ -93,17 +93,15 @@ function ScreenLoading() {
 function AppShell() {
   const { t } = useTranslation();
   const [settings, setSettings] = useState(loadUserSettings);
-  const [preview, setPreview] = useState<UserSettings | null>(null);
-  const appearance = preview ?? settings;
-  const updateSettings = useCallback(
-    (patch: Partial<UserSettings>) => {
-      const next = { ...settings, ...patch };
+  // Funcional: duas mudanças no mesmo instante (um controle que grava dois campos) não se perdem.
+  const updateSettings = useCallback((patch: Partial<UserSettings>) => {
+    setSettings((current) => {
+      const next = { ...current, ...patch };
       saveUserSettings(next);
-      setSettings(next);
-    },
-    [settings],
-  );
-  useLayoutEffect(() => applyAppearance(document.documentElement, appearance), [appearance]);
+      return next;
+    });
+  }, []);
+  useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
   useLayoutEffect(() => {
     const update = () => applyLanguage(settings.language);
     update();
@@ -200,10 +198,7 @@ function AppShell() {
           </Button>
           <DndButton />
           <CommandPalette />
-          <SettingsDialog settings={settings} onPreview={setPreview} onSave={(next) => {
-            saveUserSettings(next);
-            setSettings(next);
-          }} />
+          <SettingsDialog settings={settings} onChange={updateSettings} />
           <PresetsDialog disabled={connection !== "online"} defaults={settings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
         </div>
@@ -223,18 +218,18 @@ function AppShell() {
       )}
 
       <main className="flex min-h-0 flex-1">
-        <UserSettingsContext value={appearance}>
+        <UserSettingsContext value={settings}>
         <UpdateUserSettingsContext value={updateSettings}>
         <TaskWorkspaceProvider>
           <Workbench
             available={settings.helpBot ? ["projects", "console", "services", "workItems", "help"] : ["projects", "console", "services", "workItems"]}
-            stripes={appearance.toolWindowStripes}
+            stripes={settings.toolWindowStripes}
             contents={{
               projects: (
                 <ProjectSidebar
                   disabled={connection !== "online"}
-                  indicator={appearance.activityIndicator}
-                  sessionActivity={appearance.sessionActivity}
+                  indicator={settings.activityIndicator}
+                  sessionActivity={settings.sessionActivity}
                 />
               ),
               console: <Suspense fallback={null}><BottomPanel /></Suspense>,

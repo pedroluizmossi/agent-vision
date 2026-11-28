@@ -36,7 +36,7 @@ export function StopAllButton({ project, active }: { project?: { id: string; nam
         </AlertDialogTrigger>
       )}
       <AlertDialogBackdrop />
-      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+      <AlertDialogContent className="modal-confirm">
         <div className="space-y-1">
           <AlertDialogTitle className="text-lg font-semibold">
             {project ? t("stopAll.titleProject", { name: project.name }) : t("stopAll.title")}

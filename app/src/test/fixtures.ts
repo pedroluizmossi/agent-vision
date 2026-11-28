@@ -31,6 +31,8 @@ export const workItemDefaults = {
 /** Campos de `IntegrationInfo` que a maioria dos testes não usa. */
 export const integrationInfoDefaults = {
   sprint: false,
+  /** Nome da fonte; as embutidas mostram o traduzido, então o valor só importa numa fonte de plugin. */
+  name: "",
 } satisfies Partial<IntegrationInfo>;
 
 /** Campos de `UsageRow` que a maioria dos testes não usa. */

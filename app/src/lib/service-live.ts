@@ -132,7 +132,7 @@ export function useServiceTail(service: Pick<Service, "id" | "started_at">, patt
       tail = EMPTY_TAIL;
       const decoder = new TextDecoder();
       let first = true;
-      const ws = new WebSocket(api.serviceWsUrl(id));
+      const ws = new WebSocket(api.serviceWsUrl(id), api.wsProtocols());
       ws.binaryType = "arraybuffer";
       socket = ws;
       ws.onmessage = (event: MessageEvent) => {

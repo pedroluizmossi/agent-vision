@@ -29,9 +29,20 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # Sandbox dos plugins (`crates/daemon/src/sandbox/`): bubblewrap, com user namespaces sem
+      # privilégio liberados (o AppArmor do Ubuntu 24.04 bloqueia por padrão; sem o sysctl, segue).
+      - name: Bubblewrap para os testes do sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --version
       # `default-members` deixa o crate Tauri de fora; ele tem um job próprio.
       - run: cargo clippy --locked --all-targets
+      # Com `AV_REQUIRE_SANDBOX=1`, os testes do sandbox falham em vez de pular sem o bwrap.
       - run: cargo test --locked
+        env:
+          AV_REQUIRE_SANDBOX: "1"
       # O `cargo test` regrava `app/src/bindings/` (tipos do TypeScript gerados pelo ts-rs). Se mudou,
       # alguém alterou um tipo Rust sem rodar os testes e commitar o arquivo gerado.
       - name: Tipos do TypeScript em dia
@@ -44,6 +55,48 @@ jobs:
         run: |
           git status --porcelain docs/referencia/cli.md docs/referencia/mcp.md
           test -z "$(git status --porcelain docs/referencia/cli.md docs/referencia/mcp.md)"
+
+  # O perfil do `sandbox-exec` só pode ser testado num macOS de verdade: as máquinas de
+  # desenvolvimento são Linux. Uma negação que faltar no perfil aborta o processo antes do `main`
+  # (SIGABRT, sem stderr); o motivo aparece em `sudo log show --last 5m --predicate
+  # 'eventMessage CONTAINS "Sandbox:"' --style compact`.
+  sandbox-macos:
+    name: Sandbox (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: sandbox-macos
+      # Confere os `cfg` de macOS do core e do daemon (o job de Linux não compila esse código).
+      - run: cargo clippy --locked -p av-core -p av-daemon --all-targets
+      - run: cargo test --locked -p av-daemon sandbox
+        env:
+          AV_REQUIRE_SANDBOX: "1"
+      # Os plugins rodando de verdade dentro do `sandbox-exec` (o exemplo `plugin_exemplo`): é isto que
+      # sustenta `MACOS_SANDBOX_VERIFIED` em `crates/daemon/src/plugins/host.rs`.
+      - run: |
+          cargo build --locked -p av-daemon --example plugin_exemplo
+          find target -name 'plugin_exemplo*' -type f -not -name '*.d' -not -name '*.rmeta' | head -20
+          cargo test --locked -p av-daemon plugins::
+        env:
+          AV_REQUIRE_SANDBOX: "1"
+      # Só o módulo `process` (`terminate`, usado pelo `sandbox::stop`); o filtro sem `::` pegaria
+      # também testes de outros módulos com "processo" no nome.
+      - run: "cargo test --locked -p av-core process::"
+        env:
+          AV_REQUIRE_SANDBOX: "1"
+      # A trava do banco (`store::`) e os testes de integração do core com banco em arquivo: um deles
+      # solta o banco e o reabre enquanto o processo cria filhos.
+      - run: "cargo test --locked -p av-core store::"
+        env:
+          AV_REQUIRE_SANDBOX: "1"
+      - run: cargo test --locked -p av-core --test manager -- desligar_encerra_as_clis varias_tarefas_gravam
+        env:
+          AV_REQUIRE_SANDBOX: "1"
 
   app:
     name: App (typecheck, testes, build)

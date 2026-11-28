@@ -383,6 +383,26 @@
     background-color: var(--av-glass-overlay);
   }
 
+  /* Command dentro de um modal (a paleta): o modal já é a caixa, então o Command ocupa o modal inteiro,
+     sem borda, fundo ou vidro próprios, e a lista cresce até a altura do modal em vez dos 18rem do
+     ui-sdk. Depois das regras do vidro, com a mesma especificidade, para vencê-las. */
+  :root [data-slot="dialog-content"] > [data-slot="command"] {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+
+    & [data-slot="command-list"] {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+    }
+  }
+
   /* Relevo do Vidro 3D. Na camada components, então um shadow-none (botões fantasma) ou shadow-* do
      Tailwind continua valendo. */
   :root[data-av-preset="glass3d"] :is([data-slot="button"], [data-slot="select-trigger"]) {
@@ -655,6 +675,14 @@ pre code {
 [data-series="5"] { --series: var(--series-5); }
 [data-series="6"] { --series: var(--series-6); }
 @utility bg-series { background-color: var(--series); }
+
+/* Larguras dos modais (DialogContent/AlertDialogContent), ver "Modais" no DESIGN.md. O ui-sdk já dá a
+   coluna flex com gap, a altura máxima e a rolagem; o modal só escolhe o tamanho. */
+@utility modal-confirm { width: min(28rem, calc(100vw - 2rem)); }
+@utility modal-sm { width: min(36rem, calc(100vw - 2rem)); }
+@utility modal-md { width: min(44rem, calc(100vw - 2rem)); }
+@utility modal-lg { width: min(60rem, calc(100vw - 2rem)); }
+@utility modal-xl { width: min(84rem, calc(100vw - 2rem)); }
 
 /* Terminal com efeito (lib/terminal-shader.ts): a caixa e as camadas do xterm ficam sem fundo, porque
    quem pinta é o shader; o que ele deixar transparente (os cantos curvos do CRT) mostra o painel, e não

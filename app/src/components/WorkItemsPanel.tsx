@@ -3,7 +3,16 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@ui-sdk/react/alert-dialog";
 import { Input } from "@ui-sdk/react/input";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import {
   SegmentedControl,
   SegmentedControlIndicator,
@@ -15,6 +24,8 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import {
   ArrowLeftIcon,
   CalendarRangeIcon,
+  CheckIcon,
+  ChevronDownIcon,
   ClipboardListIcon,
   ExternalLinkIcon,
   MinusIcon,
@@ -22,19 +33,19 @@ import {
   SendIcon,
   UserIcon,
 } from "lucide-react";
-import type { IntegrationProvider, WorkItem, WorkItemRelative } from "@/api";
+import type { IntegrationProvider, WorkItem, WorkItemRelative, WorkItemState } from "@/api";
 import { useProjectWorkItems } from "@/hooks/use-project-work-items";
-import { INTEGRATION_BRAND } from "@/lib/brands";
 import { runCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
-import { useProjects, useRefreshWorkItems, workItemQuery } from "@/lib/daemon";
+import { useProjects, useRefreshWorkItems, useSetWorkItemState, useWorkItemStates, workItemQuery } from "@/lib/daemon";
 import { dateTime } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { toolWindows } from "@/lib/tool-windows";
+import { closesItem, itemNumber, sourceBrand, sourceName } from "@/lib/work-item-sources";
 import {
   groupWorkItems,
   onWorkItemSelected,
-  takePendingWorkItem,
+  peekPendingWorkItem,
   useWorkItemsView,
   type SourceTasksSummary,
 } from "@/lib/work-items";
@@ -71,8 +82,9 @@ export function WorkItemsPanel() {
   const { sources, source, provider, filters, ready, items, list, summaries } = useProjectWorkItems(projectId, view, q);
   const refresh = useRefreshWorkItems();
 
-  // O board ao lado do quadro abre um item aqui; fechada, a janela lê a escolha ao montar.
-  const [selected, setSelected] = useState<string | null>(() => takePendingWorkItem()?.id ?? null);
+  // O board ao lado do quadro abre um item aqui; fechada, a janela lê a escolha ao montar (só olha no
+  // render, que pode ser refeito; consome no efeito).
+  const [selected, setSelected] = useState<string | null>(() => peekPendingWorkItem()?.id ?? null);
   useEffect(() => onWorkItemSelected((selection) => setSelected(selection.id)), []);
   const qc = useQueryClient();
   const [delegating, setDelegating] = useState<string | null>(null);
@@ -91,7 +103,7 @@ export function WorkItemsPanel() {
   return (
     <section
       aria-label={t("workItems.title")}
-      data-brand={source && INTEGRATION_BRAND[source.provider]}
+      data-brand={source && sourceBrand(source.provider)}
       className="bg-bg flex h-full min-h-0 flex-col"
     >
       <header className="border-line flex min-w-0 items-center gap-1 border-b px-2 py-1">
@@ -151,7 +163,7 @@ export function WorkItemsPanel() {
                 aria-label={t("workItems.source")}
                 value={provider}
                 onValueChange={(next) => {
-                  if (next !== "github" && next !== "azure_devops") return;
+                  if (typeof next !== "string") return;
                   update({ provider: next });
                   setSelected(null);
                 }}
@@ -160,7 +172,7 @@ export function WorkItemsPanel() {
                 <SegmentedControlIndicator />
                 {sources.data!.map((s) => (
                   <SegmentedControlItem key={s.provider} value={s.provider}>
-                    {t(`workItems.provider.${s.provider}`)}
+                    {sourceName(t, s.provider, s)}
                   </SegmentedControlItem>
                 ))}
               </SegmentedControl>
@@ -337,15 +349,18 @@ function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }
               <Button className="bg-primary text-primary-fg border-primary h-auto px-2.5 py-1 text-sm" onClick={() => delegateWorkItem(projectId, data)}>
                 <SendIcon aria-hidden className="size-3.5" /> {t("workItems.delegate")}
               </Button>
-              <Button className="h-auto px-2.5 py-1 text-sm" onClick={() => open(data.url, t("workItems.openError"))}>
-                <ExternalLinkIcon aria-hidden className="size-3.5" /> {t("workItems.openInBrowser")}
-              </Button>
+              {data.url && (
+                <Button className="h-auto px-2.5 py-1 text-sm" onClick={() => open(data.url, t("workItems.openError"))}>
+                  <ExternalLinkIcon aria-hidden className="size-3.5" /> {t("workItems.openInBrowser")}
+                </Button>
+              )}
+              <StateMenu projectId={projectId} provider={provider} item={data} />
             </div>
           </header>
 
           {data.parent && (
             <Section title={t("workItems.parent")}>
-              <RelativeButton relative={data.parent} onOpen={onOpenItem} />
+              <RelativeButton provider={provider} relative={data.parent} onOpen={onOpenItem} />
             </Section>
           )}
 
@@ -359,7 +374,7 @@ function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }
             <Section title={t("workItems.children")} count={data.children.length}>
               <ul className="flex flex-col">
                 {data.children.map((child) => (
-                  <li key={child.id}><RelativeButton relative={child} onOpen={onOpenItem} /></li>
+                  <li key={child.id}><RelativeButton provider={provider} relative={child} onOpen={onOpenItem} /></li>
                 ))}
               </ul>
             </Section>
@@ -408,6 +423,82 @@ function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }
   );
 }
 
+/**
+ * Muda o estado do item na origem: os estados vêm do daemon quando o menu abre (o atual marcado e
+ * desabilitado); ir para um estado que fecha o item pede confirmação. O erro do daemon vira um aviso.
+ */
+function StateMenu({ projectId, provider, item }: { projectId: string; provider: IntegrationProvider; item: WorkItem }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState<WorkItemState | null>(null);
+  const states = useWorkItemStates(projectId, provider, item.id, open);
+  const change = useSetWorkItemState();
+  const apply = (state: WorkItemState) =>
+    change.mutate(
+      { projectId, provider, id: item.id, state: state.id },
+      {
+        onSuccess: () => toast.success(t("workItems.state.changed", { state: state.label })),
+        onError: (e) => toast.error(t("workItems.state.error"), { description: e.message }),
+      },
+    );
+  const choose = (state: WorkItemState) => {
+    if (state.current) return;
+    if (closesItem(provider, state)) setConfirming(state);
+    else apply(state);
+  };
+  const list = states.data ?? [];
+  return (
+    <>
+      <Menu open={open} onOpenChange={setOpen}>
+        <MenuTrigger
+          disabled={change.isPending}
+          aria-label={t("workItems.state.change", { state: item.state ?? "" })}
+          className="h-auto px-2.5 py-1 text-sm"
+        >
+          {change.isPending ? t("workItems.state.changing") : t("workItems.state.button")}
+          <ChevronDownIcon aria-hidden className="size-3.5" />
+        </MenuTrigger>
+        <MenuContent>
+          {states.isError ? (
+            <p role="alert" className="text-failed max-w-64 px-2 py-1.5 text-sm">{states.error.message}</p>
+          ) : states.isPending ? (
+            <p role="status" className="text-muted-fg px-2 py-1.5 text-sm">{t("workItems.state.loading")}</p>
+          ) : list.length === 0 ? (
+            <p className="text-muted-fg px-2 py-1.5 text-sm">{t("workItems.state.none")}</p>
+          ) : (
+            list.map((state) => (
+              <MenuItem key={state.id} disabled={state.current} onSelect={() => choose(state)}>
+                <CheckIcon aria-hidden className={cx("size-3.5", !state.current && "invisible")} />
+                {state.label}
+                {state.current && <span className="sr-only"> ({t("workItems.state.current")})</span>}
+              </MenuItem>
+            ))
+          )}
+        </MenuContent>
+      </Menu>
+      <AlertDialog open={confirming !== null} onOpenChange={(next) => !next && setConfirming(null)}>
+        <AlertDialogBackdrop />
+        <AlertDialogContent className="modal-confirm">
+          <div className="space-y-1">
+            <AlertDialogTitle className="text-lg font-semibold">
+              {t("workItems.state.confirmTitle", { state: confirming?.label ?? "" })}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-muted-fg text-sm">
+              {t("workItems.state.confirmDescription", { title: item.title })}
+            </AlertDialogDescription>
+          </div>
+          <div className="flex justify-end gap-2">
+            <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
+            <AlertDialogClose value="confirm" onClick={() => confirming && apply(confirming)}>
+              {t("workItems.state.confirm", { state: confirming?.label ?? "" })}
+            </AlertDialogClose>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
 function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-1.5">
@@ -420,7 +511,11 @@ function Section({ title, count, children }: { title: string; count?: number; ch
   );
 }
 
-function RelativeButton({ relative, onOpen }: { relative: WorkItemRelative; onOpen: (id: string) => void }) {
+function RelativeButton({ provider, relative, onOpen }: {
+  provider: IntegrationProvider;
+  relative: WorkItemRelative;
+  onOpen: (id: string) => void;
+}) {
   return (
     <button
       type="button"
@@ -428,7 +523,7 @@ function RelativeButton({ relative, onOpen }: { relative: WorkItemRelative; onOp
       className="hover:bg-muted/60 flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-start text-sm"
     >
       <span className="text-muted-fg shrink-0 text-xs tabular-nums">
-        {relative.kind ? `${relative.kind} ${relative.id}` : `#${relative.id}`}
+        {itemNumber(provider, relative.id, relative.kind)}
       </span>
       <span className="min-w-0 flex-1 truncate">{relative.title}</span>
       {relative.state && <span className="text-muted-fg shrink-0 text-xs">{relative.state}</span>}

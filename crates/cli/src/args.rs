@@ -106,6 +106,20 @@ pub fn find_project<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str
     }
 }
 
+/// Acha o token com escopo pelo id inteiro ou por um prefixo único dele.
+pub fn find_api_token<'a>(tokens: &'a [av_core::store::ApiToken], query: &str) -> anyhow::Result<&'a av_core::store::ApiToken> {
+    let query = query.trim().to_lowercase();
+    let found: Vec<&av_core::store::ApiToken> = tokens
+        .iter()
+        .filter(|t| !query.is_empty() && (t.id.to_string().starts_with(&query) || t.id.simple().to_string().starts_with(&query)))
+        .collect();
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => anyhow::bail!("nenhum token com id começando por `{query}` (veja `av token list`)"),
+        _ => anyhow::bail!("`{query}` casa com mais de um token; use mais letras do id"),
+    }
+}
+
 /// Tipos de evento que `av logs --only` aceita.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventFilter {
@@ -221,6 +235,24 @@ pub fn template_values(prompt: &str, vars: &[(String, String)]) -> anyhow::Resul
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn token_pelo_id_ou_prefixo_unico() {
+        let token = |id: &str| av_core::store::ApiToken {
+            id: id.parse().unwrap(),
+            name: "t".into(),
+            scopes: vec!["tasks:read".into()],
+            created_at: chrono::Utc::now(),
+            last_used_at: None,
+        };
+        let tokens = [token("abcdef12-0000-0000-0000-000000000000"), token("abd00000-0000-0000-0000-000000000000")];
+        assert_eq!(super::find_api_token(&tokens, "abcd").unwrap().id, tokens[0].id);
+        assert_eq!(super::find_api_token(&tokens, "ABD").unwrap().id, tokens[1].id);
+        assert_eq!(super::find_api_token(&tokens, "abd00000-0000-0000-0000-000000000000").unwrap().id, tokens[1].id);
+        assert!(super::find_api_token(&tokens, "ab").is_err(), "ambíguo");
+        assert!(super::find_api_token(&tokens, "ff").is_err());
+        assert!(super::find_api_token(&tokens, "").is_err());
+    }
 
     #[test]
     fn var_separa_nome_e_valor_no_primeiro_igual() {
@@ -400,6 +432,8 @@ mod tests {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
             account: None,
         };
         let specs = also_specs(&base, &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp, AgentKind::Codex]);

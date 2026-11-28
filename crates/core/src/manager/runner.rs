@@ -5,17 +5,22 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use chrono::Utc;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
-use tokio::sync::oneshot;
+use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use crate::adapters::{self, ParseState, Turn};
+use crate::process::{CappedLines, Line};
 use crate::model::{AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason, WorktreeState};
 
 use super::Manager;
+use crate::store::off_runtime;
 
 /// Executa um turno de uma tarefa, do início ao fim.
+///
+/// Roda numa task do runtime assíncrono e o SQLite é síncrono: toda leitura e gravação daqui passa
+/// por [`off_runtime`], para um agent tagarela não segurar as threads que atendem os outros.
 struct Runner {
     mgr: Manager,
     task: Task,
@@ -32,6 +37,39 @@ struct Runner {
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
 const EVENT_BATCH: usize = 64;
 
+/// Maior linha que o `Runner` guarda da saída de uma CLI. O que passa disso é lido e descartado, sem
+/// ficar na memória; nenhum evento legítimo chega perto (uma imagem em base64 fica em poucos MB).
+const MAX_LINE_BYTES: usize = 32 << 20;
+
+/// Prazo entre o `SIGTERM` e o `SIGKILL` ao encerrar a CLI.
+const TERMINATE_GRACE: Duration = Duration::from_secs(5);
+
+/// Espera o barramento dizer que a tarefa `id` mudou (ou sumiu). Os eventos das outras tarefas passam
+/// direto: quem espera não relê o banco a cada linha que um agent qualquer escreve.
+async fn task_changed(bus: &mut broadcast::Receiver<BusMessage>, id: Uuid) {
+    loop {
+        match bus.recv().await {
+            Ok(BusMessage::TaskUpdated(task)) if task.id == id => return,
+            Ok(BusMessage::TaskDeleted(deleted)) if deleted == id => return,
+            Ok(_) => {}
+            // Ficou para trás: pode ter perdido a mudança, quem chamou confere de novo.
+            Err(broadcast::error::RecvError::Lagged(_)) => return,
+            Err(broadcast::error::RecvError::Closed) => std::future::pending::<()>().await,
+        }
+    }
+}
+
+/// Espera os projetos mudarem (pausar e retomar passam por aqui).
+async fn projects_changed(bus: &mut broadcast::Receiver<BusMessage>) {
+    loop {
+        match bus.recv().await {
+            Ok(BusMessage::ProjectsChanged) | Err(broadcast::error::RecvError::Lagged(_)) => return,
+            Ok(_) => {}
+            Err(broadcast::error::RecvError::Closed) => std::future::pending::<()>().await,
+        }
+    }
+}
+
 /// O resultado do future se ele já estiver pronto, sem esperar.
 async fn ready_now<F: std::future::Future>(fut: F) -> Option<F::Output> {
     let mut fut = std::pin::pin!(fut);
@@ -43,10 +81,10 @@ async fn ready_now<F: std::future::Future>(fut: F) -> Option<F::Output> {
 }
 
 impl Manager {
-    pub(super) fn start(&self, task: Task, program: PathBuf, mut turn: Turn, seq: u64) -> anyhow::Result<Task> {
+    pub(super) fn start(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
         turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0));
-        self.inner.store.save_task(&task)?;
+        self.inner.store.save_task_state(&mut task)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
         let (cancel_tx, cancel_rx) = oneshot::channel();
@@ -72,7 +110,28 @@ impl Manager {
 }
 
 impl Runner {
-    async fn run(mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
+    /// O turno inteiro e, quando ele acaba, os avisos de fim de subtarefa: para o pai desta tarefa
+    /// (ela terminou) e para ela mesma (parou, e alguma subtarefa dela pode já ter terminado).
+    async fn run(mut self, program: PathBuf, cancel: oneshot::Receiver<()>) {
+        self.turn(program, cancel).await;
+        // Qualquer que seja o fim do turno (concluído, cancelado, desligamento), a CLI não está mais
+        // aberta e o token do MCP desta tarefa deixa de valer.
+        if let Some(o) = &self.turn.orchestration {
+            self.mgr.drop_task_token(self.task.id, &o.token);
+        }
+        if self.mgr.stopping() || !self.task.status.is_terminal() {
+            return;
+        }
+        let (mgr, id, parent) = (&self.mgr, self.task.id, self.task.parent_id);
+        off_runtime(|| {
+            if let Some(parent) = parent {
+                mgr.deliver_notices(parent);
+            }
+            mgr.deliver_notices(id);
+        });
+    }
+
+    async fn turn(&mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
         let id = self.task.id;
         // Agendada: espera o horário (relendo o relógio a cada minuto, por causa de suspensões).
         if let Some(at) = self.task.spec.start_at.filter(|at| *at > Utc::now()) {
@@ -117,7 +176,7 @@ impl Runner {
             let mut bus = self.mgr.subscribe();
             while self.mgr.paused_for(&self.task) && !self.forced() {
                 tokio::select! {
-                    _ = bus.recv() => {}
+                    _ = projects_changed(&mut bus) => {}
                     _ = self.mgr.inner.force_wake.notified() => {}
                     _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                     _ = &mut cancel => {
@@ -171,6 +230,13 @@ impl Runner {
         self.task.failure = None;
         self.mgr.inner.activity.lock().unwrap().insert(id, Utc::now());
         let outcome = self.execute(program, &mut cancel).await;
+        self.mgr.inner.children.lock().unwrap().remove(&id);
+        // O daemon está desligando e matou a CLI: a tarefa fica `running` no banco, e a próxima
+        // subida a marca como interrompida (em vez de falha comum, revisão ou nova tentativa).
+        if self.mgr.stopping() {
+            self.flush_events();
+            return;
+        }
         self.mgr.inner.running.lock().unwrap().remove(&id);
         self.mgr.inner.activity.lock().unwrap().remove(&id);
         self.finish_turn().await;
@@ -292,7 +358,7 @@ impl Runner {
             if self.forced() {
                 return Ok(());
             }
-            match self.mgr.inner.store.get_task(dep) {
+            match off_runtime(|| self.mgr.inner.store.get_task(dep)) {
                 Ok(Some(task)) => match task.status {
                     TaskStatus::Completed => return Ok(()),
                     TaskStatus::Failed | TaskStatus::Cancelled => {
@@ -304,7 +370,7 @@ impl Runner {
                 Err(e) => tracing::warn!("falha ao ler a tarefa anterior {dep}: {e:#}"),
             }
             tokio::select! {
-                _ = bus.recv() => {}
+                _ = task_changed(&mut bus, dep) => {}
                 _ = self.mgr.inner.force_wake.notified() => {}
                 _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                 _ = &mut *cancel => return Err("cancelada enquanto esperava a tarefa anterior".into()),
@@ -346,6 +412,10 @@ impl Runner {
             text: self.turn.prompt.clone(),
         });
         let mut child = cmd.spawn()?;
+        // Com `process_group(0)`, o id do grupo é o pid da CLI.
+        if let Some(pid) = child.id() {
+            self.mgr.inner.children.lock().unwrap().insert(self.task.id, pid as i32);
+        }
         self.task.started_at = Some(Utc::now());
         self.task.waiting = None;
         self.set_status(TaskStatus::Running);
@@ -357,8 +427,11 @@ impl Runner {
             let _ = stdin.shutdown().await;
         });
 
-        let mut stdout = BufReader::new(child.stdout.take().expect("stdout piped")).lines();
-        let mut stderr = BufReader::new(child.stderr.take().expect("stderr piped")).lines();
+        let mut stdout = CappedLines::new(child.stdout.take().expect("stdout piped"), MAX_LINE_BYTES);
+        let mut stderr = CappedLines::new(child.stderr.take().expect("stderr piped"), MAX_LINE_BYTES);
+        let too_long = |bytes: usize| EventKind::Raw {
+            line: format!("linha de {bytes} bytes descartada (o limite é {MAX_LINE_BYTES})"),
+        };
         let agent = self.task.spec.agent;
         let mut state = ParseState::default();
         let (mut out_open, mut err_open) = (true, true);
@@ -389,11 +462,16 @@ impl Runner {
                         let mut taken = 0;
                         let mut failed = None;
                         while let Some(line) = next.take() {
-                            for ev in adapters::parse_line(agent, &line, &mut state) {
-                                if let EventKind::Result { is_error, .. } = &ev {
-                                    result_error = Some(*is_error);
+                            match line {
+                                Line::Text(line) => {
+                                    for ev in adapters::parse_line(agent, &line, &mut state) {
+                                        if let EventKind::Result { is_error, .. } = &ev {
+                                            result_error = Some(*is_error);
+                                        }
+                                        self.emit(ev);
+                                    }
                                 }
-                                self.emit(ev);
+                                Line::TooLong(bytes) => self.emit(too_long(bytes)),
                             }
                             taken += 1;
                             if taken < EVENT_BATCH {
@@ -415,8 +493,29 @@ impl Runner {
                     None => out_open = false,
                 },
                 line = stderr.next_line(), if err_open => match line? {
-                    Some(line) if !line.trim().is_empty() => self.emit(EventKind::Stderr { line }),
-                    Some(_) => {}
+                    Some(line) => {
+                        // Uma CLI despejando erros manda muitas linhas juntas: uma transação só.
+                        self.batching = true;
+                        let mut next = Some(line);
+                        let mut taken = 0;
+                        while let Some(line) = next.take() {
+                            match line {
+                                Line::Text(line) if line.trim().is_empty() => {}
+                                Line::Text(line) => self.emit(EventKind::Stderr { line }),
+                                Line::TooLong(bytes) => self.emit(too_long(bytes)),
+                            }
+                            taken += 1;
+                            if taken < EVENT_BATCH {
+                                match ready_now(stderr.next_line()).await {
+                                    Some(Ok(Some(line))) => next = Some(line),
+                                    Some(Ok(None)) | Some(Err(_)) => err_open = false,
+                                    None => {}
+                                }
+                            }
+                        }
+                        self.batching = false;
+                        self.flush_events();
+                    }
                     None => err_open = false,
                 },
             }
@@ -506,7 +605,7 @@ impl Runner {
             return;
         }
         let events = std::mem::take(&mut self.pending);
-        if let Err(e) = self.mgr.inner.store.append_events(&events) {
+        if let Err(e) = off_runtime(|| self.mgr.inner.store.append_events(&events)) {
             tracing::error!(task = %self.task.id, "falha ao gravar {} evento(s): {e:#}", events.len());
         }
         for event in events {
@@ -516,9 +615,9 @@ impl Runner {
 
     /// Procura a causa da falha nos erros deste turno (stderr, erros e o resultado com erro).
     fn failure_kind(&self) -> Option<crate::model::FailureKind> {
-        let events = self.mgr.inner.store.events(self.task.id, None).ok()?;
+        let events = off_runtime(|| self.mgr.inner.store.tail_events(self.task.id, 200)).ok()?;
         let mut text = self.task.summary.clone().unwrap_or_default();
-        for event in events.iter().rev().take(200) {
+        for event in events.iter().rev() {
             match &event.kind {
                 EventKind::Stderr { line } => text.push_str(&format!("\n{line}")),
                 EventKind::Error { message } => text.push_str(&format!("\n{message}")),
@@ -552,14 +651,9 @@ impl Runner {
 
     fn save(&mut self) {
         self.flush_events();
-        // Fixar e anotar acontecem por fora enquanto a tarefa roda: preserva o que está gravado.
-        if let Ok(Some(stored)) = self.mgr.inner.store.get_task(self.task.id) {
-            self.task.pinned = stored.pinned;
-            self.task.notes = stored.notes;
-            self.task.labels = stored.labels;
-            self.task.spec.chat = stored.spec.chat;
-        }
-        if let Err(e) = self.mgr.inner.store.save_task(&self.task) {
+        // Fixar e anotar acontecem por fora enquanto a tarefa roda: `save_task_state` mantém o que
+        // está gravado desses campos e os devolve em `self.task`, na mesma transação.
+        if let Err(e) = off_runtime(|| self.mgr.inner.store.save_task_state(&mut self.task)) {
             tracing::error!(task = %self.task.id, "falha ao gravar tarefa: {e:#}");
         }
         self.mgr.publish(BusMessage::TaskUpdated(self.task.clone()));
@@ -568,21 +662,26 @@ impl Runner {
 
 /// SIGTERM no grupo de processos (a CLI costuma ter filhos), SIGKILL após 5s.
 async fn terminate(child: &mut Child) {
-    #[cfg(unix)]
-    if let Some(pid) = child.id() {
-        // SAFETY: kill(2) com pid negativo sinaliza o grupo criado via process_group(0).
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGTERM);
-        }
-        if tokio::time::timeout(Duration::from_secs(5), child.wait())
-            .await
-            .is_ok()
-        {
-            return;
-        }
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
-        }
+    crate::process::terminate(child, TERMINATE_GRACE).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn quem_espera_uma_tarefa_ignora_os_eventos_das_outras() {
+        let (tx, mut rx) = broadcast::channel(16);
+        let id = Uuid::new_v4();
+        tx.send(BusMessage::ProjectsChanged).unwrap();
+        tx.send(BusMessage::TaskDeleted(Uuid::new_v4())).unwrap();
+        // Só mensagens de outras tarefas: continua esperando.
+        assert!(ready_now(task_changed(&mut rx, id)).await.is_none());
+        tx.send(BusMessage::TaskDeleted(id)).unwrap();
+        assert!(ready_now(task_changed(&mut rx, id)).await.is_some());
+        tx.send(BusMessage::PresetsChanged).unwrap();
+        assert!(ready_now(projects_changed(&mut rx)).await.is_none());
+        tx.send(BusMessage::ProjectsChanged).unwrap();
+        assert!(ready_now(projects_changed(&mut rx)).await.is_some());
     }
-    let _ = child.kill().await;
 }

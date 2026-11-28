@@ -17,8 +17,12 @@ portable-pty = "0.9"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = { workspace = true }
 thiserror = "2"
+toml = { workspace = true }
 tokio = { version = "1", features = ["full"] }
+# `oneshot` no roteador: a ponte dos plugins (`plugins/bridge.rs`) repassa o pedido em processo.
+tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"
 uuid = { version = "1", features = ["serde", "v4"] }
@@ -31,4 +35,3 @@ rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 tempfile = "3"
-tower = { version = "0.5", features = ["util"] }

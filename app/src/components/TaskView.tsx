@@ -78,10 +78,12 @@ import { FailureHint } from "./FailureHint";
 import { StallBadge } from "./StallBadge";
 import { FollowUpButton } from "./FollowUpButton";
 import { timeoutLabel } from "@/lib/timeout";
+import { sourceCommentLabel, sourceItemLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
 import { CommsPanel } from "./CommsPanel";
+import { pluginOrigin } from "@/lib/task-origin";
 
 type TaskViewMode = "conversation" | "timeline" | "comms";
 const VIEW_MODES: readonly TaskViewMode[] = ["conversation", "timeline", "comms"];
@@ -115,6 +117,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const modelName = useModelName(task.agent, task.model);
   const running = !isTerminal(task.status);
   const worktree = task.worktree ?? null;
+  const plugin = pluginOrigin(task.meta);
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
   const chatErrorKey = taskChatErrorKey(chat.error);
@@ -355,9 +358,10 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           <div className="flex flex-col gap-5 px-4 py-4">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               <Meta label={t("task.directory")} value={task.cwd} mono wide />
+              {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}
               {task.source && (
                 <div className="col-span-2 min-w-0">
-                  <dt className="text-muted-fg text-xs">{t(`workItems.label.${task.source.provider}`)}</dt>
+                  <dt className="text-muted-fg text-xs">{sourceItemLabel(t, task.source.provider)}</dt>
                   <dd className="mt-0.5 flex min-w-0">
                     <WorkItemLink source={task.source} />
                   </dd>
@@ -468,7 +472,7 @@ function MoreActions({ task, compareWith, subtasks }: { task: Task; compareWith:
           )}
           {task.source && (
             <MenuItem onSelect={() => comment.open()}>
-              <MessageSquareReplyIcon aria-hidden className="size-3.5" /> {t(`sourceComment.open.${task.source.provider}`)}
+              <MessageSquareReplyIcon aria-hidden className="size-3.5" /> {sourceCommentLabel(t, task.source.provider)}
             </MenuItem>
           )}
           <MenuItem onSelect={() => void openInEditor()}>
@@ -619,7 +623,7 @@ function DeleteTaskDialog({ task, subtasks, controller }: {
         .catch((e: Error) => toast.error(t("task.deleteError"), { description: e.message }));
     }}>
       <AlertDialogBackdrop />
-      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+      <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{t("task.deleteTitle")}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">
           {t("task.deleteDescription", { agent: AGENT_LABEL[task.agent] })}

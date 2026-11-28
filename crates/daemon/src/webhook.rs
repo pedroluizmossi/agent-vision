@@ -1,10 +1,21 @@
 //! Webhook de fim de tarefa: um POST para uma URL configurada (Slack, ntfy, Discord, um script
 //! seu) quando uma tarefa conclui, falha, é cancelada ou fica aguardando revisão.
+//!
+//! O seguidor ([`spawn`]) lê o feed durável de mudanças (`Manager::changes`) com um cursor guardado em
+//! `settings` ([`CURSOR_KEY`]): o que terminou com o daemon parado, ou enquanto o barramento estava
+//! atrasado, ainda é avisado. O barramento só acorda o seguidor; sem mensagem, ele relê o feed a cada
+//! poucos segundos. Regras:
+//!
+//! - Na primeira vez (sem cursor), começa no fim do feed: não reenvia o histórico.
+//! - Mudança com mais de [`MAX_AGE`] é descartada (o daemon ficou parado muito tempo).
+//! - Webhook desligado: o cursor anda do mesmo jeito, para que ligar depois não despeje o passado.
+//! - Falha de rede ou resposta 5xx: até 3 tentativas, com espera crescente; outra resposta fora de 2xx
+//!   não se repete. Um aviso segura os seguintes por no máximo [`DELIVERY_BUDGET`].
+//! - O cursor é gravado depois de cada mudança tratada.
 
-use std::collections::HashMap;
 use std::time::Duration;
 
-use av_core::{BusMessage, Manager, Task, TaskStatus, WorktreeState};
+use av_core::{Manager, Task, TaskChange, TaskChangeKind, TaskStatus, WorktreeState};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -16,6 +27,18 @@ use crate::AppState;
 use crate::routes::{error, manager_error};
 
 pub(crate) const KEY: &str = "webhook";
+
+/// Chave de `settings` com o cursor do feed que o seguidor do webhook já tratou.
+pub(crate) const CURSOR_KEY: &str = "webhook_cursor";
+
+/// Mudanças mais velhas que isto não avisam.
+pub const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Quanto um aviso (com as novas tentativas) pode segurar os seguintes.
+pub const DELIVERY_BUDGET: Duration = Duration::from_secs(60);
+
+/// Limite de cada POST.
+const POST_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -176,49 +199,161 @@ pub fn payload(event: Event, task: &Task, format: Format) -> (&'static str, Stri
     }
 }
 
-async fn post(client: &reqwest::Client, url: &str, event: Event, task: &Task, format: Format) -> anyhow::Result<()> {
+/// Por que um POST falhou.
+#[derive(Debug, thiserror::Error)]
+pub enum PostError {
+    #[error("{0}")]
+    Network(#[from] reqwest::Error),
+    #[error("o webhook respondeu {0}")]
+    Status(reqwest::StatusCode),
+}
+
+impl PostError {
+    /// Vale tentar de novo: erro de rede (inclui o tempo esgotado) ou resposta 5xx.
+    fn retryable(&self) -> bool {
+        match self {
+            PostError::Network(_) => true,
+            PostError::Status(status) => status.is_server_error(),
+        }
+    }
+}
+
+async fn post(client: &reqwest::Client, url: &str, event: Event, task: &Task, format: Format) -> Result<(), PostError> {
     let (content_type, body) = payload(event, task, format);
     let resp = client
         .post(url)
         .header(reqwest::header::CONTENT_TYPE, content_type)
         .body(body)
-        .timeout(Duration::from_secs(10))
+        .timeout(POST_TIMEOUT)
         .send()
         .await?;
-    anyhow::ensure!(resp.status().is_success(), "o webhook respondeu {}", resp.status());
+    if !resp.status().is_success() {
+        return Err(PostError::Status(resp.status()));
+    }
     Ok(())
 }
 
-/// Acompanha o barramento e dispara o webhook nas transições para um estado final.
+/// Ritmo do seguidor. Os testes encurtam tudo.
+#[derive(Debug, Clone)]
+pub struct Follow {
+    /// Espera antes da 2.ª e da 3.ª tentativa.
+    pub retry_delays: [Duration; 2],
+    /// Sem mensagem no barramento, de quanto em quanto tempo relê o feed.
+    pub poll: Duration,
+    /// Mudanças mais velhas que isto são descartadas.
+    pub max_age: Duration,
+}
+
+impl Default for Follow {
+    fn default() -> Self {
+        Self { retry_delays: [Duration::from_secs(2), Duration::from_secs(8)], poll: Duration::from_secs(5), max_age: MAX_AGE }
+    }
+}
+
+/// Manda o aviso, com até 3 tentativas nas falhas que valem repetir, dentro de [`DELIVERY_BUDGET`].
+async fn deliver(client: &reqwest::Client, settings: &WebhookSettings, event: Event, task: &Task, follow: &Follow) {
+    let attempts = async {
+        for attempt in 0..=follow.retry_delays.len() {
+            match post(client, &settings.url, event, task, settings.format).await {
+                Ok(()) => return,
+                Err(e) if e.retryable() && attempt < follow.retry_delays.len() => {
+                    tracing::debug!(task = %task.id, "webhook falhou (tentativa {}): {e}; tentando de novo", attempt + 1);
+                    tokio::time::sleep(follow.retry_delays[attempt]).await;
+                }
+                Err(e) => {
+                    tracing::warn!(task = %task.id, "webhook falhou: {e}");
+                    return;
+                }
+            }
+        }
+    };
+    if tokio::time::timeout(DELIVERY_BUDGET, attempts).await.is_err() {
+        tracing::warn!(task = %task.id, "webhook desistiu: as tentativas passaram de {}s", DELIVERY_BUDGET.as_secs());
+    }
+}
+
+/// O aviso que a mudança merece, com a tarefa como ela está agora mas no estado da mudança. `None`:
+/// mudança velha, sem estado final, de tarefa apagada ou fora da configuração.
+fn wanted(manager: &Manager, change: &TaskChange, settings: &WebhookSettings, follow: &Follow) -> Option<(Event, Task)> {
+    if change.kind != TaskChangeKind::Status || !settings.enabled {
+        return None;
+    }
+    let age = chrono::Utc::now().signed_duration_since(change.at);
+    if age.to_std().is_ok_and(|age| age > follow.max_age) {
+        tracing::debug!(task = %change.task_id, "webhook: mudança de {} min atrás descartada", age.num_minutes());
+        return None;
+    }
+    let mut task = manager.get_task(change.task_id).ok()?;
+    task.status = change.to_status?;
+    let event = decide(change.from_status, &task, settings)?;
+    Some((event, task))
+}
+
+/// Segue o feed de mudanças e dispara o webhook nas transições para um estado final.
 pub fn spawn(manager: Manager) {
+    spawn_with(manager, Follow::default());
+}
+
+pub(crate) fn spawn_with(manager: Manager, follow: Follow) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let client = reqwest::Client::new();
+        // Assina antes de ler o feed: nada que mude entre a leitura e a espera fica sem acordar o laço.
         let mut bus = manager.subscribe();
-        let mut last: HashMap<uuid::Uuid, TaskStatus> = HashMap::new();
-        loop {
-            let task = match bus.recv().await {
-                Ok(BusMessage::TaskUpdated(task)) => task,
-                Ok(_) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
-                    manager.note_bus_lag(missed);
-                    continue;
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            };
-            let before = last.insert(task.id, task.status);
-            if task.status.is_terminal() {
-                last.remove(&task.id);
+        let saved: Option<u64> = manager.load_setting(CURSOR_KEY).unwrap_or_default();
+        let mut cursor = match saved {
+            Some(cursor) => cursor,
+            None => {
+                let end = manager.last_change_seq().unwrap_or(0);
+                save_cursor(&manager, end);
+                end
             }
-            let settings: WebhookSettings = manager.load_setting(KEY).unwrap_or_default();
-            let Some(event) = decide(before, &task, &settings) else { continue };
-            let client = client.clone();
-            tokio::spawn(async move {
-                if let Err(e) = post(&client, &settings.url, event, &task, settings.format).await {
-                    tracing::warn!(task = %task.id, "webhook falhou: {e:#}");
+        };
+        loop {
+            loop {
+                let page = match manager.changes(cursor, 100) {
+                    Ok(page) => page,
+                    Err(e) => {
+                        tracing::warn!("webhook: falha ao ler o feed de mudanças: {e}");
+                        break;
+                    }
+                };
+                if page.reset {
+                    tracing::warn!("webhook: o feed perdeu mudanças depois do cursor {cursor}; seguindo de {}", page.next);
                 }
-            });
+                if page.changes.is_empty() {
+                    if page.next != cursor {
+                        cursor = page.next;
+                        save_cursor(&manager, cursor);
+                    }
+                    break;
+                }
+                for change in page.changes {
+                    let settings: WebhookSettings = manager.load_setting(KEY).unwrap_or_default();
+                    if let Some((event, task)) = wanted(&manager, &change, &settings, &follow) {
+                        deliver(&client, &settings, event, &task, &follow).await;
+                    }
+                    cursor = change.seq;
+                    save_cursor(&manager, cursor);
+                }
+            }
+            tokio::select! {
+                message = bus.recv() => match message {
+                    Ok(_) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => manager.note_bus_lag(missed),
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                },
+                _ = tokio::time::sleep(follow.poll) => {}
+            }
+            // Junta o que chegou de uma vez antes de reler o feed.
+            while bus.try_recv().is_ok() {}
         }
-    });
+    })
+}
+
+fn save_cursor(manager: &Manager, cursor: u64) {
+    if let Err(e) = manager.save_setting(CURSOR_KEY, &cursor) {
+        tracing::warn!("webhook: falha ao gravar o cursor do feed: {e}");
+    }
 }
 
 pub(crate) async fn get_settings(State(s): State<AppState>) -> Response {
@@ -254,7 +389,7 @@ pub(crate) async fn test(Json(settings): Json<WebhookSettings>) -> Response {
     .expect("tarefa de exemplo válida");
     match post(&reqwest::Client::new(), &settings.url, Event::Completed, &sample, settings.format).await {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(e) => error(StatusCode::BAD_GATEWAY, &format!("{e:#}")),
+        Err(e) => error(StatusCode::BAD_GATEWAY, &e.to_string()),
     }
 }
 
@@ -360,5 +495,195 @@ mod tests {
         let request = received.await.unwrap();
         assert!(request.starts_with("POST /hook"));
         assert!(request.contains("Tarefa do Codex concluiu"));
+    }
+
+    /// Servidor de webhook de teste: responde cada pedido com o próximo status da lista (depois, 200)
+    /// e manda o pedido inteiro pelo canal.
+    #[cfg(unix)]
+    async fn hook_server(statuses: Vec<u16>) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/hook", listener.local_addr().unwrap());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            for n in 0.. {
+                let Ok((mut socket, _)) = listener.accept().await else { return };
+                let mut buf = vec![0u8; 8192];
+                let mut data = Vec::new();
+                loop {
+                    let read = socket.read(&mut buf).await.unwrap_or(0);
+                    if read == 0 {
+                        break;
+                    }
+                    data.extend_from_slice(&buf[..read]);
+                    let text = String::from_utf8_lossy(&data);
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let len = text[..end]
+                            .lines()
+                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length: ").map(|v| v.trim().parse::<usize>().unwrap()))
+                            .unwrap_or(0);
+                        if data.len() >= end + 4 + len {
+                            break;
+                        }
+                    }
+                }
+                let status = statuses.get(n).copied().unwrap_or(200);
+                let reply = format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                let _ = socket.write_all(reply.as_bytes()).await;
+                let _ = tx.send(String::from_utf8_lossy(&data).into_owned());
+            }
+        });
+        (url, rx)
+    }
+
+    /// Manager com uma CLI falsa do Claude que conclui na hora, e o webhook ligado para `url`.
+    #[cfg(unix)]
+    fn hooked_manager(dir: &std::path::Path, url: &str) -> Manager {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = dir.join("claude");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\nread prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manager =
+            Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, bin)].into()).unwrap();
+        let settings = WebhookSettings { enabled: true, url: url.into(), format: Format::Text, ..WebhookSettings::default() };
+        manager.save_setting(KEY, &settings).unwrap();
+        manager
+    }
+
+    /// Envia uma tarefa e espera ela terminar.
+    #[cfg(unix)]
+    async fn run_task(manager: &Manager, dir: &std::path::Path, prompt: &str) -> Task {
+        let spec: av_core::TaskSpec =
+            serde_json::from_value(json!({ "agent": "claude_code", "prompt": prompt, "cwd": dir, "autonomy": "read_only" })).unwrap();
+        let task = manager.submit(spec).unwrap();
+        for _ in 0..500 {
+            let current = manager.get_task(task.id).unwrap();
+            if current.status.is_terminal() {
+                return current;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("a tarefa {prompt} não terminou");
+    }
+
+    #[cfg(unix)]
+    fn fast() -> Follow {
+        Follow { retry_delays: [Duration::from_millis(10), Duration::from_millis(20)], poll: Duration::from_millis(20), max_age: MAX_AGE }
+    }
+
+    /// Espera o cursor do seguidor chegar ao fim do feed.
+    #[cfg(unix)]
+    async fn caught_up(manager: &Manager) {
+        let end = manager.last_change_seq().unwrap();
+        for _ in 0..500 {
+            if manager.load_setting::<Option<u64>>(CURSOR_KEY).unwrap() == Some(end) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("o seguidor não chegou ao fim do feed ({end})");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn avisa_o_que_terminou_com_o_seguidor_parado_e_comeca_no_fim_na_primeira_vez() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, mut hooks) = hook_server(Vec::new()).await;
+        let manager = hooked_manager(dir.path(), &url);
+        run_task(&manager, dir.path(), "antiga").await;
+        // Primeira subida: começa no fim, sem reenviar a tarefa que já tinha terminado.
+        let follower = spawn_with(manager.clone(), fast());
+        caught_up(&manager).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(hooks.try_recv().is_err(), "reenviou o histórico");
+        follower.abort();
+        let _ = follower.await;
+
+        // Termina com o seguidor parado e é avisada quando ele volta.
+        run_task(&manager, dir.path(), "feita com o seguidor parado").await;
+        assert!(hooks.try_recv().is_err());
+        let follower = spawn_with(manager.clone(), fast());
+        let request = tokio::time::timeout(Duration::from_secs(5), hooks.recv()).await.unwrap().unwrap();
+        assert!(request.contains("concluiu: feita com o seguidor parado"), "{request}");
+        caught_up(&manager).await;
+
+        // Com o seguidor no ar, a próxima chega também, uma vez só.
+        run_task(&manager, dir.path(), "ao vivo").await;
+        let request = tokio::time::timeout(Duration::from_secs(5), hooks.recv()).await.unwrap().unwrap();
+        assert!(request.contains("concluiu: ao vivo"), "{request}");
+        caught_up(&manager).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(hooks.try_recv().is_err(), "avisou duas vezes");
+        follower.abort();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn tenta_de_novo_em_500_ate_tres_vezes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, mut hooks) = hook_server(vec![500, 200]).await;
+        let manager = hooked_manager(dir.path(), &url);
+        manager.save_setting(CURSOR_KEY, &manager.last_change_seq().unwrap()).unwrap();
+        run_task(&manager, dir.path(), "instável").await;
+        let follower = spawn_with(manager.clone(), fast());
+        for _ in 0..2 {
+            let request = tokio::time::timeout(Duration::from_secs(5), hooks.recv()).await.unwrap().unwrap();
+            assert!(request.contains("concluiu: instável"), "{request}");
+        }
+        caught_up(&manager).await;
+        assert!(hooks.try_recv().is_err());
+        follower.abort();
+
+        // Sempre 503: três tentativas e desiste; 404 não se repete.
+        for (statuses, expected) in [(vec![503; 5], 3), (vec![404, 200], 1)] {
+            let dir = tempfile::tempdir().unwrap();
+            let (url, mut hooks) = hook_server(statuses).await;
+            let manager = hooked_manager(dir.path(), &url);
+            manager.save_setting(CURSOR_KEY, &manager.last_change_seq().unwrap()).unwrap();
+            run_task(&manager, dir.path(), "fora do ar").await;
+            let follower = spawn_with(manager.clone(), fast());
+            caught_up(&manager).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let mut got = 0;
+            while hooks.try_recv().is_ok() {
+                got += 1;
+            }
+            assert_eq!(got, expected);
+            follower.abort();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn descarta_mudanca_velha_e_anda_com_o_webhook_desligado() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, mut hooks) = hook_server(Vec::new()).await;
+        let manager = hooked_manager(dir.path(), &url);
+        manager.save_setting(CURSOR_KEY, &manager.last_change_seq().unwrap()).unwrap();
+        run_task(&manager, dir.path(), "velha").await;
+        // Idade máxima zero: toda mudança já é velha.
+        let follower = spawn_with(manager.clone(), Follow { max_age: Duration::ZERO, ..fast() });
+        caught_up(&manager).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(hooks.try_recv().is_err(), "avisou de mudança velha");
+        follower.abort();
+        let _ = follower.await;
+
+        // Desligado, o cursor anda e ligar depois não despeja o passado.
+        let off = WebhookSettings { enabled: false, ..manager.load_setting::<WebhookSettings>(KEY).unwrap() };
+        manager.save_setting(KEY, &off).unwrap();
+        let follower = spawn_with(manager.clone(), fast());
+        run_task(&manager, dir.path(), "desligado").await;
+        caught_up(&manager).await;
+        manager.save_setting(KEY, &WebhookSettings { enabled: true, ..off }).unwrap();
+        run_task(&manager, dir.path(), "religado").await;
+        let request = tokio::time::timeout(Duration::from_secs(5), hooks.recv()).await.unwrap().unwrap();
+        assert!(request.contains("concluiu: religado"), "{request}");
+        assert!(hooks.try_recv().is_err());
+        follower.abort();
     }
 }

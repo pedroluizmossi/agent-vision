@@ -161,9 +161,14 @@ current_sprint: boolean, };
 export type BacklogLevel = "all" | "requirements" | "features" | "epics";
 
 /**
+ * As duas fontes embutidas: o que só elas têm (CLI, variável do binário, checagens, configuração).
+ */
+export type BuiltinProvider = "github" | "azure_devops";
+
+/**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" };
 
 /**
  * Estado do CI no último commit da branch padrão.
@@ -212,7 +217,7 @@ export type ClaudeFolder = { path: string, label?: string | null, };
 /**
  * Situação da CLI de um serviço.
  */
-export type CliStatus = { provider: IntegrationProvider, binary: string, 
+export type CliStatus = { provider: BuiltinProvider, binary: string, 
 /**
  * Caminho encontrado, se houver.
  */
@@ -396,15 +401,23 @@ warnings: Array<string>, };
  */
 export type IntegrationInfo = { provider: IntegrationProvider, 
 /**
- * `dono/repo` ou `org/projeto/time`.
+ * Nome da fonte para a tela (`GitHub`, `Azure DevOps` ou o rótulo do plugin).
+ */
+name: string, 
+/**
+ * `dono/repo` ou `org/projeto/time` (numa fonte de plugin, o rótulo dela).
  */
 label: string, 
 /**
- * Repositório ou board no navegador.
+ * Repositório ou board no navegador (vazio numa fonte de plugin sem página).
  */
-url: string, binary: string, 
+url: string, 
 /**
- * A CLI foi encontrada no PATH do daemon.
+ * A CLI da fonte embutida (`gh`, `az`); vazio numa fonte externa.
+ */
+binary: string, 
+/**
+ * A CLI foi encontrada no PATH do daemon (a fonte externa listada está sempre disponível).
  */
 available: boolean, 
 /**
@@ -413,9 +426,15 @@ available: boolean,
 sprint: boolean, };
 
 /**
- * Serviço de onde vêm os itens de trabalho.
+ * Id da fonte de um item (`github`, `azure_devops` ou o id de uma fonte externa, como um plugin):
+ * texto no formato `[a-z][a-z0-9_-]{1,31}`.
+ *
+ * É um texto, e não um enum, para que fontes de fora do core (plugins) caibam sem mexer aqui. O JSON é o
+ * mesmo de quando era um enum (`"github"`, `"azure_devops"`): tarefas e filtros antigos continuam
+ * valendo. O que é só das duas fontes embutidas (binário da CLI, `AV_GH_BIN`/`AV_AZ_BIN`, checagens)
+ * fica em [`Provider`].
  */
-export type IntegrationProvider = "github" | "azure_devops";
+export type IntegrationProvider = string;
 
 /**
  * Configuração das integrações, guardada pelo daemon e editada na tela de configurações.
@@ -453,6 +472,25 @@ task_id: string | null,
  * Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
  */
 account?: string, };
+
+/**
+ * Um servidor MCP HTTP (Streamable HTTP) que o daemon consulta em nome das tarefas do preset. As
+ * ferramentas dele chegam ao agent pelo MCP do daemon, com o nome `<name>__<ferramenta>`.
+ */
+export type McpServerRef = { 
+/**
+ * Prefixo das ferramentas: `[a-z0-9_-]`, até 32 caracteres, sem `__`.
+ */
+name: string, 
+/**
+ * `https://`, ou `http://` só em localhost, 127.0.0.1 ou [::1].
+ */
+url: string, 
+/**
+ * NOME da variável de ambiente do daemon com o token (vai como `Authorization: Bearer`), lida a
+ * cada pedido. O valor nunca é guardado.
+ */
+token_env?: string | null, };
 
 /**
  * Estado de uma mensagem, do mais fraco ao mais forte.
@@ -560,12 +598,20 @@ delegates_to: Array<string>, max_cost_usd: number | null,
 /**
  * As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
  */
-code_index: boolean, created_at: string, updated_at: string, };
+code_index: boolean, 
+/**
+ * Servidores MCP HTTP das tarefas do preset (ver [`TaskSpec::mcp_servers`]).
+ */
+mcp_servers?: Array<McpServerRef>, 
+/**
+ * Plugins (ids) que oferecem ferramentas às tarefas do preset (ver [`TaskSpec::plugin_tools`]).
+ */
+plugin_tools?: Array<string>, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -912,7 +958,19 @@ notes?: string,
 /**
  * Etiquetas livres do usuário ("bug", "sprint-12"), já normalizadas por [`normalize_labels`].
  */
-labels?: Array<string>, agent: AgentKind, prompt: string, cwd: string, 
+labels?: Array<string>, 
+/**
+ * Metadados de quem automatiza (cliente da API, plugin), com namespace na chave
+ * (`workflow.step`); limites em [`validate_meta`]. Campo do usuário: o andamento não o apaga, o
+ * reenvio copia e as subtarefas não herdam.
+ */
+meta?: { [key in string]: string }, 
+/**
+ * Referência do cliente no envio ([`valid_client_ref`]): enviar de novo com a mesma devolve esta
+ * tarefa em vez de criar outra. Única entre as tarefas; reenvio, repetição, revisão e subtarefas
+ * não copiam.
+ */
+client_ref?: string | null, agent: AgentKind, prompt: string, cwd: string, 
 /**
  * Função atribuída ao agent (ex.: "revisor", "implementador").
  */
@@ -987,6 +1045,16 @@ chat?: boolean,
  */
 code_index?: boolean, 
 /**
+ * Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
+ * Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
+ */
+mcp_servers?: Array<McpServerRef>, 
+/**
+ * Plugins (ids) cujas ferramentas o daemon repassa à tarefa (`<plugin>__<ferramenta>`). Vem só do
+ * preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
+ */
+plugin_tools?: Array<string>, 
+/**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
@@ -996,6 +1064,32 @@ account?: string | null, };
  * Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).
  */
 export type TaskActivity = { id: string, last_event_at: string, };
+
+/**
+ * Uma linha do feed durável de mudanças das tarefas (tabela `task_changes`), gravada na mesma
+ * transação que a tarefa. `seq` cresce sempre, na ordem em que as gravações aconteceram.
+ */
+export type TaskChange = { seq: number, task_id: string, kind: TaskChangeKind, from_status: TaskStatus | null, to_status: TaskStatus | null, at: string, };
+
+/**
+ * O que mudou numa linha do feed durável ([`TaskChange`]).
+ */
+export type TaskChangeKind = "created" | "status" | "deleted";
+
+/**
+ * Uma página do feed ([`crate::Manager::changes`]).
+ */
+export type TaskChanges = { changes: Array<TaskChange>, 
+/**
+ * Cursor para o próximo pedido (`after`): o `seq` da última mudança devolvida, ou o mesmo
+ * cursor se não veio nada.
+ */
+next: number, 
+/**
+ * O cursor pedido ficou para trás da retenção (ou não é deste banco): mudanças se perderam, e o
+ * cliente precisa reler as listas antes de seguir pelo feed a partir de `next`.
+ */
+reset: boolean, };
 
 export type TaskCounts = { queued: number, running: number, completed: number, failed: number, cancelled: number, 
 /**
@@ -1139,6 +1233,16 @@ chat?: boolean,
  */
 code_index?: boolean, 
 /**
+ * Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
+ * Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
+ */
+mcp_servers?: Array<McpServerRef>, 
+/**
+ * Plugins (ids) cujas ferramentas o daemon repassa à tarefa (`<plugin>__<ferramenta>`). Vem só do
+ * preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
+ */
+plugin_tools?: Array<string>, 
+/**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
@@ -1210,7 +1314,7 @@ cache_write?: number, };
 /**
  * Estado real de uma CLI de integração (`GET /api/system/tools`).
  */
-export type ToolCheck = { provider: IntegrationProvider, binary: string, 
+export type ToolCheck = { provider: BuiltinProvider, binary: string, 
 /**
  * Caminho encontrado; `None`: não está instalada.
  */
@@ -1346,6 +1450,19 @@ export type WorkItemRef = { provider: IntegrationProvider, id: string, title: st
  * Pai ou filho de um work item, com o que basta para mostrar e abrir.
  */
 export type WorkItemRelative = { id: string, title: string, kind: string | null, state: string | null, url: string, };
+
+/**
+ * Um estado para o qual o item pode ir (`GET .../work-items/{item}/states`).
+ */
+export type WorkItemState = { 
+/**
+ * O que vai em `set_state` (`open`/`closed` no GitHub, o nome do estado no Azure DevOps).
+ */
+id: string, label: string, 
+/**
+ * É o estado atual do item.
+ */
+current: boolean, };
 
 /**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.

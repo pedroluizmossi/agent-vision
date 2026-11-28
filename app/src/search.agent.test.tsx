@@ -73,7 +73,9 @@ test("busca pela paleta abre a tela de resultados e leva à tarefa", async () =>
   const results = within(await screen.findByRole("list", { name: "Resultados da busca" }));
   expect((await results.findByText("login")).tagName).toBe("MARK");
   expect(results.getByText("agent")).toBeTruthy();
-  expect(screen.getByRole("status").textContent).toBe("1 tarefa encontrada");
+  // Dentro da tela: a paleta deixa no body a região de anúncios do ui-sdk (também `role="status"`), que
+  // só existe se ela anunciou algo antes de fechar ("No results" enquanto a busca não chegou).
+  expect(within(screen.getByRole("main")).getByRole("status").textContent).toBe("1 tarefa encontrada");
   expect(search).toHaveBeenCalledWith("login", 50, expect.anything());
 
   fireEvent.change(screen.getByRole("searchbox", { name: "Buscar em tarefas e conversas" }), { target: { value: "senha nova" } });

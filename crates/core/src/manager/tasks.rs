@@ -1,5 +1,6 @@
 //! Ciclo de vida das tarefas: envio, reenvio, mensagens, cancelamento e filas.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +12,7 @@ use crate::adapters::{self, Turn};
 use crate::git;
 use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus, WorktreeState};
 
-use super::{Manager, ManagerError, Result, RESUME_MESSAGE, expand_home};
+use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions, expand_home};
 
 impl Manager {
     /// Agenda a próxima ocorrência de uma tarefa que repete todo dia.
@@ -66,23 +67,60 @@ impl Manager {
         self.submit_inner(spec, None, None, None)
     }
 
+    /// Como [`Manager::submit`], com o que um cliente da API manda junto: `meta` inicial e
+    /// `client_ref`. Com um `client_ref` que já existe, devolve a tarefa que o usou, sem criar outra
+    /// (o `bool` diz se criou). Dois envios iguais ao mesmo tempo criam uma tarefa só: a checagem e a
+    /// gravação acontecem sob `Inner.claims` (chave tirada do `client_ref`), e o índice único
+    /// `tasks_client_ref` garante o mesmo no banco.
+    pub fn submit_with(&self, spec: TaskSpec, options: SubmitOptions) -> Result<(Task, bool)> {
+        crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
+        let Some(client_ref) = options.client_ref.clone() else {
+            return Ok((self.submit_inner_with(spec, None, None, None, options)?, true));
+        };
+        crate::model::valid_client_ref(&client_ref).map_err(ManagerError::Invalid)?;
+        let _claim = self.inner.claims.lock(client_ref_key(&client_ref));
+        if let Some(existing) = self.inner.store.task_by_client_ref(&client_ref)? {
+            return Ok((existing, false));
+        }
+        match self.submit_inner_with(spec, None, None, None, options) {
+            Ok(task) => Ok((task, true)),
+            // Só o índice único pararia aqui (outra gravação com o mesmo `client_ref`): vale a dela.
+            Err(e) => match self.inner.store.task_by_client_ref(&client_ref)? {
+                Some(existing) => Ok((existing, false)),
+                None => Err(e),
+            },
+        }
+    }
+
     /// Nova tarefa que retoma uma sessão local da CLI (feita fora do daemon): o primeiro turno
     /// já roda com `--resume`/`resume`. Fica na pasta da sessão, sem worktree.
-    pub fn continue_session(&self, mut spec: TaskSpec, session_id: String) -> Result<Task> {
+    pub fn continue_session(&self, spec: TaskSpec, session_id: String) -> Result<Task> {
+        self.continue_session_with(spec, session_id, SubmitOptions::default())
+    }
+
+    /// Como [`Manager::continue_session`], com o `meta` inicial de `options`.
+    pub fn continue_session_with(&self, mut spec: TaskSpec, session_id: String, options: SubmitOptions) -> Result<Task> {
         if session_id.trim().is_empty() {
             return Err(ManagerError::Invalid("sessão sem id".into()));
         }
+        crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
         spec.isolated = false;
-        self.submit_inner(spec, None, None, Some(session_id))
+        self.submit_inner_with(spec, None, None, Some(session_id), SubmitOptions { client_ref: None, ..options })
     }
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
     pub fn retry(&self, id: Uuid) -> Result<Task> {
-        self.retry_inner(id, false)
+        self.retry_inner(id, false, BTreeMap::new())
+    }
+
+    /// Como [`Manager::retry`], acrescentando `extra` ao `meta` copiado da original (o daemon marca ali
+    /// o reenvio pedido por um plugin).
+    pub fn retry_with(&self, id: Uuid, extra: BTreeMap<String, String>) -> Result<Task> {
+        self.retry_inner(id, false, extra)
     }
 
     /// Reenvio automático de uma tarefa que falhou: gasta uma das tentativas que ela tinha.
-    fn retry_inner(&self, id: Uuid, automatic: bool) -> Result<Task> {
+    fn retry_inner(&self, id: Uuid, automatic: bool, extra: BTreeMap<String, String>) -> Result<Task> {
         let mut original = self.get_task(id)?;
         if automatic {
             original.spec.auto_retry = original.spec.auto_retry.saturating_sub(1);
@@ -90,6 +128,8 @@ impl Manager {
         // Se o preset foi apagado, o reenvio usa o que a tarefa copiou dele.
         if original.spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
             original.spec.preset_id = None;
+            // As ferramentas de plugin só valem por um preset.
+            original.spec.plugin_tools.clear();
         }
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
         let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
@@ -97,7 +137,12 @@ impl Manager {
         original.spec.after = None;
         original.spec.start_at = None;
         original.spec.repeat_daily = false;
-        self.submit_inner(original.spec, Some(id), parent.as_ref(), None)
+        // `meta` acompanha o reenvio, como as etiquetas; o `client_ref` fica só na original.
+        let mut meta = original.meta;
+        meta.extend(extra);
+        crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
+        let options = SubmitOptions { meta, client_ref: None };
+        self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
     /// Cria a subtarefa de revisão: o preset `review_with`, só leitura, na worktree da tarefa,
@@ -154,6 +199,8 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
@@ -175,7 +222,7 @@ impl Manager {
         let id = task.id;
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
-            if let Err(e) = mgr.retry_inner(id, true) {
+            if let Err(e) = mgr.retry_inner(id, true, BTreeMap::new()) {
                 tracing::warn!(task = %id, "a tentativa automática não começou: {e}");
             }
         });
@@ -186,6 +233,9 @@ impl Manager {
         if text.trim().is_empty() {
             return Err(ManagerError::Invalid("a mensagem não pode ser vazia".into()));
         }
+        // Da checagem até o `start` pôr a tarefa em `running`, só um pedido por tarefa: dois envios
+        // juntos abririam duas CLIs na mesma sessão, gravando eventos com o mesmo `seq`.
+        let _claim = self.inner.claims.lock(id);
         let mut task = self.get_task(id)?;
         if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::Busy(id));
@@ -315,7 +365,17 @@ impl Manager {
             spec.delegates_to = Some(preset.delegates_to);
             spec.max_cost_usd = preset.max_cost_usd;
             spec.code_index = preset.code_index;
+            spec.mcp_servers = preset.mcp_servers;
+            spec.plugin_tools = preset.plugin_tools;
+        } else if spec.mcp_servers.iter().any(|s| s.token_env.is_some()) {
+            // Sem preset, quem envia escolheria qual variável do daemon vai para qual servidor.
+            return Err(ManagerError::Invalid("o token de um servidor MCP só vale num preset".into()));
+        } else if !spec.plugin_tools.is_empty() {
+            // Quem lista os plugins de uma tarefa é o preset (decisão do usuário), não o envio.
+            return Err(ManagerError::Invalid("as ferramentas de plugin só valem num preset".into()));
         }
+        spec.plugin_tools = crate::model::validate_plugin_tools(&spec.plugin_tools).map_err(ManagerError::Invalid)?;
+        spec.mcp_servers = crate::model::validate_mcp_servers(&spec.mcp_servers).map_err(ManagerError::Invalid)?;
         if !spec.criteria.is_empty() {
             let list: Vec<String> = spec.criteria.iter().map(|c| format!("- {c}")).collect();
             let block = format!(
@@ -395,6 +455,19 @@ impl Manager {
         retry_of: Option<Uuid>,
         parent: Option<&Task>,
         resume: Option<String>,
+    ) -> Result<Task> {
+        self.submit_inner_with(spec, retry_of, parent, resume, SubmitOptions::default())
+    }
+
+    /// [`Manager::submit_inner`] com `meta` e `client_ref` (já validados por quem chama). Só o envio
+    /// do cliente e o reenvio passam algo aqui: repetição diária, revisão e subtarefas nascem sem.
+    fn submit_inner_with(
+        &self,
+        spec: TaskSpec,
+        retry_of: Option<Uuid>,
+        parent: Option<&Task>,
+        resume: Option<String>,
+        options: SubmitOptions,
     ) -> Result<Task> {
         let spec = self.prepare_spec(spec)?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
@@ -499,6 +572,8 @@ impl Manager {
             pinned: false,
             notes: String::new(),
             labels,
+            meta: options.meta,
+            client_ref: options.client_ref,
         };
         Ok(self.start(task, program, turn, 0)?)
     }
@@ -526,6 +601,14 @@ impl Manager {
         let mut slots = self.inner.slots.lock().unwrap();
         Some(slots.entry(key).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(limit))).clone())
     }
+}
+
+/// Chave de `Inner.claims` para um `client_ref`: o mesmo texto cai sempre na mesma trava.
+fn client_ref_key(client_ref: &str) -> Uuid {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    ("client_ref", client_ref).hash(&mut hasher);
+    Uuid::from_u128(u128::from(hasher.finish()))
 }
 
 /// Número da tentativa automática que está para começar (1, 2 ou 3), a partir das tentativas restantes

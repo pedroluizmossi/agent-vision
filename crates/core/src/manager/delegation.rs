@@ -23,6 +23,7 @@ impl Manager {
         let _ = self.inner.orchestration.set(Orchestration {
             url: url.trim_end_matches('/').to_owned(),
             omp_extension: written.is_ok().then_some(path),
+            token: String::new(),
         });
     }
 
@@ -59,6 +60,9 @@ impl Manager {
             return Err(ManagerError::Invalid("só uma tarefa em execução pode delegar".into()));
         }
         let limits = self.inner.limits;
+        // Uma delegação por árvore de cada vez, da contagem até a subtarefa estar gravada: chamadas
+        // de ferramenta em paralelo do mesmo agent não furam `max_active`.
+        let _claim = self.inner.claims.lock(parent.root());
         let tree = self.inner.store.tree(parent.root())?;
         if depth(&tree, &parent) >= limits.max_depth {
             return Err(ManagerError::Invalid(format!(
@@ -131,6 +135,8 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
             // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
             account: parent.spec.account.clone().filter(|_| agent == AgentKind::ClaudeCode && parent.spec.agent == AgentKind::ClaudeCode),
         };
@@ -144,6 +150,54 @@ impl Manager {
                 Err(ManagerError::Invalid(_)) => self.submit_inner(spec(false), None, Some(&parent), None),
                 other => other,
             },
+        }
+    }
+
+    /// `parent` quer ser acordado quando a subtarefa `child` terminar ([`Manager::deliver_notices`]).
+    pub fn request_notice(&self, parent: Uuid, child: Uuid) -> Result<()> {
+        Ok(self.inner.store.add_notice(parent, child)?)
+    }
+
+    /// O pai já leu o fim destas subtarefas (com `wait` ou `result`): não precisa mais do aviso.
+    pub fn notices_seen(&self, children: &[Uuid]) -> Result<()> {
+        Ok(self.inner.store.drop_notices(children)?)
+    }
+
+    /// Aviso em vez de espera: se `parent` está parado depois de um turno concluído e todas as
+    /// subtarefas de que ele pediu aviso terminaram, abre um turno novo nele com o resultado delas.
+    ///
+    /// Chamado no fim de cada turno, pelo lado da subtarefa (ela terminou) e pelo lado do pai (ele
+    /// parou, e alguma pode ter terminado enquanto ele ainda rodava). Um pai cancelado ou com falha
+    /// não é acordado; os pedidos ficam para o fim do próximo turno que ele concluir.
+    pub(super) fn deliver_notices(&self, parent: Uuid) {
+        if self.stopping() {
+            return;
+        }
+        let Ok(task) = self.get_task(parent) else { return };
+        if task.status != crate::model::TaskStatus::Completed || self.inner.running.lock().unwrap().contains_key(&parent) {
+            return;
+        }
+        let done = match self.inner.store.take_ready_notices(parent) {
+            Ok(done) => done,
+            Err(e) => {
+                tracing::warn!(task = %parent, "não deu para ler os avisos das subtarefas: {e:#}");
+                return;
+            }
+        };
+        if done.is_empty() {
+            return;
+        }
+        match self.send_message(parent, notice_text(&done)) {
+            Ok(_) => tracing::info!(task = %parent, "{} subtarefa(s) terminaram: a tarefa foi acordada com o resultado", done.len()),
+            // Outro pedido abriu um turno no pai nesse meio tempo: o aviso sai no fim dele.
+            Err(ManagerError::Busy(_)) => {
+                for child in &done {
+                    if let Err(e) = self.inner.store.add_notice(parent, child.id) {
+                        tracing::warn!(task = %parent, "não deu para guardar o aviso de {}: {e:#}", child.id);
+                    }
+                }
+            }
+            Err(e) => tracing::warn!(task = %parent, "o aviso das subtarefas não foi entregue: {e}"),
         }
     }
 
@@ -180,14 +234,89 @@ impl Manager {
         task.spec.code_index && task.spec.agent != AgentKind::Omp
     }
 
+    /// A tarefa recebe as ferramentas dos servidores MCP do preset. O Oh My Pi fica de fora: a extensão
+    /// dele só conhece as ferramentas de orquestração.
+    pub fn uses_mcp_servers(task: &Task) -> bool {
+        !task.spec.mcp_servers.is_empty() && task.spec.agent != AgentKind::Omp
+    }
+
+    /// A tarefa recebe as ferramentas dos plugins listados no preset. O Oh My Pi fica de fora, como
+    /// nos servidores MCP.
+    pub fn uses_plugin_tools(task: &Task) -> bool {
+        !task.spec.plugin_tools.is_empty() && task.spec.agent != AgentKind::Omp
+    }
+
     pub(super) fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {
         let base = self.inner.orchestration.get()?;
-        if !Self::uses_code_index(task) && !self.can_delegate(task) {
+        if !Self::uses_code_index(task) && !Self::uses_mcp_servers(task) && !Self::uses_plugin_tools(task) && !self.can_delegate(task) {
             return None;
         }
-        Some(Orchestration { url: format!("{}/{}", base.url, task.id), ..base.clone() })
+        // Um token novo a cada turno: o anterior já foi apagado quando o turno dele acabou.
+        let token = self.issue_task_token(task.id);
+        Some(Orchestration { url: format!("{}/{}", base.url, task.id), token, ..base.clone() })
+    }
+
+    fn issue_task_token(&self, id: Uuid) -> String {
+        let token = crate::secret::random_token();
+        self.inner.task_tokens.lock().unwrap().insert(id, token.clone());
+        token
+    }
+
+    /// Só para os testes do daemon: o token que um turno aberto da tarefa `id` teria.
+    #[doc(hidden)]
+    pub fn issue_task_token_for_tests(&self, id: Uuid) -> String {
+        self.issue_task_token(id)
+    }
+
+    /// O token confere com o da tarefa `id` no turno aberto agora. Tarefa sem turno aberto (terminada,
+    /// ou sem orquestração) não tem token, e nada confere.
+    pub fn task_token_matches(&self, id: Uuid, token: &str) -> bool {
+        self.inner
+            .task_tokens
+            .lock()
+            .unwrap()
+            .get(&id)
+            .is_some_and(|expected| crate::secret::constant_time_eq(expected, token))
+    }
+
+    /// O turno acabou: a CLI fechou, e o token dela deixa de valer. Só apaga se ainda for o token
+    /// deste turno: um turno seguinte da mesma tarefa pode já ter aberto com outro.
+    pub(super) fn drop_task_token(&self, id: Uuid, token: &str) {
+        let mut tokens = self.inner.task_tokens.lock().unwrap();
+        if tokens.get(&id).is_some_and(|current| current == token) {
+            tokens.remove(&id);
+        }
     }
 }
+
+/// Caracteres do resumo de cada subtarefa no aviso; o texto inteiro sai pela ferramenta `result`.
+const NOTICE_SUMMARY: usize = 1_500;
+
+/// A mensagem que acorda o pai. Diz logo que não é o usuário falando: chega como o prompt do turno.
+fn notice_text(done: &[Task]) -> String {
+    let mut out = String::from(
+        "[Aviso do agent-vision, não é uma mensagem do usuário] As subtarefas de que você pediu aviso terminaram:\n",
+    );
+    for task in done {
+        let id = task.id.simple().to_string();
+        let who = task.spec.role.clone().unwrap_or_else(|| task.spec.agent.as_str().to_owned());
+        out.push_str(&format!("\n- {} ({who}): {}", &id[..8], task.status.as_str()));
+        if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == crate::model::WorktreeState::Active) {
+            out.push_str(&format!(", worktree na branch {}", wt.branch));
+        }
+        if let Some(summary) = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let cut: String = summary.chars().take(NOTICE_SUMMARY).collect();
+            let more = if cut.len() < summary.len() { "…" } else { "" };
+            out.push_str(&format!("\n  {}{more}", cut.replace('\n', "\n  ")));
+        }
+    }
+    out.push_str(
+        "\n\nUse `result` para ler a resposta completa e o diff de cada uma e `merge` para trazer o trabalho \
+         das isoladas. Continue de onde parou.",
+    );
+    out
+}
+
 
 /// Quantos níveis a tarefa está abaixo da raiz da árvore (a raiz é 0).
 fn depth(tree: &[Task], task: &Task) -> u32 {

@@ -15,7 +15,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, config import, favorites). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites). |
 
 ## Comandos
 
@@ -51,8 +51,10 @@ Valem em qualquer posição da linha de comando.
 - [`av note`](#av-note): Mostra a anotação da tarefa; com texto, troca; com --clear, apaga.
 - [`av label`](#av-label): Mostra as etiquetas; `+bug -refactor` adiciona e remove; nomes sem sinal substituem a lista.
 - [`av comment`](#av-comment): Comenta na issue ou work item de onde a tarefa saiu. Sem texto, manda o resultado, a branch e o custo da tarefa.
+- [`av source-state`](#av-source-state): Mostra os estados da issue ou work item de onde a tarefa saiu (o atual com `*`); com um estado, muda o item para ele na origem.
 - [`av config`](#av-config): Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
 - [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
+- [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
 
 ### `av daemon`
 
@@ -516,6 +518,19 @@ av comment <ID> [TEXT]...
 | `<ID>` | sim | Id da tarefa (ou o começo dele). |
 | `[TEXT]...` | não | Texto do comentário. |
 
+### `av source-state`
+
+Mostra os estados da issue ou work item de onde a tarefa saiu (o atual com `*`); com um estado, muda o item para ele na origem.
+
+```sh
+av source-state <ID> [STATE]
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+| `[STATE]` | não | Estado novo (um dos listados: `open`/`closed` no GitHub, o nome no Azure DevOps). |
+
 ### `av config`
 
 Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
@@ -583,4 +598,66 @@ av favorites rm <NUMBER>
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
 | `<NUMBER>` | sim | Número na listagem, a partir de 1. |
+
+### `av token`
+
+Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
+
+```sh
+av token <subcomando>
+```
+
+Subcomandos: `av token show`, `av token rotate`, `av token create`, `av token list`, `av token revoke`.
+
+### `av token show`
+
+Imprime o token (cria o arquivo se ainda não existe), para scripts que chamam a API.
+
+```sh
+av token show
+```
+
+### `av token rotate`
+
+Troca o token por um novo. O daemon só lê o arquivo ao subir: pare o daemon (e o app) antes; com o daemon no ar, o comando recusa.
+
+```sh
+av token rotate
+```
+
+### `av token create`
+
+Cria um token com escopo para um sistema externo. O valor aparece uma única vez: o daemon guarda só o hash. Escopos: tasks:read, tasks:write, tasks:delete, worktrees:write, projects:read, projects:write, presets:read, presets:write, events:read, work_items:read, work_items:write, stats:read.
+
+```sh
+av token create [opções] <NAME>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<NAME>` | sim | Nome do token (de 1 a 64 caracteres), para reconhecer quem usa. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--scope <ESCOPO>` | - | Escopo do token; repita para dar mais de um (`--scope tasks:read --scope events:read`). |
+
+### `av token list`
+
+Lista os tokens com escopo (sem o valor): id, nome, escopos, criação e último uso.
+
+```sh
+av token list
+```
+
+### `av token revoke`
+
+Revoga um token com escopo pelo id (ou o começo dele); ele para de valer na hora.
+
+```sh
+av token revoke <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do token, ou um prefixo único. |
 

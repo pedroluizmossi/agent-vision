@@ -279,7 +279,7 @@ export function TerminalScreen({
       term && send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
 
     const connect = () => {
-      const ws = new WebSocket(url ?? api.terminalWsUrl(id));
+      const ws = new WebSocket(url ?? api.terminalWsUrl(id), api.wsProtocols());
       ws.binaryType = "arraybuffer";
       socket = ws;
       ws.onopen = () => {

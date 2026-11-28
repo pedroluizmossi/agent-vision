@@ -61,7 +61,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         <PlusIcon /> {t("delegate.title")} <ActionKeys id="tasks.delegate" first className="opacity-70 [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:text-inherit" />
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="h-[min(58rem,calc(100dvh-2rem))] w-[min(84rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0">
+      <DialogContent className="modal-xl h-[min(58rem,calc(100dvh-2rem))] gap-0 overflow-hidden p-0">
         <form
           className="flex h-full min-h-0 flex-col"
           onSubmit={(e) => {

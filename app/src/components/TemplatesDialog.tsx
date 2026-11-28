@@ -83,7 +83,7 @@ function TemplateVarsDialog() {
   return (
     <Dialog open={template != null} onOpenChange={(open) => !open && setTemplate(null)}>
       <DialogBackdrop />
-      <DialogContent className="flex w-[min(30rem,calc(100vw-2rem))] flex-col gap-4">
+      <DialogContent className="modal-sm">
         <form className="flex flex-col gap-4" onSubmit={async (e) => {
           e.preventDefault();
           if (template && ready && (await launch(template, values))) setTemplate(null);
@@ -179,7 +179,7 @@ export function TemplatesDialog() {
     <TemplateVarsDialog />
     <Dialog open={open} onOpenChange={change}>
       <DialogBackdrop />
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] flex-col gap-4">
+      <DialogContent className="modal-md">
         <div className="space-y-1">
           <DialogTitle className="text-lg font-semibold">{t("templates.title")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">{t("templates.description")}</DialogDescription>

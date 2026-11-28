@@ -31,6 +31,7 @@ import {
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
+import { PLUGINS_KEY } from "@/lib/plugins";
 import { SERVICES_KEY } from "@/lib/services";
 import { useUserSettings } from "@/lib/settings-context";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
@@ -79,6 +80,8 @@ export const keys = {
     ["source-tasks", projectId, provider, ids] as const,
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     ["work-item", projectId, provider, id] as const,
+  workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
+    ["work-item-states", projectId, provider, id] as const,
   presets: ["presets"] as const,
   favorites: ["favorite-prompts"] as const,
   labels: ["labels"] as const,
@@ -339,6 +342,38 @@ export const workItemQuery = (projectId: string, provider: IntegrationProvider, 
     retry: false,
   });
 
+/** Estados para os quais o item pode ir (só busca com `enabled`: o menu aberto). */
+export function useWorkItemStates(projectId: string, provider: IntegrationProvider, id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.workItemStates(projectId, provider, id),
+    queryFn: () => api.workItemStates(projectId, provider, id),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/**
+ * Muda o estado do item na origem e relê o item, os estados e as listas da fonte no projeto (o daemon
+ * descarta as listas guardadas; o item pode mudar de coluna ou sair dela).
+ */
+export function useSetWorkItemState() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, provider, id, state }: {
+      projectId: string;
+      provider: IntegrationProvider;
+      id: string;
+      state: string;
+    }) => api.setWorkItemState(projectId, provider, id, state),
+    onSettled: (_data, _error, { projectId, provider, id }) => {
+      void qc.invalidateQueries({ queryKey: keys.workItem(projectId, provider, id) });
+      void qc.invalidateQueries({ queryKey: keys.workItemStates(projectId, provider, id) });
+      void qc.invalidateQueries({ queryKey: ["work-items", projectId, provider] });
+    },
+  });
+}
+
 /** Configuração das integrações (tela de configurações) e onde estão `gh` e `az`. */
 export function useIntegrationSettings(enabled: boolean) {
   return useQuery({ queryKey: keys.integrationSettings, queryFn: api.integrationSettings, enabled, retry: false });
@@ -547,10 +582,14 @@ function resync(qc: QueryClient, seqs: Record<string, number>) {
     if (!task || !isTerminal(task.status)) finished.push(id);
   }
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
-  const pending = [
+  catchUp(qc, [
     ...Object.entries(seqs),
     ...finished.map((id) => [id, Number.POSITIVE_INFINITY] as const),
-  ];
+  ]);
+}
+
+/** Das conversas em cache que estão atrás do `seq` informado, busca só os eventos que faltam. */
+function catchUp(qc: QueryClient, pending: Iterable<readonly [string, number]>) {
   for (const [id, seq] of pending) {
     const old = qc.getQueryData<TaskEvent[]>(keys.events(id));
     if (!old) continue;
@@ -569,6 +608,20 @@ function resync(qc: QueryClient, seqs: Record<string, number>) {
   }
 }
 
+/**
+ * Tarefas cujos eventos este cliente usa: as que têm a conversa (`events`) ou a atividade recente
+ * (`activity`) no cache do Query, com tela aberta ou não (o cache precisa continuar em dia até ser
+ * descartado). O daemon só manda os `task_event` delas.
+ */
+function watchedTasks(qc: QueryClient): string[] {
+  const ids = new Set<string>();
+  for (const query of qc.getQueryCache().getAll()) {
+    const [kind, id] = query.queryKey;
+    if ((kind === "events" || kind === "activity") && typeof id === "string") ids.add(id);
+  }
+  return [...ids].sort();
+}
+
 export type Connection = "connecting" | "online" | "offline";
 
 export function useDaemonSync(): Connection {
@@ -580,11 +633,29 @@ export function useDaemonSync(): Connection {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let disposed = false;
+    // A última lista enviada nesta conexão; `null` força o envio (conexão nova).
+    let watched: string | null = null;
+
+    const watch = () => {
+      // 1 = OPEN (o número, para valer também com o WebSocket trocado nos testes).
+      if (ws?.readyState !== 1) return;
+      const tasks = watchedTasks(qc);
+      const next = tasks.join(",");
+      if (next === watched) return;
+      watched = next;
+      ws.send(JSON.stringify({ kind: "watch", tasks }));
+    };
+    // Uma conversa entrou no cache ou saiu dele: a lista muda.
+    const unwatch = qc.getQueryCache().subscribe((event) => {
+      if (event.type === "added" || event.type === "removed") watch();
+    });
 
     const connect = () => {
-      ws = new WebSocket(api.wsUrl());
+      ws = new WebSocket(api.wsUrl(), api.wsProtocols());
       ws.onopen = () => {
         attempt = 0;
+        watched = null;
+        watch();
         setConnection("online");
         void qc.invalidateQueries();
       };
@@ -608,7 +679,17 @@ export function useDaemonSync(): Connection {
         }
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
+        else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
+        // Resposta ao `watch`: o que foi gravado antes de o daemon passar a mandar estas tarefas.
+        else if (bus.kind === "watching") {
+          for (const entry of Object.entries(bus.data.seqs)) {
+            // Só a atividade recente em cache: não há conversa para completar.
+            if (!qc.getQueryState(keys.events(entry[0]))) continue;
+            // Espera a primeira leitura da conversa (a mesma requisição, sem repetir) para comparar.
+            void qc.ensureQueryData(eventsQuery(entry[0])).then(() => catchUp(qc, [entry]), () => {});
+          }
+        }
         else void qc.invalidateQueries();
       };
       ws.onclose = () => {
@@ -620,6 +701,7 @@ export function useDaemonSync(): Connection {
     connect();
     return () => {
       disposed = true;
+      unwatch();
       clearTimeout(retry);
       ws?.close();
     };
