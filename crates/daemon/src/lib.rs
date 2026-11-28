@@ -3,6 +3,7 @@
 //! Ele é o dono dos processos dos agents. A CLI `av` e o app Tauri são só clientes,
 //! então fechar a UI não interrompe nada.
 
+mod ai_memory;
 mod code_index;
 #[cfg(unix)]
 mod editor;
@@ -70,6 +71,10 @@ pub struct Config {
     /// Token mestre da API (ver [`token`]). Vazio: o `serve` lê ou cria o arquivo `token` ao lado do
     /// banco. Nunca aparece em `GET /api/system`.
     pub token: String,
+    /// Se `POST /api/shutdown` (`av daemon stop`) pode desligar este daemon. Falso quando ele tem dono:
+    /// o daemon embutido no app e o `av daemon --exit-on-eof` que o app do Windows sobe no WSL. Esses
+    /// terminam com o app, e desligá-los por fora deixaria a janela sem daemon.
+    pub api_shutdown: bool,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -121,6 +126,7 @@ impl Config {
                 .unwrap_or(service::DEFAULT_HEALTH_SECS),
             limits: av_core::Limits::from_env(),
             token: String::new(),
+            api_shutdown: true,
         })
     }
 
@@ -139,6 +145,7 @@ impl Config {
             service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits::default(),
             token: TEST_TOKEN.into(),
+            api_shutdown: true,
         }
     }
 }
@@ -161,6 +168,10 @@ pub fn default_db_path() -> PathBuf {
         .join("agent-vision")
         .join("agent-vision.db")
 }
+
+/// Cabeçalho com a versão do daemon em toda resposta. A CLI compara com a própria e avisa quando um
+/// daemon antigo continua no ar depois de uma atualização.
+pub const VERSION_HEADER: &str = "x-av-version";
 
 /// Depois de parar serviços e tarefas, quanto o `serve` ainda espera as conexões abertas fecharem.
 const SHUTDOWN_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
@@ -199,14 +210,25 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         "agent-vision daemon ouvindo"
     );
     let services = services_for(&manager, &config);
-    let (app, plugin_hosts) = router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
+    let (app, plugin_hosts, api_stop) =
+        router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
     let (cleaned, mut clean) = tokio::sync::oneshot::channel::<()>();
     let shutdown = async move {
-        shutdown.await;
+        // O sinal de quem subiu o daemon ou `POST /api/shutdown` (`av daemon stop`).
+        let api = async {
+            match &api_stop {
+                Some(stop) => stop.notified().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = shutdown => {}
+            _ = api => tracing::info!("desligamento pedido pela API"),
+        }
         tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown());
         let _ = cleaned.send(());
     };
@@ -304,6 +326,8 @@ struct AppState {
     services: Services,
     integrations: std::sync::Arc<av_core::integrations::Integrations>,
     code_index: std::sync::Arc<code_index::CodeIndex>,
+    /// Catálogo da CLI do ai-memory, para as tarefas cujo preset o liga (`ai_memory.rs`).
+    ai_memory: std::sync::Arc<ai_memory::AiMemory>,
     /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
     mcp_servers: std::sync::Arc<tool_sources::McpServers>,
     allowed_origins: std::sync::Arc<Vec<String>>,
@@ -321,6 +345,8 @@ struct AppState {
     plugins: std::sync::Arc<plugins::Registry>,
     /// Hospedeiro dos plugins: processos, estado de execução, logs e ferramentas (`plugins/host.rs`).
     plugin_hosts: std::sync::Arc<plugins::host::Hosts>,
+    /// Aviso que `POST /api/shutdown` dá ao `serve`. `None` quando [`Config::api_shutdown`] é falso.
+    api_stop: Option<std::sync::Arc<tokio::sync::Notify>>,
 }
 
 struct SystemStatic {
@@ -349,13 +375,14 @@ fn services_for(manager: &Manager, config: &Config) -> Services {
 
 /// O roteador e o hospedeiro dos plugins, que precisa do roteador pronto (a ponte repassa os pedidos do
 /// plugin a ele): o `serve` sobe os plugins com [`plugins::host::Hosts::start`] e os encerra no fim; o
-/// [`router`] dos testes não sobe nenhum.
+/// [`router`] dos testes não sobe nenhum. O terceiro valor é o aviso de `POST /api/shutdown`, que o
+/// `serve` espera junto com o sinal de desligar.
 pub(crate) fn router_parts(
     manager: Manager,
     config: &Config,
     services: Services,
     plugin_options: plugins::host::HostOptions,
-) -> (Router, std::sync::Arc<plugins::host::Hosts>) {
+) -> (Router, std::sync::Arc<plugins::host::Hosts>, Option<std::sync::Arc<tokio::sync::Notify>>) {
     // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
     let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
     let registry = std::sync::Arc::new(plugins::Registry::new(plugins::registry::default_dir(&config.db_path)));
@@ -364,9 +391,11 @@ pub(crate) fn router_parts(
     let plugin_hosts = plugins::host::Hosts::new(registry.clone(), manager.clone(), plugin_logs, plugin_options);
     // As fontes de work items dos plugins entram nas integrações do core pelo ponto de extensão dele.
     manager.integrations().set_external(std::sync::Arc::new(plugins::work_items::PluginSources::new(&plugin_hosts)));
+    let api_stop = config.api_shutdown.then(std::sync::Arc::default);
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
+        ai_memory: std::sync::Arc::default(),
         mcp_servers: std::sync::Arc::default(),
         manager,
         terminals: Terminals::default(),
@@ -395,6 +424,7 @@ pub(crate) fn router_parts(
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),
+        api_stop: api_stop.clone(),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -455,9 +485,16 @@ pub(crate) fn router_parts(
         .route_layer(middleware::from_fn(scopes::enforce))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .layer(cors)
+        // Por fora de tudo: vale também para o `401` do `guard` e para o `404`.
+        .layer(middleware::map_response(version_header))
         .with_state(state);
     plugin_hosts.set_router(app.clone());
-    (app, plugin_hosts)
+    (app, plugin_hosts, api_stop)
+}
+
+async fn version_header(mut resp: Response) -> Response {
+    resp.headers_mut().insert(VERSION_HEADER, HeaderValue::from_static(env!("CARGO_PKG_VERSION")));
+    resp
 }
 
 /// O daemon dispara processos com acesso ao disco, então só aceita:
@@ -1060,6 +1097,38 @@ JSON
         let id = info["id"].as_str().unwrap();
         assert_eq!(call(&app, Method::POST, &format!("/api/terminals/{id}/close"), None).await.0, StatusCode::NO_CONTENT);
         std::fs::remove_dir_all(project).ok();
+    }
+
+    #[tokio::test]
+    async fn shutdown_pela_api_so_com_o_token_mestre_e_nunca_no_daemon_do_app() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let (app, _, stop) = router_parts(manager.clone(), &Config::for_tests(), services_for(&manager, &Config::for_tests()), Default::default());
+        let stop = stop.expect("aviso de parada");
+        let (status, _) = call_with(&app, Method::POST, "/api/shutdown", None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, body) = call(&app, Method::POST, "/api/shutdown", None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        // O aviso fica guardado até o `serve` esperar por ele.
+        tokio::time::timeout(std::time::Duration::from_secs(1), stop.notified()).await.expect("o serve seria avisado");
+
+        let owned = Config { api_shutdown: false, ..Config::for_tests() };
+        let (app, _, stop) = router_parts(manager.clone(), &owned, services_for(&manager, &owned), Default::default());
+        assert!(stop.is_none());
+        let (status, body) = call(&app, Method::POST, "/api/shutdown", None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(body["error"].as_str().unwrap().contains("app"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn toda_resposta_traz_a_versao_do_daemon() {
+        use tower::ServiceExt;
+        let app = router(Manager::new(av_core::Store::in_memory().unwrap()).unwrap(), &Config::for_tests());
+        // Até a recusa sem token: a CLI avisa da versão mesmo quando o token está errado.
+        for uri in ["/api/health", "/api/tasks"] {
+            let req = axum::http::Request::builder().uri(uri).header(header::HOST, "127.0.0.1:7317").body(axum::body::Body::empty()).unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.headers()[VERSION_HEADER], env!("CARGO_PKG_VERSION"), "{uri}");
+        }
     }
 
     #[tokio::test]

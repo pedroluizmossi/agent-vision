@@ -64,6 +64,7 @@ impl Manager {
             delegates_to,
             max_cost_usd: input.max_cost_usd,
             code_index: input.code_index,
+            ai_memory: input.ai_memory,
             mcp_servers,
             plugin_tools,
             created_at: existing.map_or(now, |p| p.created_at),
@@ -119,6 +120,7 @@ impl Manager {
             delegates_to: original.delegates_to.clone(),
             max_cost_usd: original.max_cost_usd,
             code_index: original.code_index,
+            ai_memory: original.ai_memory,
             mcp_servers: original.mcp_servers.clone(),
             plugin_tools: original.plugin_tools.clone(),
         })
@@ -264,6 +266,7 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             account: None,

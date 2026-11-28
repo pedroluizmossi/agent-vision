@@ -6,6 +6,8 @@
 //! - as de orquestração, se pode delegar (`Manager::can_delegate`);
 //! - as do code-index, se o preset liga o acesso (`Manager::uses_code_index`) e a integração está
 //!   configurada. O daemon repassa a chamada ao MCP do code-index com o token, que nunca chega à CLI;
+//! - as do ai-memory, se o preset liga o acesso (`Manager::uses_ai_memory`). O daemon as chama pela CLI
+//!   `ai-memory` na pasta da tarefa, com o escopo fixo no projeto dela (`ai_memory.rs`);
 //! - as dos servidores MCP HTTP do preset (`TaskSpec::mcp_servers`, `Manager::uses_mcp_servers`), com
 //!   o prefixo `<nome>__`. O token de cada um sai de uma variável de ambiente do daemon e também nunca
 //!   chega à CLI.
@@ -14,7 +16,7 @@
 //!   prefixo `<id do plugin>__`, se o plugin está ligado, aprovado e tem `contributes.tools` (o
 //!   hospedeiro o sobe sob demanda).
 //!
-//! O Oh My Pi não recebe as três últimas: a extensão dele só conhece a tabela `TOOLS`.
+//! O Oh My Pi não recebe as quatro últimas: a extensão dele só conhece a tabela `TOOLS`.
 //!
 //! A checagem vale também na chamada: `tools/call` só atende nome que está no catálogo da tarefa, então
 //! uma tarefa que só lê não delega nem sabendo o nome da ferramenta. Toda requisição é um POST com uma
@@ -30,6 +32,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::ai_memory::AiMemorySource;
 use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, PluginTools, ToolSource, Toolbox, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
@@ -53,6 +56,13 @@ async fn sources(s: &AppState, id: Uuid) -> (Vec<Box<dyn ToolSource>>, bool) {
         && let Some(target) = s.code_index.tools_target(&s.manager)
     {
         sources.push(Box::new(CodeIndexSource { service: s.code_index.clone(), target }));
+    }
+    if Manager::uses_ai_memory(&task) {
+        sources.push(Box::new(AiMemorySource {
+            service: s.ai_memory.clone(),
+            cwd: task.spec.cwd.clone().into(),
+            autonomy: task.spec.autonomy,
+        }));
     }
     let plugin_tools = Manager::uses_plugin_tools(&task);
     if Manager::uses_mcp_servers(&task) {
@@ -180,6 +190,7 @@ mod tests {
                 delegates_to: Vec::new(),
                 max_cost_usd: None,
                 code_index: false,
+                ai_memory: false,
                 mcp_servers: vec![server("fora", &down), server("docs", &url)],
                 plugin_tools: Vec::new(),
             })

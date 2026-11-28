@@ -1,5 +1,5 @@
-//! Sandbox obrigatório dos processos de plugin (ADR 0011): bubblewrap no Linux ([`linux`]) e
-//! `sandbox-exec` no macOS ([`macos`]).
+//! Sandbox obrigatório dos processos de plugin (ADR 0011): bubblewrap no Linux ([`linux`]). Em outro
+//! sistema não há sandbox, e os plugins ficam bloqueados (ADR 0012).
 //!
 //! Regras:
 //!
@@ -16,20 +16,17 @@
 //!   libera exatamente esses caminhos, e o argv do plugin os cita.
 //! - **Encerrar com [`stop`].** No Linux o bwrap faz `setsid` (`--new-session`), então sinal no grupo
 //!   dele não alcança quem está dentro; o namespace de PID e o `--die-with-parent` derrubam tudo quando
-//!   o bwrap morre. No macOS o encerramento é pelo grupo de processos, e um processo que sai do grupo
-//!   (`setsid`) escapa.
+//!   o bwrap morre.
 //! - [`detect`] guarda o resultado na primeira chamada (que roda um teste real e bloqueia por até alguns
 //!   segundos; chame fora do runtime assíncrono, com `spawn_blocking`). Instalar a ferramenta depois
 //!   pede reiniciar o daemon.
 //!
-//! A montagem do argv (Linux) e do perfil (macOS) são funções puras, testadas em qualquer plataforma;
+//! A montagem do argv é uma função pura, testada em qualquer plataforma;
 //! os testes de integração rodam no sistema da máquina e pulam quando o sandbox não está disponível,
 //! menos com `AV_REQUIRE_SANDBOX=1` (o CI), quando viram falha.
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod linux;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-mod macos;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -83,14 +80,9 @@ fn probe() -> Availability {
     linux::probe()
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "linux"))]
 fn probe() -> Availability {
-    macos::probe()
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn probe() -> Availability {
-    Availability::Unavailable { reason: "não há sandbox de plugins para este sistema (só Linux e macOS)".into() }
+    Availability::Unavailable { reason: "não há sandbox de plugins para este sistema (só Linux)".into() }
 }
 
 /// O processo do plugin já dentro do sandbox, com stdin, stdout e stderr em pipe, no próprio grupo de
@@ -111,12 +103,7 @@ fn build_plan(checked: &Checked, tool: &Path, version: &str) -> anyhow::Result<P
     Ok(linux::plan(checked, tool, &linux::Layout::detect(), linux::Features::from_version(version)))
 }
 
-#[cfg(target_os = "macos")]
-fn build_plan(checked: &Checked, tool: &Path, _version: &str) -> anyhow::Result<Plan> {
-    macos::build(checked, tool)
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(target_os = "linux"))]
 fn build_plan(_checked: &Checked, _tool: &Path, _version: &str) -> anyhow::Result<Plan> {
     bail!("não há sandbox de plugins para este sistema")
 }
@@ -125,16 +112,14 @@ fn build_plan(_checked: &Checked, _tool: &Path, _version: &str) -> anyhow::Resul
 fn system_roots() -> Vec<PathBuf> {
     #[cfg(target_os = "linux")]
     return linux::Layout::detect().exec_roots();
-    #[cfg(target_os = "macos")]
-    return macos::SYSTEM_EXEC_ROOTS.iter().map(PathBuf::from).collect();
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(target_os = "linux"))]
     Vec::new()
 }
 
 /// Encerra um processo aberto por [`command`] e tudo o que ele abriu, esperando até `grace` antes de
 /// forçar. No Linux, `SIGTERM` ao grupo do bwrap (que morre e, com `--die-with-parent`, derruba o init
 /// do namespace de PID e com ele todos os processos de dentro), `SIGKILL` depois do prazo, e espera o
-/// namespace acabar. No macOS, `SIGTERM`/`SIGKILL` ao grupo.
+/// namespace acabar.
 pub async fn stop(child: &mut Child, grace: Duration) {
     #[cfg(target_os = "linux")]
     let init = child.id().and_then(linux::namespace_init);
@@ -427,57 +412,6 @@ mod tests {
     }
 
     #[test]
-    fn macos_perfil_nega_tudo_e_libera_so_o_necessario() {
-        let tmp = Path::new("/private/var/folders/ab/T/av-sandbox-1");
-        let profile = macos::profile(&fake(false), tmp).unwrap();
-        assert!(profile.starts_with("(version 1)\n(deny default)\n"));
-        assert!(profile.contains("(allow process-fork)"));
-        assert!(profile.contains("(allow process-exec)"));
-        // Sem ler a raiz, o dyld aborta o processo (SIGABRT) antes do `main`.
-        assert!(profile.contains("(allow file-read-data (literal \"/\"))"));
-        assert!(profile.contains("(allow signal (target same-sandbox))"));
-        assert!(profile.contains("(subpath \"/System\")"));
-        assert!(profile.contains("(subpath \"/private/var/db/dyld\")"));
-        assert!(profile.contains("(literal \"/dev/urandom\")"));
-        assert!(profile.contains("(allow file-read* file-map-executable (subpath \"/dados/plugins/x\"))"));
-        assert!(profile.contains(
-            "(allow file-read* file-write* (subpath \"/dados/plugins/x/data\") (subpath \"/private/var/folders/ab/T/av-sandbox-1\"))"
-        ));
-        assert!(profile.contains("(deny network*)"));
-        assert!(!profile.contains("(allow network"));
-        // A pasta do plugin não é gravável em lugar nenhum do perfil.
-        assert!(!profile.contains("file-write* (subpath \"/dados/plugins/x\")"));
-        let with_net = macos::profile(&fake(true), tmp).unwrap();
-        assert!(with_net.contains("(allow network*)"));
-        assert!(!with_net.contains("(deny network*)"));
-        assert!(with_net.contains("(literal \"/private/etc/resolv.conf\")"));
-    }
-
-    #[test]
-    fn macos_escapa_aspas_e_barras_e_recusa_controle() {
-        let mut spec = fake(false);
-        spec.plugin_dir = PathBuf::from(r#"/dados/a"b\c"#);
-        spec.data_dir = PathBuf::from(r#"/dados/a"b\c/data"#);
-        let profile = macos::profile(&spec, Path::new("/private/tmp/t")).unwrap();
-        assert!(profile.contains(r#"(subpath "/dados/a\"b\\c")"#), "{profile}");
-        assert!(profile.contains(r#"(subpath "/dados/a\"b\\c/data")"#));
-        spec.data_dir = PathBuf::from("/dados/a\nb");
-        assert!(macos::profile(&spec, Path::new("/private/tmp/t")).is_err());
-    }
-
-    #[test]
-    fn macos_monta_o_sandbox_exec_com_ambiente_limpo() {
-        let plan = macos::plan(&fake(false), Path::new("/usr/bin/sandbox-exec"), Path::new("/private/tmp/t")).unwrap();
-        let args = strings(&plan.args);
-        assert_eq!(args[0], "-p");
-        assert!(args[1].starts_with("(version 1)"));
-        assert_eq!(&args[2..], ["/usr/bin/node", "/dados/plugins/x/main.js"]);
-        assert_eq!(plan.cwd, Path::new("/dados/plugins/x/data"));
-        let keys: Vec<&str> = plan.env.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["PATH", "HOME", "TMPDIR", "AV_PLUGIN"]);
-    }
-
-    #[test]
     fn interpretador_fora_do_sistema_e_da_pasta_do_plugin_e_recusado() {
         let roots = [PathBuf::from("/usr")];
         let plugin = Path::new("/dados/plugins/x");
@@ -514,7 +448,7 @@ mod tests {
         }
     }
 
-    /// Pasta temporária canônica (no macOS, `/var` é link para `/private/var`).
+    /// Pasta temporária canônica (sem links simbólicos no caminho).
     struct Dir(tempfile::TempDir);
 
     impl Dir {
@@ -644,7 +578,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port().to_string();
         listener.set_nonblocking(true).unwrap();
         let plugin = Plugin::new();
-        // O `sh` do Debian (dash) não tem `/dev/tcp`; o bash tem, no Linux e no macOS.
+        // O `sh` do Debian (dash) não tem `/dev/tcp`; o bash tem.
         let script = r#"if (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; then echo CONECTOU; else echo RECUSOU; fi"#;
         let mut spec = plugin.spec("/bin/bash", script, &[&port]);
         let (_, out, err) = run(&spec, "").await;
@@ -693,8 +627,7 @@ mod tests {
         // Números de segundos únicos para achar os netos pelo `ps` de fora.
         let solto = format!("7{}1", std::process::id());
         let sessao = format!("7{}2", std::process::id());
-        // Um neto em segundo plano, outro numa sessão própria (`setsid`, que escapa do grupo; no macOS
-        // não há `setsid`), e o principal ignorando SIGTERM.
+        // Um neto em segundo plano, outro numa sessão própria (`setsid`, que escapa do grupo), e o principal ignorando SIGTERM.
         let script = r#"
             trap '' TERM
             sleep "$1" &
