@@ -228,7 +228,7 @@ pub struct Store {
     readers: Vec<Mutex<Connection>>,
     next_reader: AtomicUsize,
     /// Trava do arquivo `<banco>.lock`, solta quando o `Store` some: um processo por banco.
-    _lock: Option<std::fs::File>,
+    _lock: Option<DbLock>,
 }
 
 /// Roda `f` sem segurar uma thread do runtime assíncrono: no runtime de várias threads, a thread
@@ -348,20 +348,71 @@ fn api_token_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<anyhow::Result<ApiTo
     })())
 }
 
+/// Arquivos `<banco>.lock` (dispositivo, inode) travados por este processo.
+static HELD_LOCKS: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+
+/// Trava exclusiva de [`lock_db`]; sai quando o valor some.
+struct DbLock {
+    file: Option<std::fs::File>,
+    key: (u64, u64),
+}
+
+impl Drop for DbLock {
+    fn drop(&mut self) {
+        // Fecha e tira do registro sob o mesmo mutex: ninguém do processo abre o arquivo no meio.
+        let mut held = HELD_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
+        drop(self.file.take());
+        held.retain(|k| *k != self.key);
+    }
+}
+
 /// Trava exclusiva ao lado do banco. Dois daemons no mesmo banco se atrapalham: o segundo marcaria
 /// como interrompidas as tarefas que o primeiro está rodando.
-fn lock_db(path: &Path) -> anyhow::Result<std::fs::File> {
+///
+/// É uma trava POSIX (`fcntl` com `F_SETLK`), não `flock`. A `flock` pertence à descrição do arquivo,
+/// que um filho criado naquele instante (do `fork` ao `exec`) também segura: fechar o arquivo não a
+/// soltava enquanto o daemon criava processos, e no macOS, onde criar processo é mais lento, a próxima
+/// abertura falhava. A POSIX é do processo: o filho não a herda e fechar o arquivo a solta na hora. Ela
+/// não conflita dentro do mesmo processo, e fechar qualquer descritor do arquivo a solta; por isso o
+/// registro [`HELD_LOCKS`] recusa a segunda abertura do processo antes de abrir o arquivo.
+fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
-    let file = std::fs::File::options().create(true).truncate(false).write(true).open(&name)?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!(
-            "o banco {} já está em uso por outro daemon do agent-vision",
-            path.display()
-        ),
-        Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
+    let busy = || anyhow::anyhow!("o banco {} já está em uso por outro daemon do agent-vision", path.display());
+    let mut held = HELD_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
+    if let Ok(meta) = std::fs::metadata(&name)
+        && held.contains(&(meta.dev(), meta.ino()))
+    {
+        return Err(busy());
     }
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(&name)?;
+    let meta = file.metadata()?;
+    let key = (meta.dev(), meta.ino());
+    if held.contains(&key) {
+        // Outro processo pôs o arquivo travado daqui no lugar entre as duas consultas: fechar este
+        // descritor soltaria a trava de quem a tem, então ele fica aberto.
+        std::mem::forget(file);
+        return Err(busy());
+    }
+    // SAFETY: `flock` é uma struct C simples; zerada, com o tipo e a origem preenchidos, pede o
+    // arquivo inteiro (`l_start` e `l_len` zero).
+    let mut request: libc::flock = unsafe { std::mem::zeroed() };
+    request.l_type = libc::F_WRLCK as _;
+    request.l_whence = libc::SEEK_SET as _;
+    // SAFETY: descritor aberto por `file` e ponteiro para uma struct válida durante a chamada.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &request) } == -1 {
+        let err = std::io::Error::last_os_error();
+        // A trava de outro processo: `EAGAIN` no Linux e no macOS, `EACCES` em outros Unix.
+        return match err.raw_os_error() {
+            Some(libc::EAGAIN | libc::EACCES) => Err(busy()),
+            _ => Err(err.into()),
+        };
+    }
+    held.push(key);
+    Ok(DbLock { file: Some(file), key })
 }
 
 impl Store {
@@ -2336,6 +2387,38 @@ mod tests {
         assert_eq!(first.get_task(t.id).unwrap().unwrap().status, TaskStatus::Running);
         drop(first);
         Store::open(&path).unwrap();
+    }
+
+    #[test]
+    fn trava_sai_com_o_store_mesmo_com_um_filho_criado_enquanto_ele_estava_aberto() {
+        use std::io::Read;
+        use std::os::fd::AsRawFd;
+        use std::os::unix::process::CommandExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-vision.db");
+        let first = Store::open(&path).unwrap();
+        // O `pre_exec` obriga o `fork`: o filho fica com cópias dos descritores do processo, o da
+        // trava inclusive, até o `exec`. Ele avisa pelo cano que já existe e segura as cópias um tempo.
+        let (mut forked, signal) = std::io::pipe().unwrap();
+        let fd = signal.as_raw_fd();
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", "exit 0"]);
+        // SAFETY: entre o `fork` e o `exec` o filho só chama `write` e `nanosleep`.
+        unsafe {
+            cmd.pre_exec(move || {
+                libc::write(fd, b"x".as_ptr().cast(), 1);
+                std::thread::sleep(Duration::from_millis(1500));
+                Ok(())
+            });
+        }
+        let child = std::thread::spawn(move || cmd.status().unwrap());
+        forked.read_exact(&mut [0u8]).unwrap();
+        drop(first);
+        // Com o filho ainda antes do `exec`, o próximo já abre.
+        Store::open(&path).expect("a trava saiu junto com o primeiro");
+        assert!(child.join().unwrap().success());
+        drop(signal);
     }
 
     #[test]
