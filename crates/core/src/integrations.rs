@@ -376,7 +376,7 @@ pub fn detect(path: &Path) -> anyhow::Result<Option<Remote>> {
         Err(e) => return Err(e.into()),
     };
     let names = repo.remotes()?;
-    let mut names: Vec<&str> = names.iter().flatten().collect();
+    let mut names: Vec<&str> = names.iter().filter_map(|name| name.ok().flatten()).collect();
     names.sort_by_key(|name| match *name {
         "origin" => 0,
         "upstream" => 1,
@@ -386,7 +386,7 @@ pub fn detect(path: &Path) -> anyhow::Result<Option<Remote>> {
     Ok(names
         .into_iter()
         .filter_map(|name| repo.find_remote(name).ok())
-        .find_map(|remote| remote.url().and_then(|url| {
+        .find_map(|remote| remote.url().ok().and_then(|url| {
             Remote::parse_with_github_host(url, |host| configured.get_or_init(configured_github_hosts).contains(host))
         })))
 }
