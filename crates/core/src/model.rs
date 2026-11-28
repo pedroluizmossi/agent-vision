@@ -155,6 +155,11 @@ pub struct TaskSpec {
     /// Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub code_index: bool,
+    /// Recebe as ferramentas do ai-memory (memória de longo prazo dos projetos) pelo MCP do daemon,
+    /// que as chama pela CLI `ai-memory` na pasta da tarefa: o escopo é o projeto dela. Vem do preset
+    /// ([`Preset::ai_memory`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_memory: bool,
     /// Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
     /// Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -204,6 +209,9 @@ pub struct Preset {
     /// As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
     #[serde(default)]
     pub code_index: bool,
+    /// As tarefas do preset consultam o ai-memory (ver [`TaskSpec::ai_memory`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_memory: bool,
     /// Servidores MCP HTTP das tarefas do preset (ver [`TaskSpec::mcp_servers`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mcp_servers: Vec<McpServerRef>,
@@ -238,6 +246,8 @@ pub struct PresetInput {
     pub max_cost_usd: Option<f64>,
     #[serde(default)]
     pub code_index: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_memory: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mcp_servers: Vec<McpServerRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

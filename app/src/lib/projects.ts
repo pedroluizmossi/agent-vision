@@ -18,11 +18,28 @@ export function projectOf(cwd: string | null, projects: Project[]): Project | un
 
 export const canPickDirectory = () => Boolean(tauriCore());
 
+/**
+ * Caminho do Windows no formato do daemon, que no Windows roda dentro do WSL2: uma pasta da distro
+ * (`\\wsl.localhost\Ubuntu\home\eu` ou `\\wsl$\Ubuntu\...`) vira `/home/eu`, e uma unidade
+ * (`C:\x`) vira `/mnt/c/x`. Caminhos do Linux passam como estão.
+ */
+export function daemonPath(path: string): string {
+  const unc = /^\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+(.*)$/i.exec(path);
+  if (unc) return unc[1].replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+  const drive = /^([a-zA-Z]):(?:\\(.*))?$/.exec(path);
+  if (drive) {
+    const rest = (drive[2] ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+    return `/mnt/${drive[1].toLowerCase()}${rest ? `/${rest}` : ""}`;
+  }
+  return path;
+}
+
 export async function pickDirectory(title: string): Promise<string | null> {
   const core = tauriCore();
   if (!core) return null;
   const picked = await core.invoke<string | string[] | null>("plugin:dialog|open", {
     options: { directory: true, multiple: false, title },
   });
-  return Array.isArray(picked) ? (picked[0] ?? null) : picked;
+  const path = Array.isArray(picked) ? (picked[0] ?? null) : picked;
+  return path === null ? null : daemonPath(path);
 }

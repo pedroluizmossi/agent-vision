@@ -28,5 +28,6 @@ estado. A CLI e o app são clientes dele, por HTTP e WebSocket.
   `Host` local e `Origin` numa lista permitida. Essas checagens não devem ser afrouxadas
   ([Segurança](../../conceitos/seguranca.md)).
 - Os processos rodam em grupos próprios e são encerrados por sinais Unix (`SIGTERM`, depois
-  `SIGKILL`); por isso Windows fica de fora.
+  `SIGKILL`); por isso o daemon não roda no Windows, só dentro do WSL2
+  ([0012](0012-linux-e-windows-pelo-wsl2.md)).
 - Todo estado que a UI mostra vem do daemon ([ADR 0009](0009-websocket-so-atualiza-o-cache.md)).

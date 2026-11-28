@@ -13,6 +13,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Instalação](comecar/instalacao.md): requisitos, compilar a CLI e o app, binários prontos.
 - [Primeira tarefa](comecar/primeira-tarefa.md): do zero até uma tarefa concluída, pela CLI e pelo app.
 - [Daemon e app](comecar/daemon-e-app.md): daemon separado ou embutido no app, e só a UI no navegador.
+- [Windows (WSL2)](comecar/windows.md): o daemon dentro do WSL2 e o app do Windows como interface.
 
 ## Guias
 
@@ -43,6 +44,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 
 - [GitHub](guias/integracoes/github.md) · [Azure DevOps](guias/integracoes/azure-devops.md) ·
   [Fonte por plugin](guias/integracoes/fonte-por-plugin.md) · [code-index](guias/integracoes/code-index.md) ·
+  [ai-memory](guias/integracoes/ai-memory.md) ·
   [Webhook](guias/integracoes/webhook.md)
 
 ## Referência

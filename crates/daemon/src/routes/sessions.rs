@@ -283,6 +283,7 @@ async fn continue_session(
         timeout_secs: None,
         chat: body.chat,
         code_index: false,
+        ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
         account,

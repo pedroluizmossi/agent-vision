@@ -1,6 +1,7 @@
 # 0011. Plugins fora do processo, com sandbox obrigatório, e identidades na API do daemon
 
-- **Estado:** aceita (em implementação por fases; ver "Fases")
+- **Estado:** aceita (em implementação por fases; ver "Fases"); a parte do macOS foi substituída por
+  [0012](0012-linux-e-windows-pelo-wsl2.md)
 - **Data:** 2026-11-28 (branch `plugins`, a partir do commit `f56d761`)
 
 ## Contexto
