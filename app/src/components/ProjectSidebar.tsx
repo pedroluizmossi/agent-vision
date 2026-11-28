@@ -26,6 +26,7 @@ import { useNow } from "@/hooks/use-now";
 import { useAddProject, useLabels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
+import { taskName } from "@/lib/task-name";
 import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
 import { aggregateStatus, nestSubtasks } from "@/lib/task-tree";
 import { terminalsQuery } from "@/lib/terminals";
@@ -621,7 +622,7 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
   return (
     <ListboxItem
       value={t.id}
-      label={t.prompt}
+      label={taskName(t)}
       className={cx(
         "group flex w-full flex-col gap-1 rounded-lg border border-line px-2.5 py-2 text-left",
         "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
@@ -646,7 +647,7 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
               <span className="sr-only">{translate("sidebar.pinned")} </span>
             </>
           )}
-          {t.prompt}
+          {t.title ? taskName(t) : t.prompt}
         </span>
       </span>{" "}
       <LabelList labels={t.labels} />{" "}

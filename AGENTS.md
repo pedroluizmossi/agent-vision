@@ -45,7 +45,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   `manager/mod.rs`. Invariantes:
   - **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`): editar um preset
     nunca muda tarefas existentes.
-  - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`) são gravados só por `Store::update_task`;
+  - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`) são gravados só por `Store::update_task`;
     quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
     `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
   - O `Runner` é uma task assíncrona: banco ali só por `store::off_runtime`.
@@ -153,6 +153,10 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
   no app.
 - Mural ao vivo: ajudantes (subagents e subtarefas) ficam dentro do cartão do pai; não crie cartão solto
   para ajudante, a não ser pela opção do usuário.
+- Conversa (`lib/task-chat.ts`, `lib/transcript.ts`, `components/Composer.tsx`): o transcript é montado aos
+  poucos a partir dos eventos do cache (`createTranscript`), e só a última mensagem muda de identidade a
+  cada evento: mantenha assim, ou o `memo` das mensagens deixa de valer. A resposta parcial (`task_partial`)
+  vive no cache (`keys.partial`), nunca gravada; a fila da conversa é do daemon (`Task.queue`).
 - Markdown com Streamdown e código com Shiki (`lib/highlighter.tsx`); terminal com `xterm.js`.
 
 ### `app/src-tauri`

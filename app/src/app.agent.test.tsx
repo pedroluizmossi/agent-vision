@@ -219,7 +219,7 @@ test("um agent encontra cada controle da tarefa e continua a conversa só com ap
   approve = true;
   const result = await agent.act(send);
   expect(result.ok, result.error?.message).toBe(true);
-  await waitFor(() => expect(sent).toHaveBeenCalledWith(task.id, "e agora?"));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(task.id, "e agora?", {}));
 });
 
 test("um agent delega uma tarefa pelo diálogo só com aprovação", async () => {

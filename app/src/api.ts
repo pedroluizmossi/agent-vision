@@ -4,6 +4,9 @@ import { tauri } from "@/lib/tauri";
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
 // rode `cargo test -p av-core export_bindings`; o CI confere se o arquivo gerado está em dia.
 import type {
+  Attachment,
+  QueuedMessage,
+  TaskPartial,
   BusMessage as CoreBusMessage,
   AccountInfo,
   ActiveLine,
@@ -132,6 +135,9 @@ import type {
 
 export type {
   AccountInfo,
+  Attachment,
+  QueuedMessage,
+  TaskPartial,
   ActiveLine,
   ActiveLineKind,
   ActiveSession,
@@ -277,6 +283,20 @@ export interface AnnotateBody {
   pinned?: boolean;
   notes?: string;
   labels?: string[];
+  /** Nome da tarefa; vazio volta a usar a primeira linha do pedido. */
+  title?: string;
+}
+
+/** O que acompanha uma mensagem (`POST /tasks/{id}/messages`). */
+export interface MessageOptions {
+  /** Nomes devolvidos por `uploadAttachment`. */
+  attachments?: string[];
+  /** Nova autonomia, do turno em diante (só no envio imediato). */
+  autonomy?: Autonomy;
+  /** Novo modelo, do turno em diante; vazio volta ao padrão da CLI (só no envio imediato). */
+  model?: string;
+  /** Com a tarefa rodando, a mensagem espera o turno acabar em vez de ser recusada. */
+  queue?: boolean;
 }
 
 export type BusMessage =
@@ -855,6 +875,24 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
   return resp.text();
 }
 
+/** Guarda uma imagem para anexar a uma mensagem (`POST /tasks/{id}/attachments`). */
+async function uploadAttachment(id: string, file: Blob): Promise<Attachment> {
+  const resp = await fetch(`${base()}/tasks/${id}/attachments`, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },
+  });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return (await resp.json()) as Attachment;
+}
+
+/** O arquivo de um anexo, para mostrar (`GET /tasks/{id}/attachments/{name}`). */
+async function attachmentBlob(id: string, name: string): Promise<Blob> {
+  const resp = await fetch(`${base()}/tasks/${id}/attachments/${encodeURIComponent(name)}`, { headers: await authHeaders() });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
+}
+
 /** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`). */
 async function taskPatch(id: string): Promise<string> {
   const resp = await fetch(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
@@ -1112,8 +1150,12 @@ export const api = {
   promoteChat: (id: string) => request<Task>(`/tasks/${id}/promote`, { method: "POST" }),
   startNow: (id: string) => request<void>(`/tasks/${id}/start-now`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
-  sendMessage: (id: string, text: string) =>
-    request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
+  sendMessage: (id: string, text: string, options: MessageOptions = {}) =>
+    request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text, ...options }) }),
+  /** Tira uma mensagem da fila da conversa sem enviá-la. */
+  unqueueMessage: (id: string, item: string) => request<Task>(`/tasks/${id}/queue/${item}`, { method: "DELETE" }),
+  uploadAttachment,
+  attachmentBlob,
   wsUrl: () => `${wsBase()}/ws`,
   liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>
     `${wsBase()}/live/narration?interval_secs=${interval}&language=${language}`,

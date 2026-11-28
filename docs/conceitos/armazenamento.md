@@ -224,6 +224,9 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   lê o que há ali, menos `<plugin>/data`, que ele cria com modo `0700` ao ligar o plugin (a única pasta em
   que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
+- **Anexos das mensagens:** pasta `attachments` ao lado do banco, uma subpasta por tarefa, com as
+  imagens anexadas à conversa (nome gerado pelo daemon). Apagar a tarefa apaga a subpasta
+  ([API REST](../referencia/api-rest.md)).
 - **Skills:** pasta `skills` ao lado do banco, ou `AV_SKILLS_DIR`, uma subpasta por skill com o
   `SKILL.md` e os arquivos dela ([Conexões e skills](../guias/conexoes.md#skills)).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees

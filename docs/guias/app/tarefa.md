@@ -10,12 +10,34 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 **Conversa | Linha do tempo | Comunicação** alterna entre o chat, a linha do tempo e a comunicação com
 outros agents. A escolha fica em `av.taskView`.
 
-- **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão.
+- **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
+  Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada
+  resposta tem o horário e **Copiar resposta**; as imagens anexadas aparecem no pedido.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
   com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa
   tarefa em execução o passo atual aparece como em andamento.
 - **Comunicação**: ver [Comunicação entre agents](comunicacao.md).
+
+## Campo da conversa
+
+- **Enter** envia, **Shift+Enter** quebra a linha. Com o campo vazio, **↑** traz os pedidos anteriores
+  (e **↓** volta).
+- Com o agent trabalhando o campo continua livre: a mensagem vai para a **fila** e sai sozinha quando o
+  turno acaba bem, uma por turno, na ordem. A fila aparece acima do campo, com o **X** para tirar uma
+  mensagem. Se o turno falhar ou for cancelado, a fila para até você mandar outra mensagem (ou tirar as
+  da fila). A fila é do daemon: fechar o app não a perde.
+- **Anexar imagem** (ou colar, ou arrastar para o campo): PNG, JPEG, GIF ou WebP, até 10 MB. O Codex
+  recebe a imagem direto; o Claude Code e o Oh My Pi recebem o caminho e leem o arquivo.
+- **Opções do turno** (com o agent parado): muda a **autonomia** e o **modelo** da próxima mensagem em
+  diante, sem criar outra tarefa. Numa subtarefa, a autonomia não passa da de quem a delegou.
+- Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
+  novo, com os anexos.
+- Se o envio for recusado (teto de custo, worktree encerrada), o texto continua no campo.
+- O rascunho fica guardado por tarefa, mesmo ao fechar o app.
+
+O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
+lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
 ## Resultado
 

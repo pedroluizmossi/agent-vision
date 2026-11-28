@@ -29,15 +29,16 @@ import { basename } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
 import { ChatView } from "./ChatView";
+import { taskName } from "@/lib/task-name";
 import { TerminalScreen } from "./TerminalView";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
 const AUTONOMIES: Autonomy[] = ["read_only", "edit", "full"];
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
-/** Primeira linha do pedido, curta, para o nome da aba e a lista de chats. */
-export function chatTitle(task: Pick<Task, "prompt">): string {
-  const line = task.prompt.trim().split("\n")[0] ?? "";
+/** O nome do chat (ou a primeira linha do pedido), curto, para o nome da aba e a lista de chats. */
+export function chatTitle(task: Pick<Task, "prompt" | "title">): string {
+  const line = taskName(task);
   return line.length > 40 ? `${line.slice(0, 39)}…` : line;
 }
 

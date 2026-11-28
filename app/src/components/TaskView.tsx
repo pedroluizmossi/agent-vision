@@ -12,7 +12,6 @@ import {
   PanelRightIcon,
   PencilLineIcon,
   RotateCcwIcon,
-  SendIcon,
   SquareIcon,
   Trash2Icon,
   XIcon,
@@ -29,7 +28,6 @@ import {
 import { createDialogController } from "@ui-sdk/react/dialog";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -45,17 +43,17 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Separator } from "@ui-sdk/react/separator";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeleteTask, useModelName, usePromoteChat, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
+import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import { cost, count, dateTime, duration, shortId } from "@/lib/format";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
-import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
+import { useTaskChat } from "@/lib/task-chat";
+import { taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
@@ -83,6 +81,8 @@ import { timeoutLabel } from "@/lib/timeout";
 import { sourceCommentLabel, sourceItemLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
+import { Composer } from "./Composer";
+import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { TaskTimeline } from "./TaskTimeline";
 import { CommsPanel } from "./CommsPanel";
 import { pluginOrigin } from "@/lib/task-origin";
@@ -122,7 +122,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const plugin = pluginOrigin(task.meta);
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
-  const chatErrorKey = taskChatErrorKey(chat.error);
   const treeQuery = useTaskTree(task);
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
   const taskAgents = useMemo(() => new Map([...tree, task].map((other) => [other.id, other.agent])), [tree, task]);
@@ -156,8 +155,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
               <h1 title={task.prompt} className="line-clamp-2 max-w-full min-w-0 text-xl font-semibold break-words">
-                {task.prompt}
+                {task.title ? taskName(task) : task.prompt}
               </h1>
+              <RenameTaskButton task={task} />
               <StatusBadge status={task.status} className="text-sm" />
               <PinButton task={task} />
               {task.chat && <ChatBadge task={task} />}
@@ -303,7 +303,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 ) : view === "timeline" ? (
                   <TaskTimeline task={task} events={events} />
                 ) : (
-                  <Transcript messages={chat.messages} running={running} showTechnical={technical} result={result} />
+                  <Transcript messages={chat.messages} running={running} showTechnical={technical} result={result} taskId={task.id} />
                 )}
               </ScrollAreaContent>
             </ScrollAreaViewport>
@@ -330,14 +330,14 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       />
 
       <Composer
+        task={task}
         text={message}
         setText={(text) => update((state) => ({ ...state, message: text }))}
         inputRef={composer}
-        disabled={running}
-        canContinue={task.session_id != null}
+        history={chat.history}
+        lastRequest={chat.lastRequest}
         closed={worktreeClosed}
-        onSend={(text) => chat.sendMessage(text)}
-        error={chatErrorKey ? t(chatErrorKey) : (chat.error?.message ?? null)}
+        onSend={chat.send}
       />
       </div>
 
@@ -510,96 +510,11 @@ function MoreActions({ task, compareWith, subtasks }: { task: Task; compareWith:
 /** Chat do painel aberto como tarefa: avisa que ele está fora do quadro e oferece trazê-lo. */
 function ChatBadge({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const promote = usePromoteChat();
   return (
     <span className="text-muted-fg flex items-center gap-2 text-xs">
       <span className="border-line rounded-pill border px-2 py-0.5">{t("task.chatBadge")}</span>
-      <Button
-        disabled={promote.isPending}
-        title={t("panel.promoteHint")}
-        onClick={() =>
-          promote
-            .mutateAsync(task.id)
-            .then(() => toast.success(t("panel.promoted")))
-            .catch((e: Error) => toast.error(t("panel.promoteError"), { description: e.message }))
-        }
-        className="h-auto px-2 py-0.5 text-xs"
-      >
-        {t("panel.promote")}
-      </Button>
+      <PromoteChatButton task={task} className="h-auto px-2 py-0.5 text-xs" />
     </span>
-  );
-}
-
-export function Composer({
-  text,
-  setText,
-  inputRef,
-  disabled,
-  canContinue,
-  closed,
-  onSend,
-  error,
-}: {
-  text: string;
-  setText: (text: string) => void;
-  inputRef: React.Ref<HTMLTextAreaElement>;
-  disabled: boolean;
-  canContinue: boolean;
-  closed: boolean;
-  onSend: (text: string) => Promise<void>;
-  error: string | null;
-}) {
-  const { t } = useTranslation();
-  const blocked = disabled || !canContinue || closed;
-  const submit = async () => {
-    const value = text.trim();
-    if (!value || blocked) return;
-    setText("");
-    await onSend(value);
-  };
-
-  return (
-    <form
-      className="border-line min-h-0 overflow-y-auto overscroll-y-contain border-t px-4 py-3 md:px-8"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
-      <div className="mx-auto flex max-w-4xl items-end gap-2">
-        <Field className="flex-1" invalid={error != null}>
-          <FieldLabel className="sr-only">{t("task.composer.label")}</FieldLabel>
-          <Textarea
-            ref={inputRef}
-            autoResize
-            submitShortcut="enter"
-            value={text}
-            onValueChange={setText}
-            disabled={blocked}
-            placeholder={
-              closed
-                ? t("task.composer.worktreeClosed")
-                : !canContinue
-                ? t("task.composer.noSession")
-                : disabled
-                  ? t("task.composer.wait")
-                  : t("task.composer.placeholder")
-            }
-            className="max-h-48 min-h-10 w-full"
-          />
-          {error && <FieldError match>{error}</FieldError>}
-        </Field>
-        <Button
-          type="submit"
-          disabled={blocked || !text.trim()}
-          aria-label={t("task.composer.send")}
-          data-agent-confirm={t("task.composer.sendConfirm")}
-        >
-          <SendIcon />
-        </Button>
-      </div>
-    </form>
   );
 }
 

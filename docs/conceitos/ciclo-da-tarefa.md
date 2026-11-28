@@ -203,6 +203,18 @@ mensagem no chat da tarefa). O daemon:
 
 Cada turno é um processo novo; custo e tokens são somados.
 
+A mensagem pode levar:
+
+- **imagens anexadas** (`attachments`), guardadas antes pelo daemon na pasta de anexos da tarefa: o
+  Codex recebe por `--image`; o Claude Code e o Oh My Pi recebem o caminho no fim do prompt (no Claude,
+  com a pasta liberada por `--add-dir`);
+- uma **nova autonomia** ou um **novo modelo**, que ficam no `spec` e valem desse turno em diante.
+
+**Fila.** Com a tarefa rodando, `queue: true` guarda a mensagem em `queue` (campo do usuário, até 20)
+em vez de recusar. No fim de um turno **concluído** o daemon manda a primeira da fila (depois dos
+avisos de subtarefas, se houver), uma por turno. Turno que falha ou é cancelado segura a fila; uma
+mensagem enviada na hora destrava, e a fila volta a andar quando esse turno concluir.
+
 Duas variações:
 
 - **Continuar uma sessão local** (`continue_session`) cria uma tarefa nova que já começa retomando uma
@@ -226,8 +238,8 @@ a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não
 
 ## Campos do usuário
 
-`pinned` (fixada), `notes` (anotações, que não vão para o agent), `labels` (etiquetas) e `meta` são do
-usuário e podem mudar enquanto a tarefa roda.
+`pinned` (fixada), `notes` (anotações, que não vão para o agent), `labels` (etiquetas), `meta`, `title`
+(nome dado pelo usuário) e `queue` (fila da conversa) são do usuário e podem mudar enquanto a tarefa roda.
 
 `meta` é um mapa pequeno de textos para quem automatiza (um cliente da API, um plugin): até 20 chaves, cada
 chave com 1 a 64 bytes de `[a-z0-9._-]` e um ponto que separa o namespace do resto (`workflow.step`), cada
