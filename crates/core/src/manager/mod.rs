@@ -8,13 +8,22 @@
 //!
 //! # Regras das tarefas
 //!
-//! - **Do usuário:** `pinned`, `notes` e `labels` (`annotate`; etiquetas normalizadas por
-//!   `normalize_labels`, regra que o app repete em `lib/labels.ts`). Cada lado grava só o que é seu, numa
+//! - **Do usuário:** `pinned`, `notes`, `labels` (`annotate`; etiquetas normalizadas por
+//!   `normalize_labels`, regra que o app repete em `lib/labels.ts`) e `meta` (`set_meta`, com namespace
+//!   opcional; regras em `validate_meta`). Cada lado grava só o que é seu, numa
 //!   transação: o usuário por `Store::update_task` (parte do que está no banco) e o `Runner` e as ações
 //!   de worktree por `Store::save_task_state` (mantém os três e a marca `chat` do banco), então o fim da
 //!   tarefa não apaga o que foi marcado enquanto ela rodava e uma anotação não volta o estado para trás.
-//!   Não use `Store::save_task` numa tarefa que já existe. O reenvio copia as etiquetas. Etiquetas automáticas: `LabelRule` (chave `label_rules` em
+//!   Não use `Store::save_task` numa tarefa que já existe. O reenvio copia as etiquetas e o `meta`. Etiquetas automáticas: `LabelRule` (chave `label_rules` em
 //!   `settings`), aplicadas no `submit_inner` só sem pai.
+//! - **Envio de cliente** (`submit_with`, `SubmitOptions`): `meta` inicial e `client_ref` (idempotente:
+//!   o mesmo devolve a tarefa existente). A checagem e a gravação ficam sob `Inner.claims` (chave tirada do
+//!   `client_ref`), e o índice único `tasks_client_ref` garante o mesmo no banco. Só a tarefa enviada tem
+//!   `client_ref`: reenvio, repetição, revisão e subtarefas não copiam (`submit_inner` passa vazio).
+//! - **Feed de mudanças** (`changes`, `trim_changes`): `Store::upsert_task`, o único lugar que grava uma
+//!   tarefa, acrescenta a linha em `task_changes` na mesma transação quando ela nasce ou muda de estado;
+//!   `delete_task` grava `deleted`. Fim de turno não tem linha própria (passa por `queued`/`running`).
+//!   Retenção de 7 dias e 100 000 linhas, podada no `prune` e em `trim_changes`. Não substitui o barramento.
 //! - **Chats do painel** (`TaskSpec.chat`): o daemon filtra `chat = Some(false)` quando a query não traz
 //!   `chat`, então listas, contagens e CSV ficam sem eles; `promote_chat` desliga a marca.
 //! - **Envio** (`prepare_spec`, também usado pela prévia `preview`): copia o preset (`role`,
@@ -341,6 +350,16 @@ impl Limits {
             github_status_secs: var("AV_GITHUB_STATUS_SECS").unwrap_or(default.github_status_secs),
         }
     }
+}
+
+/// O que um cliente da API manda junto com o envio ([`Manager::submit_with`]). Fica fora do
+/// `TaskSpec` porque a spec é copiada no reenvio e nas subtarefas, e estes campos não.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SubmitOptions {
+    /// `meta` inicial da tarefa ([`crate::model::validate_meta`]).
+    pub meta: std::collections::BTreeMap<String, String>,
+    /// Envio idempotente ([`crate::model::valid_client_ref`]).
+    pub client_ref: Option<String>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.

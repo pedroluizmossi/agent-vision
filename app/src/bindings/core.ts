@@ -912,7 +912,19 @@ notes?: string,
 /**
  * Etiquetas livres do usuário ("bug", "sprint-12"), já normalizadas por [`normalize_labels`].
  */
-labels?: Array<string>, agent: AgentKind, prompt: string, cwd: string, 
+labels?: Array<string>, 
+/**
+ * Metadados de quem automatiza (cliente da API, plugin), com namespace na chave
+ * (`workflow.step`); limites em [`validate_meta`]. Campo do usuário: o andamento não o apaga, o
+ * reenvio copia e as subtarefas não herdam.
+ */
+meta?: { [key in string]: string }, 
+/**
+ * Referência do cliente no envio ([`valid_client_ref`]): enviar de novo com a mesma devolve esta
+ * tarefa em vez de criar outra. Única entre as tarefas; reenvio, repetição, revisão e subtarefas
+ * não copiam.
+ */
+client_ref?: string | null, agent: AgentKind, prompt: string, cwd: string, 
 /**
  * Função atribuída ao agent (ex.: "revisor", "implementador").
  */
@@ -996,6 +1008,32 @@ account?: string | null, };
  * Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).
  */
 export type TaskActivity = { id: string, last_event_at: string, };
+
+/**
+ * Uma linha do feed durável de mudanças das tarefas (tabela `task_changes`), gravada na mesma
+ * transação que a tarefa. `seq` cresce sempre, na ordem em que as gravações aconteceram.
+ */
+export type TaskChange = { seq: number, task_id: string, kind: TaskChangeKind, from_status: TaskStatus | null, to_status: TaskStatus | null, at: string, };
+
+/**
+ * O que mudou numa linha do feed durável ([`TaskChange`]).
+ */
+export type TaskChangeKind = "created" | "status" | "deleted";
+
+/**
+ * Uma página do feed ([`crate::Manager::changes`]).
+ */
+export type TaskChanges = { changes: Array<TaskChange>, 
+/**
+ * Cursor para o próximo pedido (`after`): o `seq` da última mudança devolvida, ou o mesmo
+ * cursor se não veio nada.
+ */
+next: number, 
+/**
+ * O cursor pedido ficou para trás da retenção (ou não é deste banco): mudanças se perderam, e o
+ * cliente precisa reler as listas antes de seguir pelo feed a partir de `next`.
+ */
+reset: boolean, };
 
 export type TaskCounts = { queued: number, running: number, completed: number, failed: number, cancelled: number, 
 /**

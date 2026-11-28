@@ -11,7 +11,7 @@ use crate::adapters::{self, Turn};
 use crate::git;
 use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus, WorktreeState};
 
-use super::{Manager, ManagerError, Result, RESUME_MESSAGE, expand_home};
+use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions, expand_home};
 
 impl Manager {
     /// Agenda a próxima ocorrência de uma tarefa que repete todo dia.
@@ -66,6 +66,31 @@ impl Manager {
         self.submit_inner(spec, None, None, None)
     }
 
+    /// Como [`Manager::submit`], com o que um cliente da API manda junto: `meta` inicial e
+    /// `client_ref`. Com um `client_ref` que já existe, devolve a tarefa que o usou, sem criar outra
+    /// (o `bool` diz se criou). Dois envios iguais ao mesmo tempo criam uma tarefa só: a checagem e a
+    /// gravação acontecem sob `Inner.claims` (chave tirada do `client_ref`), e o índice único
+    /// `tasks_client_ref` garante o mesmo no banco.
+    pub fn submit_with(&self, spec: TaskSpec, options: SubmitOptions) -> Result<(Task, bool)> {
+        crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
+        let Some(client_ref) = options.client_ref.clone() else {
+            return Ok((self.submit_inner_with(spec, None, None, None, options)?, true));
+        };
+        crate::model::valid_client_ref(&client_ref).map_err(ManagerError::Invalid)?;
+        let _claim = self.inner.claims.lock(client_ref_key(&client_ref));
+        if let Some(existing) = self.inner.store.task_by_client_ref(&client_ref)? {
+            return Ok((existing, false));
+        }
+        match self.submit_inner_with(spec, None, None, None, options) {
+            Ok(task) => Ok((task, true)),
+            // Só o índice único pararia aqui (outra gravação com o mesmo `client_ref`): vale a dela.
+            Err(e) => match self.inner.store.task_by_client_ref(&client_ref)? {
+                Some(existing) => Ok((existing, false)),
+                None => Err(e),
+            },
+        }
+    }
+
     /// Nova tarefa que retoma uma sessão local da CLI (feita fora do daemon): o primeiro turno
     /// já roda com `--resume`/`resume`. Fica na pasta da sessão, sem worktree.
     pub fn continue_session(&self, mut spec: TaskSpec, session_id: String) -> Result<Task> {
@@ -97,7 +122,9 @@ impl Manager {
         original.spec.after = None;
         original.spec.start_at = None;
         original.spec.repeat_daily = false;
-        self.submit_inner(original.spec, Some(id), parent.as_ref(), None)
+        // `meta` acompanha o reenvio, como as etiquetas; o `client_ref` fica só na original.
+        let options = SubmitOptions { meta: original.meta, client_ref: None };
+        self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
     /// Cria a subtarefa de revisão: o preset `review_with`, só leitura, na worktree da tarefa,
@@ -399,6 +426,19 @@ impl Manager {
         parent: Option<&Task>,
         resume: Option<String>,
     ) -> Result<Task> {
+        self.submit_inner_with(spec, retry_of, parent, resume, SubmitOptions::default())
+    }
+
+    /// [`Manager::submit_inner`] com `meta` e `client_ref` (já validados por quem chama). Só o envio
+    /// do cliente e o reenvio passam algo aqui: repetição diária, revisão e subtarefas nascem sem.
+    fn submit_inner_with(
+        &self,
+        spec: TaskSpec,
+        retry_of: Option<Uuid>,
+        parent: Option<&Task>,
+        resume: Option<String>,
+        options: SubmitOptions,
+    ) -> Result<Task> {
         let spec = self.prepare_spec(spec)?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
         if parent.is_none()
@@ -502,6 +542,8 @@ impl Manager {
             pinned: false,
             notes: String::new(),
             labels,
+            meta: options.meta,
+            client_ref: options.client_ref,
         };
         Ok(self.start(task, program, turn, 0)?)
     }
@@ -529,6 +571,14 @@ impl Manager {
         let mut slots = self.inner.slots.lock().unwrap();
         Some(slots.entry(key).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(limit))).clone())
     }
+}
+
+/// Chave de `Inner.claims` para um `client_ref`: o mesmo texto cai sempre na mesma trava.
+fn client_ref_key(client_ref: &str) -> Uuid {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    ("client_ref", client_ref).hash(&mut hasher);
+    Uuid::from_u128(u128::from(hasher.finish()))
 }
 
 /// Número da tentativa automática que está para começar (1, 2 ou 3), a partir das tentativas restantes
