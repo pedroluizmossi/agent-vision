@@ -47,12 +47,14 @@ não pode ser quebrado.
   pausa, dependência, teto diário, revisão e tentativa automáticas, interrompidas) estão no `//!` de
   `manager/mod.rs`. **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`):
   editar um preset nunca muda tarefas existentes. Campos do usuário (`pinned`, `notes`, `labels`,
-  `chat`) são gravados só por `Store::update_task`; quem grava o andamento (`Runner`, worktrees) usa
+  `meta`, `chat`) são gravados só por `Store::update_task`; quem grava o andamento (`Runner`, worktrees) usa
   `Store::save_task_state`, que mantém esses campos do banco. Um campo novo desse tipo entra em `UserFields`
   (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`. O `Runner` é uma task
   assíncrona: banco ali só por `store::off_runtime`. Quem confere o estado de uma tarefa e depois age
   (`send_message`, `delegate`) segura `Inner.claims` entre as duas coisas. `Manager::shutdown` mata as CLIs
   pelo grupo e deixa as tarefas `running` para a próxima subida marcá-las como interrompidas.
+  API para automação: `submit_with` (`meta` inicial e `client_ref` idempotente), `set_meta` (namespace
+  opcional), `list_tasks_with_meta` e o feed `changes`/`trim_changes` (tabela `task_changes`).
 - `service_profiles/`: perfis de linguagem dos serviços (`LanguageProfile`; `spring.rs`, Java/Spring Boot, e
   `java.rs`, Java/Maven sem Spring Boot, que pula os módulos do Spring para não repetir sugestão; `jdk.rs` acha os
   JDKs instalados pelo arquivo `release`, sem executar nada, em lugares fixos e em `AV_JDK_DIRS`, e chega aos
@@ -306,6 +308,10 @@ Um agent novo passa por todas as camadas:
     O índice `tasks_root` (sobre `$.root_id`) atende a consulta da árvore de delegação; `tasks_status`,
     `tasks_cwd`, `tasks_parent` e `tasks_source` (`$.source.id`) atendem os filtros. O filtro de pasta usa o intervalo
     [`pasta/`, `pasta0`) para o `tasks_cwd` valer (expressões precisam ser idênticas às do índice).
+  - `task_changes(seq, task_id, kind, from_status, to_status, at)`: feed durável de mudanças (nasceu, mudou de
+    estado, foi apagada). Toda gravação de tarefa passa por `upsert_task`, que grava a linha na mesma
+    transação; nada grava `tasks` por fora. Retenção de 7 dias e 100 000 linhas. O índice único parcial
+    `tasks_client_ref` (`$.client_ref`) garante o envio idempotente.
   - `events(task_id, seq, data)`: log de eventos por tarefa, só de inserção (`TaskEvent` em
     JSON), lido de forma incremental com `events(task_id, after)`.
   - `projects(id, path UNIQUE, data)`: diretórios que o usuário adicionou.

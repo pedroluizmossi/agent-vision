@@ -738,6 +738,8 @@ mod tests {
             pinned: false,
             notes: String::new(),
             labels: Vec::new(),
+            meta: Default::default(),
+            client_ref: None,
         }
     }
 

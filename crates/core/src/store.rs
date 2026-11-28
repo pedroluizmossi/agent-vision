@@ -37,6 +37,9 @@ pub struct StoreFilter {
     pub roots: Option<bool>,
     /// Só as tarefas que saíram destes itens: provedor (`github`, `azure_devops`) e ids.
     pub source: Option<(String, Vec<String>)>,
+    /// Só tarefas com todos estes pares em `meta`. As chaves já passaram por
+    /// [`crate::model::validate_meta_key`]: entram no caminho JSON, e o valor vai como parâmetro.
+    pub meta: Vec<(String, String)>,
 }
 
 impl StoreFilter {
@@ -100,6 +103,16 @@ impl StoreFilter {
             ));
             args.extend(ids.iter().map(|id| Value::from(id.clone())));
             args.push(provider.clone().into());
+        }
+        for (key, value) in &self.meta {
+            // A chave entra no caminho JSON: só passa a que segue a regra (`[a-z0-9._-]`, sem aspas);
+            // o valor vai como parâmetro.
+            if crate::model::validate_meta_key(key).is_err() {
+                sql.push_str(" AND 0");
+                continue;
+            }
+            sql.push_str(&format!(" AND json_extract(data, '$.meta.\"{key}\"') = ?"));
+            args.push(value.clone().into());
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
@@ -235,9 +248,52 @@ struct UserFields {
     labels: Vec<String>,
     #[serde(default)]
     chat: bool,
+    #[serde(default)]
+    meta: std::collections::BTreeMap<String, String>,
 }
 
+/// Quanto o feed `task_changes` guarda: linhas de até 7 dias...
+pub const CHANGES_KEEP_DAYS: i64 = 7;
+/// ...e no máximo esta quantidade (as mais novas).
+pub const CHANGES_MAX_ROWS: u64 = 100_000;
+
+/// Hora de uma linha do feed, num formato que ordena como texto (o corte por idade compara texto).
+fn change_time(at: DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+}
+
+fn record_change(
+    conn: &Connection,
+    task_id: Uuid,
+    kind: crate::model::TaskChangeKind,
+    from: Option<TaskStatus>,
+    to: Option<TaskStatus>,
+) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO task_changes (task_id, kind, from_status, to_status, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            task_id.to_string(),
+            kind.as_str(),
+            from.map(TaskStatus::as_str),
+            to.map(TaskStatus::as_str),
+            change_time(Utc::now())
+        ],
+    )?;
+    Ok(())
+}
+
+/// O único lugar que grava uma tarefa. Sempre dentro de uma transação de quem chama: lê o estado
+/// anterior e, se a tarefa nasceu ou mudou de estado, grava a linha do feed `task_changes` junto,
+/// então o feed nunca perde nem inventa uma mudança.
+///
+/// Não há linha própria para o fim de um turno: continuar uma tarefa parada sempre a leva por
+/// `queued`/`running` (`send_message` → `start`), e a volta a um estado final já aparece como
+/// mudança de estado. O cliente que precisar do número do turno lê `turns` na tarefa.
 fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> {
+    use crate::model::TaskChangeKind;
+    let previous: Option<String> = conn
+        .query_row("SELECT status FROM tasks WHERE id = ?1", [task.id.to_string()], |r| r.get(0))
+        .optional()?;
     conn.execute(
         "INSERT INTO tasks (id, status, created_at, data) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data",
@@ -248,6 +304,13 @@ fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> {
             serde_json::to_string(task)?
         ],
     )?;
+    match previous {
+        None => record_change(conn, task.id, TaskChangeKind::Created, None, Some(task.status))?,
+        Some(before) if before != task.status.as_str() => {
+            record_change(conn, task.id, TaskChangeKind::Status, before.parse().ok(), Some(task.status))?
+        }
+        Some(_) => {}
+    }
     Ok(())
 }
 
@@ -308,6 +371,18 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_cwd ON tasks(json_extract(data, '$.cwd'));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
+             -- Envio idempotente: um `client_ref` só aparece numa tarefa, também sob concorrência.
+             CREATE UNIQUE INDEX IF NOT EXISTS tasks_client_ref ON tasks(json_extract(data, '$.client_ref'))
+                 WHERE json_extract(data, '$.client_ref') IS NOT NULL;
+             -- Feed durável de mudanças das tarefas, gravado por `upsert_task`/`delete_task`.
+             CREATE TABLE IF NOT EXISTS task_changes (
+                 seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+                 task_id     TEXT NOT NULL,
+                 kind        TEXT NOT NULL,
+                 from_status TEXT,
+                 to_status   TEXT,
+                 at          TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS events (
                  task_id TEXT NOT NULL,
                  seq     INTEGER NOT NULL,
@@ -523,11 +598,15 @@ impl Store {
     /// Grava a tarefa como veio, por cima do que houver. Só para tarefa nova ou sem ninguém mais
     /// mexendo nela (subida do daemon, testes); com a tarefa viva, use [`Store::save_task_state`].
     pub fn save_task(&self, task: &Task) -> anyhow::Result<()> {
-        upsert_task(&self.conn(), task)
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        upsert_task(&tx, task)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Grava o andamento da tarefa (o que o daemon sabe: estado, custo, sessão, worktree) e mantém
-    /// o que é do usuário (`pinned`, `notes`, `labels` e a marca `chat`) como está no banco,
+    /// o que é do usuário (`pinned`, `notes`, `labels`, `meta` e a marca `chat`) como está no banco,
     /// devolvendo esses campos em `task`. Ler e gravar acontecem na mesma transação, então uma
     /// anotação feita enquanto a tarefa roda nunca se perde.
     pub fn save_task_state(&self, task: &mut Task) -> anyhow::Result<()> {
@@ -541,6 +620,7 @@ impl Store {
             task.notes = user.notes;
             task.labels = user.labels;
             task.spec.chat = user.chat;
+            task.meta = user.meta;
         }
         upsert_task(&tx, task)?;
         tx.commit()?;
@@ -979,9 +1059,90 @@ impl Store {
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM events WHERE task_id = ?1", [id.to_string()])?;
         tx.execute("DELETE FROM task_notices WHERE child = ?1 OR parent = ?1", [id.to_string()])?;
-        let removed = tx.execute("DELETE FROM tasks WHERE id = ?1", [id.to_string()])?;
+        let previous: Option<String> = tx
+            .query_row("DELETE FROM tasks WHERE id = ?1 RETURNING status", [id.to_string()], |r| r.get(0))
+            .optional()?;
+        if let Some(status) = &previous {
+            record_change(&tx, id, crate::model::TaskChangeKind::Deleted, status.parse().ok(), None)?;
+        }
         tx.commit()?;
-        Ok(removed > 0)
+        Ok(previous.is_some())
+    }
+
+    /// A tarefa enviada com este `client_ref`, se houver.
+    pub fn task_by_client_ref(&self, client_ref: &str) -> anyhow::Result<Option<Task>> {
+        // A mesma expressão do índice `tasks_client_ref`.
+        let data: Option<String> = self
+            .read()
+            .query_row(
+                "SELECT data FROM tasks WHERE json_extract(data, '$.client_ref') = ?1",
+                [client_ref],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
+    }
+
+    /// Até `limit` mudanças do feed com `seq` maior que `after`, em ordem, e o menor `seq` que
+    /// ainda existe (ou o próximo que será gravado, com o feed vazio). `after` abaixo disso menos 1
+    /// quer dizer que linhas se perderam na retenção. O terceiro valor é o último `seq` já gravado
+    /// (0 num banco sem nenhum), para reconhecer um cursor que não é deste banco.
+    pub fn changes_after(&self, after: u64, limit: usize) -> anyhow::Result<(Vec<crate::model::TaskChange>, u64, u64)> {
+        let conn = self.read();
+        // Uma transação de leitura: as três consultas veem o mesmo retrato do banco.
+        conn.execute_batch("BEGIN")?;
+        let result = (|| -> anyhow::Result<_> {
+            let last: u64 = conn
+                .query_row("SELECT seq FROM sqlite_sequence WHERE name = 'task_changes'", [], |r| r.get::<_, i64>(0))
+                .optional()?
+                .unwrap_or(0) as u64;
+            let oldest: u64 = conn
+                .query_row("SELECT MIN(seq) FROM task_changes", [], |r| r.get::<_, Option<i64>>(0))?
+                .map_or(last + 1, |s| s as u64);
+            let mut stmt = conn.prepare(
+                "SELECT seq, task_id, kind, from_status, to_status, at FROM task_changes
+                 WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![after as i64, limit as i64], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })?;
+            let mut changes = Vec::new();
+            for row in rows {
+                let (seq, task_id, kind, from, to, at) = row?;
+                changes.push(crate::model::TaskChange {
+                    seq: seq as u64,
+                    task_id: task_id.parse()?,
+                    kind: kind.parse().map_err(anyhow::Error::msg)?,
+                    from_status: from.and_then(|s| s.parse().ok()),
+                    to_status: to.and_then(|s| s.parse().ok()),
+                    at: DateTime::parse_from_rfc3339(&at)?.to_utc(),
+                });
+            }
+            Ok((changes, oldest, last))
+        })();
+        conn.execute_batch("COMMIT")?;
+        result
+    }
+
+    /// Retenção do feed: apaga as linhas gravadas antes de `before` e as que passam das `max_rows`
+    /// mais novas. Devolve quantas apagou.
+    pub fn trim_changes(&self, before: DateTime<Utc>, max_rows: u64) -> anyhow::Result<usize> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let old = tx.execute("DELETE FROM task_changes WHERE at < ?1", [change_time(before)])?;
+        let extra = tx.execute(
+            "DELETE FROM task_changes WHERE seq <= (SELECT MAX(seq) FROM task_changes) - ?1",
+            [max_rows as i64],
+        )?;
+        tx.commit()?;
+        Ok(old + extra)
     }
 
     /// Retorna `false` se já havia um projeto com o mesmo caminho.
@@ -1945,6 +2106,7 @@ mod tests {
                 t.notes = "decidir o nome".into();
                 t.labels = vec!["bug".into()];
                 t.spec.chat = true;
+                t.meta.insert("workflow.step".into(), "revisar".into());
                 true
             })
             .unwrap()
@@ -1960,6 +2122,8 @@ mod tests {
         assert_eq!(stored.cost_usd, Some(2.0));
         assert_eq!(stored.notes, "decidir o nome");
         assert_eq!(stored.labels, vec!["bug".to_owned()]);
+        assert_eq!(stored.meta.get("workflow.step").map(String::as_str), Some("revisar"));
+        assert_eq!(running.meta, stored.meta);
     }
 
     #[test]
@@ -2507,5 +2671,180 @@ mod tests {
         drop(reading);
         assert_eq!(store.task_counts(&StoreFilter::default()).unwrap().queued, 1);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn feed(store: &Store) -> Vec<crate::model::TaskChange> {
+        store.changes_after(0, 1_000_000).unwrap().0
+    }
+
+    fn sem_buracos(changes: &[crate::model::TaskChange]) -> bool {
+        changes.windows(2).all(|w| w[1].seq == w[0].seq + 1)
+    }
+
+    #[test]
+    fn feed_grava_nascimento_mudanca_de_estado_e_exclusao_e_ignora_o_resto() {
+        use crate::model::TaskChangeKind::*;
+        let store = Store::in_memory().unwrap();
+        let mut t = task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0);
+        store.save_task(&t).unwrap();
+        // Gravar de novo sem mudar o estado não gera linha.
+        store.save_task_state(&mut t).unwrap();
+        t.status = TaskStatus::Running;
+        store.save_task_state(&mut t).unwrap();
+        // Anotação (só `notes`) não muda o estado: nenhuma linha.
+        store.update_task(t.id, |t| { t.notes = "x".into(); true }).unwrap();
+        t.status = TaskStatus::Completed;
+        store.save_task_state(&mut t).unwrap();
+        assert!(store.delete_task(t.id).unwrap());
+        assert!(!store.delete_task(t.id).unwrap());
+        let changes = feed(&store);
+        let seen: Vec<_> = changes.iter().map(|c| (c.kind, c.from_status, c.to_status)).collect();
+        assert_eq!(
+            seen,
+            vec![
+                (Created, None, Some(TaskStatus::Queued)),
+                (Status, Some(TaskStatus::Queued), Some(TaskStatus::Running)),
+                (Status, Some(TaskStatus::Running), Some(TaskStatus::Completed)),
+                (Deleted, Some(TaskStatus::Completed), None),
+            ]
+        );
+        assert!(changes.iter().all(|c| c.task_id == t.id));
+        assert!(sem_buracos(&changes) && changes[0].seq == 1);
+        // `after` pula o que o cliente já viu; o menor e o último `seq` acompanham.
+        let (after, oldest, last) = store.changes_after(2, 10).unwrap();
+        assert_eq!(after.iter().map(|c| c.seq).collect::<Vec<_>>(), vec![3, 4]);
+        assert_eq!((oldest, last), (1, 4));
+    }
+
+    #[test]
+    fn feed_nao_perde_linha_com_gravacoes_concorrentes() {
+        let store = std::sync::Arc::new(Store::in_memory().unwrap());
+        let threads: Vec<_> = (0..8)
+            .map(|n| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    let mut t = task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0);
+                    store.save_task(&t).unwrap();
+                    for round in 0..10 {
+                        t.status = if round % 2 == 0 { TaskStatus::Running } else { TaskStatus::Queued };
+                        store.save_task_state(&mut t).unwrap();
+                        // O usuário anota no meio (não muda o estado: sem linha).
+                        store.update_task(t.id, |t| { t.notes = format!("{n}-{round}"); true }).unwrap();
+                    }
+                    t.id
+                })
+            })
+            .collect();
+        let ids: Vec<Uuid> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        let changes = feed(&store);
+        // Por tarefa: o nascimento e as 10 mudanças de estado.
+        assert_eq!(changes.len(), 8 * 11);
+        assert!(sem_buracos(&changes));
+        for id in ids {
+            let mine: Vec<_> = changes.iter().filter(|c| c.task_id == id).collect();
+            assert_eq!(mine.len(), 11);
+            // Em ordem: cada mudança parte do estado em que a anterior deixou a tarefa.
+            assert!(mine.windows(2).all(|w| w[1].from_status == w[0].to_status));
+        }
+    }
+
+    #[test]
+    fn feed_corta_por_idade_e_por_quantidade() {
+        let store = Store::in_memory().unwrap();
+        for _ in 0..10 {
+            store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+        }
+        // Por quantidade: ficam as 4 mais novas.
+        assert_eq!(store.trim_changes(Utc::now() - chrono::Duration::days(7), 4).unwrap(), 6);
+        assert_eq!(feed(&store).iter().map(|c| c.seq).collect::<Vec<_>>(), vec![7, 8, 9, 10]);
+        let (_, oldest, last) = store.changes_after(0, 10).unwrap();
+        assert_eq!((oldest, last), (7, 10));
+        // Por idade: tudo foi gravado antes de agora + 1 min.
+        assert_eq!(store.trim_changes(Utc::now() + chrono::Duration::minutes(1), 100).unwrap(), 4);
+        let (rest, oldest, last) = store.changes_after(0, 10).unwrap();
+        assert!(rest.is_empty());
+        // Vazio, o `seq` continua de onde parou (AUTOINCREMENT): o próximo será o 11.
+        assert_eq!((oldest, last), (11, 10));
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+        assert_eq!(feed(&store)[0].seq, 11);
+    }
+
+    #[test]
+    fn client_ref_e_unico_no_banco() {
+        let store = Store::in_memory().unwrap();
+        let mut a = task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0);
+        a.client_ref = Some("ci:1".into());
+        store.save_task(&a).unwrap();
+        let mut b = task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0);
+        b.client_ref = Some("ci:1".into());
+        assert!(store.save_task(&b).is_err());
+        // A gravação recusada não deixa linha no feed nem tarefa.
+        assert_eq!(feed(&store).len(), 1);
+        assert!(store.get_task(b.id).unwrap().is_none());
+        assert_eq!(store.task_by_client_ref("ci:1").unwrap().map(|t| t.id), Some(a.id));
+        assert!(store.task_by_client_ref("ci:2").unwrap().is_none());
+        // Sem `client_ref`, nada a conferir.
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+    }
+
+    #[test]
+    fn banco_sem_o_feed_nem_o_indice_do_client_ref_continua_abrindo() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("av.db");
+        let old = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL);",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO tasks VALUES (?1, 'completed', ?2, ?3)",
+                params![old.id.to_string(), old.created_at.to_rfc3339(), serde_json::to_string(&old).unwrap()],
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.get_task(old.id).unwrap().map(|t| t.id), Some(old.id));
+        // O feed começa vazio (o que já existia não tem histórico) e passa a gravar.
+        assert!(feed(&store).is_empty());
+        store.update_task(old.id, |t| { t.status = TaskStatus::Failed; true }).unwrap();
+        assert_eq!(feed(&store).len(), 1);
+        let has_index: bool = store
+            .read()
+            .query_row("SELECT COUNT(*) > 0 FROM sqlite_master WHERE name = 'tasks_client_ref'", [], |r| r.get(0))
+            .unwrap();
+        assert!(has_index);
+    }
+
+    #[test]
+    fn filtra_por_pares_de_meta() {
+        let store = Store::in_memory().unwrap();
+        let mut ids = Vec::new();
+        for (step, run) in [("a", "1"), ("a", "2"), ("b", "1")] {
+            let mut t = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+            t.meta = [("workflow.step".to_owned(), step.to_owned()), ("ci.run".to_owned(), run.to_owned())].into();
+            store.save_task(&t).unwrap();
+            ids.push(t.id);
+        }
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0)).unwrap();
+        let found = |pairs: &[(&str, &str)]| {
+            let filter = StoreFilter {
+                meta: pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+                ..StoreFilter::default()
+            };
+            let mut got: Vec<Uuid> = store.list_tasks(10, None, &filter).unwrap().into_iter().map(|t| t.id).collect();
+            got.sort();
+            got
+        };
+        let sorted = |mut v: Vec<Uuid>| { v.sort(); v };
+        assert_eq!(found(&[("workflow.step", "a")]), sorted(vec![ids[0], ids[1]]));
+        assert_eq!(found(&[("workflow.step", "a"), ("ci.run", "1")]), vec![ids[0]]);
+        assert!(found(&[("workflow.step", "c")]).is_empty());
+        // O valor vai como parâmetro: aspas e `%` não mudam a consulta.
+        assert!(found(&[("workflow.step", "a' OR 1=1 --")]).is_empty());
+        // Chave fora da regra não filtra por nada (o `Manager` já a recusa antes).
+        assert!(found(&[("workflow.\"step", "a")]).is_empty());
     }
 }

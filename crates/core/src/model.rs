@@ -478,6 +478,16 @@ pub struct Task {
     /// Etiquetas livres do usuário ("bug", "sprint-12"), já normalizadas por [`normalize_labels`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
+    /// Metadados de quem automatiza (cliente da API, plugin), com namespace na chave
+    /// (`workflow.step`); limites em [`validate_meta`]. Campo do usuário: o andamento não o apaga, o
+    /// reenvio copia e as subtarefas não herdam.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub meta: std::collections::BTreeMap<String, String>,
+    /// Referência do cliente no envio ([`valid_client_ref`]): enviar de novo com a mesma devolve esta
+    /// tarefa em vez de criar outra. Única entre as tarefas; reenvio, repetição, revisão e subtarefas
+    /// não copiam.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_ref: Option<String>,
 }
 
 impl Task {
@@ -538,6 +548,128 @@ pub fn normalize_labels(labels: &[String]) -> Result<Vec<String>, String> {
         return Err(format!("no máximo {MAX_LABELS} etiquetas por tarefa"));
     }
     Ok(out)
+}
+
+/// Máximo de chaves em [`Task::meta`].
+pub const MAX_META_KEYS: usize = 20;
+/// Máximo de bytes de uma chave de [`Task::meta`].
+pub const MAX_META_KEY_LEN: usize = 64;
+/// Máximo de bytes de um valor de [`Task::meta`].
+pub const MAX_META_VALUE_LEN: usize = 1024;
+/// Máximo de bytes de [`Task::client_ref`].
+pub const MAX_CLIENT_REF_LEN: usize = 128;
+
+/// Chave de [`Task::meta`]: de 1 a [`MAX_META_KEY_LEN`] bytes, só `[a-z0-9._-]`, com um ponto que
+/// separa o namespace do resto (`workflow.step`), nenhum dos dois vazio. A chave entra no caminho
+/// JSON do filtro (`$.meta."<chave>"`), então esta regra também impede aspas ali.
+pub fn validate_meta_key(key: &str) -> Result<(), String> {
+    if key.is_empty() || key.len() > MAX_META_KEY_LEN {
+        return Err(format!("a chave de meta precisa ter de 1 a {MAX_META_KEY_LEN} bytes"));
+    }
+    if !key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')) {
+        return Err(format!("a chave de meta \"{key}\" só pode ter a-z, 0-9, `.`, `_` e `-`"));
+    }
+    match key.split_once('.') {
+        Some((namespace, rest)) if !namespace.is_empty() && !rest.is_empty() => Ok(()),
+        _ => Err(format!("a chave de meta \"{key}\" precisa de um namespace separado por ponto (ex.: workflow.step)")),
+    }
+}
+
+/// Namespace de uma chave de meta válida: o que vem antes do primeiro ponto.
+pub fn meta_namespace(key: &str) -> &str {
+    key.split_once('.').map_or(key, |(namespace, _)| namespace)
+}
+
+/// Valor de [`Task::meta`]: até [`MAX_META_VALUE_LEN`] bytes.
+pub fn validate_meta_value(key: &str, value: &str) -> Result<(), String> {
+    if value.len() > MAX_META_VALUE_LEN {
+        return Err(format!("o valor de meta \"{key}\" passa de {MAX_META_VALUE_LEN} bytes"));
+    }
+    Ok(())
+}
+
+/// O mapa inteiro: até [`MAX_META_KEYS`] chaves, cada chave e valor dentro das regras.
+pub fn validate_meta(meta: &std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    if meta.len() > MAX_META_KEYS {
+        return Err(format!("no máximo {MAX_META_KEYS} chaves de meta por tarefa"));
+    }
+    for (key, value) in meta {
+        validate_meta_key(key)?;
+        validate_meta_value(key, value)?;
+    }
+    Ok(())
+}
+
+/// [`Task::client_ref`]: de 1 a [`MAX_CLIENT_REF_LEN`] bytes, só `[A-Za-z0-9._:-]`.
+pub fn valid_client_ref(client_ref: &str) -> Result<(), String> {
+    if client_ref.is_empty() || client_ref.len() > MAX_CLIENT_REF_LEN {
+        return Err(format!("client_ref precisa ter de 1 a {MAX_CLIENT_REF_LEN} bytes"));
+    }
+    if !client_ref.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-')) {
+        return Err("client_ref só pode ter letras sem acento, números, `.`, `_`, `:` e `-`".into());
+    }
+    Ok(())
+}
+
+/// O que mudou numa linha do feed durável ([`TaskChange`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum TaskChangeKind {
+    /// A tarefa nasceu (`to_status` é o estado inicial).
+    Created,
+    /// Mudou de estado (`from_status` → `to_status`).
+    Status,
+    /// Foi apagada (`from_status` é o último estado).
+    Deleted,
+}
+
+impl TaskChangeKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TaskChangeKind::Created => "created",
+            TaskChangeKind::Status => "status",
+            TaskChangeKind::Deleted => "deleted",
+        }
+    }
+}
+
+impl std::str::FromStr for TaskChangeKind {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "created" => TaskChangeKind::Created,
+            "status" => TaskChangeKind::Status,
+            "deleted" => TaskChangeKind::Deleted,
+            other => return Err(format!("tipo de mudança desconhecido: {other}")),
+        })
+    }
+}
+
+/// Uma linha do feed durável de mudanças das tarefas (tabela `task_changes`), gravada na mesma
+/// transação que a tarefa. `seq` cresce sempre, na ordem em que as gravações aconteceram.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TaskChange {
+    pub seq: u64,
+    pub task_id: Uuid,
+    pub kind: TaskChangeKind,
+    pub from_status: Option<TaskStatus>,
+    pub to_status: Option<TaskStatus>,
+    pub at: DateTime<Utc>,
+}
+
+/// Uma página do feed ([`crate::Manager::changes`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TaskChanges {
+    pub changes: Vec<TaskChange>,
+    /// Cursor para o próximo pedido (`after`): o `seq` da última mudança devolvida, ou o mesmo
+    /// cursor se não veio nada.
+    pub next: u64,
+    /// O cursor pedido ficou para trás da retenção (ou não é deste banco): mudanças se perderam, e o
+    /// cliente precisa reler as listas antes de seguir pelo feed a partir de `next`.
+    pub reset: bool,
 }
 
 /// Regra de etiqueta automática: a tarefa enviada pelo usuário ganha `label` quando todas as
@@ -1218,6 +1350,35 @@ mod tests {
         let many: Vec<String> = (0..=MAX_LABELS).map(|i| format!("e{i}")).collect();
         assert!(normalize_labels(&many).is_err());
         assert_eq!(normalize_label("Ação").unwrap().as_deref(), Some("ação"));
+    }
+
+    #[test]
+    fn meta_confere_chave_valor_e_quantidade() {
+        for ok in ["workflow.step", "a.b", "ci.run-1_x.y", &format!("w.{}", "x".repeat(MAX_META_KEY_LEN - 2))] {
+            assert!(validate_meta_key(ok).is_ok(), "{ok}");
+        }
+        let long = format!("w.{}", "x".repeat(MAX_META_KEY_LEN - 1));
+        for bad in ["", "semponto", ".step", "workflow.", "Workflow.step", "work flow.x", "w.\"x", "ação.x", &long] {
+            assert!(validate_meta_key(bad).is_err(), "{bad}");
+        }
+        assert_eq!(meta_namespace("workflow.step.sub"), "workflow");
+        assert!(validate_meta_value("w.x", &"v".repeat(MAX_META_VALUE_LEN)).is_ok());
+        assert!(validate_meta_value("w.x", &"v".repeat(MAX_META_VALUE_LEN + 1)).is_err());
+        let full: std::collections::BTreeMap<String, String> =
+            (0..MAX_META_KEYS).map(|i| (format!("w.k{i}"), "v".into())).collect();
+        assert!(validate_meta(&full).is_ok());
+        let mut over = full.clone();
+        over.insert("w.extra".into(), "v".into());
+        assert!(validate_meta(&over).is_err());
+    }
+
+    #[test]
+    fn client_ref_aceita_so_o_formato_combinado() {
+        assert!(valid_client_ref("ci:run-42.7_a").is_ok());
+        assert!(valid_client_ref(&"a".repeat(MAX_CLIENT_REF_LEN)).is_ok());
+        for bad in ["", "com espaço", "a/b", "ação", &"a".repeat(MAX_CLIENT_REF_LEN + 1)] {
+            assert!(valid_client_ref(bad).is_err(), "{bad}");
+        }
     }
 }
 

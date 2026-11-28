@@ -3007,3 +3007,197 @@ async fn sugestoes_de_servico_omitem_o_que_ja_esta_cadastrado() {
     assert!(matches!(mgr.service_suggestions(Uuid::new_v4()), Err(av_core::ManagerError::ProjectNotFound(_))));
     std::fs::remove_dir_all(dir).ok();
 }
+
+fn meta(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+}
+
+fn with_ref(client_ref: &str) -> av_core::SubmitOptions {
+    av_core::SubmitOptions { client_ref: Some(client_ref.into()), ..Default::default() }
+}
+
+#[tokio::test]
+async fn meta_gravado_com_a_tarefa_rodando_sobrevive_ao_fim_e_vai_no_reenvio() {
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+sleep 0.4
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = manager(bin);
+    let options = av_core::SubmitOptions { meta: meta(&[("workflow.step", "plano")]), client_ref: Some("ci:meta".into()) };
+    let (task, created) = mgr.submit_with(spec(), options).unwrap();
+    assert!(created);
+    assert_eq!(task.meta, meta(&[("workflow.step", "plano")]));
+    // Enquanto o `Runner` segura a cópia dele, o plugin e o usuário mexem em `meta`.
+    let mut rx = mgr.subscribe();
+    while mgr.get_task(task.id).unwrap().status != TaskStatus::Running {
+        let _ = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await;
+    }
+    let changes = [("workflow.step".to_owned(), Some("codigo".to_owned()))].into();
+    mgr.set_meta(task.id, changes, Some("workflow")).unwrap();
+    mgr.set_meta(task.id, [("ci.run".to_owned(), Some("7".to_owned()))].into(), None).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.meta, meta(&[("ci.run", "7"), ("workflow.step", "codigo")]));
+
+    // O reenvio copia `meta` e não o `client_ref`.
+    let again = mgr.retry(task.id).unwrap();
+    assert_eq!(again.meta, done.meta);
+    assert_eq!(again.client_ref, None);
+    assert_eq!(done.client_ref.as_deref(), Some("ci:meta"));
+    wait_terminal(&mgr, again.id).await;
+}
+
+#[tokio::test]
+async fn meta_com_namespace_so_mexe_nas_proprias_chaves() {
+    let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
+    let options = av_core::SubmitOptions { meta: meta(&[("ci.run", "1"), ("workflow.step", "a")]), client_ref: None };
+    let (task, _) = mgr.submit_with(spec(), options).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let set = |key: &str, value: Option<&str>| -> std::collections::BTreeMap<String, Option<String>> {
+        [(key.to_owned(), value.map(str::to_owned))].into()
+    };
+    // Chave de outro namespace: recusada, nada muda.
+    let err = mgr.set_meta(task.id, set("ci.run", Some("2")), Some("workflow")).unwrap_err();
+    assert!(matches!(err, av_core::ManagerError::Invalid(_)), "{err}");
+    let err = mgr.set_meta(task.id, set("workflowx.step", None), Some("workflow")).unwrap_err();
+    assert!(matches!(err, av_core::ManagerError::Invalid(_)));
+    assert_eq!(mgr.get_task(task.id).unwrap().meta, meta(&[("ci.run", "1"), ("workflow.step", "a")]));
+    // No próprio namespace grava e apaga; o usuário (sem namespace) mexe em todas.
+    let t = mgr.set_meta(task.id, set("workflow.step", None), Some("workflow")).unwrap();
+    assert_eq!(t.meta, meta(&[("ci.run", "1")]));
+    let t = mgr.set_meta(task.id, set("ci.run", None), None).unwrap();
+    assert!(t.meta.is_empty());
+    // Chave fora do formato, valor grande demais e passar de 20 chaves são recusados.
+    assert!(mgr.set_meta(task.id, set("semponto", Some("x")), None).is_err());
+    assert!(mgr.set_meta(task.id, set("w.x", Some(&"v".repeat(1025))), None).is_err());
+    let many: std::collections::BTreeMap<String, Option<String>> =
+        (0..21).map(|i| (format!("w.k{i}"), Some("v".to_owned()))).collect();
+    assert!(mgr.set_meta(task.id, many, None).is_err());
+    assert!(mgr.get_task(task.id).unwrap().meta.is_empty());
+    let too_many = av_core::SubmitOptions {
+        meta: (0..21).map(|i| (format!("w.k{i}"), "v".to_owned())).collect(),
+        client_ref: None,
+    };
+    assert!(mgr.submit_with(spec(), too_many).is_err());
+    assert!(mgr.set_meta(Uuid::new_v4(), set("w.x", Some("1")), None).is_err());
+}
+
+#[tokio::test]
+async fn lista_filtra_por_um_e_por_dois_pares_de_meta() {
+    let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
+    let mut ids = Vec::new();
+    for pairs in [[("workflow.step", "a"), ("ci.run", "1")], [("workflow.step", "a"), ("ci.run", "2")], [("workflow.step", "b"), ("ci.run", "1")]] {
+        let (t, _) = mgr.submit_with(spec(), av_core::SubmitOptions { meta: meta(&pairs), client_ref: None }).unwrap();
+        ids.push(t.id);
+    }
+    let plain = mgr.submit(spec()).unwrap();
+    for id in ids.iter().chain([&plain.id]) {
+        wait_terminal(&mgr, *id).await;
+    }
+    let found = |pairs: &[(&str, &str)]| {
+        let pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let mut got: Vec<Uuid> = mgr.list_tasks_with_meta(50, None, &all(), &pairs).unwrap().into_iter().map(|t| t.id).collect();
+        got.sort();
+        got
+    };
+    let mut first_two = vec![ids[0], ids[1]];
+    first_two.sort();
+    assert_eq!(found(&[("workflow.step", "a")]), first_two);
+    assert_eq!(found(&[("workflow.step", "a"), ("ci.run", "2")]), vec![ids[1]]);
+    assert_eq!(found(&[]).len(), 4);
+    // A chave vem do cliente: fora do formato é erro, não SQL.
+    let bad = vec![("w.\"x') OR 1=1 --".to_owned(), "a".to_owned())];
+    assert!(matches!(mgr.list_tasks_with_meta(50, None, &all(), &bad), Err(av_core::ManagerError::Invalid(_))));
+}
+
+#[tokio::test]
+async fn client_ref_repetido_devolve_a_mesma_tarefa() {
+    let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
+    let (first, created) = mgr.submit_with(spec(), with_ref("pedido-1")).unwrap();
+    assert!(created);
+    assert_eq!(first.client_ref.as_deref(), Some("pedido-1"));
+    let (again, created) = mgr.submit_with(spec(), with_ref("pedido-1")).unwrap();
+    assert!(!created);
+    assert_eq!(again.id, first.id);
+    wait_terminal(&mgr, first.id).await;
+    // Depois de terminar, continua sendo a mesma.
+    assert_eq!(mgr.submit_with(spec(), with_ref("pedido-1")).unwrap().0.id, first.id);
+    // Reenvio não copia: um envio novo com o mesmo `client_ref` ainda acha a original.
+    let retried = mgr.retry(first.id).unwrap();
+    assert_eq!(retried.client_ref, None);
+    wait_terminal(&mgr, retried.id).await;
+    assert_eq!(mgr.submit_with(spec(), with_ref("pedido-1")).unwrap().0.id, first.id);
+    // Outro `client_ref`, outra tarefa; formato inválido é recusado.
+    let (other, created) = mgr.submit_with(spec(), with_ref("pedido-2")).unwrap();
+    assert!(created && other.id != first.id);
+    assert!(matches!(mgr.submit_with(spec(), with_ref("com espaço")), Err(av_core::ManagerError::Invalid(_))));
+    wait_terminal(&mgr, other.id).await;
+    assert_eq!(mgr.list_tasks(50, None, &all()).unwrap().len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn oito_envios_simultaneos_com_o_mesmo_client_ref_criam_uma_tarefa_so() {
+    let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
+    let sends: Vec<_> = (0..8)
+        .map(|_| {
+            let mgr = mgr.clone();
+            tokio::task::spawn_blocking(move || mgr.submit_with(spec(), with_ref("duplo-clique")))
+        })
+        .collect();
+    let mut ids = Vec::new();
+    let mut created = 0;
+    for send in sends {
+        let (task, new) = send.await.unwrap().unwrap();
+        created += usize::from(new);
+        ids.push(task.id);
+    }
+    assert_eq!(created, 1);
+    ids.dedup();
+    assert_eq!(ids.len(), 1);
+    wait_terminal(&mgr, ids[0]).await;
+    assert_eq!(mgr.list_tasks(50, None, &all()).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn feed_acompanha_a_tarefa_do_envio_a_exclusao() {
+    use av_core::TaskChangeKind::*;
+    use TaskStatus::*;
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    // Anotar não é mudança de estado: não entra no feed.
+    let before = mgr.changes(0, 100).unwrap().next;
+    mgr.annotate(task.id, Some(true), Some("ver depois".into()), None).unwrap();
+    assert_eq!(mgr.changes(before, 100).unwrap().changes.len(), 0);
+    // Segundo turno: a volta a um estado final aparece como mudança de estado.
+    mgr.send_message(task.id, "de novo".into()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.turns, 2);
+    mgr.delete_task(task.id).unwrap();
+
+    let page = mgr.changes(0, 100).unwrap();
+    assert!(!page.reset);
+    assert!(page.changes.windows(2).all(|w| w[1].seq == w[0].seq + 1));
+    assert!(page.changes.iter().all(|c| c.task_id == task.id));
+    assert_eq!(page.next, page.changes.last().unwrap().seq);
+    let seen: Vec<_> = page.changes.iter().map(|c| (c.kind, c.from_status, c.to_status)).collect();
+    assert_eq!(
+        seen,
+        vec![
+            (Created, None, Some(Queued)),
+            (Status, Some(Queued), Some(Running)),
+            (Status, Some(Running), Some(Completed)),
+            (Status, Some(Completed), Some(Queued)),
+            (Status, Some(Queued), Some(Running)),
+            (Status, Some(Running), Some(Completed)),
+            (Deleted, Some(Completed), None),
+        ]
+    );
+}
