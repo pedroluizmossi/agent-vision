@@ -193,7 +193,7 @@ test("configurações geradas do esquema, logs vazios e estado vazio", async () 
   expect(await within(form).findByText("Configurações salvas.")).toBeTruthy();
 
   fireEvent.click(within(card).getByRole("button", { name: "Logs" }));
-  expect(await within(card).findByText("Sem logs. Os plugins ainda não rodam nesta versão.")).toBeTruthy();
+  expect(await within(card).findByText("Sem logs desde que o daemon subiu.")).toBeTruthy();
 });
 
 test("sem plugins explica onde colocar um", async () => {
@@ -207,4 +207,92 @@ test("sem plugins explica onde colocar um", async () => {
   });
   const dialog = await openPlugins();
   expect(await within(dialog).findByText(/copie a pasta do plugin .* para \/dados\/plugins e recarregue/)).toBeTruthy();
+});
+
+const system = {
+  version: "0.1.0", addr: "127.0.0.1:7317", pid: 1, executable: null, started_at: "2026-11-28T00:00:00Z",
+  db_path: "/dados/agent-vision.db", worktrees: "/dados/worktrees", mcp_url: null,
+  limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: null },
+  plugins_dir: "/dados/plugins",
+};
+
+test("mostra o estado de execução, o motivo de bloqueado ou caiu, o sandbox e os logs com nível", async () => {
+  setupDaemon();
+  vi.spyOn(api, "system").mockResolvedValue({
+    ...system,
+    plugin_sandbox: { available: true, tool: "/usr/bin/bwrap", version: "bubblewrap 0.11.0" },
+  });
+  const crashed: PluginInfo = {
+    ...enabled,
+    id: "caido",
+    manifest: { ...workflow, id: "caido", name: "Caído" },
+    runtime: "crashed",
+    runtime_reason: "o processo saiu com o código 3 (3 quedas em 60 s; desligue e ligue o plugin para tentar de novo)",
+  };
+  const blocked: PluginInfo = {
+    ...enabled,
+    id: "travado",
+    manifest: { ...workflow, id: "travado", name: "Travado" },
+    runtime: "blocked",
+    runtime_reason: "o interpretador /home/u/.nvm/node fica fora do sandbox",
+  };
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, runtime: "running" }, crashed, blocked]);
+  const logs = vi.spyOn(api, "pluginLogs").mockResolvedValue([
+    { at: "2026-11-28T10:00:00Z", stream: "host", line: "estado: rodando" },
+    { at: "2026-11-28T10:00:01Z", stream: "plugin", level: "warn", line: "fila cheia" },
+  ]);
+  const dialog = await openPlugins();
+
+  expect(await within(dialog).findByText("Os plugins rodam num sandbox: /usr/bin/bwrap (bubblewrap 0.11.0).")).toBeTruthy();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  expect(within(card).getByText("Rodando")).toBeTruthy();
+  expect(within(card).queryByRole("alert")).toBeNull();
+  const caido = within(dialog).getByRole("listitem", { name: "Caído" });
+  expect(within(caido).getByText("Caiu")).toBeTruthy();
+  expect(within(caido).getByRole("alert").textContent).toContain("código 3");
+  const travado = within(dialog).getByRole("listitem", { name: "Travado" });
+  expect(within(travado).getByText("Bloqueado")).toBeTruthy();
+  expect(within(travado).getByRole("alert").textContent).toContain("Bloqueado, nada foi executado: o interpretador");
+
+  fireEvent.click(within(card).getByRole("button", { name: "Logs" }));
+  const section = await within(card).findByRole("region", { name: "Logs de Gerenciador de workflow" });
+  await waitFor(() => expect(section.textContent).toContain("[plugin] warn fila cheia"));
+  expect(section.textContent).toContain("[host] estado: rodando");
+  // Abertos, os logs são relidos.
+  const before = logs.mock.calls.length;
+  await waitFor(() => expect(logs.mock.calls.length).toBeGreaterThan(before), { timeout: 4000 });
+});
+
+test("sem sandbox avisa que os plugins ficam bloqueados", async () => {
+  setupDaemon();
+  vi.spyOn(api, "system").mockResolvedValue({
+    ...system,
+    plugin_sandbox: { available: false, reason: "bwrap não está instalado" },
+  });
+  vi.spyOn(api, "plugins").mockResolvedValue([disabled]);
+  const dialog = await openPlugins();
+  const alert = await within(dialog).findByText(/Sandbox indisponível, então os plugins ficam bloqueados: bwrap não está instalado/);
+  expect(alert.closest("[role=alert]")).toBeTruthy();
+});
+
+test("o aviso plugins_changed do WebSocket relê a lista", async () => {
+  setupDaemon();
+  const sockets: { onmessage?: (msg: { data: string }) => void }[] = [];
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    onmessage?: (msg: { data: string }) => void;
+    constructor() {
+      sockets.push(this);
+      queueMicrotask(() => this.onopen?.());
+    }
+    close() {}
+    send() {}
+  });
+  const list = vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, runtime: "starting" }]);
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  expect(within(card).getByText("Iniciando")).toBeTruthy();
+  list.mockResolvedValue([{ ...enabled, runtime: "running" }]);
+  act(() => sockets.at(-1)?.onmessage?.({ data: JSON.stringify({ kind: "plugins_changed" }) }));
+  expect(await within(card).findByText("Rodando")).toBeTruthy();
 });

@@ -323,12 +323,24 @@ export interface SystemInfo {
   limits_dir?: string | null;
   /** Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco). */
   plugins_dir?: string | null;
+  /** Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados). */
+  plugin_sandbox?: PluginSandbox;
+  /** O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); `null` usa o do PATH. */
+  bwrap_bin?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
 }
 
 /** Estado de um plugin (`GET /plugins`). */
 export type PluginStatus = "invalid" | "disabled" | "needs_approval" | "enabled";
+
+/** Estado de execução de um plugin; `blocked` e `crashed` vêm com `runtime_reason`. */
+export type PluginRuntime = "not_started" | "starting" | "running" | "blocked" | "crashed" | "stopped";
+
+/** O sandbox dos plugins nesta máquina (`plugin_sandbox` de `GET /system`). */
+export type PluginSandbox =
+  | { available: true; tool: string; version: string }
+  | { available: false; reason: string };
 
 /** O que um plugin pede ou o que foi aprovado. `max_autonomy` só existe com `tasks:write`. */
 export interface PluginPermissions {
@@ -368,8 +380,10 @@ export interface PluginInfo {
   approved?: PluginApproval;
   approved_at?: string;
   changes: PluginChange[];
-  /** Estado de execução; nesta versão sempre `not_started` (nenhum plugin roda ainda). */
-  runtime: string;
+  /** Estado de execução (o hospedeiro do daemon). */
+  runtime: PluginRuntime;
+  /** Motivo, em `blocked` e `crashed`. Texto do daemon (pode citar o que o plugin escreveu). */
+  runtime_reason?: string;
 }
 
 /** Campo do esquema de configurações de um plugin (formato fechado; sem campo secreto). */
@@ -389,7 +403,10 @@ export interface PluginConfig {
 
 export interface PluginLogLine {
   at: string;
+  /** `stderr` (saída de erro do processo), `plugin` (método `log`) ou `host` (avisos do daemon). */
   stream: string;
+  /** Nível do método `log`: `debug`, `info`, `warn` ou `error`. */
+  level?: string;
   line: string;
 }
 
