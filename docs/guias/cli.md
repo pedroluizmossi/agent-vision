@@ -94,11 +94,17 @@ da linha de comando ganham do preset.
 ```sh
 av templates run revisão -C ~/projeto -f
 av templates run revisão --project meu-app
+av templates run correção --var ticket=AB-12 --var modulo=core   # variáveis {{nome}} do prompt
 ```
 
 O modelo é achado pelo nome ou por prefixo do id. O projeto vem de `-p`/`--project` (nome ou prefixo
 do id) ou de `-C` (o projeto cadastrado que contém a pasta), que não combinam entre si. Sem nenhum dos
 dois, vale o projeto do modelo, ou o da pasta atual.
+
+Se o prompt do modelo tem variáveis `{{nome}}`, passe um `--var nome=valor` para cada uma (o valor pode
+ter `=`). A CLI confere antes de enviar: variável sem valor, repetida ou que o modelo não tem é erro, e a
+mensagem lista as variáveis do modelo. As regras das variáveis estão em
+[Presets e modelos](presets-e-modelos.md#variáveis-no-prompt).
 
 ### Agendar e encadear
 
