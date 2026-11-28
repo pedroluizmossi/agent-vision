@@ -101,6 +101,11 @@ daemon para garantir isso.
   e modelos das CLIs, que abrem processos), a reindexação das sessões e tudo das
   [conexões e skills](#conexões-e-skills): cadastro, teste, importação, ligar as CLIs e o MCP do terminal
   (`/api/hub/mcp`). Só `GET /api/tasks/{id}/tools` tem escopo (`tasks:read`).
+- **Escolher conexões e skills também é só do mestre**: o escopo de tarefas, projetos ou presets não serve de
+  atalho. Com outro token, `POST /api/tasks` com `connections` ou `skills`, `PUT /api/projects/{id}` com
+  essas listas, e criar ou mudar um preset trocando essas listas (ou mandando `mcp_servers`, que vira
+  conexão) respondem `403` com `code: "forbidden"`. Sem lista, a tarefa recebe as camadas que o usuário
+  configurou.
 - **`tasks:write` executa código**: a tarefa criada roda a CLI do agent com a autonomia pedida, fora de
   qualquer sandbox. Um token externo é do usuário e segue as regras normais do envio, sem teto próprio de
   autonomia.

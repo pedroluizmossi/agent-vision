@@ -201,7 +201,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `timeout_secs` | Tempo máximo de cada turno; passado, a CLI é encerrada e a tarefa falha. |
 | `chat` | Conversa solta do painel inferior: fica fora do quadro, das listas e das contagens. |
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`); vazio usa a conta do daemon. |
-| `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. |
+| `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. Mandar uma lista é só do token mestre: outro token recebe 403 (ver [Segurança](../conceitos/seguranca.md)), e o mesmo vale para as listas de projetos e presets. |
 | `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
 | `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). |
 

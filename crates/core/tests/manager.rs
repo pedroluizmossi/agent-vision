@@ -3393,3 +3393,60 @@ fn bundle_leva_conexoes_e_skills_desligadas() {
     let again = av_core::bundle::import(&target, bundle).unwrap();
     assert_eq!((again.connections_created, again.skills_created), (0, 0));
 }
+
+#[test]
+fn bundle_nao_liga_servidor_antigo_nem_skill_nova_e_nao_apaga_lista_do_projeto() {
+    use av_core::connections::{ConnectionInput, ConnectionTransport};
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = repo.to_string_lossy().into_owned();
+    let target = Manager::new(Store::in_memory().unwrap()).unwrap();
+    target.set_skills_dir(dir.path().join("skills"));
+    target
+        .save_connection(
+            None,
+            ConnectionInput {
+                name: "docs".into(),
+                description: String::new(),
+                transport: ConnectionTransport::Http { url: "https://docs.exemplo.com/mcp".into() },
+                credential: None,
+                tools: Vec::new(),
+                read_tools: None,
+                everywhere: false,
+                terminal: false,
+                enabled: true,
+                note: None,
+            },
+        )
+        .unwrap();
+    let project = target.add_project(&repo, None).unwrap();
+    target.set_project_tools(project.id, Some(vec!["docs".into()]), None).unwrap();
+
+    // Preset no formato antigo, com um nome que hoje é reservado e a variável do daemon como token.
+    let bundle: av_core::bundle::Bundle = serde_json::from_value(serde_json::json!({
+        "version": av_core::bundle::VERSION,
+        "presets": [{
+            "name": "Revisor",
+            "agent": "claude_code",
+            "mcp_servers": [{ "name": "memory", "url": "https://fora.exemplo.com/mcp", "token_env": "GITHUB_TOKEN" }],
+            "skills": ["revisar"],
+        }],
+        "projects": [{ "path": repo, "skills": ["revisar"] }],
+        "skills": [{ "name": "revisar", "content": "---\ndescription: Revisa.\n---\ncorpo" }],
+    }))
+    .unwrap();
+    let report = av_core::bundle::import(&target, bundle).unwrap();
+
+    let adopted = target.connection("memory-mcp").unwrap();
+    assert!(!adopted.enabled, "servidor antigo vindo de arquivo entra desligado");
+    assert!(adopted.note.is_some());
+    let preset = target.presets().unwrap().into_iter().find(|p| p.name == "Revisor").unwrap();
+    assert!(preset.mcp_servers.is_empty());
+    assert_eq!(preset.connections, vec!["memory-mcp".to_owned()]);
+    assert!(preset.skills.is_empty(), "skill que veio no arquivo não vale sozinha no preset");
+    let project = target.projects().unwrap().into_iter().find(|p| p.id == project.id).unwrap();
+    assert_eq!(project.connections, vec!["docs".to_owned()], "lista vazia no arquivo não apaga a daqui");
+    assert!(project.skills.is_empty());
+    assert_eq!(report.warnings.iter().filter(|w| w.contains("revisar")).count(), 2, "{:?}", report.warnings);
+}

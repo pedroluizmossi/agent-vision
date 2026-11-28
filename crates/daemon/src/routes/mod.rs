@@ -84,3 +84,10 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
 pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
+
+/// Escolher conexões e skills (de uma tarefa, projeto ou preset) é só do token mestre (decisão 0013):
+/// uma conexão roda o comando de credencial como o usuário, e o escopo de tarefas, projetos ou presets
+/// não pode servir de atalho para isso. `touches` diz se o pedido escolhe alguma.
+pub(crate) fn tools_need_master(caller: &crate::scopes::Caller, touches: bool) -> Option<Response> {
+    (touches && !caller.is_master()).then(|| crate::scopes::forbidden("só o token mestre escolhe conexões e skills"))
+}

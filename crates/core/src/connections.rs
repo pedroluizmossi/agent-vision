@@ -357,10 +357,14 @@ pub fn resolve<'a>(everywhere: impl IntoIterator<Item = &'a str>, project: &[Str
     out
 }
 
-/// A conexão equivalente a um servidor MCP de preset (antes das conexões).
+/// Nota da conexão criada a partir de um arquivo importado, que fica desligada.
+pub const IMPORTED_NOTE: &str = "Veio de um arquivo importado: revise o comando e a credencial antes de ligar.";
+
+/// A conexão equivalente a um servidor MCP de preset (antes das conexões). O nome antigo podia começar
+/// por `_` ou `-` e não tinha nomes reservados: vira um nome que [`validate`] aceita ([`legacy_name`]).
 pub fn from_legacy(server: &McpServerRef) -> ConnectionInput {
     ConnectionInput {
-        name: server.name.clone(),
+        name: legacy_name(&server.name),
         description: String::new(),
         transport: ConnectionTransport::Http { url: server.url.clone() },
         credential: server.token_env.clone().map(|var| Credential {
@@ -374,6 +378,31 @@ pub fn from_legacy(server: &McpServerRef) -> ConnectionInput {
         enabled: true,
         note: None,
     }
+}
+
+/// Um nome de conexão válido e fora de [`RESERVED`] a partir do nome de um servidor de preset antigo:
+/// minúsculo, só com os caracteres aceitos, começando por letra ou número, e `-mcp` no fim se for reservado.
+pub fn legacy_name(name: &str) -> String {
+    let mut out: String = name
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_' || *c == '-')
+        .collect::<String>()
+        .trim_start_matches(['_', '-'])
+        .chars()
+        .take(28)
+        .collect();
+    while out.contains("__") {
+        out = out.replace("__", "_");
+    }
+    if out.is_empty() {
+        out = "mcp".into();
+    }
+    if RESERVED.contains(&out.as_str()) {
+        out.push_str("-mcp");
+    }
+    out
 }
 
 /// Se dois cadastros falam com o mesmo servidor do mesmo jeito (para não duplicar ao importar).
@@ -412,6 +441,25 @@ pub struct ConnectionToolUsage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nome_de_servidor_antigo_vira_nome_de_conexao_valido() {
+        for (old, new) in [
+            ("github", "github"),
+            ("memory", "memory-mcp"),
+            ("skills", "skills-mcp"),
+            ("_interno", "interno"),
+            ("-x", "x"),
+            ("__", "mcp"),
+            ("a__b", "a_b"),
+            ("Docs", "docs"),
+        ] {
+            let name = legacy_name(old);
+            assert_eq!(name, new, "{old}");
+            let server = McpServerRef { name: old.into(), url: "https://exemplo.com/mcp".into(), token_env: None };
+            assert!(validate(from_legacy(&server)).is_ok(), "{old} vira {name}, que precisa valer");
+        }
+    }
 
     fn http(name: &str, url: &str) -> ConnectionInput {
         ConnectionInput {

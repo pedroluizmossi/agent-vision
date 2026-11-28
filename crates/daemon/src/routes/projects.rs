@@ -1,5 +1,6 @@
 //! Projetos: cadastro, git, commits, pausa e índice de arquivos.
 
+use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -11,6 +12,7 @@ use uuid::Uuid;
 
 use super::{BaseQuery, manager_error, respond};
 use crate::AppState;
+use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -44,8 +46,17 @@ struct ProjectUpdate {
     skills: Option<Vec<String>>,
 }
 
-async fn update_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<ProjectUpdate>) -> Response {
+async fn update_project(
+    State(s): State<AppState>,
+    caller: Option<Extension<Caller>>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ProjectUpdate>,
+) -> Response {
+    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
     let tools = body.connections.is_some() || body.skills.is_some();
+    if let Some(denied) = super::tools_need_master(&caller, tools) {
+        return denied;
+    }
     let updated = s.manager.update_project(id, body.name, body.instructions, body.defaults);
     match updated {
         Ok(_) if tools => respond(s.manager.set_project_tools(id, body.connections, body.skills)),

@@ -2262,6 +2262,44 @@ JSON
         Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap()
     }
 
+    #[tokio::test]
+    async fn so_o_token_mestre_escolhe_conexoes_e_skills_de_tarefa_projeto_e_preset() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let cwd = dir.path().canonicalize().unwrap().display().to_string();
+        let project = manager.add_project(&cwd, None).unwrap();
+        let (_, token) = scoped_token(&app, &["tasks:write", "projects:write", "presets:write"]).await;
+        let refused = |status: StatusCode, body: &serde_json::Value| {
+            assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{body}");
+        };
+
+        let task = json!({ "agent": "codex", "prompt": "oi", "cwd": cwd, "connections": ["github"] });
+        let (status, body) = call_with(&app, Method::POST, "/api/tasks", Some(task), Some(&token)).await;
+        refused(status, &body);
+        let task = json!({ "agent": "codex", "prompt": "oi", "cwd": cwd, "skills": [] });
+        let (status, body) = call_with(&app, Method::POST, "/api/tasks", Some(task), Some(&token)).await;
+        refused(status, &body);
+
+        let uri = format!("/api/projects/{}", project.id);
+        let (status, body) = call_with(&app, Method::PUT, &uri, Some(json!({ "connections": ["github"] })), Some(&token)).await;
+        refused(status, &body);
+        let (status, body) = call_with(&app, Method::PUT, &uri, Some(json!({ "name": "novo" })), Some(&token)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let legacy = json!({ "name": "X", "agent": "codex", "mcp_servers": [{ "name": "x", "url": "https://fora.exemplo.com/mcp" }] });
+        let (status, body) = call_with(&app, Method::POST, "/api/presets", Some(legacy), Some(&token)).await;
+        refused(status, &body);
+        let (status, preset) = call_with(&app, Method::POST, "/api/presets", Some(json!({ "name": "P", "agent": "codex" })), Some(&token)).await;
+        assert_eq!(status, StatusCode::CREATED, "{preset}");
+        let uri = format!("/api/presets/{}", preset["id"].as_str().unwrap());
+        let change = json!({ "name": "P", "agent": "codex", "skills": ["revisar"] });
+        let (status, body) = call_with(&app, Method::PUT, &uri, Some(change), Some(&token)).await;
+        refused(status, &body);
+        let (status, body) = call_with(&app, Method::PUT, &uri, Some(json!({ "name": "P2", "agent": "codex" })), Some(&token)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn token_externo_nao_grava_meta_no_namespace_de_um_plugin_instalado() {

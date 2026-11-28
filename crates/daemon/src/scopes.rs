@@ -225,7 +225,7 @@ pub(crate) async fn enforce(req: Request, next: Next) -> Response {
     }
 }
 
-fn forbidden(message: &str) -> Response {
+pub(crate) fn forbidden(message: &str) -> Response {
     (StatusCode::FORBIDDEN, axum::Json(json!({ "error": message, "code": "forbidden" }))).into_response()
 }
 

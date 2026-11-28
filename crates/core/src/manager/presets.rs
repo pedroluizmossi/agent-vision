@@ -53,7 +53,7 @@ impl Manager {
         let mut connections =
             crate::connections::validate_names(&input.connections, "conexões do preset").map_err(ManagerError::Invalid)?;
         // Servidores MCP no formato de antes das conexões (um bundle antigo, a API) viram conexões.
-        for name in self.adopt_legacy_servers(&mcp_servers)? {
+        for name in self.adopt_legacy_servers(&mcp_servers, false)? {
             if !connections.contains(&name) {
                 connections.push(name);
             }
