@@ -1058,6 +1058,7 @@ impl Store {
                 api_equivalent_usd,
                 estimated_usd,
                 source: crate::model::UsageSource::Task,
+                unpriced_tokens: 0,
             });
         }
         Ok(out)

@@ -251,6 +251,7 @@ impl Manager {
                 api_equivalent_usd: api.unwrap_or(0.0),
                 estimated_usd: if estimated { spent.unwrap_or(0.0) } else { 0.0 },
                 source: crate::model::UsageSource::Session,
+                unpriced_tokens: if spent.is_none() && api.is_none() { row.tokens.input + row.tokens.output } else { 0 },
             });
         }
         Ok(out)

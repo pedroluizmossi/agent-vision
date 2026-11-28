@@ -45,6 +45,7 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
     close() {}
   });
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.usage", JSON.stringify({ metric: "cost" }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory());
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
@@ -197,6 +198,7 @@ test("a tela de uso mostra os limites do plano e o equivalente em API das assina
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "usage").mockResolvedValue([
     { ...usageRowDefaults, day: today(), agent: "codex", model: "gpt-6.2-sol", cwd: "/tmp/x", tasks: 2, failed: 0, cost_usd: 0, duration_s: 60, api_equivalent_usd: 3.2 },
+    { ...usageRowDefaults, day: today(), agent: "claude_code", model: "claude-novo", cwd: "/tmp/x", tasks: 1, failed: 0, cost_usd: 0, duration_s: 60, tokens_in: 2_000_000, unpriced_tokens: 2_000_000, source: "session" },
   ]);
   vi.spyOn(api, "limits").mockResolvedValue([
     {
@@ -215,9 +217,13 @@ test("a tela de uso mostra os limites do plano e o equivalente em API das assina
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }))} /></QueryClientProvider>);
 
-  const totals = within((await screen.findByText("Custo total")).closest("dl")!);
+  // O equivalente em API é o primeiro total; sem gasto, o custo total nem aparece.
+  const totals = within((await screen.findByText("Equivalente em API (assinaturas)")).closest("dl")!);
   expect(await totals.findByText("~US$ 3,20")).toBeTruthy();
-  expect(totals.getByText("Equivalente em API (assinaturas)")).toBeTruthy();
+  expect(totals.getAllByRole("term")[0].textContent).toBe("Equivalente em API (assinaturas)");
+  expect(totals.queryByText("Custo total")).toBeNull();
+  // Tokens de modelo sem preço ficam fora da conta, com aviso.
+  expect(screen.getByRole("status").textContent).toMatch(/^2\smi tokens sem preço conhecido .*: claude-novo\.$/);
   const limits = within(await screen.findByRole("region", { name: "Limites do plano" }));
   const codex = within(await limits.findByRole("listitem", { name: "Codex" }));
   expect(codex.getByText("plano plus")).toBeTruthy();
@@ -248,6 +254,7 @@ function renderUsage() {
 
 test("a legenda esconde uma série do gráfico e a tabela ordena e leva às tarefas do grupo", async () => {
   mockBase();
+  localStorage.setItem("av.usage", JSON.stringify({ metric: "cost" }));
   vi.spyOn(api, "usage").mockResolvedValue(rows);
   const router = renderUsage();
   const legend = within(await screen.findByRole("list", { name: "Legenda" }));

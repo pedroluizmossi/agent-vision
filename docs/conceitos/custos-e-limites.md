@@ -56,11 +56,20 @@ cobra o resto como entrada nova.
    rota para editá-la);
 2. o catálogo de modelos do Oh My Pi, se ele estiver instalado (provedores `openai-codex` e `openai`
    para o Codex, `anthropic` para o Claude Code);
-3. só para o Codex, a tabela embutida `OPENAI_PRICES` em `crates/core/src/catalog.rs`, com os preços
-   Standard da página de preços da OpenAI (entrada, entrada em cache e saída). Quem mexe no código
-   atualiza essa tabela junto com a página.
+3. as tabelas embutidas em `crates/core/src/catalog.rs`: `OPENAI_PRICES` para o Codex, com os preços
+   Standard da página de preços da OpenAI (entrada, entrada em cache e saída), e `ANTHROPIC_PRICES` para
+   o Claude Code, com os da página de preços da Anthropic (entrada, leitura e gravação de cache por 5
+   minutos e saída; o id com data e o sufixo `[1m]` usam o preço do modelo). Quem mexe no código
+   atualiza essas tabelas junto com as páginas.
+
+O `omp models` só lista os provedores em que há login. Se o login da Anthropic no Oh My Pi expirar, o
+preço do Claude Code passa a vir da tabela embutida.
 
 O Oh My Pi não precisa de preço: ele grava o custo.
+
+Um modelo sem preço em nenhuma das três fontes fica fora do custo e do equivalente em API. Nas sessões
+locais, esses tokens voltam em `unpriced_tokens` (`GET /api/stats/usage`) e a tela **Uso** avisa quantos
+são e de quais modelos.
 
 ### Gravado no fim do turno
 
@@ -150,8 +159,9 @@ principal do agent.
 
 ## Onde ver
 
-- **Uso** (`#/usage`, `av usage`): custo, tarefas, tokens e equivalente em API por dia, projeto, agent e
-  modelo; a parte estimada aparece separada. Ver os [guias do app](../guias/app/README.md).
+- **Uso** (`#/usage`, `av usage`): equivalente em API, custo, tarefas, tokens e horas por dia, projeto,
+  agent e modelo. O equivalente em API vem primeiro e é a métrica padrão do gráfico; o custo total só
+  aparece quando há gasto, com a parte estimada separada. Ver os [guias do app](../guias/app/README.md).
 - Tela da tarefa e `av tree`: custo da tarefa e da árvore.
 - **Configurações → Notificações**: aviso quando o custo de uma tarefa passa de um valor
   ([Configurações do app](../referencia/configuracoes-do-app.md)).

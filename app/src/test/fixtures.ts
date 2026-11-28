@@ -42,6 +42,7 @@ export const usageRowDefaults = {
   api_equivalent_usd: 0,
   estimated_usd: 0,
   source: "task",
+  unpriced_tokens: 0,
 } satisfies Partial<UsageRow>;
 
 /** Campos de `ActiveSession` que a maioria dos testes não usa. */

@@ -1674,7 +1674,12 @@ estimated_usd: number,
 /**
  * De onde veio a linha: tarefas do av ou sessões locais das CLIs.
  */
-source: UsageRowSource, };
+source: UsageRowSource, 
+/**
+ * Tokens (entrada + saída) sem custo nem equivalente em API, porque o preço do modelo é
+ * desconhecido. Só as sessões locais, cujo custo é calculado na consulta, preenchem.
+ */
+unpriced_tokens: number, };
 
 /**
  * Origem de uma linha de uso (`GET /api/stats/usage?source=`).

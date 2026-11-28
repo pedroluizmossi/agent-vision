@@ -1648,6 +1648,7 @@ mod cli_tests {
             api_equivalent_usd: 0.0,
             estimated_usd: 0.0,
             source: Default::default(),
+            unpriced_tokens: 0,
         }
     }
 

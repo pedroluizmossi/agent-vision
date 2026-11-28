@@ -1080,6 +1080,10 @@ pub struct UsageRow {
     /// De onde veio a linha: tarefas do av ou sessões locais das CLIs.
     #[serde(default)]
     pub source: UsageSource,
+    /// Tokens (entrada + saída) sem custo nem equivalente em API, porque o preço do modelo é
+    /// desconhecido. Só as sessões locais, cujo custo é calculado na consulta, preenchem.
+    #[serde(default)]
+    pub unpriced_tokens: u64,
 }
 
 /// Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora

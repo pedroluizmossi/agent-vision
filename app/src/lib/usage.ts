@@ -3,7 +3,7 @@ import { AGENT_LABEL, type Project, type UsageRow } from "@/api";
 export const USAGE_PERIODS = [7, 30, 90] as const;
 export const USAGE_GROUPS = ["project", "agent", "model"] as const;
 /** `api` = equivalente em API dos planos por assinatura. */
-export const USAGE_METRICS = ["cost", "tasks", "tokens", "hours", "api"] as const;
+export const USAGE_METRICS = ["api", "cost", "tasks", "tokens", "hours"] as const;
 /** Origem das linhas: tarefas do av, sessões locais das CLIs ou as duas. */
 export const USAGE_SOURCES = ["tasks", "sessions", "all"] as const;
 export type UsagePeriod = (typeof USAGE_PERIODS)[number];
@@ -31,6 +31,8 @@ export interface UsageTotals {
   apiEquivalent: number;
   /** Parte de `cost` calculada pelo preço do modelo (a CLI não informou). */
   estimated: number;
+  /** Tokens que ficaram fora do custo e do equivalente em API por falta de preço do modelo. */
+  unpricedTokens: number;
 }
 
 export interface UsageGroupRow extends UsageTotals {
@@ -173,7 +175,7 @@ export function summarizeUsage(
 }
 
 export function emptyTotals(): UsageTotals {
-  return { tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0, estimated: 0 };
+  return { tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0, estimated: 0, unpricedTokens: 0 };
 }
 
 function addRow(t: UsageTotals, row: UsageRow) {
@@ -185,6 +187,16 @@ function addRow(t: UsageTotals, row: UsageRow) {
   t.tokensOut += row.tokens_out ?? 0;
   t.apiEquivalent += row.api_equivalent_usd ?? 0;
   t.estimated += row.estimated_usd ?? 0;
+  t.unpricedTokens += row.unpriced_tokens ?? 0;
+}
+
+/** Modelos com tokens sem preço, dos que mais pesam aos que menos. */
+export function unpricedModels(rows: UsageRow[]): string[] {
+  const sum = new Map<string, number>();
+  for (const row of rows) {
+    if (row.unpriced_tokens > 0) sum.set(row.model ?? "", (sum.get(row.model ?? "") ?? 0) + row.unpriced_tokens);
+  }
+  return [...sum].sort((a, b) => b[1] - a[1]).map(([model]) => model);
 }
 
 /** Totais de um conjunto de linhas. */

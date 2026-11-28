@@ -5,7 +5,7 @@ import {
   Menu, MenuContent, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger,
 } from "@ui-sdk/react/menu";
 import { Button } from "@ui-sdk/react/button";
-import { ChartColumnIcon, DownloadIcon, ListIcon, RefreshCwIcon, TableIcon } from "lucide-react";
+import { ChartColumnIcon, DownloadIcon, ListIcon, RefreshCwIcon, TableIcon, AlertTriangleIcon } from "lucide-react";
 import type { Project, UsageRow } from "@/api";
 import { useProjects, useSystem, useUsage } from "@/lib/daemon";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack } from "@ui-sdk/react/meter";
@@ -26,6 +26,7 @@ import {
   rowsInPeriod,
   sumUsage,
   summarizeUsage,
+  unpricedModels,
   type UsageGroup,
   type UsageMetric,
   type UsagePeriod,
@@ -58,7 +59,7 @@ type UsagePrefs = {
   source: UsageSource;
   csvSeparator?: CsvSeparator;
 };
-const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "cost", source: "tasks" };
+const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "api", source: "tasks" };
 const EMPTY: UsageRow[] = [];
 
 function validPrefs(value: Partial<UsagePrefs>): UsagePrefs {
@@ -109,6 +110,7 @@ export function UsageView() {
     key === OTHER ? t("usage.other") : key === NO_PROJECT ? t("usage.noProject") : key === DEFAULT_MODEL ? t("usage.defaultModel") : text;
   const metricText = (value: number) => formatMetric(value, prefs.metric, t);
   const { totals } = summary;
+  const unpriced = useMemo(() => unpricedModels(current), [current]);
   const dayFormat = new Intl.DateTimeFormat(i18n.resolvedLanguage, { day: "numeric", month: "short" });
   const dayLabel = (day: string) => dayFormat.format(new Date(`${day}T12:00:00`));
   const vs = (now: number, before: number) => changeText(change(now, before));
@@ -150,10 +152,23 @@ export function UsageView() {
       {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
       {scan.isError && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}
 
+      {totals.unpricedTokens > 0 && (
+        <p role="status" className="border-line bg-muted flex items-start gap-2 rounded-md border px-3 py-2 text-sm">
+          <AlertTriangleIcon aria-hidden className="text-failed mt-0.5 size-4 shrink-0" />
+          <span>
+            {t("usage.unpriced", {
+              tokens: compact(totals.unpricedTokens),
+              models: unpriced.map((m) => m || t("usage.defaultModel")).join(", "),
+            })}
+          </span>
+        </p>
+      )}
+
+      {/* O equivalente em API vem primeiro: nas assinaturas é o único valor em dólares que mede o uso. */}
       <dl aria-label={t("usage.totals")} className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
-        <Stat label={t("usage.totalCost")} value={totals.estimated > 0 ? `~${money(totals.cost)}` : money(totals.cost)}
-          detail={totals.estimated > 0 ? t("usage.estimatedPart", { cost: money(totals.estimated) }) : undefined}
-          change={vs(totals.cost, previous.cost)} days={prefs.period} />
+        <Stat label={t("usage.apiEquivalent")}
+          value={totals.apiEquivalent > 0 ? t("usage.apiEquivalentValue", { cost: money(totals.apiEquivalent) }) : money(0)}
+          change={vs(totals.apiEquivalent, previous.apiEquivalent)} days={prefs.period} />
         <Stat label={countLabel} value={count(totals.tasks)} change={vs(totals.tasks, previous.tasks)} days={prefs.period} />
         {!sessionsOnly && (
           <Stat label={t("usage.failureRate")}
@@ -170,9 +185,10 @@ export function UsageView() {
           change={vs(tokens(totals), tokens(previous))} days={prefs.period} />
         <Stat label={t("usage.runtime")} value={hoursText(totals.duration / 3600, t)}
           change={vs(totals.duration, previous.duration)} days={prefs.period} />
-        {totals.apiEquivalent > 0 && (
-          <Stat label={t("usage.apiEquivalent")} value={t("usage.apiEquivalentValue", { cost: money(totals.apiEquivalent) })}
-            change={vs(totals.apiEquivalent, previous.apiEquivalent)} days={prefs.period} />
+        {(totals.cost > 0 || previous.cost > 0) && (
+          <Stat label={t("usage.totalCost")} value={totals.estimated > 0 ? `~${money(totals.cost)}` : money(totals.cost)}
+            detail={totals.estimated > 0 ? t("usage.estimatedPart", { cost: money(totals.estimated) }) : undefined}
+            change={vs(totals.cost, previous.cost)} days={prefs.period} />
         )}
       </dl>
 
