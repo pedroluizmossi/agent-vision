@@ -41,7 +41,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("preferências são editáveis pelo agent e viram padrões de delegação após reabrir o app", async () => {
+test("preferências são editáveis pelo agent, gravadas na hora e viram padrões de delegação após reabrir o app", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const app = renderApp();
@@ -63,12 +63,13 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
       expect(result.ok, result.error?.message).toBe(true);
     });
   const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+  const check = (ref: string, checked: boolean) => run({ ref, action: "setChecked", args: [checked] });
 
-  await run(option("Contagem no título da janela", "Desligado"));
-  await run(option("Gasto de hoje no cabeçalho", "Desligado"));
-  await run(option("Mostrar custo da árvore nos cartões", "Desligado"));
-  await run(option("Contar subtarefas", "Ligado"));
-  await run(option("Subtarefas como cartões no quadro", "Ligado"));
+  await check("Contagem no título da janela", false);
+  await check("Gasto de hoje no cabeçalho", false);
+  await check("Mostrar custo da árvore nos cartões", false);
+  await check("Contar subtarefas", true);
+  await check("Subtarefas como cartões no quadro", true);
   openTab("Aparência");
   for (const [ref, label] of [
     ["Modo", "Escuro"],
@@ -83,7 +84,7 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   openTab("Lateral");
   await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
   await run(option("Sessões locais na lateral", "30 dias"));
-  await run(option("Sessões das tarefas do av", "Ligado"));
+  await check("Sessões das tarefas do av", true);
   openTab("Tarefas");
   await run(option("Agent padrão", "Oh My Pi"));
   await run(option("Autonomia padrão", "Somente leitura"));
@@ -93,12 +94,11 @@ test("preferências são editáveis pelo agent e viram padrões de delegação a
   await run(option("Avisar dos limites do plano", "90%"));
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
-  await run(option("Avisar de pedido repetido no Delegar", "Desligado"));
+  await check("Avisar de pedido repetido no Delegar", false);
   await run(option("Mensagens pendentes entre agents", "30 dias"));
-  await run(option("Mostrar mensagens inferidas", "Desligado"));
+  await check("Mostrar mensagens inferidas", false);
   openTab("Atalhos");
-  await run(option("Atalhos de teclado", "Desligado"));
-  await run({ ref: "Salvar configurações", action: "press" });
+  await check("Atalhos de teclado", false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
   expect(JSON.parse(localStorage.getItem("av.settings")!).sessionMaxAge).toBe("30");
   expect(JSON.parse(localStorage.getItem("av.settings")!).taskTimeout).toBe("120");
@@ -149,7 +149,7 @@ test("preferências inválidas de repositórios voltam ao padrão", () => {
   expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: true, repoStatusRefreshMinutes: 5 });
 });
 
-test("a aba Integrações salva o filtro e o intervalo de repositórios", async () => {
+test("a aba Integrações grava na hora o filtro e o intervalo de repositórios", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "integrationSettings").mockResolvedValue({
@@ -164,9 +164,8 @@ test("a aba Integrações salva o filtro e o intervalo de repositórios", async 
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Integrações" }));
   for (const step of [
-    { ref: "Mostrar só repositórios que precisam de atenção", action: "setValue", args: ["Desligado"] },
+    { ref: "Mostrar só repositórios que precisam de atenção", action: "setChecked", args: [false] },
     { ref: "Intervalo de atualização do GitHub", action: "setValue", args: ["15 min"] },
-    { ref: "Salvar configurações", action: "press" },
   ] satisfies Parameters<typeof agent.act>[0]["steps"]) {
     await act(async () => {
       const result = await agent.act({ steps: [step] });
@@ -176,28 +175,33 @@ test("a aba Integrações salva o filtro e o intervalo de repositórios", async 
   expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: false, repoStatusRefreshMinutes: 15 });
 });
 
-test("autonomia total legada não vira padrão e cancelar restauração mantém as preferências", async () => {
+test("autonomia total legada não vira padrão e restaurar volta só a linha ou a seção", async () => {
   setupDaemon();
   localStorage.setItem("av.agent", '"codex"');
   localStorage.setItem("av.cwd", '"/projeto"');
   localStorage.setItem("av.autonomy", '"full"');
+  localStorage.setItem("av.settings", JSON.stringify({ agent: "codex", autonomy: "read_only", taskTimeout: "60", titleCounts: false }));
   renderApp();
-  const trigger = await screen.findByRole("button", { name: "Settings" });
-  fireEvent.click(trigger);
-  let dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   expect(dialog.getByRole("tab", { name: "General" }).getAttribute("aria-selected")).toBe("true");
   fireEvent.click(dialog.getByRole("tab", { name: "Tasks" }));
-  expect(dialog.getByRole("radio", { name: "Can edit" }).getAttribute("aria-checked")).toBe("true");
-  expect(dialog.queryByRole("radio", { name: "Full" })).toBeNull();
-  fireEvent.click(dialog.getByRole("button", { name: "Restore defaults" }));
-  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(trigger);
-  dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.queryByRole("radio", { name: "Full" })).toBeNull();
   expect(dialog.queryByRole("textbox", { name: "Default directory" })).toBeNull();
+  // Só a linha alterada mostra o restaurar.
+  expect(dialog.queryByRole("button", { name: "Restore default: Warn about repeated requests in Delegate" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Restore default: Default agent" }));
+  expect(dialog.getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked")).toBe("true");
+  expect(loadUserSettings()).toMatchObject({ agent: "claude_code", autonomy: "read_only", taskTimeout: "60" });
+  // A seção volta inteira, e as outras seções ficam como estavam.
+  fireEvent.click(dialog.getByRole("button", { name: "Restore section defaults" }));
+  expect(dialog.getByRole("radio", { name: "Can edit" }).getAttribute("aria-checked")).toBe("true");
+  expect(loadUserSettings()).toMatchObject({ autonomy: "edit", taskTimeout: "0", titleCounts: false });
+  expect((dialog.getByRole("button", { name: "Restore section defaults" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-test("idioma começa em inglês, muda ao salvar e persiste ao reabrir", async () => {
+test("idioma começa em inglês, muda na hora sem fechar e persiste ao reabrir", async () => {
   setupDaemon();
   const app = renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
@@ -209,18 +213,19 @@ test("idioma começa em inglês, muda ao salvar e persiste ao reabrir", async ()
     const result = await agent.act({ steps: [{ ref: "Language", action: "setValue", args: [choice!.label] }] });
     expect(result.ok, result.error?.message).toBe(true);
   });
-  expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-  await screen.findByRole("button", { name: "Configurações" });
+  expect(await screen.findByRole("dialog", { name: "Configurações" })).toBeTruthy();
   expect(document.documentElement.lang).toBe("pt-BR");
   expect(JSON.parse(localStorage.getItem("av.settings")!).language).toBe("pt-BR");
+  // O idioma fica fora do "restaurar padrões da seção": voltaria para o inglês sem aviso.
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar padrões da seção" }));
+  expect(loadUserSettings().language).toBe("pt-BR");
   app.unmount();
   renderApp();
   await screen.findByRole("button", { name: "Configurações" });
   expect(document.documentElement.lang).toBe("pt-BR");
 });
 
-test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo", async () => {
+test("a aparência vale e é gravada na hora, e continua ao fechar", async () => {
   setupDaemon();
   renderApp();
   const root = document.documentElement;
@@ -253,9 +258,10 @@ test("a prévia aplica a aparência na hora e cancelar volta ao que estava salvo
   expect(root.getAttribute("data-av-accent-blocks")).toBe("off");
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Tint blocks" })).getByRole("radio", { name: "Strong" }));
   await waitFor(() => expect(root.getAttribute("data-av-accent-blocks")).toBe("strong"));
-  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("graphite"));
-  expect(localStorage.getItem("av.settings")).toBeNull();
+  expect(loadUserSettings()).toMatchObject({ preset: "anime", accentBlocks: "strong" });
+  fireEvent.click(dialog.getByRole("button", { name: "Close settings" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
+  expect(root.getAttribute("data-av-preset")).toBe("anime");
 });
 
 test("o tema Anime é selecionável pelo agent e continua no modo escuro ao reabrir", async () => {
@@ -272,7 +278,6 @@ test("o tema Anime é selecionável pelo agent e continua no modo escuro ao reab
     expect(result.ok, result.error?.message).toBe(true);
   });
   expect(dialog.getByRole("radio", { name: "Anime" }).getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
   expect(loadUserSettings()).toMatchObject({ preset: "anime", theme: "dark" });
 
   app.unmount();
@@ -412,7 +417,7 @@ test("a aba Sistema avisa quando o daemon não responde", async () => {
   expect(within(dialog).queryByText("Versão")).toBeNull();
 });
 
-test("a aba Notificações salva quais eventos avisam, onde, o som e testa o aviso com o rascunho", async () => {
+test("a aba Notificações grava quais eventos avisam, onde, o som e testa o aviso com o que está na tela", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", notifications: true }));
   const success = vi.spyOn(toast, "success");
@@ -421,24 +426,27 @@ test("a aba Notificações salva quais eventos avisam, onde, o som e testa o avi
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Notificações" }));
 
-  const box = (name: string) => dialog.getByRole("checkbox", { name });
+  // O webhook, mais abaixo, tem caixas com os mesmos nomes.
+  const box = (name: string) => within(dialog.getByRole("group", { name: "Avisar quando uma tarefa" })).getByRole("checkbox", { name });
+  const toggle = (name: string) => dialog.getByRole("switch", { name });
   const subtasks = "Avisar também de subtarefas delegadas por outros agents";
   expect(box("Termina").getAttribute("aria-checked")).toBe("true");
   expect(box("É cancelada").getAttribute("aria-checked")).toBe("false");
-  expect(box(subtasks).getAttribute("aria-checked")).toBe("false");
+  expect(toggle(subtasks).getAttribute("aria-checked")).toBe("false");
   fireEvent.click(box("É cancelada"));
   fireEvent.click(box("Termina"));
-  fireEvent.click(box(subtasks));
-  fireEvent.click(box("Tocar um som curto"));
+  fireEvent.click(toggle(subtasks));
+  fireEvent.click(toggle("Tocar um som curto"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Onde avisar" })).getByRole("radio", { name: "Só no app" }));
-  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Resumo do dia como notificação" })).getByRole("radio", { name: "18:00" }));
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref: "Resumo do dia como notificação", action: "setValue", args: ["18:00"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
 
   fireEvent.click(dialog.getByRole("button", { name: "Testar notificação" }));
   expect(success).toHaveBeenCalledWith("Notificação de teste", expect.anything());
   fireEvent.change(dialog.getByRole("spinbutton", { name: "Avisar quando uma tarefa passar de (US$)" }), { target: { value: "2.5" } });
 
-  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
   expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({
     notifications: true,
     notifyCompleted: false,
@@ -451,6 +459,11 @@ test("a aba Notificações salva quais eventos avisam, onde, o som e testa o avi
     costAlertUsd: 2.5,
     summaryTime: "18:00",
   });
+
+  // Sem notificações, o que depende delas fica desligado.
+  fireEvent.click(toggle("Avisar quando uma tarefa termina"));
+  expect(box("Termina").hasAttribute("data-disabled")).toBe(true);
+  expect(toggle(subtasks).hasAttribute("data-disabled")).toBe(true);
 });
 
 test("contagem no título da janela segue a preferência", async () => {
@@ -487,8 +500,7 @@ test("efeitos do terminal: liga vários, muda a ordem e o personalizado mostra o
   fireEvent.click(dialog.getByRole("button", { name: "Começar pelo exemplo CRT" }));
   expect((code as HTMLTextAreaElement).value).toContain("void mainImage");
   fireEvent.change(code, { target: { value: "void mainImage(out vec4 c, in vec2 f) { c = texture(iChannel0, f / iResolution.xy); }" } });
-  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Terminal ocupa a área inteira" })).getByRole("radio", { name: "Ligado" }));
-  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  fireEvent.click(dialog.getByRole("switch", { name: "Terminal ocupa a área inteira" }));
   await waitFor(() => expect(loadUserSettings().terminalEffects).toEqual(["glow", "crt", "custom"]));
   expect(loadUserSettings().terminalFullBleed).toBe(true);
   expect(loadUserSettings().terminalShaderCode).toContain("iChannel0");
@@ -511,9 +523,8 @@ test("logs dos serviços: colorir (ligado por padrão) e compacto (desligado) na
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
-  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Colorir os logs dos serviços" })).getByRole("radio", { name: "Desligado" }));
-  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Logs dos serviços compactos" })).getByRole("radio", { name: "Ligado" }));
-  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  fireEvent.click(dialog.getByRole("switch", { name: "Colorir os logs dos serviços" }));
+  fireEvent.click(dialog.getByRole("switch", { name: "Logs dos serviços compactos" }));
   await waitFor(() => expect(loadUserSettings()).toMatchObject({ serviceLogColors: false, serviceLogCompact: true }));
 });
 
@@ -525,8 +536,7 @@ test("consumo dos serviços: ligado por padrão, desligado na aba Aparência e v
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
-  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Mostrar o consumo dos serviços" })).getByRole("radio", { name: "Desligado" }));
-  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  fireEvent.click(dialog.getByRole("switch", { name: "Mostrar o consumo dos serviços" }));
   await waitFor(() => expect(loadUserSettings().serviceUsage).toBe(false));
   localStorage.setItem("av.settings", JSON.stringify({ serviceUsage: "não" }));
   expect(loadUserSettings().serviceUsage).toBe(true);
@@ -535,4 +545,28 @@ test("consumo dos serviços: ligado por padrão, desligado na aba Aparência e v
 test("logs dos serviços: valor inválido guardado volta ao padrão", () => {
   localStorage.setItem("av.settings", JSON.stringify({ serviceLogColors: "sim", serviceLogCompact: 1 }));
   expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });
+});
+
+test("a busca acha configurações de qualquer seção, sem acento, e edita ali mesmo", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  const search = dialog.getByRole("searchbox", { name: "Buscar nas configurações" });
+
+  fireEvent.change(search, { target: { value: "notificacoes" } });
+  const results = within(dialog.getByRole("region", { name: "Resultados da busca" }));
+  expect(results.getByRole("heading", { name: "Notificações" })).toBeTruthy();
+  fireEvent.click(results.getByRole("switch", { name: "Tocar um som curto" }));
+  expect(loadUserSettings().notifySound).toBe(true);
+
+  // Um painel do daemon aparece como atalho para a seção.
+  fireEvent.change(search, { target: { value: "webhook" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Abrir Notificações" }));
+  expect(dialog.getByRole("tab", { name: "Notificações" }).getAttribute("aria-selected")).toBe("true");
+  expect((search as HTMLInputElement).value).toBe("");
+
+  fireEvent.change(search, { target: { value: "nada disso existe" } });
+  expect(dialog.getByText("Nenhuma configuração encontrada para “nada disso existe”.")).toBeTruthy();
 });

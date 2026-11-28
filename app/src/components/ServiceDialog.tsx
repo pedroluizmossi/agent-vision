@@ -331,7 +331,7 @@ export function ServiceDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] flex-col">
+      <DialogContent className="modal-md">
         <form
           noValidate
           className="flex min-h-0 flex-col gap-4 overflow-y-auto"

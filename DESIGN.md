@@ -44,7 +44,9 @@ Este arquivo descreve a linguagem visual do app desktop e web (`app/`): o que el
 tokens, os componentes e as regras que mantêm as telas coerentes. Ele vale para quem desenha uma tela
 nova e para os agents que mexem no frontend. As regras de código (onde fica cada arquivo, como testar)
 estão no `AGENTS.md`; as opções que o usuário vê estão em
-[Configurações do app](docs/referencia/configuracoes-do-app.md#aparência).
+[Configurações do app](docs/referencia/configuracoes-do-app.md#aparência). Há também uma
+[referência visual](https://claude.ai/artifact/HaRKmCJi6bn7G3iCjD8B4W) com os tokens e as peças renderizados
+(privada; é uma cópia: se ela e este arquivo discordarem, valem este arquivo e o `index.css`).
 
 ## Visão geral
 
@@ -128,6 +130,21 @@ modos, também no seletor `[data-av-preview="<tema>"]` (a miniatura nas Configur
 `PRESETS` (`lib/user-settings.ts`) e ganha nome em `en` e `pt`. Confira o contraste de `text-muted-fg`
 sobre `--av-surface` nos dois modos.
 
+### Contraste
+
+Texto pede 4,5:1 sobre o fundo em que aparece (3:1 para bordas que precisam ser vistas, anel de foco e
+ícones com significado). No Grafite, `text-muted-fg` e todas as cores de estado passam sobre a página e
+sobre o bloco nos dois modos. As exceções conhecidas, mantidas de propósito:
+
+- `--ui-border` é decorativa (cerca de 1,3:1). O que precisa ser visto usa `--ui-input` (3:1 ou mais).
+- No modo claro, `--brand-amazon` fica em 3,8:1 e `--brand-mistral` e `--brand-cerebras` em 4,3:1 sobre a
+  página. Use essas marcas no `AgentChip` (texto `text-xs font-medium`) ou no `BrandDot`, não em texto corrido.
+- Na Ardósia e na Areia claras, a página é mais escura que no Grafite: `cancelled`, `--brand-anthropic` e
+  `--brand-openai` caem para 4,3:1 sobre `bg-bg` e passam sobre `--av-surface`. Prefira mostrá-las dentro de
+  blocos.
+
+Ao mexer numa cor de estado, de marca ou num tema, refaça essa conta nos dois modos.
+
 ## Tipografia
 
 - **Geist** para a interface, **Geist Mono** para código, ids, caminhos, comandos e números alinhados.
@@ -207,6 +224,8 @@ Regras gerais:
 - **Ícones** do `lucide-react`, `size-3.5` ao lado de texto `text-xs`/`text-sm` e `size-4` em botões só de
   ícone, sempre com `aria-hidden`.
   O controle leva o rótulo acessível (`aria-label` ou texto visível).
+  Botão com `aria-label`, ícone **e** texto põe o texto num `<span>`: o `web.css` trata como botão só de
+  ícone (32px de largura) o que tem `aria-label` e um único elemento filho, e texto solto não conta.
 - **Botões:** um principal por área no máximo (`variant` padrão, cor de destaque); o resto é
   secundário ou fantasma. Ação destrutiva pede confirmação com `AlertDialog`.
 - **Estados vazios:** uma linha de texto `text-muted-fg text-sm` dizendo o que falta e, se houver, a ação
@@ -217,6 +236,41 @@ Regras gerais:
 - **Ações e atalhos** nascem no catálogo de `lib/actions.ts` e aparecem na paleta, na ajuda do `?` e em
   Configurações → Atalhos. Para mostrar a tecla de uma ação, use `ActionKeys`.
 - **Gráficos** usam os tokens de série e de estado; ver a seção Cores.
+
+### Peças do app em detalhe
+
+- **`TaskCard`:** fundo `bg-bg` (o cartão fica sobre a coluna), `border-line` que vira `border-input` no
+  hover, `py-2.5 pr-2 pl-4`. Uma faixa de 4px à esquerda leva a cor da coluna (`bg-<estado>`, e `bg-primary`
+  na Revisão). Título `text-sm font-medium` em até duas linhas, e o link cobre o cartão inteiro. Atividade
+  atual em `text-xs` com ícone (`WrenchIcon` ferramenta, `BrainIcon` pensando, `MessageSquareIcon` texto);
+  metadados em `text-xs tabular-nums`. Selecionado: `border-primary bg-primary/5`; foco do teclado: contorno
+  de 2px em `primary`. O menu `…` é fantasma, e "Cancelar" nele fica em `text-failed` e pede confirmação.
+- **`LabelList`:** etiquetas neutras (sem cor própria): `border-line bg-muted text-muted-fg rounded-pill`,
+  `text-xs leading-5`. Clicável (filtra o quadro) ganha `hover:border-primary hover:text-fg`.
+- **`StallBadge`:** `text-xs` em `text-failed` com ícone `size-3` e `role="status"`; só em tarefa rodando e
+  nunca no lugar do `StatusBadge`.
+- **`Keys` / `ActionKeys`:** uma `kbd` por tecla (`border-line bg-muted text-muted-fg rounded-sm font-mono
+  text-xs`), alternativas separadas por "ou". Dentro de botão é decorativo, fora do nome acessível.
+
+### Modais
+
+O `DialogContent` e o `AlertDialogContent` do ui-sdk já vêm em coluna flex com espaço entre os blocos,
+altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com uma das utilidades de
+`index.css` (nunca um `w-[min(...)]` próprio):
+
+| Classe | Largura | Para quê |
+| --- | --- | --- |
+| `modal-confirm` | 28rem | `AlertDialog` de sim ou não (cancelar, apagar, parar) |
+| `modal-sm` | 36rem | formulário curto ou aviso com lista (adicionar projeto, comentário, fechar o app) |
+| `modal-md` | 44rem | formulário longo ou leitura (Configurações, serviço, resumo do dia, paleta) |
+| `modal-lg` | 60rem | lista e editor lado a lado ou diff (Presets, Revisão) |
+| `modal-xl` | 84rem | tela de trabalho dentro do modal (Delegar) |
+
+- Altura fixa (`h-[min(...)]`) só quando o conteúdo troca de tamanho por abas ou seleção e o modal não
+  deve pular; o resto cresce com o conteúdo.
+- Modal com cabeçalho e rodapé próprios (Delegar) usa `p-0 gap-0 overflow-hidden` e põe o padding nas partes.
+- **Paleta:** um modal com o `Command` dentro é uma superfície só. O `index.css` tira a borda, o fundo e
+  a largura do `Command` e deixa a lista crescer até a altura do modal; o `DialogContent` leva `p-0 gap-0`.
 
 ## Movimento
 

@@ -35,7 +35,7 @@ export function DailySummaryDialog() {
         <NotebookTextIcon aria-hidden /> {t("summary.open")}
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(44rem,calc(100vw-2rem))] flex-col gap-4">
+      <DialogContent className="modal-md">
         <div className="space-y-1">
           <DialogTitle className="text-lg font-semibold">{t("summary.title")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">{t("summary.description")}</DialogDescription>

@@ -393,7 +393,7 @@ function CloseDraftDialog({ files, path, onClose, onDiscard }: {
       }
     }}>
       <AlertDialogBackdrop />
-      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+      <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{t("taskFiles.closeDraftTitle")}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">
           {t("taskFiles.closeDraftDescription", { path: path ?? "" })}

@@ -65,7 +65,7 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
         <FolderPlusIcon aria-hidden className="size-3.5" /> <span>{t("projects.add")}</span>
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="w-[min(32rem,calc(100vw-2rem))]">
+      <DialogContent className="modal-sm">
         <form className="flex flex-col gap-5" onSubmit={(e) => {
           e.preventDefault();
           void add(path);

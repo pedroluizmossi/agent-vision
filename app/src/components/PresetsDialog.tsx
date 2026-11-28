@@ -125,7 +125,7 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
         <BotIcon aria-hidden="true" />
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="flex h-[min(53rem,calc(100dvh-2rem))] w-[min(54rem,calc(100vw-2rem))] flex-col gap-5 overflow-hidden">
+      <DialogContent className="modal-lg h-[min(53rem,calc(100dvh-2rem))] gap-5 overflow-hidden">
         <div className="flex shrink-0 flex-col gap-1">
           <DialogTitle>{t("presets.title")}</DialogTitle>
           <DialogDescription>{t("presets.description")}</DialogDescription>

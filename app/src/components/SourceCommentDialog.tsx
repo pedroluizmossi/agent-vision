@@ -72,7 +72,7 @@ export function SourceCommentDialog({ task, controller }: { task: Task; controll
         </DialogTrigger>
       )}
       <DialogBackdrop />
-      <DialogContent className="flex w-[min(36rem,calc(100vw-2rem))] flex-col gap-4">
+      <DialogContent className="modal-sm">
         <form className="flex flex-col gap-4" onSubmit={(e) => {
           e.preventDefault();
           void send();

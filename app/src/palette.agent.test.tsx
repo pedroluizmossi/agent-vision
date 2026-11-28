@@ -133,9 +133,9 @@ test("um atalho mudado em Configurações → Atalhos passa a valer, e a mesma t
   fireEvent.click(record);
   fireEvent.keyDown(record, { key: "B", ctrlKey: true, shiftKey: true });
   await waitFor(() => expect(settings.queryByText(/Mesma tecla de/)).toBeNull());
-  fireEvent.click(settings.getByRole("button", { name: "Salvar configurações" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
   expect(JSON.parse(localStorage.getItem("av.settings")!).keymap).toEqual({ "go.board": ["mod+shift+b"] });
+  fireEvent.click(settings.getByRole("button", { name: "Fechar configurações" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
 
   fireEvent.keyDown(document.body, { key: "g" });
   fireEvent.keyDown(document.body, { key: "b" });
@@ -143,4 +143,20 @@ test("um atalho mudado em Configurações → Atalhos passa a valer, e a mesma t
   expect(router.state.location.pathname).toBe("/");
   fireEvent.keyDown(document.body, { key: "B", ctrlKey: true, shiftKey: true });
   await waitFor(() => expect(router.state.location.pathname).toBe("/board"));
+});
+
+test("com texto, a paleta lista as configurações e abre a seção certa, marcando o campo", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  expect(palette.queryByRole("option", { name: /Densidade/ })).toBeNull();
+  fireEvent.change(palette.getByRole("combobox", { name: "Buscar comandos, projetos e tarefas" }), { target: { value: "densidade" } });
+  fireEvent.click(await palette.findByRole("option", { name: /Densidade/ }));
+
+  const settings = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  expect(settings.getByRole("tab", { name: "Aparência" }).getAttribute("aria-selected")).toBe("true");
+  await waitFor(() => expect(document.querySelector('[data-setting="density"]')?.hasAttribute("data-highlight")).toBe(true));
+  expect(settings.getByRole("radiogroup", { name: "Densidade" })).toBeTruthy();
 });

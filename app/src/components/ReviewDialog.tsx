@@ -94,7 +94,7 @@ export function ReviewDialog({
         </DialogTrigger>
       )}
       <DialogBackdrop />
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(64rem,calc(100vw-2rem))] flex-col gap-4">
+      <DialogContent className="modal-lg">
         <div className="flex flex-col gap-1 pe-8">
           <DialogTitle className="text-lg font-semibold">{t("review.title")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">
@@ -245,7 +245,7 @@ function Confirm({
     }}>
       <AlertDialogTrigger disabled={disabled} className={triggerClassName}>{trigger}</AlertDialogTrigger>
       <AlertDialogBackdrop />
-      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+      <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">{description}</AlertDialogDescription>
         <div className="flex justify-end gap-2">

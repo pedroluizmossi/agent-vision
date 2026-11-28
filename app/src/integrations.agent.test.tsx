@@ -250,7 +250,7 @@ async function openIntegrationsSettings() {
   return dialog;
 }
 
-test("a URL do board preenche o Azure DevOps nas configurações e o Salvar grava no daemon", async () => {
+test("a URL do board preenche o Azure DevOps nas configurações e o Salvar do painel grava no daemon", async () => {
   const dialog = await openIntegrationsSettings();
   const azure = within(dialog.getByRole("region", { name: "Azure DevOps" }));
   fireEvent.input(azure.getByRole("textbox", { name: "URL do board" }), {
@@ -272,7 +272,7 @@ test("a URL do board preenche o Azure DevOps nas configurações e o Salvar grav
   fireEvent.click(github.getByRole("switch", { name: "Só atribuídos a mim" }));
 
   const saved = vi.spyOn(api, "saveIntegrationSettings").mockImplementation(async (s) => s);
-  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar integrações" }));
   await waitFor(() =>
     expect(saved).toHaveBeenCalledWith({
       github: { enabled: true, assigned_to_me: true },
@@ -287,7 +287,9 @@ test("a URL do board preenche o Azure DevOps nas configurações e o Salvar grav
       },
     }),
   );
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
+  // O painel grava no daemon e continua aberto, sem mudanças pendentes.
+  expect(await dialog.findByText("Integrações salvas.")).toBeTruthy();
+  expect((dialog.getByRole("button", { name: "Salvar integrações" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
 test("erro ao salvar as integrações mantém o diálogo aberto com a mensagem", async () => {
@@ -295,7 +297,7 @@ test("erro ao salvar as integrações mantém o diálogo aberto com a mensagem",
   const github = within(dialog.getByRole("region", { name: "GitHub" }));
   fireEvent.click(github.getByRole("switch", { name: "Usar o GitHub" }));
   vi.spyOn(api, "saveIntegrationSettings").mockRejectedValue(new Error("informe o projeto do Azure DevOps"));
-  fireEvent.click(dialog.getByRole("button", { name: "Salvar configurações" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar integrações" }));
   expect(await dialog.findByText(/Não foi possível salvar as integrações.*informe o projeto/)).toBeTruthy();
   expect(screen.getByRole("dialog", { name: "Configurações" })).toBeTruthy();
 });
