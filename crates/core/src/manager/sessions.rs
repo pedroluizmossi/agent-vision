@@ -13,6 +13,11 @@ use super::{Manager, ManagerError, Result, HOT_SESSION_SECS, usage_since};
 const PENDING_SESSIONS: usize = 200;
 
 impl Manager {
+    /// Feed de conteúdo local para a narração. O barramento público segue enviando apenas os IDs.
+    pub fn subscribe_local_session_events(&self) -> tokio::sync::broadcast::Receiver<crate::sessions::LocalSessionEvent> {
+        self.inner.local_session_events.subscribe()
+    }
+
     /// Lê o que as sessões locais dos projetos ganharam desde a última passada e atualiza os limites
     /// do plano com o que elas registraram. Passadas simultâneas esperam a que está rodando.
     pub async fn scan_sessions(&self) -> Result<crate::session_stats::ScanReport> {
@@ -25,7 +30,7 @@ impl Manager {
         let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
             let store = &mgr.inner.store;
             let tasks = store.task_session_ids()?;
-            let (report, mut readings, tallies) = crate::session_stats::scan(store, &homes, projects, &tasks)?;
+            let (report, mut readings, tallies) = crate::session_stats::scan(store, &homes, projects, &tasks, Some(&mgr.inner.local_session_events))?;
             mgr.statusline_limits(&mut readings);
             anyhow::Ok((report, readings, tallies))
         })
@@ -50,7 +55,9 @@ impl Manager {
         let mgr = self.clone();
         let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
             let store = &mgr.inner.store;
-            let (report, mut readings, tallies) = crate::session_stats::scan_hot(store, &projects, since, || store.task_session_ids())?;
+            let (report, mut readings, tallies) = crate::session_stats::scan_hot(
+                store, &projects, since, || store.task_session_ids(), Some(&mgr.inner.local_session_events),
+            )?;
             mgr.statusline_limits(&mut readings);
             anyhow::Ok((report, readings, tallies))
         })

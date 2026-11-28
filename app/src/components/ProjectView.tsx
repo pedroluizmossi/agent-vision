@@ -18,6 +18,7 @@ import { ExportTasksButton } from "./ExportTasksButton";
 import { StopAllButton } from "./StopAllButton";
 import { PauseProjectButton } from "./PauseProjectButton";
 import { ProjectInstructions } from "./ProjectInstructions";
+import { ProjectTools } from "./ProjectTools";
 import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectCommits } from "./ProjectCommits";
@@ -120,6 +121,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <QuickAsk project={project} />
 
       <ProjectInstructions project={project} />
+      <ProjectTools project={project} />
 
       <ProjectDefaultsForm project={project} />
 

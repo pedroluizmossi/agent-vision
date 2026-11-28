@@ -901,7 +901,7 @@ mod tests {
         let homes = crate::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
         let projects = vec!["/av-omp/proj".to_owned()];
         let store = crate::Store::in_memory().unwrap();
-        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default(), None).unwrap();
         assert_eq!(report.files, 2);
 
         let pai = session_view(&store, AGENT, "pai-1").unwrap();
@@ -920,7 +920,7 @@ mod tests {
 
         // O filho de uma sessão de tarefa do av fica de fora, como ela.
         let store = crate::Store::in_memory().unwrap();
-        scan(&store, &homes, projects, &std::collections::HashSet::from(["pai-1".to_owned()])).unwrap();
+        scan(&store, &homes, projects, &std::collections::HashSet::from(["pai-1".to_owned()]), None).unwrap();
         assert!(store.session_file(AGENT, "w-1").unwrap().unwrap().skipped);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -949,7 +949,7 @@ mod tests {
         let input = |rows: &[crate::store::SessionStatRow]| rows.iter().map(|r| r.tokens.input).sum::<u64>();
 
         let store = crate::Store::in_memory().unwrap();
-        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default(), None).unwrap();
         assert_eq!(report.files, 3);
         let neto = store.session_file(AGENT, "n-1").unwrap().unwrap();
         assert_eq!((neto.parent.as_deref(), neto.root.as_deref()), (Some("f-1"), Some("pai-1")));
@@ -976,10 +976,10 @@ mod tests {
         // Só a raiz mudou (arquivo igual): a passada regrava a linha sem reler, e o uso não dobra.
         let db = root.join("av.db");
         let store = crate::Store::open(&db).unwrap();
-        scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
+        scan(&store, &homes, projects.clone(), &Default::default(), None).unwrap();
         rusqlite::Connection::open(&db).unwrap().execute("UPDATE session_files SET root = NULL WHERE id = 'n-1'", []).unwrap();
         assert_eq!(input(&store.session_stat_rows(Some((AGENT, "f-1"))).unwrap()), 60);
-        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default(), None).unwrap();
         assert_eq!(report.updated, 1);
         assert_eq!(store.session_file(AGENT, "n-1").unwrap().unwrap().root.as_deref(), Some("pai-1"));
         assert_eq!(input(&store.session_stat_rows(None).unwrap()), 70);
@@ -987,7 +987,7 @@ mod tests {
 
         // O neto de uma sessão de tarefa do av fica de fora, como ela.
         let store = crate::Store::in_memory().unwrap();
-        scan(&store, &homes, projects, &HashSet::from(["pai-1".to_owned()])).unwrap();
+        scan(&store, &homes, projects, &HashSet::from(["pai-1".to_owned()]), None).unwrap();
         assert!(store.session_file(AGENT, "n-1").unwrap().unwrap().skipped);
         assert!(store.session_stat_rows(None).unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();

@@ -171,6 +171,11 @@ export type BuiltinProvider = "github" | "azure_devops";
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" };
 
 /**
+ * Uma candidata comparada com a biblioteca.
+ */
+export type CandidateStatus = "new" | "same" | "updated" | "different";
+
+/**
  * Estado do CI no último commit da branch padrão.
  */
 export type CiState = "success" | "failure" | "pending" | "none";
@@ -213,6 +218,27 @@ export type ClaudeAccountsSetting = {
 automatic: boolean, folders: Array<ClaudeFolder>, };
 
 export type ClaudeFolder = { path: string, label?: string | null, };
+
+/**
+ * Uma CLI e se ela está ligada ao agent-vision.
+ */
+export type CliLink = { agent: AgentKind, 
+/**
+ * A CLI foi achada (no PATH do daemon, ou a pasta de configuração existe).
+ */
+available: boolean, 
+/**
+ * Já tem o servidor `agent-vision`.
+ */
+linked: boolean, 
+/**
+ * O comando registrado, quando ligado.
+ */
+command?: string | null, 
+/**
+ * Onde a configuração fica.
+ */
+config: string, };
 
 /**
  * Situação da CLI de um serviço.
@@ -265,6 +291,69 @@ export type CommsView = { node: NodeRef, parents: Array<AgentLink>, children: Ar
 messages: Array<AgentMessage>, };
 
 /**
+ * Um servidor MCP do usuário.
+ */
+export type Connection = { 
+/**
+ * Prefixo das ferramentas e chave da conexão.
+ */
+name: string, description: string, transport: ConnectionTransport, credential?: Credential | null, 
+/**
+ * Só estas ferramentas (nomes do servidor, sem prefixo). Vazio: todas.
+ */
+tools?: Array<string>, 
+/**
+ * As ferramentas que só leem. `None`: vale a marcação do servidor (`annotations.readOnlyHint`).
+ */
+read_tools?: Array<string> | null, 
+/**
+ * Vale em toda tarefa.
+ */
+everywhere: boolean, 
+/**
+ * Vale nas sessões do terminal (`av mcp`).
+ */
+terminal: boolean, enabled: boolean, 
+/**
+ * Aviso para o usuário: credencial que não veio na importação, conexão que veio de um arquivo.
+ */
+note?: string | null, created_at: string, updated_at: string, };
+
+/**
+ * Um servidor achado numa CLI.
+ */
+export type ConnectionCandidate = { 
+/**
+ * De onde veio: `claude`, `claude:<pasta do projeto>`, `codex` ou `omp`.
+ */
+origin: string, 
+/**
+ * O nome na CLI.
+ */
+source_name: string, 
+/**
+ * Como a conexão ficaria (já com nome válido).
+ */
+connection: ConnectionInput, 
+/**
+ * O que não veio (segredo literal, cabeçalho fixo, transporte desconhecido).
+ */
+warnings?: Array<string>, 
+/**
+ * Uma conexão com o mesmo nome já existe.
+ */
+exists: boolean, 
+/**
+ * Uma conexão com outro nome já fala com o mesmo servidor.
+ */
+duplicate_of?: string | null, };
+
+/**
+ * O que o usuário edita numa conexão; o daemon cuida das datas.
+ */
+export type ConnectionInput = { name: string, description: string, transport: ConnectionTransport, credential?: Credential | null, tools?: Array<string>, read_tools?: Array<string> | null, everywhere: boolean, terminal: boolean, enabled: boolean, note?: string | null, };
+
+/**
  * Resultado de "Testar conexão".
  */
 export type ConnectionTest = { 
@@ -277,9 +366,47 @@ account: string | null,
  */
 items: number | null, };
 
+/**
+ * Uso de uma ferramenta num período.
+ */
+export type ConnectionToolUsage = { source: string, tool: string, calls: number, errors: number, avg_ms: number, last_at: string, 
+/**
+ * Quantas vieram das sessões do terminal.
+ */
+terminal_calls: number, };
+
+/**
+ * Como o daemon fala com o servidor.
+ */
+export type ConnectionTransport = { "kind": "http", url: string, } | { "kind": "stdio", 
+/**
+ * Programa e argumentos, sem shell. O programa pode vir pelo `PATH` do daemon.
+ */
+command: Array<string>, 
+/**
+ * Variáveis sem segredo; o segredo vai pela [`Credential`].
+ */
+env?: { [key in string]: string }, 
+/**
+ * Pasta de trabalho (absoluta, ou começando por `~`). Vazio: o `HOME`.
+ */
+cwd?: string | null, };
+
 export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, });
 
 export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, };
+
+export type Credential = { source: CredentialSource, target: CredentialTarget, };
+
+/**
+ * De onde vem o segredo.
+ */
+export type CredentialSource = { "from": "env", var: string, } | { "from": "command", command: Array<string>, };
+
+/**
+ * Para onde vai o segredo.
+ */
+export type CredentialTarget = { "to": "bearer" } | { "to": "header", name: string, } | { "to": "env", var: string, };
 
 /**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
@@ -390,7 +517,7 @@ weekday: number, hour: number, count: number, };
 /**
  * O que a importação fez.
  */
-export type ImportReport = { presets_created: number, presets_updated: number, templates_created: number, templates_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, 
+export type ImportReport = { presets_created: number, presets_updated: number, templates_created: number, templates_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, connections_created: number, skills_created: number, 
 /**
  * Avisos (projeto que não existe aqui, preset desconhecido...).
  */
@@ -610,12 +737,20 @@ mcp_servers?: Array<McpServerRef>,
 /**
  * Plugins (ids) que oferecem ferramentas às tarefas do preset (ver [`TaskSpec::plugin_tools`]).
  */
-plugin_tools?: Array<string>, created_at: string, updated_at: string, };
+plugin_tools?: Array<string>, 
+/**
+ * Conexões das tarefas do preset, pelo nome (ver [`TaskSpec::connections`]).
+ */
+connections?: Array<string>, 
+/**
+ * Skills das tarefas do preset (ver [`TaskSpec::skills`]).
+ */
+skills?: Array<string>, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, connections?: Array<string>, skills?: Array<string>, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -652,7 +787,15 @@ defaults?: ProjectDefaults,
 /**
  * Pausado: tarefas novas do usuário esperam na fila até retomar; as que rodam seguem.
  */
-paused?: boolean, };
+paused?: boolean, 
+/**
+ * Conexões que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele.
+ */
+connections?: Array<string>, 
+/**
+ * Skills que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele.
+ */
+skills?: Array<string>, };
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -871,6 +1014,111 @@ cost_usd: number | null, cost_estimated: boolean,
 api_equivalent_usd: number | null, plan: string | null, messages: number, tool_calls: number, tool_errors: number, first_at: string | null, last_at: string | null, };
 
 /**
+ * Uma skill da biblioteca, com onde ela vale.
+ */
+export type Skill = { name: string, description: string, 
+/**
+ * Os outros arquivos da skill (caminhos relativos), além do `SKILL.md`.
+ */
+files?: Array<string>, 
+/**
+ * Vale em toda tarefa.
+ */
+everywhere: boolean, 
+/**
+ * Vale nas sessões do terminal.
+ */
+terminal: boolean, 
+/**
+ * De onde a skill foi importada; vazio para a criada no agent-vision.
+ */
+source?: SkillSource | null, 
+/**
+ * O conteúdo mudou na biblioteca depois da importação.
+ */
+edited?: boolean, 
+/**
+ * Como está a pasta da CLI de onde ela veio.
+ */
+upstream?: Upstream | null, 
+/**
+ * Presets que citam a skill (nomes).
+ */
+presets?: Array<string>, 
+/**
+ * Projetos que citam a skill (nomes).
+ */
+projects?: Array<string>, };
+
+/**
+ * Uma skill achada na pasta de uma CLI, que pode ser importada.
+ */
+export type SkillCandidate = { 
+/**
+ * De onde veio: `claude`, `codex`, `omp` ou `agents`.
+ */
+origin: string, place: SkillPlace, 
+/**
+ * O plugin ou o projeto, quando a pasta é de um deles.
+ */
+place_name?: string | null, name: string, description: string, 
+/**
+ * Pasta da skill na CLI.
+ */
+path: string, 
+/**
+ * Arquivos além do `SKILL.md`.
+ */
+files: number, 
+/**
+ * [`tree_hash`] da pasta; duas candidatas com o mesmo hash são a mesma skill.
+ */
+hash: string, status: CandidateStatus, 
+/**
+ * De onde veio a skill de mesmo nome que já está na biblioteca (vazio: criada no agent-vision).
+ */
+library_source?: SkillSource | null, 
+/**
+ * A skill de mesmo nome na biblioteca foi editada depois de importada.
+ */
+library_edited?: boolean, 
+/**
+ * Por que a pasta não pode ser importada (passa dos tetos, não dá para ler).
+ */
+error?: string | null, };
+
+/**
+ * Onde cada skill vale (`settings`, chave `skills`).
+ */
+export type SkillFlags = { everywhere: boolean, terminal: boolean, };
+
+/**
+ * Em que pasta da CLI a skill está: a do usuário, a de um plugin ou a de um projeto cadastrado.
+ */
+export type SkillPlace = "user" | "plugin" | "project";
+
+/**
+ * De onde uma skill da biblioteca foi importada (`settings`, chave `skill_sources`).
+ */
+export type SkillSource = { 
+/**
+ * `claude`, `codex`, `omp` ou `agents` (a pasta `~/.agents/skills`, lida pelo Codex e pelo Oh My Pi).
+ */
+origin: string, place: SkillPlace, 
+/**
+ * O plugin ou o projeto, quando a pasta é de um deles.
+ */
+place_name?: string | null, 
+/**
+ * A pasta da skill na CLI.
+ */
+path: string, 
+/**
+ * [`tree_hash`] da cópia logo depois de importar.
+ */
+hash: string, imported_at: string, };
+
+/**
  * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com
  * a flag `g`) com os grupos nomeados `symbol`, `file` e, opcional, `line`.
  */
@@ -1064,6 +1312,17 @@ mcp_servers?: Array<McpServerRef>,
  * preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
  */
 plugin_tools?: Array<string>, 
+/**
+ * Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
+ * ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,
+ * preset); uma lista vinda no envio vale como está (o Delegar liga e desliga). A definição de cada
+ * conexão vem do registro na hora da chamada.
+ */
+connections?: Array<string> | null, 
+/**
+ * Skills da biblioteca do daemon entregues à tarefa ([`crate::skills`]); mesma regra de `connections`.
+ */
+skills?: Array<string> | null, 
 /**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
@@ -1259,6 +1518,17 @@ mcp_servers?: Array<McpServerRef>,
  */
 plugin_tools?: Array<string>, 
 /**
+ * Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
+ * ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,
+ * preset); uma lista vinda no envio vale como está (o Delegar liga e desliga). A definição de cada
+ * conexão vem do registro na hora da chamada.
+ */
+connections?: Array<string> | null, 
+/**
+ * Skills da biblioteca do daemon entregues à tarefa ([`crate::skills`]); mesma regra de `connections`.
+ */
+skills?: Array<string> | null, 
+/**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
@@ -1357,6 +1627,11 @@ tasks: number, };
  * Um tipo desconhecido e quantas linhas dele apareceram.
  */
 export type UnknownType = { name: string, count: number, };
+
+/**
+ * A pasta da CLI de onde a skill veio, comparada com a cópia da biblioteca.
+ */
+export type Upstream = "same" | "changed" | "missing";
 
 /**
  * Uma janela de limite de um plano por assinatura (ex.: 5 horas, semanal).

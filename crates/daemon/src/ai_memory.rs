@@ -218,7 +218,7 @@ impl ToolSource for AiMemorySource {
                 .filter(|tool| tool["name"].as_str().is_some_and(|name| self.allowed(name)))
                 .map(without_scope)
                 .collect();
-            Ok(SourceCatalog { tools, instructions: Some(INSTRUCTIONS.to_owned()) })
+            Ok(SourceCatalog { tools, instructions: Some(INSTRUCTIONS.to_owned()), ..Default::default() })
         })
     }
 

@@ -3,6 +3,34 @@
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, o que está rodando agora:
 tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebSocket.
 
+## Narração
+
+O narrador usa o Spark do llama-swap para destacar novidades de tarefas, chats e sessões
+locais do Claude Code, Codex e Oh My Pi enquanto o mural está aberto. Nas sessões locais, ele
+acompanha o que as CLIs acrescentam ao histórico após a abertura do mural. As sessões novas
+são descobertas na próxima varredura do indexador. As falas são frases resumidas; o resultado
+original da ferramenta continua na conversa.
+
+No mural, o narrador é um ícone no cabeçalho. O desenho mostra o modo (desligado, texto, texto e
+voz) e o ponto, a conexão: verde quando está pronto, piscando ao conectar e vermelho quando o Spark
+ou a voz estão indisponíveis. Passe o mouse para ler o estado, ou abra o menu para ver o estado e
+trocar o modo e o intervalo. O ícone fica no mural mesmo com a narração desligada, para religar.
+
+A fala de uma tarefa ou sessão que está no mural aparece no topo do cartão dela (as duas mais
+recentes, com horário); a de uma subtarefa sem cartão próprio aparece no cartão da tarefa mãe. As
+falas de quem não tem cartão no mural aparecem num balão **Falas de fora do mural**, que só existe
+quando há alguma: as três mais recentes, com horário e origem (**Abrir origem** leva à conversa), e
+**Ver mais** abre até 12 delas, recebidas nesta janela do app. A fala mais nova aparece no topo.
+
+O padrão é **Texto**, em lotes de até uma fala a cada 15 segundos quando houver novidade. No
+ícone ou em **Configurações → Tarefas → Monitoramento → Narrador Spark**, você pode desligar a
+narração, escolher **Texto e voz** ou mudar o intervalo. No modo **Texto e voz**, o
+texto continua visível e a voz usa a síntese do sistema quando disponível. Na mesma seção de
+configurações, **Modelo e prompt da narração** permite editar o modelo,
+o endereço HTTP local, a temperatura, o limite de tokens, o tempo limite e o prompt. **Testar
+narração** usa uma mensagem de exemplo sem salvar. **Carregar padrões** preenche os valores
+iniciais. Depois de salvar, os ajustes valem para o próximo lote.
+
 ## Cartões
 
 - **Tarefas**: um cartão por tarefa rodando ou na fila, com as últimas mensagens, ferramentas e erros do

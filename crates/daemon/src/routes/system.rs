@@ -110,8 +110,13 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "editor": s.system.editor.join(" "),
         "session_scan_secs": s.system.session_scan_secs,
         "session_watch_secs": s.system.session_watch_secs,
+        "live_narration": s.narrator.system_settings(&s.manager).await,
         "service_stop_secs": s.system.service_stop_secs,
         "service_health_secs": s.system.service_health_secs,
+        // Conexões (decisão 0013): validade da credencial por comando e ociosidade dos servidores stdio.
+        "credential_ttl_secs": s.system.credential_ttl_secs,
+        "stdio_idle_secs": s.system.stdio_idle_secs,
+        "skills_dir": s.manager.skills_dir().display().to_string(),
         // Pastas extras de JDKs das sugestões de serviço (`AV_JDK_DIRS`), além dos lugares conhecidos.
         "jdk_dirs": av_core::service_profiles::jdk::configured_dirs()
             .iter()

@@ -106,7 +106,7 @@ test("importa presets e modelos de um arquivo JSON e mostra os avisos", async ()
   vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
   const imported = vi.spyOn(api, "importConfig").mockResolvedValue({
     presets_created: 1, presets_updated: 1, templates_created: 1, templates_updated: 0, projects_updated: 1,
-    label_rules_added: 2, favorites_added: 3,
+    label_rules_added: 2, favorites_added: 3, connections_created: 0, skills_created: 0,
     warnings: ["modelo Rodar testes: o projeto /x não está cadastrado aqui"],
   });
   vi.stubGlobal("WebSocket", class {

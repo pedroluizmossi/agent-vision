@@ -1,5 +1,6 @@
 //! Projetos: cadastro, git, commits, pausa e índice de arquivos.
 
+use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -11,6 +12,7 @@ use uuid::Uuid;
 
 use super::{BaseQuery, manager_error, respond};
 use crate::AppState;
+use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -39,10 +41,27 @@ struct ProjectUpdate {
     name: Option<String>,
     instructions: Option<String>,
     defaults: Option<av_core::ProjectDefaults>,
+    /// Conexões e skills que o projeto entrega às tarefas e ao terminal (decisão 0013).
+    connections: Option<Vec<String>>,
+    skills: Option<Vec<String>>,
 }
 
-async fn update_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<ProjectUpdate>) -> Response {
-    respond(s.manager.update_project(id, body.name, body.instructions, body.defaults))
+async fn update_project(
+    State(s): State<AppState>,
+    caller: Option<Extension<Caller>>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ProjectUpdate>,
+) -> Response {
+    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+    let tools = body.connections.is_some() || body.skills.is_some();
+    if let Some(denied) = super::tools_need_master(&caller, tools) {
+        return denied;
+    }
+    let updated = s.manager.update_project(id, body.name, body.instructions, body.defaults);
+    match updated {
+        Ok(_) if tools => respond(s.manager.set_project_tools(id, body.connections, body.skills)),
+        other => respond(other),
+    }
 }
 
 async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> Response {

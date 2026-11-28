@@ -23,6 +23,8 @@ pub fn starter() -> Vec<Preset> {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        connections: Vec::new(),
+        skills: Vec::new(),
         created_at: now,
         updated_at: now,
     };
@@ -77,6 +79,8 @@ pub fn starter() -> Vec<Preset> {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        connections: Vec::new(),
+        skills: Vec::new(),
         delegates_to: Vec::new(),
         ..preset(&input.name, &input.description, input.agent, input.autonomy, false, &input.instructions)
     };
@@ -116,5 +120,7 @@ pub fn code_index_assistant() -> PresetInput {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        connections: Vec::new(),
+        skills: Vec::new(),
     }
 }

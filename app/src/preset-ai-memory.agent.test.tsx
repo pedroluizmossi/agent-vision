@@ -58,7 +58,7 @@ test("o preset liga a consulta ao ai-memory e salva o campo", async () => {
   expect(update.mock.calls[0][1]).toMatchObject({ name: "Revisor", ai_memory: true });
 });
 
-test("no Oh My Pi o aviso diz que as ferramentas não chegam", async () => {
+test("no Oh My Pi o aviso diz que as ferramentas chegam por av_call", async () => {
   const dialog = await openPresets({ ...reviewer, agent: "omp", ai_memory: true });
-  expect(await dialog.findByText(/O Oh My Pi ainda não recebe as ferramentas do ai-memory/)).toBeTruthy();
+  expect(await dialog.findByText(/No Oh My Pi, as ferramentas do ai-memory chegam por av_tools e av_call/)).toBeTruthy();
 });

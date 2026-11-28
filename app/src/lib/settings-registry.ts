@@ -15,6 +15,8 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   MOTIONS,
+  NARRATION_INTERVALS,
+  NARRATION_MODES,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -35,6 +37,8 @@ export const SETTINGS_SECTIONS = [
   "notifications",
   "tasks",
   "accounts",
+  "connections",
+  "skills",
   "integrations",
   "tokens",
   "plugins",
@@ -46,7 +50,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const SECTION_GROUPS: readonly { id: string; sections: readonly SettingsSection[] }[] = [
   { id: "app", sections: ["general", "appearance", "sidebar", "shortcuts", "notifications"] },
   { id: "work", sections: ["tasks", "accounts"] },
-  { id: "daemon", sections: ["integrations", "tokens", "plugins", "maintenance", "system"] },
+  { id: "daemon", sections: ["connections", "skills", "integrations", "tokens", "plugins", "maintenance", "system"] },
 ];
 
 type Options = (t: TFunction) => readonly (readonly [string, string])[];
@@ -212,6 +216,13 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
     section: "tasks", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
   }, "select"),
+  choice("liveNarrationMode", NARRATION_MODES, (v, t) => t(`live.narrator.${v}`), {
+    section: "tasks", block: "monitoring", label: "live.narrator.title", description: "live.narrator.description",
+  }),
+  choice("liveNarrationInterval", NARRATION_INTERVALS, (v, t) => t("live.narrator.seconds", { count: Number(v) }), {
+    section: "tasks", block: "monitoring", label: "live.narrator.interval", disabledWhen: (s) => s.liveNarrationMode === "off",
+  }),
+  { id: "liveNarration", kind: "panel", section: "tasks", block: "monitoring", label: "live.narrator.config.title", description: "live.narrator.config.description" },
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "tasks", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
   }, "select"),
@@ -246,6 +257,8 @@ export const SETTINGS: readonly SettingDef[] = [
       return value === undefined ? null : { repoStatusRefreshMinutes: value };
     },
   },
+  { id: "connections", kind: "panel", section: "connections", label: "connections.title", description: "connections.description" },
+  { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
   { id: "codeIndex", kind: "panel", section: "integrations", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
 

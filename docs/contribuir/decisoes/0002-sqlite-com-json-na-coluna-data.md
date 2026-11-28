@@ -25,8 +25,10 @@ serializado em JSON numa coluna `data`; as outras colunas existem só para chave
   banco existente precisa continuar abrindo. Não há sistema de migrações.
 - Um filtro só usa o índice se a expressão for idêntica à do índice (`json_extract(data, '$.cwd')`);
   por isso o filtro de pasta usa um intervalo em vez de `LIKE`.
-- Gravar uma tarefa reescreve o JSON inteiro. Campos que o usuário muda enquanto a tarefa roda
-  (`pinned`, `notes`, `labels`, `chat`) são relidos do banco pelo `Runner::save` antes de gravar, e um
-  campo novo desse tipo precisa do mesmo cuidado.
+- Gravar uma tarefa reescreve o JSON inteiro. Os campos que o usuário muda enquanto a tarefa roda
+  (`pinned`, `notes`, `labels`, `chat`, `meta`) são gravados só por `Store::update_task`; quem grava o
+  andamento (o `Runner`, as worktrees) usa `Store::save_task_state`, que mantém os valores desses campos que
+  estão no banco, na mesma transação. Um campo novo desse tipo entra em `UserFields` (`store.rs`), e uma
+  tarefa que já existe nunca é gravada com `Store::save_task`.
 - Os eventos são só de inserção, numerados por `seq`, e lidos de forma incremental.
 - Detalhes em [Armazenamento](../../conceitos/armazenamento.md).

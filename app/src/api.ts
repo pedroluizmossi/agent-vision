@@ -23,6 +23,22 @@ import type {
   ClaudeAccountsSetting,
   ClaudeFolder,
   CliStatus,
+  CliLink,
+  Connection,
+  ConnectionCandidate,
+  ConnectionInput,
+  ConnectionToolUsage,
+  ConnectionTransport,
+  Credential,
+  CredentialSource,
+  CredentialTarget,
+  CandidateStatus,
+  Skill,
+  SkillCandidate,
+  SkillFlags,
+  SkillPlace,
+  SkillSource,
+  Upstream,
   CommsConfidence,
   CommsContent,
   CommsTree,
@@ -133,6 +149,22 @@ export type {
   ClaudeAccountsSetting,
   ClaudeFolder,
   CliStatus,
+  CliLink,
+  Connection,
+  ConnectionCandidate,
+  ConnectionInput,
+  ConnectionToolUsage,
+  ConnectionTransport,
+  Credential,
+  CredentialSource,
+  CredentialTarget,
+  CandidateStatus,
+  Skill,
+  SkillCandidate,
+  SkillFlags,
+  SkillPlace,
+  SkillSource,
+  Upstream,
   CommsConfidence,
   CommsContent,
   CommsTree,
@@ -315,6 +347,8 @@ export interface SystemInfo {
   session_scan_secs?: number;
   /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
   session_watch_secs?: number;
+  /** Modelo local e endereço aceito pelo daemon para a narração do mural. */
+  live_narration?: { base_url: string | null; model: string };
   /** Prazo entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`AV_SERVICE_STOP_SECS`). */
   service_stop_secs?: number;
   /** Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`). */
@@ -335,6 +369,51 @@ export interface SystemInfo {
   ai_memory_bin?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
+  /** Validade da credencial de conexão vinda de comando, em segundos (`AV_CREDENTIAL_TTL_SECS`). */
+  credential_ttl_secs?: number;
+  /** Ociosidade até encerrar o processo de uma conexão stdio, em segundos (`AV_STDIO_IDLE_SECS`). */
+  stdio_idle_secs?: number;
+  /** Biblioteca de skills (`AV_SKILLS_DIR` ou `skills` ao lado do banco). */
+  skills_dir?: string;
+}
+
+/** Uma ferramenta como o botão Testar de uma conexão a viu. */
+export interface TestedTool {
+  name: string;
+  description?: string;
+  /** O servidor marca como leitura (`annotations.readOnlyHint`). */
+  read_only_hint: boolean;
+  /** Conta como leitura para a conexão (lista dela ou marcação do servidor). */
+  read_only: boolean;
+  /** Passa na lista de ferramentas da conexão. */
+  offered: boolean;
+}
+
+/** `POST /connections/test`. */
+export interface ConnectionTestResult {
+  ok: boolean;
+  error?: string;
+  instructions?: string;
+  tools: TestedTool[];
+}
+
+/** `GET /connections/usage`: uso por ferramenta e as conexões stdio com processo aberto. */
+export interface ConnectionUsage {
+  days: number;
+  usage: ConnectionToolUsage[];
+  running: string[];
+}
+
+/** `GET /hub/clis`: o `av` que as CLIs abrem e o estado de cada uma. */
+export interface CliLinks {
+  av: string | null;
+  clis: CliLink[];
+}
+
+/** `GET /tasks/{id}/tools`. */
+export interface ToolsReport {
+  tools: { name: string; source: string; description?: string | null }[];
+  skipped: { source: string; tool?: string; reason: string }[];
 }
 
 /** Estado de um plugin (`GET /plugins`). */
@@ -544,6 +623,20 @@ export interface CodeIndexSettings {
   enabled: boolean;
   /** Servidor; vazio usa o do ambiente ou do `code-index login`. */
   url: string;
+}
+
+export interface LiveNarrationSettings {
+  base_url: string;
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  timeout_secs: number;
+  prompt: string;
+}
+
+export interface LiveNarrationConfiguration {
+  settings: LiveNarrationSettings;
+  defaults: LiveNarrationSettings;
 }
 
 export type CodeIndexOrigin = "settings" | "env" | "file";
@@ -874,6 +967,37 @@ export const api = {
   setTaskMeta: (id: string, change: TaskMetaChange) =>
     request<Task>(`/tasks/${id}/meta`, { method: "PUT", body: JSON.stringify(change) }),
   webhook: () => request<WebhookSettings>("/webhook"),
+  connections: () => request<Connection[]>("/connections"),
+  createConnection: (input: ConnectionInput) =>
+    request<Connection>("/connections", { method: "POST", body: JSON.stringify(input) }),
+  updateConnection: (name: string, input: ConnectionInput) =>
+    request<Connection>(`/connections/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(input) }),
+  deleteConnection: (name: string) => request<void>(`/connections/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  /** Fala com a conexão da tela (salva ou não) e lista as ferramentas. */
+  testConnection: (input: ConnectionInput) =>
+    request<ConnectionTestResult>("/connections/test", { method: "POST", body: JSON.stringify(input) }),
+  connectionCandidates: () => request<ConnectionCandidate[]>("/connections/import"),
+  connectionUsage: (days: number) => request<ConnectionUsage>(`/connections/usage?days=${days}`),
+  skills: () => request<Skill[]>("/skills"),
+  skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
+  createSkill: (body: { name: string; content: string; everywhere: boolean; terminal: boolean }) =>
+    request<Skill>("/skills", { method: "POST", body: JSON.stringify(body) }),
+  updateSkill: (name: string, body: { rename?: string; content?: string; everywhere?: boolean; terminal?: boolean }) =>
+    request<Skill>(`/skills/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(body) }),
+  skillFile: (name: string, path: string) =>
+    request<{ path: string; content: string }>(`/skills/${encodeURIComponent(name)}/file?path=${encodeURIComponent(path)}`),
+  saveSkillFile: (name: string, path: string, content: string) =>
+    request<void>(`/skills/${encodeURIComponent(name)}/file`, { method: "PUT", body: JSON.stringify({ path, content }) }),
+  deleteSkill: (name: string) => request<void>(`/skills/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  skillCandidates: () => request<SkillCandidate[]>("/skills/import"),
+  /** `path` escolhe a pasta quando o nome aparece em mais de uma; `target` importa com outro nome. */
+  importSkill: (origin: string, name: string, opts: { path?: string; target?: string } = {}) =>
+    request<Skill>("/skills/import", { method: "POST", body: JSON.stringify({ origin, name, ...opts }) }),
+  cliLinks: () => request<CliLinks>("/hub/clis"),
+  setCliLink: (agent: AgentKind, on: boolean) =>
+    request<CliLinks>(`/hub/clis/${agent}`, { method: on ? "POST" : "DELETE" }),
+  /** As ferramentas que a tarefa recebe agora e o que ficou de fora, com o motivo. */
+  taskTools: (id: string) => request<ToolsReport>(`/tasks/${id}/tools`),
   plugins: () => request<PluginInfo[]>("/plugins"),
   /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
   enablePlugin: (id: string, approval: PluginPermissions & { command: string[] }) =>
@@ -889,6 +1013,13 @@ export const api = {
   testWebhook: (settings: WebhookSettings) =>
     request<{ ok: boolean }>("/webhook/test", { method: "POST", body: JSON.stringify(settings) }),
   codeIndex: () => request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index"),
+  liveNarrationSettings: () => request<LiveNarrationConfiguration>("/live/narration/settings"),
+  saveLiveNarrationSettings: (settings: LiveNarrationSettings) =>
+    request<LiveNarrationConfiguration>("/live/narration/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  testLiveNarrationSettings: (settings: LiveNarrationSettings, language: "pt-BR" | "en") =>
+    request<{ text: string | null; elapsed_ms: number }>("/live/narration/test", {
+      method: "POST", body: JSON.stringify({ settings, language }),
+    }),
   saveCodeIndex: (settings: CodeIndexSettings) =>
     request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index", { method: "POST", body: JSON.stringify(settings) }),
   /** Confere a conexão com a configuração da tela, sem salvar. */
@@ -927,7 +1058,10 @@ export const api = {
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
-  updateProject: (id: string, body: { name?: string; instructions?: string; defaults?: ProjectDefaults }) =>
+  updateProject: (
+    id: string,
+    body: { name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[] },
+  ) =>
     request<Project>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   pauseProject: (id: string, paused: boolean) =>
     request<Project>(`/projects/${id}/pause`, { method: "POST", body: JSON.stringify({ paused }) }),
@@ -981,6 +1115,8 @@ export const api = {
   sendMessage: (id: string, text: string) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
   wsUrl: () => `${wsBase()}/ws`,
+  liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>
+    `${wsBase()}/live/narration?interval_secs=${interval}&language=${language}`,
   taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),
   taskFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),

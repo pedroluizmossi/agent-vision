@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -27,21 +27,130 @@ function setup(tasks: Task[], sessions: ActiveSession[] = []) {
     vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
   }
   const active = vi.spyOn(api, "activeSessions").mockResolvedValue(sessions);
-  vi.stubGlobal("WebSocket", class {
+  const sockets: TestSocket[] = [];
+  class TestSocket {
     onopen?: () => void;
-    constructor() { queueMicrotask(() => this.onopen?.()); }
-    close() {}
-  });
+    onmessage?: (event: { data: string }) => void;
+    send = vi.fn();
+    close = vi.fn();
+    constructor(readonly url: string, readonly protocols: string[]) {
+      sockets.push(this);
+      queueMicrotask(() => this.onopen?.());
+    }
+    emit(frame: unknown) { this.onmessage?.({ data: JSON.stringify(frame) }); }
+  }
+  vi.stubGlobal("WebSocket", TestSocket);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: ["/live"] }));
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
-  return { router, active };
+  return { router, active, sockets };
 }
 
 afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test("o narrador do mural é um ícone com o estado, fala nos cartões e pode ser desligado e religado", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const speak = vi.fn();
+  const cancel = vi.fn();
+  vi.stubGlobal("speechSynthesis", { speak, cancel });
+  vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(readonly text: string) {} });
+  vi.spyOn(api, "task").mockResolvedValue(base);
+  const { sockets } = setup([base]);
+  const button = () => screen.getByRole("button", { name: /^Narrador Spark:/ });
+  await screen.findByRole("button", { name: "Narrador Spark: Texto · 15 s" });
+  const socket = sockets.find((ws) => ws.url.includes("/live/narration?"))!;
+  expect(socket.url).toContain("interval_secs=15&language=pt-BR");
+  expect(socket.protocols).toContain("av.v1");
+  // Sem fala de fora do mural, não há balão: só o ícone, com o estado no menu.
+  expect(screen.queryByRole("complementary", { name: "Narrador Spark" })).toBeNull();
+  fireEvent.click(button());
+  expect(await screen.findByText("Aguardando atividade em chats, tarefas e sessões locais.")).toBeTruthy();
+  fireEvent.click(button());
+
+  // A tarefa está no mural: a fala vai para o topo do cartão dela.
+  act(() => socket.emit({ kind: "narration", text: "O agente terminou o teste.", task_id: base.id }));
+  const card = within(await screen.findByRole("listitem", { name: /migrar o banco/ }));
+  expect(within(await card.findByRole("list", { name: "Narração" })).getByText("O agente terminou o teste.")).toBeTruthy();
+  expect(screen.queryByRole("complementary", { name: "Narrador Spark" })).toBeNull();
+  // Sem cartão no mural, a fala aparece no balão, com o link para a origem.
+  act(() => socket.emit({ kind: "narration", text: "A sessão local concluiu a verificação.", session: { agent: "codex", id: "local-1" } }));
+  const narrator = within(await screen.findByRole("complementary", { name: "Narrador Spark" }));
+  expect(narrator.getByText("A sessão local concluiu a verificação.")).toBeTruthy();
+  expect(narrator.queryByText("O agente terminou o teste.")).toBeNull();
+  const latest = within(narrator.getAllByRole("listitem")[0]!);
+  expect(latest.getByRole("link", { name: "Abrir origem" }).getAttribute("href")).toContain("/sessions/codex/local-1");
+  expect(speak).not.toHaveBeenCalled();
+
+  const choose = async (name: string) => {
+    if (button().getAttribute("aria-expanded") !== "true") fireEvent.click(button());
+    fireEvent.click(await screen.findByRole("menuitemradio", { name }));
+  };
+  await choose("5 s");
+  expect(socket.close).toHaveBeenCalledOnce();
+  await waitFor(() => expect(sockets.at(-1)?.url).toContain("interval_secs=5"));
+  const reconnected = sockets.at(-1)!;
+  await choose("Texto e voz");
+  act(() => reconnected.emit({ kind: "narration", text: "Ainda falta a revisão." }));
+  expect(speak).toHaveBeenCalledWith(expect.objectContaining({ text: "Ainda falta a revisão.", lang: "pt-BR" }));
+  act(() => reconnected.emit({ kind: "unavailable" }));
+  expect(button().getAttribute("aria-label")).toBe("Narrador Spark: Spark temporariamente indisponível no llama-swap.");
+  await choose("Desligado");
+  expect(reconnected.close).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("complementary", { name: "Narrador Spark" })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Narração" })).toBeNull());
+  expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({ liveNarrationMode: "off", liveNarrationInterval: "5" });
+  // Desligado, o ícone continua no mural para religar.
+  expect(button().getAttribute("aria-label")).toBe("Narrador Spark: Desligado");
+  const before = sockets.length;
+  await choose("Texto");
+  await waitFor(() => expect(sockets.length).toBe(before + 1));
+});
+
+test("a fala de uma subtarefa sem cartão próprio aparece no cartão da mãe", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const { sockets } = setup([base, sub]);
+  await screen.findByRole("button", { name: "Narrador Spark: Texto · 15 s" });
+  const socket = sockets.find((ws) => ws.url.includes("/live/narration?"))!;
+  act(() => socket.emit({ kind: "narration", text: "A revisão achou um problema.", task_id: sub.id }));
+  const card = within(await screen.findByRole("listitem", { name: /migrar o banco/ }));
+  expect(within(await card.findByRole("list", { name: "Narração" })).getByText("A revisão achou um problema.")).toBeTruthy();
+  expect(screen.queryByRole("complementary", { name: "Narrador Spark" })).toBeNull();
+});
+
+test("o mural mantém as falas recentes em ordem e permite expandir o histórico", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const { router, sockets } = setup([]);
+  await screen.findByRole("button", { name: "Narrador Spark: Texto · 15 s" });
+  const socket = sockets.find((ws) => ws.url.includes("/live/narration?"))!;
+
+  act(() => {
+    for (let i = 1; i <= 14; i++) {
+      socket.emit({ kind: "narration", text: `Fala ${i}`, session: { agent: "claude_code", id: `local-${i}` } });
+    }
+  });
+  const narrator = within(await screen.findByRole("complementary", { name: "Narrador Spark" }));
+  await narrator.findByText("Fala 14");
+  const list = within(narrator.getByRole("list", { name: "Falas recentes" }));
+  expect(list.getAllByRole("listitem")).toHaveLength(3);
+  expect(list.getAllByRole("listitem")[0]?.textContent).toContain("Fala 14");
+  expect(list.getAllByRole("listitem")[0]?.querySelector("time")?.dateTime).toBeTruthy();
+  expect(list.getAllByRole("listitem")[2]?.textContent).toContain("Fala 12");
+  fireEvent.click(narrator.getByRole("button", { name: "Ver mais 9" }));
+  expect(list.getAllByRole("listitem")).toHaveLength(12);
+  expect(list.getByText("Fala 3")).toBeTruthy();
+  expect(list.queryByText("Fala 2")).toBeNull();
+  fireEvent.click(narrator.getByRole("button", { name: "Ver menos" }));
+  expect(list.getAllByRole("listitem")).toHaveLength(3);
+
+  await act(() => router.navigate({ to: "/" }));
+  await act(() => router.navigate({ to: "/live" }));
+  const reopened = within(await screen.findByRole("list", { name: "Falas recentes" }));
+  expect(reopened.getByText("Fala 14")).toBeTruthy();
 });
 
 test("o mural mostra a atividade das tarefas ativas e esconde subtarefas se pedir", async () => {

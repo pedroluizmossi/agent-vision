@@ -10,7 +10,8 @@ Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma
 - O Oh My Pi recebe as mesmas ferramentas por uma extensão, com o prefixo `av_` (`av_delegate`, `av_wait`...), que repassa cada chamada ao mesmo endpoint (variável `AV_MCP_URL`).
 - Cada turno recebe um token só daquela tarefa, na variável `AV_MCP_TOKEN` (nunca no argv), que a CLI manda em `Authorization: Bearer`. O servidor recusa com `401` outro token, inclusive o mestre, e o de um turno que já acabou; ver [Segurança](../conceitos/seguranca.md).
 - O mesmo servidor MCP também pode expor as ferramentas do code-index, quando o preset liga o acesso e a integração está configurada. Elas vêm do servidor do code-index e não são listadas aqui; veja [code-index](../guias/integracoes/code-index.md).
-- E as dos servidores MCP HTTP do preset, com o nome `<servidor>__<ferramenta>`; veja [Presets](../guias/presets-e-modelos.md#servidores-mcp). O Oh My Pi não recebe as do code-index nem as dos servidores do preset: a extensão dele só conhece as desta página.
+- E as das conexões e skills da tarefa (decisão 0013), com o nome `<conexão>__<ferramenta>` e `skill_get`/`skill_file`; veja [Conexões e skills](../guias/conexoes.md).
+- O Oh My Pi alcança essas outras ferramentas pela extensão, com `av_tools` (lista) e `av_call` (chama), menos na tarefa só leitura, que roda sem extensões.
 
 Orientação que o servidor entrega à CLI junto com as ferramentas:
 

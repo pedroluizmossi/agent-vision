@@ -32,6 +32,7 @@ import { taskTitle } from "@/lib/task-actions";
 import { cx } from "@/lib/cx";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { CardNarration, NarratorButton, NarratorFeed, useLiveNarration } from "./LiveNarrator";
 import { waitText } from "./WaitReason";
 import { StallBadge } from "./StallBadge";
 
@@ -99,6 +100,7 @@ export function LiveWall() {
   // Estável entre renders: trocar de padrões faz o cartão reler o log.
   const patterns = useMemo(() => logPatterns(profiles).lines, [profiles]);
   const busy = running.length > 0 || sessions.length > 0 || services.length > 0;
+  const narration = useLiveNarration();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!busy) return;
@@ -106,7 +108,12 @@ export function LiveWall() {
     return () => clearInterval(timer);
   }, [busy]);
 
-  const cards: { key: string; kind: "service" | "agent"; render: (frame: CardFrame) => ReactNode }[] = [
+  // As subtarefas sem cartão próprio falam no cartão da mãe.
+  const narrationKeys = (task: Task) => [
+    `task:${task.id}`,
+    ...subtasksOf(task).filter((sub) => !active.some((a) => a.id === sub.id)).map((sub) => `task:${sub.id}`),
+  ];
+  const cards: { key: string; kind: "service" | "agent"; narration?: string[]; render: (frame: CardFrame) => ReactNode }[] = [
     ...services.map((service) => ({
       key: `service:${service.id}`,
       kind: "service" as const,
@@ -125,11 +132,15 @@ export function LiveWall() {
     ...active.map((task) => ({
       key: `task:${task.id}`,
       kind: "agent" as const,
-      render: (frame: CardFrame) => <LiveCard key={task.id} task={task} subtasks={subtasksOf(task)} now={now} {...frame} />,
+      narration: narrationKeys(task),
+      render: (frame: CardFrame) => (
+        <LiveCard key={task.id} task={task} subtasks={subtasksOf(task)} narration={narrationKeys(task)} now={now} {...frame} />
+      ),
     })),
     ...sessions.map((session) => ({
       key: `session:${session.agent}:${session.id}`,
       kind: "agent" as const,
+      narration: [`session:${session.agent}:${session.id}`],
       render: (frame: CardFrame) => <SessionCard key={`${session.agent}:${session.id}`} session={session} now={now} {...frame} />,
     })),
   ];
@@ -163,15 +174,19 @@ export function LiveWall() {
           </h1>
           <p className="text-muted-fg text-sm">{t("live.hint", { count: minutes })}</p>
         </div>
-        {hasSubtasks && !focused && (
-          <label className="flex items-center gap-2 text-sm">
-            <Switch checked={subtaskCards} onCheckedChange={setSubtaskCards} aria-label={t("live.subtaskCards")}>
-              <SwitchThumb />
-            </Switch>
-            {t("live.subtaskCards")}
-          </label>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {hasSubtasks && !focused && (
+            <label className="flex items-center gap-2 text-sm">
+              <Switch checked={subtaskCards} onCheckedChange={setSubtaskCards} aria-label={t("live.subtaskCards")}>
+                <SwitchThumb />
+              </Switch>
+              {t("live.subtaskCards")}
+            </label>
+          )}
+          <NarratorButton state={narration} />
+        </div>
       </header>
+      <NarratorFeed state={narration} placed={new Set(cards.flatMap((card) => card.narration ?? []))} />
       {sessionsQuery.isError && <p role="alert" className="text-failed text-sm">{t("live.sessionsError")}</p>}
       {!busy ? (
         !sessionsQuery.isPending && <LiveEmpty tasks={tasks} />
@@ -627,6 +642,7 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
         </Link>
         <FocusButton name={title} focused={focused} onFocus={onFocus} />
       </div>
+      <CardNarration keys={[`session:${session.agent}:${session.id}`]} />
       {children.length > 0 && !focused && (
         <HelperStrip label={helpersLabel} states={children.map((c) => c.state)}>
           {children.map(({ key, lines: childLines, link, ...row }) => (
@@ -666,7 +682,13 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
   );
 }
 
-function LiveCard({ task, subtasks, now, focused, roomy, onFocus }: { task: Task; subtasks: Task[]; now: number } & CardFrame) {
+function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
+  task: Task;
+  subtasks: Task[];
+  /** Chaves das falas do narrador que vão neste cartão. */
+  narration: string[];
+  now: number;
+} & CardFrame) {
   const { t } = useTranslation();
   const events = useTaskActivity(task.id, true).data ?? [];
   // No foco cabe mais histórico.
@@ -686,6 +708,7 @@ function LiveCard({ task, subtasks, now, focused, roomy, onFocus }: { task: Task
         <StallBadge task={task} />
         <FocusButton name={taskTitle(task)} focused={focused} onFocus={onFocus} />
       </div>
+      <CardNarration keys={narration} />
       {subtasks.length > 0 && !focused && (
         <HelperStrip label={helpersLabel} states={subtasks.map(stateOf)}>
           {subtasks.map((sub) => <SubtaskHelper key={sub.id} task={sub} now={now} />)}

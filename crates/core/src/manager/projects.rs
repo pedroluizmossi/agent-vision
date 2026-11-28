@@ -336,6 +336,8 @@ impl Manager {
             instructions: String::new(),
             defaults: Default::default(),
             paused: false,
+            connections: Vec::new(),
+            skills: Vec::new(),
         };
         if !self.inner.store.insert_project(&project)? {
             return Err(ManagerError::Conflict(format!(

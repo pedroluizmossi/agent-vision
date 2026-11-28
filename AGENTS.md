@@ -57,8 +57,17 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente
-  leitura: nunca escreva nessas pastas.** A única exceção é o statusline (`statusline.rs`), e só a pedido do
-  usuário.
+  leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
+  agent-vision (`cli_link.rs`), e só a pedido do usuário.
+- `connections.rs` (ADR 0013): conexões, os servidores MCP do usuário. **A credencial é só referência**
+  (variável do daemon ou comando), nunca o valor. A tarefa guarda a lista de nomes resolvida no envio
+  (`resolve`); a definição vem do cadastro na hora da chamada. O que vem de bundle entra desligado.
+- `skills.rs`: biblioteca de skills em `<dados>/skills`. Leitura confinada à pasta da skill, sem seguir link;
+  importar é copiar, sem links. Onde cada skill vale fica em `settings` (`skills`).
+- `cli_config.rs`: lê, **sem gravar**, os servidores MCP configurados nas CLIs para importar. Segredo escrito
+  no arquivo nunca é copiado.
+- `cli_link.rs`: registra `av mcp` como servidor `agent-vision` nas CLIs, só a pedido do usuário: pelo
+  `mcp add` da própria CLI, e no Oh My Pi pelo `mcp.json` com backup.
 - `comms/`: quem criou quem e quem falou com quem. Mudou o que um extrator grava? Suba `comms::INDEX_VERSION`.
 - `git.rs`: git com `git2` (libgit2 vendorizada). **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório e os agents editam essas pastas.
@@ -89,7 +98,15 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `mcp.rs` + `tool_sources.rs`: servidor MCP por tarefa em `/mcp/{id}`, aceito só com o token daquela
   tarefa. **O token da tarefa chega à CLI só por variável de ambiente (`AV_MCP_TOKEN`), nunca no argv.**
   Fonte nova de ferramentas é mais uma implementação de `ToolSource`, posta em `mcp::sources`; o que vem de
-  fora é tratado como não confiável pelo `Toolbox`.
+  fora é tratado como não confiável pelo `Toolbox`, que guarda o motivo de tudo o que fica de fora
+  (`GET /api/tasks/{id}/tools`). O MCP das sessões do terminal (`/api/hub/mcp`, que o `av mcp` repassa) usa
+  as mesmas fontes, só com o token mestre.
+- `connections.rs` + `credentials.rs` + `stdio_mcp.rs` (ADR 0013): conexões no MCP do daemon. **Comando de
+  credencial e servidor stdio rodam como o usuário, sem sandbox, e só o token mestre os cadastra**; o valor
+  da credencial fica só em memória, nunca em log, banco, argv ou CLI do agent. Tarefa só leitura recebe só
+  as ferramentas de leitura de cada conexão. Um processo stdio por conexão, compartilhado e encerrado ocioso.
+- `routes/connections.rs`: conexões, skills, ligar as CLIs e o MCP do terminal; tudo só do token mestre,
+  menos `GET /api/tasks/{id}/tools`.
 - `plugins/` + `sandbox/`: plugins (ADR 0011, protocolo em `docs/referencia/plugins.md`). **Nenhum caminho
   abre processo de plugin sem `sandbox::command`**, e o encerramento é por `sandbox::stop`. O manifesto é
   conteúdo não confiável. A `meta` `<id>.by = "plugin"` só o daemon grava. Rotas `/api/plugins*` só com o

@@ -77,6 +77,9 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | **Autonomia padrão** | Somente leitura, Pode editar | Pode editar | autonomia total só pode ser escolhida por tarefa ([Autonomia](autonomia.md)) |
 | **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
 | **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo |
+| **Narrador Spark** | Desligado, Texto, Texto e voz | Texto | mostra no mural falas do modelo local sobre eventos novos de tarefas, chats e sessões locais |
+| **Intervalo da narração** | 5, 15, 30 s | 15 s | intervalo entre lotes de eventos novos do [narrador](../guias/app/ao-vivo.md#narração) |
+| **Modelo e prompt da narração** | Endereço HTTP local, modelo, temperatura, tokens, tempo limite, prompt | Spark no llama-swap, 0,1, 380 tokens, 15 s | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
 | **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Aberto | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
@@ -166,7 +169,7 @@ subiu (ver [Ambiente](ambiente.md)).
   custo por árvore, teto de gasto diário (com o gasto das últimas 24 h), editor do **Abrir no editor**,
   limpeza automática (`AV_PRUNE_DAYS`), espera antes de uma tentativa automática, tarefas ao mesmo tempo
   por projeto (`AV_MAX_RUNNING`), retomar interrompidas (`AV_RESUME_INTERRUPTED`), indexação e
-  atualização ao vivo das sessões, parada e saúde dos serviços, pastas extras de JDKs, cache do estado
+  atualização ao vivo das sessões, modelo e endereço da narração, parada e saúde dos serviços, pastas extras de JDKs, cache do estado
   do GitHub, contas do Claude Code e pasta dos limites do statusline.
 - **CLIs de agents** (`GET /api/agents`): o caminho de cada CLI e a versão que ela informa em
   `--version` (ou o erro, quando ela não responde: ajuda a entender por que um agent falha logo ao

@@ -286,6 +286,8 @@ async fn continue_session(
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        connections: None,
+        skills: None,
         account,
     };
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {

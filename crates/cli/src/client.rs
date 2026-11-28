@@ -492,6 +492,80 @@ impl Client {
     }
 
     /// Tokens com escopo da API (sem o valor).
+    pub async fn connections(&self) -> anyhow::Result<Vec<av_core::connections::Connection>> {
+        self.get("/connections").await
+    }
+
+    pub async fn connection_candidates(&self) -> anyhow::Result<Vec<av_core::cli_config::ConnectionCandidate>> {
+        self.get("/connections/import").await
+    }
+
+    pub async fn create_connection(&self, input: &av_core::connections::ConnectionInput) -> anyhow::Result<av_core::connections::Connection> {
+        self.post("/connections", Some(input)).await
+    }
+
+    pub async fn test_connection(&self, input: &av_core::connections::ConnectionInput) -> anyhow::Result<serde_json::Value> {
+        self.post("/connections/test", Some(input)).await
+    }
+
+    pub async fn skills(&self) -> anyhow::Result<Vec<av_core::skills::Skill>> {
+        self.get("/skills").await
+    }
+
+    pub async fn skill_candidates(&self) -> anyhow::Result<Vec<av_core::skills::SkillCandidate>> {
+        self.get("/skills/import").await
+    }
+
+    pub async fn import_skill(&self, origin: &str, name: &str) -> anyhow::Result<av_core::skills::Skill> {
+        self.post("/skills/import", Some(&serde_json::json!({ "origin": origin, "name": name }))).await
+    }
+
+    /// O que uma sessão do terminal na pasta `cwd` recebe.
+    pub async fn hub_status(&self, cwd: &str) -> anyhow::Result<serde_json::Value> {
+        let resp = self
+            .http()
+            .get(reqwest::Url::parse_with_params(&format!("{}/hub/status", self.base), [("cwd", cwd)])?)
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        decode(resp).await
+    }
+
+    /// Repassa uma mensagem JSON-RPC ao MCP do terminal. `None`: o daemon não tinha o que responder
+    /// (notificação).
+    pub async fn hub_message(&self, cwd: &str, message: &str) -> anyhow::Result<Option<String>> {
+        let resp = self
+            .http()
+            .post(reqwest::Url::parse_with_params(&format!("{}/hub/mcp", self.base), [("cwd", cwd)])?)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(message.to_owned())
+            .timeout(std::time::Duration::from_secs(660))
+            .send()
+            .await
+            .map_err(|e| self.connect_error(e))?;
+        if resp.status() == reqwest::StatusCode::ACCEPTED {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            anyhow::bail!("o daemon respondeu {status}: {}", text.chars().take(300).collect::<String>());
+        }
+        Ok(Some(resp.text().await?))
+    }
+
+    pub async fn cli_links(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/hub/clis").await
+    }
+
+    /// Liga (`on`) ou desliga a CLI do agent ao agent-vision.
+    pub async fn set_cli_link(&self, agent: av_core::AgentKind, on: bool) -> anyhow::Result<serde_json::Value> {
+        let url = format!("{}/hub/clis/{}", self.base, agent.as_str());
+        let req = if on { self.http().post(url) } else { self.http().delete(url) };
+        let resp = req.send().await.map_err(|e| self.connect_error(e))?;
+        decode(resp).await
+    }
+
     pub async fn tokens(&self) -> anyhow::Result<Vec<av_core::store::ApiToken>> {
         self.get("/tokens").await
     }

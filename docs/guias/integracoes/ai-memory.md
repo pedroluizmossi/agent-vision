@@ -49,4 +49,5 @@ o servidor e a credencial dela (`config.toml`, `auth-token`, perfil de servidor 
 - **Fora do ar.** Sem a CLI, ou com o servidor do ai-memory parado, as ferramentas ficam de fora do
   catálogo da tarefa (com o motivo no log do daemon) e as outras seguem. A lista de ferramentas fica
   guardada por 5 min, e uma falha, por 30 s.
-- O Oh My Pi não recebe as ferramentas: a extensão dele só conhece as de orquestração.
+- O Oh My Pi recebe as ferramentas por `av_tools` e `av_call`, menos na tarefa só leitura, que roda sem
+  extensões ([Conexões e skills](../conexoes.md#oh-my-pi)).

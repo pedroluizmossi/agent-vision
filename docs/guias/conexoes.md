@@ -1,0 +1,240 @@
+# Conexões e skills
+
+Uma **conexão** é um servidor MCP seu (Jira, Sentry, Context7, um script local) e uma **skill** é um
+conjunto de instruções prontas (`SKILL.md`, com arquivos ao lado). Você cadastra cada uma **uma vez** no
+agent-vision, e o daemon as entrega pelo MCP dele:
+
+- às **tarefas delegadas** (Claude Code, Codex e Oh My Pi), pelo `/mcp/{tarefa}`;
+- às **sessões que você abre no terminal** (`claude`, `codex`, `omp`), pelo `av mcp`.
+
+As configurações das CLIs ficam como estão: elas só precisam ser ligadas ao agent-vision uma vez. A
+decisão está na [ADR 0013](../contribuir/decisoes/0013-conexoes-e-skills-no-daemon.md).
+
+## No app
+
+- **Configurações → Conexões:** a lista, com estado, uso e avisos; **Adicionar** (com servidores
+  conhecidos já preenchidos), **Testar** (fala com o servidor e lista as ferramentas, marcando as de
+  leitura), **Importar das CLIs** e **Conectar minhas CLIs** (liga o Claude Code, o Codex e o Oh My Pi ao
+  agent-vision).
+- **Configurações → Skills:** a biblioteca, com editor do `SKILL.md`, onde cada uma vale e **Importar das
+  CLIs**.
+- **Presets:** cada preset escolhe conexões e skills ([Presets](presets-e-modelos.md#conexões-e-skills)).
+- **Projeto:** as conexões e skills que toda tarefa do projeto recebe, e as sessões do terminal abertas
+  na pasta dele.
+- **Delegar:** chips com o que a tarefa vai receber, para ligar e desligar só naquela tarefa.
+- **Tarefa:** a seção **Ferramentas** mostra o que a tarefa recebeu e o que ficou de fora, com o motivo.
+
+## Cadastrar uma conexão
+
+| Campo | Regra |
+| ----- | ----- |
+| Nome | De 1 a 32 letras minúsculas, números, `-` ou `_`, começando por letra ou número, sem `__`. É o prefixo das ferramentas: a ferramenta `buscar` da conexão `jira` vira `jira__buscar` (no Claude Code, `mcp__agent_vision__jira__buscar`). `agent_vision`, `agent-vision`, `av`, `code_index`, `code-index`, `orchestration`, `skill`, `skills` e `memory` são reservados. |
+| Transporte | **HTTP** (Streamable HTTP): `https://`, ou `http://` só em `localhost`, `127.0.0.1` e `[::1]`, sem usuário, `?` nem `#`. **Stdio**: o comando (programa e argumentos, sem shell; o programa vem do PATH do daemon e `~/` vale), variáveis de ambiente **sem segredo** e a pasta de trabalho (absoluta ou com `~`; vazia, o `HOME`). |
+| Credencial | Opcional; ver abaixo. |
+| Ferramentas | Só estas (nomes do servidor, sem prefixo). Vazio: todas. |
+| Ferramentas de leitura | As que só leem. Vazio: vale a marcação do próprio servidor ([abaixo](#tarefas-só-leitura)). |
+| Toda tarefa, Terminal | Onde a conexão vale ([abaixo](#onde-vale)). |
+| Ligada | Desligada, não chega a ninguém. |
+
+Até 64 conexões. Pela CLI: `av connections` lista e `av connections test <nome>` fala com uma.
+
+### Credencial
+
+O daemon nunca guarda o valor do segredo: a conexão guarda **de onde ele vem** e **para onde vai**.
+
+| De onde | Como |
+| ------- | ---- |
+| Variável | Uma variável de ambiente **do daemon**, lida a cada uso. |
+| Comando | Um comando que imprime o segredo: `gh auth token`, `pass show jira`, `op read op://cofre/jira/token`, `az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv`. Sem shell, sem entrada, até 20 s e 64 KiB de saída; vale a saída sem os espaços das pontas. O daemon guarda o valor em memória por `AV_CREDENTIAL_TTL_SECS` (padrão 5 min, ver [Ambiente](../referencia/ambiente.md#conexões)) e roda de novo quando o servidor responde 401 ou 403. |
+
+| Para onde | Transporte |
+| --------- | ---------- |
+| `Authorization: Bearer <segredo>` | HTTP |
+| Um cabeçalho com outro nome (`X-Api-Key: <segredo>`) | HTTP |
+| Uma variável de ambiente do processo (`SENTRY_ACCESS_TOKEN`) | stdio |
+
+O segredo não vai para o banco, para o log, para o argv nem para a CLI do agent. Se o comando falha, a
+mensagem traz o código de saída e só a primeira linha da saída de erro.
+
+### Servidores stdio
+
+O daemon roda o servidor **como você, sem sandbox**, com a mesma confiança de quando a CLI do agent o roda.
+Há **um processo por conexão**, compartilhado por todas as tarefas e pelo terminal; ele é trocado quando a
+definição ou o valor da credencial muda e encerrado depois de `AV_STDIO_IDLE_SECS` sem uso (padrão 10
+min). A subida pode levar até 2 min (um `npx` que baixa o pacote na primeira vez); enquanto isso, a
+conexão fica de fora com o motivo "ainda está subindo", e o pedido seguinte já a acha pronta.
+
+## Onde vale
+
+Uma conexão (ou skill) chega a uma tarefa por qualquer destas camadas, nesta ordem e sem repetir:
+
+1. **Toda tarefa**: a marcação na própria conexão ou skill.
+2. **Projeto**: as do projeto mais específico que contém a pasta da tarefa.
+3. **Preset**: as do preset da tarefa.
+4. **Tarefa**: no Delegar (ou em `connections`/`skills` no `POST /api/tasks`), a lista que vier vale como
+   está, no lugar das camadas.
+
+No envio, a tarefa guarda a **lista de nomes** resolvida ([Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md)):
+editar um preset ou projeto depois não muda tarefas existentes. A definição de cada conexão vem do
+cadastro na hora da chamada, como a credencial. Um reenvio tira os nomes que não existem mais. Renomear ou
+apagar uma conexão ou skill atualiza os presets e projetos que a citam.
+
+O **terminal** recebe as marcadas para o terminal mais as do projeto da pasta da sessão.
+
+### Tarefas só leitura
+
+Uma tarefa só leitura recebe, de cada conexão, só as ferramentas de leitura: as da lista **Ferramentas de
+leitura** da conexão ou, sem lista, as que o servidor marca com `annotations.readOnlyHint: true`. Sem uma
+nem outra, a ferramenta conta como escrita e fica de fora. Quem aplica é o daemon: uma ferramenta fora do
+catálogo da tarefa não é chamada nem pelo nome. No terminal não há esse filtro: na sua sessão, quem aprova
+cada ferramenta é a própria CLI.
+
+## Skills
+
+A biblioteca fica na pasta `skills` ao lado do banco (`AV_SKILLS_DIR`), uma subpasta por skill com o
+`SKILL.md` (até 256 KiB) e os arquivos dela. O nome é a pasta (letras minúsculas, números, `.`, `-` e `_`,
+até 64); a descrição vem do cabeçalho do `SKILL.md` (`description:` entre as linhas `---`).
+
+Uma tarefa com skills recebe, sem prefixo:
+
+- nas instruções do MCP, o nome e a descrição de cada skill dela;
+- `skill_get`: o `SKILL.md` e a lista dos arquivos da skill;
+- `skill_file`: um arquivo da skill (caminho relativo, texto UTF-8 até 512 KiB, sem sair da pasta dela).
+
+Só as skills da tarefa são alcançáveis, nos três agents e também em tarefa só leitura. No terminal, as
+skills também saem como **prompts** MCP (no Claude Code, comandos de barra).
+
+Em **Configurações → Skills**, a biblioteca aparece separada pelo provider de onde cada skill foi
+importada (Claude Code, Codex, Oh My Pi, pasta compartilhada `~/.agents`), com as criadas no agent-vision
+no fim. Cada cartão mostra:
+
+- **editada**, quando o conteúdo mudou na biblioteca depois da importação;
+- **Versão nova em ...**, quando a pasta de onde ela veio mudou: **Atualizar** copia de novo (e, se ela
+  foi editada, pede confirmação, porque a edição se perde);
+- os presets e projetos que usam a skill, que também aparecem ao apagar: apagar a tira deles.
+
+O editor muda o nome da skill (os presets e projetos que a citam passam a usar o nome novo), abre os outros
+arquivos de texto dela e avisa quando o cabeçalho do `SKILL.md` não tem `description:` ou traz um `name:`
+diferente do nome da pasta (vale o da pasta).
+
+Pela CLI: `av skills` lista e `av skills import` traz as das CLIs.
+
+## Importar das CLIs
+
+**Configurações → Conexões → Importar das CLIs** (ou `av connections import`) lê, **sem gravar nada**:
+
+- `~/.claude.json` (servidores globais e os dos projetos cadastrados) e o `.mcp.json` de cada projeto
+  cadastrado;
+- `~/.codex/config.toml` (`[mcp_servers.*]`, ou `$CODEX_HOME`);
+- `~/.omp/agent/mcp.json`.
+
+O que vira o quê:
+
+- Uma referência a variável (`${VAR}`, `bearer_token_env_var`, `env_http_headers`) vira credencial por
+  variável do daemon. Só uma por conexão; as outras viram aviso.
+- **Segredo escrito no arquivo não é copiado**: uma variável ou cabeçalho que parece segredo (o nome tem
+  `TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `PAT`, `AUTH`...) fica de fora, e a conexão entra com uma nota
+  pedindo para definir a credencial.
+- Cabeçalhos fixos que não são segredo também ficam de fora, com aviso.
+- O servidor `agent-vision` (o próprio `av mcp`) não aparece; um servidor igual a uma conexão existente
+  aparece marcado; um nome reservado ganha o sufixo `-mcp`.
+
+Sem argumentos, `av connections import` só lista; com nomes, ou `--all`, importa.
+
+As skills (**Configurações → Skills → Importar das CLIs**, ou `av skills import`) vêm de:
+
+| Provider | Pastas |
+| --- | --- |
+| Claude Code | `~/.claude/skills` (de cada conta), as pastas `skills` dos plugins instalados (`plugins/installed_plugins.json`) e `.claude/skills` dos projetos cadastrados |
+| Codex | `$CODEX_HOME/skills` |
+| Oh My Pi | `~/.omp/agent/skills` |
+| Pasta compartilhada | `~/.agents/skills` (lida pelo Codex e pelo Oh My Pi) e `.agents/skills` dos projetos cadastrados |
+
+Importar copia a pasta para a biblioteca, sem links simbólicos, até 200 arquivos e 5 MiB, e guarda de onde
+ela veio. O diálogo separa as skills por provider e compara cada uma com a biblioteca pelo conteúdo (o
+mesmo hash para os mesmos arquivos):
+
+- **Já importada de ..., idêntica**: a biblioteca já tem essa skill, igual, vinda deste ou de outro
+  provider. Não dá para marcar.
+- **Versão nova**: a skill da biblioteca veio desta pasta, não foi editada, e a pasta mudou. Importar
+  atualiza.
+- **Na biblioteca com outro conteúdo**: o nome existe com outro conteúdo (de outro provider, criada ou
+  editada no agent-vision). Ao marcar, o diálogo propõe outro nome (`<nome>-<provider>`); mantenha o nome
+  para substituir a da biblioteca.
+- **Também em ...**: a mesma skill está em outra pasta, idêntica ou diferente. Marcar duas que iriam para
+  o mesmo nome é recusado.
+
+Pela CLI, `av skills import` lista com o mesmo estado; `--all` importa as novas e atualiza as que têm
+versão nova.
+
+## Terminal
+
+`av mcp` é um servidor MCP por stdio que a CLI abre na sessão do terminal. Ele repassa cada mensagem ao
+daemon (`POST /api/hub/mcp`, com o token mestre, que o `av` lê do arquivo como sempre), sobe o daemon se
+preciso e manda a pasta da sessão, que escolhe o projeto.
+
+| Comando | O que faz |
+| ------- | --------- |
+| `av mcp install [agent...]` | Liga as CLIs ao agent-vision, registrando `av mcp` como o servidor `agent-vision`. Sem argumento, as que existem e ainda não estão ligadas. |
+| `av mcp uninstall [agent...]` | Tira o servidor `agent-vision` das CLIs. |
+| `av mcp clis` | Se cada CLI está ligada. |
+| `av mcp status [--cwd <pasta>]` | O que uma sessão naquela pasta recebe, e o que ficou de fora. |
+
+Ligar uma CLI só acontece a pedido seu (o comando acima ou **Conectar minhas CLIs** no app):
+
+- **Claude Code:** `claude mcp add --scope user agent-vision -- <av> mcp`, na conta principal.
+- **Codex:** `codex mcp add agent-vision -- <av> mcp`.
+- **Oh My Pi**, que não tem esse comando: o daemon acrescenta só a entrada `agent-vision` ao
+  `~/.omp/agent/mcp.json`, guardando o arquivo anterior em `mcp.json.av-backup`.
+
+`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon.
+
+O terminal não recebe as ferramentas de orquestração (não há tarefa). **Dentro de uma tarefa delegada**,
+o `av mcp` responde vazio: a CLI da tarefa também carrega a sua configuração, mas as ferramentas dela já
+chegam pelo `agent_vision` do daemon, com o filtro de autonomia. Ele reconhece a tarefa pelo
+`AV_MCP_TOKEN` no ambiente dele ou no da CLI que o abriu.
+
+## Oh My Pi
+
+O Oh My Pi não aceita servidor MCP por execução: a extensão que o daemon carrega nele ganha duas
+ferramentas genéricas, `av_tools` (lista o catálogo da tarefa, com o esquema dos argumentos e as
+instruções) e `av_call` (chama uma ferramenta dele pelo nome). Assim ele alcança conexões, skills,
+code-index, ai-memory e plugins. A tarefa **só leitura** do Oh My Pi roda sem extensões e não recebe nada
+disso ([Autonomia](../referencia/autonomia.md)).
+
+## O que a tarefa recebeu
+
+`GET /api/tasks/{id}/tools` (e a seção **Ferramentas** da tarefa) monta o catálogo da tarefa de verdade e
+devolve as ferramentas, com a fonte de cada uma, e o que ficou de fora, com o motivo:
+
+- conexão desligada ou que não existe mais;
+- servidor fora do ar, credencial que falhou, servidor subindo ou lento (mais de 10 s);
+- ferramenta fora da lista da conexão, ou de escrita numa tarefa só leitura;
+- nome fora da regra, repetido por outra fonte, esquema grande demais ou mais de 64 ferramentas na fonte.
+
+Para o terminal, o mesmo em `av mcp status` (`GET /api/hub/status`).
+
+## Uso
+
+Cada chamada de ferramenta de fora (conexões, skills, code-index, ai-memory, plugins) vira uma linha na
+tabela `tool_calls`, guardada por 30 dias: fonte, ferramenta, tempo, se deu erro e se veio de uma tarefa ou
+do terminal. `GET /api/connections/usage` soma por ferramenta, e o app mostra o uso em **Conexões**.
+
+## Kits
+
+A exportação de configuração (`GET /api/config/export`, `av config export`) leva as conexões, com a
+credencial só como referência, e as skills, com os arquivos de texto. Na importação, o que já existe com o
+mesmo nome fica como está, e **o que vem do arquivo nunca liga sozinho**: a conexão entra desligada, com uma
+nota (ela roda um comando ou manda uma variável do daemon para uma URL), e a skill entra sem valer em lugar
+nenhum: os presets e projetos do arquivo que citavam uma skill nova chegam sem ela, com um aviso no
+relatório. Um preset no formato antigo (`mcp_servers`) também vira conexão desligada. Uma lista vazia de
+conexões ou skills de um projeto no arquivo não apaga a lista que ele já tem aqui. Revise e ligue onde quiser.
+
+## Servidores MCP de antes das conexões
+
+Os presets guardavam servidores MCP HTTP (`mcp_servers`). Ao abrir o banco, cada um vira uma conexão (um
+servidor igual a uma conexão existente reaproveita a conexão; nome já usado ganha sufixo `-2`) e o preset
+passa a citá-la. Um nome que hoje não vale perde o `_` ou `-` do começo, e um nome reservado (`memory`,
+`skills`...) ganha `-mcp` no fim. Um preset que não converte fica como estava, com aviso no log, e não
+impede os outros. O `mcp_servers` ainda é aceito ao criar ou mudar um preset pela API e vira conexão do
+mesmo jeito. Tarefas que já existiam continuam com os servidores que copiaram.

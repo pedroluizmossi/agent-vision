@@ -4,6 +4,7 @@ mod args;
 mod client;
 #[cfg(test)]
 mod docs;
+mod mcp;
 mod render;
 mod watch;
 
@@ -350,6 +351,74 @@ enum Command {
         #[command(subcommand)]
         action: TokenAction,
     },
+    /// Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem
+    /// as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
+    Mcp {
+        #[command(subcommand)]
+        action: Option<McpAction>,
+    },
+    /// Lista as conexões (servidores MCP que o daemon entrega às tarefas e ao terminal); `import` traz as
+    /// configuradas no Claude Code, no Codex e no Oh My Pi.
+    Connections {
+        #[command(subcommand)]
+        action: Option<ConnectionsAction>,
+    },
+    /// Lista as skills da biblioteca do daemon; `import` copia as das pastas de skills das CLIs.
+    Skills {
+        #[command(subcommand)]
+        action: Option<SkillsAction>,
+    },
+}
+
+#[derive(Subcommand)]
+enum McpAction {
+    /// Mostra o que uma sessão do terminal recebe nesta pasta (ou em `--cwd`), e o que ficou de fora.
+    Status {
+        /// Pasta da sessão; padrão: a atual.
+        #[arg(long)]
+        cwd: Option<std::path::PathBuf>,
+    },
+    /// Liga as CLIs ao agent-vision: registra `av mcp` como o servidor `agent-vision` (Claude Code e Codex
+    /// pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup). Sem agent: as três que existirem.
+    Install {
+        /// claude_code, codex ou omp.
+        agents: Vec<String>,
+    },
+    /// Tira o servidor `agent-vision` das CLIs. Sem agent: das três.
+    Uninstall {
+        /// claude_code, codex ou omp.
+        agents: Vec<String>,
+    },
+    /// Mostra se cada CLI está ligada ao agent-vision.
+    Clis,
+}
+
+#[derive(Subcommand)]
+enum ConnectionsAction {
+    /// Lista os servidores MCP configurados nas CLIs que podem virar conexões; com nomes (ou `--all`),
+    /// importa. Segredo escrito na configuração não é copiado: a conexão vem sem credencial, com aviso.
+    Import {
+        /// Nomes (como na CLI de origem) a importar.
+        names: Vec<String>,
+        /// Importa todos os que ainda não existem.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Fala com uma conexão salva e lista as ferramentas dela.
+    Test {
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SkillsAction {
+    /// Lista as skills das pastas das CLIs; com nomes (ou `--all`), copia para a biblioteca.
+    Import {
+        names: Vec<String>,
+        /// Importa todas as que ainda não existem e atualiza as que mudaram na CLI (sem edição na biblioteca).
+        #[arg(long)]
+        all: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -598,6 +667,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 ai_memory: false,
                 mcp_servers: Vec::new(),
                 plugin_tools: Vec::new(),
+                connections: None,
+                skills: None,
                 account: None,
             };
             let task = client.submit(&spec).await?;
@@ -1097,6 +1168,170 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             client.revoke_token(token.id).await?;
             eprintln!("token {} ({}) revogado", token.id, token.name);
         }
+        Command::Mcp { action: None } => {
+            // O protocolo é a saída padrão: nada de avisos nela.
+            return mcp::serve(client).await.map(|()| ExitCode::SUCCESS);
+        }
+        Command::Mcp { action: Some(McpAction::Status { cwd }) } => {
+            client.ensure_daemon().await?;
+            let dir = match cwd {
+                Some(dir) => dir.canonicalize().with_context(|| format!("pasta {}", dir.display()))?,
+                None => std::env::current_dir()?,
+            };
+            let status = client.hub_status(&dir.display().to_string()).await?;
+            if cli.json {
+                print_json(&status)?;
+            } else {
+                print!("{}", render::hub_status_text(&status));
+            }
+        }
+        Command::Mcp { action: Some(McpAction::Clis) } => {
+            client.ensure_daemon().await?;
+            let links = client.cli_links().await?;
+            if cli.json {
+                print_json(&links)?;
+            } else {
+                let list: Vec<av_core::cli_link::CliLink> = serde_json::from_value(links["clis"].clone())?;
+                print!("{}", render::cli_links_text(&list));
+            }
+        }
+        Command::Mcp { action: Some(action @ (McpAction::Install { .. } | McpAction::Uninstall { .. })) } => {
+            let (on, agents) = match action {
+                McpAction::Install { agents } => (true, agents),
+                McpAction::Uninstall { agents } => (false, agents),
+                _ => unreachable!("filtrado no padrão"),
+            };
+            client.ensure_daemon().await?;
+            let current: Vec<av_core::cli_link::CliLink> = serde_json::from_value(client.cli_links().await?["clis"].clone())?;
+            let targets: Vec<AgentKind> = if agents.is_empty() {
+                current.iter().filter(|l| l.available && l.linked != on).map(|l| l.agent).collect()
+            } else {
+                agents.iter().map(|a| a.parse::<AgentKind>().map_err(|e| anyhow::anyhow!("{e}"))).collect::<anyhow::Result<_>>()?
+            };
+            let mut last = None;
+            for agent in targets {
+                match client.set_cli_link(agent, on).await {
+                    Ok(links) => {
+                        eprintln!("{}: {}", agent.label(), if on { "ligado" } else { "desligado" });
+                        last = Some(links);
+                    }
+                    Err(e) => eprintln!("{}: {e:#}", agent.label()),
+                }
+            }
+            let links = match last {
+                Some(links) => links,
+                None => client.cli_links().await?,
+            };
+            let list: Vec<av_core::cli_link::CliLink> = serde_json::from_value(links["clis"].clone())?;
+            print!("{}", render::cli_links_text(&list));
+        }
+        Command::Connections { action: None } => {
+            client.ensure_daemon().await?;
+            let list = client.connections().await?;
+            if cli.json {
+                print_json(&list)?;
+            } else if list.is_empty() {
+                println!("nenhuma conexão (av connections import, ou Configurações → Conexões no app)");
+            } else {
+                for connection in &list {
+                    println!("{}", render::connection_line(connection));
+                }
+            }
+        }
+        Command::Connections { action: Some(ConnectionsAction::Import { names, all }) } => {
+            client.ensure_daemon().await?;
+            let candidates = client.connection_candidates().await?;
+            if names.is_empty() && !all {
+                if cli.json {
+                    print_json(&candidates)?;
+                } else if candidates.is_empty() {
+                    println!("nenhum servidor MCP achado nas configurações das CLIs");
+                } else {
+                    for c in &candidates {
+                        let state = match (&c.duplicate_of, c.exists) {
+                            (Some(name), _) => format!("  (já existe como {name})"),
+                            (None, true) => "  (nome já usado)".to_owned(),
+                            _ => String::new(),
+                        };
+                        println!("{}  [{}] → {}{state}", c.source_name, c.origin, c.connection.name);
+                        for warning in &c.warnings {
+                            println!("    aviso: {warning}");
+                        }
+                    }
+                    eprintln!("importe com: av connections import <nome>... (ou --all)");
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            for c in candidates.iter().filter(|c| c.duplicate_of.is_none() && !c.exists) {
+                if !all && !names.iter().any(|n| n == &c.source_name || n == &c.connection.name) {
+                    continue;
+                }
+                match client.create_connection(&c.connection).await {
+                    Ok(created) => eprintln!("importada: {}", render::connection_line(&created)),
+                    Err(e) => eprintln!("{}: {e:#}", c.source_name),
+                }
+            }
+        }
+        Command::Connections { action: Some(ConnectionsAction::Test { name }) } => {
+            client.ensure_daemon().await?;
+            let list = client.connections().await?;
+            let connection = list.iter().find(|c| c.name == name).ok_or_else(|| anyhow::anyhow!("conexão não encontrada: {name}"))?;
+            let result = client.test_connection(&connection.input()).await?;
+            if cli.json {
+                print_json(&result)?;
+            } else if result["ok"] == true {
+                for tool in result["tools"].as_array().into_iter().flatten() {
+                    let read = if tool["read_only"] == true { "leitura" } else { "escrita" };
+                    println!("{}  ({read})", tool["name"].as_str().unwrap_or("?"));
+                }
+            } else {
+                bail!("{}", result["error"].as_str().unwrap_or("falhou"));
+            }
+        }
+        Command::Skills { action: None } => {
+            client.ensure_daemon().await?;
+            let list = client.skills().await?;
+            if cli.json {
+                print_json(&list)?;
+            } else if list.is_empty() {
+                println!("nenhuma skill (av skills import, ou Configurações → Skills no app)");
+            } else {
+                for skill in &list {
+                    println!("{}", render::skill_line(skill));
+                }
+            }
+        }
+        Command::Skills { action: Some(SkillsAction::Import { names, all }) } => {
+            client.ensure_daemon().await?;
+            let candidates = client.skill_candidates().await?;
+            if names.is_empty() && !all {
+                if cli.json {
+                    print_json(&candidates)?;
+                } else if candidates.is_empty() {
+                    println!("nenhuma skill achada nas pastas das CLIs");
+                } else {
+                    for c in &candidates {
+                        println!("{}", render::skill_candidate_line(c));
+                    }
+                    eprintln!("importe com: av skills import <nome>... (ou --all)");
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let mut done = std::collections::HashSet::new();
+            // Nova, ou importada daqui e sem edição desde então: importar não perde nada.
+            let safe = |c: &&av_core::skills::SkillCandidate| {
+                c.error.is_none() && matches!(c.status, av_core::skills::CandidateStatus::New | av_core::skills::CandidateStatus::Updated)
+            };
+            for c in candidates.iter().filter(safe) {
+                if (!all && !names.contains(&c.name)) || !done.insert(c.name.clone()) {
+                    continue;
+                }
+                match client.import_skill(&c.origin, &c.name).await {
+                    Ok(skill) => eprintln!("importada: {}", render::skill_line(&skill)),
+                    Err(e) => eprintln!("{}: {e:#}", c.name),
+                }
+            }
+        }
         Command::Favorites { action } => {
             let current = client.favorite_prompts().await?;
             let list = match action {
@@ -1427,6 +1662,8 @@ mod tests {
             instructions: String::new(),
             defaults: Default::default(),
             paused: false,
+            connections: Vec::new(),
+            skills: Vec::new(),
         };
         let list = [project(0xab12, "Web"), project(0xcd34, "api")];
         assert_eq!(find_project(&list, "web").unwrap().name, "Web");

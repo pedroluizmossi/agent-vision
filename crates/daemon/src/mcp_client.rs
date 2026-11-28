@@ -38,6 +38,8 @@ pub(crate) enum Auth {
     Bearer(String),
     /// Nome da variável de ambiente do daemon com o token, lida a cada pedido.
     Env(String),
+    /// Segredo já resolvido num cabeçalho com outro nome (`X-Api-Key: <segredo>`), de uma conexão.
+    Header { name: String, value: String },
 }
 
 /// Um servidor MCP: URL completa do endpoint e credencial.
@@ -141,7 +143,7 @@ impl McpClient {
 
     fn token(&self, endpoint: &Endpoint) -> Result<Option<String>, McpError> {
         match &endpoint.auth {
-            Auth::None => Ok(None),
+            Auth::None | Auth::Header { .. } => Ok(None),
             Auth::Bearer(token) => Ok(Some(token.clone())),
             Auth::Env(var) => match (self.env)(var).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
                 Some(token) => Ok(Some(token)),
@@ -218,6 +220,15 @@ impl McpClient {
             })?;
             value.set_sensitive(true);
             req = req.header(reqwest::header::AUTHORIZATION, value);
+        }
+        if let Auth::Header { name, value } = &endpoint.auth {
+            let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+                .map_err(|_| McpError::new(ErrorKind::MissingToken, format!("cabeçalho inválido em {}", endpoint.label)))?;
+            let mut value = HeaderValue::from_str(value.trim()).map_err(|_| {
+                McpError::new(ErrorKind::MissingToken, format!("a credencial de {} tem caracteres inválidos", endpoint.label))
+            })?;
+            value.set_sensitive(true);
+            req = req.header(name, value);
         }
         // Sem o texto do reqwest: ele inclui a URL. O token nunca aparece.
         let mut resp = req.send().await.map_err(|e| transport_error(endpoint, &e))?;

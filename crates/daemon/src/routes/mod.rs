@@ -11,6 +11,7 @@ use serde_json::json;
 use crate::AppState;
 
 pub(super) mod changes;
+pub(super) mod connections;
 pub(super) mod plugins;
 pub(super) mod presets;
 pub(super) mod projects;
@@ -40,7 +41,7 @@ fn project_paths(s: &AppState) -> Result<Vec<String>, ManagerError> {
 
 /// Roda uma consulta do SQLite (síncrona) fora das threads do runtime: uma busca ou um relatório
 /// longo não pode segurar o WebSocket e as outras rotas.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     manager: &Manager,
     f: impl FnOnce(&Manager) -> Result<T, ManagerError> + Send + 'static,
 ) -> Result<T, ManagerError> {
@@ -63,7 +64,9 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::ProjectNotFound(_)
         | ManagerError::PresetNotFound(_)
         | ManagerError::TemplateNotFound(_)
-        | ManagerError::ServiceNotFound(_) => {
+        | ManagerError::ServiceNotFound(_)
+        | ManagerError::ConnectionNotFound(_)
+        | ManagerError::SkillNotFound(_) => {
             StatusCode::NOT_FOUND
         }
         ManagerError::Invalid(_) => StatusCode::BAD_REQUEST,
@@ -80,4 +83,11 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
 
 pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
+}
+
+/// Escolher conexões e skills (de uma tarefa, projeto ou preset) é só do token mestre (decisão 0013):
+/// uma conexão roda o comando de credencial como o usuário, e o escopo de tarefas, projetos ou presets
+/// não pode servir de atalho para isso. `touches` diz se o pedido escolhe alguma.
+pub(crate) fn tools_need_master(caller: &crate::scopes::Caller, touches: bool) -> Option<Response> {
+    (touches && !caller.is_master()).then(|| crate::scopes::forbidden("só o token mestre escolhe conexões e skills"))
 }

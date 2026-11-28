@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import type { ToolsChoice } from "@/components/delegate/ToolsSection";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
@@ -80,6 +81,8 @@ export function useDelegateForm(defaults: UserSettings) {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [isolate, setIsolate] = usePersistentState("av.isolate", false);
+  // Conexões e skills escolhidas só para esta tarefa; `null`: as das camadas, que o daemon resolve.
+  const [tools, setTools] = useState<ToolsChoice>({ connections: null, skills: null });
 
   const preset = findPreset(presets, fields.role);
   const selected = agents.find((a) => a.kind === fields.agent);
@@ -188,7 +191,12 @@ export function useDelegateForm(defaults: UserSettings) {
   );
 
   // O pedido como vai para o daemon; a prévia usa o mesmo.
-  const currentSpec = (): TaskSpecInput => buildSpec(fields, { prompt, cwd, preset, presets, isolated, waitable });
+  const withTools = (spec: TaskSpecInput): TaskSpecInput => ({
+    ...spec,
+    ...(tools.connections ? { connections: tools.connections } : {}),
+    ...(tools.skills ? { skills: tools.skills } : {}),
+  });
+  const currentSpec = (): TaskSpecInput => withTools(buildSpec(fields, { prompt, cwd, preset, presets, isolated, waitable }));
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -196,9 +204,10 @@ export function useDelegateForm(defaults: UserSettings) {
     try {
       const task = await submitTask.mutateAsync(currentSpec());
       const others = comparing
-        ? await Promise.all(compareSpecs(fields, prompt, cwd).map((spec) => submitTask.mutateAsync(spec)))
+        ? await Promise.all(compareSpecs(fields, prompt, cwd).map((spec) => submitTask.mutateAsync(withTools(spec))))
         : [];
       dispatch({ type: "patch", patch: SUBMITTED_PATCH });
+      setTools({ connections: null, skills: null });
       setLastProject(project!.id);
       setPrompt("");
       setDraftItem(null);
@@ -264,9 +273,14 @@ export function useDelegateForm(defaults: UserSettings) {
     setDraftItem(null);
   };
 
+  // Trocar o projeto ou o preset muda as camadas: a escolha avulsa recomeça delas.
+  useEffect(() => setTools({ connections: null, skills: null }), [fields.projectId, preset?.id]);
+
   return {
     open,
     setOpen,
+    tools,
+    setTools,
     onOpenChange,
     fields,
     set,

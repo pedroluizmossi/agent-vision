@@ -17,9 +17,10 @@ Toda tarefa com autonomia `edit` ou `full` recebe as ferramentas de delegação,
 
 Uma tarefa que só tem o code-index liberado (preset com **Consulta o code-index**) recebe o mesmo endpoint
 MCP, mas só com as ferramentas do code-index; o daemon confere de novo no `tools/call`, então chamar uma
-ferramenta de delegação pelo nome também é recusado. O mesmo vale para um preset com
-[servidores MCP](presets-e-modelos.md#servidores-mcp): as ferramentas deles (`<servidor>__<ferramenta>`)
-chegam pelo mesmo endpoint, e o `tools/call` só atende nome que está no catálogo daquela tarefa.
+ferramenta de delegação pelo nome também é recusado. O mesmo vale para as
+[conexões e skills](conexoes.md) da tarefa: as ferramentas das conexões (`<conexão>__<ferramenta>`) e as
+das skills (`skill_get`, `skill_file`) chegam pelo mesmo endpoint, e o `tools/call` só atende nome que está
+no catálogo daquela tarefa.
 
 ## Ferramentas
 
@@ -74,7 +75,7 @@ sem sessão, só JSON-RPC por POST). O id no caminho identifica quem chama.
 | ----------- | ----------------------------------------------------------------------------------------------- |
 | Claude Code | servidor MCP `agent_vision` por `--mcp-config`, liberado com `--allowedTools mcp__agent_vision`  |
 | Codex       | servidor MCP `agent_vision` por `-c mcp_servers.agent_vision.*`, com aprovação automática (`default_tools_approval_mode="approve"`) e `tool_timeout_sec=600`, para o `wait` não cair no limite padrão de 60 s |
-| Oh My Pi    | extensão gerada pelo daemon (`--extension`, arquivo `agent-vision-omp.ts`), com as ferramentas prefixadas por `av_` e o endpoint em `AV_MCP_URL`; o Oh My Pi não aceita servidor MCP por execução |
+| Oh My Pi    | extensão gerada pelo daemon (`--extension`, arquivo `agent-vision-omp.ts`), com as ferramentas prefixadas por `av_` (só quando a tarefa pode delegar, `AV_MCP_DELEGATE=1`), mais `av_tools` e `av_call` para o resto do catálogo, e o endpoint em `AV_MCP_URL`; o Oh My Pi não aceita servidor MCP por execução |
 
 As tarefas rodam sem terminal, então ninguém aprovaria uma chamada: por isso as ferramentas já saem
 liberadas em cada CLI.

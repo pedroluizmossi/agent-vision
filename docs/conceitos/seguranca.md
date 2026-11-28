@@ -98,7 +98,14 @@ daemon para garantir isso.
   arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
   editor, configurações do daemon (integrações, webhook, code-index, contas, favoritos, regras de
   etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões
-  e modelos das CLIs, que abrem processos) e a reindexação das sessões.
+  e modelos das CLIs, que abrem processos), a reindexação das sessões e tudo das
+  [conexões e skills](#conexões-e-skills): cadastro, teste, importação, ligar as CLIs e o MCP do terminal
+  (`/api/hub/mcp`). Só `GET /api/tasks/{id}/tools` tem escopo (`tasks:read`).
+- **Escolher conexões e skills também é só do mestre**: o escopo de tarefas, projetos ou presets não serve de
+  atalho. Com outro token, `POST /api/tasks` com `connections` ou `skills`, `PUT /api/projects/{id}` com
+  essas listas, e criar ou mudar um preset trocando essas listas (ou mandando `mcp_servers`, que vira
+  conexão) respondem `403` com `code: "forbidden"`. Sem lista, a tarefa recebe as camadas que o usuário
+  configurou.
 - **`tasks:write` executa código**: a tarefa criada roda a CLI do agent com a autonomia pedida, fora de
   qualquer sandbox. Um token externo é do usuário e segue as regras normais do envio, sem teto próprio de
   autonomia.
@@ -138,7 +145,7 @@ continuam confiáveis dentro da autonomia escolhida.
   editam essas pastas.
 - **code-index**: a resposta do índice não é confiável. O daemon só aceita campos conhecidos, com
   tamanho limitado.
-- **Ferramentas MCP de fora** (code-index, ai-memory e servidores MCP dos presets, `crates/daemon/src/tool_sources.rs`):
+- **Ferramentas MCP de fora** (code-index, ai-memory, conexões e plugins, `crates/daemon/src/tool_sources.rs`):
   descrição, instruções e resultado vão para um agent e não são confiáveis. Só passam `name`, `title`,
   `description` e `inputSchema`; o nome final só `[A-Za-z0-9_-]{1,64}`; descrição até 4.000 caracteres,
   instruções até 8.000 (marcadas como texto do servidor), `inputSchema` até 32 KiB (acima, a ferramenta
@@ -167,12 +174,12 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em só quatro lugares
   configurou ([Webhook](../guias/integracoes/webhook.md)).
 - **code-index** (`crates/daemon/src/code_index.rs`): o servidor configurado, com o login do
   `code-index login`, que o daemon lê e não guarda.
-- **Servidores MCP dos presets** (`crates/daemon/src/mcp_client.rs`): só quando uma tarefa do preset abre
-  o MCP do daemon. URL `https://`, ou `http://` só em loopback (o token não trafega sem TLS fora da
-  máquina); redirecionamento só para o mesmo esquema, host e porta; servidor em loopback não passa pelo
-  proxy do ambiente. O token sai de uma variável de ambiente do daemon, lida a cada pedido. Uma tarefa
-  enviada sem preset não escolhe variável: senão, quem pode criar tarefas mandaria qualquer variável do
-  daemon para um servidor dele.
+- **Conexões HTTP** (e os servidores MCP antigos dos presets, `crates/daemon/src/mcp_client.rs`): só
+  quando uma tarefa que as tem abre o MCP do daemon, ou uma sessão do terminal o `av mcp`. URL
+  `https://`, ou `http://` só em loopback (o token não trafega sem TLS fora da máquina); redirecionamento
+  só para o mesmo esquema, host e porta; servidor em loopback não passa pelo proxy do ambiente. A
+  credencial é a referência da conexão ([abaixo](#conexões-e-skills)), e só o token mestre cadastra uma
+  conexão: quem pode criar tarefas escolhe conexões pelo nome, mas não qual credencial vai para qual URL.
 - **Saúde dos serviços** (`crates/daemon/src/service.rs`): só host local, como descrito acima.
 
 GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o login; o daemon roda essas CLIs e
@@ -181,13 +188,44 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
 ### Pastas das CLIs e segredos
 
 - **Sessões das CLIs são somente leitura.** O daemon lê as sessões do Claude Code, do Codex e do Oh My
-  Pi só dentro dos projetos cadastrados e nunca escreve nessas pastas. A única exceção é o statusline
-  do Claude Code, e só quando o usuário pede pelo botão (ver [Statusline](../guias/statusline.md)).
+  Pi só dentro dos projetos cadastrados e nunca escreve nessas pastas. As exceções são o statusline do
+  Claude Code (ver [Statusline](../guias/statusline.md)) e ligar as CLIs ao agent-vision (ver
+  [Terminal](../guias/conexoes.md#terminal)), e só quando o usuário pede. Importar conexões e skills só lê
+  as configurações delas.
 - **O daemon não guarda tokens de terceiros.** O único segredo que ele guarda é o próprio token
   mestre (arquivo `0600`, acima). GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
   login. O token do code-index vem do ambiente ou do arquivo do `code-index login`, nunca é salvo no
   banco, não sai nas respostas da API e não chega à CLI do agent: o daemon repassa as chamadas MCP com
-  o token. Os servidores MCP dos presets guardam só o **nome** da variável de ambiente com o token.
+  o token. As conexões guardam só a **referência** da credencial: o nome de uma variável de ambiente do
+  daemon ou o comando que a imprime.
+
+### Conexões e skills
+
+[Conexões e skills](../guias/conexoes.md) (decisão 0013) fazem o daemon executar o que o usuário
+configurou:
+
+- **Comando da credencial e servidor stdio rodam como você, sem sandbox**, com a mesma confiança de quando
+  a CLI do agent os roda. Só o token mestre cadastra, muda, testa ou importa uma conexão; o token mestre já
+  abre shell pelos terminais, então nenhuma identidade ganha poder novo. Plugins e tokens com escopo não
+  alcançam essas rotas.
+- **O valor da credencial nunca é guardado**: fica em memória por `AV_CREDENTIAL_TTL_SECS`, não vai para o
+  banco, o log, o argv nem a CLI do agent, e a mensagem de um comando que falha leva só a primeira linha da
+  saída de erro. No stdio, vai na variável de ambiente que a conexão escolher.
+- **O que vem de um arquivo não liga sozinho**: uma conexão importada de um kit entra desligada (senão um
+  arquivo de outra pessoa rodaria um comando ou mandaria uma variável do daemon para uma URL dela), e uma
+  skill importada não vale em lugar nenhum. Da configuração de uma CLI, um segredo escrito no arquivo não é
+  copiado.
+- **Tarefa só leitura** recebe só as ferramentas de leitura de cada conexão, pela lista da conexão ou pela
+  marcação do servidor; sem nenhuma das duas, a ferramenta conta como escrita.
+- **`/api/hub/mcp`** entrega ferramentas com as credenciais do usuário: só o token mestre, que o `av mcp`
+  lê do arquivo como o resto da CLI. **Dentro de uma tarefa**, o `av mcp` que a CLI dela carregar responde
+  vazio (reconhece o `AV_MCP_TOKEN` no ambiente dele ou no da CLI), para as ferramentas da tarefa virem só
+  pelo `agent_vision`, com o filtro de autonomia.
+- **Skills** são instruções para os agents: só as da tarefa são alcançáveis, e `skill_file` só lê arquivo
+  de texto dentro da pasta da skill, sem seguir link para fora. As pastas de onde elas são importadas (das
+  CLIs, dos plugins do Claude Code e dos projetos cadastrados) só são lidas; uma skill de projeto é
+  conteúdo do repositório, então importar é sempre escolha do usuário e ela entra sem valer em lugar
+  nenhum.
 
 ### Sandbox dos plugins
 

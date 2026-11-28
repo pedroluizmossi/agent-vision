@@ -541,7 +541,7 @@ mod tests {
         let ids: Vec<&str> = list["sessions"].as_array().unwrap().iter().filter_map(|s| s["id"].as_str()).collect();
         assert_eq!(ids, [PARENT_ID]);
         let store = crate::Store::in_memory().unwrap();
-        let (report, _, _) = crate::session_stats::scan(&store, &homes, projects, &Default::default()).unwrap();
+        let (report, _, _) = crate::session_stats::scan(&store, &homes, projects, &Default::default(), None).unwrap();
         assert_eq!(report.files, 2);
         assert_eq!(store.session_file(AgentKind::Codex, CHILD_ID).unwrap().unwrap().parent.as_deref(), Some(PARENT_ID));
 

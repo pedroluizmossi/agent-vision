@@ -66,6 +66,7 @@
 
 mod accounts;
 mod api_tokens;
+mod connections;
 mod delegation;
 mod limits;
 mod presets;
@@ -116,6 +117,10 @@ pub enum ManagerError {
     TemplateNotFound(Uuid),
     #[error("serviço não encontrado: {0}")]
     ServiceNotFound(Uuid),
+    #[error("conexão não encontrada: {0}")]
+    ConnectionNotFound(String),
+    #[error("skill não encontrada: {0}")]
+    SkillNotFound(String),
     #[error("{0}")]
     Conflict(String),
     #[error(transparent)]
@@ -135,6 +140,8 @@ impl ManagerError {
             ManagerError::PresetNotFound(_) => "preset_not_found",
             ManagerError::TemplateNotFound(_) => "template_not_found",
             ManagerError::ServiceNotFound(_) => "service_not_found",
+            ManagerError::ConnectionNotFound(_) => "connection_not_found",
+            ManagerError::SkillNotFound(_) => "skill_not_found",
             ManagerError::Conflict(_) => "conflict",
             ManagerError::Internal(_) => "internal",
         }
@@ -161,6 +168,7 @@ pub struct Manager {
 struct Inner {
     store: Store,
     bus: broadcast::Sender<BusMessage>,
+    local_session_events: broadcast::Sender<crate::sessions::LocalSessionEvent>,
     running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
     /// Tarefas na fila que o usuário mandou começar já, furando as esperas.
     forced: Mutex<std::collections::HashSet<Uuid>>,
@@ -171,6 +179,8 @@ struct Inner {
     binaries: HashMap<AgentKind, PathBuf>,
     /// Onde ficam as worktrees das tarefas.
     worktrees: PathBuf,
+    /// Biblioteca de skills (decisão 0013).
+    skills_dir: std::sync::RwLock<PathBuf>,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
     models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
@@ -452,15 +462,22 @@ impl Manager {
             .map(|l| ((l.agent, l.account.clone()), l))
             .collect();
         let (bus, _) = broadcast::channel(4096);
-        Ok(Self {
+        let manager = Self {
             inner: Arc::new(Inner {
                 store,
                 bus,
+                local_session_events: broadcast::channel(1024).0,
                 running: Mutex::new(HashMap::new()),
                 forced: Mutex::new(Default::default()),
                 activity: Mutex::new(HashMap::new()),
                 force_wake: tokio::sync::Notify::new(),
                 binaries,
+                skills_dir: std::sync::RwLock::new(
+                    std::env::var_os("AV_SKILLS_DIR")
+                        .filter(|d| !d.is_empty())
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| std::env::temp_dir().join(format!("agent-vision-skills-{}", Uuid::new_v4()))),
+                ),
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
@@ -485,7 +502,14 @@ impl Manager {
                 children: Mutex::new(HashMap::new()),
                 stopping: Default::default(),
             }),
-        })
+        };
+        // Presets de antes das conexões citam servidores MCP; viram conexões uma vez (decisão 0013).
+        match manager.migrate_legacy_presets() {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("{n} preset(s) com servidores MCP passaram a usar conexões"),
+            Err(e) => tracing::warn!("não deu para converter os servidores MCP dos presets em conexões: {e}"),
+        }
+        Ok(manager)
     }
 
     pub fn open(db_path: &Path) -> anyhow::Result<Self> {
@@ -498,6 +522,9 @@ impl Manager {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
+        if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
+            manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));
+        }
         if let Some(homes) = crate::sessions::Homes::from_env() {
             manager.set_codex_home(homes.codex.clone());
             manager.set_session_homes(homes);
@@ -512,6 +539,16 @@ impl Manager {
 
     pub fn limits(&self) -> Limits {
         self.inner.limits
+    }
+
+    /// Troca a pasta da biblioteca de skills (a subida usa a pasta ao lado do banco; os testes, outra).
+    pub fn set_skills_dir(&self, dir: PathBuf) {
+        *self.inner.skills_dir.write().unwrap() = dir;
+    }
+
+    /// Onde fica a biblioteca de skills.
+    pub fn skills_dir(&self) -> PathBuf {
+        self.inner.skills_dir.read().unwrap().clone()
     }
 
     /// Onde ficam as worktrees das tarefas isoladas.
@@ -614,7 +651,8 @@ impl Manager {
         })
     }
 
-    fn resolve_binary(&self, kind: AgentKind) -> Option<PathBuf> {
+    /// O binário da CLI do agent que o daemon usaria (`AV_<NOME>_BIN` ou o PATH).
+    pub fn resolve_binary(&self, kind: AgentKind) -> Option<PathBuf> {
         match self.inner.binaries.get(&kind) {
             Some(p) => which::which(p).ok(),
             None => which::which(kind.binary()).ok(),

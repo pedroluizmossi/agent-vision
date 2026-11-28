@@ -168,6 +168,15 @@ pub struct TaskSpec {
     /// preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tools: Vec<String>,
+    /// Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
+    /// ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,
+    /// preset); uma lista vinda no envio vale como está (o Delegar liga e desliga). A definição de cada
+    /// conexão vem do registro na hora da chamada.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<Vec<String>>,
+    /// Skills da biblioteca do daemon entregues à tarefa ([`crate::skills`]); mesma regra de `connections`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<String>>,
     /// Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
     /// `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -218,6 +227,12 @@ pub struct Preset {
     /// Plugins (ids) que oferecem ferramentas às tarefas do preset (ver [`TaskSpec::plugin_tools`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tools: Vec<String>,
+    /// Conexões das tarefas do preset, pelo nome (ver [`TaskSpec::connections`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<String>,
+    /// Skills das tarefas do preset (ver [`TaskSpec::skills`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -252,6 +267,10 @@ pub struct PresetInput {
     pub mcp_servers: Vec<McpServerRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tools: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
 }
 
 /// Quantos plugins um preset pode listar em `plugin_tools`.
@@ -988,6 +1007,12 @@ pub struct Project {
     /// Pausado: tarefas novas do usuário esperam na fila até retomar; as que rodam seguem.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
+    /// Conexões que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<String>,
+    /// Skills que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
