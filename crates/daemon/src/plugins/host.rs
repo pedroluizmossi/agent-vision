@@ -6,9 +6,9 @@
 //!   `contributes.tools` ou `contributes.work_items` sobe **sob demanda**, na primeira chamada de
 //!   ferramenta ou pedido `work_items/*` ([`super::work_items`]), e para depois de [`Timings::idle`] sem uso.
 //! - **Sem sandbox, nada roda:** o estado vira `blocked` com o motivo (sem a ferramenta, teste real
-//!   falhando, interpretador fora do sandbox). No macOS os plugins ficam bloqueados enquanto
-//!   [`MACOS_SANDBOX_VERIFIED`] for `false` (decisão 0011: até o job de CI do `sandbox-exec` passar); não
-//!   há variável para rodar sem sandbox.
+//!   falhando, interpretador fora do sandbox). No macOS vale ainda [`MACOS_SANDBOX_VERIFIED`]: o
+//!   perfil do `sandbox-exec` só pode ser conferido no CI, e a constante volta a `false` se o job
+//!   `sandbox-macos` deixar de passar; não há variável para rodar sem sandbox.
 //! - **Subida:** processo no sandbox, depois o pedido `initialize`, com prazo [`Timings::init`]. Falhar ao
 //!   iniciar (o processo sai, responde erro, ou não responde no prazo) deixa o plugin `crashed` na hora:
 //!   reiniciar não conserta um plugin que não sobe.
@@ -53,9 +53,10 @@ use crate::sandbox::{self, Availability, SandboxSpec};
 use crate::scopes::Caller;
 use crate::tool_sources::SourceCatalog;
 
-/// O perfil do `sandbox-exec` já passou no job de CI do macOS? Enquanto `false`, plugins ficam bloqueados
-/// no macOS (decisão 0011). Só serve para bloquear: não existe o contrário.
-pub const MACOS_SANDBOX_VERIFIED: bool = false;
+/// O perfil do `sandbox-exec` passou no job de CI do macOS (`sandbox-macos`, execução 46105678945 do
+/// GitHub Actions, com os testes de integração do sandbox). Com `false`, plugins ficam bloqueados no macOS
+/// (decisão 0011): é o que fazer se o job deixar de passar. Só serve para bloquear: não existe o contrário.
+pub const MACOS_SANDBOX_VERIFIED: bool = true;
 
 /// Mudanças do feed por pedido `changes`.
 pub const CHANGES_BATCH: usize = 100;

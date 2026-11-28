@@ -86,7 +86,8 @@ plugins.
 - **macOS:** `sandbox-exec` com perfil gerado (`deny default`).
 - **Sem a ferramenta, o plugin fica bloqueado**, com o motivo na tela. No macOS os plugins ficam
   bloqueados até o job de CI do sandbox passar, porque o perfil não pode ser testado nas máquinas de
-  desenvolvimento.
+  desenvolvimento. (O job passou em 2026-11-28 e os plugins foram liberados no macOS; se ele deixar de
+  passar, a constante `MACOS_SANDBOX_VERIFIED` volta a bloquear.)
 - O sandbox não filtra syscalls, não limita CPU nem memória e, com rede ligada, não separa o plugin dos
   outros serviços locais. Isso fica escrito em [Segurança](../../conceitos/seguranca.md).
 

@@ -315,6 +315,18 @@ function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null; onClos
                 </>
               )}
 
+              <dt className="text-muted-fg">{t("plugins.approve.offers")}</dt>
+              <dd>
+                {[
+                  manifest.contributes.events && t("plugins.approve.offersEvents"),
+                  manifest.contributes.tools && t("plugins.approve.offersTools"),
+                  manifest.contributes.work_items &&
+                    t("plugins.approve.offersWorkItems", { label: manifest.contributes.work_items.label }),
+                ]
+                  .filter(Boolean)
+                  .join("; ") || t("plugins.approve.offersNothing")}
+              </dd>
+
               <dt className="text-muted-fg">{t("plugins.approve.command")}</dt>
               <dd>
                 <code className="bg-muted block rounded-sm px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap">

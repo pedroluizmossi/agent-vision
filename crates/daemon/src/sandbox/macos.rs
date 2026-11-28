@@ -1,14 +1,22 @@
 //! Sandbox no macOS com `sandbox-exec` e um perfil SBPL gerado (`deny default`).
 //!
-//! **Não foi executado nas máquinas de desenvolvimento** (Linux): só o CI de macOS roda os testes de
-//! integração. A geração do perfil é pura e testada em qualquer plataforma.
+//! **Não roda nas máquinas de desenvolvimento** (Linux): só o CI de macOS (job `sandbox-macos`) roda os
+//! testes de integração. A geração do perfil é pura e testada em qualquer plataforma. Uma permissão que
+//! falte para o processo iniciar não dá erro legível: o dyld aborta o filho (SIGABRT, sem stderr) e o
+//! motivo só aparece no log do sistema (`log show --predicate 'eventMessage CONTAINS "Sandbox:"'`).
+//!
+//! O perfil é explícito: não importa `system.sb` nem `bsd.sb`, que funcionam mas liberam bem mais
+//! (`mach-lookup` de qualquer serviço XPC, `syscall*`, `mach-register`, leitura de `/Library/Apple`,
+//! `/usr/share` etc.).
 //!
 //! O perfil libera:
 //!
 //! - `process-fork` e `process-exec`; sinais e informações de processo só dentro do mesmo sandbox
 //!   (`target same-sandbox`: o plugin e o que ele abriu); `sysctl-read` (a libc consulta);
 //!   `file-read-metadata` em tudo (programas fazem `stat` nos caminhos; nome, tamanho e datas ficam
-//!   visíveis, o conteúdo e a listagem de pastas não).
+//!   visíveis, o conteúdo e a listagem de pastas não); `file-read-data` só da raiz `/` (o dyld lê a raiz
+//!   ao iniciar qualquer processo e, sem isso, aborta com SIGABRT antes do `main`; com isso, a listagem
+//!   da raiz fica visível, e a de nenhuma outra pasta).
 //! - Leitura (e mapear código) do sistema: `/usr`, `/bin`, `/sbin`, `/System` (inclui o dyld shared
 //!   cache em `/System/Volumes/Preboot/Cryptexes`), `/private/var/db/dyld`, `/private/var/db/timezone`,
 //!   `/private/var/select` (o `/bin/sh` escolhe o shell por ali) e `/private/etc/localtime`; leitura de
@@ -95,6 +103,8 @@ pub(crate) fn profile(spec: &Checked, tmp: &Path) -> anyhow::Result<String> {
     p.push_str("(allow process-fork)\n(allow process-exec)\n");
     p.push_str("(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n");
     p.push_str("(allow sysctl-read)\n(allow file-read-metadata)\n");
+    // O dyld lê a raiz ao iniciar qualquer processo; sem isso o filho aborta (SIGABRT) antes do `main`.
+    p.push_str("(allow file-read-data (literal \"/\"))\n");
     p.push_str(&format!(
         "(allow file-read* file-map-executable {} {})\n",
         filters("subpath", SYSTEM_READ)?,
