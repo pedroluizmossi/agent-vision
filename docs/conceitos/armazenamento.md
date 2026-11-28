@@ -94,6 +94,7 @@ Chaves conhecidas de `settings`:
 | `webhook` | O webhook de fim de tarefa. |
 | `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
 | `code_index` | A integração com o code-index. |
+| `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version}, approved_at, config}`. Ver [Plugins](../guias/plugins.md). |
 | `claude_accounts` | As contas do Claude Code e os apelidos. |
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |
 | `model_prices` | Preços de modelo definidos por você. |
@@ -215,5 +216,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   ([Worktrees](worktrees.md)).
 - **Limites do statusline** do Claude Code: `limits` ao lado do banco, ou `AV_LIMITS_DIR`
   ([Statusline](../guias/statusline.md)).
+- **Plugins:** pasta `plugins` ao lado do banco, ou `AV_PLUGINS_DIR`, uma subpasta por plugin. O daemon só
+  lê o que há ali, menos `<plugin>/data`, que ele cria com modo `0700` ao ligar o plugin (a única pasta em
+  que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees
   quando o daemon sobe.

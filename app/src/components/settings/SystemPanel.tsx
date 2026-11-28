@@ -62,6 +62,7 @@ export function SystemPanel({ active }: { active: boolean }) {
               )}
               <Row label={t("settings.system.database")} mono>{info.db_path}</Row>
               <Row label={t("settings.system.worktrees")} mono>{info.worktrees}</Row>
+              {info.plugins_dir && <Row label={t("settings.system.pluginsDir")} mono>{info.plugins_dir}</Row>}
             </>
           )}
         </dl>

@@ -81,7 +81,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/health` | Única rota sem credencial: sem o token responde só `{ok, version}`. Com o token, o status do daemon: `ok`, `version`, `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
-| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
+| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
 | GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, path, version, account, extension, error}], editor: {command, path}}`. `extension` é a versão da extensão `azure-devops` do `az`; `path` nulo quer dizer não instalado. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
 | GET | `/api/agents` | CLIs suportadas e se estão instaladas (caminho encontrado). Com mais de uma conta do Claude Code, traz as contas em `accounts`. |
@@ -438,6 +438,21 @@ Handlers em `crates/daemon/src/code_index.rs`. Uso em [code-index](../guias/inte
 | POST | `/api/code-index/test` | Confere a conexão com a configuração enviada, sem salvar → `{url, subject, scopes, can_read}`. |
 | POST | `/api/code-index/assistant` | `{preset, cwd}`: o preset **Assistente code-index** (o existente, pelo nome, ou um novo) e a pasta das conversas sem projeto (`help` ao lado do banco, criada aqui). |
 | GET | `/api/projects/{id}/code-index?refresh=` | O que o code-index sabe do repositório do projeto: `status` `disabled`, `not_configured`, `no_remote`, `not_indexed` ou `indexed` (com `repo`, `local`, `central_files`, `docs`, `used_by`, `outdated`, `vulnerabilities`, `partial`...). Guardado por 5 min; `refresh=true` consulta de novo. |
+
+## Plugins
+
+Arquivo: `crates/daemon/src/routes/plugins.rs` (regras em `crates/daemon/src/plugins/`). Uso em
+[Plugins](../guias/plugins.md). Só com o token mestre; nesta versão nenhuma rota executa o plugin.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/plugins` | Os plugins da pasta, em ordem de `id`: `[{id, status, error, dir, manifest, has_settings, enabled, approved, approved_at, changes, runtime}]`. `status` é `invalid` (com `error`), `disabled`, `needs_approval` (com `changes`: o que mudou entre `command`, `network`, `scopes` e `max_autonomy`) ou `enabled`. `manifest` traz `{id, name, version, api, description, command, contributes: {events, tools, settings}, permissions: {network, scopes, max_autonomy}}` (o que ele pede); `approved` é `{network, scopes, max_autonomy, command, version}`. `runtime` é sempre `not_started` nesta versão. |
+| POST | `/api/plugins/{id}/enable` | Liga com as permissões que a tela mostrou: `{network, scopes, max_autonomy, command}`. Se não baterem com o manifesto atual, `409` com `code` `approval_mismatch`; manifesto inválido, `409` com `plugin_invalid`. Cria a pasta `data` do plugin (`0700`). Devolve o plugin. |
+| POST | `/api/plugins/{id}/disable` | Desliga. Devolve o plugin. |
+| GET, PUT | `/api/plugins/{id}/config` | `{schema, values}`: o esquema das configurações (`{fields: [{key, label, type, options, default, description}]}` ou `null`) e os valores, com os padrões. O PUT recebe o objeto de valores, confere contra o esquema (`400` se não bater) e devolve o mesmo formato. |
+| GET | `/api/plugins/{id}/logs` | Log do plugin, `[{at, stream, line}]`. Vazio nesta versão. |
+
+Plugin que não existe responde `404` com `code` `plugin_not_found`.
 
 ## WebSocket e MCP
 

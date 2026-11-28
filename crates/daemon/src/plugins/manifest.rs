@@ -1,0 +1,739 @@
+//! Manifesto de um plugin (`plugin.toml`) e o esquema das configurações dele.
+//!
+//! Tudo aqui é conteúdo **não confiável**: vem de uma pasta que qualquer um pode ter copiado para o
+//! disco. Por isso a leitura é estrita (`deny_unknown_fields`, tetos de tamanho, nomes conferidos) e os
+//! textos que vão para a tela (nome, descrição, rótulos) têm tamanho limitado e nenhum caractere de
+//! controle. Validar não executa nada: o caminho do `command` é só resolvido e conferido.
+//!
+//! Regras do `command`: o primeiro item é o programa, um caminho relativo **dentro** da pasta do plugin
+//! (sem `..`, e o caminho resolvido, com os links simbólicos seguidos, continua dentro da pasta) ou um
+//! caminho absoluto (sem `..`) de um arquivo que existe. Os outros itens são argumentos.
+//!
+//! O esquema das configurações (`contributes.settings`) é um formato fechado, não JSON Schema livre:
+//! `{"fields": [{"key", "label", "type", "options", "default", "description"}]}`, com `type` em
+//! `text | number | boolean | select`. Campo secreto é recusado: a decisão 0011 proíbe segredo na
+//! configuração de plugin (ela fica no banco em texto claro e aparece na tela).
+
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+
+use av_core::Autonomy;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Nome do arquivo do manifesto dentro da pasta do plugin.
+pub const MANIFEST_FILE: &str = "plugin.toml";
+/// Teto do `plugin.toml`.
+pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+/// Teto do arquivo do esquema de configurações.
+pub const MAX_SCHEMA_BYTES: u64 = 64 * 1024;
+/// Versões do protocolo entre daemon e plugin que este daemon entende.
+pub const SUPPORTED_API: &[u32] = &[1];
+
+const MAX_NAME: usize = 80;
+const MAX_VERSION: usize = 32;
+const MAX_DESCRIPTION: usize = 300;
+const MAX_COMMAND_ITEMS: usize = 32;
+const MAX_COMMAND_ITEM: usize = 1024;
+const MAX_SCOPES: usize = 32;
+const MAX_FIELDS: usize = 50;
+const MAX_FIELD_KEY: usize = 64;
+const MAX_LABEL: usize = 80;
+const MAX_OPTIONS: usize = 50;
+const MAX_OPTION_VALUE: usize = 200;
+/// Teto de um valor de texto na configuração.
+pub const MAX_TEXT_VALUE: usize = 4096;
+/// Teto de uma mensagem de erro que vai para a tela (o erro do TOML cita trechos do arquivo).
+const MAX_ERROR: usize = 600;
+
+/// `id` válido: `^[a-z][a-z0-9-]{1,31}$`.
+pub fn valid_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && (2..=32).contains(&id.len())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+// ------------------------------------------------------------------ formato do arquivo
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawManifest {
+    id: String,
+    name: String,
+    version: String,
+    api: u32,
+    #[serde(default)]
+    description: Option<String>,
+    command: Vec<String>,
+    #[serde(default)]
+    contributes: RawContributes,
+    #[serde(default)]
+    permissions: RawPermissions,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawContributes {
+    #[serde(default)]
+    events: bool,
+    #[serde(default)]
+    tools: bool,
+    #[serde(default)]
+    settings: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawPermissions {
+    #[serde(default)]
+    network: bool,
+    #[serde(default)]
+    scopes: Vec<String>,
+    #[serde(default)]
+    max_autonomy: Option<Autonomy>,
+}
+
+// ------------------------------------------------------------------ manifesto validado
+
+/// Manifesto lido e conferido. Os textos já estão limpos e dentro dos tetos.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub api: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Como está no manifesto (o que o usuário aprova e vê na tela).
+    pub command: Vec<String>,
+    pub contributes: Contributes,
+    pub permissions: Permissions,
+    /// Programa do `command[0]` resolvido (links seguidos): o que o hospedeiro executa.
+    #[serde(skip)]
+    pub program: PathBuf,
+    /// Esquema das configurações, se o plugin tem um.
+    #[serde(skip)]
+    pub settings_schema: Option<SettingsSchema>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Contributes {
+    /// Recebe as mudanças das tarefas.
+    pub events: bool,
+    /// Oferece ferramentas MCP aos agents.
+    pub tools: bool,
+    /// Arquivo do esquema das configurações, relativo à pasta do plugin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
+}
+
+/// O que o plugin pede. Os escopos ficam em ordem e sem repetição, para comparar com o aprovado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Permissions {
+    #[serde(default)]
+    pub network: bool,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    /// Teto da autonomia das tarefas que ele cria; só existe com `tasks:write` (padrão `read_only`).
+    #[serde(default)]
+    pub max_autonomy: Option<Autonomy>,
+}
+
+impl Permissions {
+    /// Escopos em ordem e sem repetição.
+    pub fn normalized(mut self) -> Self {
+        self.scopes.sort();
+        self.scopes.dedup();
+        self
+    }
+}
+
+/// Lê e confere `<dir>/plugin.toml`. `is_known_scope` diz quais escopos da API existem.
+pub fn load(dir: &Path, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifest, String> {
+    let root = dir
+        .canonicalize()
+        .map_err(|e| format!("não deu para abrir a pasta do plugin: {e}"))?;
+    let folder = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("nome de pasta inválido")?;
+    let text = read_limited(&dir.join(MANIFEST_FILE), MAX_MANIFEST_BYTES)?;
+    let raw: RawManifest = toml::from_str(&text).map_err(|e| clip_error(&format!("{MANIFEST_FILE} inválido: {e}")))?;
+
+    if !valid_id(&raw.id) {
+        return Err("`id` precisa seguir ^[a-z][a-z0-9-]{1,31}$".into());
+    }
+    if raw.id != folder {
+        return Err(format!("`id` ({}) precisa ser igual ao nome da pasta ({})", raw.id, clip(folder, 64)));
+    }
+    let name = clean_line("name", &raw.name, MAX_NAME)?;
+    if raw.version.is_empty()
+        || raw.version.len() > MAX_VERSION
+        || !raw.version.chars().all(|c| c.is_ascii_alphanumeric() || ".+-".contains(c))
+    {
+        return Err(format!("`version` precisa ter de 1 a {MAX_VERSION} caracteres entre letras, números, `.`, `+` e `-`"));
+    }
+    if !SUPPORTED_API.contains(&raw.api) {
+        return Err(format!("`api` = {} não é suportada (este daemon entende {:?})", raw.api, SUPPORTED_API));
+    }
+    let description = match raw.description {
+        Some(d) if !d.trim().is_empty() => Some(clean_text("description", d.trim(), MAX_DESCRIPTION)?),
+        _ => None,
+    };
+    let program = check_command(&root, &raw.command)?;
+
+    let permissions = check_permissions(raw.permissions, is_known_scope)?;
+
+    let settings_schema = match &raw.contributes.settings {
+        Some(file) => {
+            let path = inside(&root, file, "contributes.settings")?;
+            let text = read_limited(&path, MAX_SCHEMA_BYTES)?;
+            Some(SettingsSchema::parse(&text)?)
+        }
+        None => None,
+    };
+
+    Ok(Manifest {
+        id: raw.id,
+        name,
+        version: raw.version,
+        api: raw.api,
+        description,
+        command: raw.command,
+        contributes: Contributes {
+            events: raw.contributes.events,
+            tools: raw.contributes.tools,
+            settings: raw.contributes.settings,
+        },
+        permissions,
+        program,
+        settings_schema,
+    })
+}
+
+fn check_permissions(raw: RawPermissions, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Permissions, String> {
+    if raw.scopes.len() > MAX_SCOPES {
+        return Err(format!("`permissions.scopes` aceita até {MAX_SCOPES} escopos"));
+    }
+    if let Some(unknown) = raw.scopes.iter().find(|s| !is_known_scope(s)) {
+        return Err(format!("escopo desconhecido em `permissions.scopes`: {}", clip(unknown, 64)));
+    }
+    let permissions = Permissions { network: raw.network, scopes: raw.scopes, max_autonomy: raw.max_autonomy }.normalized();
+    let creates_tasks = permissions.scopes.iter().any(|s| s == "tasks:write");
+    match (creates_tasks, permissions.max_autonomy) {
+        (false, Some(_)) => Err("`permissions.max_autonomy` só vale com o escopo `tasks:write`".into()),
+        (true, None) => Ok(Permissions { max_autonomy: Some(Autonomy::ReadOnly), ..permissions }),
+        _ => Ok(permissions),
+    }
+}
+
+/// Confere o `command` e devolve o programa resolvido.
+fn check_command(root: &Path, command: &[String]) -> Result<PathBuf, String> {
+    let Some(program) = command.first() else {
+        return Err("`command` precisa ter pelo menos o programa".into());
+    };
+    if command.len() > MAX_COMMAND_ITEMS {
+        return Err(format!("`command` aceita até {MAX_COMMAND_ITEMS} itens"));
+    }
+    if command.iter().any(|item| item.len() > MAX_COMMAND_ITEM || item.chars().any(char::is_control)) {
+        return Err(format!("os itens de `command` têm até {MAX_COMMAND_ITEM} bytes e nenhum caractere de controle"));
+    }
+    if program.trim().is_empty() {
+        return Err("o programa de `command` está vazio".into());
+    }
+    let path = Path::new(program);
+    if path.components().any(|c| c == Component::ParentDir) {
+        return Err("o programa de `command` não pode ter `..`".into());
+    }
+    if path.is_absolute() {
+        let resolved = path
+            .canonicalize()
+            .map_err(|_| format!("o programa {} não existe", clip(program, 200)))?;
+        if !resolved.is_file() {
+            return Err(format!("o programa {} não é um arquivo", clip(program, 200)));
+        }
+        return Ok(resolved);
+    }
+    let resolved = inside(root, program, "command")?;
+    Ok(resolved)
+}
+
+/// Resolve `relative` dentro de `root` (já canônico) e confere que continua lá depois de seguir os
+/// links simbólicos. O arquivo precisa existir.
+fn inside(root: &Path, relative: &str, field: &str) -> Result<PathBuf, String> {
+    let path = Path::new(relative);
+    if relative.is_empty()
+        || path.is_absolute()
+        || path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(format!("`{field}` precisa ser um caminho relativo dentro da pasta do plugin, sem `..`"));
+    }
+    let resolved = root
+        .join(path)
+        .canonicalize()
+        .map_err(|_| format!("`{field}`: {} não existe na pasta do plugin", clip(relative, 200)))?;
+    if !resolved.starts_with(root) {
+        return Err(format!("`{field}`: {} aponta para fora da pasta do plugin", clip(relative, 200)));
+    }
+    if !resolved.is_file() {
+        return Err(format!("`{field}`: {} não é um arquivo", clip(relative, 200)));
+    }
+    Ok(resolved)
+}
+
+/// Lê um arquivo de texto com teto de tamanho. Link simbólico é recusado.
+fn read_limited(path: &Path, max: u64) -> Result<String, String> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("arquivo");
+    let meta = std::fs::symlink_metadata(path).map_err(|_| format!("{name} não encontrado"))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(format!("{name} precisa ser um arquivo comum (sem link simbólico)"));
+    }
+    if meta.len() > max {
+        return Err(format!("{name} passa do limite de {} KiB", max / 1024));
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(max + 1).read_to_string(&mut text))
+        .map_err(|e| format!("não deu para ler {name}: {e}"))?;
+    if text.len() as u64 > max {
+        return Err(format!("{name} passa do limite de {} KiB", max / 1024));
+    }
+    Ok(text)
+}
+
+// ------------------------------------------------------------------ esquema das configurações
+
+/// Esquema das configurações de um plugin: uma lista fechada de campos.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSchema {
+    pub fields: Vec<SettingField>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingField {
+    /// `^[a-z][a-z0-9_]{0,63}$`.
+    pub key: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub kind: FieldKind,
+    /// Só em `select`: as escolhas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<SelectOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldKind {
+    Text,
+    Number,
+    Boolean,
+    Select,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectOption {
+    pub value: String,
+    pub label: String,
+}
+
+/// Marcas de campo secreto que o esquema recusa com mensagem clara (em vez de "campo desconhecido").
+const SECRET_MARKERS: &[&str] = &["secret", "password", "sensitive", "writeOnly"];
+const SECRET_TYPES: &[&str] = &["secret", "password"];
+
+impl SettingsSchema {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let value: Value = serde_json::from_str(text).map_err(|e| clip_error(&format!("esquema de configurações inválido: {e}")))?;
+        if let Some(fields) = value.get("fields").and_then(Value::as_array) {
+            for field in fields {
+                let key = field.get("key").and_then(Value::as_str).unwrap_or("?");
+                let marked = SECRET_MARKERS.iter().any(|m| field.get(*m).is_some_and(|v| v != &Value::Bool(false)))
+                    || field.get("type").and_then(Value::as_str).is_some_and(|t| SECRET_TYPES.contains(&t));
+                if marked {
+                    return Err(format!(
+                        "o campo `{}` é secreto: configuração de plugin não aceita segredo",
+                        clip(key, MAX_FIELD_KEY)
+                    ));
+                }
+            }
+        }
+        let schema: SettingsSchema =
+            serde_json::from_value(value).map_err(|e| clip_error(&format!("esquema de configurações inválido: {e}")))?;
+        schema.validate()
+    }
+
+    fn validate(mut self) -> Result<Self, String> {
+        if self.fields.len() > MAX_FIELDS {
+            return Err(format!("o esquema aceita até {MAX_FIELDS} campos"));
+        }
+        let mut keys = std::collections::HashSet::new();
+        for field in &mut self.fields {
+            let key_ok = field.key.len() <= MAX_FIELD_KEY
+                && field.key.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                && field.key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !key_ok {
+                return Err(format!("a chave `{}` precisa seguir ^[a-z][a-z0-9_]{{0,63}}$", clip(&field.key, MAX_FIELD_KEY)));
+            }
+            if !keys.insert(field.key.clone()) {
+                return Err(format!("a chave `{}` se repete no esquema", field.key));
+            }
+            field.label = clean_line("label", &field.label, MAX_LABEL)?;
+            field.description = match field.description.take() {
+                Some(d) if !d.trim().is_empty() => Some(clean_text("description", d.trim(), MAX_DESCRIPTION)?),
+                _ => None,
+            };
+            match field.kind {
+                FieldKind::Select => {
+                    if field.options.is_empty() || field.options.len() > MAX_OPTIONS {
+                        return Err(format!("o campo `{}` precisa de 1 a {MAX_OPTIONS} opções", field.key));
+                    }
+                    let mut values = std::collections::HashSet::new();
+                    for option in &mut field.options {
+                        if option.value.is_empty() || option.value.len() > MAX_OPTION_VALUE || option.value.chars().any(char::is_control) {
+                            return Err(format!("opção inválida no campo `{}`", field.key));
+                        }
+                        if !values.insert(option.value.clone()) {
+                            return Err(format!("a opção `{}` se repete no campo `{}`", clip(&option.value, 64), field.key));
+                        }
+                        option.label = clean_line("label", &option.label, MAX_LABEL)?;
+                    }
+                }
+                _ if !field.options.is_empty() => {
+                    return Err(format!("o campo `{}` só pode ter `options` se for `select`", field.key));
+                }
+                _ => {}
+            }
+            if let Some(default) = &field.default {
+                field.check(default).map_err(|e| format!("`default` do campo `{}`: {e}", field.key))?;
+            }
+        }
+        Ok(self)
+    }
+
+    /// Confere os valores contra o esquema e devolve o objeto completo: os campos que faltam ganham o
+    /// `default` (sem `default`, ficam de fora). Chave desconhecida é erro.
+    pub fn validate_values(&self, values: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+        if let Some(unknown) = values.keys().find(|k| !self.fields.iter().any(|f| &f.key == *k)) {
+            return Err(format!("configuração desconhecida: {}", clip(unknown, MAX_FIELD_KEY)));
+        }
+        let mut out = Map::new();
+        for field in &self.fields {
+            match values.get(&field.key).filter(|v| !v.is_null()) {
+                Some(value) => {
+                    field.check(value).map_err(|e| format!("{}: {e}", field.key))?;
+                    out.insert(field.key.clone(), value.clone());
+                }
+                None => {
+                    if let Some(default) = &field.default {
+                        out.insert(field.key.clone(), default.clone());
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Os valores guardados que ainda valem pelo esquema atual (o manifesto pode ter mudado), com o
+    /// `default` no lugar dos que faltam ou deixaram de valer.
+    pub fn effective(&self, stored: &Map<String, Value>) -> Map<String, Value> {
+        self.fields
+            .iter()
+            .filter_map(|field| {
+                let value = stored
+                    .get(&field.key)
+                    .filter(|v| field.check(v).is_ok())
+                    .or(field.default.as_ref())?;
+                Some((field.key.clone(), value.clone()))
+            })
+            .collect()
+    }
+}
+
+impl SettingField {
+    fn check(&self, value: &Value) -> Result<(), String> {
+        match (self.kind, value) {
+            (FieldKind::Text, Value::String(s)) if s.chars().count() <= MAX_TEXT_VALUE => Ok(()),
+            (FieldKind::Text, Value::String(_)) => Err(format!("texto com mais de {MAX_TEXT_VALUE} caracteres")),
+            (FieldKind::Number, Value::Number(n)) if n.as_f64().is_some_and(f64::is_finite) => Ok(()),
+            (FieldKind::Boolean, Value::Bool(_)) => Ok(()),
+            (FieldKind::Select, Value::String(s)) if self.options.iter().any(|o| &o.value == s) => Ok(()),
+            (FieldKind::Select, Value::String(_)) => Err("valor fora das opções".into()),
+            _ => Err(format!("valor do tipo errado (esperado {})", self.kind.as_str())),
+        }
+    }
+}
+
+impl FieldKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            FieldKind::Text => "text",
+            FieldKind::Number => "number",
+            FieldKind::Boolean => "boolean",
+            FieldKind::Select => "select",
+        }
+    }
+}
+
+// ------------------------------------------------------------------ textos
+
+/// Uma linha de texto para a tela: sem caracteres de controle, de 1 a `max` caracteres.
+fn clean_line(field: &str, text: &str, max: usize) -> Result<String, String> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > max || text.chars().any(char::is_control) {
+        return Err(format!("`{field}` precisa ter de 1 a {max} caracteres, sem caracteres de controle"));
+    }
+    Ok(text.to_owned())
+}
+
+/// Texto de várias linhas: só a quebra de linha passa entre os caracteres de controle.
+fn clean_text(field: &str, text: &str, max: usize) -> Result<String, String> {
+    if text.chars().count() > max || text.chars().any(|c| c.is_control() && c != '\n') {
+        return Err(format!("`{field}` aceita até {max} caracteres, sem caracteres de controle"));
+    }
+    Ok(text.to_owned())
+}
+
+/// Corta um texto vindo do plugin para caber numa mensagem.
+pub(crate) fn clip(text: &str, max: usize) -> String {
+    let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+    match clean.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", &clean[..i]),
+        None => clean,
+    }
+}
+
+/// Mensagem de erro para a tela: sem controle (fora a quebra de linha) e com teto.
+pub(crate) fn clip_error(text: &str) -> String {
+    let clean: String = text.chars().filter(|c| !c.is_control() || *c == '\n').collect();
+    match clean.char_indices().nth(MAX_ERROR) {
+        Some((i, _)) => format!("{}…", &clean[..i]),
+        None => clean,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn known(scope: &str) -> bool {
+        super::super::is_known_scope(scope)
+    }
+
+    const VALIDO: &str = r#"
+id = "workflow"
+name = "Gerenciador de workflow"
+version = "0.1.0"
+api = 1
+description = "Move as tarefas pelo quadro."
+command = ["bin/plugin", "--modo", "stdio"]
+
+[contributes]
+events = true
+tools = true
+settings = "settings.schema.json"
+
+[permissions]
+network = false
+scopes = ["tasks:write", "tasks:read", "events:read", "tasks:read"]
+max_autonomy = "edit"
+"#;
+
+    const ESQUEMA: &str = r#"{"fields": [
+        {"key": "board", "label": "Quadro", "type": "select", "options": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}], "default": "a"},
+        {"key": "limit", "label": "Limite", "type": "number", "default": 3, "description": "Quantas por vez"},
+        {"key": "dry", "label": "Simular", "type": "boolean"},
+        {"key": "prefix", "label": "Prefixo", "type": "text"}
+    ]}"#;
+
+    /// Pasta `<tmp>/<id>` com o manifesto, o programa e o esquema.
+    fn plugin_dir(base: &Path, id: &str, manifest: &str) -> PathBuf {
+        let dir = base.join(id);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin/plugin"), "#!/bin/sh\n").unwrap();
+        std::fs::write(dir.join("settings.schema.json"), ESQUEMA).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), manifest).unwrap();
+        dir
+    }
+
+    fn erro(manifest: &str) -> String {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", manifest);
+        load(&dir, &known).unwrap_err()
+    }
+
+    #[test]
+    fn manifesto_valido_normaliza_os_escopos_e_resolve_o_programa() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", VALIDO);
+        let m = load(&dir, &known).unwrap();
+        assert_eq!(m.id, "workflow");
+        assert_eq!(m.name, "Gerenciador de workflow");
+        assert_eq!(m.command, ["bin/plugin", "--modo", "stdio"]);
+        assert_eq!(m.permissions.scopes, ["events:read", "tasks:read", "tasks:write"]);
+        assert_eq!(m.permissions.max_autonomy, Some(Autonomy::Edit));
+        assert_eq!(m.program, dir.canonicalize().unwrap().join("bin/plugin"));
+        assert!(m.contributes.events && m.contributes.tools);
+        assert_eq!(m.settings_schema.unwrap().fields.len(), 4);
+    }
+
+    #[test]
+    fn tasks_write_sem_autonomia_fica_em_so_leitura() {
+        let manifesto = VALIDO.replace("max_autonomy = \"edit\"\n", "");
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &manifesto);
+        assert_eq!(load(&dir, &known).unwrap().permissions.max_autonomy, Some(Autonomy::ReadOnly));
+    }
+
+    #[test]
+    fn autonomia_sem_tasks_write_e_recusada() {
+        let manifesto = VALIDO.replace("\"tasks:write\", ", "");
+        assert!(erro(&manifesto).contains("max_autonomy"));
+    }
+
+    #[test]
+    fn campo_desconhecido_e_recusado() {
+        assert!(erro(&format!("extra = 1\n{VALIDO}")).contains("extra"));
+        let em_permissoes = VALIDO.replace("network = false", "network = false\ndomains = [\"x.com\"]");
+        assert!(erro(&em_permissoes).contains("domains"));
+    }
+
+    #[test]
+    fn id_diferente_da_pasta_e_recusado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "outro", VALIDO);
+        assert!(load(&dir, &known).unwrap_err().contains("nome da pasta"));
+    }
+
+    #[test]
+    fn id_fora_do_padrao_e_recusado() {
+        for id in ["W", "1abc", "a", "com_sublinhado", &"a".repeat(33)] {
+            assert!(!valid_id(id), "{id}");
+        }
+        assert!(valid_id("ab") && valid_id("meu-plugin-2"));
+        assert!(erro(&VALIDO.replace("id = \"workflow\"", "id = \"Workflow\"")).contains("`id`"));
+    }
+
+    #[test]
+    fn api_desconhecida_e_recusada() {
+        assert!(erro(&VALIDO.replace("api = 1", "api = 2")).contains("api"));
+    }
+
+    #[test]
+    fn command_saindo_da_pasta_por_ponto_ponto_e_recusado() {
+        assert!(erro(&VALIDO.replace("\"bin/plugin\"", "\"../fora\"")).contains(".."));
+        assert!(erro(&VALIDO.replace("\"bin/plugin\"", "\"bin/../../fora\"")).contains(".."));
+        assert!(erro(&VALIDO.replace("\"bin/plugin\"", "\"/usr/../bin/sh\"")).contains(".."));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn command_saindo_da_pasta_por_link_simbolico_e_recusado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fora = tmp.path().join("fora.sh");
+        std::fs::write(&fora, "#!/bin/sh\n").unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &VALIDO.replace("bin/plugin", "bin/link"));
+        std::os::unix::fs::symlink(&fora, dir.join("bin/link")).unwrap();
+        assert!(load(&dir, &known).unwrap_err().contains("fora da pasta"));
+        // Link que fica dentro da pasta vale.
+        std::fs::remove_file(dir.join("bin/link")).unwrap();
+        std::os::unix::fs::symlink(dir.join("bin/plugin"), dir.join("bin/link")).unwrap();
+        assert!(load(&dir, &known).is_ok());
+    }
+
+    #[test]
+    fn command_absoluto_precisa_existir() {
+        assert!(erro(&VALIDO.replace("\"bin/plugin\"", "\"/nao/existe/plugin\"")).contains("não existe"));
+        let tmp = tempfile::tempdir().unwrap();
+        let programa = tmp.path().join("programa");
+        std::fs::write(&programa, "").unwrap();
+        let manifesto = VALIDO.replace("\"bin/plugin\"", &format!("{:?}", programa.display().to_string()));
+        let dir = plugin_dir(tmp.path(), "workflow", &manifesto);
+        assert_eq!(load(&dir, &known).unwrap().program, programa.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn command_vazio_e_recusado() {
+        assert!(erro(&VALIDO.replace("[\"bin/plugin\", \"--modo\", \"stdio\"]", "[]")).contains("command"));
+    }
+
+    #[test]
+    fn escopo_desconhecido_e_recusado() {
+        assert!(erro(&VALIDO.replace("\"events:read\"", "\"tudo:root\"")).contains("tudo:root"));
+    }
+
+    #[test]
+    fn descricao_longa_e_recusada() {
+        let longa = "x".repeat(301);
+        assert!(erro(&VALIDO.replace("Move as tarefas pelo quadro.", &longa)).contains("description"));
+    }
+
+    #[test]
+    fn manifesto_grande_demais_e_recusado() {
+        let grande = format!("{VALIDO}\n# {}\n", "x".repeat(MAX_MANIFEST_BYTES as usize));
+        assert!(erro(&grande).contains("limite"));
+    }
+
+    #[test]
+    fn esquema_com_campo_secreto_e_recusado() {
+        for campo in [
+            r#"{"key": "token", "label": "Token", "type": "text", "secret": true}"#,
+            r#"{"key": "token", "label": "Token", "type": "password"}"#,
+        ] {
+            let err = SettingsSchema::parse(&format!(r#"{{"fields": [{campo}]}}"#)).unwrap_err();
+            assert!(err.contains("secreto"), "{err}");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", VALIDO);
+        std::fs::write(dir.join("settings.schema.json"), r#"{"fields": [{"key": "k", "label": "K", "type": "text", "secret": true}]}"#).unwrap();
+        assert!(load(&dir, &known).unwrap_err().contains("secreto"));
+    }
+
+    #[test]
+    fn esquema_grande_demais_ou_fora_da_pasta_e_recusado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", VALIDO);
+        std::fs::write(dir.join("settings.schema.json"), " ".repeat(MAX_SCHEMA_BYTES as usize + 1)).unwrap();
+        assert!(load(&dir, &known).unwrap_err().contains("limite"));
+        assert!(erro(&VALIDO.replace("settings.schema.json", "../x.json")).contains(".."));
+    }
+
+    #[test]
+    fn esquema_confere_tipos_opcoes_e_padroes() {
+        let erro = |s: &str| SettingsSchema::parse(s).unwrap_err();
+        assert!(erro(r#"{"fields": [{"key": "a", "label": "A", "type": "select"}]}"#).contains("opções"));
+        assert!(erro(r#"{"fields": [{"key": "a", "label": "A", "type": "text", "options": [{"value": "x", "label": "X"}]}]}"#).contains("select"));
+        assert!(erro(r#"{"fields": [{"key": "a", "label": "A", "type": "number", "default": "3"}]}"#).contains("default"));
+        assert!(erro(r#"{"fields": [{"key": "a", "label": "A", "type": "text"}, {"key": "a", "label": "B", "type": "text"}]}"#).contains("repete"));
+        assert!(erro(r#"{"fields": [{"key": "A", "label": "A", "type": "text"}]}"#).contains("chave"));
+        assert!(erro(r#"{"fields": [{"key": "a", "label": "A", "type": "json"}]}"#).contains("inválido"));
+        assert!(erro(r#"{"fields": [], "extra": 1}"#).contains("extra"));
+    }
+
+    #[test]
+    fn valores_sao_conferidos_contra_o_esquema() {
+        let schema = SettingsSchema::parse(ESQUEMA).unwrap();
+        let obj = |v: Value| v.as_object().unwrap().clone();
+        let ok = schema.validate_values(&obj(json!({ "limit": 5, "dry": true }))).unwrap();
+        assert_eq!(Value::Object(ok), json!({ "board": "a", "limit": 5, "dry": true }));
+        assert!(schema.validate_values(&obj(json!({ "board": "z" }))).unwrap_err().contains("opções"));
+        assert!(schema.validate_values(&obj(json!({ "limit": "5" }))).unwrap_err().contains("tipo"));
+        assert!(schema.validate_values(&obj(json!({ "outra": 1 }))).unwrap_err().contains("desconhecida"));
+        let longo = "x".repeat(MAX_TEXT_VALUE + 1);
+        assert!(schema.validate_values(&obj(json!({ "prefix": longo }))).is_err());
+    }
+
+    #[test]
+    fn erro_do_toml_vem_cortado_e_sem_controle() {
+        let err = erro(&format!("id = \"workflow\"\nname = \"\u{1b}[31m{}", "x".repeat(2000)));
+        assert!(err.chars().count() <= MAX_ERROR + 1);
+        assert!(!err.contains('\u{1b}'));
+    }
+}

@@ -36,6 +36,7 @@ export const SETTINGS_SECTIONS = [
   "tasks",
   "accounts",
   "integrations",
+  "plugins",
   "maintenance",
   "system",
 ] as const;
@@ -44,7 +45,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const SECTION_GROUPS: readonly { id: string; sections: readonly SettingsSection[] }[] = [
   { id: "app", sections: ["general", "appearance", "sidebar", "shortcuts", "notifications"] },
   { id: "work", sections: ["tasks", "accounts"] },
-  { id: "daemon", sections: ["integrations", "maintenance", "system"] },
+  { id: "daemon", sections: ["integrations", "plugins", "maintenance", "system"] },
 ];
 
 type Options = (t: TFunction) => readonly (readonly [string, string])[];
@@ -246,6 +247,8 @@ export const SETTINGS: readonly SettingDef[] = [
   },
   { id: "integrations", kind: "panel", section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
   { id: "codeIndex", kind: "panel", section: "integrations", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
+
+  { id: "plugins", kind: "panel", section: "plugins", label: "plugins.title", description: "plugins.description" },
 
   { id: "maintenance", kind: "panel", section: "maintenance", label: "settings.tab.maintenance", description: "maintenance.description" },
 

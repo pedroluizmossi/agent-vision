@@ -7,7 +7,7 @@ cliente.
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
 - As seções ficam na barra lateral, em três grupos: **App** (Geral, Aparência, Lateral, Atalhos,
-  Notificações), **Trabalho** (Tarefas, Contas) e **Daemon** (Integrações, Manutenção, Sistema).
+  Notificações), **Trabalho** (Tarefas, Contas) e **Daemon** (Integrações, Plugins, Manutenção, Sistema).
 - Uma opção diferente do padrão mostra o botão de restaurar (↺) na própria linha;
   **Restaurar padrões da seção** volta todas as da seção aberta aos valores desta página. O idioma fica
   de fora, e nenhum dos dois mexe nas opções do daemon.
@@ -129,6 +129,11 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 | GitHub e Azure DevOps **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
 | code-index **(daemon)** | | | ver [code-index](../guias/integracoes/code-index.md) |
 
+## Plugins
+
+Sem preferências do app: a lista dos plugins da pasta do daemon, com o estado de cada um, a aprovação das
+permissões ao ligar, o formulário de configurações de cada plugin e os logs. Ver [Plugins](../guias/plugins.md).
+
 ## Manutenção
 
 Sem preferências: ações sobre o banco do daemon (apagar tarefas antigas, exportar e importar presets,
@@ -140,7 +145,8 @@ Só leitura (`GET /api/system`): como está rodando o daemon. Os valores vêm do
 subiu (ver [Ambiente](ambiente.md)).
 
 - **Daemon**: estado, endereço, versão, processo (executável e PID), início, tarefas ativas, memória e
-  CPU, tamanho do banco, clientes conectados, atualizações perdidas, caminho do banco e das worktrees.
+  CPU, tamanho do banco, clientes conectados, atualizações perdidas, caminho do banco, das worktrees e
+  dos plugins.
 - **Orquestração entre agents**: servidor MCP, níveis de subtarefas, subtarefas simultâneas, teto de
   custo por árvore, teto de gasto diário (com o gasto das últimas 24 h), editor do **Abrir no editor**,
   limpeza automática (`AV_PRUNE_DAYS`), espera antes de uma tentativa automática, tarefas ao mesmo tempo
