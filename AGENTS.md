@@ -132,6 +132,14 @@ não pode ser quebrado.
   dependências e vulnerabilidades (cache de 5 min; projeto local dos dependentes e distância do HEAD
   calculados a cada pedido), e o `CodeIndex` repassa as ferramentas do MCP do code-index para o
   `mcp.rs`. O conteúdo do índice não é confiável: só campos conhecidos, com tamanho limitado.
+- `plugins/` + `routes/plugins.rs`: plugins (decisão 0011, fase D1: **só lê manifestos e guarda estado; nada
+  executa um plugin**). `manifest.rs` lê o `plugin.toml` como conteúdo não confiável (`deny_unknown_fields`,
+  tetos, `command` resolvido dentro da pasta, escopos conferidos por uma função recebida, esquema de
+  configurações fechado e sem campo secreto); `registry.rs` varre `AV_PLUGINS_DIR` ou `plugins` ao lado do
+  banco (sem seguir links), calcula o estado (`invalid`, `disabled`, `needs_approval`, `enabled`) contra a
+  aprovação guardada em `settings` (`plugin:<id>`) e cria `<plugin>/data` (0700) ao ligar. O hospedeiro
+  pergunta por `Registry::approved`/`approved_plugin`. A lista provisória de escopos (`plugins::KNOWN_SCOPES`)
+  dá lugar a `crate::scopes` na integração. Rotas `/api/plugins*`, só com o token mestre.
 - `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
   `/api/projects/{id}/integrations` e `/work-items`. `GET /api/system/tools` usa `Integrations::check`
   (versão, conta e extensão do `az`, rodando as CLIs).
@@ -266,6 +274,9 @@ IDs aceitam prefixo.
   lista do projeto em `hooks/use-project-work-items.ts`; as tarefas de um
   item vêm de `GET /api/tasks?source=&source_ids=` (`useSourceTasks`), que o `upsertTask` mantém ao vivo. Delegar a
   partir da janela manda `runCommand("delegate", { kind: "work-item", ... })` (`applyWorkItem` no formulário).
+- Plugins: `components/settings/PluginsPanel.tsx` (seção Plugins das Configurações, grupo Daemon: lista,
+  diálogo de aprovação, formulário gerado do esquema e logs) e hooks em `lib/plugins.ts`. O barramento não
+  avisa mudança na pasta: as mutações e o botão Recarregar releem a lista.
 - Comunicação entre agents: hooks em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore
   de tarefas muda e ao reindexar sessões) e a aba em `components/CommsPanel.tsx`.
 
@@ -323,7 +334,7 @@ Um agent novo passa por todas as camadas:
   - `services(id, project_id, name NOCASE, data)`: configurações da janela Serviços (`ServiceConfig` em
     JSON), nome único por projeto; `delete_project` apaga as do projeto.
   - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps;
-    `webhook`; `code_index`).
+    `webhook`; `code_index`; `plugin:<id>`, aprovação e configuração de cada plugin).
   - `session_files(agent, id, ...)`, `session_usage(agent, id, hour, model, ...)` e
     `session_tools(agent, id, hour, tool, calls)`: índice das sessões locais das CLIs (`session_stats.rs`);
     dá para apagar as três, o indexador refaz (o `open` apaga as duas primeiras quando cria `session_tools`).

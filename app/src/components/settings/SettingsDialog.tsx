@@ -7,6 +7,7 @@ import {
   PaletteIcon,
   PanelLeftIcon,
   PlugIcon,
+  PuzzleIcon,
   RotateCcwIcon,
   SearchIcon,
   ServerIcon,
@@ -62,6 +63,7 @@ const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; 
   tasks: ListTodoIcon,
   accounts: UsersIcon,
   integrations: PlugIcon,
+  plugins: PuzzleIcon,
   maintenance: WrenchIcon,
   system: ServerIcon,
 };
