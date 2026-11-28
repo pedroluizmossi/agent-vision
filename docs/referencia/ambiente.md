@@ -54,7 +54,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | `AV_CLAUDE_HOMES` | vazio | Pastas das contas do Claude Code, separadas por `:`, além da principal (`CLAUDE_CONFIG_DIR` ou `~/.claude`, a que as tarefas usam). Sem a variável, o daemon acha `~/.claude` e `~/.claude-*` que têm a pasta `projects`. | sim |
 | `AV_SESSION_SCAN_SECS` | `60` | Intervalo da indexação das sessões locais, em segundos; `0` desliga. | sim |
 | `AV_SESSION_WATCH_SECS` | `3` | Intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga. | sim |
-| `AV_LIVE_NARRATION_URL` | `http://127.0.0.1:8090/v1` | Endereço padrão da API compatível com OpenAI para a narração. O daemon aceita HTTP em loopback. A configuração salva no app tem precedência. | sim |
+| `AV_LIVE_NARRATION_URL` | `http://127.0.0.1:8090/v1` | Endereço padrão da API compatível com OpenAI para a narração. O daemon aceita `http://` em loopback ou `https://`. A configuração salva no app tem precedência. | sim |
 | `AV_LIVE_NARRATION_MODEL` | `spark-x2.6-4b` | ID padrão do modelo de narração. A configuração salva no app tem precedência. | sim |
 
 ### Conexões

@@ -5,7 +5,7 @@ tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebS
 
 ## Narração
 
-O narrador usa o Spark do llama-swap para destacar novidades de tarefas, chats e sessões
+O narrador usa um modelo pequeno (por padrão o Spark do llama-swap) para destacar novidades de tarefas, chats e sessões
 locais do Claude Code, Codex e Oh My Pi enquanto o mural está aberto. Nas sessões locais, ele
 acompanha o que as CLIs acrescentam ao histórico após a abertura do mural. As sessões novas
 são descobertas na próxima varredura do indexador. As falas são frases resumidas; o resultado
@@ -27,9 +27,28 @@ O padrão é **Texto**, em lotes de até uma fala a cada 15 segundos quando houv
 narração, escolher **Texto e voz** ou mudar o intervalo. No modo **Texto e voz**, o
 texto continua visível e a voz usa a síntese do sistema quando disponível. Na mesma seção de
 configurações, **Modelo e prompt da narração** permite editar o modelo,
-o endereço HTTP local, a temperatura, o limite de tokens, o tempo limite e o prompt. **Testar
+o endereço da API, a chave, a temperatura, o limite de tokens, o tempo limite e o prompt. **Testar
 narração** usa uma mensagem de exemplo sem salvar. **Carregar padrões** preenche os valores
 iniciais. Depois de salvar, os ajustes valem para o próximo lote.
+
+### Provedor do modelo
+
+O endereço é o de uma API compatível com OpenAI (`/chat/completions` com `response_format`
+`json_schema`). Pode ser local, em `http://` só em loopback, ou externa, só em `https://`. O campo
+**Provedor** preenche endereço, modelo e chave de uma vez, e tudo continua editável:
+
+- **Local (llama-swap)**: os padrões do daemon (`AV_LIVE_NARRATION_URL` e `AV_LIVE_NARRATION_MODEL`).
+- **OpenCode Go (Beam Free)**: `https://opencode.ai/inference/go/openai/v1`, modelo `beam-free` e a
+  chave na variável `OPENCODE_API_KEY` do daemon. Troque o modelo por outro do plano (como
+  `deepseek-v4.1-flash`) quando quiser.
+
+A **Chave da API** é só uma referência: o nome de uma variável do ambiente do daemon ou um comando que
+imprime a chave, como nas [conexões](../../conceitos/seguranca.md#conexões-e-skills). O valor vai só no
+cabeçalho `Authorization` e nunca é salvo. Cada janela do mural manda à API externa um
+`x-opencode-session` próprio, e cada lote é uma chamada nova, sem o histórico das falas anteriores.
+
+Com uma API externa, os eventos do lote (mensagens, saídas de ferramentas e erros, até 520 caracteres
+cada) saem da máquina e cada chamada conta no limite ou no custo do provedor.
 
 ## Cartões
 

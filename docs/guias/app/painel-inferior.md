@@ -21,9 +21,10 @@ em abas, abaixo de qualquer tela.
   `?chat=all`). **Virar tarefa** (`POST /api/tasks/{id}/promote`) a põe no quadro; **Chats recentes**
   reabre uma conversa. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e na lista).
   Já na primeira mensagem dá para anexar arquivos, citar arquivos do projeto com **@**, escolher modelo
-  e esforço (**Opções**) e usar **↑** para trazer pedidos dos chats recentes. Depois, o campo da conversa é o mesmo da tela da tarefa
-  (fila, arquivos, opções do turno; ver [Tela da tarefa](tarefa.md#campo-da-conversa)), e o rascunho
-  também: o que você começou a escrever num lugar continua no outro.
+  e esforço (botão ao lado de **Enviar**) e usar **↑** para trazer pedidos dos chats recentes. Depois, o
+  campo da conversa é o mesmo da tela da tarefa (fila, arquivos, modelo e esforço; ver
+  [Tela da tarefa](tarefa.md#campo-da-conversa)), e o rascunho também: o que você começou a escrever num
+  lugar continua no outro.
 - **Terminal**: o seu `$SHELL` num PTY do daemon, na pasta da tarefa aberta ou de um projeto (ver
   [Shell solto](terminais.md#shell-solto)).
 - **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.

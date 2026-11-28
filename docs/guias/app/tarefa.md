@@ -33,9 +33,11 @@ outros agents. A escolha fica em `av.taskView`.
   como cartão com o nome.
 - **@** (ou o botão **Arquivo**) cita um arquivo do projeto, como no Delegar: escolha na lista e o campo
   ganha `@caminho`.
-- **Opções do turno** (com o agent parado): muda a **autonomia**, o **modelo** e o **esforço** da próxima
-  mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o modelo escolhido, como no
-  Delegar. Numa subtarefa, a autonomia não passa da de quem a delegou.
+- **Modelo e esforço** (com o agent parado): o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
+  Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo**, e os submenus, o **esforço** e
+  a **autonomia** da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
+  modelo escolhido, com o padrão dele marcado, como no Delegar; escolha diferente da tarefa deixa o botão
+  destacado. Numa subtarefa, a autonomia não passa da de quem a delegou.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos.
 - Se o envio for recusado (teto de custo, worktree encerrada), o texto continua no campo.

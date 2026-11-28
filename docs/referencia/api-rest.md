@@ -510,6 +510,6 @@ Plugin que não existe responde `404` com `code` `plugin_not_found`.
 | ------ | ---- | --------- |
 | GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed` e `resync`. Ver [WebSocket](websocket.md). |
 | GET | `/api/live/narration` | WebSocket do narrador do mural. Só o token mestre. Ver [Narração ao vivo](websocket.md#narração-ao-vivo). |
-| GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt}`. Só o token mestre. |
+| GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt, credential?}`; `base_url` é `http://` em loopback ou `https://`, e `credential` é a referência `{from: "env", var}` ou `{from: "command", command}`, nunca o valor. Só o token mestre. |
 | POST | `/api/live/narration/test` | Testa `{settings, language?}` com uma mensagem de exemplo e retorna `{text, elapsed_ms}`. Só o token mestre. |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |

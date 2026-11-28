@@ -1,10 +1,21 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { FileTextIcon, PaperclipIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldLabel } from "@ui-sdk/react/field";
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import {
+  Menu,
+  MenuContent,
+  MenuGroupLabel,
+  MenuItem,
+  MenuItemIndicator,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuSub,
+  MenuSubContent,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "@ui-sdk/react/menu";
 import type { AgentKind, Attachment, Autonomy } from "@/api";
 import { attachableFiles, isImage, useObjectUrl } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
@@ -209,9 +220,11 @@ export interface TurnBase {
 }
 
 /**
- * Autonomia, modelo e esforço do próximo envio. Os níveis de esforço seguem o modelo escolhido.
- * `agent` nulo (ainda não se sabe qual) deixa o botão desligado; `onOpen` avisa quando o usuário abre,
- * para quem só carrega o agent sob demanda.
+ * Modelo, esforço e autonomia do próximo envio, como nos apps de chat (Claude, ChatGPT, Gemini): um
+ * botão ao lado do enviar mostra o que vale ("Sonnet 5.5 · Alto") e abre um menu com os modelos e os
+ * submenus de esforço e autonomia. Os níveis de esforço seguem o modelo escolhido e o padrão de cada
+ * um vem marcado. Escolha diferente da tarefa deixa o botão destacado. `agent` nulo (ainda não se sabe
+ * qual) desliga o botão; `onOpen` avisa quando o usuário abre, para quem só carrega o agent sob demanda.
  */
 export function TurnOptionsButton({ agent, base, options, setOptions, showAutonomy = true, onOpen }: {
   agent: AgentKind | null;
@@ -223,90 +236,107 @@ export function TurnOptionsButton({ agent, base, options, setOptions, showAutono
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  // O catálogo abre a CLI: só quando o usuário abre as opções.
+  // O catálogo abre a CLI: só quando o usuário abre o menu (depois fica no cache e dá nome ao botão).
   const models = useModels(agent ?? "claude_code", open && agent != null);
+  const known = agent ? (models.data ?? []) : [];
   const changed = Object.keys(changedOptions(base, options)).length > 0;
   const autonomy = options.autonomy ?? base.autonomy;
   const model = options.model ?? base.model ?? "";
   const effort = options.effort ?? base.effort ?? "";
-  const known = models.data ?? [];
-  const modelItems = [
-    { value: "", label: t("delegate.defaultModel") },
-    ...known.map((m) => ({ value: m.id, label: m.name })),
-    ...(model && !known.some((m) => m.id === model) ? [{ value: model, label: model }] : []),
-  ];
-  const target = model ? known.find((m) => m.id === model) : known.find((m) => m.default);
+  const defaultModel = known.find((m) => m.default);
+  const target = model ? known.find((m) => m.id === model) : defaultModel;
   const effortLabel = (id: string) => t(`delegate.effort.${id}`, { defaultValue: id });
   const defaultEffort = target?.default_effort ?? null;
-  const effortItems = [
-    { value: "", label: defaultEffort ? t("delegate.defaultEffortNamed", { name: effortLabel(defaultEffort) }) : t("delegate.defaultEffort") },
-    ...effortChoices(known, model, effort).map((id) => ({ value: id, label: effortLabel(id) })),
-  ];
+  const efforts = effortChoices(known, model, effort);
+  const modelName = model ? (known.find((m) => m.id === model)?.name ?? model) : (defaultModel?.name ?? t("task.composer.defaultModelShort"));
+  const summary = effort ? `${modelName} · ${effortLabel(effort)}` : modelName;
   const chooseModel = (next: string) => {
     // O esforço só fica se o novo modelo também o aceitar.
     const keep = effort === "" || effortChoices(known, next, "").includes(effort);
     setOptions({ ...options, model: next, ...(keep ? {} : { effort: "" }) });
   };
-  const label = t(changed ? "task.composer.optionsChanged" : "task.composer.options");
+  const modelItems = [
+    { value: "", label: defaultModel ? t("delegate.defaultModelNamed", { name: defaultModel.name }) : t("delegate.defaultModel") },
+    ...known.map((m) => ({ value: m.id, label: m.name })),
+    ...(model && !known.some((m) => m.id === model) ? [{ value: model, label: model }] : []),
+  ];
+  const effortItems = [
+    { value: "", label: defaultEffort ? t("delegate.defaultEffortNamed", { name: effortLabel(defaultEffort) }) : t("delegate.defaultEffort") },
+    ...efforts.map((id) => ({ value: id, label: effortLabel(id) })),
+  ];
+
   return (
-    <Popover
+    <Menu
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
         if (next) onOpen?.();
       }}
     >
-      <PopoverTrigger
+      <MenuTrigger
         render={<Button />}
-        aria-label={label}
-        title={label}
-        className={cx(changed && "border-primary text-primary")}
+        disabled={agent == null}
+        aria-label={t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
+        title={t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
+        className={cx("max-w-56 gap-1 text-xs", changed && "border-primary text-primary")}
       >
-        <SlidersHorizontalIcon aria-hidden />
-      </PopoverTrigger>
-      <PopoverContent className="flex w-72 flex-col gap-3">
-        <PopoverTitle className="text-sm font-medium">{t("task.composer.options")}</PopoverTitle>
-        <p className="text-muted-fg text-xs">{t("task.composer.optionsHint")}</p>
+        <span className="min-w-0 truncate">{summary}</span>
+        <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
+      </MenuTrigger>
+      <MenuContent className="min-w-64">
+        <MenuRadioGroup value={model} onValueChange={(value) => typeof value === "string" && chooseModel(value)}>
+          <MenuGroupLabel className="text-muted-fg text-xs">{t("delegate.model")}</MenuGroupLabel>
+          {modelItems.map((item) => (
+            <MenuRadioItem key={item.value || "default"} value={item.value}>
+              <MenuItemIndicator />
+              {item.label}
+            </MenuRadioItem>
+          ))}
+          {models.isFetching && !known.length && (
+            <MenuItem disabled value="loading">{t("delegate.loadingModels")}</MenuItem>
+          )}
+        </MenuRadioGroup>
+        <MenuSeparator />
+        <MenuSub>
+          <MenuSubTrigger>
+            <span className="flex-1">{t("delegate.effort")}</span>
+            <span className="text-muted-fg text-xs">{effort ? effortLabel(effort) : t("task.composer.defaultModelShort")}</span>
+            <ChevronRightIcon aria-hidden className="size-3.5" />
+          </MenuSubTrigger>
+          <MenuSubContent className="min-w-52">
+            <MenuRadioGroup value={effort} onValueChange={(value) => typeof value === "string" && setOptions({ ...options, effort: value })}>
+              {effortItems.map((item) => (
+                <MenuRadioItem key={item.value || "default"} value={item.value}>
+                  <MenuItemIndicator />
+                  {item.label}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuSubContent>
+        </MenuSub>
         {showAutonomy && (
-          <OptionSelect
-            label={t("delegate.autonomy")}
-            value={autonomy}
-            items={AUTONOMIES.map((a) => ({ value: a, label: t(`delegate.autonomy.${a}`) }))}
-            onChange={(value) => setOptions({ ...options, autonomy: value as Autonomy })}
-          />
+          <MenuSub>
+            <MenuSubTrigger>
+              <span className="flex-1">{t("delegate.autonomy")}</span>
+              <span className="text-muted-fg text-xs">{t(`delegate.autonomy.${autonomy}`)}</span>
+              <ChevronRightIcon aria-hidden className="size-3.5" />
+            </MenuSubTrigger>
+            <MenuSubContent className="min-w-52">
+              <MenuRadioGroup value={autonomy} onValueChange={(value) => typeof value === "string" && setOptions({ ...options, autonomy: value as Autonomy })}>
+                {AUTONOMIES.map((a) => (
+                  <MenuRadioItem key={a} value={a}>
+                    <MenuItemIndicator />
+                    {t(`delegate.autonomy.${a}`)}
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuSubContent>
+          </MenuSub>
         )}
-        <OptionSelect label={t("delegate.model")} value={model} items={modelItems} onChange={chooseModel} disabled={agent == null} />
-        <OptionSelect
-          label={t("delegate.effort")}
-          value={effort}
-          items={effortItems}
-          onChange={(value) => setOptions({ ...options, effort: value })}
-          disabled={agent == null}
-        />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function OptionSelect({ label, value, items, onChange, disabled }: {
-  label: string;
-  value: string;
-  items: { value: string; label: string }[];
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Field disabled={disabled}>
-      <FieldLabel>{label}</FieldLabel>
-      <Select value={value} onValueChange={(next) => typeof next === "string" && onChange(next)} items={items}>
-        <SelectTrigger aria-label={label} className="justify-between">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    </Field>
+        <MenuSeparator />
+        <p className="text-muted-fg px-2 py-1 text-xs">{t("task.composer.optionsHint")}</p>
+      </MenuContent>
+    </Menu>
   );
 }
 

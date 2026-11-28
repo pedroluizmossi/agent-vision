@@ -62,7 +62,7 @@ test("a configuração do narrador permite testar um rascunho, salvar e carregar
   fireEvent.change(temperature, { target: { value: "0.25" } });
   fireEvent.click(screen.getByRole("button", { name: "Testar narração" }));
   expect(await screen.findByText("Fala de teste.")).toBeTruthy();
-  const next = { ...narrationDefaults, prompt: "Dê prioridade a bloqueios.", temperature: 0.25 };
+  const next = { ...narrationDefaults, prompt: "Dê prioridade a bloqueios.", temperature: 0.25, credential: null };
   expect(preview).toHaveBeenCalledWith(next, "pt-BR");
   expect(save).not.toHaveBeenCalled();
 
@@ -72,6 +72,39 @@ test("a configuração do narrador permite testar um rascunho, salvar e carregar
   fireEvent.click(screen.getByRole("button", { name: "Carregar padrões" }));
   expect(prompt.value).toBe(narrationDefaults.prompt);
   expect(save).toHaveBeenCalledTimes(1);
+});
+
+test("o narrador pode usar o OpenCode Go com a chave por referência e voltar ao llama-swap local", async () => {
+  setupDaemon();
+  const save = vi.spyOn(api, "saveLiveNarrationSettings").mockImplementation(async (settings) => ({ settings, defaults: narrationDefaults }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  const address = await screen.findByRole("textbox", { name: "Endereço da API" }) as HTMLInputElement;
+  const model = screen.getByRole("textbox", { name: "ID do modelo" }) as HTMLInputElement;
+  fireEvent.click(screen.getByRole("combobox", { name: "Provedor" }));
+  fireEvent.click(await screen.findByRole("option", { name: "OpenCode Go (Beam Free)" }));
+  expect(address.value).toBe("https://opencode.ai/inference/go/openai/v1");
+  expect(model.value).toBe("beam-free");
+  const variable = screen.getByRole("textbox", { name: "Variável de ambiente do daemon" }) as HTMLInputElement;
+  expect(variable.value).toBe("OPENCODE_API_KEY");
+
+  fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da narração" }));
+  expect(await screen.findByText("Configuração da narração salva.")).toBeTruthy();
+  expect(save).toHaveBeenLastCalledWith({
+    ...narrationDefaults,
+    base_url: "https://opencode.ai/inference/go/openai/v1",
+    model: "beam-free",
+    credential: { from: "env", var: "OPENCODE_API_KEY" },
+  });
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Provedor" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Local (llama-swap)" }));
+  expect(address.value).toBe(narrationDefaults.base_url);
+  expect(model.value).toBe(narrationDefaults.model);
+  expect(screen.queryByRole("textbox", { name: "Variável de ambiente do daemon" })).toBeNull();
 });
 
 test("preferências são editáveis pelo agent, gravadas na hora e viram padrões de delegação após reabrir o app", async () => {

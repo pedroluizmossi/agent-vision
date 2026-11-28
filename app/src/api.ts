@@ -654,11 +654,22 @@ export interface LiveNarrationSettings {
   max_tokens: number;
   timeout_secs: number;
   prompt: string;
+  /** De onde vem a chave da API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
+  credential?: CredentialSource | { from: "stored" } | null;
 }
 
 export interface LiveNarrationConfiguration {
   settings: LiveNarrationSettings;
   defaults: LiveNarrationSettings;
+  /** A chave salva no daemon (só o host a que ela pertence). */
+  key?: { host: string } | null;
+}
+
+export interface LiveNarrationModel {
+  id: string;
+  name?: string;
+  /** Quando a API informa se o modelo segue um esquema JSON. */
+  structured_output?: boolean;
 }
 
 export type CodeIndexOrigin = "settings" | "env" | "file";
@@ -1175,6 +1186,11 @@ export const api = {
   uploadPendingAttachment,
   attachmentBlob,
   wsUrl: () => `${wsBase()}/ws`,
+  saveLiveNarrationKey: (key: string, baseUrl: string) =>
+    request<{ host: string }>("/live/narration/key", { method: "PUT", body: JSON.stringify({ key, base_url: baseUrl }) }),
+  deleteLiveNarrationKey: () => request<void>("/live/narration/key", { method: "DELETE" }),
+  liveNarrationModels: (settings: LiveNarrationSettings) =>
+    request<{ models: LiveNarrationModel[] }>("/live/narration/models", { method: "POST", body: JSON.stringify({ settings }) }),
   liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>
     `${wsBase()}/live/narration?interval_secs=${interval}&language=${language}`,
   taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),

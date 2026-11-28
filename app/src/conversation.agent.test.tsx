@@ -209,22 +209,23 @@ test("cada resposta tem o botão de copiar", async () => {
   expect(screen.getAllByRole("button", { name: "Copiar resposta" }).length).toBeGreaterThan(0);
 });
 
-test("as opções do turno mandam o esforço que o modelo escolhido aceita", async () => {
+test("o botão do modelo mostra o que vale e o menu escolhe modelo e esforço para a próxima mensagem", async () => {
   vi.spyOn(api, "models").mockResolvedValue([
     { id: "sonnet", name: "Sonnet", description: null, provider: null, default: true, efforts: ["low", "high"], default_effort: "low" },
     { id: "opus", name: "Opus", description: null, provider: null, default: false, efforts: ["low", "high", "max"], default_effort: "high" },
   ]);
   renderTask(base);
   await screen.findByText("Há um arquivo.", { selector: "p" });
-  fireEvent.click(screen.getByRole("button", { name: "Opções do turno" }));
-  await screen.findByRole("combobox", { name: "Esforço" });
-  const chosen = await agent.act({
-    steps: [
-      { ref: "Modelo", action: "setValue", args: ["opus"] },
-      { ref: "Esforço", action: "setValue", args: ["max"] },
-    ],
-  });
-  expect(chosen.ok, chosen.error?.message).toBe(true);
+  // Sem catálogo ainda, o botão diz só "Padrão".
+  fireEvent.click(screen.getByRole("button", { name: "Modelo e esforço: Padrão" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Opus" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Esforço/ }));
+  // Os níveis seguem o modelo escolhido, com o padrão dele marcado.
+  expect(await screen.findByRole("menuitemradio", { name: "Padrão do agent (Alto)" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Máximo" }));
+  expect(await screen.findByRole("button", { name: "Modelo e esforço (alterados): Opus · Máximo" })).toBeTruthy();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
   const result = await agent.act({
     steps: [
