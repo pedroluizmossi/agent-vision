@@ -8,6 +8,7 @@ import { IntegrationsSettings } from "@/components/IntegrationsSettings";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { WebhookSettings } from "@/components/WebhookSettings";
+import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { cx } from "@/lib/cx";
@@ -81,6 +82,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   claudeAccounts: () => <ClaudeAccountsSettings />,
   integrations: () => <IntegrationsPanel />,
   codeIndex: () => <CodeIndexSettings />,
+  apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
   maintenance: () => <MaintenancePanel />,
   system: () => <SystemPanel active />,

@@ -5,6 +5,9 @@ import {
   DEFAULT_WORK_ITEMS_VIEW,
   groupWorkItems,
   isDelegateWorkItem,
+  onWorkItemSelected,
+  peekPendingWorkItem,
+  selectWorkItem,
   itemLabelFromUrl,
   orderColumns,
   otherSourceLinks,
@@ -160,4 +163,22 @@ test("acha os links de origem que não são do item vinculado", () => {
   expect(otherSourceLinks(prompt, null)).toHaveLength(2);
   expect(itemLabelFromUrl("https://dev.azure.com/o/P/_workitems/edit/183022")).toBe("#183022");
   expect(itemLabelFromUrl("https://github.com/d/r/issues/12")).toBe("#12");
+});
+
+test("a escolha feita com a janela fechada sobrevive a um render descartado e é entregue uma vez", () => {
+  const selection = { projectId: "p1", provider: "azure_devops" as const, id: "346" };
+  selectWorkItem(selection);
+  // O valor inicial do estado pode ser calculado mais de uma vez antes de a janela montar.
+  expect(peekPendingWorkItem()).toEqual(selection);
+  expect(peekPendingWorkItem()).toEqual(selection);
+
+  const seen: string[] = [];
+  const stop = onWorkItemSelected((s) => seen.push(s.id));
+  expect(seen).toEqual(["346"]);
+  expect(peekPendingWorkItem()).toBeNull();
+
+  selectWorkItem({ ...selection, id: "347" });
+  expect(seen).toEqual(["346", "347"]);
+  expect(peekPendingWorkItem()).toBeNull();
+  stop();
 });

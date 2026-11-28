@@ -34,7 +34,7 @@ import { toolWindows } from "@/lib/tool-windows";
 import {
   groupWorkItems,
   onWorkItemSelected,
-  takePendingWorkItem,
+  peekPendingWorkItem,
   useWorkItemsView,
   type SourceTasksSummary,
 } from "@/lib/work-items";
@@ -71,8 +71,9 @@ export function WorkItemsPanel() {
   const { sources, source, provider, filters, ready, items, list, summaries } = useProjectWorkItems(projectId, view, q);
   const refresh = useRefreshWorkItems();
 
-  // O board ao lado do quadro abre um item aqui; fechada, a janela lê a escolha ao montar.
-  const [selected, setSelected] = useState<string | null>(() => takePendingWorkItem()?.id ?? null);
+  // O board ao lado do quadro abre um item aqui; fechada, a janela lê a escolha ao montar (só olha no
+  // render, que pode ser refeito; consome no efeito).
+  const [selected, setSelected] = useState<string | null>(() => peekPendingWorkItem()?.id ?? null);
   useEffect(() => onWorkItemSelected((selection) => setSelected(selection.id)), []);
   const qc = useQueryClient();
   const [delegating, setDelegating] = useState<string | null>(null);

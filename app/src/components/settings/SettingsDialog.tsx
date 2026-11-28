@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   BellIcon,
   KeyboardIcon,
+  KeyRoundIcon,
   ListTodoIcon,
   PaletteIcon,
   PanelLeftIcon,
@@ -63,6 +64,7 @@ const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; 
   tasks: ListTodoIcon,
   accounts: UsersIcon,
   integrations: PlugIcon,
+  tokens: KeyRoundIcon,
   plugins: PuzzleIcon,
   maintenance: WrenchIcon,
   system: ServerIcon,
