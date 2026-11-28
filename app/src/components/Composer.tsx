@@ -8,7 +8,8 @@ import { api, isTerminal, type Attachment, type Task } from "@/api";
 import { useProjects, useUnqueueMessage } from "@/lib/daemon";
 import { projectOf } from "@/lib/usage";
 import { changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
-import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import { cx } from "@/lib/cx";
+import { AttachButton, AttachmentStrip, MESSAGE_FIELD, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 
 /**
  * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
@@ -132,7 +133,7 @@ export function Composer({
               onPaste={draft.onPaste}
               disabled={blocked}
               placeholder={placeholder}
-              className="max-h-48 min-h-10 w-full"
+              className={cx("max-h-48 min-h-10 w-full", MESSAGE_FIELD)}
             />
             {shownError && <FieldError match>{shownError}</FieldError>}
           </Field>

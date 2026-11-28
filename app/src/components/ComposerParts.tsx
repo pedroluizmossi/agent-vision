@@ -194,6 +194,13 @@ export function useHistoryKeys(history: string[], text: string, setText: (text: 
   };
 }
 
+/**
+ * Classe dos campos de mensagem: sem o contorno grosso de foco do tema (`outline` de 4px em
+ * `:focus-visible`, que num campo de texto aparece até no clique). A borda fina continua e muda de cor
+ * com o foco, junto com o cursor.
+ */
+export const MESSAGE_FIELD = "focus-visible:outline-none";
+
 /** Valores em vigor: os da tarefa, ou os do envio (preset, padrão) numa conversa nova. */
 export interface TurnBase {
   autonomy: Autonomy;

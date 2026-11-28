@@ -14,7 +14,7 @@ import { keys as queryKeys, useChats, useProjects, useSubmitTask, useTask } from
 import { changedOptions, type TurnOptions } from "@/lib/task-chat";
 import { projectOf } from "@/lib/usage";
 import { ChatView } from "./ChatView";
-import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, AttachmentStrip, MESSAGE_FIELD, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -259,7 +259,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
             onKeyDown={historyKeys.onKeyDown}
             onPaste={draft.onPaste}
             placeholder={t("help.placeholder")}
-            className="max-h-40 min-h-16 w-full"
+            className={`max-h-40 min-h-16 w-full ${MESSAGE_FIELD}`}
           />
           {(error ?? draft.error) && <FieldError match>{error ?? draft.error}</FieldError>}
         </Field>

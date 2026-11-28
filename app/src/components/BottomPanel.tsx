@@ -29,7 +29,7 @@ import { basename } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
 import { ChatView } from "./ChatView";
-import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, AttachmentStrip, MESSAGE_FIELD, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { projectOf } from "@/lib/usage";
 import type { TurnOptions } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
@@ -377,7 +377,7 @@ function NewChat({ tabId }: { tabId: string }) {
           onKeyDown={keys.onKeyDown}
           onPaste={draft.onPaste}
           placeholder={t("panel.chatPlaceholder")}
-          className="max-h-48 min-h-16 w-full"
+          className={`max-h-48 min-h-16 w-full ${MESSAGE_FIELD}`}
         />
         <FieldDescription>{t("panel.chatHint")}</FieldDescription>
         {shownError && <FieldError match>{shownError}</FieldError>}
