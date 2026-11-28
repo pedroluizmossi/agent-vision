@@ -23,7 +23,7 @@ struct Cli {
     addr: String,
 
     /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage,
-    /// templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, config
+    /// templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
     /// import, favorites).
     #[arg(long, global = true)]
     json: bool,
@@ -317,6 +317,14 @@ enum Command {
         id: String,
         /// Texto do comentário.
         text: Vec<String>,
+    },
+    /// Mostra os estados da issue ou work item de onde a tarefa saiu (o atual com `*`); com um
+    /// estado, muda o item para ele na origem.
+    SourceState {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+        /// Estado novo (um dos listados: `open`/`closed` no GitHub, o nome no Azure DevOps).
+        state: Option<String>,
     },
     /// Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
     Config {
@@ -929,6 +937,45 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 println!("comentário enviado: {}", reply["url"].as_str().unwrap_or("-"));
             }
         }
+        Command::SourceState { id, state } => {
+            let id = client.resolve(&id).await?;
+            let task = client.task(id).await?;
+            let Some(source) = task.spec.source.clone() else {
+                bail!("a tarefa {} não saiu de uma issue nem de um work item", render::short(id));
+            };
+            // As rotas são por projeto: o cadastrado que contém a pasta da tarefa (o mais específico).
+            let cwd = std::path::Path::new(&task.spec.cwd);
+            let project = client
+                .projects()
+                .await?
+                .into_iter()
+                .filter(|p| cwd.starts_with(&p.path))
+                .max_by_key(|p| p.path.len())
+                .ok_or_else(|| anyhow::anyhow!("a pasta da tarefa ({}) não está num projeto cadastrado", task.spec.cwd))?;
+            let provider = source.provider.as_str();
+            match state {
+                Some(state) => {
+                    let reply = client.set_work_item_state(project.id, provider, &source.id, &state).await?;
+                    if cli.json {
+                        print_json(&reply)?;
+                    } else {
+                        println!("estado de {} mudado para {state}", source.url);
+                    }
+                }
+                None => {
+                    let states = client.work_item_states(project.id, provider, &source.id).await?;
+                    if cli.json {
+                        print_json(&states)?;
+                    } else {
+                        for s in states {
+                            let mark = if s.current { "*" } else { " " };
+                            let label = if s.label == s.id { String::new() } else { format!("  ({})", s.label) };
+                            println!("{mark} {}{label}", s.id);
+                        }
+                    }
+                }
+            }
+        }
         Command::Config { action: ConfigAction::Export { output } } => {
             let bundle = serde_json::to_string_pretty(&client.config_export().await?)?;
             match output {
@@ -1368,6 +1415,11 @@ mod tests {
         let cli = parse(&["comment", "ab", "pronto", "para", "revisão"]).unwrap();
         assert!(matches!(cli.command, Command::Comment { ref text, .. } if text.len() == 3));
         assert!(matches!(parse(&["comment", "ab"]).unwrap().command, Command::Comment { ref text, .. } if text.is_empty()));
+        assert!(matches!(parse(&["source-state", "ab"]).unwrap().command, Command::SourceState { state: None, .. }));
+        assert!(matches!(
+            parse(&["source-state", "ab", "closed"]).unwrap().command,
+            Command::SourceState { state: Some(ref s), .. } if s == "closed"
+        ));
         assert!(matches!(
             parse(&["config", "export"]).unwrap().command,
             Command::Config { action: ConfigAction::Export { output: None } }

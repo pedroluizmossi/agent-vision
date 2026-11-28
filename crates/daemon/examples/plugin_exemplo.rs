@@ -10,6 +10,9 @@
 //!   `recusar_mudancas`, para testar o cursor).
 //! - `tools/list` e `tools/call`: `eco` (devolve o texto) e `contar_tarefas` (chama `GET /api/tasks/counts`
 //!   pela ponte, que pede o escopo `tasks:read`).
+//! - `work_items/*`: uma fonte de work items em memória (`EX-1` e `EX-2`), com busca pelo título,
+//!   comentários e os estados `todo`, `doing` e `done`. A descrição cita o projeto pedido: a fonte vale para
+//!   todo projeto cadastrado, e o plugin decide o que devolver para cada um.
 //! - `config_changed` e `shutdown`.
 //!
 //! Compile com `cargo build -p av-daemon --example plugin_exemplo` (o `cargo test` também compila) e
@@ -31,6 +34,26 @@ struct Plugin {
     pending: Mutex<HashMap<u64, Sender<Value>>>,
     next_id: AtomicU64,
     config: Mutex<Value>,
+    /// Os work items de exemplo (mudam com `work_items/comment` e `work_items/set_state`).
+    items: Mutex<Vec<Value>>,
+}
+
+/// Estados da fonte de exemplo: `(id, rótulo)`.
+const STATES: [(&str, &str); 3] = [("todo", "A fazer"), ("doing", "Fazendo"), ("done", "Feito")];
+
+fn sample_items() -> Vec<Value> {
+    ["Primeiro item de exemplo", "Segundo item de exemplo"]
+        .iter()
+        .enumerate()
+        .map(|(i, title)| {
+            let id = format!("EX-{}", i + 1);
+            json!({
+                "id": id, "title": title, "kind": "Tarefa", "state": "todo",
+                "url": format!("https://exemplo.invalid/itens/{id}"),
+                "labels": ["exemplo"], "assignees": [], "updated_at": "2026-11-28T12:00:00Z", "comments": [],
+            })
+        })
+        .collect()
 }
 
 impl Plugin {
@@ -69,7 +92,7 @@ impl Plugin {
             "initialize" => {
                 *self.config.lock().unwrap() = params["config"].clone();
                 self.log("info", &format!("iniciado: {} {}", params["plugin"]["id"], params["plugin"]["version"]));
-                Ok(json!({ "name": "plugin-exemplo", "implements": ["changes", "tools", "config_changed", "shutdown"] }))
+                Ok(json!({ "name": "plugin-exemplo", "implements": ["changes", "tools", "work_items", "config_changed", "shutdown"] }))
             }
             "changes" => {
                 if self.config.lock().unwrap()["recusar_mudancas"] == json!(true) {
@@ -115,6 +138,47 @@ impl Plugin {
                 };
                 Ok(json!({ "content": [{ "type": "text", "text": text }] }))
             }
+            "work_items/list" => {
+                let query = params["query"].as_str().unwrap_or_default().to_lowercase();
+                let items = self.items.lock().unwrap();
+                let found: Vec<&Value> =
+                    items.iter().filter(|i| i["title"].as_str().unwrap_or_default().to_lowercase().contains(&query)).collect();
+                Ok(json!({ "items": found }))
+            }
+            "work_items/get" => {
+                let items = self.items.lock().unwrap();
+                let item = items.iter().find(|i| i["id"] == params["id"]).map(|item| {
+                    let mut item = item.clone();
+                    item["body"] = json!(format!("Item de exemplo do projeto {}.", params["project"]["name"].as_str().unwrap_or("?")));
+                    item
+                });
+                Ok(json!({ "item": item }))
+            }
+            "work_items/comment" => {
+                let mut items = self.items.lock().unwrap();
+                let item = items.iter_mut().find(|i| i["id"] == params["id"]).ok_or((-32602, "item não encontrado".to_owned()))?;
+                item["comments"].as_array_mut().unwrap().push(json!({ "author": "exemplo", "body": params["body"] }));
+                Ok(json!({}))
+            }
+            "work_items/states" => {
+                let items = self.items.lock().unwrap();
+                let item = items.iter().find(|i| i["id"] == params["id"]).ok_or((-32602, "item não encontrado".to_owned()))?;
+                let states: Vec<Value> = STATES
+                    .iter()
+                    .map(|(id, label)| json!({ "id": id, "label": label, "current": item["state"] == *id }))
+                    .collect();
+                Ok(json!({ "states": states }))
+            }
+            "work_items/set_state" => {
+                let state = params["state"].as_str().unwrap_or_default();
+                if !STATES.iter().any(|(id, _)| *id == state) {
+                    return Err((-32602, format!("estado desconhecido: {state}")));
+                }
+                let mut items = self.items.lock().unwrap();
+                let item = items.iter_mut().find(|i| i["id"] == params["id"]).ok_or((-32602, "item não encontrado".to_owned()))?;
+                item["state"] = json!(state);
+                Ok(json!({}))
+            }
             _ => Err((-32601, format!("método desconhecido: {method}"))),
         }
     }
@@ -126,6 +190,7 @@ fn main() {
         pending: Mutex::new(HashMap::new()),
         next_id: AtomicU64::new(1),
         config: Mutex::new(Value::Null),
+        items: Mutex::new(sample_items()),
     });
     eprintln!("plugin de exemplo no ar (AV_PLUGIN_ID={})", std::env::var("AV_PLUGIN_ID").unwrap_or_default());
     for line in std::io::stdin().lock().lines() {

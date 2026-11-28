@@ -2639,7 +2639,7 @@ mod tests {
         let from = |created: &str, provider: Provider, id: &str| {
             let mut t = task(created, "codex", None, "completed", 0.0);
             t.spec.source = Some(crate::model::WorkItemRef {
-                provider,
+                provider: provider.id(),
                 id: id.into(),
                 title: "t".into(),
                 url: format!("https://x/{id}"),

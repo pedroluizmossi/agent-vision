@@ -36,7 +36,7 @@ pub const ALL: &[(&str, &str)] = &[
     ("presets:write", "Criar, mudar, duplicar e apagar presets e modelos de tarefa"),
     ("events:read", "Seguir o feed de mudanças (/api/changes) e o WebSocket do barramento"),
     ("work_items:read", "Ler as fontes, a lista e o detalhe dos work items de um projeto"),
-    ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa"),
+    ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa e mudar o estado de um item"),
     ("stats:read", "Ler uso, estatísticas, limites das contas e as sessões locais das CLIs"),
 ];
 
@@ -113,8 +113,10 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/projects/{id}/integrations", "work_items:read"),
     ("GET", "/api/projects/{id}/work-items", "work_items:read"),
     ("GET", "/api/projects/{id}/work-items/{item}", "work_items:read"),
+    ("GET", "/api/projects/{id}/work-items/{item}/states", "work_items:read"),
     // work_items:write
     ("POST", "/api/tasks/{id}/source/comment", "work_items:write"),
+    ("POST", "/api/projects/{id}/work-items/{item}/state", "work_items:write"),
     // stats:read
     ("GET", "/api/stats/usage", "stats:read"),
     ("GET", "/api/stats/tools", "stats:read"),

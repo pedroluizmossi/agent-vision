@@ -2,8 +2,9 @@
 //! ([`crate::sandbox::command`]), conversa com ele por JSON-RPC ([`super::rpc`]) e cuida do ciclo de vida.
 //!
 //! - **Quando sobe:** com o daemon ([`Hosts::start`]) o plugin com `contributes.events` (precisa seguir o
-//!   feed) e o que não oferece ferramentas (só age por conta própria); o que só tem `contributes.tools`
-//!   sobe **sob demanda**, na primeira chamada de ferramenta, e para depois de [`Timings::idle`] sem uso.
+//!   feed) e o que não oferece ferramentas nem fonte de work items (só age por conta própria); o que só tem
+//!   `contributes.tools` ou `contributes.work_items` sobe **sob demanda**, na primeira chamada de
+//!   ferramenta ou pedido `work_items/*` ([`super::work_items`]), e para depois de [`Timings::idle`] sem uso.
 //! - **Sem sandbox, nada roda:** o estado vira `blocked` com o motivo (sem a ferramenta, teste real
 //!   falhando, interpretador fora do sandbox). No macOS os plugins ficam bloqueados enquanto
 //!   [`MACOS_SANDBOX_VERIFIED`] for `false` (decisão 0011: até o job de CI do `sandbox-exec` passar); não
@@ -179,6 +180,13 @@ struct Status {
     peer: Option<Peer>,
 }
 
+/// O que se pede de um plugin sob demanda.
+#[derive(Clone, Copy)]
+enum Demand {
+    Tools,
+    WorkItems,
+}
+
 /// Fim de uma sessão do processo.
 enum End {
     Stopped,
@@ -196,7 +204,8 @@ enum LaunchError {
 impl Host {
     fn new(plugin: ApprovedPlugin, log: Arc<PluginLog>) -> Self {
         let contributes = &plugin.manifest.contributes;
-        let always_on = contributes.events || !contributes.tools;
+        // Ferramentas e fonte de work items sobem sob demanda; só eventos (ou nada a atender) pede ficar no ar.
+        let always_on = contributes.events || (!contributes.tools && contributes.work_items.is_none());
         Self {
             id: plugin.manifest.id.clone(),
             plugin: Mutex::new(plugin),
@@ -632,8 +641,8 @@ impl Hosts {
         Err(format!("o plugin {} não ficou pronto", host.id))
     }
 
-    /// O hospedeiro de um plugin ligado, aprovado e com `contributes.tools` (cria se ainda não existe).
-    async fn tools_host(self: &Arc<Self>, id: &str) -> Result<Arc<Host>, String> {
+    /// O hospedeiro de um plugin ligado, aprovado e que contribui `what` (cria se ainda não existe).
+    async fn demand_host(self: &Arc<Self>, id: &str, what: Demand) -> Result<Arc<Host>, String> {
         if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
             return Err("os plugins não rodam neste daemon".into());
         }
@@ -643,12 +652,70 @@ impl Hosts {
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("o plugin {id} está desligado ou precisa de aprovação"))?;
-        if !plugin.manifest.contributes.tools {
-            return Err(format!("o plugin {id} não oferece ferramentas"));
+        let contributes = &plugin.manifest.contributes;
+        match what {
+            Demand::Tools if !contributes.tools => return Err(format!("o plugin {id} não oferece ferramentas")),
+            Demand::WorkItems if contributes.work_items.is_none() => {
+                return Err(format!("o plugin {id} não é fonte de work items"));
+            }
+            _ => {}
         }
         let mut hosts = self.hosts.lock().unwrap();
         let host = hosts.entry(id.to_owned()).or_insert_with(|| Arc::new(Host::new(plugin, self.log_for(id))));
         Ok(host.clone())
+    }
+
+    async fn tools_host(self: &Arc<Self>, id: &str) -> Result<Arc<Host>, String> {
+        self.demand_host(id, Demand::Tools).await
+    }
+
+    /// As fontes de work items que valem agora: plugins ligados, aprovados, com `contributes.work_items` e
+    /// não bloqueados (sem sandbox, nada roda), como `(id, rótulo)`. Vazio se os plugins não rodam aqui.
+    pub(crate) async fn work_item_sources(self: &Arc<Self>) -> Vec<(String, String)> {
+        if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
+            return Vec::new();
+        }
+        let (registry, manager) = (self.registry.clone(), self.manager.clone());
+        let approved = match tokio::task::spawn_blocking(move || registry.approved(&manager)).await {
+            Ok(Ok(list)) => list,
+            _ => return Vec::new(),
+        };
+        let with_source: Vec<_> = approved
+            .into_iter()
+            .filter_map(|p| p.manifest.contributes.work_items.map(|w| (p.manifest.id, w.label)))
+            .collect();
+        if with_source.is_empty() {
+            return with_source;
+        }
+        // O teste do sandbox fica guardado depois da primeira vez.
+        let sandbox = tokio::task::spawn_blocking(self.options.availability).await;
+        if !matches!(sandbox, Ok(Availability::Ready { .. })) {
+            return Vec::new();
+        }
+        with_source
+            .into_iter()
+            .filter(|(id, _)| !matches!(self.runtime(id), Some(Runtime::Blocked(_))))
+            .collect()
+    }
+
+    /// Um pedido `work_items/*` ao plugin (sobe o sob demanda), com prazo.
+    pub(crate) async fn work_items_request(
+        self: &Arc<Self>,
+        id: &str,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, RpcError> {
+        let host = self.demand_host(id, Demand::WorkItems).await.map_err(|e| RpcError::new(rpc::CLOSED, e))?;
+        let peer = self.ensure_running(&host).await.map_err(|e| RpcError::new(rpc::CLOSED, e))?;
+        let result = peer.request(method, params, timeout).await;
+        host.touch();
+        result
+    }
+
+    /// Um aviso no log do plugin (o que o hospedeiro descartou do que ele mandou, por exemplo).
+    pub(crate) fn warn(&self, id: &str, line: &str) {
+        self.log_for(id).host(line);
     }
 
     /// Catálogo de ferramentas do plugin (`tools/list`), com cache curto enquanto ele roda.

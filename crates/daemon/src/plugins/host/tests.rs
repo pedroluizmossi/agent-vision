@@ -508,3 +508,95 @@ async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
     assert_eq!(eco["result"]["content"][0]["text"], "de novo");
     d.hosts.shutdown().await;
 }
+
+/// As fontes do projeto pela API (`provider` de cada uma).
+async fn providers(d: &Daemon, project: uuid::Uuid) -> Vec<String> {
+    let (status, sources) = d.call(Method::GET, &format!("/api/projects/{project}/integrations"), None).await;
+    assert_eq!(status, 200, "{sources}");
+    sources.as_array().unwrap().iter().map(|s| s["provider"].as_str().unwrap().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn fonte_de_work_items_do_plugin_aparece_atende_e_some() {
+    if !sandbox_ready() {
+        return;
+    }
+    let Some(binary) = example_binary() else { return };
+    let d = Daemon::sandboxed();
+    let project = d.manager.projects().unwrap()[0].clone();
+    let base = format!("/api/projects/{}", project.id);
+    // Só a fonte de work items: sobe sob demanda.
+    d.install("exemplo", &manifesto("exemplo", false, false), Some(&binary));
+    assert!(providers(&d, project.id).await.is_empty(), "desligado, o plugin não é fonte");
+
+    d.enable("exemplo").await;
+    d.hosts.sync().await;
+    assert!(!matches!(d.hosts.runtime("exemplo"), Some(Runtime::Running)), "sob demanda não sobe sozinho");
+    let (_, sources) = d.call(Method::GET, &format!("{base}/integrations"), None).await;
+    assert_eq!(sources, json!([{ "provider": "exemplo", "name": "Exemplo", "label": "Exemplo", "url": "", "binary": "", "available": true, "sprint": false }]));
+
+    let (status, items) = d.call(Method::GET, &format!("{base}/work-items?provider=exemplo&q=segundo"), None).await;
+    assert_eq!(status, 200, "{items}");
+    assert_eq!(items.as_array().unwrap().len(), 1);
+    assert_eq!((&items[0]["id"], &items[0]["provider"]), (&json!("EX-2"), &json!("exemplo")));
+    assert!(matches!(d.hosts.runtime("exemplo"), Some(Runtime::Running)), "subiu no primeiro pedido");
+
+    let (status, item) = d.call(Method::GET, &format!("{base}/work-items/EX-1?provider=exemplo"), None).await;
+    assert_eq!(status, 200, "{item}");
+    assert_eq!(item["body"], format!("Item de exemplo do projeto {}.", project.name));
+    assert_eq!(item["url"], "https://exemplo.invalid/itens/EX-1");
+    assert_eq!(d.call(Method::GET, &format!("{base}/work-items/EX-9?provider=exemplo"), None).await.0, 404);
+
+    let (_, states) = d.call(Method::GET, &format!("{base}/work-items/EX-1/states?provider=exemplo"), None).await;
+    let current: Vec<&str> = states.as_array().unwrap().iter().filter(|s| s["current"] == true).map(|s| s["id"].as_str().unwrap()).collect();
+    assert_eq!(current, ["todo"], "{states}");
+    let set = |state: &str| json!({ "provider": "exemplo", "state": state });
+    let (status, body) = d.call(Method::POST, &format!("{base}/work-items/EX-1/state"), Some(set("done"))).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, item) = d.call(Method::GET, &format!("{base}/work-items/EX-1?provider=exemplo"), None).await;
+    assert_eq!(item["state"], "done");
+    // O erro do plugin chega como 502, com a mensagem dele.
+    let (status, body) = d.call(Method::POST, &format!("{base}/work-items/EX-1/state"), Some(set("perdido"))).await;
+    assert_eq!(status, 502, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("estado desconhecido"), "{body}");
+
+    // Desligado, a fonte some e não atende mais.
+    d.disable("exemplo").await;
+    assert!(providers(&d, project.id).await.is_empty());
+    assert_eq!(d.call(Method::GET, &format!("{base}/work-items?provider=exemplo"), None).await.0, 400);
+    d.hosts.shutdown().await;
+}
+
+#[tokio::test]
+async fn resposta_fora_do_formato_da_fonte_do_plugin_e_descartada() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::sandboxed();
+    let project = d.manager.projects().unwrap()[0].id;
+    let base = format!("/api/projects/{project}");
+    // Responde a cada pedido pelo método, com o `id` numérico do pedido.
+    let script = r#"while read l; do id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'); case "$l" in *'"initialize"'*) r='{}' ;; *'"work_items/list"'*) r='{"items":[{"id":"OK-1","title":"Bom","url":"http://inseguro.example/OK-1"},{"id":"mau id","title":"x"},{"title":"sem id"},"lixo",{"id":"OK-2","title":"Outro","url":"https://seguro.example/OK-2","script":"<x>"}]}' ;; *'"work_items/get"'*) r='{"item":{"id":"OK-1"}}' ;; *'"work_items/states"'*) r='{"states":"nao e lista"}' ;; *) r='{}' ;; esac; echo '{"jsonrpc":"2.0","id":'"$id"',"result":'"$r"'}'; done"#;
+    let manifest = format!("{}\n[contributes]\nwork_items = {{ label = \"Ruim\" }}\n", manifesto_sh("ruim", script));
+    d.install("ruim", &manifest, None);
+    d.enable("ruim").await;
+    assert_eq!(providers(&d, project).await, ["ruim"]);
+
+    let (status, items) = d.call(Method::GET, &format!("{base}/work-items?provider=ruim"), None).await;
+    assert_eq!(status, 200, "{items}; log: {:#?}", d.log("ruim"));
+    let items = items.as_array().unwrap();
+    assert_eq!(items.iter().map(|i| i["id"].as_str().unwrap()).collect::<Vec<_>>(), ["OK-1", "OK-2"]);
+    assert_eq!(items[0]["url"], "", "url que não é https sai");
+    assert_eq!(items[1]["url"], "https://seguro.example/OK-2");
+    assert!(items[1].get("script").is_none());
+    d.wait_log("ruim", 5, |l| l.contains("work_items/list: item 1 descartado")).await;
+    assert_eq!(d.log("ruim").iter().filter(|l| l.contains("descartado")).count(), 3, "{:#?}", d.log("ruim"));
+
+    let (status, body) = d.call(Method::GET, &format!("{base}/work-items/OK-1?provider=ruim"), None).await;
+    assert_eq!(status, 502, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("fora do formato"), "{body}");
+    let (status, _) = d.call(Method::GET, &format!("{base}/work-items/OK-1/states?provider=ruim"), None).await;
+    assert_eq!(status, 502);
+    d.wait_log("ruim", 5, |l| l.contains("resposta de work_items/states fora do formato")).await;
+    d.hosts.shutdown().await;
+}

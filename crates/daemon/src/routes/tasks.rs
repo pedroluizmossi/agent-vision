@@ -655,11 +655,13 @@ mod tests {
         let filter = source(Some("azure_devops"), Some("345, 346,,")).unwrap();
         assert_eq!(
             filter.source,
-            Some(SourceFilter { provider: Provider::AzureDevops, ids: vec!["345".into(), "346".into()] })
+            Some(SourceFilter { provider: Provider::AzureDevops.id(), ids: vec!["345".into(), "346".into()] })
         );
         assert_eq!(source(None, None).unwrap().source, None);
         assert!(source(Some("azure_devops"), None).is_err());
-        assert!(source(Some("gitlab"), Some("1")).is_err());
+        // Uma fonte de plugin vale (id de texto); fora do formato, não.
+        assert_eq!(source(Some("jira"), Some("PROJ-1")).unwrap().source.unwrap().provider.as_str(), "jira");
+        assert!(source(Some("GitLab!"), Some("1")).is_err());
         assert!(source(Some("github"), Some(",")).is_err());
         let many = (0..=SOURCE_IDS).map(|n| n.to_string()).collect::<Vec<_>>().join(",");
         assert!(source(Some("github"), Some(&many)).is_err());
