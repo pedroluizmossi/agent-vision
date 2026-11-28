@@ -17,11 +17,11 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { MessageSquareReplyIcon, SendIcon } from "lucide-react";
 import { AGENT_LABEL, api, type Task } from "@/api";
-import { money } from "@/lib/format";
+import { costText, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { sourceCommentLabel } from "@/lib/work-item-sources";
 
 /** Texto inicial do comentário: o resultado da tarefa, para o usuário revisar antes de enviar. */
-export function defaultComment(task: Task, t: TFunction): string {
+export function defaultComment(task: Task, t: TFunction, mode: CostDisplay = "equivalent"): string {
   const lines = [
     t("sourceComment.header", { agent: AGENT_LABEL[task.agent], status: t(`task.status.${task.status}`) }),
     "",
@@ -29,7 +29,7 @@ export function defaultComment(task: Task, t: TFunction): string {
   ];
   const extra = [
     task.worktree ? t("sourceComment.branch", { branch: task.worktree.branch }) : null,
-    task.cost_usd != null ? t("sourceComment.cost", { cost: money(task.cost_usd) }) : null,
+    costText(taskParts(task), mode) != null ? t("sourceComment.cost", { cost: costText(taskParts(task), mode) }) : null,
   ].filter(Boolean);
   if (extra.length) lines.push("", extra.join(" · "));
   return lines.join("\n");
@@ -41,6 +41,7 @@ export type DialogController = ReturnType<typeof newController>;
 /** Sem `controller`, traz o próprio botão; com ele, quem abre é quem tem o controller (ex.: um item de menu). */
 export function SourceCommentDialog({ task, controller }: { task: Task; controller?: DialogController }) {
   const { t } = useTranslation();
+  const costMode = useCostDisplay();
   const [own] = useState(() => createDialogController());
   const dialog = controller ?? own;
   const [body, setBody] = useState("");
@@ -63,7 +64,7 @@ export function SourceCommentDialog({ task, controller }: { task: Task; controll
   return (
     <Dialog controller={dialog} onOpenChange={(next) => {
       if (next) {
-        setBody(defaultComment(task, t));
+        setBody(defaultComment(task, t, costMode));
         setError(null);
       }
     }}>

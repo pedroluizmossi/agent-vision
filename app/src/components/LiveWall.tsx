@@ -27,7 +27,8 @@ import { useActiveSessions } from "@/lib/sessions";
 import { toolWindows } from "@/lib/tool-windows";
 import { useUserSettings } from "@/lib/settings-context";
 import { runCommand } from "@/lib/commands";
-import { basename, cost, duration, elapsed, relative, shortId } from "@/lib/format";
+import { basename, duration, elapsed, relative, shortId } from "@/lib/format";
+import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
 import { cx } from "@/lib/cx";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -690,6 +691,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
   now: number;
 } & CardFrame) {
   const { t } = useTranslation();
+  const price = costText(taskParts(task), useCostDisplay());
   const events = useTaskActivity(task.id, true).data ?? [];
   // No foco cabe mais histórico.
   const lines = liveLines(events, focused ? 60 : 12);
@@ -732,7 +734,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
       </div>
       <div className="border-line text-muted-fg flex justify-between border-t px-3 py-1.5 text-xs tabular-nums">
         <span className="font-mono">{shortId(task.id)}</span>
-        <span>{duration(task, now)}{task.cost_usd != null ? ` · ${cost(task.cost_usd)}` : ""}</span>
+        <span>{duration(task, now)}{price ? ` · ${price}` : ""}</span>
       </div>
     </li>
   );

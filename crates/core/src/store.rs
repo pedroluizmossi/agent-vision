@@ -888,19 +888,26 @@ impl Store {
     pub fn preset_usage(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<crate::model::PresetUsage>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
-            "SELECT json_extract(data, '$.preset_id'), COUNT(*), SUM(status = 'failed'), TOTAL(json_extract(data, '$.cost_usd'))
+            "SELECT json_extract(data, '$.preset_id'), COUNT(*), SUM(status = 'failed'), TOTAL(json_extract(data, '$.cost_usd')),
+                    TOTAL(json_extract(data, '$.api_equivalent_usd'))
              FROM tasks
              WHERE json_extract(data, '$.preset_id') IS NOT NULL AND julianday(created_at) >= julianday(?1)
              GROUP BY 1 ORDER BY 4 DESC",
         )?;
         let rows = stmt.query_map(params![since.to_rfc3339()], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, f64>(3)?))
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, f64>(3)?, r.get::<_, f64>(4)?))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, tasks, failed, cost) = row?;
+            let (id, tasks, failed, cost, api) = row?;
             let Ok(preset_id) = Uuid::parse_str(&id) else { continue };
-            out.push(crate::model::PresetUsage { preset_id, tasks: tasks as u64, failed: failed as u64, cost_usd: cost });
+            out.push(crate::model::PresetUsage {
+                preset_id,
+                tasks: tasks as u64,
+                failed: failed as u64,
+                cost_usd: cost,
+                api_equivalent_usd: api,
+            });
         }
         Ok(out)
     }
@@ -954,6 +961,8 @@ impl Store {
         let mut sql = String::from(
             "SELECT status = 'completed',
                     json_extract(data, '$.cost_usd'),
+                    CASE WHEN json_extract(data, '$.cost_usd') IS NULL AND json_extract(data, '$.api_equivalent_usd') IS NULL THEN NULL
+                         ELSE COALESCE(json_extract(data, '$.cost_usd'), 0) + COALESCE(json_extract(data, '$.api_equivalent_usd'), 0) END,
                     (julianday(json_extract(data, '$.finished_at')) - julianday(json_extract(data, '$.started_at'))) * 86400
              FROM tasks
              WHERE status IN ('completed', 'failed')
@@ -982,7 +991,8 @@ impl Store {
             Ok(EstimateSample {
                 completed: r.get(0)?,
                 cost_usd: r.get(1)?,
-                duration_s: r.get(2)?,
+                consumed_usd: r.get(2)?,
+                duration_s: r.get(3)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -2886,6 +2896,7 @@ mod tests {
         // Mais recentes primeiro.
         assert!(!all[0].completed);
         assert_eq!(all[1].cost_usd, Some(0.5));
+        assert_eq!(all[1].consumed_usd, Some(0.5));
         assert!((all[1].duration_s.unwrap() - 30.0).abs() < 0.01);
 
         assert_eq!(store.estimate_samples(since, &claude, Some("opus"), None, 10).unwrap().len(), 1);

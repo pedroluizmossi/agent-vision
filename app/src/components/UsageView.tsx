@@ -11,6 +11,7 @@ import { useProjects, useSystem, useUsage } from "@/lib/daemon";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack } from "@ui-sdk/react/meter";
 import { count, money } from "@/lib/format";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useCostDisplay } from "@/lib/cost";
 import { useScanSessions } from "@/lib/sessions";
 import {
   DEFAULT_MODEL,
@@ -25,6 +26,8 @@ import {
   dailyTotals,
   rowsInPeriod,
   sumUsage,
+  shownTotal,
+  shownTotalApprox,
   summarizeUsage,
   unpricedModels,
   type UsageGroup,
@@ -59,7 +62,7 @@ type UsagePrefs = {
   source: UsageSource;
   csvSeparator?: CsvSeparator;
 };
-const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "api", source: "tasks" };
+const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "cost", source: "tasks" };
 const EMPTY: UsageRow[] = [];
 
 function validPrefs(value: Partial<UsagePrefs>): UsagePrefs {
@@ -96,16 +99,17 @@ export function UsageView() {
   const spent = system?.spent_last_day ?? 0;
   const projects = useProjects().data ?? [];
   const all = usage.data ?? EMPTY;
+  const costMode = useCostDisplay();
   const { current, previous, summary, calendar } = useMemo(() => {
     const today = new Date();
     const current = rowsInPeriod(all, prefs.period, today);
     return {
       current,
       previous: sumUsage(rowsInPeriod(all, prefs.period, today, 1)),
-      summary: summarizeUsage(current, projects, prefs.group, prefs.metric, prefs.period, today),
-      calendar: dailyTotals(all, prefs.metric, USAGE_FETCH_DAYS, today),
+      summary: summarizeUsage(current, projects, prefs.group, prefs.metric, prefs.period, today, costMode),
+      calendar: dailyTotals(all, prefs.metric, USAGE_FETCH_DAYS, today, costMode),
     };
-  }, [all, projects, prefs.group, prefs.metric, prefs.period]);
+  }, [all, projects, prefs.group, prefs.metric, prefs.period, costMode]);
   const label = (key: string, text: string) =>
     key === OTHER ? t("usage.other") : key === NO_PROJECT ? t("usage.noProject") : key === DEFAULT_MODEL ? t("usage.defaultModel") : text;
   const metricText = (value: number) => formatMetric(value, prefs.metric, t);
@@ -164,11 +168,14 @@ export function UsageView() {
         </p>
       )}
 
-      {/* O equivalente em API vem primeiro: nas assinaturas é o único valor em dólares que mede o uso. */}
       <dl aria-label={t("usage.totals")} className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
-        <Stat label={t("usage.apiEquivalent")}
-          value={totals.apiEquivalent > 0 ? t("usage.apiEquivalentValue", { cost: money(totals.apiEquivalent) }) : money(0)}
-          change={vs(totals.apiEquivalent, previous.apiEquivalent)} days={prefs.period} />
+        {/* O custo segue Configurações → Geral → Custo mostrado: com o equivalente em API, soma as assinaturas. */}
+        <Stat label={t("usage.totalCost")}
+          value={`${shownTotalApprox(totals, costMode) ? "~" : ""}${money(shownTotal(totals, costMode))}`}
+          detail={costMode === "equivalent" && totals.apiEquivalent > 0
+            ? t("usage.includesApi", { cost: money(totals.apiEquivalent) })
+            : totals.estimated > 0 ? t("usage.estimatedPart", { cost: money(totals.estimated) }) : undefined}
+          change={vs(shownTotal(totals, costMode), shownTotal(previous, costMode))} days={prefs.period} />
         <Stat label={countLabel} value={count(totals.tasks)} change={vs(totals.tasks, previous.tasks)} days={prefs.period} />
         {!sessionsOnly && (
           <Stat label={t("usage.failureRate")}
@@ -185,10 +192,9 @@ export function UsageView() {
           change={vs(tokens(totals), tokens(previous))} days={prefs.period} />
         <Stat label={t("usage.runtime")} value={hoursText(totals.duration / 3600, t)}
           change={vs(totals.duration, previous.duration)} days={prefs.period} />
-        {(totals.cost > 0 || previous.cost > 0) && (
-          <Stat label={t("usage.totalCost")} value={totals.estimated > 0 ? `~${money(totals.cost)}` : money(totals.cost)}
-            detail={totals.estimated > 0 ? t("usage.estimatedPart", { cost: money(totals.estimated) }) : undefined}
-            change={vs(totals.cost, previous.cost)} days={prefs.period} />
+        {costMode === "spent" && totals.apiEquivalent > 0 && (
+          <Stat label={t("usage.apiEquivalent")} value={t("usage.apiEquivalentValue", { cost: money(totals.apiEquivalent) })}
+            change={vs(totals.apiEquivalent, previous.apiEquivalent)} days={prefs.period} />
         )}
       </dl>
 
@@ -271,12 +277,13 @@ function CsvMenu({ rows, projects, group, period, separator, label, onSeparatorC
   onSeparatorChange: (separator: CsvSeparator) => void;
 }) {
   const { t } = useTranslation();
+  const costMode = useCostDisplay();
   const download = (kind: CsvKind) => {
     const today = new Date();
     const csv = kind === "detailed"
       ? detailedCsv(rows, projects, separator)
       : dailyCsv(rows, {
-        projects, group, period, today, separator, label,
+        projects, group, period, today, separator, label, costMode,
         headers: {
           day: t("usage.csv.day"), group: t(`usage.group.${group}`), tasks: t("usage.metric.tasks"),
           failed: t("usage.failed"), cost: t("usage.csv.cost"), hours: t("usage.csv.hours"),

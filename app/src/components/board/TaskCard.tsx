@@ -24,7 +24,8 @@ import { useUserSettings } from "@/lib/settings-context";
 import { keys, useModelName, useTaskActivity, useTaskReview } from "@/lib/daemon";
 import { summarizeTree } from "@/lib/task-tree";
 import { cx } from "@/lib/cx";
-import { cost, count, duration, relative } from "@/lib/format";
+import { count, duration, relative } from "@/lib/format";
+import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { projectOf } from "@/lib/projects";
 import { taskTitle, useTaskActions } from "@/lib/task-actions";
 import { StallBadge } from "@/components/StallBadge";
@@ -79,7 +80,7 @@ export function TaskCard({
   const activity = currentActivity(useTaskActivity(task.id, running).data);
   const review = useTaskReview(task.id, column === "review", 30_000).data;
   const worktree = task.worktree;
-  const price = cost(task.cost_usd);
+  const price = costText(taskParts(task), useCostDisplay());
   const ran = duration(task, now);
   const open = () => navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
   const ActivityIcon = activity?.kind === "tool" ? WrenchIcon : activity?.kind === "thinking" ? BrainIcon : MessageSquareIcon;
@@ -290,8 +291,8 @@ function useTreeSummary(task: Task, hasSubtasks: boolean) {
     retry: false,
   });
   const summary = useMemo(
-    () => (show && isRoot && query.data ? summarizeTree(query.data, task) : null),
-    [show, isRoot, query.data, task],
+    () => (show && isRoot && query.data ? summarizeTree(query.data, task, settings.costDisplay) : null),
+    [show, isRoot, query.data, task, settings.costDisplay],
   );
   const subtasks = useMemo(
     () =>

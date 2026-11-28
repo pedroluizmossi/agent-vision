@@ -15,7 +15,8 @@ import { toast } from "@ui-sdk/react/toast";
 import { isTerminal, type Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { useCancelTask, usePromoteChat, useTaskEvents } from "@/lib/daemon";
-import { basename, cost } from "@/lib/format";
+import { basename } from "@/lib/format";
+import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { AgentChip } from "./StatusBadge";
 import { Composer } from "./TaskView";
@@ -37,7 +38,7 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
   const [message, setMessage] = useState("");
   const running = !isTerminal(task.status);
   const errorKey = taskChatErrorKey(chat.error);
-  const spent = cost(task.cost_usd);
+  const spent = costText(taskParts(task), useCostDisplay());
 
   return (
     <div className="grid h-full min-h-0 grid-rows-[max-content_minmax(0,1fr)_max-content]">

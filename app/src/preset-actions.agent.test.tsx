@@ -31,7 +31,7 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
     { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/bin/omp", available: true },
   ]);
-  vi.spyOn(api, "presetUsage").mockResolvedValue([{ preset_id: "rev", tasks: 3, failed: 1, cost_usd: 1.5 }]);
+  vi.spyOn(api, "presetUsage").mockResolvedValue([{ preset_id: "rev", tasks: 3, failed: 1, cost_usd: 1.5, api_equivalent_usd: 0 }]);
   const copy: Preset = { ...reviewer, id: "copia", name: "Revisor (cópia)" };
   const duplicate = vi.spyOn(api, "duplicatePreset").mockImplementation(async () => {
     presets.push(copy);

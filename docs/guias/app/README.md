@@ -83,7 +83,8 @@ O que a lateral mostra se ajusta em **Configurações → Lateral** (ver
 - O título da janela mostra quantas tarefas rodam e quantas falharam desde a última vez que você
   olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision` (desligue em **Configurações → Geral → Contagem no
   título da janela**).
-- O cabeçalho soma o custo das tarefas carregadas criadas hoje (fuso local), por exemplo
+- O cabeçalho soma o custo das tarefas carregadas criadas hoje e das sessões locais das CLIs usadas
+  hoje (fuso local), conforme **Configurações → Geral → Custo mostrado**, por exemplo
   `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
 - O sino é o **Não perturbe** (ver [Notificações](notificacoes.md#não-perturbe)).
 - Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos), o botão do painel

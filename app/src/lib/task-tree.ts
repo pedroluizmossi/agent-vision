@@ -1,4 +1,5 @@
 import type { Task, TaskStatus } from "@/api";
+import { taskCost, type CostDisplay } from "@/lib/cost";
 
 export interface TaskTreeNode {
   task: Task;
@@ -49,7 +50,7 @@ export function nestSubtasks(tasks: readonly Task[]): NestedTask[] {
  * `GET /tasks/{id}/tree`. A versão de `current` vence a da lista, que pode chegar atrasada.
  * Tarefas cujo pai não veio na lista ficam penduradas na raiz, para não sumirem.
  */
-export function buildTaskTree(tasks: Task[], current: Task): TaskTreeNode {
+export function buildTaskTree(tasks: Task[], current: Task, mode: CostDisplay = "equivalent"): TaskTreeNode {
   const byId = new Map<string, Task>();
   for (const task of tasks) byId.set(task.id, task);
   byId.set(current.id, current);
@@ -73,7 +74,7 @@ export function buildTaskTree(tasks: Task[], current: Task): TaskTreeNode {
       .filter((child) => !seen.has(child.id))
       .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
       .map(build);
-    let branchCost = task.cost_usd;
+    let branchCost = taskCost(task, mode);
     let size = 1;
     for (const kid of kids) {
       size += kid.size;
@@ -115,9 +116,9 @@ export interface TreeSummary {
  * Resume a árvore de `root` a partir da lista de `GET /tasks/{id}/tree`. `null` quando a
  * tarefa não é raiz ou ainda não delegou nada: o cartão não mostra a linha.
  */
-export function summarizeTree(tasks: Task[], root: Task): TreeSummary | null {
+export function summarizeTree(tasks: Task[], root: Task, mode: CostDisplay = "equivalent"): TreeSummary | null {
   if (root.root_id && root.root_id !== root.id) return null;
-  const tree = buildTaskTree(tasks, root);
+  const tree = buildTaskTree(tasks, root, mode);
   if (tree.children.length === 0) return null;
   const counts: StatusCounts = { queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0 };
   for (const child of tree.children) {

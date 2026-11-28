@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { AgentKind, SessionStats } from "@/api";
 import { cost, count, elapsed } from "@/lib/format";
+import { costText as shownCostText, sessionParts, useCostDisplay } from "@/lib/cost";
 import { useSessionStat } from "@/lib/sessions";
 import { cx } from "@/lib/cx";
 
@@ -16,6 +17,7 @@ export function sessionCostText(stats: Pick<SessionStats, "cost_usd" | "cost_est
 /** Detalhes de uma sessão local indexada pelo daemon: modelos, custo, tokens, ferramentas e duração. */
 export function SessionStatsPanel({ agent, sessionId }: { agent: AgentKind; sessionId: string }) {
   const { t } = useTranslation();
+  const costMode = useCostDisplay();
   const query = useSessionStat(agent, sessionId);
   const stats = query.data;
 
@@ -23,7 +25,9 @@ export function SessionStatsPanel({ agent, sessionId }: { agent: AgentKind; sess
   if (query.isError) return <p role="alert" className="text-failed text-sm">{t("session.stats.error")}</p>;
   if (!stats) return <p role="status" className="text-muted-fg text-sm">{t("session.stats.notIndexed")}</p>;
 
-  const costText = sessionCostText(stats, t);
+  const spentText = sessionCostText(stats, t);
+  const split = costMode === "equivalent" && stats.cost_usd != null && stats.api_equivalent_usd != null;
+  const costText = costMode === "spent" ? spentText : shownCostText(sessionParts(stats), costMode);
   const { input, output, cached = 0, cache_write = 0 } = stats.tokens;
   const start = stats.first_at ? Date.parse(stats.first_at) : NaN;
   const end = stats.last_at ? Date.parse(stats.last_at) : NaN;
@@ -35,7 +39,8 @@ export function SessionStatsPanel({ agent, sessionId }: { agent: AgentKind; sess
         <Item label={t("session.stats.models")} mono>{stats.models.join(", ")}</Item>
       )}
       {costText && <Item label={t("session.stats.cost")}>{costText}</Item>}
-      {stats.api_equivalent_usd != null && (
+      {split && <Item label={t("session.stats.spent")}>{spentText}</Item>}
+      {stats.api_equivalent_usd != null && (costMode === "spent" || split) && (
         <Item label={t("session.stats.apiEquivalent")}>
           {t("session.stats.apiEquivalentValue", { value: cost(stats.api_equivalent_usd) })}
         </Item>
@@ -61,9 +66,10 @@ export function SessionStatsPanel({ agent, sessionId }: { agent: AgentKind; sess
 /** Custo curto de uma sessão nas listas; nada quando a sessão não tem custo. */
 export function SessionCost({ stats, className }: { stats: SessionStats | undefined; className?: string }) {
   const { t } = useTranslation();
-  if (stats?.cost_usd == null) return null;
-  const value = `${stats.cost_estimated ? "~" : ""}${cost(stats.cost_usd)}`;
-  const label = `${t("sidebar.sessionCost")}: ${sessionCostText(stats, t)}`;
+  const costMode = useCostDisplay();
+  const value = stats ? shownCostText(sessionParts(stats), costMode) : null;
+  if (!stats || value == null) return null;
+  const label = `${t("sidebar.sessionCost")}: ${costMode === "spent" ? sessionCostText(stats, t) : value}`;
   return (
     <span title={label} aria-label={label} className={cx("text-muted-fg shrink-0 tabular-nums", className)}>
       {value}

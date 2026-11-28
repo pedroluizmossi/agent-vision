@@ -1,4 +1,5 @@
 import i18next from "i18next";
+import { costText, taskCost, taskParts } from "@/lib/cost";
 import { dndUntil } from "@/lib/dnd";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, type Task } from "@/api";
@@ -115,11 +116,16 @@ export function crossedCost(before: number | null | undefined, after: number | n
   return (before ?? 0) < limit && after >= limit;
 }
 
-/** Avisa que uma tarefa passou do custo configurado, pelo mesmo canal dos outros avisos. */
-export function notifyCostAlert(task: Task, before: number | null | undefined) {
+/**
+ * Avisa que uma tarefa passou do custo configurado, pelo mesmo canal dos outros avisos. `before` é a
+ * tarefa antes da atualização; o custo comparado é o custo mostrado (ver `lib/cost.ts`).
+ */
+export function notifyCostAlert(task: Task, before: Pick<Task, "cost_usd" | "api_equivalent_usd">) {
   if (dndUntil()) return;
   const settings = loadUserSettings();
-  if (!settings.notifications || !crossedCost(before, task.cost_usd, settings.costAlertUsd)) return;
+  const mode = settings.costDisplay;
+  const after = taskCost(task, mode);
+  if (!settings.notifications || !crossedCost(taskCost(before, mode), after, settings.costAlertUsd)) return;
   const channel = settings.notifyChannel;
   const focused = document.hasFocus();
   const delivery: Delivery = {
@@ -128,7 +134,7 @@ export function notifyCostAlert(task: Task, before: number | null | undefined) {
     toast: channel === "app" || (channel === "both" && focused),
     sound: settings.notifySound,
   };
-  const title = i18next.t("notify.cost", { agent: AGENT_LABEL[task.agent], cost: money(task.cost_usd ?? 0) });
+  const title = i18next.t("notify.cost", { agent: AGENT_LABEL[task.agent], cost: costText(taskParts(task), mode) ?? money(after ?? 0) });
   deliver(delivery, title, task.role || task.prompt.split("\n", 1)[0].slice(0, 120));
 }
 

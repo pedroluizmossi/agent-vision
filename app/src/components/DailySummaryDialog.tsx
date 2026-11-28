@@ -15,6 +15,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { ClipboardCopyIcon, NotebookTextIcon } from "lucide-react";
 import { useProjects, useTasks } from "@/lib/daemon";
 import { SUMMARY_PERIODS, dailySummary, releaseNotes, type SummaryPeriod } from "@/lib/daily-summary";
+import { useCostDisplay } from "@/lib/cost";
 
 /** Resumo do que os agents fizeram no período, em Markdown, para colar num status ou daily. */
 export function DailySummaryDialog() {
@@ -23,7 +24,10 @@ export function DailySummaryDialog() {
   const [kind, setKind] = useState<"summary" | "notes">("summary");
   const tasks = useTasks().data ?? [];
   const projects = useProjects().data ?? [];
-  const text = (kind === "summary" ? dailySummary : releaseNotes)(tasks, projects, period, new Date(), t);
+  const costMode = useCostDisplay();
+  const text = kind === "summary"
+    ? dailySummary(tasks, projects, period, new Date(), t, costMode)
+    : releaseNotes(tasks, projects, period, new Date(), t);
   const copy = () =>
     navigator.clipboard.writeText(text).then(
       () => toast.success(t("summary.copied")),

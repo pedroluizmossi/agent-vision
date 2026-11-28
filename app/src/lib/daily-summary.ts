@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { taskCost, type CostDisplay } from "@/lib/cost";
 import { AGENT_LABEL, type Project, type Task } from "@/api";
 import { money } from "@/lib/format";
 import { projectOf } from "@/lib/usage";
@@ -16,7 +17,9 @@ export function periodRange(period: SummaryPeriod, now: Date): [Date, Date] {
 }
 
 /** Tarefas do usuário criadas no período, agrupadas por projeto, num Markdown para colar em status/daily. */
-export function dailySummary(tasks: Task[], projects: Project[], period: SummaryPeriod, now: Date, t: TFunction): string {
+export function dailySummary(
+  tasks: Task[], projects: Project[], period: SummaryPeriod, now: Date, t: TFunction, mode: CostDisplay = "equivalent",
+): string {
   const [from, to] = periodRange(period, now);
   const inRange = tasks.filter((task) => {
     const at = Date.parse(task.created_at);
@@ -24,7 +27,7 @@ export function dailySummary(tasks: Task[], projects: Project[], period: Summary
   });
   const lines = [`## ${t(`summary.heading.${period}`)}`, ""];
   if (inRange.length === 0) return [...lines, t("summary.none")].join("\n");
-  const total = inRange.reduce((sum, task) => sum + (task.cost_usd ?? 0), 0);
+  const total = inRange.reduce((sum, task) => sum + (taskCost(task, mode) ?? 0), 0);
   const done = inRange.filter((task) => task.status === "completed").length;
   const failed = inRange.filter((task) => task.status === "failed").length;
   lines.push(t("summary.totals", { count: inRange.length, done, failed, cost: money(total) }), "");

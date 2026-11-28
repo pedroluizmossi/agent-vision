@@ -755,7 +755,11 @@ export type PresetInput = { name: string, description: string, agent: AgentKind,
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
  */
-export type PresetUsage = { preset_id: string, tasks: number, failed: number, cost_usd: number, };
+export type PresetUsage = { preset_id: string, tasks: number, failed: number, cost_usd: number, 
+/**
+ * Equivalente em API das tarefas feitas em planos por assinatura (não entra em `cost_usd`).
+ */
+api_equivalent_usd: number, };
 
 /**
  * O que o app precisa saber de um perfil (`GET /api/service-profiles`).
@@ -1373,7 +1377,12 @@ export type TaskEstimate = { basis: EstimateBasis,
 /**
  * Quantas tarefas entraram na conta.
  */
-samples: number, cost_p50: number | null, cost_p90: number | null, duration_p50_s: number | null, duration_p90_s: number | null, 
+samples: number, cost_p50: number | null, cost_p90: number | null, 
+/**
+ * Os mesmos percentis com o equivalente em API somado ao gasto: é o que o app mostra quando
+ * o custo exibido inclui as assinaturas.
+ */
+consumed_p50: number | null, consumed_p90: number | null, duration_p50_s: number | null, duration_p90_s: number | null, 
 /**
  * Fração das tarefas concluídas com sucesso, de 0 a 1.
  */

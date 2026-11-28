@@ -1,4 +1,5 @@
 import type { Project, UsageRow } from "@/api";
+import { rowCost, type CostDisplay } from "@/lib/cost";
 import { groupKey, periodDays, projectOf, type UsageGroup } from "@/lib/usage";
 
 /** Vírgula com ponto decimal (padrão em inglês) ou ponto e vírgula com vírgula decimal (Excel em pt-BR). */
@@ -43,6 +44,8 @@ export interface DailyCsvOptions {
   headers: { day: string; group: string; tasks: string; failed: string; cost: string; hours: string };
   /** Nome visível de um grupo (traduz as chaves especiais, como "fora de projetos"). */
   label: (key: string, label: string) => string;
+  /** O custo segue o custo mostrado; sem ele, gasto + equivalente em API. */
+  costMode?: CostDisplay;
 }
 
 /** Uma linha por dia × grupo com uso no período, em ordem de dia e de nome. */
@@ -57,7 +60,7 @@ export function dailyCsv(rows: UsageRow[], options: DailyCsvOptions): string {
     const entry = totals.get(id) ?? { day: row.day, group: label(key, text), tasks: 0, failed: 0, cost: 0, duration: 0 };
     entry.tasks += row.tasks;
     entry.failed += row.failed;
-    entry.cost += row.cost_usd;
+    entry.cost += rowCost(row, options.costMode ?? "equivalent");
     entry.duration += row.duration_s;
     totals.set(id, entry);
   }

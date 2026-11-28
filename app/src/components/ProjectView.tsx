@@ -11,6 +11,7 @@ import { SessionCost } from "@/components/SessionStats";
 import { projectOf } from "@/lib/usage";
 import { runCommand } from "@/lib/commands";
 import { count, money, relative, shortId } from "@/lib/format";
+import { rowCost, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { OpenInEditor } from "./OpenInEditor";
@@ -48,6 +49,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const sessionStats = useSessionStatsMap().data;
   const templates = useTemplates().data ?? [];
   const now = Date.now();
+  const costMode = useCostDisplay();
 
   const mine = useMemo(
     () => tasks.filter((task) => projectOf(task.cwd, projects)?.id === projectId),
@@ -55,7 +57,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   );
   const active = mine.filter((task) => !isTerminal(task.status));
   const recent = mine.filter((task) => isTerminal(task.status) && !task.parent_id).slice(0, 8);
-  const monthCost = usage.filter((row) => projectOf(row.cwd, projects)?.id === projectId).reduce((sum, row) => sum + row.cost_usd, 0);
+  const monthCost = usage.filter((row) => projectOf(row.cwd, projects)?.id === projectId).reduce((sum, row) => sum + rowCost(row, costMode), 0);
   const projectSessions = sessions.filter((s) => s.cwd && projectOf(s.cwd, projects)?.id === projectId).slice(0, 6);
   const projectTemplates = templates.filter((tpl) => tpl.project_id === projectId);
 

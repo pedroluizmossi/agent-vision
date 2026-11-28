@@ -54,6 +54,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useModelName, usePromoteChat, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import { cost, count, dateTime, duration, shortId } from "@/lib/format";
+import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
 import { cx } from "@/lib/cx";
 import { useTaskWorkspace } from "@/lib/task-workspace";
@@ -128,7 +129,12 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const compareWith = compareCandidates(task, useTasks().data ?? []);
   const below = descendants(tree, task.id);
   // Soma só o que está abaixo desta tarefa; cada nível vê o custo do seu pedaço da árvore.
-  const treeCost = below.reduce((sum, other) => sum + (other.cost_usd ?? 0), task.cost_usd ?? 0);
+  const costMode = useCostDisplay();
+  const treeCost = below.reduce((sum, other) => sum + (taskCost(other, costMode) ?? 0), taskCost(task, costMode) ?? 0);
+  const shownCost = costText(taskParts(task), costMode);
+  const spentText = task.cost_usd == null ? null
+    : task.cost_estimated ? t("task.costEstimated", { cost: cost(task.cost_usd) }) : cost(task.cost_usd);
+  const split = costMode === "equivalent" && task.cost_usd != null && task.api_equivalent_usd != null;
 
   const result: TaskResult | null = isTerminal(task.status) && task.summary
     ? { text: task.summary, failed: task.status !== "completed" }
@@ -385,17 +391,14 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               />
               <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
               <Meta label={t("task.duration")} value={duration(task, now)} />
-              {task.cost_usd != null && (
-                <Meta
-                  label={t("task.cost")}
-                  value={task.cost_estimated ? t("task.costEstimated", { cost: cost(task.cost_usd) }) : cost(task.cost_usd)!}
-                />
-              )}
-              {task.api_equivalent_usd != null && (
+              {shownCost && <Meta label={t("task.cost")} value={costMode === "spent" ? spentText! : shownCost} />}
+              {/* Com gasto e equivalente em API juntos no custo, mostra as duas partes. */}
+              {split && <Meta label={t("task.spent")} value={spentText!} />}
+              {task.api_equivalent_usd != null && (costMode === "spent" || split) && (
                 <Meta label={t("task.apiEquivalent")} value={t("task.apiEquivalentValue", { cost: cost(task.api_equivalent_usd) })} wide />
               )}
-              {below.some((other) => other.cost_usd != null) && (
-                <Meta label={t("task.treeCost")} value={cost(treeCost)!} />
+              {below.some((other) => taskCost(other, costMode) != null) && (
+                <Meta label={t("task.treeCost")} value={`${costMode === "equivalent" && [task, ...below].some((x) => (x.api_equivalent_usd ?? 0) > 0) ? "~" : ""}${cost(treeCost)}`} />
               )}
               {task.tokens && (
                 <Meta

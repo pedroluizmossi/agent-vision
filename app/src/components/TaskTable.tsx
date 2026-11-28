@@ -9,7 +9,8 @@ import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import { ArrowDownIcon, ArrowUpIcon, DownloadIcon, FilterXIcon, TableIcon, TagIcon } from "lucide-react";
 import { AGENT_LABEL } from "@/api";
 import { useProjects, useTasks } from "@/lib/daemon";
-import { cost, dateTime, duration, shortId } from "@/lib/format";
+import { dateTime, duration, shortId } from "@/lib/format";
+import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
 import {
   EMPTY_FILTERS, NO_PROJECT, TABLE_AGENTS, TABLE_PERIODS, TABLE_STATUSES,
@@ -45,9 +46,10 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
     () => (query.data ?? []).filter((task) => withSubtasks || !task.parent_id),
     [query.data, withSubtasks],
   );
+  const costMode = useCostDisplay();
   const rows = useMemo(
-    () => sortTasks(filterTable(loaded, filters, projects, new Date(now)), sort, now),
-    [loaded, filters, projects, sort, now],
+    () => sortTasks(filterTable(loaded, filters, projects, new Date(now)), sort, now, costMode),
+    [loaded, filters, projects, sort, now, costMode],
   );
   const models = modelOptions(loaded, filters.model);
   const labels = labelOptions(loaded, filters.label);
@@ -65,6 +67,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
       title: taskTitle,
       status: (s) => t(`task.status.${s}`),
       agent: (a) => AGENT_LABEL[a],
+      costMode,
     });
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
@@ -209,7 +212,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
               </td>
               <td className="py-1.5"><AgentChip agent={task.agent} /></td>
               <td className="py-1.5 tabular-nums">{duration(task, now)}</td>
-              <td className="py-1.5 tabular-nums">{cost(task.cost_usd) ?? "—"}</td>
+              <td className="py-1.5 tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</td>
             </tr>
           ))}
         </tbody>

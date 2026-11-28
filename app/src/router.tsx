@@ -41,7 +41,7 @@ import { useCommand } from "@/lib/commands";
 import { configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
 import "@/lib/app-actions";
 import { cx } from "@/lib/cx";
-import { costToday } from "@/lib/cost-today";
+import { useCostToday } from "@/lib/cost-today";
 import { money } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
 import i18n, { applyLanguage } from "@/lib/i18n";
@@ -258,7 +258,7 @@ function CostToday() {
   const tasks = useTasks().data;
   // A virada do dia não precisa de precisão de segundos.
   const now = useNow(60_000);
-  const total = costToday(tasks ?? [], now);
+  const { total } = useCostToday(tasks, now);
   if (total == null) return null;
   return (
     <span title={t("router.costTodayTitle")} className="tabular-nums">

@@ -1135,6 +1135,9 @@ pub struct PresetUsage {
     pub tasks: u64,
     pub failed: u64,
     pub cost_usd: f64,
+    /// Equivalente em API das tarefas feitas em planos por assinatura (não entra em `cost_usd`).
+    #[serde(default)]
+    pub api_equivalent_usd: f64,
 }
 
 /// Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).

@@ -80,7 +80,8 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
     expect(result.ok, result.error?.message).toBe(true);
   });
   await waitFor(() => expect(screen.getAllByRole("listitem", { name: /US\$/ })).toHaveLength(7));
-  expect(usage).toHaveBeenCalledTimes(1);
+  // Uma consulta do ano para a tela (a de hoje é do gasto do cabeçalho).
+  expect(usage.mock.calls.filter(([days]) => days === 365)).toHaveLength(1);
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ period: 7, group: "agent" });
 });
 
@@ -217,11 +218,11 @@ test("a tela de uso mostra os limites do plano e o equivalente em API das assina
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }))} /></QueryClientProvider>);
 
-  // O equivalente em API é o primeiro total; sem gasto, o custo total nem aparece.
-  const totals = within((await screen.findByText("Equivalente em API (assinaturas)")).closest("dl")!);
+  // O custo total já soma o equivalente em API (padrão); o card separado só aparece em "só o gasto real".
+  const totals = within((await screen.findByText("Custo total")).closest("dl")!);
   expect(await totals.findByText("~US$ 3,20")).toBeTruthy();
-  expect(totals.getAllByRole("term")[0].textContent).toBe("Equivalente em API (assinaturas)");
-  expect(totals.queryByText("Custo total")).toBeNull();
+  expect(totals.getByText("inclui ~US$ 3,20 de equivalente em API")).toBeTruthy();
+  expect(totals.queryByText("Equivalente em API (assinaturas)")).toBeNull();
   // Tokens de modelo sem preço ficam fora da conta, com aviso.
   expect(screen.getByRole("status").textContent).toMatch(/^2\smi tokens sem preço conhecido .*: claude-novo\.$/);
   const limits = within(await screen.findByRole("region", { name: "Limites do plano" }));

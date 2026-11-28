@@ -83,10 +83,11 @@ test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as 
     const result = await agent.act({ steps: [{ ref: "Origem", action: "setValue", args: ["Sessões"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   });
-  await waitFor(() => expect(totals.getByText("US$ 1,25")).toBeTruthy());
+  // O custo soma o equivalente em API (padrão de Configurações → Custo mostrado).
+  await waitFor(() => expect(totals.getByText("~US$ 8,25")).toBeTruthy());
   expect(usage).toHaveBeenCalledWith(365, "sessions");
   expect(totals.getByText("Sessões")).toBeTruthy();
-  expect(totals.getByText("~US$ 7,00")).toBeTruthy();
+  expect(totals.getByText("inclui ~US$ 7,00 de equivalente em API")).toBeTruthy();
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ source: "sessions" });
 
   const calls = usage.mock.calls.length;
@@ -98,7 +99,7 @@ test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as 
     const result = await agent.act({ steps: [{ ref: "Origem", action: "setValue", args: ["Tudo"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   });
-  await waitFor(() => expect(totals.getByText("US$ 5,75")).toBeTruthy());
+  await waitFor(() => expect(totals.getByText("~US$ 12,75")).toBeTruthy());
   expect(usage).toHaveBeenCalledWith(365, "all");
   expect(totals.getByText("Tarefas e sessões")).toBeTruthy();
 });
@@ -113,7 +114,9 @@ test("a sessão mostra modelos, custo estimado, equivalente em API, tokens e fer
   const value = (label: string) =>
     panel.getByText(label, { selector: "dt" }).nextElementSibling?.textContent?.replace(/\u00a0/g, " ");
   expect(value("Modelos")).toBe("gpt-5.5, gpt-5.5-mini");
-  expect(value("Custo")).toBe("~US$ 0,42 (estimado pelos tokens)");
+  // Custo = gasto estimado + equivalente em API, com as duas partes ao lado.
+  expect(value("Custo")).toBe("~US$ 1,92");
+  expect(value("Gasto")).toBe("~US$ 0,42 (estimado pelos tokens)");
   expect(value("Equivalente em API")).toBe("US$ 1,50 (assinatura, não é gasto)");
   expect(value("Tokens (entrada / cache / saída)")).toBe("12.000 / 3.000 / 800");
   expect(value("Mensagens")).toBe("14");
@@ -121,6 +124,21 @@ test("a sessão mostra modelos, custo estimado, equivalente em API, tokens e fer
   expect(value("Duração")).toBe("5 min 0 s");
   expect(value("Plano")).toBe("plus");
   expect(stat).toHaveBeenCalledWith("codex", "s1");
+});
+
+test("com \"só o gasto real\", a sessão mostra só o gasto como custo", async () => {
+  setup();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", costDisplay: "spent" }));
+  vi.spyOn(api, "sessionStats").mockResolvedValue([stats]);
+  vi.spyOn(api, "sessionStat").mockResolvedValue(stats);
+  renderAt("/sessions/codex/s1");
+
+  const panel = within(await screen.findByLabelText("Estatísticas da sessão"));
+  const value = (label: string) =>
+    panel.getByText(label, { selector: "dt" }).nextElementSibling?.textContent?.replace(/\u00a0/g, " ");
+  expect(value("Custo")).toBe("~US$ 0,42 (estimado pelos tokens)");
+  expect(value("Equivalente em API")).toBe("US$ 1,50 (assinatura, não é gasto)");
+  expect(panel.queryByText("Gasto", { selector: "dt" })).toBeNull();
 });
 
 test("a sessão ainda não indexada avisa em vez de mostrar estatísticas", async () => {
@@ -135,15 +153,15 @@ test("a sessão ainda não indexada avisa em vez de mostrar estatísticas", asyn
 
 test("a lista de sessões mostra o custo de quem tem, com uma consulta só", async () => {
   setup();
-  const all = vi.spyOn(api, "sessionStats").mockResolvedValue([stats, { ...stats, agent: "claude_code", id: "s2", cost_usd: null }]);
+  const all = vi.spyOn(api, "sessionStats").mockResolvedValue([stats, { ...stats, agent: "claude_code", id: "s2", cost_usd: null, api_equivalent_usd: null }]);
   const one = vi.spyOn(api, "sessionStat");
   localStorage.setItem("av.sidebar", JSON.stringify({ open: { p1: true } }));
   renderAt("/");
 
   const list = await screen.findByRole("listbox", { name: /sessões/i });
   const item = within(list).getByRole("option", { name: /Corrigir o login/ });
-  expect(await within(item).findByLabelText("Custo da sessão: ~US$ 0,42 (estimado pelos tokens)")).toBeTruthy();
-  expect(within(item).getByText("~US$ 0,42")).toBeTruthy();
+  expect(await within(item).findByLabelText("Custo da sessão: ~US$ 1,92")).toBeTruthy();
+  expect(within(item).getByText("~US$ 1,92")).toBeTruthy();
   const other = within(list).getByRole("option", { name: /Sem custo/ });
   expect(within(other).queryByText(/US\$/)).toBeNull();
   expect(all).toHaveBeenCalledTimes(1);

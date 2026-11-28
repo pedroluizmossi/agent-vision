@@ -159,9 +159,23 @@ principal do agent.
 
 ## Onde ver
 
-- **Uso** (`#/usage`, `av usage`): equivalente em API, custo, tarefas, tokens e horas por dia, projeto,
-  agent e modelo. O equivalente em API vem primeiro e é a métrica padrão do gráfico; o custo total só
-  aparece quando há gasto, com a parte estimada separada. Ver os [guias do app](../guias/app/README.md).
+- **Uso** (`#/usage`, `av usage`): custo, tarefas, tokens, horas e equivalente em API por dia, projeto,
+  agent e modelo, com a parte estimada separada. Ver os [guias do app](../guias/app/README.md).
+
+### Custo mostrado no app
+
+Em **Configurações → Geral → Custo mostrado** (`costDisplay`), o app escolhe o que entra em todo valor de
+custo que mostra: tarefas, sessões, quadro, árvore, mural ao vivo, comparação, uso, saúde do projeto,
+visão geral, gasto de hoje, resumos, estimativa, presets e o aviso de custo das notificações.
+
+- **Gasto + equivalente em API** (padrão): soma o gasto e o equivalente em API das assinaturas, o mesmo
+  consumo que conta nos tetos. O valor vem com `~` quando tem equivalente em API ou parte estimada, e as
+  telas de detalhe mostram as duas partes.
+- **Só o gasto real**: só `cost_usd`; o equivalente em API aparece à parte.
+
+A regra fica em `app/src/lib/cost.ts`. O daemon devolve as duas partes separadas (`cost_usd` e
+`api_equivalent_usd` nas tarefas, sessões, linhas de uso e presets; `cost_p50/p90` e `consumed_p50/p90` na
+estimativa), e os tetos do daemon sempre usam o consumo, qualquer que seja a escolha.
 - Tela da tarefa e `av tree`: custo da tarefa e da árvore.
 - **Configurações → Notificações**: aviso quando o custo de uma tarefa passa de um valor
   ([Configurações do app](../referencia/configuracoes-do-app.md)).

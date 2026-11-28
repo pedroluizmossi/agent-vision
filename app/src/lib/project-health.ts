@@ -1,4 +1,5 @@
 import type { AgentKind, Project, Task, UsageRow } from "@/api";
+import { rowCost, taskCost, type CostDisplay } from "@/lib/cost";
 import { isTerminal } from "@/api";
 import { periodDays, projectOf } from "@/lib/usage";
 
@@ -91,12 +92,12 @@ interface TaskTotals {
 
 const emptyTotals = (): TaskTotals => ({ completed: 0, terminal: 0, completedCost: 0, durations: [] });
 
-function addTask(totals: TaskTotals, task: Task) {
+function addTask(totals: TaskTotals, task: Task, mode: CostDisplay) {
   if (!isTerminal(task.status)) return;
   totals.terminal += 1;
   if (task.status === "completed") {
     totals.completed += 1;
-    totals.completedCost += task.cost_usd ?? 0;
+    totals.completedCost += taskCost(task, mode) ?? 0;
   }
   const s = taskSeconds(task);
   if (s != null) totals.durations.push(s);
@@ -114,6 +115,7 @@ export function summarizeHealth(
   projectId: string,
   period: number,
   today: Date,
+  mode: CostDisplay = "equivalent",
 ): HealthSummary {
   const all = periodDays(period * 2, today);
   const previousDays = new Set(all.slice(0, period));
@@ -135,14 +137,14 @@ export function summarizeHealth(
     if (!inProject(row.cwd)) continue;
     if (currentSet.has(row.day)) {
       usage.current.tasks += row.tasks;
-      usage.current.cost += row.cost_usd;
-      costByDay.set(row.day, (costByDay.get(row.day) ?? 0) + row.cost_usd);
+      usage.current.cost += rowCost(row, mode);
+      costByDay.set(row.day, (costByDay.get(row.day) ?? 0) + rowCost(row, mode));
       const entry = group(row.agent, row.model ?? null);
       entry.tasks += row.tasks;
-      entry.cost += row.cost_usd;
+      entry.cost += rowCost(row, mode);
     } else if (previousDays.has(row.day)) {
       usage.previous.tasks += row.tasks;
-      usage.previous.cost += row.cost_usd;
+      usage.previous.cost += rowCost(row, mode);
     }
   }
 
@@ -153,11 +155,11 @@ export function summarizeHealth(
     if (!inProject(task.cwd)) continue;
     const day = localDay(task.created_at);
     if (day && currentSet.has(day)) {
-      addTask(current, task);
-      addTask(group(task.agent, task.model || null).totals, task);
+      addTask(current, task, mode);
+      addTask(group(task.agent, task.model || null).totals, task, mode);
       if (task.status === "failed") failures.push(task);
     } else if (day && previousDays.has(day)) {
-      addTask(previous, task);
+      addTask(previous, task, mode);
     }
   }
 
