@@ -31,6 +31,7 @@ import {
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
+import { PLUGINS_KEY } from "@/lib/plugins";
 import { SERVICES_KEY } from "@/lib/services";
 import { useUserSettings } from "@/lib/settings-context";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
@@ -644,6 +645,7 @@ export function useDaemonSync(): Connection {
         }
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
+        else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
         // Resposta ao `watch`: o que foi gravado antes de o daemon passar a mandar estas tarefas.
         else if (bus.kind === "watching") {

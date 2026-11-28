@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangleIcon, PowerIcon, PowerOffIcon, RefreshCwIcon, ShieldCheckIcon } from "lucide-react";
+import { AlertTriangleIcon, PowerIcon, PowerOffIcon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -13,7 +13,7 @@ import {
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import type { PluginInfo, PluginManifest, PluginSettingField, PluginStatus } from "@/api";
+import type { PluginInfo, PluginManifest, PluginRuntime, PluginSettingField, PluginStatus } from "@/api";
 import { InlineField } from "@/components/settings/custom";
 import { cx } from "@/lib/cx";
 import { useSystem } from "@/lib/daemon";
@@ -30,8 +30,8 @@ import {
 } from "@/lib/plugins";
 
 /**
- * Plugins da pasta do daemon: estado, aprovação das permissões, configuração e logs. Nesta versão nenhum
- * plugin roda; ligar só guarda a aprovação. O conteúdo vem de terceiros e o daemon já limita os textos.
+ * Plugins da pasta do daemon: estado, estado de execução (o daemon os roda no sandbox), aprovação das
+ * permissões, configuração e logs. O conteúdo vem de terceiros e o daemon já limita os textos.
  */
 export function PluginsPanel() {
   const { t } = useTranslation();
@@ -57,6 +57,8 @@ export function PluginsPanel() {
         </Button>
       </div>
 
+      <SandboxStatus />
+
       {plugins.isError ? (
         <p role="alert" className="text-failed text-sm">{plugins.error.message || t("plugins.loadError")}</p>
       ) : plugins.isPending ? (
@@ -73,6 +75,27 @@ export function PluginsPanel() {
 
       <ApprovalDialog plugin={approving} onClose={() => setApproving(null)} />
     </section>
+  );
+}
+
+/** O sandbox dos plugins (`GET /api/system`): sem ele, todo plugin fica bloqueado. */
+function SandboxStatus() {
+  const { t } = useTranslation();
+  const sandbox = useSystem(true).data?.plugin_sandbox;
+  if (!sandbox) return null;
+  if (sandbox.available) {
+    return (
+      <p className="text-muted-fg flex items-start gap-1.5 text-xs">
+        <ShieldCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+        <span className="break-all">{t("plugins.sandbox.ready", { tool: sandbox.tool, version: sandbox.version })}</span>
+      </p>
+    );
+  }
+  return (
+    <p role="alert" className="text-failed flex items-start gap-1.5 text-sm">
+      <ShieldAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+      <span className="break-words">{t("plugins.sandbox.unavailable", { reason: sandbox.reason })}</span>
+    </p>
   );
 }
 
@@ -119,12 +142,19 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
         </p>
       )}
       {plugin.status === "enabled" && (
-        <p className="text-muted-fg text-xs">
-          {plugin.approved_at
-            ? t("plugins.approvedAt", { date: dateTime(plugin.approved_at) })
-            : null}
-          {plugin.approved_at ? " · " : null}
-          {t(`plugins.runtime.${plugin.runtime}`, { defaultValue: plugin.runtime })}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <RuntimePill runtime={plugin.runtime} />
+          {plugin.approved_at && (
+            <span className="text-muted-fg">{t("plugins.approvedAt", { date: dateTime(plugin.approved_at) })}</span>
+          )}
+        </div>
+      )}
+      {plugin.status === "enabled" && (plugin.runtime === "blocked" || plugin.runtime === "crashed") && (
+        <p role="alert" className="text-failed flex items-start gap-1.5 text-sm">
+          <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          <span className="break-words whitespace-pre-line">
+            {t(`plugins.runtimeReason.${plugin.runtime}`, { reason: plugin.runtime_reason ?? "" })}
+          </span>
         </p>
       )}
       <p className="text-muted-fg font-mono text-xs break-all">{plugin.dir}</p>
@@ -174,6 +204,25 @@ function StatusPill({ status }: { status: PluginStatus }) {
       )}
     >
       {t(`plugins.status.${status}`)}
+    </span>
+  );
+}
+
+/** Estado de execução: o processo do plugin no daemon. */
+function RuntimePill({ runtime }: { runtime: PluginRuntime }) {
+  const { t } = useTranslation();
+  return (
+    <span
+      data-runtime={runtime}
+      className={cx(
+        "rounded-pill inline-flex items-center gap-1.5 border px-2 leading-5 font-medium",
+        runtime === "running" && "border-primary text-primary",
+        (runtime === "not_started" || runtime === "stopped" || runtime === "starting") && "border-line text-muted-fg",
+        (runtime === "blocked" || runtime === "crashed") && "border-failed/50 text-failed",
+      )}
+    >
+      <span aria-hidden className={cx("rounded-pill size-1.5 bg-current", runtime === "starting" && "animate-pulse motion-reduce:animate-none")} />
+      {t(`plugins.runtime.${runtime}`, { defaultValue: runtime })}
     </span>
   );
 }
@@ -413,8 +462,8 @@ function PluginLogs({ id, name }: { id: string; name: string }) {
       ) : lines.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("plugins.logsEmpty")}</p>
       ) : (
-        <pre className="bg-muted max-h-64 overflow-auto rounded-sm p-2 font-mono text-xs">
-          {lines.map((l) => `${dateTime(l.at)} [${l.stream}] ${l.line}`).join("\n")}
+        <pre className="bg-muted max-h-64 overflow-auto rounded-sm p-2 font-mono text-xs whitespace-pre-wrap break-words">
+          {lines.map((l) => `${dateTime(l.at)} [${l.stream}]${l.level ? ` ${l.level}` : ""} ${l.line}`).join("\n")}
         </pre>
       )}
     </section>

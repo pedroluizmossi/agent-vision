@@ -1,9 +1,13 @@
-// Plugins (Configurações → Plugins). O daemon não avisa pelo barramento quando a pasta muda: a lista é
-// relida pelas mutações daqui e pelo botão Recarregar.
+// Plugins (Configurações → Plugins). O aviso `plugins_changed` do WebSocket (estado de execução) invalida a
+// lista (`lib/daemon.ts`); mudança na pasta não é avisada: as mutações daqui e o botão Recarregar releem.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type PluginInfo, type PluginManifest, type PluginPermissions } from "@/api";
 
-const KEY = ["plugins"] as const;
+export const PLUGINS_KEY = ["plugins"] as const;
+const KEY = PLUGINS_KEY;
+
+/** De quanto em quanto tempo os logs abertos são relidos (o daemon não os manda pelo barramento). */
+const LOGS_REFRESH_MS = 2000;
 
 export function usePlugins() {
   return useQuery({ queryKey: KEY, queryFn: api.plugins, retry: false });
@@ -48,7 +52,13 @@ export function useSavePluginConfig(id: string) {
 }
 
 export function usePluginLogs(id: string, enabled: boolean) {
-  return useQuery({ queryKey: [...KEY, id, "logs"], queryFn: () => api.pluginLogs(id), enabled, retry: false });
+  return useQuery({
+    queryKey: [...KEY, id, "logs"],
+    queryFn: () => api.pluginLogs(id),
+    enabled,
+    retry: false,
+    refetchInterval: enabled ? LOGS_REFRESH_MS : false,
+  });
 }
 
 /** As permissões exatamente como o manifesto pede: o que a tela mostrou é o que vai de volta. */
