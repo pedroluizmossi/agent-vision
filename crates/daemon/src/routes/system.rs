@@ -10,7 +10,8 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{manager_error, respond};
-use crate::{AppState, Authenticated};
+use crate::AppState;
+use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -24,9 +25,10 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 /// Barato o bastante para a CLI usar como "o daemon está no ar?" e para a aba Sistema reler.
-/// É a única rota sem credencial; sem o token mestre só diz que está no ar e a versão.
-async fn health(State(s): State<AppState>, auth: Option<Extension<Authenticated>>) -> Json<serde_json::Value> {
-    if auth.is_none() {
+/// É a única rota sem credencial; sem o token mestre (também com um token com escopo) só diz que está
+/// no ar e a versão.
+async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) -> Json<serde_json::Value> {
+    if !caller.is_some_and(|Extension(c)| c.is_master()) {
         return Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }));
     }
     let manager = s.manager.clone();

@@ -73,7 +73,7 @@ Com **Isolar numa worktree**, a worktree é criada já no envio ([Worktrees](wor
 etiqueta automática acrescentam etiquetas só às tarefas do usuário (não às subtarefas); num reenvio, as
 etiquetas da tarefa original vão junto.
 
-Quem automatiza pode mandar no envio (`Manager::submit_with`) um `meta` inicial ([abaixo](#campos-do-usuário))
+Quem automatiza pode mandar no envio (`Manager::submit_with`; na API, `POST /api/tasks`) um `meta` inicial ([abaixo](#campos-do-usuário))
 e um `client_ref`: um texto de 1 a 128 bytes (`[A-Za-z0-9._:-]`) que torna o envio **idempotente**. Enviar de
 novo com um `client_ref` que já existe devolve a tarefa que o usou, sem criar outra, mesmo com vários
 envios ao mesmo tempo (a checagem e a gravação ficam sob a trava do `Manager`, e o índice único

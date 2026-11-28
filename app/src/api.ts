@@ -81,6 +81,9 @@ import type {
   SessionStats,
   StatuslineState,
   Task,
+  TaskChange,
+  TaskChangeKind,
+  TaskChanges,
   TaskActivity,
   TaskCounts,
   TaskEstimate,
@@ -185,6 +188,9 @@ export type {
   SessionStats,
   StatuslineState,
   Task,
+  TaskChange,
+  TaskChangeKind,
+  TaskChanges,
   TaskActivity,
   TaskCounts,
   TaskEstimate,
@@ -392,6 +398,31 @@ export interface TerminalInfo extends TerminalTarget {
 
 /** De onde vêm as linhas de uso (`?source=`). */
 export type UsageSource = "tasks" | "sessions" | "all";
+
+/** Token com escopo da API, para um sistema externo (`GET /tokens`; nunca traz o valor nem o hash).
+ * Escrito à mão: o tipo do Rust (`av_core::store::ApiToken`) não é exportado pelo ts-rs. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  scopes: string[];
+  created_at: string;
+  last_used_at: string | null;
+}
+
+/** Resposta de `POST /tokens`: o único momento em que o valor (`token`) aparece. */
+export interface CreatedApiToken {
+  id: string;
+  name: string;
+  scopes: string[];
+  created_at: string;
+  token: string;
+}
+
+/** Mudanças de `meta` em `PUT /tasks/{id}/meta`: `set` grava, `unset` apaga. */
+export interface TaskMetaChange {
+  set?: Record<string, string>;
+  unset?: string[];
+}
 
 /** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */
 export interface WebhookSettings {
@@ -728,6 +759,17 @@ export const api = {
   labels: () => request<LabelCount[]>("/labels"),
   /** Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon. */
   worktrees: () => request<WorktreeReport>("/worktrees"),
+  /** Tokens com escopo da API (só o token mestre lista, cria e revoga). */
+  tokens: () => request<ApiToken[]>("/tokens"),
+  createToken: (name: string, scopes: string[]) =>
+    request<CreatedApiToken>("/tokens", { method: "POST", body: JSON.stringify({ name, scopes }) }),
+  revokeToken: (id: string) => request<void>(`/tokens/${id}`, { method: "DELETE" }),
+  /** Feed durável de mudanças das tarefas depois do cursor `after` (o `next` da página anterior). */
+  changes: (after = 0, limit?: number) =>
+    request<TaskChanges>(`/changes?after=${after}${limit != null ? `&limit=${limit}` : ""}`),
+  /** Grava e apaga chaves de `meta` da tarefa numa operação só. */
+  setTaskMeta: (id: string, change: TaskMetaChange) =>
+    request<Task>(`/tasks/${id}/meta`, { method: "PUT", body: JSON.stringify(change) }),
   webhook: () => request<WebhookSettings>("/webhook"),
   saveWebhook: (settings: WebhookSettings) =>
     request<WebhookSettings>("/webhook", { method: "POST", body: JSON.stringify(settings) }),

@@ -40,6 +40,8 @@ pub struct StoreFilter {
     /// Só tarefas com todos estes pares em `meta`. As chaves já passaram por
     /// [`crate::model::validate_meta_key`]: entram no caminho JSON, e o valor vai como parâmetro.
     pub meta: Vec<(String, String)>,
+    /// Só a tarefa enviada com este `client_ref` (a mesma expressão do índice `tasks_client_ref`).
+    pub client_ref: Option<String>,
 }
 
 impl StoreFilter {
@@ -113,6 +115,10 @@ impl StoreFilter {
             }
             sql.push_str(&format!(" AND json_extract(data, '$.meta.\"{key}\"') = ?"));
             args.push(value.clone().into());
+        }
+        if let Some(client_ref) = &self.client_ref {
+            sql.push_str(" AND json_extract(data, '$.client_ref') = ?");
+            args.push(client_ref.clone().into());
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
@@ -314,6 +320,34 @@ fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Token com escopo da API, para um sistema externo (tabela `api_tokens`). O banco guarda só o hash
+/// do valor, que aparece uma vez, na criação; quem calcula o hash e sabe o que cada escopo alcança é o
+/// daemon.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ApiToken {
+    pub id: Uuid,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+const API_TOKEN_COLUMNS: &str = "id, name, scopes, created_at, last_used_at";
+
+fn api_token_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<anyhow::Result<ApiToken>> {
+    let (id, name, scopes, created_at, last_used_at): (String, String, String, String, Option<String>) =
+        (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+    Ok((|| {
+        Ok(ApiToken {
+            id: id.parse()?,
+            name,
+            scopes: serde_json::from_str(&scopes)?,
+            created_at: DateTime::parse_from_rfc3339(&created_at)?.to_utc(),
+            last_used_at: last_used_at.map(|t| DateTime::parse_from_rfc3339(&t).map(|t| t.to_utc())).transpose()?,
+        })
+    })())
+}
+
 /// Trava exclusiva ao lado do banco. Dois daemons no mesmo banco se atrapalham: o segundo marcaria
 /// como interrompidas as tarefas que o primeiro está rodando.
 fn lock_db(path: &Path) -> anyhow::Result<std::fs::File> {
@@ -419,6 +453,15 @@ impl Store {
              CREATE TABLE IF NOT EXISTS settings (
                  key  TEXT PRIMARY KEY,
                  data TEXT NOT NULL
+             );
+             -- Tokens com escopo da API (sistemas externos): só o hash, nunca o valor.
+             CREATE TABLE IF NOT EXISTS api_tokens (
+                 id           TEXT PRIMARY KEY,
+                 name         TEXT NOT NULL,
+                 hash         TEXT NOT NULL UNIQUE,
+                 scopes       TEXT NOT NULL,
+                 created_at   TEXT NOT NULL,
+                 last_used_at TEXT
              );
              CREATE TABLE IF NOT EXISTS session_files (
                  agent   TEXT NOT NULL,
@@ -1143,6 +1186,72 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(old + extra)
+    }
+
+    /// O último `seq` gravado no feed (0 num banco sem nenhum): onde começa quem só quer o que vier
+    /// daqui em diante.
+    pub fn last_change_seq(&self) -> anyhow::Result<u64> {
+        Ok(self
+            .read()
+            .query_row("SELECT seq FROM sqlite_sequence WHERE name = 'task_changes'", [], |r| r.get::<_, i64>(0))
+            .optional()?
+            .unwrap_or(0) as u64)
+    }
+
+    /// Grava um token com escopo (só o `hash`). `false` se já há `max` tokens: a contagem e a
+    /// inserção acontecem na mesma transação.
+    pub fn insert_api_token(&self, token: &ApiToken, hash: &str, max: usize) -> anyhow::Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM api_tokens", [], |r| r.get(0))?;
+        if count as usize >= max {
+            return Ok(false);
+        }
+        tx.execute(
+            "INSERT INTO api_tokens (id, name, hash, scopes, created_at, last_used_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+            params![
+                token.id.to_string(),
+                token.name,
+                hash,
+                serde_json::to_string(&token.scopes)?,
+                token.created_at.to_rfc3339()
+            ],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Os tokens com escopo, mais antigos primeiro (sem o hash).
+    pub fn list_api_tokens(&self) -> anyhow::Result<Vec<ApiToken>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(&format!("SELECT {API_TOKEN_COLUMNS} FROM api_tokens ORDER BY created_at, id"))?;
+        let rows = stmt.query_map([], api_token_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row??);
+        }
+        Ok(out)
+    }
+
+    /// O token cujo hash é `hash`, se existir.
+    pub fn api_token_by_hash(&self, hash: &str) -> anyhow::Result<Option<ApiToken>> {
+        let conn = self.read();
+        let row = conn
+            .query_row(&format!("SELECT {API_TOKEN_COLUMNS} FROM api_tokens WHERE hash = ?1"), [hash], api_token_row)
+            .optional()?;
+        row.transpose()
+    }
+
+    /// Revoga (apaga) o token. `false` se ele não existia.
+    pub fn delete_api_token(&self, id: Uuid) -> anyhow::Result<bool> {
+        Ok(self.conn().execute("DELETE FROM api_tokens WHERE id = ?1", [id.to_string()])? > 0)
+    }
+
+    /// Marca o último uso do token.
+    pub fn touch_api_token(&self, id: Uuid, at: DateTime<Utc>) -> anyhow::Result<()> {
+        self.conn()
+            .execute("UPDATE api_tokens SET last_used_at = ?2 WHERE id = ?1", params![id.to_string(), at.to_rfc3339()])?;
+        Ok(())
     }
 
     /// Retorna `false` se já havia um projeto com o mesmo caminho.

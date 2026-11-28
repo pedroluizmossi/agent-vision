@@ -68,9 +68,46 @@ Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-iden
   variável `AV_MCP_TOKEN`, nunca no argv (que qualquer usuário vê no `ps`): o Claude Code expande
   `${AV_MCP_TOKEN}` no cabeçalho do `--mcp-config`, o Codex lê pela chave `bearer_token_env_var` e a
   extensão do Oh My Pi lê a variável.
+- **Tokens com escopo** (sistemas externos). O usuário cria pelo mestre (`av token create <nome> --scope
+  ...` ou `POST /api/tokens`) um token `avt_<64 hex>`, que só alcança as rotas dos escopos dele. O valor
+  aparece uma única vez, na criação: o banco guarda só o SHA-256 (tabela `api_tokens`), e o daemon acha
+  o token pelo hash do que o pedido apresenta. `av token revoke` (ou `DELETE /api/tokens/{id}`) apaga a
+  linha, e o token para de valer no pedido seguinte. No máximo 50 tokens. Os escopos e as rotas de
+  cada um estão em [API REST](../referencia/api-rest.md#escopos-dos-tokens).
 - **Troca:** `av token rotate` grava um token novo; o daemon só lê o arquivo ao subir, então o comando
   recusa com o daemon no ar. Pare o daemon (e o app), troque e suba de novo.
 - **`GET /api/system` não mostra o token.**
+
+### Identidades e o que cada uma alcança
+
+O `guard` resolve quem chama num `Caller` (`crates/daemon/src/scopes.rs`) e põe nas extensões do
+pedido; uma camada por rota (`scopes::enforce`, um `route_layer` que roda depois do roteamento, com o
+padrão da rota) confere o escopo. Para tokens com escopo e plugins vale **negar por padrão**: rota fora
+da tabela de escopos responde `403` com `code: "forbidden"`, e um teste percorre todas as rotas do
+daemon para garantir isso.
+
+| Quem | Credencial | Alcance |
+| ---- | ---------- | ------- |
+| Usuário (app, CLI `av`) | Token mestre | Tudo. |
+| Sistema externo | Token com escopo (`avt_...`) | Só as rotas dos escopos dele e `GET /api/health` (que, sem o mestre, mostra só `ok` e a versão). |
+| Tarefa (a CLI do agent) | Token da tarefa | Só `/mcp/{id daquela tarefa}`. |
+| Plugin (fase futura) | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar. |
+
+- **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava arquivos (terminais,
+  arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
+  editor, configurações do daemon (integrações, webhook, code-index, contas, favoritos, regras de
+  etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões
+  e modelos das CLIs, que abrem processos) e a reindexação das sessões.
+- **`tasks:write` executa código**: a tarefa criada roda a CLI do agent com a autonomia pedida, fora de
+  qualquer sandbox. Um token externo é do usuário e segue as regras normais do envio, sem teto próprio de
+  autonomia.
+- **`meta`**: um token externo grava em qualquer namespace, menos no de um plugin instalado (o namespace
+  de um plugin é o id dele); um plugin só grava no próprio. O registro de plugins ainda não existe, então
+  hoje nenhum namespace é reservado.
+- **Identidade de plugin dentro do processo**: o `guard` aceita um `Caller::Plugin` que já chega nas
+  extensões do pedido, porque extensões não vêm da rede (o servidor HTTP monta cada pedido com as
+  extensões vazias, e nenhum cabeçalho vira extensão). Qualquer outra identidade já presente é
+  descartada, e a credencial é conferida como sempre.
 
 O que o token protege: outros usuários da máquina, processos sem acesso ao seu `HOME` (um plugin num
 sandbox, por exemplo) e um daemon com `AV_ADDR` fora de loopback, que sem token ficaria aberto a quem

@@ -310,6 +310,20 @@ pub fn project_line(p: &av_core::Project, color: bool) -> String {
     }
 }
 
+/// Uma linha por token com escopo: id curto, nome, escopos, criação e último uso (nunca o valor).
+pub fn api_token_line(t: &av_core::store::ApiToken, color: bool) -> String {
+    let short = &t.id.simple().to_string()[..8];
+    let when = |at: DateTime<Utc>| at.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string();
+    let used = t.last_used_at.map_or_else(|| "nunca usado".to_owned(), |at| format!("usado {}", when(at)));
+    let dates = format!("criado {}, {used}", when(t.created_at));
+    let scopes = t.scopes.join(" ");
+    if color {
+        format!("{}  {}  {}  {}", short.dimmed(), t.name.bold(), scopes.cyan(), dates.dimmed())
+    } else {
+        format!("{short}  {}  {scopes}  {dates}", t.name)
+    }
+}
+
 pub fn preset(p: &av_core::Preset) {
     let autonomy = match p.autonomy {
         av_core::Autonomy::ReadOnly => "read-only",
@@ -999,6 +1013,20 @@ pub fn search_text(results: &[av_core::SearchResult], color: bool) -> String {
 #[cfg(test)]
 mod search_tests {
     use super::*;
+
+    #[test]
+    fn linha_do_token_com_escopo_nao_mostra_valor() {
+        let token = av_core::store::ApiToken {
+            id: "abcdef12-0000-0000-0000-000000000000".parse().unwrap(),
+            name: "ci".into(),
+            scopes: vec!["events:read".into(), "tasks:read".into()],
+            created_at: "2026-11-24T00:00:00Z".parse().unwrap(),
+            last_used_at: None,
+        };
+        let line = api_token_line(&token, false);
+        assert!(line.starts_with("abcdef12  ci  events:read tasks:read  criado "), "{line}");
+        assert!(line.ends_with("nunca usado"), "{line}");
+    }
 
     #[test]
     fn busca_mostra_tarefa_e_trechos_destacados() {

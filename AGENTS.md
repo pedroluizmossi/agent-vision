@@ -104,8 +104,17 @@ não pode ser quebrado.
 - `routes/`: handlers por assunto (`tasks`, `projects`, `services`, `sessions`, `stats`, `presets`, `settings`,
   `system`, `terminals`, `ws`), cada um com `pub(crate) fn routes() -> Router<AppState>` e as structs de
   query/body que só ele usa; `routes/mod.rs` tem os helpers comuns (`blocking`, `respond`, `error`,
-  `manager_error`). Rota nova vai no arquivo do assunto; as camadas (`guard`, CORS) são aplicadas no
-  `router()` depois dos `merge`, então valem para todas.
+  `manager_error`). Rota nova vai no arquivo do assunto; as camadas (`guard`, CORS e o `route_layer` dos
+  escopos) são aplicadas no `router()` depois dos `merge`, então valem para todas. **Rota nova precisa de
+  uma decisão na tabela de escopos** (`scopes.rs`, `ROUTES`): com a linha, tokens com escopo e plugins a
+  alcançam; sem ela, só o token mestre (negar por padrão). O que abre shell, lê ou grava arquivos ou mexe
+  em configuração do daemon fica sem linha.
+- `scopes.rs`: identidades (`Caller`: `Master`, `External` de um token com escopo, `Plugin` posto dentro
+  do processo) e escopos (`ALL`, `ROUTES`, `required`, `enforce`). O `guard` resolve o `Caller`, e o
+  `enforce` (`route_layer`, depois do roteamento, com o `MatchedPath`) confere a rota. Um teste de
+  `lib.rs` percorre todas as rotas do código e garante que a tabela só cita rotas reais e que o resto dá
+  403 a um token com todos os escopos. Tokens com escopo em `routes/tokens.rs` (só o SHA-256 no banco,
+  tabela `api_tokens`); o feed de mudanças em `routes/changes.rs`.
 - `routes/ws.rs`: o barramento. O cliente pode mandar `{"kind":"watch","tasks":[...]}` para receber
   `task_event` só dessas tarefas (o app manda as que têm conversa ou atividade em cache; a CLI não manda e
   recebe tudo). Erros do `Manager` saem com `code` (`ManagerError::code`), que o app traduz em `api.ts`.
@@ -324,6 +333,8 @@ Um agent novo passa por todas as camadas:
     JSON), nome único por projeto; `delete_project` apaga as do projeto.
   - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps;
     `webhook`; `code_index`).
+  - `api_tokens(id, name, hash UNIQUE, scopes, created_at, last_used_at)`: tokens com escopo da API, só o
+    hash (SHA-256) do valor; fachada em `manager/api_tokens.rs`.
   - `session_files(agent, id, ...)`, `session_usage(agent, id, hour, model, ...)` e
     `session_tools(agent, id, hour, tool, calls)`: índice das sessões locais das CLIs (`session_stats.rs`);
     dá para apagar as três, o indexador refaz (o `open` apaga as duas primeiras quando cria `session_tools`).
