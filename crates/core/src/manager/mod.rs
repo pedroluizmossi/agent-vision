@@ -212,7 +212,7 @@ pub struct ProjectRepoStatus {
 pub struct Limits {
     /// Níveis de subtarefa abaixo da tarefa do usuário (`AV_MAX_DEPTH`).
     pub max_depth: u32,
-    /// Subtarefas rodando ao mesmo tempo (`AV_MAX_SUBTASKS`).
+    /// Subtarefas não finais (na fila ou rodando) ao mesmo tempo, por árvore (`AV_MAX_SUBTASKS`).
     pub max_active: usize,
     /// Custo somado, em dólares, a partir do qual não se delega mais (`AV_MAX_TREE_COST`).
     pub max_cost: Option<f64>,

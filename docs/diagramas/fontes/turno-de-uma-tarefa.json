@@ -1,0 +1,566 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Turno de uma tarefa: do pedido à resposta no app",
+    "locale": "pt-BR",
+    "output": "docs/diagramas/turno-de-uma-tarefa.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/pedroluizmossi/agent-vision.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "a656333388475d6730742e5e3b74e5066761e032"
+    }
+  },
+  "participants": [
+    {
+      "id": "app",
+      "type": "frontend",
+      "label": "App",
+      "sublabel": "TanStack Query + WS",
+      "sources": [
+        {
+          "path": "app/src/lib/daemon.ts",
+          "line": 591,
+          "end_line": 612,
+          "label": "useDaemonSync"
+        },
+        {
+          "path": "app/src/lib/daemon.ts",
+          "line": 521,
+          "end_line": 533,
+          "label": "appendEvent"
+        },
+        {
+          "path": "app/src/lib/daemon.ts",
+          "line": 539,
+          "end_line": 570,
+          "label": "resync"
+        }
+      ]
+    },
+    {
+      "id": "rotas",
+      "type": "backend",
+      "label": "Rotas REST",
+      "sublabel": "axum /api/tasks",
+      "sources": [
+        {
+          "path": "crates/daemon/src/routes/tasks.rs",
+          "line": 294,
+          "end_line": 299,
+          "label": "create_task → 201"
+        },
+        {
+          "path": "crates/daemon/src/routes/tasks.rs",
+          "line": 352,
+          "end_line": 361,
+          "label": "task_events"
+        },
+        {
+          "path": "crates/daemon/src/routes/tasks.rs",
+          "line": 382,
+          "end_line": 391,
+          "label": "send_message → 202"
+        }
+      ]
+    },
+    {
+      "id": "manager",
+      "type": "backend",
+      "label": "Manager",
+      "sublabel": "av-core",
+      "sources": [
+        {
+          "path": "crates/core/src/manager/tasks.rs",
+          "line": 392,
+          "end_line": 503,
+          "label": "submit_inner"
+        },
+        {
+          "path": "crates/core/src/manager/runner.rs",
+          "line": 46,
+          "end_line": 71,
+          "label": "start"
+        },
+        {
+          "path": "crates/core/src/manager/tasks.rs",
+          "line": 185,
+          "end_line": 222,
+          "label": "send_message"
+        }
+      ]
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "Runner",
+      "sublabel": "um por turno",
+      "sources": [
+        {
+          "path": "crates/core/src/manager/runner.rs",
+          "line": 316,
+          "end_line": 358,
+          "label": "execute: spawn"
+        },
+        {
+          "path": "crates/core/src/manager/runner.rs",
+          "line": 384,
+          "end_line": 416,
+          "label": "laço do stdout"
+        },
+        {
+          "path": "crates/core/src/manager/runner.rs",
+          "line": 502,
+          "end_line": 515,
+          "label": "flush_events"
+        }
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "external",
+      "label": "CLI do agent",
+      "sublabel": "claude · codex · omp",
+      "sources": [
+        {
+          "path": "crates/core/src/adapters.rs",
+          "line": 13,
+          "end_line": 22,
+          "label": "Invocation"
+        },
+        {
+          "path": "crates/core/src/adapters.rs",
+          "line": 153,
+          "end_line": 159,
+          "label": "argv do Claude"
+        },
+        {
+          "path": "crates/core/src/adapters.rs",
+          "line": 120,
+          "end_line": 134,
+          "label": "parse_line"
+        }
+      ]
+    },
+    {
+      "id": "sqlite",
+      "type": "database",
+      "label": "SQLite",
+      "sublabel": "tasks · events",
+      "sources": [
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 447,
+          "end_line": 459,
+          "label": "save_task"
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 1067,
+          "end_line": 1082,
+          "label": "append_events"
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 1112,
+          "end_line": 1123,
+          "label": "events(after)"
+        }
+      ]
+    },
+    {
+      "id": "bus",
+      "type": "messagebus",
+      "label": "Barramento",
+      "sublabel": "broadcast → /api/ws",
+      "sources": [
+        {
+          "path": "crates/core/src/manager/mod.rs",
+          "line": 530,
+          "end_line": 533,
+          "label": "publish"
+        },
+        {
+          "path": "crates/daemon/src/routes/ws.rs",
+          "line": 23,
+          "end_line": 54,
+          "label": "stream_bus + resync"
+        },
+        {
+          "path": "crates/core/src/model.rs",
+          "line": 635,
+          "end_line": 655,
+          "label": "BusMessage"
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 490,
+      "label": "Envio"
+    },
+    {
+      "from": 506,
+      "to": 746,
+      "label": "Esperas e abertura da CLI"
+    },
+    {
+      "from": 762,
+      "to": 1047,
+      "label": "Saída ao vivo (cada lote de linhas)"
+    },
+    {
+      "from": 1063,
+      "to": 1309,
+      "label": "Cliente atrasado no WebSocket"
+    },
+    {
+      "from": 1325,
+      "to": 1583,
+      "label": "Fim do turno"
+    },
+    {
+      "from": 1599,
+      "to": 1853,
+      "label": "Segunda mensagem"
+    }
+  ],
+  "messages": [
+    {
+      "id": "post-task",
+      "from": "app",
+      "to": "rotas",
+      "y": 180,
+      "label": "POST /api/tasks",
+      "variant": "emphasis",
+      "note": "useSubmitTask → api.submit(TaskSpecInput)"
+    },
+    {
+      "id": "submit",
+      "from": "rotas",
+      "to": "manager",
+      "y": 240,
+      "label": "submit(spec)",
+      "variant": "default",
+      "note": "prepare_spec copia preset e instruções; tetos; worktree se isolada"
+    },
+    {
+      "id": "save-queued",
+      "from": "manager",
+      "to": "sqlite",
+      "y": 306,
+      "label": "save_task (queued)",
+      "variant": "default"
+    },
+    {
+      "id": "pub-queued",
+      "from": "manager",
+      "to": "bus",
+      "y": 340,
+      "label": "task_updated",
+      "variant": "dashed"
+    },
+    {
+      "id": "spawn-runner",
+      "from": "manager",
+      "to": "runner",
+      "y": 374,
+      "label": "tokio::spawn(run)",
+      "variant": "dashed",
+      "note": "a rota não espera a CLI"
+    },
+    {
+      "id": "created",
+      "from": "rotas",
+      "to": "app",
+      "y": 432,
+      "label": "201 + Task",
+      "variant": "return",
+      "note": "addTask só põe no cache se o WS ainda não trouxe"
+    },
+    {
+      "id": "user-msg",
+      "from": "runner",
+      "to": "sqlite",
+      "y": 536,
+      "label": "evento user_message",
+      "variant": "default",
+      "note": "antes: esperas de horário, dependência, pausa e vaga"
+    },
+    {
+      "id": "spawn-cli",
+      "from": "runner",
+      "to": "cli",
+      "y": 606,
+      "label": "spawn: argv + prompt no stdin",
+      "variant": "emphasis",
+      "note": "build_invocation (claude -p stream-json); prompt pelo stdin"
+    },
+    {
+      "id": "save-running",
+      "from": "runner",
+      "to": "sqlite",
+      "y": 690,
+      "label": "status running + save_task",
+      "variant": "default"
+    },
+    {
+      "id": "pub-running",
+      "from": "runner",
+      "to": "bus",
+      "y": 724,
+      "label": "task_event · task_updated",
+      "variant": "dashed"
+    },
+    {
+      "id": "jsonl",
+      "from": "cli",
+      "to": "runner",
+      "y": 792,
+      "label": "linhas JSONL (stdout)",
+      "variant": "default",
+      "note": "parse_line → EventKind; até 64 linhas já prontas no mesmo lote"
+    },
+    {
+      "id": "append",
+      "from": "runner",
+      "to": "sqlite",
+      "y": 873,
+      "label": "append_events (1 transação)",
+      "variant": "emphasis",
+      "note": "grava antes de publicar: events?after= já acha o evento"
+    },
+    {
+      "id": "pub-event",
+      "from": "runner",
+      "to": "bus",
+      "y": 957,
+      "label": "task_event (um por evento)",
+      "variant": "dashed"
+    },
+    {
+      "id": "ws-event",
+      "from": "bus",
+      "to": "app",
+      "y": 991,
+      "label": "task_event pelo WS",
+      "variant": "dashed",
+      "note": "appendEvent: seq = último + 1 entra no cache; lacuna invalida e relê"
+    },
+    {
+      "id": "resync",
+      "from": "bus",
+      "to": "app",
+      "y": 1093,
+      "label": "resync {seqs}",
+      "variant": "default",
+      "note": "Lagged no broadcast (4096): último seq das tarefas ativas"
+    },
+    {
+      "id": "get-after",
+      "from": "app",
+      "to": "rotas",
+      "y": 1159,
+      "label": "GET events?after=último",
+      "variant": "default",
+      "note": "só conversas em cache; listas e contagens são relidas"
+    },
+    {
+      "id": "read-after",
+      "from": "rotas",
+      "to": "sqlite",
+      "y": 1219,
+      "label": "seq > after",
+      "variant": "default"
+    },
+    {
+      "id": "missing",
+      "from": "rotas",
+      "to": "app",
+      "y": 1253,
+      "label": "eventos que faltam",
+      "variant": "return",
+      "note": "emendam no fim da lista; senão invalida"
+    },
+    {
+      "id": "eof",
+      "from": "cli",
+      "to": "runner",
+      "y": 1355,
+      "label": "EOF + código de saída",
+      "variant": "return",
+      "note": "saída 0 e result sem erro → completed; senão failed"
+    },
+    {
+      "id": "save-final",
+      "from": "runner",
+      "to": "sqlite",
+      "y": 1425,
+      "label": "finish_turn + save (estado final)",
+      "variant": "emphasis",
+      "note": "soma tokens e custo; save relê pinned, notes, labels e chat"
+    },
+    {
+      "id": "pub-final",
+      "from": "runner",
+      "to": "bus",
+      "y": 1493,
+      "label": "task_updated",
+      "variant": "dashed"
+    },
+    {
+      "id": "ws-final",
+      "from": "bus",
+      "to": "app",
+      "y": 1527,
+      "label": "task_updated pelo WS",
+      "variant": "dashed",
+      "note": "upsertTask troca a tarefa no cache e avisa o fim"
+    },
+    {
+      "id": "post-message",
+      "from": "app",
+      "to": "rotas",
+      "y": 1629,
+      "label": "POST /tasks/{id}/messages",
+      "variant": "emphasis",
+      "note": "chat da tarefa (useChat) → api.sendMessage"
+    },
+    {
+      "id": "send-message",
+      "from": "rotas",
+      "to": "manager",
+      "y": 1689,
+      "label": "send_message(id, text)",
+      "variant": "default",
+      "note": "409 se não terminou; volta a queued, turns + 1"
+    },
+    {
+      "id": "resume-turn",
+      "from": "manager",
+      "to": "runner",
+      "y": 1759,
+      "label": "start: Turn com resume",
+      "variant": "dashed",
+      "note": "mesmo caminho; claude --resume <sessão>"
+    },
+    {
+      "id": "accepted",
+      "from": "rotas",
+      "to": "app",
+      "y": 1819,
+      "label": "202 + Task",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "app",
+      "from": 174,
+      "to": 438,
+      "type": "frontend"
+    },
+    {
+      "participant": "rotas",
+      "from": 174,
+      "to": 438,
+      "type": "backend"
+    },
+    {
+      "participant": "manager",
+      "from": 234,
+      "to": 380,
+      "type": "backend"
+    },
+    {
+      "participant": "runner",
+      "from": 368,
+      "to": 1499,
+      "type": "backend"
+    },
+    {
+      "participant": "cli",
+      "from": 594,
+      "to": 1361,
+      "type": "external"
+    },
+    {
+      "participant": "app",
+      "from": 1087,
+      "to": 1259,
+      "type": "frontend"
+    },
+    {
+      "participant": "rotas",
+      "from": 1153,
+      "to": 1259,
+      "type": "backend"
+    },
+    {
+      "participant": "app",
+      "from": 1623,
+      "to": 1825,
+      "type": "frontend"
+    },
+    {
+      "participant": "rotas",
+      "from": 1623,
+      "to": 1825,
+      "type": "backend"
+    },
+    {
+      "participant": "manager",
+      "from": 1683,
+      "to": 1765,
+      "type": "backend"
+    },
+    {
+      "participant": "runner",
+      "from": 1743,
+      "to": 1833,
+      "type": "backend"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Gravar antes de avisar",
+      "items": [
+        "Runner::emit junta os eventos em pending; flush_events grava numa transação (append_events) e só então publica cada um no barramento",
+        "Quem recebe o aviso e pede GET /events?after= já acha o evento no banco",
+        "save chama flush_events antes de gravar a tarefa, então o status nunca passa à frente dos eventos"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "O app só mexe no cache",
+      "items": [
+        "useDaemonSync repassa cada mensagem de /api/ws ao cache do TanStack Query, sem estado paralelo",
+        "task_updated → upsertTask (listas, tarefa, árvore); task_event → appendEvent",
+        "Lacuna de seq ou mensagem desconhecida invalida e relê; ao reconectar, invalida tudo"
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Quando o cliente atrasa",
+      "items": [
+        "O barramento é um broadcast::channel(4096); quem fica para trás recebe RecvError::Lagged",
+        "O daemon soma a perda (note_bus_lag) e manda resync com active_seqs, o último seq gravado de cada tarefa com processo",
+        "Conversas em cache de tarefas que terminaram durante o atraso também buscam o que falta"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Fim e próximo turno",
+      "items": [
+        "Tempo máximo e cancelamento encerram o grupo de processos (SIGTERM, SIGKILL após 5 s)",
+        "Depois do save final: revisão automática (review_with) ou nova tentativa (auto_retry), se configuradas",
+        "Cada mensagem nova é um processo novo que retoma a sessão e passa de novo pelas esperas do Runner"
+      ]
+    }
+  ]
+}

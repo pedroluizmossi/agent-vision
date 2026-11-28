@@ -163,7 +163,13 @@ impl Manager {
 
     /// Agenda o reenvio automático depois da espera configurada.
     pub(super) fn schedule_auto_retry(&self, task: &Task) {
-        let attempt = 4u64.saturating_sub(u64::from(task.spec.auto_retry)).max(1);
+        // A cadeia de `retry_of`, da tarefa que falhou para trás, com as tentativas de cada uma.
+        let store = &self.inner.store;
+        let chain = std::iter::successors(Some(task.clone()), |t| {
+            t.retry_of.and_then(|id| store.get_task(id).ok().flatten())
+        })
+        .map(|t| t.spec.auto_retry);
+        let attempt = retry_attempt(chain);
         let delay = Duration::from_secs(self.inner.limits.retry_delay_secs.saturating_mul(attempt));
         let mgr = self.clone();
         let id = task.id;
@@ -519,5 +525,43 @@ impl Manager {
             .unwrap_or_else(|| task.spec.cwd.clone());
         let mut slots = self.inner.slots.lock().unwrap();
         Some(slots.entry(key).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(limit))).clone())
+    }
+}
+
+/// Número da tentativa automática que está para começar (1, 2 ou 3), a partir das tentativas restantes
+/// de cada tarefa da cadeia de reenvios, começando pela que acabou de falhar. Cada reenvio automático
+/// tem uma tentativa a menos que a tarefa de origem; um reenvio manual mantém o número e interrompe a
+/// contagem, então a cadeia só conta os reenvios automáticos seguidos.
+fn retry_attempt(chain: impl IntoIterator<Item = u8>) -> u64 {
+    let mut chain = chain.into_iter();
+    let Some(mut current) = chain.next() else { return 1 };
+    let mut attempt = 1;
+    for previous in chain.take(3) {
+        if previous != current.saturating_add(1) {
+            break;
+        }
+        attempt += 1;
+        current = previous;
+    }
+    attempt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::retry_attempt;
+
+    #[test]
+    fn tentativa_automatica_conta_os_reenvios_automaticos_da_cadeia() {
+        // A original falhou: primeira tentativa, qualquer que seja o total pedido.
+        assert_eq!(retry_attempt([1]), 1);
+        assert_eq!(retry_attempt([3]), 1);
+        // Com 3 tentativas: o primeiro reenvio (2 restantes) falhou, vem a segunda; depois a terceira.
+        assert_eq!(retry_attempt([2, 3]), 2);
+        assert_eq!(retry_attempt([1, 2, 3]), 3);
+        // Reenvio manual no meio (mesmo número): só contam os automáticos depois dele.
+        assert_eq!(retry_attempt([2, 3, 3]), 2);
+        assert_eq!(retry_attempt([1, 1]), 1);
+        // Cadeia vazia (não acontece, mas não pode quebrar).
+        assert_eq!(retry_attempt([]), 1);
     }
 }

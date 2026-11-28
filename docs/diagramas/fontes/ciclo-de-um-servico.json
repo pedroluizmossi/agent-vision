@@ -1,0 +1,376 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Ciclo de vida de um serviço",
+    "locale": "pt-BR",
+    "output": "docs/diagramas/ciclo-de-um-servico.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/pedroluizmossi/agent-vision.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "a656333388475d6730742e5e3b74e5066761e032"
+    }
+  },
+  "mainPath": [
+    "stopped",
+    "preparing",
+    "starting",
+    "running",
+    "ready"
+  ],
+  "states": [
+    {
+      "id": "stopped",
+      "type": "start",
+      "label": "stopped",
+      "sublabel": "sem processo",
+      "tag": "memória",
+      "step": "01",
+      "sources": [
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 6,
+          "end_line": 11,
+          "label": "regras dos estados"
+        },
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 120,
+          "end_line": 124,
+          "label": "ServiceState::stopped"
+        },
+        {
+          "path": "crates/daemon/src/routes/services.rs",
+          "line": 110,
+          "end_line": 150,
+          "label": "rotas start, restart e prepare"
+        }
+      ]
+    },
+    {
+      "id": "preparing",
+      "type": "active",
+      "label": "preparing",
+      "sublabel": "PREPARE_SCRIPT no PTY",
+      "tag": "opcional",
+      "step": "02",
+      "sources": [
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 76,
+          "end_line": 86,
+          "label": "PREPARE_SCRIPT e PREPARED_MARK"
+        },
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 310,
+          "end_line": 321,
+          "label": "quando a preparação roda"
+        },
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 341,
+          "end_line": 369,
+          "label": "marca aleatória e comando"
+        }
+      ]
+    },
+    {
+      "id": "starting",
+      "type": "waiting",
+      "label": "starting",
+      "sublabel": "carência de 1 s",
+      "tag": "STARTING_GRACE",
+      "step": "03",
+      "sources": [
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 394,
+          "end_line": 417,
+          "label": "marca OSC tira de preparing"
+        },
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 438,
+          "end_line": 456,
+          "label": "promoção a running"
+        },
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 64,
+          "end_line": 65,
+          "label": "STARTING_GRACE"
+        }
+      ]
+    },
+    {
+      "id": "running",
+      "type": "active",
+      "label": "running",
+      "sublabel": "processo vivo",
+      "tag": "porta no log",
+      "step": "04",
+      "sources": [
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 388,
+          "end_line": 425,
+          "label": "observador: marca e porta"
+        },
+        {
+          "path": "crates/core/src/service_profiles/mod.rs",
+          "line": 303,
+          "end_line": 318,
+          "label": "LogScanner"
+        },
+        {
+          "path": "crates/daemon/src/terminal.rs",
+          "line": 96,
+          "end_line": 168,
+          "label": "Pty::spawn_observed"
+        }
+      ]
+    },
+    {
+      "id": "ready",
+      "type": "success",
+      "label": "ready",
+      "sublabel": "saúde respondendo 2xx",
+      "tag": "health_url",
+      "step": "05",
+      "sources": [
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 523,
+          "end_line": 551,
+          "label": "watch_health"
+        },
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 553,
+          "end_line": 584,
+          "label": "cliente local e probe"
+        },
+        {
+          "path": "crates/core/src/service_profiles/mod.rs",
+          "line": 233,
+          "end_line": 274,
+          "label": "local_health_url"
+        }
+      ]
+    },
+    {
+      "id": "stopping",
+      "type": "waiting",
+      "label": "stopping",
+      "sublabel": "SIGTERM, depois SIGKILL",
+      "tag": "AV_SERVICE_STOP_SECS",
+      "sources": [
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 461,
+          "end_line": 487,
+          "label": "stop_locked"
+        },
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 586,
+          "end_line": 613,
+          "label": "terminate e group_alive"
+        },
+        {
+          "path": "crates/daemon/src/lib.rs",
+          "line": 149,
+          "end_line": 156,
+          "label": "desligar chama stop_all"
+        }
+      ]
+    },
+    {
+      "id": "exited",
+      "type": "neutral",
+      "label": "exited",
+      "sublabel": "saiu sozinho, com exit_code",
+      "tag": "fim da execução",
+      "sources": [
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 370,
+          "end_line": 387,
+          "label": "on_exit: exited ou stopped"
+        },
+        {
+          "path": "crates/daemon/src/terminal.rs",
+          "line": 151,
+          "end_line": 166,
+          "label": "espera do processo"
+        },
+        {
+          "path": "crates/daemon/src/service.rs",
+          "line": 302,
+          "end_line": 305,
+          "label": "start recusa só com processo"
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "stopped-preparing",
+      "from": "stopped",
+      "to": "preparing",
+      "label": "start com preparação"
+    },
+    {
+      "id": "preparing-starting",
+      "from": "preparing",
+      "to": "starting",
+      "label": "marca OSC vista",
+      "variant": "emphasis"
+    },
+    {
+      "id": "starting-running",
+      "from": "starting",
+      "to": "running",
+      "label": "vivo após 1 s"
+    },
+    {
+      "id": "running-ready",
+      "from": "running",
+      "to": "ready",
+      "label": "saúde 2xx",
+      "variant": "dashed"
+    },
+    {
+      "id": "stopped-starting",
+      "from": "stopped",
+      "to": "starting",
+      "label": "start sem preparação"
+    },
+    {
+      "id": "starting-ready",
+      "from": "starting",
+      "to": "ready",
+      "label": "saúde 2xx",
+      "variant": "dashed"
+    },
+    {
+      "id": "ready-running",
+      "from": "ready",
+      "to": "running",
+      "label": "saúde falhou",
+      "variant": "dashed"
+    },
+    {
+      "id": "preparing-exited",
+      "from": "preparing",
+      "to": "exited",
+      "label": "preparação falhou",
+      "variant": "security"
+    },
+    {
+      "id": "starting-exited",
+      "from": "starting",
+      "to": "exited",
+      "label": "saiu sozinho",
+      "variant": "security"
+    },
+    {
+      "id": "running-exited",
+      "from": "running",
+      "to": "exited",
+      "label": "saiu sozinho",
+      "variant": "security"
+    },
+    {
+      "id": "ready-exited",
+      "from": "ready",
+      "to": "exited",
+      "label": "saiu sozinho",
+      "variant": "security"
+    },
+    {
+      "id": "preparing-stopping",
+      "from": "preparing",
+      "to": "stopping",
+      "label": "stop / restart / desligar"
+    },
+    {
+      "id": "starting-stopping",
+      "from": "starting",
+      "to": "stopping",
+      "label": "stop / restart / desligar"
+    },
+    {
+      "id": "running-stopping",
+      "from": "running",
+      "to": "stopping",
+      "label": "stop / restart / desligar"
+    },
+    {
+      "id": "ready-stopping",
+      "from": "ready",
+      "to": "stopping",
+      "label": "stop / restart / desligar"
+    },
+    {
+      "id": "stopping-stopped",
+      "from": "stopping",
+      "to": "stopped",
+      "label": "grupo saiu",
+      "note": "SIGKILL após AV_SERVICE_STOP_SECS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "exited-starting",
+      "from": "exited",
+      "to": "starting",
+      "label": "start de novo"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "O que move os estados",
+      "items": [
+        "POST /api/services/{id}/start, /stop, /restart e /prepare; start com processo vivo é recusado com 409.",
+        "restart = stop (se houver processo) e start na mesma trava; cada start abre um PTY com scrollback novo.",
+        "start a partir de exited segue as regras de stopped: vai a preparing se a preparação precisar rodar.",
+        "Um start, stop ou restart por serviço de cada vez (op_lock). Editar a configuração só vale no próximo start.",
+        "Toda mudança chama notify_services_changed (ServicesChanged no barramento)."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Preparação",
+      "items": [
+        "Roda com every_start, ou enquanto não houver preparação bem-sucedida do mesmo comando e pasta neste daemon.",
+        "/bin/sh -c PREPARE_SCRIPT, roteiro fixo: shell, pasta e comandos chegam como argumentos, nunca no texto.",
+        "Sucesso: escreve ESC]777;av-prepared;<código>BEL, com Uuid aleatório da execução, e faz exec do comando principal.",
+        "Falha: sai com o código dela e o principal não roda. Mesmo PTY e grupo: parar durante a preparação para tudo.",
+        "POST /prepare roda só a preparação e termina em exited com o código dela."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Porta e saúde",
+      "items": [
+        "starting vira running se o processo segue vivo 1 s (STARTING_GRACE) depois do fim da preparação; se sair antes, exited.",
+        "O LogScanner lê cada pedaço do PTY, sem ANSI, e acha a porta pelas marcas dos perfis (ex.: Tomcat started on port). A porta não muda o status.",
+        "health_url: GET a cada AV_SERVICE_HEALTH_SECS (padrão 5, mínimo 1), só localhost, 127.0.0.1 ou [::1], conferida antes de cada consulta, sem redirecionamento nem proxy.",
+        "2xx leva starting ou running a ready; outra resposta, erro ou mais de 2 s volta ready a running. Não mexe em preparing nem em stopping."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Parar e desligar",
+      "items": [
+        "O portable-pty faz setsid: PID do shell = grupo. stop manda SIGTERM ao grupo e SIGKILL depois de AV_SERVICE_STOP_SECS (padrão 10).",
+        "O sinal de desligar do daemon chama stop_all; apagar o serviço ou o projeto também para.",
+        "Estado só na memória: reiniciar o daemon volta todo serviço a stopped. Morte por sinal aparece como código 1."
+      ]
+    }
+  ]
+}

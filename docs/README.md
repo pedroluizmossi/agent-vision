@@ -1,0 +1,88 @@
+# Documentação do agent-vision
+
+O agent-vision é um orquestrador local de agents de IA. Ele delega tarefas para as CLIs **Claude Code**
+(`claude`), **Codex** (`codex`) e **Oh My Pi** (`omp`), guarda tudo em SQLite e mostra o andamento ao vivo
+pela CLI `av`, pela API HTTP/WebSocket e pelo app desktop.
+
+As páginas estão divididas pelo que você quer fazer: **começar** do zero, seguir um **guia** para uma
+tarefa, consultar a **referência** ou entender os **conceitos** por trás. Quem vai mexer no código começa
+em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
+
+## Começar
+
+- [Instalação](comecar/instalacao.md): requisitos, compilar a CLI e o app, binários prontos.
+- [Primeira tarefa](comecar/primeira-tarefa.md): do zero até uma tarefa concluída, pela CLI e pelo app.
+- [Daemon e app](comecar/daemon-e-app.md): daemon separado ou embutido no app, e só a UI no navegador.
+
+## Guias
+
+### App desktop
+
+- [Visão geral do app](guias/app/README.md): projetos, barra lateral, janelas de ferramentas, aba Sistema.
+- [Visão geral (Início)](guias/app/visao-geral.md) · [Delegar tarefa](guias/app/delegar.md) ·
+  [Quadro](guias/app/quadro.md) · [Tarefa](guias/app/tarefa.md) · [Comunicação entre agents](guias/app/comunicacao.md)
+- [Todas as tarefas, Busca e Comparar](guias/app/tarefas.md) · [Ao vivo](guias/app/ao-vivo.md) ·
+  [Projeto](guias/app/projeto.md) · [Sessões locais](guias/app/sessoes.md) · [Uso](guias/app/uso.md)
+- [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
+  [Contas do Claude Code](guias/app/contas.md) · [Notificações](guias/app/notificacoes.md) ·
+  [Manutenção](guias/app/manutencao.md) · [Atalhos e paleta](guias/app/atalhos-e-paleta.md)
+
+### Recursos
+
+- [CLI `av`](guias/cli.md): os comandos organizados por fluxo de uso.
+- [Presets e modelos de tarefa](guias/presets-e-modelos.md)
+- [Orquestração entre agents](guias/orquestracao.md): uma tarefa delegando subtarefas por MCP.
+- [Arquivos da tarefa](guias/arquivos-da-tarefa.md)
+- [Serviços](guias/servicos.md): rodar e acompanhar os serviços dos projetos.
+- [Statusline do Claude Code](guias/statusline.md)
+
+### Integrações
+
+- [GitHub](guias/integracoes/github.md) · [Azure DevOps](guias/integracoes/azure-devops.md) ·
+  [code-index](guias/integracoes/code-index.md) · [Webhook](guias/integracoes/webhook.md)
+
+## Referência
+
+- [CLI](referencia/cli.md) *(gerada)* · [Ferramentas MCP](referencia/mcp.md) *(gerada)* ·
+  [Atalhos](referencia/atalhos.md) *(gerada)*
+- [API REST](referencia/api-rest.md) · [WebSocket](referencia/websocket.md)
+- [Variáveis de ambiente](referencia/ambiente.md) · [Configurações do app](referencia/configuracoes-do-app.md)
+- [Autonomia](referencia/autonomia.md) · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
+
+## Conceitos
+
+- [Arquitetura](conceitos/arquitetura.md): componentes, quem fala com quem e o caminho de uma tarefa.
+- [Ciclo da tarefa](conceitos/ciclo-da-tarefa.md): estados, fila, agenda, pausa, revisão e tentativas.
+- [Worktrees](conceitos/worktrees.md): tarefas isoladas, merge e limpeza.
+- [Custos e limites](conceitos/custos-e-limites.md)
+- [Armazenamento](conceitos/armazenamento.md): o banco do daemon e o que o app guarda.
+- [Segurança](conceitos/seguranca.md): modelo de ameaça.
+
+## Diagramas
+
+Diagramas interativos gerados a partir do código, com links para os trechos que sustentam cada parte. Abra
+[`diagramas/index.html`](diagramas/index.html) no navegador, a partir de um clone, para ver todos; a lista
+está em [`diagramas/README.md`](diagramas/README.md).
+
+- Arquitetura: [daemon](diagramas/arquitetura-do-daemon.html) · [app desktop](diagramas/arquitetura-do-app.html)
+- Fluxos: [turno de uma tarefa](diagramas/turno-de-uma-tarefa.html) ·
+  [delegação entre agents](diagramas/delegacao-entre-agents.html) · [uso e custo](diagramas/uso-e-custo.html)
+- Estados: [ciclo da tarefa](diagramas/ciclo-da-tarefa.html) · [ciclo de um serviço](diagramas/ciclo-de-um-servico.html)
+
+## Contribuir
+
+- [Desenvolvimento](contribuir/desenvolvimento.md) · [Testes](contribuir/testes.md) · [Release](contribuir/release.md)
+- [Adicionar um agent](contribuir/adicionar-agent.md) ·
+  [Adicionar um perfil de serviço](contribuir/adicionar-perfil-de-servico.md)
+- [Decisões de arquitetura (ADRs)](contribuir/decisoes/README.md)
+
+## Como manter esta documentação
+
+- Cada fato mora numa página só; as outras linkam para ela.
+- Mudou um comando, uma rota, uma variável de ambiente ou um comportamento visível? Atualize a página do
+  assunto no mesmo PR.
+- `referencia/cli.md`, `referencia/mcp.md` e `referencia/atalhos.md` são geradas do código pelos testes
+  (`cargo test`, `pnpm test`); não edite à mão. O CI falha se ficarem diferentes do código, e também se
+  uma rota do daemon faltar em `referencia/api-rest.md` ou uma variável `AV_*` faltar em
+  `referencia/ambiente.md`.
+- Diagramas em Mermaid, dentro do próprio Markdown.

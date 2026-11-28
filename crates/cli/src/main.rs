@@ -2,6 +2,8 @@
 
 mod args;
 mod client;
+#[cfg(test)]
+mod docs;
 mod render;
 mod watch;
 
@@ -14,14 +16,15 @@ use clap::{Parser, Subcommand};
 use crate::client::Client;
 
 #[derive(Parser)]
-#[command(name = "av", version, about = "Orquestrador de agents de IA (Claude Code, Codex)")]
+#[command(name = "av", version, about = "Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi)")]
 struct Cli {
     /// Endereço do daemon.
     #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
     addr: String,
 
-    /// Saída em JSON para scripts (run, ps, show, tree, diff, logs, merge, discard, watch, usage,
-    /// templates, pin, unpin, note, label, comment, config import, favorites).
+    /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage,
+    /// templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, config
+    /// import, favorites).
     #[arg(long, global = true)]
     json: bool,
 
@@ -48,6 +51,7 @@ enum Command {
         /// Função atribuída ao agent (ex.: revisor, implementador).
         #[arg(short, long)]
         role: Option<String>,
+        /// Modelo da CLI (veja `av models`). Padrão: o do preset, ou o da CLI.
         #[arg(short, long)]
         model: Option<String>,
         /// Esforço de raciocínio (low, medium, high...; veja `av models`).
@@ -84,14 +88,21 @@ enum Command {
     Projects,
     /// Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id
     /// ou `.` (o projeto da pasta atual).
-    Pause { project: String },
+    Pause {
+        /// Nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
+        project: String,
+    },
     /// Retoma um projeto pausado.
-    Resume { project: String },
+    Resume {
+        /// Nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
+        project: String,
+    },
     /// Lista tarefas.
     Ps {
         /// Inclui tarefas finalizadas.
         #[arg(short, long)]
         all: bool,
+        /// Quantas tarefas mostrar.
         #[arg(short = 'n', long, default_value_t = 30)]
         limit: usize,
         /// Só as tarefas com esta etiqueta.
@@ -112,6 +123,7 @@ enum Command {
         /// Inclui as tarefas finalizadas (as mais recentes).
         #[arg(short, long)]
         all: bool,
+        /// Quantas tarefas mostrar.
         #[arg(short = 'n', long, default_value_t = 20)]
         limit: usize,
     },
@@ -120,6 +132,7 @@ enum Command {
         /// Quantos dias, contando hoje.
         #[arg(short, long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..=366))]
         days: u32,
+        /// Como agrupar as linhas.
         #[arg(long, value_enum, default_value_t = render::UsageBy::Project)]
         by: render::UsageBy,
         /// Imprime as linhas detalhadas (dia, agent, modelo, projeto, pasta) em CSV, para planilhas.
@@ -143,19 +156,25 @@ enum Command {
         refresh: bool,
     },
     /// Mostra detalhes de uma tarefa.
-    Show { id: String },
-    /// Mostra os eventos de uma tarefa.
+    Show {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+    },
     /// Espera tarefas terminarem; sai com 0 se todas concluíram, 1 se alguma falhou ou foi
     /// cancelada e 2 se o tempo acabou.
     Wait {
+        /// Ids das tarefas (ou o começo deles).
         #[arg(required = true, num_args = 1..)]
         ids: Vec<String>,
         /// Desiste depois desse tempo ("90s", "30m", "2h").
         #[arg(long, value_name = "TEMPO", value_parser = args::parse_duration)]
         timeout: Option<u32>,
     },
+    /// Mostra os eventos de uma tarefa.
     Logs {
+        /// Id da tarefa (ou o começo dele).
         id: String,
+        /// Acompanha os eventos novos até a tarefa terminar.
         #[arg(short, long)]
         follow: bool,
         /// Só os eventos dos últimos "90s", "10m", "2h".
@@ -167,6 +186,7 @@ enum Command {
     },
     /// Exporta a conversa de uma tarefa em Markdown.
     Export {
+        /// Id da tarefa (ou o começo dele).
         id: String,
         /// Grava num arquivo em vez de imprimir.
         #[arg(short, long)]
@@ -192,15 +212,21 @@ enum Command {
     },
     /// Busca texto nos prompts, resultados e conversas das tarefas.
     Search {
+        /// Texto a buscar.
         #[arg(required = true, num_args = 1..)]
         query: Vec<String>,
+        /// Quantos resultados mostrar.
         #[arg(short = 'n', long, default_value_t = 20)]
         limit: usize,
     },
     /// Mostra a árvore de delegação de uma tarefa (quem delegou o quê), com o custo total.
-    Tree { id: String },
+    Tree {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+    },
     /// Mostra o diff da worktree de uma tarefa isolada contra o commit de onde ela partiu.
     Diff {
+        /// Id da tarefa (ou o começo dele).
         id: String,
         /// Só o resumo por arquivo.
         #[arg(long)]
@@ -210,43 +236,74 @@ enum Command {
         patch: bool,
     },
     /// Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
-    Merge { id: String },
+    Merge {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+    },
     /// Joga fora a worktree e a branch de uma tarefa isolada.
-    Discard { id: String },
+    Discard {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+    },
     /// Cancela uma tarefa em execução.
-    Kill { id: String },
+    Kill {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+    },
     /// Faz uma tarefa na fila começar já (ignora horário, tarefa anterior, pausa e vaga).
-    Start { id: String },
+    Start {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+    },
     /// Apaga uma tarefa parada e todo o histórico dela.
-    Rm { id: String },
+    Rm {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+    },
     /// Continua a conversa de uma tarefa parada (retoma a sessão do agent).
     Send {
+        /// Id da tarefa (ou o começo dele).
         id: String,
+        /// A nova instrução.
         #[arg(required = true, num_args = 1..)]
         message: Vec<String>,
+        /// Acompanha a saída até a tarefa terminar.
         #[arg(short, long)]
         follow: bool,
     },
     /// Reenvia uma tarefa com a mesma especificação.
     Retry {
+        /// Id da tarefa (ou o começo dele).
         id: String,
+        /// Acompanha a saída até a tarefa terminar.
         #[arg(short, long)]
         follow: bool,
     },
     /// Fixa a tarefa: ela aparece primeiro na lateral do app.
-    Pin { id: String },
+    Pin {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+    },
     /// Desafixa a tarefa.
-    Unpin { id: String },
+    Unpin {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+    },
     /// Mostra a anotação da tarefa; com texto, troca; com --clear, apaga.
     Note {
+        /// Id da tarefa (ou o começo dele).
         id: String,
+        /// Novo texto da anotação.
         text: Vec<String>,
+        /// Apaga a anotação.
         #[arg(long, conflicts_with = "text")]
         clear: bool,
     },
     /// Mostra as etiquetas; `+bug -refactor` adiciona e remove; nomes sem sinal substituem a lista.
     Label {
+        /// Id da tarefa (ou o começo dele).
         id: String,
+        /// `+nome` adiciona, `-nome` tira; nomes sem sinal substituem a lista.
         #[arg(allow_hyphen_values = true)]
         labels: Vec<String>,
         /// Tira todas as etiquetas.
@@ -255,7 +312,12 @@ enum Command {
     },
     /// Comenta na issue ou work item de onde a tarefa saiu. Sem texto, manda o resultado,
     /// a branch e o custo da tarefa.
-    Comment { id: String, text: Vec<String> },
+    Comment {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+        /// Texto do comentário.
+        text: Vec<String>,
+    },
     /// Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
     Config {
         #[command(subcommand)]
@@ -272,11 +334,15 @@ enum Command {
 enum FavoritesAction {
     /// Acrescenta um prompt aos favoritos.
     Add {
+        /// Texto do prompt.
         #[arg(required = true)]
         text: Vec<String>,
     },
     /// Tira o favorito pelo número da listagem (`av favorites`).
-    Rm { number: usize },
+    Rm {
+        /// Número na listagem, a partir de 1.
+        number: usize,
+    },
 }
 
 #[derive(Subcommand)]
@@ -289,7 +355,10 @@ enum ConfigAction {
     },
     /// Importa um arquivo gerado por `av config export` (`-` lê da entrada padrão).
     /// Presets e modelos com o mesmo nome são atualizados.
-    Import { file: std::path::PathBuf },
+    Import {
+        /// Arquivo JSON, ou `-` para a entrada padrão.
+        file: std::path::PathBuf,
+    },
 }
 
 impl Cli {
@@ -328,6 +397,9 @@ enum TemplatesAction {
         /// Acompanha a saída até a tarefa terminar.
         #[arg(short, long)]
         follow: bool,
+        /// Valor de uma variável `{{nome}}` do prompt do modelo; repita para cada variável.
+        #[arg(long = "var", value_name = "NOME=VALOR", value_parser = args::parse_var)]
+        vars: Vec<(String, String)>,
     },
 }
 
@@ -531,7 +603,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print!("{}", render::templates_text(&templates, &projects, &presets, color()));
             }
         }
-        Command::Templates { action: Some(TemplatesAction::Run { template, cwd, project, follow }) } => {
+        Command::Templates { action: Some(TemplatesAction::Run { template, cwd, project, follow, vars }) } => {
             client.ensure_daemon().await?;
             let templates = client.templates().await?;
             let template = find_template(&templates, &template)?;
@@ -543,7 +615,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 (None, None) if template.input.project_id.is_none() => project_in(&projects, ".").ok().map(|p| p.id),
                 (None, None) => None,
             };
-            let task = client.run_template(template.id, project_id).await?;
+            let values = args::template_values(&template.input.prompt, &vars)?;
+            let task = client.run_template(template.id, project_id, &values).await?;
             if cli.json {
                 if follow {
                     return follow_jsonl(&client, task.id).await;
@@ -1085,7 +1158,7 @@ mod tests {
         assert!(matches!(
             cli.command,
             Command::Templates {
-                action: Some(TemplatesAction::Run { ref template, cwd: None, project: Some(ref p), follow: true })
+                action: Some(TemplatesAction::Run { ref template, cwd: None, project: Some(ref p), follow: true, .. })
             } if template == "revisao" && p == "web"
         ));
         let cli = parse(&["templates", "run", "ab12", "-C", "/w/mono"]).unwrap();
@@ -1094,6 +1167,13 @@ mod tests {
             Command::Templates { action: Some(TemplatesAction::Run { cwd: Some(_), project: None, follow: false, .. }) }
         ));
         assert!(parse(&["templates", "run", "x", "-C", ".", "--project", "web"]).is_err());
+        let cli = parse(&["templates", "run", "revisao", "--var", "ticket=AB-12", "--var", "filtro=a=b"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Templates { action: Some(TemplatesAction::Run { ref vars, .. }) }
+                if vars == &[("ticket".to_owned(), "AB-12".to_owned()), ("filtro".to_owned(), "a=b".to_owned())]
+        ));
+        assert!(parse(&["templates", "run", "revisao", "--var", "sem-valor"]).is_err());
         assert!(parse(&["templates", "run"]).is_err());
     }
 

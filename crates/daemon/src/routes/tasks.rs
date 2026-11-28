@@ -142,7 +142,7 @@ async fn list_tasks(
 
 #[derive(Deserialize)]
 struct CsvQuery {
-    /// `;` (padrão do Excel em português) ou `,`.
+    /// `,` (padrão) ou `;` (o do Excel em português, com vírgula decimal).
     sep: Option<String>,
     limit: Option<usize>,
 }

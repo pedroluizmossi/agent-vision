@@ -1,0 +1,108 @@
+# Ambiente e configuração
+
+As variáveis de ambiente que o daemon, a CLI e o app leem, com o padrão de cada uma, e onde ficam as
+preferências do app. O daemon lê as variáveis só ao subir: mudou uma, reinicie o daemon (ou o app,
+se ele usa o daemon embutido).
+
+## Preferências do app
+
+As preferências do app (idioma, tema, padrões de delegação) não são variáveis de ambiente: ficam em
+**Configurações**, no `localStorage` (`av.settings`), e estão em
+[Configurações do app](configuracoes-do-app.md). A aba **Sistema** dessa janela mostra, só para leitura,
+os valores que o daemon está usando ([Sistema](configuracoes-do-app.md#sistema)); a tabela abaixo diz
+quais variáveis aparecem lá.
+
+## Variáveis do daemon
+
+Lidas por `Config::from_env` (`crates/daemon/src/lib.rs`), `Limits::from_env` e `Manager::open`
+(`crates/core/src/manager/mod.rs`) e pelos módulos citados. Valor vazio ou inválido vale como
+ausente, salvo quando a tabela diz outra coisa.
+
+### Endereço, armazenamento e segurança
+
+| Variável | Padrão | Descrição | Na aba Sistema |
+| -------- | ------ | --------- | -------------- |
+| `AV_ADDR` | `127.0.0.1:7317` | Endereço do daemon. A CLI `av` também lê (`--addr`). Na porta 0, o sistema escolhe a porta. Fora de loopback, a checagem de `Host` é desligada (ver [Segurança](../conceitos/seguranca.md)). | sim (endereço) |
+| `AV_DB` | `~/.local/share/agent-vision/agent-vision.db` no Linux (`dirs::data_dir()/agent-vision/agent-vision.db`; no macOS, `~/Library/Application Support`) | Caminho do banco SQLite. | sim |
+| `AV_ALLOWED_ORIGINS` | vazio | Origens extras aceitas no cabeçalho `Origin`, separadas por vírgula. Somam-se às padrão (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). | não |
+| `AV_WORKTREES` | pasta `worktrees` ao lado do banco | Onde ficam as worktrees das tarefas isoladas. | sim |
+| `AV_LIMITS_DIR` | `limits` ao lado do banco | Onde o statusline do Claude Code deixa os limites de cada conta, em `claude_code/<conta>.json` (ver [Statusline](../guias/statusline.md)). | sim |
+
+### Orquestração, fila e custos
+
+| Variável | Padrão | Descrição | Na aba Sistema |
+| -------- | ------ | --------- | -------------- |
+| `AV_MAX_DEPTH` | `2` | Níveis de subtarefas abaixo da tarefa do usuário. | sim |
+| `AV_MAX_SUBTASKS` | `4` | Subtarefas não finais (na fila ou rodando) ao mesmo tempo, por árvore. | sim |
+| `AV_MAX_TREE_COST` | vazio (sem teto) | Teto em dólares do custo somado da árvore para continuar delegando. | sim |
+| `AV_MAX_RUNNING` | vazio (sem limite) | Tarefas do usuário rodando ao mesmo tempo por projeto; as demais esperam na fila em ordem de envio. `0` vale como sem limite. | sim |
+| `AV_MAX_DAILY_COST` | vazio (sem teto) | Em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h já custaram isso. Aparece também numa barra na tela **Uso**. | sim |
+| `AV_RETRY_DELAY` | `10` | Segundos de espera antes de uma tentativa automática; a espera é esse valor × o número da tentativa (1×, 2× e 3×) (ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#tentativa-automática)). | sim |
+| `AV_PRUNE_DAYS` | vazio (desligado) | Apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam. | sim |
+| `AV_RESUME_INTERRUPTED` | vazio (desligado) | `1`, `true`, `yes` ou `on` continua sozinho, ao subir, as tarefas do usuário que um reinício do daemon interrompeu, pela sessão da CLI. | sim |
+
+Os limites da orquestração estão explicados em [Orquestração](../guias/orquestracao.md) e os de
+custo em [Custos e limites](../conceitos/custos-e-limites.md).
+
+### Sessões locais e contas
+
+| Variável | Padrão | Descrição | Na aba Sistema |
+| -------- | ------ | --------- | -------------- |
+| `AV_CLAUDE_HOMES` | vazio | Pastas das contas do Claude Code, separadas por `:`, além da principal (`CLAUDE_CONFIG_DIR` ou `~/.claude`, a que as tarefas usam). Sem a variável, o daemon acha `~/.claude` e `~/.claude-*` que têm a pasta `projects`. | sim |
+| `AV_SESSION_SCAN_SECS` | `60` | Intervalo da indexação das sessões locais, em segundos; `0` desliga. | sim |
+| `AV_SESSION_WATCH_SECS` | `3` | Intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga. | sim |
+
+### Serviços
+
+| Variável | Padrão | Descrição | Na aba Sistema |
+| -------- | ------ | --------- | -------------- |
+| `AV_SERVICE_STOP_SECS` | `10` | Segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`service_stop_secs` de `GET /api/system`). O app desktop espera esse tempo mais 5 s ao fechar o daemon embutido. | sim |
+| `AV_SERVICE_HEALTH_SECS` | `5` | Segundos entre consultas à `health_url` de um serviço rodando; mínimo 1 (`0` vale o padrão) (`service_health_secs` de `GET /api/system`). | sim |
+| `AV_JDK_DIRS` | vazio | Pastas extras, separadas por `:`, onde as sugestões de serviço procuram JDKs; cada uma pode ser um JDK ou uma pasta de JDKs. Somam-se a `/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `~/.local/share/*` e afins (`jdk_dirs` de `GET /api/system`). | sim |
+
+### Programas externos
+
+| Variável | Padrão | Descrição | Na aba Sistema |
+| -------- | ------ | --------- | -------------- |
+| `AV_CLAUDE_BIN` | `claude` no PATH | CLI do Claude Code. | sim (CLIs de agents) |
+| `AV_CODEX_BIN` | `codex` no PATH | CLI do Codex. | sim (CLIs de agents) |
+| `AV_OMP_BIN` | `omp` no PATH | CLI do Oh My Pi. | sim (CLIs de agents) |
+| `AV_GH_BIN` | `gh` no PATH | Integração com o GitHub. | sim (Ferramentas das integrações) |
+| `AV_AZ_BIN` | `az` no PATH | Integração com o Azure DevOps. | sim (Ferramentas das integrações) |
+| `AV_GITHUB_STATUS_SECS` | `180` | Validade do cache remoto do estado do GitHub, em segundos (`limits.github_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)**) |
+| `AV_EDITOR` | `code` | Programa e argumentos do **Abrir no editor** (ex.: `zed`, `code -n`, `idea`). | sim |
+
+### Passada pelo daemon aos agents
+
+| Variável | Descrição |
+| -------- | --------- |
+| `AV_MCP_URL` | Não é lida pelo daemon: ele a define no ambiente do Oh My Pi com o endpoint MCP da tarefa, e a extensão de orquestração (`omp_extension.ts`) repassa as chamadas para lá. Ver [MCP](mcp.md). |
+
+### Só de teste
+
+| Variável | Descrição |
+| -------- | --------- |
+| `AV_REAL_PROJECT` | Usada só num teste do core (`service_profiles/java.rs`) que confere a detecção de serviços num projeto real, só lendo: `AV_REAL_PROJECT=/caminho cargo test -p av-core ...`. Sem ela, o teste não faz nada. |
+
+## Outras variáveis
+
+| Variável | Padrão | Descrição |
+| -------- | ------ | --------- |
+| `CODE_INDEX_URL`, `CODE_INDEX_TOKEN` | vazio | Servidor e token do code-index, que vencem o arquivo do `code-index login` (ver [code-index](../guias/integracoes/code-index.md)). |
+| `CODE_INDEX_CREDENTIALS` | `$XDG_CONFIG_HOME/code-index/credentials.toml` | O arquivo do `code-index login`. |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Conta principal do Claude Code, a que as tarefas usam. |
+| `CODEX_HOME` | `~/.codex` | Pasta do Codex, de onde o daemon lê as sessões e os limites (só leitura). |
+| `VITE_AV_ADDR` (UI) | `127.0.0.1:7317` | Endereço do daemon que a UI usa, lido pelo Vite no `pnpm dev` e no build do frontend. Só para a UI no navegador: a CSP do app desktop libera apenas `127.0.0.1:7317`. |
+
+No Linux, o app desktop também define `__NV_DISABLE_EXPLICIT_SYNC=1` (driver NVIDIA) ou
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` (outros drivers) antes de abrir o WebKit; ver
+[Wayland e NVIDIA](../guias/app/README.md#wayland-e-nvidia).
+
+## O que aparece na aba Sistema
+
+Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
+`AV_MCP_URL` e `AV_REAL_PROJECT`, que não configuram o daemon). As CLIs de agents aparecem pelo
+caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
+(`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
+ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver
+[Desenvolvimento](../contribuir/desenvolvimento.md#configurações-junto-com-a-funcionalidade)).

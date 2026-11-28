@@ -1,0 +1,772 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "De onde vêm os números da tela Uso",
+    "locale": "pt-BR",
+    "output": "docs/diagramas/uso-e-custo.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/pedroluizmossi/agent-vision.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "a656333388475d6730742e5e3b74e5066761e032"
+    }
+  },
+  "stages": [
+    {
+      "label": "Origem"
+    },
+    {
+      "label": "Captura e preço"
+    },
+    {
+      "label": "SQLite do daemon"
+    },
+    {
+      "label": "Consulta /api"
+    },
+    {
+      "label": "Tela Uso"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "cliStdout",
+      "type": "external",
+      "label": "CLI da tarefa",
+      "sublabel": "stdout JSONL",
+      "tag": "result / turn.completed",
+      "stage": 0,
+      "row": 0,
+      "sources": [
+        {
+          "path": "crates/core/src/adapters.rs",
+          "line": 243,
+          "end_line": 251,
+          "label": "Claude: total_cost_usd"
+        },
+        {
+          "path": "crates/core/src/adapters.rs",
+          "line": 398,
+          "end_line": 405,
+          "label": "Codex: só tokens"
+        },
+        {
+          "path": "crates/core/src/adapters.rs",
+          "line": 535,
+          "end_line": 542,
+          "label": "Oh My Pi: custo e modelo"
+        }
+      ]
+    },
+    {
+      "id": "modelPrices",
+      "type": "database",
+      "label": "model_prices",
+      "sublabel": "chave em settings",
+      "tag": "1ª opção",
+      "stage": 0,
+      "row": 1,
+      "sources": [
+        {
+          "path": "crates/core/src/manager/limits.rs",
+          "line": 26,
+          "end_line": 27
+        },
+        {
+          "path": "crates/core/src/manager/limits.rs",
+          "line": 104,
+          "end_line": 108
+        }
+      ]
+    },
+    {
+      "id": "ompCatalog",
+      "type": "external",
+      "label": "Catálogo Oh My Pi",
+      "sublabel": "omp models --json",
+      "tag": "2ª opção",
+      "stage": 0,
+      "row": 2,
+      "sources": [
+        {
+          "path": "crates/core/src/catalog.rs",
+          "line": 19,
+          "end_line": 26
+        },
+        {
+          "path": "crates/core/src/catalog.rs",
+          "line": 229,
+          "end_line": 246
+        }
+      ]
+    },
+    {
+      "id": "openaiPrices",
+      "type": "database",
+      "label": "OPENAI_PRICES",
+      "sublabel": "tabela em catalog.rs",
+      "tag": "só Codex",
+      "stage": 0,
+      "row": 3,
+      "sources": [
+        {
+          "path": "crates/core/src/catalog.rs",
+          "line": 248,
+          "end_line": 270
+        }
+      ]
+    },
+    {
+      "id": "sessionDirs",
+      "type": "database",
+      "label": "Pastas de sessão",
+      "sublabel": ".claude .codex .omp",
+      "tag": "só leitura",
+      "stage": 0,
+      "row": 4,
+      "sources": [
+        {
+          "path": "crates/core/src/sessions.rs",
+          "line": 996,
+          "end_line": 1023,
+          "label": "Homes"
+        },
+        {
+          "path": "crates/core/src/sessions.rs",
+          "line": 1078,
+          "end_line": 1112,
+          "label": "sessões e subagentes"
+        },
+        {
+          "path": "crates/core/src/sessions.rs",
+          "line": 1114,
+          "end_line": 1117,
+          "label": "subagents/agent-*.jsonl"
+        }
+      ]
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "Runner",
+      "sublabel": "emit + finish_turn",
+      "tag": "fim de cada turno",
+      "stage": 1,
+      "row": 0,
+      "sources": [
+        {
+          "path": "crates/core/src/manager/runner.rs",
+          "line": 465,
+          "end_line": 499,
+          "label": "Result e eventos"
+        },
+        {
+          "path": "crates/core/src/manager/runner.rs",
+          "line": 215,
+          "end_line": 285,
+          "label": "finish_turn"
+        },
+        {
+          "path": "crates/core/src/manager/runner.rs",
+          "line": 553,
+          "end_line": 566,
+          "label": "save"
+        }
+      ]
+    },
+    {
+      "id": "costRule",
+      "type": "backend",
+      "label": "usage_cost",
+      "sublabel": "regra única · cost.rs",
+      "tag": "gasto, ~, equiv. API",
+      "stage": 1,
+      "row": 1,
+      "sources": [
+        {
+          "path": "crates/core/src/cost.rs",
+          "line": 54,
+          "end_line": 70,
+          "label": "usage_cost"
+        },
+        {
+          "path": "crates/core/src/model.rs",
+          "line": 931,
+          "end_line": 942,
+          "label": "ModelPrice::cost"
+        },
+        {
+          "path": "crates/core/src/manager/sessions.rs",
+          "line": 186,
+          "end_line": 222,
+          "label": "session_cost e plano"
+        }
+      ]
+    },
+    {
+      "id": "modelPrice",
+      "type": "backend",
+      "label": "model_price",
+      "sublabel": "Manager · limits.rs",
+      "tag": "só sem custo da CLI",
+      "stage": 1,
+      "row": 2,
+      "sources": [
+        {
+          "path": "crates/core/src/manager/limits.rs",
+          "line": 102,
+          "end_line": 118
+        }
+      ]
+    },
+    {
+      "id": "indexer",
+      "type": "backend",
+      "label": "Indexador",
+      "sublabel": "scan + laço quente",
+      "tag": "60 s · 3 s",
+      "stage": 1,
+      "row": 4,
+      "sources": [
+        {
+          "path": "crates/daemon/src/lib.rs",
+          "line": 160,
+          "end_line": 197,
+          "label": "AV_SESSION_SCAN/WATCH_SECS"
+        },
+        {
+          "path": "crates/core/src/manager/sessions.rs",
+          "line": 15,
+          "end_line": 61,
+          "label": "scan_sessions / hot"
+        },
+        {
+          "path": "crates/core/src/session_stats.rs",
+          "line": 586,
+          "end_line": 673,
+          "label": "index: trecho novo"
+        }
+      ]
+    },
+    {
+      "id": "tasksTable",
+      "type": "database",
+      "label": "tasks",
+      "sublabel": "data: cost_usd, tokens",
+      "tag": "custo gravado",
+      "stage": 2,
+      "row": 1,
+      "sources": [
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 237,
+          "end_line": 243
+        },
+        {
+          "path": "crates/core/src/model.rs",
+          "line": 428,
+          "end_line": 440,
+          "label": "campos de custo"
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 447,
+          "end_line": 459
+        }
+      ]
+    },
+    {
+      "id": "eventsTable",
+      "type": "database",
+      "label": "events",
+      "sublabel": "tool_call por tarefa",
+      "stage": 2,
+      "row": 0,
+      "sources": [
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 249,
+          "end_line": 254
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 1068,
+          "end_line": 1080
+        }
+      ]
+    },
+    {
+      "id": "sessionFiles",
+      "type": "database",
+      "label": "session_files",
+      "sublabel": "cwd, plan, parent, root",
+      "tag": "skipped, raiz",
+      "stage": 2,
+      "row": 2,
+      "sources": [
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 281,
+          "end_line": 294
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 1324,
+          "end_line": 1340
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 1373,
+          "end_line": 1380,
+          "label": "task_session_ids"
+        }
+      ]
+    },
+    {
+      "id": "sessionUsage",
+      "type": "database",
+      "label": "session_usage",
+      "sublabel": "hora UTC × modelo",
+      "tag": "tokens, cost, has_cost",
+      "stage": 2,
+      "row": 3,
+      "sources": [
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 295,
+          "end_line": 313
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 1281,
+          "end_line": 1313
+        },
+        {
+          "path": "crates/core/src/session_stats.rs",
+          "line": 40,
+          "end_line": 54,
+          "label": "UsageBucket"
+        }
+      ]
+    },
+    {
+      "id": "sessionTools",
+      "type": "database",
+      "label": "session_tools",
+      "sublabel": "hora × ferramenta",
+      "stage": 2,
+      "row": 4,
+      "sources": [
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 322,
+          "end_line": 331
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 1314,
+          "end_line": 1322
+        },
+        {
+          "path": "crates/core/src/session_stats.rs",
+          "line": 68,
+          "end_line": 78,
+          "label": "codex_tool"
+        }
+      ]
+    },
+    {
+      "id": "usageRoute",
+      "type": "backend",
+      "label": "/api/stats/usage",
+      "sublabel": "+ session_cost",
+      "stage": 3,
+      "row": 2,
+      "sources": [
+        {
+          "path": "crates/daemon/src/routes/stats.rs",
+          "line": 76,
+          "end_line": 95
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 649,
+          "end_line": 679,
+          "label": "SQL das tarefas"
+        },
+        {
+          "path": "crates/core/src/manager/sessions.rs",
+          "line": 224,
+          "end_line": 250,
+          "label": "session_usage"
+        }
+      ],
+      "tag": "dia·agent·modelo·pasta"
+    },
+    {
+      "id": "topRoute",
+      "type": "backend",
+      "label": "/stats/top-tasks",
+      "sublabel": "+ /sessions/stats",
+      "stage": 3,
+      "row": 1,
+      "sources": [
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 753,
+          "end_line": 765,
+          "label": "costliest_tasks"
+        },
+        {
+          "path": "crates/core/src/manager/sessions.rs",
+          "line": 252,
+          "end_line": 295,
+          "label": "session_stats"
+        },
+        {
+          "path": "crates/daemon/src/routes/stats.rs",
+          "line": 61,
+          "end_line": 63
+        }
+      ],
+      "tag": "sessões: session_cost"
+    },
+    {
+      "id": "hoursRoute",
+      "type": "backend",
+      "label": "/api/stats/hours",
+      "sublabel": "dia da semana × hora",
+      "stage": 3,
+      "row": 3,
+      "sources": [
+        {
+          "path": "crates/core/src/manager/stats.rs",
+          "line": 84,
+          "end_line": 100
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 724,
+          "end_line": 751
+        }
+      ]
+    },
+    {
+      "id": "toolsRoute",
+      "type": "backend",
+      "label": "/api/stats/tools",
+      "sublabel": "agent × ferramenta",
+      "stage": 3,
+      "row": 0,
+      "sources": [
+        {
+          "path": "crates/core/src/manager/stats.rs",
+          "line": 38,
+          "end_line": 60
+        },
+        {
+          "path": "crates/core/src/store.rs",
+          "line": 497,
+          "end_line": 543
+        }
+      ]
+    },
+    {
+      "id": "totalsUi",
+      "type": "frontend",
+      "label": "Totais e gráfico",
+      "sublabel": "tabela · calendário",
+      "tag": "projeto · agent · modelo",
+      "stage": 4,
+      "row": 2,
+      "sources": [
+        {
+          "path": "app/src/components/UsageView.tsx",
+          "line": 87,
+          "end_line": 107
+        },
+        {
+          "path": "app/src/components/UsageView.tsx",
+          "line": 153,
+          "end_line": 177
+        },
+        {
+          "path": "app/src/lib/usage.ts",
+          "line": 68,
+          "end_line": 105,
+          "label": "groupKey e métricas"
+        }
+      ]
+    },
+    {
+      "id": "costliestUi",
+      "type": "frontend",
+      "label": "Mais caras",
+      "sublabel": "CostliestTasks",
+      "stage": 4,
+      "row": 1,
+      "sources": [
+        {
+          "path": "app/src/components/CostliestTasks.tsx",
+          "line": 15,
+          "end_line": 29
+        },
+        {
+          "path": "app/src/lib/usage-top.ts",
+          "line": 19,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "hoursUi",
+      "type": "frontend",
+      "label": "Atividade por hora",
+      "sublabel": "HourHeatmap",
+      "stage": 4,
+      "row": 3,
+      "sources": [
+        {
+          "path": "app/src/components/HourHeatmap.tsx",
+          "line": 18,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "toolsUi",
+      "type": "frontend",
+      "label": "Ferramentas",
+      "sublabel": "ToolUsagePanel",
+      "stage": 4,
+      "row": 0,
+      "sources": [
+        {
+          "path": "app/src/components/ToolUsagePanel.tsx",
+          "line": 9,
+          "end_line": 15
+        }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "f-result",
+      "from": "cliStdout",
+      "to": "runner",
+      "label": "tokens + custo",
+      "variant": "emphasis"
+    },
+    {
+      "id": "f-manual",
+      "from": "modelPrices",
+      "to": "modelPrice",
+      "label": "por modelo"
+    },
+    {
+      "id": "f-omp",
+      "from": "ompCatalog",
+      "to": "modelPrice",
+      "label": "Codex e Claude"
+    },
+    {
+      "id": "f-openai",
+      "from": "openaiPrices",
+      "to": "modelPrice",
+      "label": "fallback Codex"
+    },
+    {
+      "id": "f-turn",
+      "from": "runner",
+      "to": "costRule",
+      "label": "uso do turno",
+      "variant": "emphasis"
+    },
+    {
+      "id": "f-price",
+      "from": "modelPrice",
+      "to": "costRule",
+      "label": "US$ por Mtok"
+    },
+    {
+      "id": "f-cost",
+      "from": "costRule",
+      "to": "tasksTable",
+      "label": "cost_usd · equiv.",
+      "variant": "emphasis"
+    },
+    {
+      "id": "f-tokens",
+      "from": "runner",
+      "to": "tasksTable",
+      "label": "tokens · modelo"
+    },
+    {
+      "id": "f-toolcall",
+      "from": "runner",
+      "to": "eventsTable",
+      "label": "tool_call"
+    },
+    {
+      "id": "f-read",
+      "from": "sessionDirs",
+      "to": "indexer",
+      "label": "trecho novo",
+      "variant": "dashed"
+    },
+    {
+      "id": "f-files",
+      "from": "indexer",
+      "to": "sessionFiles",
+      "label": "offset · plan",
+      "variant": "dashed"
+    },
+    {
+      "id": "f-buckets",
+      "from": "indexer",
+      "to": "sessionUsage",
+      "label": "baldes hora",
+      "variant": "dashed"
+    },
+    {
+      "id": "f-stools",
+      "from": "indexer",
+      "to": "sessionTools",
+      "label": "chamadas",
+      "variant": "dashed"
+    },
+    {
+      "id": "f-tasks-usage",
+      "from": "tasksTable",
+      "to": "usageRoute",
+      "label": "soma gravada",
+      "variant": "emphasis"
+    },
+    {
+      "id": "f-su-usage",
+      "from": "sessionUsage",
+      "to": "usageRoute",
+      "label": "tokens"
+    },
+    {
+      "id": "f-sf-usage",
+      "from": "sessionFiles",
+      "to": "usageRoute",
+      "label": "cwd, plan"
+    },
+    {
+      "id": "f-tasks-top",
+      "from": "tasksTable",
+      "to": "topRoute",
+      "label": "maiores"
+    },
+    {
+      "id": "f-su-top",
+      "from": "sessionUsage",
+      "to": "topRoute",
+      "label": "por sessão"
+    },
+    {
+      "id": "f-tasks-hours",
+      "from": "tasksTable",
+      "to": "hoursRoute",
+      "label": "created_at"
+    },
+    {
+      "id": "f-su-hours",
+      "from": "sessionUsage",
+      "to": "hoursRoute",
+      "label": "por hora"
+    },
+    {
+      "id": "f-ev-tools",
+      "from": "eventsTable",
+      "to": "toolsRoute",
+      "label": "tool_call"
+    },
+    {
+      "id": "f-st-tools",
+      "from": "sessionTools",
+      "to": "toolsRoute",
+      "label": "calls"
+    },
+    {
+      "id": "f-ui-usage",
+      "from": "usageRoute",
+      "to": "totalsUi",
+      "label": "UsageRow[]",
+      "variant": "emphasis"
+    },
+    {
+      "id": "f-ui-top",
+      "from": "topRoute",
+      "to": "costliestUi",
+      "label": "Task / SessionStats"
+    },
+    {
+      "id": "f-ui-hours",
+      "from": "hoursRoute",
+      "to": "hoursUi",
+      "label": "HourActivity[]"
+    },
+    {
+      "id": "f-ui-tools",
+      "from": "toolsRoute",
+      "to": "toolsUi",
+      "label": "ToolUsage[]"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Custo: uma regra, dois momentos",
+      "items": [
+        "usage_cost: vale o custo que a CLI informou; sem ele, tokens × preço do modelo, marcado como estimado (o ~ da tela, estimated_usd).",
+        "Plano por assinatura (plan no Codex; limites registrados no Claude Code) e todo custo do Oh My Pi viram Equivalente em API, fora do gasto.",
+        "Tarefas: calculado no fim de cada turno (Runner::finish_turn) e gravado em tasks.data; mudar o preço depois não muda tarefa antiga.",
+        "Sessões locais: nada gravado; Manager::session_cost aplica a regra a cada consulta, com o preço atual."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Preço do modelo",
+      "items": [
+        "model_price procura nesta ordem: settings.model_prices (sem tela nem rota que a edite), o catálogo do Oh My Pi (openai-codex/openai para Codex, anthropic para Claude) e, só no Codex, OPENAI_PRICES.",
+        "O Oh My Pi não precisa de preço: ele grava o custo de cada mensagem.",
+        "O preço só é buscado quando a CLI não informou custo e há modelo."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Tokens, modelo e hora",
+      "items": [
+        "Tokens = tokens_in + tokens_out de cada linha; nas tarefas vêm de tasks.data.tokens, nas sessões de SUM(input/output) de session_usage.",
+        "Modelo da tarefa: model_used; nas antigas, o do evento session_started; sem nenhum, o escolhido no envio.",
+        "O app pede 365 dias de uma vez (USAGE_FETCH_DAYS) no fuso do cliente (tz_offset) e recorta período, período anterior e calendário no navegador.",
+        "Por hora: tarefas pelo created_at; sessões pelo balde AAAA-MM-DDTHH, contando cada sessão raiz uma vez por hora."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Indexador e subagentes",
+      "items": [
+        "Passada completa a cada AV_SESSION_SCAN_SECS (60 s) e laço quente a cada AV_SESSION_WATCH_SECS (3 s) para sessões mexidas nos últimos 10 min; o botão da tela chama POST /api/sessions/scan.",
+        "Lê só o que cada arquivo ganhou desde o offset guardado, só nas pastas dos projetos cadastrados, e nunca escreve nelas.",
+        "Subagentes somam na sessão raiz (COALESCE(root, parent, id)); sessões de tarefas do av ficam skipped, para não contar duas vezes.",
+        "Ferramentas do Codex nas sessões são renomeadas como nas tarefas (exec → shell, apply_patch → file_change)."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Fora do diagrama",
+      "items": [
+        "Teto diário (barra ao lado do gráfico): /api/system devolve spent_last_day, o consumo (gasto + equivalente em API) das tarefas criadas nas últimas 24 h (Store::cost_since), contra AV_MAX_DAILY_COST.",
+        "A estimativa antes de delegar (/api/stats/estimate, estimate.rs) não aparece na tela Uso.",
+        "Limites do plano vêm de /api/limits (usage_limits em settings), não do custo.",
+        "Mais caras das sessões usam o total da sessão inteira, se a última atividade cair no período."
+      ]
+    }
+  ]
+}
