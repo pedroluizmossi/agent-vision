@@ -1,0 +1,644 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Arquitetura do app desktop do agent-vision",
+    "locale": "pt-BR",
+    "output": "docs/diagramas/arquitetura-do-app.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/pedroluizmossi/agent-vision.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "a656333388475d6730742e5e3b74e5066761e032"
+    }
+  },
+  "components": [
+    {
+      "id": "preferencias",
+      "type": "database",
+      "label": "localStorage av.*",
+      "sublabel": "preferências e rascunhos",
+      "tag": "nunca tarefas nem projetos",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/lib/user-settings.ts",
+          "line": 303,
+          "end_line": 305
+        },
+        {
+          "path": "app/src/lib/tool-windows.ts",
+          "line": 55
+        },
+        {
+          "path": "app/src/lib/task-workspace.tsx",
+          "line": 26,
+          "end_line": 31
+        }
+      ]
+    },
+    {
+      "id": "shell-react",
+      "type": "frontend",
+      "label": "AppShell + Router",
+      "sublabel": "hash history, lazyScreen",
+      "pos": [
+        40,
+        190
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/main.tsx",
+          "line": 26,
+          "end_line": 33
+        },
+        {
+          "path": "app/src/router.tsx",
+          "line": 93,
+          "end_line": 133
+        },
+        {
+          "path": "app/src/router.tsx",
+          "line": 501,
+          "end_line": 502
+        }
+      ]
+    },
+    {
+      "id": "workbench",
+      "type": "frontend",
+      "label": "Workbench",
+      "sublabel": "janelas em volta da tela",
+      "tag": "Outlet nunca muda de lugar",
+      "pos": [
+        40,
+        340
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/components/workbench/Workbench.tsx",
+          "line": 251,
+          "end_line": 270
+        },
+        {
+          "path": "app/src/lib/tool-windows.ts",
+          "line": 28,
+          "end_line": 34
+        },
+        {
+          "path": "app/src/router.tsx",
+          "line": 229,
+          "end_line": 247
+        }
+      ]
+    },
+    {
+      "id": "acoes",
+      "type": "frontend",
+      "label": "Ações e atalhos",
+      "sublabel": "catálogo defineActions",
+      "tag": "um só listener de keydown",
+      "pos": [
+        40,
+        490
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/lib/actions.ts",
+          "line": 15,
+          "end_line": 19
+        },
+        {
+          "path": "app/src/lib/actions.ts",
+          "line": 147,
+          "end_line": 158
+        },
+        {
+          "path": "app/src/lib/actions.ts",
+          "line": 291,
+          "end_line": 304
+        }
+      ]
+    },
+    {
+      "id": "telas",
+      "type": "frontend",
+      "label": "Telas e janelas",
+      "sublabel": "quadro, tarefa, ao vivo...",
+      "tag": "secundárias sob demanda",
+      "pos": [
+        270,
+        190
+      ],
+      "size": [
+        150,
+        364
+      ],
+      "sources": [
+        {
+          "path": "app/src/router.tsx",
+          "line": 59,
+          "end_line": 86
+        },
+        {
+          "path": "app/src/router.tsx",
+          "line": 371,
+          "end_line": 381
+        },
+        {
+          "path": "app/src/router.tsx",
+          "line": 232,
+          "end_line": 244
+        }
+      ]
+    },
+    {
+      "id": "chat",
+      "type": "frontend",
+      "label": "Chat da tarefa",
+      "sublabel": "TanStack AI useChat",
+      "tag": "MESSAGES_SNAPSHOT",
+      "pos": [
+        520,
+        40
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/lib/task-chat.ts",
+          "line": 30,
+          "end_line": 71
+        },
+        {
+          "path": "app/src/lib/task-chat.ts",
+          "line": 100,
+          "end_line": 116
+        },
+        {
+          "path": "app/src/lib/transcript.ts",
+          "line": 35,
+          "end_line": 37
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "frontend",
+      "label": "Cliente api.ts",
+      "sublabel": "fetch em /api/*",
+      "tag": "tipos ts-rs (core.ts)",
+      "pos": [
+        520,
+        190
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/api.ts",
+          "line": 522,
+          "end_line": 549
+        },
+        {
+          "path": "app/src/api.ts",
+          "line": 1,
+          "end_line": 5
+        },
+        {
+          "path": "app/src/bindings/core.ts",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "Cache TanStack Query",
+      "sublabel": "staleTime: Infinity",
+      "tag": "upsertTask",
+      "pos": [
+        520,
+        340
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/lib/daemon.ts",
+          "line": 41,
+          "end_line": 46
+        },
+        {
+          "path": "app/src/lib/daemon.ts",
+          "line": 406,
+          "end_line": 451
+        },
+        {
+          "path": "app/src/lib/daemon.ts",
+          "line": 521,
+          "end_line": 533
+        }
+      ]
+    },
+    {
+      "id": "terminal",
+      "type": "frontend",
+      "label": "Terminal (xterm)",
+      "sublabel": "terminais e log de serviço",
+      "tag": "scrollback a cada conexão",
+      "pos": [
+        520,
+        490
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/components/TerminalView.tsx",
+          "line": 157,
+          "end_line": 164
+        },
+        {
+          "path": "app/src/components/TerminalView.tsx",
+          "line": 281,
+          "end_line": 314
+        },
+        {
+          "path": "app/src/lib/terminals.ts",
+          "line": 11,
+          "end_line": 36
+        }
+      ]
+    },
+    {
+      "id": "sync",
+      "type": "frontend",
+      "label": "useDaemonSync",
+      "sublabel": "ouve o barramento",
+      "tag": "resync: só o que falta",
+      "pos": [
+        774,
+        340
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/lib/daemon.ts",
+          "line": 574,
+          "end_line": 626
+        },
+        {
+          "path": "app/src/lib/daemon.ts",
+          "line": 535,
+          "end_line": 570
+        },
+        {
+          "path": "app/src/router.tsx",
+          "line": 117
+        }
+      ]
+    },
+    {
+      "id": "ponte",
+      "type": "frontend",
+      "label": "Ponte com o desktop",
+      "sublabel": "CloseGuard, links, avisos",
+      "tag": "sem Tauri: navegador",
+      "pos": [
+        270,
+        640
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src/components/CloseGuard.tsx",
+          "line": 60,
+          "end_line": 91
+        },
+        {
+          "path": "app/src/lib/links.ts",
+          "line": 13,
+          "end_line": 19
+        },
+        {
+          "path": "app/src/lib/projects.ts",
+          "line": 21,
+          "end_line": 28
+        }
+      ]
+    },
+    {
+      "id": "daemon",
+      "type": "external",
+      "label": "av-daemon",
+      "sublabel": "127.0.0.1:7317",
+      "tag": "Origin numa lista",
+      "pos": [
+        1020,
+        190
+      ],
+      "size": [
+        150,
+        364
+      ],
+      "sources": [
+        {
+          "path": "crates/daemon/src/lib.rs",
+          "line": 35,
+          "end_line": 44
+        },
+        {
+          "path": "app/src-tauri/tauri.conf.json",
+          "line": 24
+        }
+      ]
+    },
+    {
+      "id": "tauri",
+      "type": "backend",
+      "label": "Shell Tauri",
+      "sublabel": "main.rs, processo Rust",
+      "tag": "comandos e plugins",
+      "pos": [
+        270,
+        790
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src-tauri/src/main.rs",
+          "line": 93,
+          "end_line": 112
+        },
+        {
+          "path": "app/src-tauri/src/main.rs",
+          "line": 113,
+          "end_line": 146
+        },
+        {
+          "path": "app/src-tauri/src/links.rs",
+          "line": 24,
+          "end_line": 28
+        }
+      ]
+    },
+    {
+      "id": "sistema",
+      "type": "external",
+      "label": "Sistema operacional",
+      "sublabel": "navegador, avisos, pastas",
+      "pos": [
+        40,
+        790
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "app/src-tauri/src/links.rs",
+          "line": 29,
+          "end_line": 40
+        },
+        {
+          "path": "app/src-tauri/src/main.rs",
+          "line": 94,
+          "end_line": 95
+        },
+        {
+          "path": "app/src/lib/notify.ts",
+          "line": 64,
+          "end_line": 69
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Webview: React + Vite (Tauri ou navegador)",
+      "wraps": [
+        "preferencias",
+        "shell-react",
+        "workbench",
+        "acoes",
+        "telas",
+        "chat",
+        "api",
+        "cache",
+        "terminal",
+        "sync",
+        "ponte"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "shell-preferencias",
+      "from": "shell-react",
+      "to": "preferencias",
+      "label": "preferências"
+    },
+    {
+      "id": "shell-workbench",
+      "from": "shell-react",
+      "to": "workbench",
+      "label": "monta"
+    },
+    {
+      "id": "workbench-telas",
+      "from": "workbench",
+      "to": "telas",
+      "label": "envolve"
+    },
+    {
+      "id": "acoes-telas",
+      "from": "acoes",
+      "to": "telas",
+      "label": "despacha"
+    },
+    {
+      "id": "telas-api",
+      "from": "telas",
+      "to": "api",
+      "label": "useMutation",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-daemon",
+      "from": "api",
+      "to": "daemon",
+      "label": "HTTP /api/*",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-cache",
+      "from": "api",
+      "to": "cache",
+      "label": "respostas"
+    },
+    {
+      "id": "daemon-sync",
+      "from": "daemon",
+      "to": "sync",
+      "label": "WS /api/ws",
+      "variant": "dashed"
+    },
+    {
+      "id": "sync-cache",
+      "from": "sync",
+      "to": "cache",
+      "label": "setQueryData",
+      "variant": "dashed"
+    },
+    {
+      "id": "cache-telas",
+      "from": "cache",
+      "to": "telas",
+      "label": "useQuery",
+      "variant": "emphasis"
+    },
+    {
+      "id": "telas-chat",
+      "from": "telas",
+      "to": "chat",
+      "label": "tarefa + eventos",
+      "fromSide": "top",
+      "toSide": "left"
+    },
+    {
+      "id": "chat-api",
+      "from": "chat",
+      "to": "api",
+      "label": "POST /messages"
+    },
+    {
+      "id": "telas-terminal",
+      "from": "telas",
+      "to": "terminal",
+      "label": "abre"
+    },
+    {
+      "id": "terminal-daemon",
+      "from": "terminal",
+      "to": "daemon",
+      "label": "teclas, resize"
+    },
+    {
+      "id": "daemon-terminal",
+      "from": "daemon",
+      "to": "terminal",
+      "label": "saída do PTY",
+      "variant": "dashed"
+    },
+    {
+      "id": "telas-ponte",
+      "from": "telas",
+      "to": "ponte",
+      "label": "links, pasta"
+    },
+    {
+      "id": "ponte-tauri",
+      "from": "ponte",
+      "to": "tauri",
+      "label": "invoke"
+    },
+    {
+      "id": "tauri-ponte",
+      "from": "tauri",
+      "to": "ponte",
+      "label": "close-requested"
+    },
+    {
+      "id": "tauri-sistema",
+      "from": "tauri",
+      "to": "sistema",
+      "label": "abre e avisa"
+    },
+    {
+      "id": "tauri-daemon",
+      "from": "tauri",
+      "to": "daemon",
+      "label": "sobe embutido se :7317 não responde",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "bottom"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "O WebSocket só atualiza o cache",
+      "items": [
+        "As telas leem tudo do cache do TanStack Query; nada é refeito por tempo (staleTime: Infinity).",
+        "task_updated passa por upsertTask; task_event entra no log se for o seq seguinte; o resto invalida.",
+        "Ao reconectar, invalida tudo; num resync, busca só os eventos que faltam (events?after=)."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Organização da tela",
+      "items": [
+        "Hash history: o webview do Tauri serve só o index.html. Telas secundárias carregam por lazyScreen.",
+        "As janelas (projetos, console, serviços, work items, ajuda) entram como painéis irmãos; a tela cheia esconde o main sem desmontar.",
+        "O chat de cada tarefa deriva o transcript dos eventos e envia por POST /tasks/{id}/messages."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Shell Tauri",
+      "items": [
+        "Se algo responde em :7317 em 300 ms, usa esse daemon; senão sobe o serve embutido e o para no RunEvent::Exit.",
+        "Ao fechar, o CloseGuard confere rascunhos só na memória e, com daemon embutido, tarefas e serviços ativos.",
+        "open_url só aceita https:// ou http:// local; a CSP limita conexões a 127.0.0.1:7317."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Fora do desenho",
+      "items": [
+        "As telas uma a uma, editor Monaco, Markdown (Streamdown e Shiki), i18n e ui-sdk.",
+        "Avisos de fim de tarefa saem do useDaemonSync para window.Notification, que o plugin do Tauri substitui."
+      ]
+    }
+  ]
+}

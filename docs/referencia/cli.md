@@ -1,0 +1,586 @@
+# Referência da CLI `av`
+
+<!-- Arquivo gerado: não edite à mão. -->
+
+> **Página gerada** a partir da definição da CLI (clap, `crates/cli/src/main.rs`) pelo teste `docs::referencia_da_cli_em_dia` do crate `av`. Para mudar um texto, mude o `about` ou o `help` no código e regenere com `cargo test -p av referencia_da_cli`; o CI falha se o arquivo commitado ficar diferente.
+
+Todos os comandos, argumentos e opções da `av`. Para os fluxos de uso, veja o [guia da CLI](../guias/cli.md). Todo comando aceita `-h`/`--help`, e `av --version` mostra a versão. Onde o comando pede o id de uma tarefa, vale também o começo dele (prefixo).
+
+`av`: Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi).
+
+## Opções globais
+
+Valem em qualquer posição da linha de comando.
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, config import, favorites). |
+
+## Comandos
+
+- [`av daemon`](#av-daemon): Sobe o daemon em primeiro plano.
+- [`av agents`](#av-agents): Lista as CLIs de agents suportadas e se estão instaladas.
+- [`av run`](#av-run): Delega uma tarefa a um agent.
+- [`av presets`](#av-presets): Lista os presets (agents pré-configurados) que dá para usar em `av run`.
+- [`av projects`](#av-projects): Lista os projetos cadastrados, com pausa e teto diário.
+- [`av pause`](#av-pause): Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
+- [`av resume`](#av-resume): Retoma um projeto pausado.
+- [`av ps`](#av-ps): Lista tarefas.
+- [`av watch`](#av-watch): Acompanha ao vivo as tarefas ativas (ou as recentes com -a). Sai com Ctrl+C.
+- [`av usage`](#av-usage): Custo, tarefas, falhas e tempo dos últimos dias, agrupados por projeto, agent ou modelo.
+- [`av templates`](#av-templates): Lista os modelos de tarefa salvos (criados no app) ou roda um deles.
+- [`av models`](#av-models): Lista os modelos que a CLI de um agent aceita em `--model`.
+- [`av show`](#av-show): Mostra detalhes de uma tarefa.
+- [`av wait`](#av-wait): Espera tarefas terminarem; sai com 0 se todas concluíram, 1 se alguma falhou ou foi cancelada e 2 se o tempo acabou.
+- [`av logs`](#av-logs): Mostra os eventos de uma tarefa.
+- [`av export`](#av-export): Exporta a conversa de uma tarefa em Markdown.
+- [`av prune`](#av-prune): Apaga as tarefas encerradas há mais de N dias, com subtarefas, eventos e worktrees.
+- [`av search`](#av-search): Busca texto nos prompts, resultados e conversas das tarefas.
+- [`av tree`](#av-tree): Mostra a árvore de delegação de uma tarefa (quem delegou o quê), com o custo total.
+- [`av diff`](#av-diff): Mostra o diff da worktree de uma tarefa isolada contra o commit de onde ela partiu.
+- [`av merge`](#av-merge): Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
+- [`av discard`](#av-discard): Joga fora a worktree e a branch de uma tarefa isolada.
+- [`av kill`](#av-kill): Cancela uma tarefa em execução.
+- [`av start`](#av-start): Faz uma tarefa na fila começar já (ignora horário, tarefa anterior, pausa e vaga).
+- [`av rm`](#av-rm): Apaga uma tarefa parada e todo o histórico dela.
+- [`av send`](#av-send): Continua a conversa de uma tarefa parada (retoma a sessão do agent).
+- [`av retry`](#av-retry): Reenvia uma tarefa com a mesma especificação.
+- [`av pin`](#av-pin): Fixa a tarefa: ela aparece primeiro na lateral do app.
+- [`av unpin`](#av-unpin): Desafixa a tarefa.
+- [`av note`](#av-note): Mostra a anotação da tarefa; com texto, troca; com --clear, apaga.
+- [`av label`](#av-label): Mostra as etiquetas; `+bug -refactor` adiciona e remove; nomes sem sinal substituem a lista.
+- [`av comment`](#av-comment): Comenta na issue ou work item de onde a tarefa saiu. Sem texto, manda o resultado, a branch e o custo da tarefa.
+- [`av config`](#av-config): Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
+- [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
+
+### `av daemon`
+
+Sobe o daemon em primeiro plano.
+
+```sh
+av daemon
+```
+
+### `av agents`
+
+Lista as CLIs de agents suportadas e se estão instaladas.
+
+```sh
+av agents
+```
+
+### `av run`
+
+Delega uma tarefa a um agent.
+
+```sh
+av run [opções] <AGENT> <PROMPT>...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<AGENT>` | sim | claude, codex, omp ou o nome de um preset (veja `av presets`). |
+| `<PROMPT>...` | sim | Instruções para o agent. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-C, --cwd <CWD>` | `.` | Diretório de trabalho. |
+| `-r, --role <ROLE>` | - | Função atribuída ao agent (ex.: revisor, implementador). |
+| `-m, --model <MODEL>` | - | Modelo da CLI (veja `av models`). Padrão: o do preset, ou o da CLI. |
+| `-e, --effort <EFFORT>` | - | Esforço de raciocínio (low, medium, high...; veja `av models`). |
+| `-a, --autonomy <AUTONOMY>` | - | read-only, edit ou full. Padrão: a do preset, ou edit. |
+| `-w, --worktree` | - | Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto. |
+| `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
+| `--after <ID>` | - | Só começa quando esta tarefa (id ou prefixo) terminar com sucesso. |
+| `--at <HORÁRIO>` | - | Agenda no horário local: "2026-11-25 22:00", ou só "22:00" (hoje, ou amanhã se já passou). |
+| `--daily` | - | Repete todo dia no mesmo horário (exige --at). |
+| `--timeout <TEMPO>` | - | Tempo máximo de cada turno: "90s", "30m" ou "2h"; passado, a CLI é encerrada. |
+| `--also <AGENTS>` | - | Manda o mesmo pedido também para estas CLIs (ex.: codex,omp); todas rodam em worktree. |
+
+### `av presets`
+
+Lista os presets (agents pré-configurados) que dá para usar em `av run`.
+
+```sh
+av presets
+```
+
+### `av projects`
+
+Lista os projetos cadastrados, com pausa e teto diário.
+
+```sh
+av projects
+```
+
+### `av pause`
+
+Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
+
+```sh
+av pause <PROJECT>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<PROJECT>` | sim | Nome, pasta, prefixo do id ou `.` (o projeto da pasta atual). |
+
+### `av resume`
+
+Retoma um projeto pausado.
+
+```sh
+av resume <PROJECT>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<PROJECT>` | sim | Nome, pasta, prefixo do id ou `.` (o projeto da pasta atual). |
+
+### `av ps`
+
+Lista tarefas.
+
+```sh
+av ps [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-a, --all` | - | Inclui tarefas finalizadas. |
+| `-n, --limit <LIMIT>` | `30` | Quantas tarefas mostrar. |
+| `-l, --label <LABEL>` | - | Só as tarefas com esta etiqueta. |
+| `--csv` | - | Imprime em CSV (para planilhas) em vez da tabela. |
+| `--sep <SEP>` | `,` | Separador do CSV: `,` (padrão) ou `;` (com vírgula decimal, para o Excel em português). Valores: `,`, `;`. |
+
+### `av watch`
+
+Acompanha ao vivo as tarefas ativas (ou as recentes com -a). Sai com Ctrl+C.
+
+Num terminal, redesenha uma tabela; com a saída redirecionada, imprime uma linha por mudança de status; com --json, uma tarefa em JSON por linha a cada atualização.
+
+```sh
+av watch [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-a, --all` | - | Inclui as tarefas finalizadas (as mais recentes). |
+| `-n, --limit <LIMIT>` | `20` | Quantas tarefas mostrar. |
+
+### `av usage`
+
+Custo, tarefas, falhas e tempo dos últimos dias, agrupados por projeto, agent ou modelo.
+
+```sh
+av usage [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-d, --days <DAYS>` | `30` | Quantos dias, contando hoje. |
+| `--by <BY>` | `project` | Como agrupar as linhas. Valores: `project`, `agent`, `model`. |
+| `--csv` | - | Imprime as linhas detalhadas (dia, agent, modelo, projeto, pasta) em CSV, para planilhas. |
+| `--sep <SEP>` | `,` | Separador do CSV: `,` (decimal com ponto) ou `;` (decimal com vírgula, Excel em pt-BR). |
+
+### `av templates`
+
+Lista os modelos de tarefa salvos (criados no app) ou roda um deles.
+
+```sh
+av templates [subcomando]
+```
+
+Subcomandos: `av templates run`.
+
+### `av templates run`
+
+Roda um modelo de tarefa como tarefa nova.
+
+```sh
+av templates run [opções] <TEMPLATE>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<TEMPLATE>` | sim | Nome do modelo ou prefixo do id. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-C, --cwd <CWD>` | - | Roda no projeto que contém esta pasta. |
+| `-p, --project <PROJECT>` | - | Roda neste projeto (nome ou prefixo do id). Padrão: o do modelo, ou o da pasta atual. |
+| `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
+| `--var <NOME=VALOR>` | - | Valor de uma variável `{{nome}}` do prompt do modelo; repita para cada variável. |
+
+### `av models`
+
+Lista os modelos que a CLI de um agent aceita em `--model`.
+
+```sh
+av models [opções] <AGENT>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<AGENT>` | sim | claude, codex ou omp. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-r, --refresh` | - | Consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon. |
+
+### `av show`
+
+Mostra detalhes de uma tarefa.
+
+```sh
+av show <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av wait`
+
+Espera tarefas terminarem; sai com 0 se todas concluíram, 1 se alguma falhou ou foi cancelada e 2 se o tempo acabou.
+
+```sh
+av wait [opções] <IDS>...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<IDS>...` | sim | Ids das tarefas (ou o começo deles). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--timeout <TEMPO>` | - | Desiste depois desse tempo ("90s", "30m", "2h"). |
+
+### `av logs`
+
+Mostra os eventos de uma tarefa.
+
+```sh
+av logs [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-f, --follow` | - | Acompanha os eventos novos até a tarefa terminar. |
+| `--since <TEMPO>` | - | Só os eventos dos últimos "90s", "10m", "2h". |
+| `--only <TIPOS>` | - | Só estes tipos: user, message, thinking, tool, error, result (separados por vírgula). |
+
+### `av export`
+
+Exporta a conversa de uma tarefa em Markdown.
+
+```sh
+av export [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-o, --output <OUTPUT>` | - | Grava num arquivo em vez de imprimir. |
+| `--no-tools` | - | Deixa de fora as chamadas de ferramenta e as saídas. |
+| `--thinking` | - | Inclui o raciocínio que a CLI expõe. |
+
+### `av prune`
+
+Apaga as tarefas encerradas há mais de N dias, com subtarefas, eventos e worktrees.
+
+```sh
+av prune [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-d, --days <DAYS>` | `30` | Idade mínima, em dias, contada do fim da tarefa. |
+| `--include-review` | - | Inclui as tarefas que ainda aguardam revisão (a worktree é descartada). |
+| `-n, --dry-run` | - | Só conta o que seria apagado. |
+
+### `av search`
+
+Busca texto nos prompts, resultados e conversas das tarefas.
+
+```sh
+av search [opções] <QUERY>...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<QUERY>...` | sim | Texto a buscar. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-n, --limit <LIMIT>` | `20` | Quantos resultados mostrar. |
+
+### `av tree`
+
+Mostra a árvore de delegação de uma tarefa (quem delegou o quê), com o custo total.
+
+```sh
+av tree <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av diff`
+
+Mostra o diff da worktree de uma tarefa isolada contra o commit de onde ela partiu.
+
+```sh
+av diff [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--stat` | - | Só o resumo por arquivo. |
+| `--patch` | - | O diff inteiro em formato unificado, para `git apply` (ex.: `av diff 1f81 --patch > x.patch`). |
+
+### `av merge`
+
+Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
+
+```sh
+av merge <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av discard`
+
+Joga fora a worktree e a branch de uma tarefa isolada.
+
+```sh
+av discard <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av kill`
+
+Cancela uma tarefa em execução.
+
+```sh
+av kill <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av start`
+
+Faz uma tarefa na fila começar já (ignora horário, tarefa anterior, pausa e vaga).
+
+```sh
+av start <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av rm`
+
+Apaga uma tarefa parada e todo o histórico dela.
+
+```sh
+av rm <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av send`
+
+Continua a conversa de uma tarefa parada (retoma a sessão do agent).
+
+```sh
+av send [opções] <ID> <MESSAGE>...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+| `<MESSAGE>...` | sim | A nova instrução. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
+
+### `av retry`
+
+Reenvia uma tarefa com a mesma especificação.
+
+```sh
+av retry [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
+
+### `av pin`
+
+Fixa a tarefa: ela aparece primeiro na lateral do app.
+
+```sh
+av pin <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av unpin`
+
+Desafixa a tarefa.
+
+```sh
+av unpin <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av note`
+
+Mostra a anotação da tarefa; com texto, troca; com --clear, apaga.
+
+```sh
+av note [opções] <ID> [TEXT]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+| `[TEXT]...` | não | Novo texto da anotação. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--clear` | - | Apaga a anotação. |
+
+### `av label`
+
+Mostra as etiquetas; `+bug -refactor` adiciona e remove; nomes sem sinal substituem a lista.
+
+```sh
+av label [opções] <ID> [LABELS]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+| `[LABELS]...` | não | `+nome` adiciona, `-nome` tira; nomes sem sinal substituem a lista. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--clear` | - | Tira todas as etiquetas. |
+
+### `av comment`
+
+Comenta na issue ou work item de onde a tarefa saiu. Sem texto, manda o resultado, a branch e o custo da tarefa.
+
+```sh
+av comment <ID> [TEXT]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+| `[TEXT]...` | não | Texto do comentário. |
+
+### `av config`
+
+Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
+
+```sh
+av config <subcomando>
+```
+
+Subcomandos: `av config export`, `av config import`.
+
+### `av config export`
+
+Imprime presets e modelos de tarefa em JSON (`av config export > av.json`).
+
+```sh
+av config export [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-o, --output <OUTPUT>` | - | Grava num arquivo em vez de imprimir. |
+
+### `av config import`
+
+Importa um arquivo gerado por `av config export` (`-` lê da entrada padrão). Presets e modelos com o mesmo nome são atualizados.
+
+```sh
+av config import <FILE>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<FILE>` | sim | Arquivo JSON, ou `-` para a entrada padrão. |
+
+### `av favorites`
+
+Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
+
+```sh
+av favorites [subcomando]
+```
+
+Subcomandos: `av favorites add`, `av favorites rm`.
+
+### `av favorites add`
+
+Acrescenta um prompt aos favoritos.
+
+```sh
+av favorites add <TEXT>...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<TEXT>...` | sim | Texto do prompt. |
+
+### `av favorites rm`
+
+Tira o favorito pelo número da listagem (`av favorites`).
+
+```sh
+av favorites rm <NUMBER>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<NUMBER>` | sim | Número na listagem, a partir de 1. |
+

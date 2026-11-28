@@ -1,0 +1,69 @@
+# Atalhos de teclado
+
+<!-- Arquivo gerado: não edite à mão. -->
+
+> **Página gerada** a partir do catálogo de ações do app (`app/src/lib/app-actions.ts`, `defineActions`) pelo teste `app/src/docs-atalhos.test.ts`, com os rótulos em português de `app/src/locales/`. Para mudar, mude o catálogo ou os textos e regenere com `pnpm vitest run src/docs-atalhos.test.ts` (na pasta `app/`); o CI falha se o arquivo commitado ficar diferente.
+
+Todas as ações do app, com as teclas padrão e onde cada uma vale. O usuário muda as teclas em **Configurações → Atalhos** (uma ação pode ficar sem tecla); a paleta de comandos e a ajuda do `?` mostram as teclas em uso. Como usar a paleta e os atalhos: [atalhos e paleta](../guias/app/atalhos-e-paleta.md).
+
+- `Ctrl` vale `⌘` no macOS, e `Alt` vale `⌥`.
+- `G` depois `H` é uma sequência: aperte uma tecla e depois a outra.
+- Num escopo interno (o quadro, uma janela), a tecla do escopo tem a vez sobre a mesma tecla global.
+- **Na paleta**: a ação aparece na paleta de comandos quando há quem a trate.
+
+## Globais
+
+Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do editor e do terminal (a não ser onde a coluna **Também com o foco em** diz o contrário).
+
+| Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
+|---|---|---|---|---|---|
+| Ir para a visão geral | `G` depois `H` | Ir para | - | sim | `go.home` |
+| Ir para o quadro | `G` depois `B` | Ir para | - | sim | `go.board` |
+| Todas as tarefas | - | Ir para | - | sim | `go.table` |
+| Ao vivo | - | Ir para | - | sim | `go.live` |
+| Uso | - | Ir para | - | sim | `go.usage` |
+| Ir para as sessões | `G` depois `S` | Ir para | - | sim | `go.sessions` |
+| Configurações | - | Exibição | - | sim | `app.settings` |
+| Mostrar ou ocultar a lateral | `[` ou `Alt+1` | Exibição | - | sim | `view.toggleSidebar` |
+| Mostrar ou esconder o painel de chats e terminais | `Ctrl+J` ou `Alt+2` | Exibição | campo de texto, editor, terminal | sim | `view.togglePanel` |
+| Novo chat | - | Exibição | - | sim | `view.newChat` |
+| Mostrar ou ocultar a janela Serviços | `Alt+4` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleServices` |
+| Mostrar ou ocultar a janela Work items | `Alt+5` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleWorkItems` |
+| Esconder ou restaurar todas as janelas de ferramentas | `Ctrl+Shift+F12` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `window.hideAll` |
+| Esconder a janela de ferramentas em foco | `Shift+Esc` | Janelas de ferramentas | campo de texto, editor, terminal | não | `window.hideActive` |
+| Restaurar o layout padrão das janelas | - | Janelas de ferramentas | - | sim | `window.reset` |
+| Delegar tarefa | `N` | Tarefas | - | sim | `tasks.delegate` |
+| Parar todas as tarefas | - | Tarefas | - | sim | `tasks.stopAll` |
+| Modelos de tarefa | - | Tarefas | - | sim | `tasks.templates` |
+| Presets de agent | - | Tarefas | - | sim | `tasks.presets` |
+| Paleta de comandos | `Ctrl+K` | Ajuda | campo de texto | não | `palette.open` |
+| Esta lista de atalhos | `?` | Ajuda | - | sim | `help.shortcuts` |
+| Perguntar ao assistente (code-index) | `Alt+3` | Ajuda | - | sim | `help.assistant` |
+
+## Quadro
+
+Escopo `board`. Valem na tela do quadro (`#/board`).
+
+| Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
+|---|---|---|---|---|---|
+| Próximo cartão da coluna | `J` ou `↓` | No quadro | - | não | `board.down` |
+| Cartão anterior da coluna | `K` ou `↑` | No quadro | - | não | `board.up` |
+| Coluna à esquerda | `H` ou `←` | No quadro | - | não | `board.left` |
+| Coluna à direita | `L` ou `→` | No quadro | - | não | `board.right` |
+| Abrir a tarefa em foco | `Enter` | No quadro | - | não | `board.open` |
+| Marcar ou desmarcar a tarefa em foco | `X` | No quadro | - | não | `board.select` |
+| Limpar o foco e a seleção | `Esc` | No quadro | - | não | `board.clear` |
+
+## Janela Serviços
+
+Escopo `tool:services`. Valem com o foco na janela **Serviços** e agem no serviço escolhido nela.
+
+| Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
+|---|---|---|---|---|---|
+| Rodar o serviço escolhido | `Shift+F10` | Janela Serviços | terminal | não | `services.start` |
+| Parar o serviço escolhido | `Ctrl+F2` | Janela Serviços | terminal | não | `services.stop` |
+| Reiniciar o serviço escolhido | `Ctrl+F5` | Janela Serviços | terminal | não | `services.restart` |
+| Rodar só a preparação do serviço escolhido | - | Janela Serviços | terminal | não | `services.prepare` |
+| Buscar no log do serviço escolhido | `Ctrl+F` | Janela Serviços | terminal, campo de texto | não | `services.find` |
+| Ligar ou desligar o log compacto dos serviços | - | Janela Serviços | terminal | não | `services.compact` |
+| Recolher ou mostrar a lista de serviços | - | Janela Serviços | terminal | não | `services.toggleList` |

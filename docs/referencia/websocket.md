@@ -1,0 +1,104 @@
+# WebSocket
+
+O daemon tem três WebSockets: o do barramento (`/api/ws`), que avisa o que mudou em tarefas,
+projetos, presets, sessões e serviços, e os de cada terminal e serviço, que transmitem a saída de um
+PTY. As rotas HTTP estão em [API REST](api-rest.md).
+
+Os três passam pelas mesmas checagens de `Host` e `Origin` das rotas HTTP (ver
+[Segurança](../conceitos/seguranca.md)).
+
+## Barramento: `/api/ws`
+
+`GET /api/ws` (em `crates/daemon/src/routes/ws.rs`) repassa ao cliente cada `BusMessage` do
+`Manager` (`crates/core/src/model.rs`) como uma mensagem de texto JSON. O cliente não precisa mandar
+nada; pings são respondidos pelo axum e o resto é ignorado.
+
+Cada mensagem tem `kind` e, quando há dados, `data`:
+
+```json
+{ "kind": "task_updated", "data": { "id": "…", "status": "running", "spec": { "…": "…" } } }
+```
+
+| `kind` | `data` | Quando |
+| ------ | ------ | ------ |
+| `task_updated` | a `Task` inteira | A tarefa mudou (status, custo, anotações, chat virou tarefa...). |
+| `task_event` | um `TaskEvent` | Um evento novo no log de uma tarefa (ver [abaixo](#task_event)). |
+| `task_deleted` | o id da tarefa | A tarefa foi apagada. |
+| `projects_changed` | (nenhum) | Projetos cadastrados, editados, pausados ou removidos. |
+| `presets_changed` | (nenhum) | Presets criados, editados ou apagados. |
+| `templates_changed` | (nenhum) | Modelos de tarefa criados, editados ou apagados. |
+| `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
+| `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |
+| `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. |
+| `resync` | `{seqs}` | O cliente ficou para trás e perdeu mensagens (ver [abaixo](#resync)). |
+
+O app não guarda estado paralelo: as mensagens só atualizam o cache do TanStack Query
+(`app/src/lib/daemon.ts`).
+
+### `task_event`
+
+Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com o tipo em `type`:
+
+```json
+{ "task_id": "…", "seq": 12, "ts": "2026-11-27T12:00:00Z", "type": "message", "text": "Pronto." }
+```
+
+| `type` | Campos | O que é |
+| ------ | ------ | ------- |
+| `status` | `status` | Mudança de status da tarefa. |
+| `user_message` | `text` | Instrução enviada ao agent: a inicial ou uma continuação. |
+| `session_started` | `session_id`, `model?` | A CLI abriu (ou retomou) a sessão. |
+| `message` | `text` | Texto do agent. |
+| `thinking` | `text` | Raciocínio. |
+| `tool_call` | `id?`, `name`, `input` | Chamada de ferramenta. `id` liga ao resultado; vem `null` quando a CLI não fornece ou a ação já chega concluída. |
+| `tool_result` | `id?`, `output`, `is_error` | Resultado da ferramenta (saída limitada a 4.000 caracteres). |
+| `result` | `text?`, `is_error`, `cost_usd?`, `duration_ms?`, `tokens?`, `model?` | Fim do turno, com custo, duração e tokens quando a CLI informa. |
+| `stderr` | `line` | Linha da saída de erro da CLI. |
+| `raw` | `line` | Linha que o adapter não soube interpretar, preservada para debug. |
+| `error` | `message` | Erro. |
+
+Os limites do plano (`rate_limit`) não entram no log: chegam como `limits_updated`.
+
+O mesmo formato volta em `GET /api/tasks/{id}/events`.
+
+### `resync`
+
+Quando um cliente fica para trás no WebSocket, o daemon descarta o que ele perdeu e manda
+`{"kind":"resync"}` com o último evento gravado de cada tarefa ativa (`data.seqs`). O app relê
+listas e contagens e busca só os eventos que faltam (`GET /api/tasks/{id}/events?after=`), sem baixar
+as conversas de novo. Fora do `resync`, um `task_event` com o `seq` seguinte ao último do cache entra
+direto; se houver um buraco na sequência, o app invalida e relê a lista de eventos daquela tarefa. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
+perdidas** na aba **Sistema**).
+
+## Terminais e serviços
+
+`GET /api/terminals/{id}/ws` (um terminal) e `GET /api/services/{id}/ws` (o log de um serviço) falam
+o mesmo protocolo (`pipe_pty` em `crates/daemon/src/routes/terminals.rs`):
+
+- Ao conectar, o daemon manda o log guardado numa mensagem binária e depois a saída ao vivo, também
+  binária. O log guardado tem até 2 MiB; ao passar disso, o começo é descartado.
+- Binário do cliente vai para o PTY (Ctrl+C é `\x03`).
+- Texto é controle. O cliente manda `{"type":"resize","cols":N,"rows":N}`; o daemon avisa
+  `{"type":"exit","code":N}` quando a execução acaba e fecha o socket. Conectar a uma execução que já
+  acabou devolve o log guardado e o `exit` em seguida.
+- Depois de um restart de serviço, o socket antigo recebe `exit`; conecte de novo para seguir a
+  execução nova.
+- Se o cliente ficar para trás, o socket fecha e ele reconecta pelo log guardado.
+
+Erros antes do upgrade: 404 se o terminal não existe; 409 se o serviço ainda não rodou desde que o
+daemon subiu.
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant D as Daemon (PTY)
+    C->>D: GET /api/services/{id}/ws (upgrade)
+    D-->>C: binário: log guardado (até 2 MiB)
+    loop execução
+        D-->>C: binário: saída ao vivo
+        C->>D: binário: teclas (Ctrl+C = \x03)
+        C->>D: texto: {"type":"resize","cols":120,"rows":40}
+    end
+    D-->>C: texto: {"type":"exit","code":0}
+    D--xC: fecha
+```

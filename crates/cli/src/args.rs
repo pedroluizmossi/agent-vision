@@ -182,8 +182,76 @@ pub fn parse_duration(text: &str) -> Result<u32, String> {
     Ok(secs)
 }
 
+/// Uma variável de modelo em `--var nome=valor` (o valor pode ter `=`).
+pub fn parse_var(text: &str) -> Result<(String, String), String> {
+    let (name, value) = text.split_once('=').ok_or_else(|| format!("variável sem valor: {text} (use nome=valor)"))?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(format!("variável sem nome: {text} (use nome=valor)"));
+    }
+    Ok((name.to_owned(), value.to_owned()))
+}
+
+/// Os valores das variáveis `{{nome}}` do prompt de um modelo, conferidos antes de pedir ao daemon:
+/// nome repetido, variável que o modelo não tem e variável que ficou sem valor viram erro, com os
+/// nomes que o modelo espera.
+pub fn template_values(prompt: &str, vars: &[(String, String)]) -> anyhow::Result<std::collections::HashMap<String, String>> {
+    let expected = av_core::template_vars::variables(prompt);
+    let listed = || if expected.is_empty() { "nenhuma".to_owned() } else { expected.join(", ") };
+    let mut values = std::collections::HashMap::new();
+    for (name, value) in vars {
+        if !expected.contains(name) {
+            bail!("o modelo não tem a variável {name} (variáveis do modelo: {})", listed());
+        }
+        if values.insert(name.clone(), value.clone()).is_some() {
+            bail!("a variável {name} apareceu mais de uma vez");
+        }
+    }
+    let missing: Vec<&str> = expected
+        .iter()
+        .filter(|name| values.get(*name).is_none_or(|v: &String| v.trim().is_empty()))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() {
+        let hint: Vec<String> = missing.iter().map(|n| format!("--var {n}=...")).collect();
+        bail!("faltam valores para: {} (use {})", missing.join(", "), hint.join(" "));
+    }
+    Ok(values)
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn var_separa_nome_e_valor_no_primeiro_igual() {
+        assert_eq!(parse_var("ticket=AB-12").unwrap(), ("ticket".into(), "AB-12".into()));
+        assert_eq!(parse_var(" filtro = a=b").unwrap(), ("filtro".into(), " a=b".into()));
+        assert_eq!(parse_var("vazio=").unwrap(), ("vazio".into(), String::new()));
+        assert!(parse_var("sem-igual").is_err());
+        assert!(parse_var("=valor").is_err());
+    }
+
+    #[test]
+    fn valores_do_modelo_conferem_nomes_repetidos_desconhecidos_e_faltando() {
+        let prompt = "Revise {{ticket}} no módulo {{modulo}}; depois {{ticket}} de novo.";
+        let var = |n: &str, v: &str| (n.to_owned(), v.to_owned());
+        let ok = template_values(prompt, &[var("ticket", "AB-12"), var("modulo", "core")]).unwrap();
+        assert_eq!(ok.len(), 2);
+        assert_eq!(ok["modulo"], "core");
+
+        let falta = template_values(prompt, &[var("ticket", "AB-12")]).unwrap_err().to_string();
+        assert!(falta.contains("faltam valores para: modulo") && falta.contains("--var modulo=..."), "{falta}");
+        let em_branco = template_values(prompt, &[var("ticket", " "), var("modulo", "core")]).unwrap_err();
+        assert!(em_branco.to_string().contains("ticket"));
+        let desconhecida = template_values(prompt, &[var("outra", "x")]).unwrap_err().to_string();
+        assert!(desconhecida.contains("não tem a variável outra") && desconhecida.contains("ticket, modulo"), "{desconhecida}");
+        let repetida = template_values(prompt, &[var("ticket", "a"), var("ticket", "b")]).unwrap_err();
+        assert!(repetida.to_string().contains("mais de uma vez"));
+
+        // Modelo sem variáveis: nada a pedir, e qualquer --var é erro.
+        assert!(template_values("sem variáveis", &[]).unwrap().is_empty());
+        assert!(template_values("sem variáveis", &[var("x", "1")]).unwrap_err().to_string().contains("nenhuma"));
+    }
     use super::*;
     use chrono::FixedOffset;
 

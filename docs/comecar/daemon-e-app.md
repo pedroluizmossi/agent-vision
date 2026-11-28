@@ -1,0 +1,89 @@
+# Daemon e app
+
+Quem roda os agents é o daemon, não a CLI nem a janela do app. Esta página explica as três formas de
+ter um daemon (separado, subido pela CLI, embutido no app) e como usar só a UI no navegador.
+
+## O daemon é o dono dos processos
+
+O daemon (`av-daemon`) expõe a API REST e o WebSocket em `127.0.0.1:7317` e é quem executa as tarefas,
+os terminais e os serviços. A CLI `av` e o app são clientes: fechar a CLI ou a UI não interrompe os
+agents. A exceção é o daemon embutido do app, descrito abaixo.
+
+```mermaid
+flowchart LR
+    cli["av (CLI)"] --> d["daemon<br/>127.0.0.1:7317"]
+    app["app Tauri"] --> d
+    web["navegador<br/>(pnpm dev, :1420)"] --> d
+    d --> agents["claude / codex / omp"]
+    d --> db[("SQLite")]
+```
+
+O endereço padrão vale para todos os lados e muda com `AV_ADDR` (ou `--addr` na CLI); veja
+[Ambiente](../referencia/ambiente.md). A visão geral dos componentes está em
+[Arquitetura](../conceitos/arquitetura.md).
+
+## Daemon separado: `av daemon`
+
+```sh
+av daemon
+```
+
+Sobe o daemon em primeiro plano, com log no terminal (nível `info`; `RUST_LOG` muda o filtro), e para
+com `Ctrl+C`. É a forma de manter os agents vivos independentemente do app: com um daemon já rodando,
+o app só se conecta a ele.
+
+## A CLI sobe o daemon se preciso
+
+`av run` e `av templates run` conferem se o daemon responde em `GET /api/health`. Se não responder:
+
+1. sobem `av --addr <endereço> daemon` em segundo plano, num grupo de processos próprio (um `Ctrl+C`
+   no terminal não o derruba);
+2. gravam a saída em `<pasta de dados>/agent-vision/daemon.log` e avisam
+   `daemon iniciado em segundo plano (log: ...)`;
+3. esperam até 3 s pela resposta; se ela não vier, saem com erro apontando o log.
+
+Os outros comandos não sobem o daemon: sem ele, saem com
+`não foi possível falar com o daemon em 127.0.0.1:7317 (rode `av daemon`)`.
+
+O daemon subido assim continua rodando depois que a CLI sai. Para pará-lo, encerre o processo
+(`pkill -f "av --addr"`, por exemplo).
+
+## Daemon embutido no app
+
+Ao abrir, o app tenta conectar no endereço do daemon (por 300 ms):
+
+- **Daemon já rodando** (de `av daemon` ou subido pela CLI): o app só se conecta a ele. Fechar o app
+  não afeta as tarefas.
+- **Nenhum daemon:** o app sobe um embutido, no mesmo processo, que vive enquanto o app estiver aberto.
+
+O daemon embutido termina quando o app fecha, e as tarefas em andamento nele param junto. Por isso, ao
+fechar a janela, o app pede confirmação se houver tarefas rodando ou serviços com processo no daemon
+embutido (ou rascunhos que só estão na memória). Para que os agents sobrevivam ao app, rode `av daemon` separadamente antes de
+abri-lo.
+
+Ao sair, o app desliga o daemon embutido pelo caminho normal: os [serviços](../guias/servicos.md) param
+pelo grupo de processos (`SIGTERM`, e `SIGKILL` depois de `AV_SERVICE_STOP_SECS`), para não ficarem
+processos órfãos. O app espera no máximo esse prazo mais 5 s e fecha assim mesmo.
+
+## Só a UI no navegador
+
+Para desenvolver o frontend sem o Tauri, rode o daemon e o servidor do Vite:
+
+```sh
+av daemon &
+cd app && pnpm dev        # http://localhost:1420
+```
+
+Abra `http://localhost:1420` no navegador. A UI fala com o daemon em `127.0.0.1:7317` (no build,
+`VITE_AV_ADDR`, lida pelo Vite no `pnpm dev` e no `pnpm build`, troca esse endereço). No app desktop, a
+CSP do Tauri (`app/src-tauri/tauri.conf.json`) só libera conexões com `127.0.0.1:7317`, então outro
+endereço vale só para a UI no navegador.
+
+O daemon só aceita pedidos de navegador vindos de origens permitidas. As padrão são o Vite
+(`http://localhost:1420` e `http://127.0.0.1:1420`) e o webview do Tauri (`tauri://localhost`,
+`http://tauri.localhost`, `https://tauri.localhost`). Para servir a UI de outra origem, acrescente-a com
+`AV_ALLOWED_ORIGINS`. As outras checagens (só `127.0.0.1`, `Host` local) estão em
+[Segurança](../conceitos/seguranca.md).
+
+No navegador não há o seletor de pastas do Tauri: em **Adicionar projeto**, digite o caminho do
+diretório.

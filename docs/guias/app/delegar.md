@@ -1,0 +1,137 @@
+# Delegar tarefa
+
+O diálogo **Delegar tarefa** monta e envia uma tarefa para uma CLI: projeto, agent, modelo, esforço,
+instruções e as opções de execução. Abre pelo botão do cabeçalho, por `N`, pela paleta ou por **Mais
+opções** no Delegar rápido da [visão geral](visao-geral.md).
+
+Os presets e modelos de tarefa estão em [Presets e modelos](../presets-e-modelos.md); escolher um item
+de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](../integracoes/azure-devops.md).
+
+## Padrões
+
+- O agent e a autonomia padrão vêm de **Configurações → Tarefas** (**Agent padrão**, **Autonomia
+  padrão**). Autonomia total só pode ser escolhida por tarefa. Os níveis estão em
+  [Autonomia](../../referencia/autonomia.md).
+- **Configurações → Tarefas → Modelo padrão por agent** escolhe o modelo que o Delegar já deixa
+  preenchido para cada CLI; vazio usa o padrão da própria CLI.
+- Ao escolher o projeto, o Delegar preenche os **Padrões ao delegar** dele (preset, agent, autonomia e
+  isolar em worktree), por cima das preferências do app; dá para mudar antes de enviar (ver
+  [Visão do projeto](projeto.md#padrões-ao-delegar)).
+
+## Modelo e esforço
+
+- As sugestões de modelo vêm da CLI selecionada, e o campo mostra o nome amigável do modelo (o ID
+  aparece logo abaixo). No Oh My Pi, elas incluem o provedor (`provedor/modelo`).
+- Você também pode digitar um ID manualmente ou deixar o campo vazio para usar o padrão da CLI.
+- O **Esforço** lista os níveis de raciocínio que o modelo aceita, segundo a própria CLI. Ele vai para:
+
+| CLI | Argumento |
+| --- | --- |
+| Claude Code | `--effort` |
+| Codex | `-c model_reasoning_effort=…` |
+| Oh My Pi | `--thinking=…` |
+
+- Com mais de uma conta do Claude Code, o Delegar mostra o seletor **Conta do Claude Code** (ver
+  [Contas do Claude Code](contas.md)).
+
+## Instruções
+
+- No campo **Instruções**, com o campo vazio, `↑` e `↓` percorrem os prompts das tarefas recentes (sem
+  repetir e sem subtarefas). **Prompts recentes** lista os mesmos para escolher.
+- O que você digitou e não enviou fica como rascunho, mesmo fechando o diálogo ou o app
+  (`av.delegateDraft` no navegador), até ser enviado.
+- A estrela ao lado do prompt guarda o texto nos **Favoritos**. Eles ficam no daemon (tabela
+  `settings`, até 50, `GET`/`PUT /api/prompts/favorites`); o menu **Favoritos** devolve o prompt ao
+  campo. Na CLI, `av favorites`.
+- Para citar arquivos, digite `@` (no começo ou depois de um espaço) ou use **Arquivo** acima das
+  **Instruções**. O seletor busca nos arquivos do projeto (no git, os rastreados e os novos que o
+  `.gitignore` não esconde; fora dele, uma varredura que pula pastas ocultas e de dependências) e
+  insere `@caminho/do/arquivo`, que as CLIs entendem como referência.
+- **Critérios de aceite** (um por linha, opcional) vão para as instruções do agent, que deve terminar
+  dizendo como atendeu cada um, e para a revisão automática, que confere critério por critério. A tela
+  da tarefa mostra a lista.
+
+## Avisos antes de enviar
+
+- Perto do botão **Delegar**, uma linha mostra quanto tarefas parecidas costumam custar e levar
+  (mediana e percentil 90) e quantas foram concluídas. Com menos de três tarefas parecidas, a linha não
+  aparece; o critério está em [Custos e limites](../../conceitos/custos-e-limites.md#estimativa-antes-de-delegar).
+- Se o prompt repete uma tarefa do mesmo projeto que está na fila, rodando ou foi concluída nas
+  últimas 24 h, um aviso com link para ela aparece acima do botão, sem impedir o envio. Desligue em
+  **Configurações → Tarefas → Avisar de pedido repetido no Delegar**.
+- O Delegar avisa quando o agent escolhido passou da porcentagem de **Avisar dos limites do plano**
+  (Configurações → Tarefas; padrão 80%) ou já está bloqueado.
+- **O que o agent vai receber**, no fim do Delegar, pede ao daemon a prévia do envio sem criar nada: as
+  instruções de sistema finais (preset, critérios de aceite e instruções do projeto), as etiquetas
+  automáticas e o comando da CLI com os argumentos.
+
+## Execução
+
+### Isolar numa worktree
+
+**Isolar numa worktree** (ou `av run -w`) faz o agent trabalhar numa branch própria (`av/<id>`), numa
+`git worktree` fora da pasta do projeto, para que vários agents não se atropelem. Exige um repositório
+git com pelo menos um commit. As regras (o que vai junto, onde fica, como volta) estão em
+[Worktrees](../../conceitos/worktrees.md); os botões de revisar e mesclar, em
+[Tela da tarefa](tarefa.md#revisar-mudanças).
+
+Com **Isolar numa worktree** ligado, **Revisar ao concluir com** escolhe um preset que revisa o diff
+quando a tarefa conclui: o daemon cria uma subtarefa só leitura na mesma worktree, com o pedido
+original e o diff no prompt, e a resposta aparece na árvore de delegação da tarefa.
+
+### Mandar também para (comparar agents)
+
+Marque em **Mandar também para** as outras CLIs instaladas: o mesmo pedido vai para cada uma, todas
+isoladas em worktrees (exige um repositório git com commit), e a [comparação](tarefas.md#comparar)
+abre em seguida com todas. Os outros agents usam o modelo padrão da própria CLI.
+
+### Tempo máximo
+
+**Tempo máximo** (também `av run --timeout 30m` e `timeout_secs` na API): passado esse tempo num turno,
+a CLI é encerrada e a tarefa falha com o motivo. O padrão do Delegar fica em **Configurações → Tarefas
+→ Tempo máximo padrão** (sem limite, 15 min, 30 min, 1 h ou 2 h; padrão sem limite).
+
+### Se falhar, tentar de novo
+
+**Se falhar, tentar de novo** (1×, 2× ou 3×) reenvia sozinha a tarefa que falhar (não a cancelada),
+como tarefa nova ligada à anterior, depois de uma espera que cresce a cada tentativa (`AV_RETRY_DELAY`;
+ver [Ciclo da tarefa](../../conceitos/ciclo-da-tarefa.md#tentativa-automática)). Serve para falhas passageiras, como rede ou limite de
+uso; a tela da tarefa mostra quantas tentativas ainda restam.
+
+### Quando: agendar
+
+Em **Quando**, **Agendar** guarda a tarefa na fila até a data e hora escolhidas (nos próximos 31 dias).
+
+- **Repetir todo dia**: ao começar, a tarefa já agenda a próxima para o mesmo horário do dia seguinte.
+- A tela da tarefa mostra para quando ela está agendada, e cancelar antes do horário não roda nada.
+- O daemon precisa estar no ar. Se ele reiniciar, as agendadas que não começaram voltam a esperar (as
+  outras que estavam na fila falham como interrompidas; ver
+  [Ciclo da tarefa](../../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon)).
+
+### Começar depois de
+
+**Começar depois de** encadeia a nova tarefa numa tarefa ativa do mesmo projeto: ela fica **Na fila**
+até a anterior concluir e só então roda. Se a anterior falhar ou for cancelada, a nova é cancelada sem
+rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma tarefa encadeada não espera de novo.
+
+## Etiquetas automáticas
+
+As regras de **Configurações → Tarefas → Etiquetas automáticas** etiquetam as tarefas já no envio:
+
+- Cada regra tem uma etiqueta e uma ou mais condições: o prompt contém um texto (**Prompt contém**), a
+  pasta é de um projeto (**Projeto**), o agent é tal CLI (**Agent**). Todas as preenchidas precisam
+  casar.
+- O texto é comparado sem maiúsculas nem acentos.
+- Valem só para as tarefas enviadas pelo usuário (inclusive reenvios), não para subtarefas.
+- Ficam no daemon (`GET`/`PUT /api/label-rules`), até 50 regras.
+
+As etiquetas em si estão em [Tela da tarefa](tarefa.md#etiquetas).
+
+## Reaproveitar uma tarefa
+
+- **Editar e reenviar**, numa tarefa parada, abre o **Delegar tarefa** preenchido com o prompt, agent,
+  preset ou função, modelo, esforço, autonomia, projeto e issue da tarefa, para ajustar antes de enviar
+  como tarefa nova. O **Reenviar** continua mandando igual, sem abrir o diálogo.
+- **Continuar em tarefa nova**, numa tarefa parada, abre o Delegar com um prompt que leva o pedido
+  anterior, o resultado, a branch da worktree (se ainda aberta) e a lista de arquivos alterados, pronto
+  para escrever o próximo passo.

@@ -1,0 +1,523 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Delegação entre agents",
+    "locale": "pt-BR",
+    "output": "docs/diagramas/delegacao-entre-agents.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/pedroluizmossi/agent-vision.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "a656333388475d6730742e5e3b74e5066761e032"
+    }
+  },
+  "participants": [
+    {
+      "id": "parentCli",
+      "type": "external",
+      "label": "CLI pai",
+      "sublabel": "claude · codex · omp",
+      "sources": [
+        {
+          "path": "crates/core/src/adapters.rs",
+          "line": 183,
+          "end_line": 197,
+          "label": "Claude: --mcp-config"
+        },
+        {
+          "path": "crates/core/src/adapters.rs",
+          "line": 299,
+          "end_line": 310,
+          "label": "Codex: -c mcp_servers"
+        },
+        {
+          "path": "crates/core/src/adapters.rs",
+          "line": 451,
+          "end_line": 456,
+          "label": "Oh My Pi: --extension"
+        }
+      ]
+    },
+    {
+      "id": "mcp",
+      "type": "backend",
+      "label": "Servidor MCP",
+      "sublabel": "/mcp/{id do pai}",
+      "sources": [
+        {
+          "path": "crates/daemon/src/mcp.rs",
+          "line": 35,
+          "end_line": 42,
+          "label": "access da tarefa"
+        },
+        {
+          "path": "crates/daemon/src/mcp.rs",
+          "line": 101,
+          "end_line": 134,
+          "label": "tools/list e tools/call"
+        },
+        {
+          "path": "crates/core/src/orchestration.rs",
+          "line": 181,
+          "end_line": 305,
+          "label": "orchestration::run"
+        }
+      ]
+    },
+    {
+      "id": "manager",
+      "type": "backend",
+      "label": "Manager",
+      "sublabel": "av-core",
+      "sources": [
+        {
+          "path": "crates/core/src/manager/delegation.rs",
+          "line": 56,
+          "end_line": 148,
+          "label": "Manager::delegate"
+        },
+        {
+          "path": "crates/core/src/manager/delegation.rs",
+          "line": 159,
+          "end_line": 189,
+          "label": "can_delegate e endpoint"
+        },
+        {
+          "path": "crates/core/src/manager/task_data.rs",
+          "line": 178,
+          "end_line": 199,
+          "label": "wait_tasks"
+        }
+      ]
+    },
+    {
+      "id": "worktree",
+      "type": "database",
+      "label": "Worktree git",
+      "sublabel": "branch av/<id>",
+      "sources": [
+        {
+          "path": "crates/core/src/git.rs",
+          "line": 227,
+          "end_line": 275,
+          "label": "create_worktree"
+        },
+        {
+          "path": "crates/core/src/git.rs",
+          "line": 528,
+          "end_line": 591,
+          "label": "git::merge"
+        },
+        {
+          "path": "crates/core/src/manager/projects.rs",
+          "line": 128,
+          "end_line": 175,
+          "label": "merge e discard"
+        }
+      ]
+    },
+    {
+      "id": "childCli",
+      "type": "external",
+      "label": "CLI da subtarefa",
+      "sublabel": "Runner próprio",
+      "sources": [
+        {
+          "path": "crates/core/src/manager/tasks.rs",
+          "line": 452,
+          "end_line": 503,
+          "label": "submit_inner abre a CLI"
+        },
+        {
+          "path": "crates/core/src/manager/runner.rs",
+          "line": 46,
+          "end_line": 71,
+          "label": "Runner::start"
+        },
+        {
+          "path": "crates/core/src/manager/runner.rs",
+          "line": 173,
+          "end_line": 197,
+          "label": "fim do turno"
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 258,
+      "label": "Endpoint na CLI pai"
+    },
+    {
+      "from": 266,
+      "to": 484.0,
+      "label": "Descoberta"
+    },
+    {
+      "from": 492.0,
+      "to": 892.0,
+      "label": "delegate"
+    },
+    {
+      "from": 900.0,
+      "to": 1152.0,
+      "label": "wait"
+    },
+    {
+      "from": 1160.0,
+      "to": 1422.0,
+      "label": "result"
+    },
+    {
+      "from": 1430.0,
+      "to": 1653.0,
+      "label": "merge ou discard"
+    }
+  ],
+  "messages": [
+    {
+      "id": "openParent",
+      "from": "manager",
+      "to": "parentCli",
+      "y": 168,
+      "label": "abre a CLI com /mcp/{id}",
+      "variant": "emphasis",
+      "note": "Runner::start pede orchestration_for: endpoint só se can_delegate ou uses_code_index. As flags de cada CLI estão no cartão abaixo."
+    },
+    {
+      "id": "listTools",
+      "from": "parentCli",
+      "to": "mcp",
+      "y": 290,
+      "label": "initialize + tools/list",
+      "note": "TOOLS só se can_delegate: não read-only, delegates_to não vazio, abaixo de AV_MAX_DEPTH. code-index só com uses_code_index (nunca no Oh My Pi)."
+    },
+    {
+      "id": "toolsBack",
+      "from": "mcp",
+      "to": "parentCli",
+      "y": 378,
+      "label": "ferramentas filtradas",
+      "variant": "return"
+    },
+    {
+      "id": "listAgents",
+      "from": "parentCli",
+      "to": "mcp",
+      "y": 406,
+      "label": "tools/call list_agents",
+      "note": "delegable_presets: só os de delegates_to, se houver; agents instalados com modelos do cache."
+    },
+    {
+      "id": "agentsBack",
+      "from": "mcp",
+      "to": "parentCli",
+      "y": 472,
+      "label": "presets + agents",
+      "variant": "return"
+    },
+    {
+      "id": "callDelegate",
+      "from": "parentCli",
+      "to": "mcp",
+      "y": 506,
+      "label": "tools/call delegate",
+      "variant": "emphasis",
+      "note": "{preset | agent, prompt, autonomy?, isolated?}. O tools/call confere can_delegate de novo."
+    },
+    {
+      "id": "delegateChecks",
+      "from": "mcp",
+      "to": "manager",
+      "y": 564,
+      "label": "Manager::delegate",
+      "variant": "security",
+      "note": "Recusa se o pai não roda, se a profundidade ≥ AV_MAX_DEPTH (2), se há ≥ AV_MAX_SUBTASKS (4) subtarefas não finais na árvore, se o custo da árvore ≥ AV_MAX_TREE_COST ou se o preset não está em delegates_to."
+    },
+    {
+      "id": "createWorktree",
+      "from": "manager",
+      "to": "worktree",
+      "y": 662,
+      "label": "create_worktree",
+      "note": "Só isolada: isolated pedido, senão preset sem worktree e read-only rodam na pasta do pai; fora de git cai para a pasta do pai."
+    },
+    {
+      "id": "startChild",
+      "from": "manager",
+      "to": "childCli",
+      "y": 752,
+      "label": "abre a CLI da subtarefa",
+      "variant": "emphasis",
+      "note": "cwd = run_dir do pai; autonomia = pedido, preset ou pai, limitada pela do pai. Herda a origem e, Claude para Claude, a conta. Ganha o próprio /mcp/{id} se ainda pode delegar."
+    },
+    {
+      "id": "taskQueued",
+      "from": "manager",
+      "to": "mcp",
+      "y": 850,
+      "label": "Task criada",
+      "variant": "return"
+    },
+    {
+      "id": "idBack",
+      "from": "mcp",
+      "to": "parentCli",
+      "y": 878,
+      "label": "id na hora",
+      "variant": "return"
+    },
+    {
+      "id": "callWait",
+      "from": "parentCli",
+      "to": "mcp",
+      "y": 914,
+      "label": "tools/call wait",
+      "note": "ids vazio = todas as filhas; timeout_seconds padrão 120, máximo 300. Codex com tool_timeout_sec=600."
+    },
+    {
+      "id": "waitTasks",
+      "from": "mcp",
+      "to": "manager",
+      "y": 972,
+      "label": "wait_tasks",
+      "note": "Assina o barramento antes de ler o estado."
+    },
+    {
+      "id": "childDone",
+      "from": "childCli",
+      "to": "manager",
+      "y": 1018,
+      "label": "TaskUpdated final",
+      "variant": "dashed",
+      "note": "Acorda com TaskUpdated final ou TaskDeleted de um dos ids."
+    },
+    {
+      "id": "waitState",
+      "from": "manager",
+      "to": "mcp",
+      "y": 1066,
+      "label": "estado das tarefas",
+      "variant": "return"
+    },
+    {
+      "id": "waitBack",
+      "from": "mcp",
+      "to": "parentCli",
+      "y": 1094,
+      "label": "{done, pending, tasks}",
+      "variant": "return",
+      "note": "Se o tempo acaba, devolve o estado do momento; chamar de novo continua esperando."
+    },
+    {
+      "id": "callResult",
+      "from": "parentCli",
+      "to": "mcp",
+      "y": 1174,
+      "label": "tools/call result {id}",
+      "note": "Só filhas diretas do pai; aceita o começo do id."
+    },
+    {
+      "id": "taskReview",
+      "from": "mcp",
+      "to": "manager",
+      "y": 1220,
+      "label": "task_review",
+      "note": "Só se a worktree está Active."
+    },
+    {
+      "id": "gitReview",
+      "from": "manager",
+      "to": "worktree",
+      "y": 1266,
+      "label": "git::review",
+      "note": "Diff do commit base até a pasta, com arquivos novos."
+    },
+    {
+      "id": "reviewBack",
+      "from": "worktree",
+      "to": "manager",
+      "y": 1322,
+      "label": "TaskReview",
+      "variant": "return"
+    },
+    {
+      "id": "resultBack",
+      "from": "mcp",
+      "to": "parentCli",
+      "y": 1350,
+      "label": "resumo + diff",
+      "variant": "return",
+      "note": "Resumo inteiro e até 30.000 caracteres de diff; o resto fica para ler na worktree."
+    },
+    {
+      "id": "callMerge",
+      "from": "parentCli",
+      "to": "mcp",
+      "y": 1462,
+      "label": "merge | discard",
+      "variant": "emphasis"
+    },
+    {
+      "id": "mergeWorktree",
+      "from": "mcp",
+      "to": "manager",
+      "y": 1490,
+      "label": "merge_worktree",
+      "note": "Ou discard_worktree. idle_worktree: a subtarefa precisa estar parada e com a worktree Active."
+    },
+    {
+      "id": "gitMerge",
+      "from": "manager",
+      "to": "worktree",
+      "y": 1548,
+      "label": "git::merge",
+      "variant": "emphasis",
+      "note": "Commit do que está solto; fast-forward ou commit de merge na branch atual da pasta do pai. Recusa conflito ou mudança local sem mexer no projeto. Depois, remove_worktree; discard só remove worktree e branch."
+    },
+    {
+      "id": "mergeBack",
+      "from": "mcp",
+      "to": "parentCli",
+      "y": 1634,
+      "label": "Task merged | discarded",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "parentCli",
+      "from": 162,
+      "to": 1642.0,
+      "type": "external"
+    },
+    {
+      "participant": "manager",
+      "from": 160,
+      "to": 176,
+      "type": "backend"
+    },
+    {
+      "participant": "mcp",
+      "from": 285.0,
+      "to": 478.0,
+      "type": "backend"
+    },
+    {
+      "participant": "mcp",
+      "from": 501.0,
+      "to": 884.0,
+      "type": "backend"
+    },
+    {
+      "participant": "manager",
+      "from": 559.0,
+      "to": 856.0,
+      "type": "backend"
+    },
+    {
+      "participant": "worktree",
+      "from": 657.0,
+      "to": 672.0,
+      "type": "database"
+    },
+    {
+      "participant": "childCli",
+      "from": 739.0,
+      "to": 1024.0,
+      "type": "external"
+    },
+    {
+      "participant": "mcp",
+      "from": 909.0,
+      "to": 1100.0,
+      "type": "backend"
+    },
+    {
+      "participant": "manager",
+      "from": 967.0,
+      "to": 1072.0,
+      "type": "backend"
+    },
+    {
+      "participant": "mcp",
+      "from": 1169.0,
+      "to": 1356.0,
+      "type": "backend"
+    },
+    {
+      "participant": "manager",
+      "from": 1215.0,
+      "to": 1328.0,
+      "type": "backend"
+    },
+    {
+      "participant": "worktree",
+      "from": 1261.0,
+      "to": 1328.0,
+      "type": "database"
+    },
+    {
+      "participant": "mcp",
+      "from": 1439.0,
+      "to": 1640.0,
+      "type": "backend"
+    },
+    {
+      "participant": "manager",
+      "from": 1485.0,
+      "to": 1558.0,
+      "type": "backend"
+    },
+    {
+      "participant": "worktree",
+      "from": 1543.0,
+      "to": 1558.0,
+      "type": "database"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Como o endpoint chega",
+      "items": [
+        "serve chama enable_orchestration com o endereço real do listener e grava agent-vision-omp.ts ao lado da pasta de worktrees",
+        "Claude Code: --mcp-config com o servidor agent_vision e --allowedTools mcp__agent_vision",
+        "Codex: -c mcp_servers.agent_vision.url, tool_timeout_sec=600 e default_tools_approval_mode=\"approve\"",
+        "Oh My Pi: --extension com as ferramentas prefixadas por av_ e o endpoint em AV_MCP_URL"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Limites da árvore",
+      "items": [
+        "AV_MAX_DEPTH (padrão 2): no último nível a tarefa nem recebe as ferramentas",
+        "AV_MAX_SUBTASKS (padrão 4): subtarefas na fila ou rodando, somadas na árvore inteira",
+        "AV_MAX_TREE_COST (sem teto): custo somado, com o equivalente em API dos turnos por assinatura",
+        "Subtarefas não passam pelo teto diário, pela fila AV_MAX_RUNNING nem pela pausa do projeto"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Quem controla o quê",
+      "items": [
+        "Só uma tarefa em execução delega",
+        "O id no caminho identifica quem chama; result, merge e os outros só alcançam as filhas diretas",
+        "Com delegates_to no preset, delegate exige um desses presets",
+        "Uma subtarefa de preset copia o delegates_to dele; vazio, ela não delega"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Fora da sequência",
+      "items": [
+        "send: nova instrução numa subtarefa parada, na mesma conversa",
+        "cancel: cancela a subtarefa e tudo o que ela delegou",
+        "Nos erros, a ferramenta devolve isError com o texto, que o agent lê"
+      ]
+    }
+  ]
+}

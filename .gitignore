@@ -12,3 +12,7 @@
 
 # Resíduo do Oh My Pi quando um comando escreve em "proc://…"
 /proc:/
+
+# Pasta de trabalho do archify e recibos dos diagramas gerados
+/.archify/
+/docs/diagramas/*.json

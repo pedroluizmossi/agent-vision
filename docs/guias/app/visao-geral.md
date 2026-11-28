@@ -1,0 +1,82 @@
+# Visão geral
+
+A tela em que o app abre (`#/`, **Início**): o que está rodando, o que precisa de atenção, o custo do
+dia, os projetos, as CLIs instaladas e os blocos de resumo. Todos os blocos podem ser movidos ou
+escondidos.
+
+## Blocos
+
+- **Resumo** do dia, **Em andamento** (o que está rodando), **Precisa de atenção** (as falhas que ainda
+  não foram reenviadas, com a causa provável), **Concluídas** (o que terminou há pouco), **Projetos** e
+  **Agents** (quais CLIs estão instaladas).
+- **Delegar rápido**: envia um pedido direto da visão geral (`Ctrl+Enter`), com o agent e a autonomia
+  padrão das Configurações, no último projeto usado (o seletor ao lado troca o projeto). A chave
+  **Autonomia total nesta tarefa** manda só o próximo envio com autonomia `full` (sem sandbox nem
+  aprovações) e desliga sozinha depois dele, como no Delegar. **Mais opções** abre o diálogo completo
+  ([Delegar tarefa](delegar.md)).
+- **Desempenho dos agents**: nos últimos 30 dias, a taxa de sucesso, o custo médio e o tempo médio por
+  tarefa de cada agent e dos cinco modelos mais usados.
+- **Limites do plano**: ver abaixo.
+- **Mensagens pendentes entre agents**: ver abaixo.
+- **Repositórios**: o estado do GitHub dos projetos (ver abaixo).
+- **Primeiros passos**, na primeira abertura (ver [App desktop](README.md#primeiros-passos)).
+
+## Limites do plano
+
+O bloco mostra o uso das janelas de 5 horas e semanal dos planos por assinatura e quando cada uma
+renova (`GET /api/limits`). A mesma informação aparece na tela [Uso](uso.md).
+
+- De onde vêm as leituras (stream do Claude Code, sessão do Codex, statusline) está em
+  [Custos e limites](../../conceitos/custos-e-limites.md#limites-do-plano).
+- Com mais de uma conta do Claude Code, cada conta tem o próprio cartão, com o nome da pasta ou o
+  apelido (ver [Contas do Claude Code](contas.md)).
+- Fora das tarefas, a sessão só registra o limite quando bloqueia: o Claude Code entrega a porcentagem
+  do plano só ao statusline. Para trazer essa porcentagem ao app, veja [Statusline](../statusline.md).
+
+O [Delegar](delegar.md#avisos-antes-de-enviar) avisa quando o agent escolhido passou da porcentagem
+de **Avisar dos limites do plano** (Configurações → Tarefas) ou já está bloqueado.
+
+## Mensagens pendentes entre agents
+
+Lista as mensagens entre sessões que falharam, não chegaram ou chegaram sem ser lidas
+(`GET /api/comms/pending`), dos últimos dias escolhidos em **Configurações → Tarefas → Mensagens
+pendentes entre agents** (1, 3, 7 ou 30; padrão 7). Cada linha abre a sessão de quem enviou. Ver
+[Comunicação entre agents](comunicacao.md).
+
+## Repositórios
+
+O bloco **Repositórios** mostra o estado do CI da branch padrão, pull requests e issues dos projetos
+cadastrados com remote GitHub. Cada um desses projetos também tem um resumo na própria
+[visão do projeto](projeto.md).
+
+- Por padrão, o bloco mostra só repositórios que precisam de atenção, com os erros de consulta sempre
+  visíveis.
+- O app verifica atualizações a cada 5 minutos.
+- Em **Configurações → Integrações**, dá para desligar o filtro do bloco (**Mostrar só repositórios
+  que precisam de atenção**) e escolher um intervalo de 1, 5, 10, 15 ou 30 minutos para a visão geral e
+  a tela do projeto (**Intervalo de atualização do GitHub**).
+
+Se a consulta falhar por falta de autenticação, o app sugere `gh auth login`. O av reconhece remotes
+`*.ghe.com`; para um host Enterprise próprio, configure-o no `gh` com `gh auth login --hostname <host>`
+ou indique-o em `GH_HOST` (mais em [GitHub](../integracoes/github.md)).
+
+## Resumo
+
+**Resumo** monta em Markdown o que os agents fizeram hoje, ontem ou nos últimos 7 dias: totais
+(tarefas, concluídas, falhas, custo) e, por projeto, uma lista de tarefas com o agent e a primeira
+linha do resultado, pronta para copiar num status ou na daily.
+
+A aba **Notas de versão** lista só as tarefas mescladas no período, por projeto, com o commit de cada
+uma.
+
+## Personalizar
+
+**Personalizar** move ou esconde qualquer bloco: os blocos (resumo, em andamento, precisa de atenção,
+concluídas, projetos e agents, além dos citados acima) podem ser escondidos e arrastados entre o topo,
+a coluna principal e a lateral.
+
+- Com o mouse, arraste o bloco.
+- Pelo teclado, Espaço pega, as setas movem e Espaço solta.
+- **Restaurar padrão** volta ao original.
+
+O arranjo fica no navegador (`av.layout.*`).

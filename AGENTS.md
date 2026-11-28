@@ -4,8 +4,10 @@ agent-vision é um orquestrador local de agents de IA. Ele delega tarefas para a
 Code** (`claude`), **Codex** (`codex`) e **Oh My Pi** (`omp`), guarda tudo em SQLite e mostra o
 andamento ao vivo pela CLI `av`, pela API HTTP/WebSocket e pelo app desktop (Tauri + React).
 
-O uso, a API e as variáveis de ambiente estão no `README.md`. Este arquivo explica como o código
-está organizado e as convenções para mexer nele.
+A documentação de uso, da API e das variáveis de ambiente está em `docs/` (índice em `docs/README.md`);
+os conceitos (arquitetura, ciclo da tarefa, worktrees, armazenamento, segurança) ficam em `docs/conceitos/`
+e as decisões de arquitetura em `docs/contribuir/decisoes/`. Este arquivo explica como o código está
+organizado e as convenções para mexer nele.
 
 ## Mapa do repositório
 
@@ -265,7 +267,8 @@ Um agent novo passa por todas as camadas:
    de um jeito que a CLI aceite sem pedir aprovação.
 4. `AgentKind` e `AGENT_LABEL` em `app/src/api.ts`, filtros em `ProjectSidebar.tsx`.
 5. Leitura de sessões em `crates/core/src/sessions.rs`, se a CLI guardar histórico local.
-6. Tabela de autonomia e requisitos no `README.md`.
+6. Tabela de autonomia em `docs/referencia/autonomia.md` e requisitos em `docs/comecar/instalacao.md`
+   (o passo a passo detalhado está em `docs/contribuir/adicionar-agent.md`).
 
 ## Armazenamento
 
@@ -322,12 +325,13 @@ Não crie configuração para o que só tem uma resposta certa.
   na leitura), controle na aba certa do `SettingsDialog`, textos em `en` e `pt` e teste em
   `app/src/settings.agent.test.tsx`. Se nenhuma aba servir, crie uma.
 - **Comportamento do daemon** (caminhos, limites, binários): variável `AV_*` lida na subida,
-  com um padrão que funcione sem configurar nada, documentada na tabela **Ambiente** do
-  `README.md`. Mostre o valor em uso na aba Sistema, acrescentando o campo em `GET /api/system`
+  com um padrão que funcione sem configurar nada, documentada em `docs/referencia/ambiente.md` (o teste
+  `cargo test -p av-daemon --test docs` falha se uma `AV_*` do código faltar ali). Mostre o valor em uso na aba Sistema, acrescentando o campo em `GET /api/system`
   (`crates/daemon/src/lib.rs`), em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel`.
 
 ## UI SDK (`app/`)
 
+- A linguagem visual (tokens, temas, tipografia, componentes e o que evitar) está no `DESIGN.md`, na raiz.
 - Antes de usar ui-sdk, siga a skill `ui-sdk` (`.claude/skills/ui-sdk`) e leia
   `app/node_modules/@ui-sdk/react/docs/llms.txt`. Os componentes ficam em
   `docs/components/<nome>.md`.
@@ -390,5 +394,10 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
   formato Conventional Commits (`feat:`, `fix(app):`, `docs:`...).
 - Rust edition 2024, workspace com dependências compartilhadas em `Cargo.toml`.
 - O frontend usa o alias `@/` para `app/src`.
-- Mantenha o `README.md` em dia quando mudar comandos, rotas, variáveis de ambiente ou
-  comportamento visível ao usuário.
+- Mantenha `docs/` em dia quando mudar comandos, rotas, variáveis de ambiente ou comportamento
+  visível ao usuário: atualize a página do assunto no mesmo commit (cada fato mora numa página só; as
+  outras linkam). Rota nova entra em `docs/referencia/api-rest.md`, com o caminho exatamente como no
+  `.route(...)` (o teste `--test docs` do daemon confere). `docs/referencia/cli.md`, `mcp.md` e
+  `atalhos.md` são geradas pelos testes (`cargo test -p av referencia_da_cli`, `cargo test -p av-core
+  referencia_mcp`, `pnpm vitest run src/docs-atalhos.test.ts`): não edite à mão, rode e commite. O
+  `README.md` fica curto (o que é, começo rápido e links).

@@ -1,0 +1,136 @@
+# Tela da tarefa
+
+A tela de uma tarefa (`#/tasks/<id>`) mostra a conversa com o agent, a linha do tempo, a comunicação
+com outros agents, os detalhes e as ações: revisar e mesclar o diff, reenviar, comparar, exportar,
+abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e editor) estão em
+[Arquivos da tarefa](../arquivos-da-tarefa.md).
+
+## Conversa, Linha do tempo e Comunicação
+
+**Conversa | Linha do tempo | Comunicação** alterna entre o chat, a linha do tempo e a comunicação com
+outros agents. A escolha fica em `av.taskView`.
+
+- **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão.
+- **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
+  com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
+  chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa
+  tarefa em execução o passo atual aparece como em andamento.
+- **Comunicação**: ver [Comunicação entre agents](comunicacao.md).
+
+## Resultado
+
+O **Resultado** (ou o **Motivo** da falha) aparece em destaque no fim da conversa. Quando é a última
+resposta do agent, essa própria mensagem vira o cartão, sem repetir o texto. **Ver resultado**, no
+cabeçalho, rola até ele.
+
+Os botões de copiar ao lado do id e no cartão **Resultado**/**Motivo** copiam o prompt e o resultado.
+
+## Detalhes
+
+Os detalhes (diretório, issue, modelo, custo, tokens, subtarefas, etiquetas, critérios e notas) ficam
+num painel à direita. **Ocultar detalhes** (ou o X do painel) fecha o painel para dar espaço à
+conversa. Em telas estreitas o painel abre por cima da conversa.
+
+A tela também mostra, quando for o caso: os **Critérios de aceite**, para quando a tarefa está
+agendada, de quem ela depende (**Começar depois de**), quantas tentativas automáticas ainda restam e
+por que ela ainda está **Na fila** (ver [Delegar tarefa](delegar.md#execução)).
+
+Os tokens de entrada (incluindo cache) e de saída são somados por tarefa e aparecem aqui; o custo e a
+regra dele estão em [Custos e limites](../../conceitos/custos-e-limites.md).
+
+### Anotações
+
+Em **Anotações** você guarda decisões e o que falta. Elas ficam no daemon, valem com a tarefa rodando
+e não vão para o agent.
+
+### Etiquetas
+
+**Etiquetas** livres (`bug`, `sprint-12`, `refactor`) organizam o trabalho por tema ou sprint. Na tela
+da tarefa, digite e tecle Enter (as que já existem aparecem como sugestão).
+
+- Viram minúsculas, sem repetir, até 10 por tarefa e 32 caracteres cada, só com letras, números, `-`,
+  `_` e `.`.
+- Aparecem nos cartões do [quadro](quadro.md) e na lateral; clicar numa etiqueta do cartão filtra o
+  quadro por ela.
+- Reenviar uma tarefa leva as etiquetas junto.
+- As [etiquetas automáticas](delegar.md#etiquetas-automáticas) são postas no envio.
+
+### Fixar
+
+O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto, na lateral.
+
+## Menu Mais
+
+As ações menos usadas de uma tarefa parada ficam no menu **Mais**: **Editar e reenviar**, **Comparar**,
+**Comentar na issue**, **Abrir no editor**, **Exportar** e **Excluir**.
+
+- **Reenviar** manda a tarefa igual, como tarefa nova. **Editar e reenviar** e **Continuar em tarefa
+  nova** abrem o Delegar preenchido (ver [Delegar tarefa](delegar.md#reaproveitar-uma-tarefa)).
+- **Comparar** aparece numa tarefa que tem um reenvio ou outra tarefa com o mesmo prompt (ver
+  [Comparar](tarefas.md#comparar)).
+- **Comentar na issue** (ou **no work item**): ver [GitHub](../integracoes/github.md) e
+  [Azure DevOps](../integracoes/azure-devops.md).
+- **Excluir** apaga uma tarefa parada com a conversa dela (e a worktree, se houver).
+
+### Abrir no editor
+
+**Abrir no editor**, na tela da tarefa e na [visão do projeto](projeto.md), pede ao daemon que abra a
+pasta (a worktree da tarefa, se ainda existir) no seu editor (`AV_EDITOR`, padrão `code`; ver
+[Ambiente](../../referencia/ambiente.md)). Só pastas de tarefas e projetos cadastrados podem ser
+abertas.
+
+### Exportar
+
+**Exportar** copia a conversa em Markdown (com as ferramentas ou só as mensagens) ou baixa o arquivo
+`.md`, com agent, modelo, custo, branch e resultado no topo. **Exportar → Copiar link** copia o
+endereço da tarefa.
+
+### Abrir no terminal
+
+**Abrir no terminal**, numa tarefa encerrada, abre a TUI interativa do agent no mesmo diretório,
+retomando a conversa. Ver [Terminais](terminais.md).
+
+## Revisar mudanças
+
+Numa tarefa isolada numa worktree (ver [Delegar tarefa](delegar.md#isolar-numa-worktree)), **Revisar
+mudanças** mostra o diff e deixa escolher:
+
+- **Mesclar:** leva o trabalho da worktree para a branch atual do projeto e atualiza a pasta dele. Se
+  houver conflito, ou se o projeto tiver mudanças locais nos mesmos arquivos, nada é alterado.
+- **Descartar:** apaga a worktree e a branch. Excluir a tarefa faz o mesmo.
+
+Como o merge é feito, quando ele é recusado e o que o diff mostra estão em
+[Worktrees](../../conceitos/worktrees.md#revisar-mesclar-e-descartar).
+
+Ainda em **Revisar mudanças**, passe o mouse (ou o foco) numa linha do diff e use o botão de
+comentário para anotar o que o agent deve mudar ali. Os comentários ficam embaixo das linhas, e
+**Enviar N comentários ao agent** manda tudo numa mensagem só (arquivo, linha, o código citado e o
+comentário), continuando a conversa da tarefa na mesma worktree.
+
+Depois de mesclar ou descartar, a conversa não pode ser retomada; reenvie como tarefa nova.
+
+## Falhas
+
+Quando uma tarefa falha, o daemon lê os erros da CLI e marca a causa provável (`Task.failure`: limite
+de uso, login, rede, contexto ou tempo máximo). A tela da tarefa explica e oferece a ação:
+
+| Causa | Ação oferecida |
+| --- | --- |
+| limite de uso, rede | **Reenviar** |
+| login | o comando de login da CLI para copiar (`claude /login`, `codex login`, `omp`) e **Reenviar** |
+| contexto acabou | **Nova tarefa com resumo** |
+| tempo máximo | **Editar e reenviar** (reenviar igual repetiria o mesmo limite) |
+
+A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, em **Precisa de
+atenção** (visão geral), na notificação, no webhook e na CLI (`av ps`, `av show`, `av wait`).
+
+### Interrompida
+
+Uma tarefa que rodava quando o daemon parou fica como falha **interrompida** (`Task.interrupted`). Se a
+CLI já tinha aberto a sessão, a tela da tarefa oferece **Continuar de onde parou**, que retoma a mesma
+sessão com uma mensagem pedindo para seguir.
+
+## Começar agora
+
+**Começar agora**, na tela de uma tarefa que espera (horário, tarefa anterior, projeto pausado ou vaga
+na fila), abre a CLI já, fora da fila. O mesmo vale para `av start <id>`.

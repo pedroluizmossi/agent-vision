@@ -1,0 +1,382 @@
+# API REST
+
+As rotas HTTP do daemon, agrupadas por assunto, com parâmetros, corpo e resposta. O WebSocket do
+barramento e o dos terminais e serviços estão em [WebSocket](websocket.md); as ferramentas MCP, em
+[MCP](mcp.md).
+
+## Convenções
+
+- Base: `http://127.0.0.1:7317` (ou o endereço de `AV_ADDR`, ver [Ambiente](ambiente.md)). Todas as
+  rotas ficam sob `/api`, menos o servidor MCP (`/mcp/{task}`).
+- Corpo e resposta em JSON, salvo quando a rota diz outra coisa (CSV, Markdown, `.patch`).
+- Erros respondem `{"error": "mensagem"}`. O status segue o tipo do erro: `404` (tarefa, projeto,
+  preset, modelo ou serviço não encontrado), `400` (pedido inválido), `409` (conflito: já roda, não
+  está rodando, nome repetido) e `500` (erro interno).
+- Toda rota passa pelas checagens de `Host` e `Origin` descritas em [Segurança](../conceitos/seguranca.md).
+- IDs de tarefa, projeto, preset, modelo, serviço e terminal são UUIDs.
+
+## Sistema e agents
+
+Arquivo: `crates/daemon/src/routes/system.rs`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/health` | Status do daemon: `ok`, `version`, `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
+| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
+| GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, path, version, account, extension, error}], editor: {command, path}}`. `extension` é a versão da extensão `azure-devops` do `az`; `path` nulo quer dizer não instalado. |
+| GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
+| GET | `/api/agents` | CLIs suportadas e se estão instaladas (caminho encontrado). Com mais de uma conta do Claude Code, traz as contas em `accounts`. |
+| GET | `/api/agents/{kind}/models?refresh=&cached=` | Modelos da CLI: `[{id, name, description, provider, default, efforts, default_effort}]`. Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI (vazio se nada foi consultado ainda). |
+| GET | `/api/agents/{kind}/version?refresh=` | `{version}` com a primeira linha de `<cli> --version` (guardada por 10 min), ou erro explicando por que a CLI não respondeu. |
+
+`{kind}` é `claude_code`, `codex` ou `omp`.
+
+## Tarefas
+
+Arquivo: `crates/daemon/src/routes/tasks.rs` (mais as rotas de arquivos, editor e origem montadas em
+`lib.rs`). O ciclo de vida está em [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md).
+
+### Listar, contar e exportar
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/tasks?limit=&before=` | Tarefas, mais recentes primeiro. `limit` padrão 200, máximo 1000; `before` é o id da última tarefa da página anterior (paginação por cursor). Aceita os [filtros](#filtros-de-tarefas). |
+| GET | `/api/tasks/counts` | Quantidade por status (`queued`, `running`, `completed`, `failed`, `cancelled`), mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review`. |
+| GET | `/api/tasks/export.csv?sep=&limit=` | As tarefas do filtro (os mesmos de `/api/tasks`, até 5000) em CSV com BOM. `sep` é `,` (padrão) ou `;` (com vírgula decimal); outro valor responde 400. |
+| GET | `/api/tasks/activity` | `[{id, last_event_at}]` das tarefas com a CLI aberta agora. |
+| GET | `/api/search?q=&limit=&project=` | Busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003`. `limit` padrão 50; `project` restringe a um projeto. |
+
+### Filtros de tarefas
+
+Valem em `/api/tasks`, `/api/tasks/counts` e `/api/tasks/export.csv`. Todos opcionais; um valor
+inválido responde 400.
+
+- `project`: id de um projeto (sem as tarefas de projetos cadastrados dentro dele) ou `none` para
+  as tarefas fora de todos os projetos.
+- `agent`: `claude_code`, `codex` ou `omp`.
+- `status`: `queued`, `running`, `completed`, `failed` ou `cancelled`.
+- `review`: `true` só as concluídas com worktree aberta; `false` sem elas.
+- `q`: trecho do prompt ou da função, sem diferenciar maiúsculas.
+- `since`: data RFC 3339; esconde as tarefas paradas que terminaram antes (as ativas e as que
+  aguardam revisão sempre aparecem).
+- `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
+- `chat`: os chats do painel inferior ficam de fora sem o parâmetro (ou com `false`); `true` traz só
+  os chats, `all` traz chats e tarefas.
+- `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
+- `source` + `source_ids`: só as tarefas que saíram destes itens (`github` ou `azure_devops`, ids
+  separados por vírgula, até 200). Vão juntos; um sem o outro responde 400.
+
+### Criar e controlar
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| POST | `/api/tasks` | Delega e responde 201 com a tarefa. Corpo: ver [abaixo](#corpo-de-post-apitasks). |
+| POST | `/api/tasks/preview` | Mesmo corpo de `POST /api/tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin, labels}` (o que a CLI receberia). |
+| GET | `/api/tasks/{id}` | Detalhes da tarefa. |
+| DELETE | `/api/tasks/{id}` | Apaga a tarefa, as subtarefas e os eventos (409 se alguma roda). |
+| GET | `/api/tasks/{id}/tree` | A tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`). |
+| GET | `/api/tasks/{id}/events?after=&tail=` | Eventos normalizados (ver [`EventKind`](websocket.md#task_event)); `after` traz só os depois deste `seq`; `tail=N` traz só os últimos N (até 1000). |
+| GET | `/api/tasks/{id}/export?tools=&thinking=` | A conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não). |
+| POST | `/api/tasks/{id}/messages` | Continua a conversa `{text}`: 202 com a tarefa, de volta na fila; 409 se ela ainda não terminou (rodando ou na fila). |
+| POST | `/api/tasks/{id}/cancel` | Cancela a tarefa e as subtarefas (`SIGTERM` no grupo, `SIGKILL` após 5 s). |
+| POST | `/api/tasks/{id}/start-now` | Tarefa na fila começa já, sem esperar horário, tarefa anterior, pausa ou vaga (204). |
+| POST | `/api/tasks/{id}/retry` | Reenvia como nova tarefa. |
+| POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
+| POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota e etiqueta a tarefa `{pinned?, notes?, labels?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada. |
+| POST | `/api/tasks/{id}/source/comment` | Comenta `{body}` na issue ou work item de onde a tarefa saiu (pelo `gh`/`az`). |
+| POST | `/api/tasks/{id}/open-editor` | Abre a pasta da tarefa (a worktree, se houver) no editor `AV_EDITOR`. |
+| POST | `/api/tasks/wait` | `{ids, timeout_secs}` (de 1 a 100 ids; `timeout_secs` padrão 30, até 300): segura a resposta até as tarefas pararem ou o prazo acabar e devolve o estado delas. O `av wait` repete até acabar. |
+| POST | `/api/tasks/cancel-all` | Cancela as tarefas ativas do usuário `{project?}` (com subtarefas) → `{cancelled}`. |
+| POST | `/api/tasks/prune` | Apaga as tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees. Corpo `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}`. |
+
+#### Corpo de `POST /api/tasks`
+
+Só `agent`, `prompt` e `cwd` são obrigatórios.
+
+```json
+{
+  "agent": "claude_code",
+  "prompt": "rode os testes e corrija o que falhar",
+  "cwd": "/home/eu/projetos/api",
+  "role": "implementador",
+  "model": "sonnet",
+  "effort": "high",
+  "autonomy": "edit",
+  "isolated": true,
+  "preset_id": null,
+  "after": null,
+  "start_at": "2026-11-28T08:00:00Z",
+  "repeat_daily": false,
+  "auto_retry": 1,
+  "review_with": null,
+  "criteria": ["os testes passam"],
+  "timeout_secs": 1800
+}
+```
+
+| Campo | Descrição |
+| ----- | --------- |
+| `agent`, `prompt`, `cwd` | CLI (`claude_code`, `codex`, `omp`), pedido e pasta de trabalho. |
+| `role` | Função atribuída ao agent (ex.: "revisor"). |
+| `model`, `effort` | Modelo e esforço de raciocínio; vazios usam o padrão da CLI. |
+| `autonomy` | Nível de autonomia (ver [Autonomia](autonomia.md)). |
+| `isolated` | Roda numa worktree e branch próprias (ver [Worktrees](../conceitos/worktrees.md)). |
+| `source` | Issue ou work item de onde a tarefa saiu. |
+| `preset_id` | Com ele, a função, as instruções, os presets para os quais pode delegar e o teto de gasto vêm do preset, copiados no envio. |
+| `instructions`, `delegates_to`, `max_cost_usd` | Instruções de sistema, presets para os quais pode delegar (ausente: livre; lista vazia: não delega) e teto de gasto em dólares somando os turnos. Normalmente vêm do preset. |
+| `after` | Só começa quando aquela tarefa concluir; é cancelada se ela falhar ou for cancelada. |
+| `start_at` | RFC 3339, até 31 dias à frente: espera na fila até o horário. |
+| `repeat_daily` | Com `start_at`: ao começar, agenda a próxima para o mesmo horário do dia seguinte. |
+| `auto_retry` | Quantas vezes reenviar sozinha se falhar (até 3). |
+| `review_with` | Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura). |
+| `criteria` | Critérios de aceite: vão para as instruções do agent e para a revisão automática. |
+| `timeout_secs` | Tempo máximo de cada turno; passado, a CLI é encerrada e a tarefa falha. |
+| `chat` | Conversa solta do painel inferior: fica fora do quadro, das listas e das contagens. |
+| `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`); vazio usa a conta do daemon. |
+
+### Worktree e revisão
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/tasks/{id}/review` | Diff da worktree da tarefa: arquivos, patch e branch de destino. |
+| GET | `/api/tasks/{id}/patch` | O diff inteiro da worktree (ou do merge) em formato unificado, como anexo `.patch`. |
+| POST | `/api/tasks/{id}/worktree/merge` | Mescla na branch atual do projeto e remove a worktree (409 em conflito). |
+| POST | `/api/tasks/{id}/worktree/discard` | Apaga a worktree e a branch da tarefa. |
+| GET | `/api/worktrees` | Worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}`. |
+
+### Arquivos da tarefa
+
+Regras de caminho e limites em [Arquivos da tarefa](../guias/arquivos-da-tarefa.md).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/tasks/{id}/files?path=` | Lista uma pasta da tarefa como `{entries: [{name, directory}], truncated}`; caminho vazio lista a raiz. |
+| GET | `/api/tasks/{id}/file?path=` | Lê um arquivo existente como `{text, revision}`. |
+| PUT | `/api/tasks/{id}/file?path=` | Salva `{text, revision}` e devolve a nova versão (409 se o arquivo mudou desde a `revision` enviada). |
+| GET | `/api/tasks/{id}/base?path=` | Texto do arquivo no commit de partida da worktree (`null` se não existia), para o diff do editor. |
+
+## Projetos
+
+Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integrações e code-index em
+`lib.rs`).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/projects` | Projetos cadastrados. |
+| POST | `/api/projects` | Cadastra `{path, name?}` (409 se já existe). |
+| PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?, max_daily_cost?}` (`max_daily_cost`: teto de gasto das tarefas do projeto nas últimas 24 h, em dólares). As instruções vão para toda tarefa nova do projeto. |
+| DELETE | `/api/projects/{id}` | Remove o projeto da lista (e apaga os serviços dele). |
+| POST | `/api/projects/{id}/pause` | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila; as que rodam seguem. |
+| GET | `/api/projects/{id}/git` | Branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório). |
+| GET | `/api/projects/{id}/changes` | Diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/api/tasks/{id}/review` (`null` fora de um repositório). |
+| GET | `/api/projects/{id}/commits?limit=` | Commits recentes da branch atual (`limit` padrão 30), cada um com a tarefa que o mesclou (`task`), ou `null` fora do git. |
+| GET | `/api/projects/{id}/base?path=` | Texto do arquivo no HEAD do projeto (`null` se não existia). |
+| GET | `/api/projects/{id}/file-index` | Caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50.000). |
+| GET | `/api/projects/{id}/files?path=` | Lista uma pasta do projeto, como `/api/tasks/{id}/files`. |
+| GET, PUT | `/api/projects/{id}/file?path=` | Lê e salva um arquivo do projeto, como `/api/tasks/{id}/file`. |
+| POST | `/api/projects/{id}/open-editor` | Abre a pasta do projeto no editor `AV_EDITOR`. |
+
+## Sessões locais e comunicação entre agents
+
+Arquivo: `crates/daemon/src/routes/sessions.rs`. Só as sessões dentro dos projetos cadastrados são
+lidas, e sempre só leitura.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/sessions` | Sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}`. `task_id` é a tarefa do av dona da sessão (a sessão da tarefa ou uma descendente dela), ou `null`. |
+| GET | `/api/sessions/search?q=&limit=` | Busca de texto nas sessões locais (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200. |
+| GET | `/api/sessions/stats` | Estatísticas das sessões já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros. |
+| GET | `/api/sessions/active?minutes=` | Sessões cujo arquivo mudou nos últimos N minutos (padrão 5). Detalhes [abaixo](#apisessionsactive). |
+| POST | `/api/sessions/scan` | Indexa as sessões locais agora: `{files, updated}`. |
+| GET | `/api/sessions/{agent}/{id}` | Conversa de uma sessão local (mensagens, raciocínio e ferramentas). |
+| GET | `/api/sessions/{agent}/{id}/stats` | As mesmas estatísticas de `/api/sessions/stats` para uma sessão; 404 se ainda não foi indexada. |
+| GET | `/api/sessions/{agent}/{id}/info` | Dados de uma sessão indexada no formato da lista, com `parent`. Abre as sessões filhas (subagents, teammates, workers), que `/api/sessions` não mostra; 404 se ainda não foi indexada. |
+| POST | `/api/sessions/{agent}/{id}/continue` | Continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?, chat?}`, retomando a sessão no primeiro turno. `chat: true` vira chat do painel inferior. |
+| GET | `/api/sessions/{agent}/{id}/comms` | Comunicação da sessão. Formato [abaixo](#comunicação). |
+| GET | `/api/tasks/{id}/comms` | A mesma visão para uma tarefa do av (pai e subtarefas da árvore de delegação). |
+| GET | `/api/comms/tree?agent=&id=` ou `?task=` | Árvore inteira do nó (sobe até a raiz e desce pelos filhos): `{root, nodes: [{node, parent, label, depth}], messages, truncated}`, até 500 nós. |
+| GET | `/api/comms/pending?days=` | Mensagens entre agents dos últimos N dias (padrão 7) que falharam, não chegaram ou chegaram e não foram lidas, da mais nova à mais velha (`status` `failed`, `sent` ou `delivered`). |
+
+### `/api/sessions/active`
+
+Cada sessão traz o último modelo (`model`), o começo (`started_at`), até 5 linhas recentes
+(`recent`: `kind` `user`/`agent`/`tool`/`error`, `text` curto, `at`) lidas do fim do arquivo,
+`task_id` como em `/api/sessions` e `children`: as sessões filhas (subagents) mexidas na mesma
+janela, até 12, cada uma com `id`, `title`, `last_event_at`, `model`, `started_at` e `recent`. Uma
+filha mexida mantém a mãe na lista, e o `last_event_at` da mãe é o mais recente entre ela e as filhas.
+
+### Comunicação
+
+`/api/sessions/{agent}/{id}/comms` e `/api/tasks/{id}/comms` devolvem `{node, parents, children, messages}`:
+
+- `parents` e `children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`.
+- `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`,
+  com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved`.
+
+## Presets e modelos de tarefa
+
+Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets e modelos](../guias/presets-e-modelos.md).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/presets` | Presets de agent. |
+| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?}` (409 se o nome já existe, sem diferenciar maiúsculas). |
+| PUT | `/api/presets/{id}` | Substitui o preset, com o mesmo corpo. |
+| DELETE | `/api/presets/{id}` | Apaga o preset e o tira de quem delegava para ele. |
+| POST | `/api/presets/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |
+| GET | `/api/templates` | Modelos de tarefa. |
+| POST | `/api/templates` | Cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}`. |
+| PUT | `/api/templates/{id}` | Substitui o modelo. |
+| DELETE | `/api/templates/{id}` | Apaga o modelo. |
+| POST | `/api/templates/{id}/run` | Envia uma tarefa a partir do modelo `{project_id?, vars?}`. `vars` preenche os `{{nome}}` do prompt; sem projeto, usa o do modelo. |
+| POST | `/api/templates/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |
+
+## Estatísticas e etiquetas
+
+Arquivo: `crates/daemon/src/routes/stats.rs`. `tz_offset` é o fuso do cliente em minutos em relação
+ao UTC; `days` padrão 30. `source`: `tasks` (padrão), `sessions` (sessões locais) ou `all`; outro
+valor responde 400.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source}]`. `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. Com `source=sessions`, `tasks` conta sessões. |
+| GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
+| GET | `/api/stats/hours?days=&tz_offset=&source=` | Atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela. |
+| GET | `/api/stats/top-tasks?days=&tz_offset=&limit=` | As tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50. |
+| GET | `/api/stats/presets?days=30` | `[{preset_id, tasks, failed, cost_usd}]` das tarefas enviadas com cada preset (aparece na lista de presets). |
+| GET | `/api/stats/estimate?agent=&model=&preset_id=&project=` | Custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, duration_p50_s, duration_p90_s, success_rate}`. Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id`. |
+| GET | `/api/labels` | Etiquetas em uso, das mais usadas às menos: `[{label, count}]`. |
+
+## Configurações guardadas no daemon
+
+Arquivo: `crates/daemon/src/routes/settings.rs`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/limits` | Últimos limites de uso dos planos por assinatura, por agent (e por conta do Claude Code): `[{agent, account?, limits, plan?, updated_at}]`. Ver [Custos e limites](../conceitos/custos-e-limites.md). |
+| GET | `/api/config/export` | Presets, modelos e configurações dos projetos num JSON portátil `{version, presets, templates, projects}` (referências por nome e caminho). |
+| POST | `/api/config/import` | Importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}`. |
+| GET, PUT | `/api/prompts/favorites` | Prompts favoritos do Delegar (lista de textos; o PUT troca a lista inteira, sem repetidos, até 50). |
+| GET, PUT | `/api/label-rules` | Regras de etiqueta automática `[{label, prompt_contains?, project?, agent?}]` (o PUT troca a lista inteira, até 50, cada uma com pelo menos uma condição). |
+| GET | `/api/accounts/claude` | Contas do Claude Code: `[{name, path, label?, primary, detected, has_sessions, statusline, limits_at?}]`. |
+| PUT | `/api/accounts/claude` | Troca a configuração das contas `{automatic, folders}` e relê as sessões em segundo plano. Com `automatic: true`, as pastas são as achadas sozinhas e `folders` só dá apelidos; com `false`, são exatamente `folders` (além da principal, sempre presente). |
+| POST | `/api/accounts/claude/{account}/statusline` | Põe o repasse dos limites no statusline da conta (escreve no `settings.json` dela). Ver [Statusline](../guias/statusline.md). |
+| DELETE | `/api/accounts/claude/{account}/statusline` | Volta o `statusLine` da conta ao que era. |
+
+## Serviços
+
+Arquivo: `crates/daemon/src/routes/services.rs`. Uso em [Serviços](../guias/servicos.md).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/services` | Serviços de todos os projetos, como `/api/projects/{id}/services`. |
+| GET | `/api/projects/{id}/services` | Serviços do projeto, por nome: configuração e estado de execução ([formato](#formato-de-um-serviço)). |
+| POST | `/api/projects/{id}/services` | Cria `{name, command, cwd?, env?, env_file?, health_url?, prepare?: {command, cwd?, every_start?}}` (201; 400 se inválido, 409 se o nome já existe no projeto). |
+| GET | `/api/services/{id}` | Um serviço. |
+| PUT | `/api/services/{id}` | Substitui a configuração, com o mesmo corpo; não reinicia (vale no próximo start). |
+| DELETE | `/api/services/{id}` | Para o processo, se roda, e apaga o serviço (204). |
+| POST | `/api/services/{id}/start` | Roda o comando (409 se já roda; 400 se a pasta ou o `env_file` não existem ou saem do projeto). |
+| POST | `/api/services/{id}/stop` | Para pelo grupo de processos e espera sair; sem processo, só devolve o estado. |
+| POST | `/api/services/{id}/restart` | Para (se roda) e roda de novo, com log novo. |
+| POST | `/api/services/{id}/prepare` | Roda só a preparação e termina em `exited` com o código dela (409 se já roda; 400 se o serviço não tem preparação). |
+| GET | `/api/services/{id}/ws` | WebSocket do log, no protocolo dos terminais ([WebSocket](websocket.md#terminais-e-serviços)); 409 se o serviço ainda não rodou desde que o daemon subiu. |
+| GET | `/api/projects/{id}/services/suggestions` | Sugestões dos perfis de linguagem: `[{name, command, cwd, env, health_url?, prepare?, profile, source, warning?}]` (formato de criação mais o perfil, o arquivo de origem e um aviso, como `{"kind":"jdk_missing","required":17,"found":21}`). Só sugere, nada é salvo. |
+| GET | `/api/projects/{id}/resolve-source?profile=&symbol=&file=` | Arquivo do projeto de uma linha de stack trace (`profile=java-spring&symbol=com.x.Pedido&file=Pedido.java`): `{"path": "api/src/main/java/com/x/Pedido.java"}`, ou 404 (não achado, como uma classe de biblioteca). |
+| GET | `/api/service-profiles` | Perfis de linguagem: `[{id, label, stack_frame: {pattern, library} \| null, log_lines}]`. `pattern` é uma expressão regular (sintaxe do JavaScript) com os grupos `symbol`, `file` e `line`, e `library` os prefixos de símbolo das bibliotecas conhecidas; `log_lines` são expressões regulares das linhas de log, com os grupos `level`, `context`, `thread`, `logger`, `message`, `time` e `pid` (`level` e `message` obrigatórios). |
+
+O consumo de memória e CPU dos serviços fica fora destas rotas: ver `GET /api/usage` em
+[Consumo de memória e CPU](consumo-de-recursos.md).
+
+### Formato de um serviço
+
+Um serviço nas respostas de `/api/services*` é a configuração mais o estado de execução:
+
+```json
+{
+  "id": "…", "project_id": "…", "name": "API", "command": "mvn spring-boot:run", "cwd": "api",
+  "env": { "SPRING_PROFILES_ACTIVE": "dev" }, "env_file": ".env", "health_url": "http://localhost:8080/actuator/health",
+  "created_at": "2026-11-27T10:00:00Z", "updated_at": "2026-11-27T10:00:00Z",
+  "status": "ready", "exit_code": null, "pid": 4242, "port": 8080, "started_at": "2026-11-27T10:05:00Z"
+}
+```
+
+- `env_file`, `health_url` e `prepare` somem quando vazios.
+- `status` é `stopped`, `preparing`, `starting`, `running`, `ready` (saúde respondendo 2xx),
+  `stopping` ou `exited`.
+- `exit_code` vem da última execução (`exited`, ou `stopped` depois de um stop); morte por sinal
+  aparece como `1`.
+- `pid` (também o do grupo de processos) e `port` (anunciada no log) só existem enquanto há processo.
+- `started_at` é o início da última execução neste daemon.
+- Toda mudança de configuração ou de estado manda `{"kind":"services_changed"}` no `/api/ws`, sem
+  dados: o cliente relê a lista.
+
+## Terminais
+
+Arquivo: `crates/daemon/src/routes/terminals.rs`. PTYs do daemon com um shell solto ou a TUI de um
+agent.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/terminals` | Terminais abertos: `[{id, agent, cwd, session_id, exit_code}]`. |
+| POST | `/api/terminals` | Abre um terminal `{agent?, cwd, session_id?, cols, rows}` (201 com o terminal). Sem `agent`, abre o `$SHELL -l`, só em pastas de projetos cadastrados ou de worktrees de tarefas (403 em outra pasta). Com `agent`, abre a TUI da CLI, retomando `session_id` se vier (400 se a CLI não está no PATH). Numa sessão do Claude Code de outra conta, o daemon usa a pasta de configuração dela. |
+| POST | `/api/terminals/{id}/close` | Fecha o terminal (204; 404 se não existe). |
+| GET | `/api/terminals/{id}/ws` | WebSocket do terminal ([protocolo](websocket.md#terminais-e-serviços)); 404 se não existe. |
+
+## Integrações (GitHub e Azure DevOps)
+
+Montadas em `crates/daemon/src/lib.rs`, handlers em `crates/daemon/src/integrations.rs`. Uso em
+[GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/integrations` | Configuração das integrações e onde estão `gh` e `az`. |
+| POST | `/api/integrations` | Salva a configuração (400 se inválida). |
+| POST | `/api/integrations/test` | Testa `{provider, settings}` sem salvar: conta do `gh` ou quantos itens o board devolve. |
+| GET | `/api/github/status?refresh=true` | `[{project, git, github}]` apenas dos projetos cadastrados com remote GitHub. Detalhes [abaixo](#apigithubstatus). |
+| GET | `/api/projects/{id}/integrations` | Fontes de itens do projeto: `[{provider, label, url, binary, available}]`. |
+| GET | `/api/projects/{id}/work-items?provider=&q=&refresh=&mine=&sprint=` | Issues/work items abertos (até 50) de `github` ou `azure_devops`. `q` busca no título ou pelo número; `mine` e `sprint` trocam, só nesta consulta, o "só atribuídos a mim" e o "só a sprint atual" da configuração (`sprint=true` sem time responde 400). Guardados por 1 min. 502 se a CLI falhar. |
+| GET | `/api/projects/{id}/work-items/{item}?provider=` | Um item com a descrição em texto, os 10 últimos comentários e, no Azure DevOps, o pai e os filhos. |
+
+O comentário na origem de uma tarefa é `POST /api/tasks/{id}/source/comment` (em [Tarefas](#criar-e-controlar)).
+
+### `/api/github/status`
+
+`git` traz o estado local e `github` o estado remoto. `refresh=true` força só a consulta remota; o
+estado local segue o cache do git.
+
+`github` traz o ID do projeto (`project_id`), o nome do repositório (`repo`, no formato
+`owner/name`), `url`, `default_branch`, o estado do CI (`ci`, com valores `success`, `failure`,
+`pending` ou `none`), `ci_url` e `pushed_at` (último push). As contagens são `open_prs`, `my_prs`,
+`my_prs_failing`, `review_requested` e `open_issues`. Falhas da consulta remota aparecem em
+`github.error` no item correspondente.
+
+Sem `refresh=true`, a rota reaproveita o estado remoto enquanto o cache estiver válido
+(`AV_GITHUB_STATUS_SECS`, padrão 180 s). Em caso de falha geral, o próximo `GET` pode tentar a
+consulta de novo.
+
+## Webhook
+
+Handlers em `crates/daemon/src/webhook.rs`. Uso em [Webhook](../guias/integracoes/webhook.md).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET, POST | `/api/webhook` | Webhook de fim de tarefa `{enabled, url, format: json\|text, completed, failed, cancelled, review, subtasks, projects, labels}`. `projects` são pastas e `labels` etiquetas; vazios valem tudo. O POST salva. |
+| POST | `/api/webhook/test` | Manda um aviso de exemplo com a configuração enviada, sem salvar. |
+
+## code-index
+
+Handlers em `crates/daemon/src/code_index.rs`. Uso em [code-index](../guias/integracoes/code-index.md).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET, POST | `/api/code-index` | Integração com o code-index: `{settings: {enabled, url}, connection: {url, url_origin, token_origin, credentials_file, insecure, problem}}` (nunca o token). O POST salva `settings`. |
+| POST | `/api/code-index/test` | Confere a conexão com a configuração enviada, sem salvar → `{url, subject, scopes, can_read}`. |
+| POST | `/api/code-index/assistant` | `{preset, cwd}`: o preset **Assistente code-index** (o existente, pelo nome, ou um novo) e a pasta das conversas sem projeto (`help` ao lado do banco, criada aqui). |
+| GET | `/api/projects/{id}/code-index?refresh=` | O que o code-index sabe do repositório do projeto: `status` `disabled`, `not_configured`, `no_remote`, `not_indexed` ou `indexed` (com `repo`, `local`, `central_files`, `docs`, `used_by`, `outdated`, `vulnerabilities`, `partial`...). Guardado por 5 min; `refresh=true` consulta de novo. |
+
+## WebSocket e MCP
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/ws` | WebSocket do barramento: `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed` e `resync`. Ver [WebSocket](websocket.md). |
+| POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |

@@ -38,6 +38,12 @@ jobs:
         run: |
           git status --porcelain app/src/bindings
           test -z "$(git status --porcelain app/src/bindings)"
+      # O `cargo test` também regrava as páginas de referência geradas do código: a CLI (clap) e as
+      # ferramentas MCP de orquestração (tabela `TOOLS`).
+      - name: Referência gerada em dia (CLI e MCP)
+        run: |
+          git status --porcelain docs/referencia/cli.md docs/referencia/mcp.md
+          test -z "$(git status --porcelain docs/referencia/cli.md docs/referencia/mcp.md)"
 
   app:
     name: App (typecheck, testes, build)
@@ -59,6 +65,12 @@ jobs:
       # `pnpm build` roda `tsc -b` (typecheck) antes do `vite build`.
       - run: pnpm build
       - run: pnpm test
+      # O `pnpm test` regrava `docs/referencia/atalhos.md` a partir do catálogo de ações
+      # (`src/docs-atalhos.test.ts`). Se mudou, alguém mexeu numa ação sem commitar a página.
+      - name: Referência de atalhos em dia
+        run: |
+          git status --porcelain ../docs/referencia/atalhos.md
+          test -z "$(git status --porcelain ../docs/referencia/atalhos.md)"
       - uses: actions/upload-artifact@v4
         with:
           name: app-dist
