@@ -8,11 +8,13 @@ mod code_index;
 mod editor;
 mod files;
 mod mcp;
+mod mcp_client;
 mod integrations;
 mod routes;
 mod service;
 mod terminal;
 pub mod token;
+mod tool_sources;
 mod usage;
 mod webhook;
 
@@ -279,6 +281,8 @@ struct AppState {
     services: Services,
     integrations: std::sync::Arc<av_core::integrations::Integrations>,
     code_index: std::sync::Arc<code_index::CodeIndex>,
+    /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
+    mcp_servers: std::sync::Arc<tool_sources::McpServers>,
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
     /// Token mestre: o `guard` exige em toda rota, menos `/api/health` e o MCP (que tem token por tarefa).
@@ -320,6 +324,7 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
+        mcp_servers: std::sync::Arc::default(),
         manager,
         terminals: Terminals::default(),
         services,
