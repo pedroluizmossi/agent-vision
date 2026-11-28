@@ -129,7 +129,7 @@ impl Daemon {
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, cli)].into()).unwrap();
         manager.add_project(root.join("projeto").to_str().unwrap(), None).unwrap();
         let config = Config { db_path: root.join("agent-vision.db"), ..Config::for_tests() };
-        let (app, hosts) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), options);
+        let (app, hosts, _) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), options);
         hosts.start();
         Self { _tmp: tmp, root, manager, app, hosts }
     }

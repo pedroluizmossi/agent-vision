@@ -37,6 +37,36 @@ rodando sem ele; as tarefas ficam como
 Um `kill -9` não dá essa chance. É a forma de manter os agents vivos independentemente do app: com um daemon já rodando,
 o app só se conecta a ele.
 
+## Parar, ver e reiniciar: `av daemon stop`, `status` e `restart`
+
+```sh
+av daemon status    # no ar? versão, há quanto tempo, tarefas, terminais e serviços
+av daemon stop      # para e espera ele sair
+av daemon restart   # para, se estiver no ar, e sobe outro em segundo plano
+```
+
+- `stop` pede ao daemon para parar (`POST /api/shutdown`). Ele segue o mesmo caminho do `SIGTERM`, que
+  para serviços, plugins e CLIs das tarefas antes de sair, e a CLI espera até ele fechar a porta. Vale
+  para o daemon de `av daemon` e para o que a CLI sobe em segundo plano. O daemon que tem dono recusa:
+  o [embutido no app](#daemon-embutido-no-app) e o que o [app do Windows](windows.md) sobe no WSL
+  terminam quando o app fecha.
+- `status` sai com código 1 se o daemon estiver parado; com `--json`, imprime `{running, addr,
+  cli_version, health}`.
+- `restart` sobe o daemon novo como a CLI faz quando ele não está no ar (veja abaixo), com log em
+  `daemon.log`.
+
+### Versão da CLI e do daemon
+
+Toda resposta do daemon traz a versão dele (cabeçalho `x-av-version`). Quando ela difere da versão da
+CLI, o que acontece depois de atualizar o `av` com um daemon antigo no ar, a CLI avisa uma vez por
+comando:
+
+```text
+aviso: o daemon está na versão 0.4.0 e a CLI na 0.4.1; rode `av daemon restart` (se o daemon for o do app, reabra o app)
+```
+
+Um daemon anterior à 0.4.1 não manda o cabeçalho e aparece como "numa versão anterior".
+
 ## A CLI sobe o daemon se preciso
 
 `av run` e `av templates run` conferem se o daemon responde em `GET /api/health`. Se não responder:
@@ -44,14 +74,14 @@ o app só se conecta a ele.
 1. sobem `av --addr <endereço> daemon` em segundo plano, num grupo de processos próprio (um `Ctrl+C`
    no terminal não o derruba);
 2. gravam a saída em `<pasta de dados>/agent-vision/daemon.log` e avisam
-   `daemon iniciado em segundo plano (log: ...)`;
+   `daemon iniciado em segundo plano (log: ...)`. Se o arquivo passou de 5 MB, ele vira `daemon.log.1`
+   (o `.1` anterior é apagado) e o daemon novo começa um arquivo limpo;
 3. esperam até 3 s pela resposta; se ela não vier, saem com erro apontando o log.
 
 Os outros comandos não sobem o daemon: sem ele, saem com
 `não foi possível falar com o daemon em 127.0.0.1:7317 (rode `av daemon`)`.
 
-O daemon subido assim continua rodando depois que a CLI sai. Para pará-lo, encerre o processo
-(`pkill -f "av --addr"`, por exemplo).
+O daemon subido assim continua rodando depois que a CLI sai. Para pará-lo, use `av daemon stop`.
 
 ## Daemon embutido no app
 

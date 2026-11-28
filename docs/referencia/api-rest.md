@@ -29,6 +29,9 @@ barramento e o dos terminais e serviços estão em [WebSocket](websocket.md); as
   `curl -H "Authorization: Bearer $(av token show)" http://127.0.0.1:7317/api/tasks`. Um token com escopo
   numa rota fora dos escopos dele recebe `403` com `{"error": "...", "code": "forbidden"}`.
 - IDs de tarefa, projeto, preset, modelo, serviço e terminal são UUIDs.
+- Toda resposta traz o cabeçalho `x-av-version` com a versão do daemon, até a `401`. A CLI compara com a
+  dela e avisa quando um daemon antigo continua no ar depois de uma atualização
+  ([Daemon e app](../comecar/daemon-e-app.md#versão-da-cli-e-do-daemon)).
 
 ## Tokens com escopo
 
@@ -48,7 +51,7 @@ A tabela fica em `crates/daemon/src/scopes.rs` (`ROUTES`), que vale para tokens 
 plugins. **Negar por padrão:** rota que não está aqui é só do token mestre. Fora de qualquer escopo ficam
 tudo o que abre shell, lê ou grava arquivos (terminais, `/files`, `/file`, `/base`, `/review`, `/patch`,
 `/changes` do projeto, `/file-index`), serviços, abrir no editor, configurações do daemon, tokens,
-sistema e versões e modelos das CLIs. `GET /api/health` responde a qualquer identidade (o detalhe é só do
+sistema (incluindo desligar o daemon) e versões e modelos das CLIs. `GET /api/health` responde a qualquer identidade (o detalhe é só do
 mestre).
 
 | Escopo | O que alcança | Rotas |
@@ -82,6 +85,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/health` | Única rota sem credencial: sem o token responde só `{ok, version}`. Com o token, o status do daemon: `ok`, `version`, `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
+| POST | `/api/shutdown` | Desliga o daemon pelo mesmo caminho do `SIGTERM`: para serviços, plugins e as CLIs das tarefas e fecha as conexões. Responde `202` com `{ok: true}` antes de desligar e continua atendendo enquanto para; quem pediu espera o `/api/health` deixar de responder (é o que o `av daemon stop` faz). O daemon que tem dono (o embutido no app e o `av daemon --exit-on-eof` do app do Windows) recusa com `409`. Só o token mestre. |
 | GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `plugin_sandbox` (`{available: true, tool, version}` ou `{available: false, reason}`: o sandbox dos plugins), `bwrap_bin` (o `AV_BWRAP_BIN` em uso, ou `null`), `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
 | GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, path, version, account, extension, error}], editor: {command, path}}`. `extension` é a versão da extensão `azure-devops` do `az`; `path` nulo quer dizer não instalado. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |

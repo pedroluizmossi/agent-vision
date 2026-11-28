@@ -14,8 +14,9 @@ mostram a ajuda de cada comando.
 - **Tempo** em `--timeout` e `--since`: `90s`, `30m`, `2h`, ou só o número (minutos). Entre 1 segundo e
   24 horas.
 - **Endereço do daemon:** `--addr` ou `AV_ADDR`, padrão `127.0.0.1:7317`.
-- **Daemon:** `av daemon` sobe o daemon em primeiro plano. `av run` e `av templates run` sobem o daemon
-  sozinhos se ele não responder; os outros comandos pedem para rodar `av daemon`. Detalhes em
+- **Daemon:** `av daemon` sobe o daemon em primeiro plano; `av daemon stop`, `status` e `restart` cuidam
+  do que já roda. `av run` e `av templates run` sobem o daemon sozinhos se ele não responder; os outros
+  comandos pedem para rodar `av daemon`. Detalhes em
   [Daemon e app](../comecar/daemon-e-app.md).
 - **Cores** só quando a saída vai para um terminal: `av diff > x.patch` sai em texto puro.
 

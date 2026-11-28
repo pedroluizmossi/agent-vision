@@ -86,6 +86,8 @@ fn start_daemon(_app: &tauri::App) -> anyhow::Result<String> {
         return Ok(token);
     }
     EMBEDDED.store(true, Ordering::Relaxed);
+    // Quem desliga o embutido é o app: `av daemon stop` deixaria a janela sem daemon.
+    config.api_shutdown = false;
     let (stop, stopped) = tokio::sync::oneshot::channel();
     let (finished, done) = std::sync::mpsc::channel();
     let wait = Duration::from_secs(config.service_stop_secs) + SHUTDOWN_EXTRA;

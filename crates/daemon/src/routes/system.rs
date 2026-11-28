@@ -1,21 +1,23 @@
-//! Saúde do daemon, informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
+//! Saúde do daemon, o pedido para ele parar (`av daemon stop`), informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
 //! agents (versão e modelos).
 
 use av_core::AgentKind;
 use axum::extract::{Extension, Path, Query, State};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::http::StatusCode;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{manager_error, respond};
+use super::{error, manager_error, respond};
 use crate::AppState;
 use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/health", get(health))
+        .route("/api/shutdown", post(shutdown))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
         .route("/api/usage", get(usage))
@@ -47,6 +49,20 @@ async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) ->
         "terminals": s.terminals.list().len(),
         "services": s.services.running(),
     }))
+}
+
+/// Desliga o daemon pelo mesmo caminho do `SIGTERM`: para serviços, plugins e as CLIs das tarefas e
+/// depois fecha as conexões. Responde antes de desligar; quem pediu confere pelo `/api/health`. Só o
+/// token mestre (fica fora de `scopes::ROUTES`). O daemon que tem dono (o embutido no app, o
+/// `--exit-on-eof`) recusa: ele termina quando o app fecha.
+async fn shutdown(State(s): State<AppState>) -> Response {
+    match &s.api_stop {
+        Some(stop) => {
+            stop.notify_one();
+            (StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response()
+        }
+        None => error(StatusCode::CONFLICT, "este daemon é do app e termina quando o app fecha"),
+    }
 }
 
 /// Memória e CPU do daemon e dos serviços com processo. Mede na hora (com cache curto), fora das
