@@ -53,3 +53,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0011](0011-plugins-fora-do-processo-e-identidades.md) | Plugins fora do processo, com sandbox obrigatório, e identidades na API do daemon | 2026-11-28 |
 | [0012](0012-linux-e-windows-pelo-wsl2.md) | Linux e Windows pelo WSL2; sem macOS | 2026-11-28 |
 | [0013](0013-conexoes-e-skills-no-daemon.md) | Conexões e skills no daemon, para as tarefas e para o terminal | 2026-11-28 |
+| [0014](0014-diario-falas-gravadas-e-resumos-sob-demanda.md) | Diário: falas gravadas e resumos sob demanda | 2026-11-28 |
