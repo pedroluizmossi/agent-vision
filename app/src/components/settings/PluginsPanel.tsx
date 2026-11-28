@@ -1,0 +1,422 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { AlertTriangleIcon, PowerIcon, PowerOffIcon, RefreshCwIcon, ShieldCheckIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@ui-sdk/react/dialog";
+import { Input } from "@ui-sdk/react/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import type { PluginInfo, PluginManifest, PluginSettingField, PluginStatus } from "@/api";
+import { InlineField } from "@/components/settings/custom";
+import { cx } from "@/lib/cx";
+import { useSystem } from "@/lib/daemon";
+import { dateTime } from "@/lib/format";
+import {
+  runsCode,
+  scopeKey,
+  useDisablePlugin,
+  useEnablePlugin,
+  usePluginConfig,
+  usePluginLogs,
+  usePlugins,
+  useSavePluginConfig,
+} from "@/lib/plugins";
+
+/**
+ * Plugins da pasta do daemon: estado, aprovação das permissões, configuração e logs. Nesta versão nenhum
+ * plugin roda; ligar só guarda a aprovação. O conteúdo vem de terceiros e o daemon já limita os textos.
+ */
+export function PluginsPanel() {
+  const { t } = useTranslation();
+  const plugins = usePlugins();
+  const [approving, setApproving] = useState<PluginInfo | null>(null);
+  const list = plugins.data ?? [];
+
+  return (
+    <section aria-labelledby="plugins-title" className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col gap-0.5">
+          <h3 id="plugins-title" className="text-sm font-medium">{t("plugins.title")}</h3>
+          <p className="text-muted-fg text-sm">{t("plugins.description")}</p>
+        </div>
+        <Button
+          aria-label={t("plugins.reload")}
+          title={t("plugins.reload")}
+          disabled={plugins.isFetching}
+          onClick={() => void plugins.refetch()}
+          className="shrink-0"
+        >
+          <RefreshCwIcon aria-hidden className={cx("size-4", plugins.isFetching && "animate-spin motion-reduce:animate-none")} />
+        </Button>
+      </div>
+
+      {plugins.isError ? (
+        <p role="alert" className="text-failed text-sm">{plugins.error.message || t("plugins.loadError")}</p>
+      ) : plugins.isPending ? (
+        <p role="status" className="text-muted-fg text-sm">{t("plugins.loading")}</p>
+      ) : list.length === 0 ? (
+        <EmptyPlugins />
+      ) : (
+        <ul className="flex flex-col gap-3" aria-label={t("plugins.list")}>
+          {list.map((plugin) => (
+            <PluginCard key={plugin.id} plugin={plugin} onApprove={() => setApproving(plugin)} />
+          ))}
+        </ul>
+      )}
+
+      <ApprovalDialog plugin={approving} onClose={() => setApproving(null)} />
+    </section>
+  );
+}
+
+/** Onde pôr um plugin: a pasta vem da aba Sistema (`GET /api/system`), só consultada aqui. */
+function EmptyPlugins() {
+  const { t } = useTranslation();
+  const dir = useSystem(true).data?.plugins_dir;
+  return <p className="text-muted-fg text-sm">{dir ? t("plugins.empty", { dir }) : t("plugins.emptyNoDir")}</p>;
+}
+
+function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () => void }) {
+  const { t } = useTranslation();
+  const disable = useDisablePlugin();
+  const [open, setOpen] = useState<"config" | "logs" | null>(null);
+  const manifest = plugin.manifest;
+  const name = manifest?.name ?? plugin.id;
+  const toggle = (panel: "config" | "logs") => setOpen((current) => (current === panel ? null : panel));
+
+  return (
+    <li
+      data-plugin={plugin.id}
+      aria-label={name}
+      className="border-line flex flex-col gap-2 rounded-lg border p-3"
+    >
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span className="text-sm font-medium break-all">{name}</span>
+        {manifest && <span className="text-muted-fg text-xs tabular-nums">{manifest.version}</span>}
+        <StatusPill status={plugin.status} />
+      </div>
+      {manifest?.description && <p className="text-muted-fg text-sm whitespace-pre-line">{manifest.description}</p>}
+      {plugin.status === "invalid" && (
+        <p role="alert" className="text-failed text-sm whitespace-pre-line break-words">
+          {t("plugins.invalidError", { error: plugin.error ?? "" })}
+        </p>
+      )}
+      {plugin.status === "needs_approval" && (
+        <p className="text-failed flex items-start gap-1.5 text-sm">
+          <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            {plugin.changes.length > 0
+              ? t("plugins.changed", { fields: plugin.changes.map((c) => t(`plugins.change.${c}`)).join(", ") })
+              : t("plugins.changedUnknown")}
+          </span>
+        </p>
+      )}
+      {plugin.status === "enabled" && (
+        <p className="text-muted-fg text-xs">
+          {plugin.approved_at
+            ? t("plugins.approvedAt", { date: dateTime(plugin.approved_at) })
+            : null}
+          {plugin.approved_at ? " · " : null}
+          {t(`plugins.runtime.${plugin.runtime}`, { defaultValue: plugin.runtime })}
+        </p>
+      )}
+      <p className="text-muted-fg font-mono text-xs break-all">{plugin.dir}</p>
+
+      {manifest && (
+        <div className="flex flex-wrap items-center gap-2">
+          {plugin.status === "enabled" ? (
+            <Button disabled={disable.isPending} onClick={() => disable.mutate(plugin.id)}>
+              <PowerOffIcon aria-hidden /> {t("plugins.disable")}
+            </Button>
+          ) : (
+            <Button onClick={onApprove} className="bg-primary text-primary-fg border-primary">
+              <PowerIcon aria-hidden /> {t(plugin.status === "needs_approval" ? "plugins.review" : "plugins.enable")}
+            </Button>
+          )}
+          {plugin.status === "needs_approval" && (
+            <Button disabled={disable.isPending} onClick={() => disable.mutate(plugin.id)}>
+              <PowerOffIcon aria-hidden /> {t("plugins.disable")}
+            </Button>
+          )}
+          {plugin.has_settings && (
+            <Button aria-expanded={open === "config"} onClick={() => toggle("config")}>
+              {t("plugins.settings")}
+            </Button>
+          )}
+          <Button aria-expanded={open === "logs"} onClick={() => toggle("logs")}>
+            {t("plugins.logs")}
+          </Button>
+        </div>
+      )}
+      {disable.isError && <p role="alert" className="text-failed text-sm">{disable.error.message}</p>}
+      {open === "config" && <PluginConfigForm id={plugin.id} name={name} />}
+      {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
+    </li>
+  );
+}
+
+function StatusPill({ status }: { status: PluginStatus }) {
+  const { t } = useTranslation();
+  return (
+    <span
+      className={cx(
+        "rounded-pill border px-2 text-xs leading-5 font-medium",
+        status === "enabled" && "border-primary text-primary",
+        status === "disabled" && "border-line bg-muted text-muted-fg",
+        (status === "invalid" || status === "needs_approval") && "border-failed/50 text-failed",
+      )}
+    >
+      {t(`plugins.status.${status}`)}
+    </span>
+  );
+}
+
+/** O que o plugin pede, em linguagem clara. Confirmar manda de volta exatamente o que foi mostrado. */
+function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null; onClose: () => void }) {
+  const { t } = useTranslation();
+  const enable = useEnablePlugin();
+  // Fica com o último plugin enquanto o diálogo fecha, para o conteúdo não sumir na animação.
+  const [shown, setShown] = useState<PluginInfo | null>(plugin);
+  useEffect(() => {
+    if (plugin) {
+      setShown(plugin);
+      enable.reset();
+    }
+    // `enable.reset` muda a cada render; só a troca de plugin importa.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plugin]);
+  const manifest: PluginManifest | undefined = shown?.manifest;
+  const permissions = manifest?.permissions;
+  const confirm = async () => {
+    if (!shown || !manifest) return;
+    try {
+      await enable.mutateAsync({ id: shown.id, manifest });
+      onClose();
+    } catch {
+      // O erro aparece no diálogo; a lista é relida para mostrar o manifesto atual.
+    }
+  };
+
+  return (
+    <Dialog open={plugin !== null} onOpenChange={(next) => !next && onClose()}>
+      <DialogBackdrop />
+      <DialogContent className="modal-sm">
+        {shown && manifest && permissions && (
+          <div className="flex flex-col gap-4">
+            <div className="space-y-1">
+              <DialogTitle className="text-lg font-semibold">{t("plugins.approve.title", { name: manifest.name })}</DialogTitle>
+              <DialogDescription className="text-muted-fg text-sm">{t("plugins.approve.description")}</DialogDescription>
+            </div>
+
+            {shown.status === "needs_approval" && shown.changes.length > 0 && (
+              <p className="text-failed flex items-start gap-1.5 text-sm">
+                <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                <span>{t("plugins.changed", { fields: shown.changes.map((c) => t(`plugins.change.${c}`)).join(", ") })}</span>
+              </p>
+            )}
+
+            {runsCode(permissions) && (
+              <div role="note" className="border-primary bg-primary/10 flex items-start gap-2 rounded-lg border p-3 text-sm">
+                <AlertTriangleIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />
+                <div className="flex flex-col gap-0.5">
+                  <strong className="font-semibold">{t("plugins.approve.runsCode")}</strong>
+                  <span>
+                    {t("plugins.approve.runsCodeDetail", {
+                      autonomy: t(`task.autonomy.${permissions.max_autonomy ?? "read_only"}`),
+                    })}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <dl className="border-line grid grid-cols-[fit-content(10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-lg border p-3 text-sm">
+              <dt className="text-muted-fg">{t("plugins.approve.network")}</dt>
+              <dd>{t(permissions.network ? "plugins.approve.networkOn" : "plugins.approve.networkOff")}</dd>
+
+              <dt className="text-muted-fg">{t("plugins.approve.scopes")}</dt>
+              <dd>
+                {permissions.scopes.length === 0 ? (
+                  t("plugins.approve.noScopes")
+                ) : (
+                  <ul className="flex flex-col gap-1.5" aria-label={t("plugins.approve.scopes")}>
+                    {permissions.scopes.map((scope) => (
+                      <li key={scope} className="flex flex-col">
+                        <code className="font-mono text-xs">{scope}</code>
+                        <span className="text-muted-fg text-xs">{t(scopeKey(scope), { defaultValue: scope })}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </dd>
+
+              {permissions.max_autonomy && (
+                <>
+                  <dt className="text-muted-fg">{t("plugins.approve.maxAutonomy")}</dt>
+                  <dd>{t(`task.autonomy.${permissions.max_autonomy}`)}</dd>
+                </>
+              )}
+
+              <dt className="text-muted-fg">{t("plugins.approve.command")}</dt>
+              <dd>
+                <code className="bg-muted block rounded-sm px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap">
+                  {manifest.command.join(" ")}
+                </code>
+              </dd>
+            </dl>
+
+            <p className="text-muted-fg flex items-start gap-1.5 text-xs">
+              <ShieldCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              <span>{t("plugins.approve.sandbox")}</span>
+            </p>
+
+            {enable.isError && (
+              <p role="alert" className="text-failed text-sm">
+                {enable.error.message}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <DialogClose>{t("projects.cancel")}</DialogClose>
+              <Button
+                disabled={enable.isPending || enable.isError}
+                onClick={() => void confirm()}
+                className="bg-primary text-primary-fg border-primary"
+              >
+                {t("plugins.approve.confirm")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Formulário gerado do esquema do plugin; o daemon confere de novo ao salvar. */
+function PluginConfigForm({ id, name }: { id: string; name: string }) {
+  const { t } = useTranslation();
+  const config = usePluginConfig(id, true);
+  const save = useSavePluginConfig(id);
+  const [draft, setDraft] = useState<Record<string, unknown> | null>(null);
+  const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const saved = config.data?.values;
+  const values = draft ?? saved ?? {};
+  const fields = config.data?.schema?.fields ?? [];
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+
+  if (config.isError) return <p role="alert" className="text-failed text-sm">{config.error.message}</p>;
+  if (!config.data) return <p role="status" className="text-muted-fg text-sm">{t("plugins.loading")}</p>;
+
+  const set = (key: string, value: unknown) => {
+    setDraft({ ...values, [key]: value });
+    setStatus(null);
+  };
+  const submit = async () => {
+    if (!draft) return;
+    try {
+      await save.mutateAsync(draft);
+      setDraft(null);
+      setStatus({ kind: "ok", text: t("plugins.configSaved") });
+    } catch (e) {
+      setStatus({ kind: "error", text: e instanceof Error ? e.message : t("plugins.configError") });
+    }
+  };
+
+  return (
+    <form
+      aria-label={t("plugins.settingsOf", { name })}
+      className="border-line flex flex-col gap-3 border-t pt-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      {fields.length === 0 && <p className="text-muted-fg text-sm">{t("plugins.noSettings")}</p>}
+      {fields.map((field) => (
+        <ConfigField key={field.key} field={field} value={values[field.key]} onChange={(v) => set(field.key, v)} />
+      ))}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {status && (
+          <p role={status.kind === "error" ? "alert" : "status"} className={cx("text-sm", status.kind === "error" ? "text-failed" : "text-muted-fg")}>
+            {status.text}
+          </p>
+        )}
+        <Button type="submit" disabled={!dirty || save.isPending} className="bg-primary text-primary-fg border-primary">
+          {t("plugins.saveSettings")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ConfigField({ field, value, onChange }: { field: PluginSettingField; value: unknown; onChange: (v: unknown) => void }) {
+  if (field.type === "boolean") {
+    return (
+      <InlineField label={field.label} description={field.description}>
+        <Switch checked={value === true} onCheckedChange={(checked) => onChange(checked)}>
+          <SwitchThumb />
+        </Switch>
+      </InlineField>
+    );
+  }
+  if (field.type === "select") {
+    const options = field.options ?? [];
+    return (
+      <InlineField label={field.label} description={field.description}>
+        <Select
+          value={typeof value === "string" ? value : null}
+          onValueChange={(v) => typeof v === "string" && onChange(v)}
+          items={options}
+        >
+          <SelectTrigger className="w-44 justify-between">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </InlineField>
+    );
+  }
+  const number = field.type === "number";
+  return (
+    <InlineField label={field.label} description={field.description}>
+      <Input
+        className="w-44"
+        type={number ? "number" : "text"}
+        value={value == null ? "" : String(value)}
+        onChange={(e) => {
+          const text = e.currentTarget.value;
+          if (!number) onChange(text);
+          else onChange(text.trim() === "" || Number.isNaN(Number(text)) ? null : Number(text));
+        }}
+      />
+    </InlineField>
+  );
+}
+
+function PluginLogs({ id, name }: { id: string; name: string }) {
+  const { t } = useTranslation();
+  const logs = usePluginLogs(id, true);
+  const lines = logs.data ?? [];
+  return (
+    <section aria-label={t("plugins.logsOf", { name })} className="border-line flex flex-col gap-2 border-t pt-3">
+      {logs.isError ? (
+        <p role="alert" className="text-failed text-sm">{logs.error.message}</p>
+      ) : lines.length === 0 ? (
+        <p className="text-muted-fg text-sm">{t("plugins.logsEmpty")}</p>
+      ) : (
+        <pre className="bg-muted max-h-64 overflow-auto rounded-sm p-2 font-mono text-xs">
+          {lines.map((l) => `${dateTime(l.at)} [${l.stream}] ${l.line}`).join("\n")}
+        </pre>
+      )}
+    </section>
+  );
+}
