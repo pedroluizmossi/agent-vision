@@ -1,0 +1,568 @@
+//! Fontes das ferramentas que o MCP do daemon (`mcp.rs`) entrega a uma tarefa.
+//!
+//! Cada fonte implementa [`ToolSource`]: diz o próprio catálogo e atende a chamada de uma ferramenta
+//! dele. Hoje são três:
+//! - [`Orchestration`]: a tabela `TOOLS` do core, sem prefixo; a única fonte confiável.
+//! - [`CodeIndexSource`]: o MCP do code-index, sem prefixo (os agents já usam `search_code`...).
+//! - [`HttpServer`]: um servidor MCP HTTP do preset ([`av_core::McpServerRef`]), com prefixo
+//!   `<nome>__<ferramenta>`.
+//!
+//! Uma fonte nova (as ferramentas de um plugin, por exemplo) é mais uma implementação; o [`Toolbox`]
+//! junta as fontes da tarefa, aplica as regras abaixo e roteia a chamada, e o `mcp.rs` só itera.
+//!
+//! **Descrição, instruções e resultado de uma fonte de fora são conteúdo não confiável que vai para um
+//! agent.** Por isso, fora da orquestração:
+//! - nome final (já com prefixo) só `[A-Za-z0-9_-]{1,64}`; o que foge disso é descartado;
+//! - colisão de nomes: ganha quem veio antes (orquestração, code-index, servidores na ordem do preset);
+//! - descrição até [`MAX_DESCRIPTION`] caracteres, instruções até [`MAX_INSTRUCTIONS`], `inputSchema`
+//!   até [`MAX_SCHEMA_BYTES`] (acima, a ferramenta é descartada), até [`MAX_TOOLS_PER_SOURCE`]
+//!   ferramentas por fonte; só `name`, `title`, `description` e `inputSchema` passam;
+//! - `tools/call` só para nome que está no catálogo daquela tarefa;
+//! - resultado até [`MAX_RESULT_BYTES`] (acima, vira erro de ferramenta), repassado como veio;
+//! - fonte fora do ar ou lenta (mais de [`LIST_TIMEOUT`]) fica de fora do catálogo com um aviso no log,
+//!   e as outras seguem.
+//!
+//! O catálogo de cada servidor fica em cache ([`CatalogCache`]) por [`CATALOG_TTL`], com a sessão MCP;
+//! uma falha fica guardada por [`FAILURE_TTL`] para um servidor fora do ar não atrasar todo
+//! `tools/list`. Sessão encerrada pelo servidor ou token recusado apagam a entrada.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use av_core::{Manager, McpServerRef};
+use futures_util::future::BoxFuture;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::mcp_client::{Auth, Endpoint, ErrorKind, McpClient, McpError, Session};
+
+/// Ferramentas por fonte; as que passarem disso ficam de fora.
+pub(crate) const MAX_TOOLS_PER_SOURCE: usize = 64;
+/// Caracteres da descrição de uma ferramenta (o resto é cortado).
+pub(crate) const MAX_DESCRIPTION: usize = 4_000;
+/// Caracteres do título de uma ferramenta.
+const MAX_TITLE: usize = 100;
+/// Caracteres das instruções de uma fonte.
+pub(crate) const MAX_INSTRUCTIONS: usize = 8_000;
+/// Bytes do `inputSchema` (JSON); acima, a ferramenta é descartada.
+pub(crate) const MAX_SCHEMA_BYTES: usize = 32 * 1024;
+/// Bytes do resultado de `tools/call` (JSON); acima, vira erro de ferramenta.
+pub(crate) const MAX_RESULT_BYTES: usize = 512 * 1024;
+/// Validade do catálogo de um servidor.
+pub(crate) const CATALOG_TTL: Duration = Duration::from_secs(5 * 60);
+/// Por quanto tempo uma falha ao listar fica guardada.
+pub(crate) const FAILURE_TTL: Duration = Duration::from_secs(30);
+/// Tempo máximo para uma fonte responder o catálogo.
+pub(crate) const LIST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Tempo máximo de uma chamada de ferramenta.
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// O que uma fonte oferece: definições de ferramenta (com o nome original, sem prefixo) e instruções.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SourceCatalog {
+    pub tools: Vec<Value>,
+    pub instructions: Option<String>,
+}
+
+/// Uma origem de ferramentas para as tarefas.
+pub(crate) trait ToolSource: Send + Sync {
+    /// Para log e mensagens: `orchestration`, `code_index`, `mcp:<nome>`, `plugin:<id>`...
+    fn id(&self) -> String;
+    /// Prefixo dos nomes (`<prefixo>__<ferramenta>`); `None` mantém o nome original.
+    fn prefix(&self) -> Option<&str> {
+        None
+    }
+    /// Embutida no daemon: o catálogo passa sem os cortes de conteúdo não confiável.
+    fn trusted(&self) -> bool {
+        false
+    }
+    /// Ferramentas que a fonte oferece a esta tarefa.
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>>;
+    /// Chama a ferramenta `tool` (nome original, sem prefixo) e devolve o `result` do MCP
+    /// (`content`, `isError`...). `Err` é falha de transporte, que o agent recebe como erro de ferramenta.
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>>;
+}
+
+/// Resultado de ferramenta só com texto.
+pub(crate) fn text_result(text: String, is_error: bool) -> Value {
+    json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
+}
+
+/// `[A-Za-z0-9_-]{1,64}`.
+pub(crate) fn valid_tool_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn cut(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Uma ferramenta de fonte de fora, só com os campos conhecidos e dentro dos limites. `None`: descartada.
+fn sanitize(tool: &Value, name: &str) -> Option<Value> {
+    let schema = match tool.get("inputSchema") {
+        Some(Value::Object(schema)) => Value::Object(schema.clone()),
+        None | Some(Value::Null) => json!({ "type": "object" }),
+        Some(_) => return None,
+    };
+    if serde_json::to_vec(&schema).map_or(true, |bytes| bytes.len() > MAX_SCHEMA_BYTES) {
+        return None;
+    }
+    let mut out = Map::new();
+    out.insert("name".into(), Value::String(name.to_owned()));
+    if let Some(title) = tool["title"].as_str() {
+        out.insert("title".into(), Value::String(cut(title, MAX_TITLE)));
+    }
+    if let Some(description) = tool["description"].as_str() {
+        out.insert("description".into(), Value::String(cut(description, MAX_DESCRIPTION)));
+    }
+    out.insert("inputSchema".into(), schema);
+    Some(Value::Object(out))
+}
+
+/// As ferramentas de uma tarefa, já juntas: o que o `tools/list` devolve e para quem vai cada chamada.
+pub(crate) struct Toolbox {
+    sources: Vec<Box<dyn ToolSource>>,
+    pub tools: Vec<Value>,
+    pub instructions: Vec<String>,
+    /// Nome final → (fonte, nome original).
+    routes: HashMap<String, (usize, String)>,
+}
+
+impl Toolbox {
+    /// Pede o catálogo de todas as fontes em paralelo e aplica as regras do módulo.
+    pub(crate) async fn assemble(sources: Vec<Box<dyn ToolSource>>) -> Self {
+        let catalogs = futures_util::future::join_all(sources.iter().map(|source| async move {
+            match tokio::time::timeout(LIST_TIMEOUT, source.catalog()).await {
+                Ok(Ok(catalog)) => Some(catalog),
+                Ok(Err(e)) => {
+                    tracing::warn!(source = %source.id(), "ferramentas indisponíveis: {e}");
+                    None
+                }
+                Err(_) => {
+                    tracing::warn!(source = %source.id(), "ferramentas indisponíveis: não respondeu a tempo");
+                    None
+                }
+            }
+        }))
+        .await;
+        let mut tools = Vec::new();
+        let mut instructions = Vec::new();
+        let mut routes = HashMap::new();
+        for (index, (source, catalog)) in sources.iter().zip(catalogs).enumerate() {
+            let Some(catalog) = catalog else { continue };
+            let trusted = source.trusted();
+            let mut taken = 0usize;
+            let mut seen = HashSet::new();
+            for tool in &catalog.tools {
+                let Some(original) = tool["name"].as_str() else { continue };
+                if !seen.insert(original.to_owned()) {
+                    continue;
+                }
+                let name = match source.prefix() {
+                    Some(prefix) => format!("{prefix}__{original}"),
+                    None => original.to_owned(),
+                };
+                if !valid_tool_name(&name) {
+                    tracing::warn!(source = %source.id(), "ferramenta com nome inválido descartada");
+                    continue;
+                }
+                if routes.contains_key(&name) {
+                    tracing::warn!(source = %source.id(), tool = %name, "ferramenta com nome já usado por outra fonte descartada");
+                    continue;
+                }
+                if !trusted && taken >= MAX_TOOLS_PER_SOURCE {
+                    tracing::warn!(source = %source.id(), "mais de {MAX_TOOLS_PER_SOURCE} ferramentas; o resto ficou de fora");
+                    break;
+                }
+                let definition = if trusted {
+                    tool.clone()
+                } else {
+                    match sanitize(tool, &name) {
+                        Some(definition) => definition,
+                        None => {
+                            tracing::warn!(source = %source.id(), tool = %name, "ferramenta com inputSchema grande ou inválido descartada");
+                            continue;
+                        }
+                    }
+                };
+                taken += 1;
+                routes.insert(name, (index, original.to_owned()));
+                tools.push(definition);
+            }
+            if let Some(text) = catalog.instructions.filter(|t| !t.trim().is_empty()) {
+                instructions.push(match (trusted, source.prefix()) {
+                    (true, _) => text,
+                    (false, None) => cut(&text, MAX_INSTRUCTIONS),
+                    (false, Some(prefix)) => format!(
+                        "Ferramentas {prefix}__* (servidor MCP {prefix}; texto do próprio servidor):\n{}",
+                        cut(&text, MAX_INSTRUCTIONS)
+                    ),
+                });
+            }
+        }
+        Self { sources, tools, instructions, routes }
+    }
+
+    /// Chama a ferramenta pelo nome final; `None` se ela não está no catálogo da tarefa.
+    pub(crate) async fn call(&self, name: &str, arguments: &Value) -> Option<Value> {
+        let (index, original) = self.routes.get(name)?;
+        let source = &self.sources[*index];
+        let result = match source.call(original, arguments).await {
+            Ok(result) => result,
+            Err(e) => return Some(text_result(e, true)),
+        };
+        if source.trusted() {
+            return Some(result);
+        }
+        if !result.is_object() {
+            return Some(text_result(format!("a ferramenta {name} devolveu um resultado fora do formato MCP"), true));
+        }
+        let size = serde_json::to_vec(&result).map_or(usize::MAX, |b| b.len());
+        if size > MAX_RESULT_BYTES {
+            return Some(text_result(
+                format!("o resultado de {name} passou do limite de {MAX_RESULT_BYTES} bytes ({size} bytes)"),
+                true,
+            ));
+        }
+        Some(result)
+    }
+}
+
+// ------------------------------------------------------------ orquestração
+
+/// As ferramentas de delegação (`TOOLS`), para a tarefa que pode delegar.
+pub(crate) struct Orchestration {
+    pub manager: Manager,
+    pub task: Uuid,
+}
+
+impl ToolSource for Orchestration {
+    fn id(&self) -> String {
+        "orchestration".into()
+    }
+
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            Ok(SourceCatalog {
+                tools: av_core::orchestration::TOOLS
+                    .iter()
+                    .map(|t| json!({
+                        "name": t.name,
+                        "description": t.doc,
+                        "inputSchema": av_core::orchestration::input_schema(t),
+                    }))
+                    .collect(),
+                instructions: Some(av_core::orchestration::INSTRUCTIONS.to_owned()),
+            })
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            let outcome = av_core::orchestration::call(&self.manager, self.task, tool, arguments).await;
+            let is_error = outcome.is_err();
+            Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
+        })
+    }
+}
+
+// --------------------------------------------------------------- code-index
+
+/// As ferramentas do MCP do code-index, sem prefixo.
+pub(crate) struct CodeIndexSource {
+    pub service: Arc<crate::code_index::CodeIndex>,
+    pub target: crate::code_index::Target,
+}
+
+impl ToolSource for CodeIndexSource {
+    fn id(&self) -> String {
+        "code_index".into()
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            let catalog = self.service.catalog(&self.target).await.map_err(|e| e.to_string())?;
+            Ok(SourceCatalog { tools: catalog.tools, instructions: catalog.instructions })
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move { self.service.call_tool(&self.target, tool, arguments).await.map_err(|e| e.to_string()) })
+    }
+}
+
+// ------------------------------------------------- servidor HTTP do preset
+
+/// Catálogo e sessão de um servidor MCP, guardados por chave (URL + credencial).
+#[derive(Default)]
+pub(crate) struct CatalogCache {
+    entries: Mutex<HashMap<String, Entry>>,
+}
+
+#[derive(Clone)]
+enum Entry {
+    Ready { at: Instant, session: Session, catalog: SourceCatalog },
+    Failed { at: Instant, message: String },
+}
+
+impl CatalogCache {
+    fn get(&self, key: &str) -> Option<Result<(Session, SourceCatalog), String>> {
+        let entries = self.entries.lock().unwrap();
+        match entries.get(key)? {
+            Entry::Ready { at, session, catalog } if at.elapsed() < CATALOG_TTL => Some(Ok((session.clone(), catalog.clone()))),
+            Entry::Failed { at, message } if at.elapsed() < FAILURE_TTL => Some(Err(message.clone())),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn invalidate(&self, key: &str) {
+        self.entries.lock().unwrap().remove(key);
+    }
+
+    pub(crate) fn clear(&self) {
+        self.entries.lock().unwrap().clear();
+    }
+
+    /// Catálogo do servidor (cache ou `initialize` + `tools/list`).
+    pub(crate) async fn catalog(
+        &self,
+        client: &McpClient,
+        key: &str,
+        endpoint: &Endpoint,
+    ) -> Result<(Session, SourceCatalog), McpError> {
+        if let Some(cached) = self.get(key) {
+            return cached.map_err(|message| McpError { kind: ErrorKind::Transport, status: None, message });
+        }
+        let fetched = async {
+            let session = client.initialize(endpoint, LIST_TIMEOUT).await?;
+            let listed = client.request(endpoint, &session, "tools/list", json!({}), LIST_TIMEOUT).await?;
+            let tools = listed["tools"].as_array().cloned().unwrap_or_default();
+            let catalog = SourceCatalog { tools, instructions: session.instructions.clone() };
+            Ok::<_, McpError>((session, catalog))
+        }
+        .await;
+        let entry = match &fetched {
+            Ok((session, catalog)) => Entry::Ready { at: Instant::now(), session: session.clone(), catalog: catalog.clone() },
+            // Sem a variável do token não houve pedido: não guarda, para valer assim que ela existir.
+            Err(e) if e.kind == ErrorKind::MissingToken => return fetched,
+            Err(e) => Entry::Failed { at: Instant::now(), message: e.message.clone() },
+        };
+        self.entries.lock().unwrap().insert(key.to_owned(), entry);
+        fetched
+    }
+
+    /// `tools/call` na sessão guardada; se o servidor a encerrou, abre outra e tenta uma vez mais.
+    pub(crate) async fn call(
+        &self,
+        client: &McpClient,
+        key: &str,
+        endpoint: &Endpoint,
+        tool: &str,
+        arguments: &Value,
+    ) -> Result<Value, McpError> {
+        let params = json!({ "name": tool, "arguments": arguments });
+        for attempt in 0..2 {
+            let (session, _) = self.catalog(client, key, endpoint).await?;
+            match client.request(endpoint, &session, "tools/call", params.clone(), CALL_TIMEOUT).await {
+                Err(e) if e.kind == ErrorKind::SessionExpired && attempt == 0 => self.invalidate(key),
+                Err(e) => {
+                    if matches!(e.status, Some(401 | 403)) {
+                        self.invalidate(key);
+                    }
+                    return Err(e);
+                }
+                Ok(result) => return Ok(result),
+            }
+        }
+        unreachable!("a segunda tentativa sempre retorna")
+    }
+}
+
+/// Cliente e cache dos servidores MCP dos presets. Fica no `AppState`.
+#[derive(Default)]
+pub(crate) struct McpServers {
+    pub client: McpClient,
+    pub cache: CatalogCache,
+}
+
+/// Um servidor MCP HTTP do preset da tarefa.
+pub(crate) struct HttpServer {
+    registry: Arc<McpServers>,
+    server: McpServerRef,
+    endpoint: Endpoint,
+    key: String,
+}
+
+impl HttpServer {
+    /// `None` se a URL não passa mais na regra (banco editado à mão).
+    pub(crate) fn new(registry: Arc<McpServers>, server: McpServerRef) -> Option<Self> {
+        let url = av_core::mcp_server_url(&server.url).ok()?;
+        let auth = server.token_env.clone().map_or(Auth::None, Auth::Env);
+        let key = format!("{url}\n{}", server.token_env.as_deref().unwrap_or_default());
+        let endpoint = Endpoint { url, auth, label: format!("o servidor MCP {}", server.name) };
+        Some(Self { registry, server, endpoint, key })
+    }
+}
+
+impl ToolSource for HttpServer {
+    fn id(&self) -> String {
+        format!("mcp:{}", self.server.name)
+    }
+
+    fn prefix(&self) -> Option<&str> {
+        Some(&self.server.name)
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            let r = &self.registry;
+            r.cache.catalog(&r.client, &self.key, &self.endpoint).await.map(|(_, c)| c).map_err(|e| e.message)
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            let r = &self.registry;
+            r.cache.call(&r.client, &self.key, &self.endpoint, tool, arguments).await.map_err(|e| e.message)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mcp_client::{Mode, env_with, fake_server};
+
+    /// Fonte em memória, para as regras do [`Toolbox`].
+    struct Fixed {
+        id: &'static str,
+        prefix: Option<&'static str>,
+        tools: Value,
+        result: Value,
+    }
+
+    impl ToolSource for Fixed {
+        fn id(&self) -> String {
+            self.id.into()
+        }
+        fn prefix(&self) -> Option<&str> {
+            self.prefix
+        }
+        fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+            let tools = self.tools.as_array().cloned().unwrap_or_default();
+            Box::pin(async move { Ok(SourceCatalog { tools, instructions: Some("x".repeat(MAX_INSTRUCTIONS + 10)) }) })
+        }
+        fn call<'a>(&'a self, tool: &'a str, _: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+            let mut result = self.result.clone();
+            result["tool"] = json!(tool);
+            Box::pin(async move { Ok(result) })
+        }
+    }
+
+    fn fixed(id: &'static str, prefix: Option<&'static str>, tools: Value) -> Box<dyn ToolSource> {
+        Box::new(Fixed { id, prefix, tools, result: json!({ "content": [] }) })
+    }
+
+    fn names(toolbox: &Toolbox) -> Vec<&str> {
+        toolbox.tools.iter().map(|t| t["name"].as_str().unwrap()).collect()
+    }
+
+    #[tokio::test]
+    async fn junta_as_fontes_com_prefixo_e_aplica_as_regras() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let huge = json!({ "type": "object", "description": "x".repeat(MAX_SCHEMA_BYTES) });
+        let toolbox = Toolbox::assemble(vec![
+            Box::new(Orchestration { manager, task: Uuid::new_v4() }),
+            // Sem prefixo e com o nome de uma ferramenta de orquestração: perde.
+            fixed("code_index", None, json!([{ "name": "delegate" }, { "name": "search_code", "description": "d".repeat(MAX_DESCRIPTION + 5), "annotations": { "readOnlyHint": true } }])),
+            fixed("mcp:jira", Some("jira"), json!([
+                { "name": "buscar", "inputSchema": { "type": "object" } },
+                { "name": "com espaço" },
+                { "name": "x".repeat(60) },
+                { "name": "gigante", "inputSchema": huge },
+                { "name": "schema_texto", "inputSchema": "nada" },
+            ])),
+            // Mesmo prefixo de outro servidor: as que repetem nome perdem.
+            fixed("mcp:jira-2", Some("jira"), json!([{ "name": "buscar" }, { "name": "criar" }])),
+        ])
+        .await;
+        let names = names(&toolbox);
+        assert_eq!(names.iter().filter(|n| **n == "delegate").count(), 1);
+        assert!(names.contains(&"search_code") && names.contains(&"jira__buscar") && names.contains(&"jira__criar"));
+        for gone in ["jira__com espaço", "jira__gigante", "jira__schema_texto"] {
+            assert!(!names.contains(&gone), "{gone}");
+        }
+        assert!(!names.iter().any(|n| n.starts_with("jira__xxx")), "nome acima de 64 caracteres");
+        let search = toolbox.tools.iter().find(|t| t["name"] == "search_code").unwrap();
+        assert_eq!(search["description"].as_str().unwrap().chars().count(), MAX_DESCRIPTION);
+        assert!(search.get("annotations").is_none(), "só campos conhecidos");
+        assert_eq!(search["inputSchema"]["type"], "object");
+        assert_eq!(toolbox.instructions.len(), 4);
+        assert!(toolbox.instructions[3].starts_with("Ferramentas jira__*"));
+        assert!(toolbox.instructions[2].chars().count() < MAX_INSTRUCTIONS + 200);
+
+        // A chamada vai para a fonte certa com o nome original; fora do catálogo, `None`.
+        assert_eq!(toolbox.call("jira__criar", &json!({})).await.unwrap()["tool"], "criar");
+        assert!(toolbox.call("jira__gigante", &json!({})).await.is_none());
+        assert!(toolbox.call("qualquer", &json!({})).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn limita_ferramentas_e_resultado_de_fonte_de_fora() {
+        let many: Vec<Value> = (0..MAX_TOOLS_PER_SOURCE + 5).map(|i| json!({ "name": format!("t{i}") })).collect();
+        let big = json!({ "content": [{ "type": "text", "text": "x".repeat(MAX_RESULT_BYTES) }] });
+        let toolbox = Toolbox::assemble(vec![Box::new(Fixed { id: "mcp:a", prefix: Some("a"), tools: json!(many), result: big })]).await;
+        assert_eq!(toolbox.tools.len(), MAX_TOOLS_PER_SOURCE);
+        let result = toolbox.call("a__t0", &json!({})).await.unwrap();
+        assert_eq!(result["isError"], true);
+        assert!(result["content"][0]["text"].as_str().unwrap().contains("passou do limite"));
+    }
+
+    fn server(name: &str, url: &str, token_env: Option<&str>) -> McpServerRef {
+        McpServerRef { name: name.into(), url: url.into(), token_env: token_env.map(str::to_owned) }
+    }
+
+    #[tokio::test]
+    async fn servidor_fora_do_ar_nao_derruba_os_outros() {
+        let (url, seen) = fake_server(Mode::Sse, Some("abc"), json!([{ "name": "ler", "description": "lê" }])).await;
+        // Uma porta fechada: nada escuta ali.
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let down = format!("http://{}/mcp", closed.local_addr().unwrap());
+        drop(closed);
+        let registry = Arc::new(McpServers { client: McpClient::with_env(env_with(&[("DOCS_TOKEN", "abc")])), cache: CatalogCache::default() });
+        let sources = |servers: Vec<McpServerRef>| -> Vec<Box<dyn ToolSource>> {
+            servers
+                .into_iter()
+                .filter_map(|s| HttpServer::new(registry.clone(), s))
+                .map(|s| Box::new(s) as Box<dyn ToolSource>)
+                .collect()
+        };
+        let toolbox = Toolbox::assemble(sources(vec![
+            server("fora", &down, None),
+            server("docs", &url, Some("DOCS_TOKEN")),
+            server("sem-token", &url, Some("NAO_EXISTE")),
+        ]))
+        .await;
+        assert_eq!(names(&toolbox), ["docs__ler"]);
+        let result = toolbox.call("docs__ler", &json!({ "p": 1 })).await.unwrap();
+        assert_eq!(result["content"][0]["text"], "eco {\"p\":1}");
+        // A variável que falta não gerou pedido: só os do `docs`.
+        let calls = seen.lock().unwrap().len();
+        assert_eq!(calls, 4, "initialize, initialized, tools/list e tools/call");
+
+        // O catálogo fica em cache: montar de novo não pede ao servidor.
+        let again = Toolbox::assemble(sources(vec![server("docs", &url, Some("DOCS_TOKEN"))])).await;
+        assert_eq!(names(&again), ["docs__ler"]);
+        assert_eq!(seen.lock().unwrap().len(), calls);
+    }
+}
