@@ -29,7 +29,8 @@ import { basename } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
 import { ChatView } from "./ChatView";
-import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import { projectOf } from "@/lib/usage";
 import type { TurnOptions } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { TerminalScreen } from "./TerminalView";
@@ -323,6 +324,8 @@ function NewChat({ tabId }: { tabId: string }) {
   const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];
   const keys = useHistoryKeys(history, prompt, setPrompt);
   const folder = folders.find((f) => f.path === chosen) ?? folders[0];
+  const projects = useProjects().data ?? [];
+  const mention = useFileMention(folder ? projectOf(folder.path, projects)?.id : undefined, prompt, setPrompt);
   const agentOk = agents.some((a) => a.kind === agent);
   const canSend = !!folder && agentOk && prompt.trim() !== "" && !submit.isPending && !draft.uploading;
 
@@ -365,7 +368,12 @@ function NewChat({ tabId }: { tabId: string }) {
           autoResize
           submitShortcut="enter"
           value={prompt}
-          onValueChange={keys.onChange}
+          ref={mention.ref}
+          onValueChange={(value) => {
+            mention.detect(value);
+            keys.onChange(value);
+          }}
+          onBlur={mention.onBlur}
           onKeyDown={keys.onKeyDown}
           onPaste={draft.onPaste}
           placeholder={t("panel.chatPlaceholder")}
@@ -424,7 +432,8 @@ function NewChat({ tabId }: { tabId: string }) {
             ))}
           </SelectContent>
         </Select>
-        <AttachButton draft={draft} className="ms-auto" />
+        <span className="ms-auto">{mention.picker}</span>
+        <AttachButton draft={draft} />
         <TurnOptionsButton
           agent={agentOk ? agent : null}
           base={{ autonomy, model: null, effort: null }}

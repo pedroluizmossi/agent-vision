@@ -3520,9 +3520,13 @@ async fn mensagem_com_anexo_autonomia_e_modelo() {
     wait_terminal(&mgr, task.id).await;
 
     // Só imagem, e o nome do arquivo é do daemon.
-    assert!(mgr.save_attachment(task.id, "text/plain", b"oi").is_err());
-    let png = mgr.save_attachment(task.id, "image/png", b"\x89PNG").unwrap();
-    assert!(png.path.starts_with(&dir.path().display().to_string()) && png.name.ends_with(".png"));
+    // Binário que não é imagem nem PDF fica de fora; o nome do cliente vira parte do nome guardado.
+    assert!(mgr.save_attachment(task.id, Some("app.zip"), "application/zip", b"PK\x03\x04\x00").is_err());
+    assert!(mgr.save_attachment(task.id, Some("falso.pdf"), "application/pdf", b"nao e pdf").is_err());
+    let png = mgr.save_attachment(task.id, Some("../../tela.png"), "image/png", b"\x89PNG").unwrap();
+    assert!(png.path.starts_with(&dir.path().display().to_string()) && png.name.ends_with("-tela.png"));
+    let log = mgr.save_attachment(task.id, Some("erro do build.log"), "", b"falhou").unwrap();
+    assert!(log.name.ends_with("-erro-do-build.log") && log.mime.starts_with("text/plain"));
     assert!(mgr.resolve_attachments(task.id, &["../../etc/passwd".into()]).is_err());
     let resolved = mgr.resolve_attachments(task.id, std::slice::from_ref(&png.name)).unwrap();
 
@@ -3570,7 +3574,7 @@ async fn imagem_na_primeira_mensagem_passa_para_a_pasta_da_tarefa() {
     let mgr = manager(eco_lento("0"));
     let dir = tempfile::tempdir().unwrap();
     mgr.set_attachments_dir(dir.path().to_path_buf());
-    let png = mgr.save_pending_attachment("image/png", b"\x89PNG").unwrap();
+    let png = mgr.save_pending_attachment(Some("tela.png"), "image/png", b"\x89PNG").unwrap();
     assert!(png.path.contains("/pending/"));
 
     // Nome que não existe (ou fora da regra) recusa o envio inteiro.

@@ -2293,8 +2293,14 @@ JSON
         let task = manager.submit(spec).unwrap();
         let uri = format!("/api/tasks/{}/attachments", task.id);
 
-        // Só imagem; o nome vem do daemon e o arquivo volta pelo GET.
-        let (status, _, _) = call_bytes(&app, &uri, "text/plain", b"oi", TEST_TOKEN).await;
+        // Imagem, PDF ou texto; binário fica de fora. O nome vem do daemon e o arquivo volta pelo GET.
+        let (status, _, _) = call_bytes(&app, &uri, "application/zip", b"PK\x03\x04\x00", TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, body, _) = call_bytes(&app, &format!("{uri}?name=build.log"), "", b"falhou", TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let log: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(log["name"].as_str().unwrap().ends_with("-build.log"), "{log}");
+        let (status, _, _) = call_bytes(&app, &uri, "text/plain", b"\x00\xff", TEST_TOKEN).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let (status, body, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG", TEST_TOKEN).await;
         assert_eq!(status, StatusCode::CREATED);

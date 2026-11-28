@@ -83,7 +83,7 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `type` | Campos | O que é |
 | ------ | ------ | ------- |
 | `status` | `status` | Mudança de status da tarefa. |
-| `user_message` | `text`, `attachments?` | Instrução enviada ao agent: a inicial ou uma continuação. `attachments` lista as imagens anexadas `{name, path, mime}`. |
+| `user_message` | `text`, `attachments?` | Instrução enviada ao agent: a inicial ou uma continuação. `attachments` lista os arquivos anexados `{name, path, mime}`. |
 | `session_started` | `session_id`, `model?` | A CLI abriu (ou retomou) a sessão. |
 | `message` | `text` | Texto do agent. |
 | `thinking` | `text` | Raciocínio. |

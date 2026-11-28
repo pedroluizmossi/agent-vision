@@ -679,11 +679,18 @@ async fn unqueue_message(State(s): State<AppState>, Path((id, item)): Path<(Uuid
     respond(s.manager.unqueue_message(id, item))
 }
 
-/// Guarda uma imagem para anexar a uma mensagem: o corpo é o arquivo, o tipo vem do `Content-Type`.
-/// Devolve o anexo; a mensagem cita o `name`.
+/// `?name=`: o nome do arquivo no cliente, que vira parte do nome guardado (limpo pelo daemon).
+#[derive(Deserialize)]
+struct AttachmentQuery {
+    name: Option<String>,
+}
+
+/// Guarda um arquivo para anexar a uma mensagem (imagem, PDF ou texto): o corpo é o arquivo; o tipo sai
+/// da extensão e do conteúdo. Devolve o anexo; a mensagem cita o `name` devolvido.
 async fn upload_attachment(
     State(s): State<AppState>,
     Path(id): Path<Uuid>,
+    Query(q): Query<AttachmentQuery>,
     headers: axum::http::HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
@@ -692,16 +699,17 @@ async fn upload_attachment(
         .and_then(|v| v.to_str().ok())
         .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
         .unwrap_or_default();
-    match blocking(&s.manager, move |m| m.save_attachment(id, &mime, &body)).await {
+    match blocking(&s.manager, move |m| m.save_attachment(id, q.name.as_deref(), &mime, &body)).await {
         Ok(attachment) => (StatusCode::CREATED, Json(attachment)).into_response(),
         Err(e) => manager_error(e),
     }
 }
 
-/// Guarda uma imagem para a primeira mensagem de uma tarefa ainda não enviada: o `POST /api/tasks`
+/// Guarda um arquivo para a primeira mensagem de uma tarefa ainda não enviada: o `POST /api/tasks`
 /// cita o `name` em `attachments`. O que não for usado some em 24 horas.
 async fn upload_pending_attachment(
     State(s): State<AppState>,
+    Query(q): Query<AttachmentQuery>,
     headers: axum::http::HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
@@ -710,7 +718,7 @@ async fn upload_pending_attachment(
         .and_then(|v| v.to_str().ok())
         .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
         .unwrap_or_default();
-    match blocking(&s.manager, move |m| m.save_pending_attachment(&mime, &body)).await {
+    match blocking(&s.manager, move |m| m.save_pending_attachment(q.name.as_deref(), &mime, &body)).await {
         Ok(attachment) => (StatusCode::CREATED, Json(attachment)).into_response(),
         Err(e) => manager_error(e),
     }
@@ -725,7 +733,16 @@ async fn get_attachment(State(s): State<AppState>, Path((id, name)): Path<(Uuid,
     })
     .await;
     match read {
-        Ok((bytes, mime)) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=86400")], bytes).into_response(),
+        // Texto sai como texto puro e `nosniff` impede o navegador de tratá-lo como HTML ou script.
+        Ok((bytes, mime)) => (
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "private, max-age=86400"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        )
+            .into_response(),
         Err(e) => manager_error(e),
     }
 }

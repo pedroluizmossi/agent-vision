@@ -225,7 +225,7 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
 - **Anexos das mensagens:** pasta `attachments` ao lado do banco, uma subpasta por tarefa, com as
-  imagens anexadas à conversa (nome gerado pelo daemon). As da primeira mensagem esperam o envio em
+  arquivos anexados à conversa (imagens, PDF e texto; nome `<32 hex>-<nome limpo>`, gerado pelo daemon). As da primeira mensagem esperam o envio em
   `attachments/pending` (as que ninguém usa somem em 24 horas). Apagar a tarefa apaga a subpasta
   ([API REST](../referencia/api-rest.md)).
 - **Skills:** pasta `skills` ao lado do banco, ou `AV_SKILLS_DIR`, uma subpasta por skill com o

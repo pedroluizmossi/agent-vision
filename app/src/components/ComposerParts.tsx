@@ -1,19 +1,22 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { ImagePlusIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { FileTextIcon, PaperclipIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import type { AgentKind, Attachment, Autonomy } from "@/api";
-import { attachableFiles, useObjectUrl } from "@/lib/attachments";
+import { attachableFiles, isImage, useObjectUrl } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
 import { useModels } from "@/lib/daemon";
+import { insertReference, typedMention } from "@/lib/file-match";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
+import { FileReferencePicker } from "./FileReferencePicker";
 
 /**
  * Peças do campo de mensagem, usadas na conversa (`Composer`) e nas primeiras mensagens (novo chat e
- * bot de ajuda): imagens anexadas, histórico com ↑/↓ e as opções de autonomia, modelo e esforço.
+ * bot de ajuda): arquivos anexados, `@` dos arquivos do projeto, histórico com ↑/↓ e as opções de
+ * autonomia, modelo e esforço.
  */
 
 const AUTONOMIES: Autonomy[] = ["read_only", "edit", "full"];
@@ -26,7 +29,7 @@ export interface PendingAttachment {
 }
 
 /**
- * Imagens do campo. `upload` guarda cada arquivo no daemon assim que ele entra (na tarefa, ou como
+ * Arquivos do campo (imagem, PDF, texto). `upload` guarda cada arquivo no daemon assim que ele entra (na tarefa, ou como
  * pendente antes de a tarefa existir); o envio só libera quando todos estiverem guardados.
  */
 export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, disabled = false) {
@@ -85,7 +88,7 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
 
 export type AttachmentDraft = ReturnType<typeof useAttachmentDraft>;
 
-/** As imagens do campo, com o botão de tirar cada uma. */
+/** Os arquivos do campo, com o botão de tirar cada um. */
 export function AttachmentStrip({ draft }: { draft: AttachmentDraft }) {
   const { t } = useTranslation();
   if (!draft.pending.length) return null;
@@ -98,11 +101,26 @@ export function AttachmentStrip({ draft }: { draft: AttachmentDraft }) {
 
 function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: () => void }) {
   const { t } = useTranslation();
-  const url = useObjectUrl(item.file);
+  const image = isImage(item.file.type);
+  const url = useObjectUrl(image ? item.file : null);
   const name = item.file.name || t("task.composer.attachmentAlt");
   return (
-    <li className={cx("border-line relative size-16 overflow-hidden rounded-md border", !item.saved && "opacity-60")}>
-      {url && <img src={url} alt={name} className="size-full object-cover" />}
+    <li
+      className={cx(
+        "border-line relative overflow-hidden rounded-md border",
+        image ? "size-16" : "flex h-16 max-w-56 items-center gap-2 px-3 pe-7",
+        !item.saved && "opacity-60",
+      )}
+      title={name}
+    >
+      {image ? (
+        url && <img src={url} alt={name} className="size-full object-cover" />
+      ) : (
+        <>
+          <FileTextIcon aria-hidden className="text-muted-fg size-5 shrink-0" />
+          <span className="min-w-0 truncate text-xs">{name}</span>
+        </>
+      )}
       {!item.saved && <span className="sr-only">{t("task.composer.uploading")}</span>}
       <button
         type="button"
@@ -116,7 +134,7 @@ function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: (
   );
 }
 
-/** Botão **Anexar imagem**, com o seletor de arquivos escondido. */
+/** Botão **Anexar arquivo**, com o seletor de arquivos escondido. */
 export function AttachButton({ draft, className }: { draft: AttachmentDraft; className?: string }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
@@ -125,7 +143,6 @@ export function AttachButton({ draft, className }: { draft: AttachmentDraft; cla
       <input
         ref={input}
         type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp"
         multiple
         hidden
         onChange={(e) => {
@@ -140,7 +157,7 @@ export function AttachButton({ draft, className }: { draft: AttachmentDraft; cla
         className={className}
         onClick={() => input.current?.click()}
       >
-        <ImagePlusIcon aria-hidden />
+        <PaperclipIcon aria-hidden />
       </Button>
     </>
   );
@@ -284,4 +301,55 @@ function OptionSelect({ label, value, items, onChange, disabled }: {
       </Select>
     </Field>
   );
+}
+
+/**
+ * `@arquivo` do projeto, como no Delegar: o seletor abre pelo botão ou ao digitar `@` e põe `@caminho`
+ * no texto. Sem projeto (pasta fora dos cadastrados), o botão fica desligado. `field` é o `ref` do campo
+ * (junto com o de quem usa o campo, se houver); `detect` vai no `onValueChange`, antes de trocar o texto.
+ */
+export function useFileMention(projectId: string | undefined, text: string, setText: (text: string) => void, outer?: Ref<HTMLTextAreaElement>) {
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  const [open, setOpen] = useState(false);
+  // Posição do `@` digitado; `null` quando o seletor abriu pelo botão (insere no cursor).
+  const [mention, setMention] = useState<number | null>(null);
+  const caret = useRef(0);
+  return {
+    ref: (el: HTMLTextAreaElement | null) => {
+      field.current = el;
+      if (typeof outer === "function") outer(el);
+      else if (outer) (outer as { current: HTMLTextAreaElement | null }).current = el;
+    },
+    detect: (value: string) => {
+      const at = projectId ? typedMention(text, value) : null;
+      if (at != null) {
+        setMention(at);
+        setOpen(true);
+      }
+    },
+    // Guarda o cursor ao sair do campo: o botão insere ali.
+    onBlur: (e: FocusEvent<HTMLTextAreaElement>) => {
+      caret.current = e.currentTarget.selectionStart;
+    },
+    picker: (
+      <FileReferencePicker
+        projectId={projectId}
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setMention(null);
+        }}
+        onPick={(path) => {
+          const result = insertReference(text, path, mention != null ? { mention } : { caret: caret.current });
+          setText(result.text);
+          setMention(null);
+          setOpen(false);
+          requestAnimationFrame(() => {
+            field.current?.focus();
+            field.current?.setSelectionRange(result.caret, result.caret);
+          });
+        }}
+      />
+    ),
+  };
 }

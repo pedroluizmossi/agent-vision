@@ -5,15 +5,17 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { api, isTerminal, type Attachment, type Task } from "@/api";
-import { useUnqueueMessage } from "@/lib/daemon";
+import { useProjects, useUnqueueMessage } from "@/lib/daemon";
+import { projectOf } from "@/lib/usage";
 import { changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
-import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 
 /**
  * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
  * quando o turno acabar; parada, vai na hora, com as opções do turno (autonomia, modelo e esforço). O
  * texto só sai do campo quando o envio dá certo. ↑ e ↓ com o campo vazio (ou mostrando o histórico)
- * percorrem os pedidos anteriores. Imagens entram por colar, arrastar ou pelo botão.
+ * percorrem os pedidos anteriores. Arquivos (imagem, PDF, texto) entram por colar, arrastar ou pelo
+ * botão; `@` (ou o botão **Arquivo**) cita um arquivo do projeto.
  */
 export function Composer({
   task,
@@ -40,6 +42,8 @@ export function Composer({
   const blocked = closed || !canContinue;
   const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked);
   const keys = useHistoryKeys(history, text, setText);
+  const project = projectOf(task.cwd, useProjects().data ?? []);
+  const mention = useFileMention(project?.id, text, setText, inputRef);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useState<TurnOptions>({});
@@ -115,11 +119,15 @@ export function Composer({
           <Field className="flex-1" invalid={shownError != null}>
             <FieldLabel className="sr-only">{t("task.composer.label")}</FieldLabel>
             <Textarea
-              ref={inputRef}
+              ref={mention.ref}
               autoResize
               submitShortcut="enter"
               value={text}
-              onValueChange={keys.onChange}
+              onValueChange={(value) => {
+                mention.detect(value);
+                keys.onChange(value);
+              }}
+              onBlur={mention.onBlur}
               onKeyDown={keys.onKeyDown}
               onPaste={draft.onPaste}
               disabled={blocked}
@@ -128,6 +136,7 @@ export function Composer({
             />
             {shownError && <FieldError match>{shownError}</FieldError>}
           </Field>
+          {!blocked && mention.picker}
           <AttachButton draft={draft} />
           {!running && !blocked && (
             <TurnOptionsButton agent={task.agent} base={task} options={options} setOptions={setOptions} />

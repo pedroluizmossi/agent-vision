@@ -12,7 +12,7 @@ outros agents. A escolha fica em `av.taskView`.
 
 - **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
   Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada
-  resposta tem o horário e **Copiar resposta**; as imagens anexadas aparecem no pedido.
+  resposta tem o horário e **Copiar resposta**; os arquivos anexados aparecem no pedido.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
   com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa
@@ -27,8 +27,12 @@ outros agents. A escolha fica em `av.taskView`.
   turno acaba bem, uma por turno, na ordem. A fila aparece acima do campo, com o **X** para tirar uma
   mensagem. Se o turno falhar ou for cancelado, a fila para até você mandar outra mensagem (ou tirar as
   da fila). A fila é do daemon: fechar o app não a perde.
-- **Anexar imagem** (ou colar, ou arrastar para o campo): PNG, JPEG, GIF ou WebP, até 10 MB. O Codex
-  recebe a imagem direto; o Claude Code e o Oh My Pi recebem o caminho e leem o arquivo.
+- **Anexar arquivo** (ou colar, ou arrastar para o campo): imagem (PNG, JPEG, GIF, WebP), PDF ou texto
+  (código, logs, CSV, JSON...), até 10 MB. O Codex recebe as imagens direto; o resto, e tudo no Claude
+  Code e no Oh My Pi, vai pelo caminho e a CLI lê o arquivo. Imagens aparecem em miniatura; os outros,
+  como cartão com o nome.
+- **@** (ou o botão **Arquivo**) cita um arquivo do projeto, como no Delegar: escolha na lista e o campo
+  ganha `@caminho`.
 - **Opções do turno** (com o agent parado): muda a **autonomia**, o **modelo** e o **esforço** da próxima
   mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o modelo escolhido, como no
   Delegar. Numa subtarefa, a autonomia não passa da de quem a delegou.

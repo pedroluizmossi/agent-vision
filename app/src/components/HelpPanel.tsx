@@ -14,7 +14,7 @@ import { keys as queryKeys, useChats, useProjects, useSubmitTask, useTask } from
 import { changedOptions, type TurnOptions } from "@/lib/task-chat";
 import { projectOf } from "@/lib/usage";
 import { ChatView } from "./ChatView";
-import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -169,6 +169,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
   const history = [...new Set((useChats().data ?? []).map((chat) => chat.prompt.trim()).filter(Boolean))];
   const historyKeys = useHistoryKeys(history, question, setQuestion);
+  const mention = useFileMention(project?.id, question, setQuestion);
   // O preset do assistente só é buscado (e criado, na primeira vez) quando o usuário abre as opções.
   const [wantAssistant, setWantAssistant] = useState(false);
   const assistant = useQuery({ queryKey: ["code-index-assistant"], queryFn: api.codeIndexAssistant, enabled: wantAssistant, staleTime: 60_000 }).data;
@@ -249,7 +250,12 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
             autoResize
             submitShortcut="enter"
             value={question}
-            onValueChange={historyKeys.onChange}
+            ref={mention.ref}
+            onValueChange={(value) => {
+              mention.detect(value);
+              historyKeys.onChange(value);
+            }}
+            onBlur={mention.onBlur}
             onKeyDown={historyKeys.onKeyDown}
             onPaste={draft.onPaste}
             placeholder={t("help.placeholder")}
@@ -271,6 +277,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
               {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
             </SelectContent>
           </Select>
+          {mention.picker}
           <AttachButton draft={draft} className="h-8" />
           <TurnOptionsButton
             agent={assistant?.preset.agent ?? null}

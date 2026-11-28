@@ -7,6 +7,7 @@ import {
   BotIcon,
   BrainIcon,
   FileCheckIcon,
+  FileTextIcon,
   LockIcon,
   MoonIcon,
   SendIcon,
@@ -25,7 +26,7 @@ import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
 import { cost, timeOfDay, toolSummary } from "@/lib/format";
-import { useAttachmentUrl } from "@/lib/attachments";
+import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { messageText, metadataOf, turnOf, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment } from "@/api";
 import { CodeBlock, Markdown } from "./Content";
@@ -167,15 +168,26 @@ function MessageTime({ message }: { message: UIMessage }) {
   return <time dateTime={iso} className="text-muted-fg text-xs tabular-nums">{timeOfDay(iso)}</time>;
 }
 
-/** Imagem anexada a um pedido; abre em tamanho real numa aba nova. */
+/** Arquivo anexado a um pedido: imagem em miniatura, o resto como cartão com o nome. Abre numa aba nova. */
 function AttachmentImage({ taskId, attachment }: { taskId: string; attachment: Attachment }) {
   const { t } = useTranslation();
   const url = useAttachmentUrl(taskId, attachment.name);
+  const label = attachmentLabel(attachment.name);
+  if (!isImage(attachment.mime)) {
+    return (
+      <li className="border-line bg-muted flex h-12 max-w-64 items-center gap-2 rounded-lg border px-3 text-sm">
+        <FileTextIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+        {url
+          ? <a href={url} target="_blank" rel="noreferrer" className="min-w-0 truncate" aria-label={t("transcript.openAttachment", { name: label })}>{label}</a>
+          : <span className="min-w-0 truncate">{label}</span>}
+      </li>
+    );
+  }
   return (
     <li className="border-line bg-muted size-24 overflow-hidden rounded-lg border">
       {url && (
-        <a href={url} target="_blank" rel="noreferrer" aria-label={t("transcript.openAttachment")}>
-          <img src={url} alt={t("task.composer.attachmentAlt")} className="size-full object-cover" />
+        <a href={url} target="_blank" rel="noreferrer" aria-label={t("transcript.openAttachment", { name: label })}>
+          <img src={url} alt={label} className="size-full object-cover" />
         </a>
       )}
     </li>

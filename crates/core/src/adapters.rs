@@ -58,8 +58,9 @@ pub struct Turn {
     pub orchestration: Option<Orchestration>,
     /// Quanto a tarefa ainda pode gastar, em dólares, se ela tiver teto de custo.
     pub budget_usd: Option<f64>,
-    /// Imagens anexadas à mensagem. O Codex recebe por `--image`; o Claude Code e o Oh My Pi, pelo
-    /// caminho no fim do prompt (lidas pela ferramenta de leitura deles), com a pasta liberada no Claude.
+    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens vão ao Codex por `--image`; o
+    /// resto, e tudo no Claude Code e no Oh My Pi, vai pelo caminho no fim do prompt (lido pela ferramenta
+    /// de leitura da CLI), com a pasta liberada no Claude.
     pub attachments: Vec<Attachment>,
 }
 
@@ -74,13 +75,19 @@ impl Turn {
         }
     }
 
-    /// O prompt com a lista dos anexos no fim, para as CLIs que leem a imagem pelo caminho.
-    fn prompt_with_paths(&self) -> String {
-        if self.attachments.is_empty() {
+    /// O prompt com a lista dos anexos no fim, para as CLIs que leem o arquivo pelo caminho. Com
+    /// `skip_images`, as imagens ficam de fora (o Codex as recebe por `--image`).
+    fn prompt_with_paths(&self, skip_images: bool) -> String {
+        let list: Vec<String> = self
+            .attachments
+            .iter()
+            .filter(|a| !(skip_images && a.is_image()))
+            .map(|a| format!("- {}", a.path))
+            .collect();
+        if list.is_empty() {
             return self.prompt.clone();
         }
-        let list: Vec<String> = self.attachments.iter().map(|a| format!("- {}", a.path)).collect();
-        format!("{}\n\nImagens anexadas (leia cada arquivo):\n{}", self.prompt, list.join("\n"))
+        format!("{}\n\nArquivos anexados (leia cada um):\n{}", self.prompt, list.join("\n"))
     }
 
     /// Pastas dos anexos, sem repetir, na ordem.
@@ -262,7 +269,7 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     Invocation {
         program,
         args,
-        stdin: turn.prompt_with_paths(),
+        stdin: turn.prompt_with_paths(false),
         env: token_env(turn),
     }
 }
@@ -395,9 +402,9 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         ]);
     }
     // `--image` aceita vários valores: com `=` e vírgula ele não engole os argumentos seguintes.
-    if !turn.attachments.is_empty() {
-        let paths: Vec<&str> = turn.attachments.iter().map(|a| a.path.as_str()).collect();
-        args.push(format!("--image={}", paths.join(",")));
+    let images: Vec<&str> = turn.attachments.iter().filter(|a| a.is_image()).map(|a| a.path.as_str()).collect();
+    if !images.is_empty() {
+        args.push(format!("--image={}", images.join(",")));
     }
     if let Some(session) = &turn.resume {
         args.push(session.clone());
@@ -406,9 +413,10 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
     args.push("-".into());
 
     // O Codex não tem opção de texto de sistema: a função e as instruções abrem o primeiro prompt.
+    let prompt = turn.prompt_with_paths(true);
     let stdin = match (persona(spec), &turn.resume) {
-        (Some(persona), None) => format!("{persona}\n\n{}", turn.prompt),
-        _ => turn.prompt.clone(),
+        (Some(persona), None) => format!("{persona}\n\n{prompt}"),
+        _ => prompt,
     };
     Invocation {
         program,
@@ -550,7 +558,7 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
         env.extend(token_env(turn));
     }
     // O modo print também despacha slash commands locais; a mensagem é para o modelo.
-    let prompt = turn.prompt_with_paths();
+    let prompt = turn.prompt_with_paths(false);
     let stdin = if prompt.trim_start().starts_with('/') {
         format!("Instrução:\n{prompt}")
     } else {
@@ -1190,6 +1198,12 @@ mod token_tests {
         assert!(codex.args.contains(&"--image=/dados/attachments/t/a.png,/dados/attachments/t/b.jpg".to_string()));
         assert_eq!(&codex.args[codex.args.len() - 2..], ["sess-9", "-"]);
         assert_eq!(codex.stdin, "o que tem na tela?");
+        // Texto junto com imagem: no Codex o texto vai pelo caminho no prompt, a imagem por `--image`.
+        let mut mixed = turn.clone();
+        mixed.attachments.push(Attachment { name: "c.log".into(), path: "/dados/attachments/t/c.log".into(), mime: "text/plain; charset=utf-8".into() });
+        let codex_mixed = build_invocation(&spec(AgentKind::Codex), "codex".into(), &mixed);
+        assert!(!codex_mixed.args.iter().any(|a| a.contains("c.log")));
+        assert!(codex_mixed.stdin.contains("- /dados/attachments/t/c.log") && !codex_mixed.stdin.contains("a.png"));
         // Oh My Pi: os caminhos no prompt, lidos pela ferramenta `read`.
         let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &turn);
         assert!(omp.stdin.contains("- /dados/attachments/t/a.png"));

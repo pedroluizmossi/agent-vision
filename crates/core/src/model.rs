@@ -896,7 +896,7 @@ pub enum EventKind {
     /// Instrução enviada ao agent: a inicial ou uma continuação da conversa.
     UserMessage {
         text: String,
-        /// Arquivos anexados à mensagem (imagens), guardados pelo daemon.
+        /// Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[ts(optional, as = "Option<Vec<Attachment>>")]
         attachments: Vec<Attachment>,
@@ -963,7 +963,7 @@ pub enum EventKind {
     },
 }
 
-/// Arquivo anexado a uma mensagem, guardado na pasta de anexos do daemon.
+/// Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct Attachment {
@@ -971,8 +971,15 @@ pub struct Attachment {
     pub name: String,
     /// Caminho absoluto, o que a CLI recebe.
     pub path: String,
-    /// Tipo do conteúdo (`image/png`...).
+    /// Tipo do conteúdo (`image/png`, `application/pdf`, `text/plain; charset=utf-8`).
     pub mime: String,
+}
+
+impl Attachment {
+    /// Imagem (as CLIs que recebem imagem à parte, como o Codex, usam isto).
+    pub fn is_image(&self) -> bool {
+        self.mime.starts_with("image/")
+    }
 }
 
 /// Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).

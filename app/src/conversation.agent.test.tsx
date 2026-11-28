@@ -170,7 +170,7 @@ test("anexa uma imagem e manda o nome que o daemon devolveu", async () => {
   const image = new File(["x"], "tela.png", { type: "image/png" });
   fireEvent.change(input, { target: { files: [image] } });
   await waitFor(() => expect(upload).toHaveBeenCalledWith(base.id, image));
-  const list = await screen.findByRole("list", { name: "Imagens anexadas" });
+  const list = await screen.findByRole("list", { name: "Arquivos anexados" });
   expect(within(list).getByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
 
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
@@ -234,4 +234,33 @@ test("as opções do turno mandam o esforço que o modelo escolhido aceita", asy
   });
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "capriche", { model: "opus", effort: "max" }));
+});
+
+test("arquivo que não é imagem aparece como cartão com o nome, no campo e na conversa", async () => {
+  vi.spyOn(api, "events").mockResolvedValue([
+    ...events,
+    { type: "user_message", text: "veja o log", attachments: [{ name: "0123456789abcdef0123456789abcdef-build.log", path: "/dados/build.log", mime: "text/plain; charset=utf-8" }] },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent));
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["falhou"]));
+  renderTask(base);
+  // Na conversa, o nome sem o prefixo do daemon.
+  expect(await screen.findByRole("link", { name: "Abrir build.log" })).toBeTruthy();
+  const upload = vi.spyOn(api, "uploadAttachment").mockResolvedValue({ name: "abc-dados.csv", path: "/dados/dados.csv", mime: "text/plain; charset=utf-8" });
+  const csv = new File(["a;b"], "dados.csv", { type: "text/csv" });
+  fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [csv] } });
+  await waitFor(() => expect(upload).toHaveBeenCalledWith(base.id, csv));
+  const list = await screen.findByRole("list", { name: "Arquivos anexados" });
+  expect(within(list).getByText("dados.csv")).toBeTruthy();
+  expect(within(list).queryByRole("img")).toBeNull();
+});
+
+test("@ no campo abre os arquivos do projeto e cita o escolhido", async () => {
+  const index = vi.spyOn(api, "projectFileIndex").mockResolvedValue({ files: ["src/main.rs", "README.md"], truncated: false });
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  const typed = await agent.act({ steps: [{ ref: "Continuar a conversa", action: "setValue", args: ["@"] }] });
+  expect(typed.ok, typed.error?.message).toBe(true);
+  await waitFor(() => expect(index).toHaveBeenCalledWith(project.id));
+  fireEvent.click(await screen.findByRole("option", { name: "src/main.rs" }));
+  await waitFor(() => expect(field().value).toBe("@src/main.rs "));
 });

@@ -877,9 +877,12 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
   return resp.text();
 }
 
-/** Guarda uma imagem para anexar a uma mensagem (`POST /tasks/{id}/attachments`). */
+/** Guarda um arquivo (imagem, PDF ou texto) para anexar a uma mensagem (`POST /tasks/{id}/attachments`). */
+/** `?name=` com o nome do arquivo (o daemon o limpa e usa no nome guardado). */
+const attachmentQuery = (file: Blob) => (file instanceof File && file.name ? `?name=${encodeURIComponent(file.name)}` : "");
+
 async function uploadAttachment(id: string, file: Blob): Promise<Attachment> {
-  const resp = await fetch(`${base()}/tasks/${id}/attachments`, {
+  const resp = await fetch(`${base()}/tasks/${id}/attachments${attachmentQuery(file)}`, {
     method: "POST",
     body: file,
     headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },
@@ -888,9 +891,9 @@ async function uploadAttachment(id: string, file: Blob): Promise<Attachment> {
   return (await resp.json()) as Attachment;
 }
 
-/** Guarda uma imagem para a primeira mensagem de uma tarefa ainda não enviada (`POST /attachments`). */
+/** Guarda um arquivo para a primeira mensagem de uma tarefa ainda não enviada (`POST /attachments`). */
 async function uploadPendingAttachment(file: Blob): Promise<Attachment> {
-  const resp = await fetch(`${base()}/attachments`, {
+  const resp = await fetch(`${base()}/attachments${attachmentQuery(file)}`, {
     method: "POST",
     body: file,
     headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },

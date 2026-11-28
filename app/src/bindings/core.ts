@@ -131,7 +131,7 @@ id: string, from: NodeRef | null, from_name: string | null, to: NodeRef | null, 
 handback: boolean, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
 
 /**
- * Arquivo anexado a uma mensagem, guardado na pasta de anexos do daemon.
+ * Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
  */
 export type Attachment = { 
 /**
@@ -143,7 +143,7 @@ name: string,
  */
 path: string, 
 /**
- * Tipo do conteúdo (`image/png`...).
+ * Tipo do conteúdo (`image/png`, `application/pdf`, `text/plain; charset=utf-8`).
  */
 mime: string, };
 
@@ -435,7 +435,7 @@ export type EstimateBasis = "preset" | "model" | "agent";
  */
 export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "user_message", text: string, 
 /**
- * Arquivos anexados à mensagem (imagens), guardados pelo daemon.
+ * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
 attachments?: Array<Attachment>, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
@@ -1425,7 +1425,7 @@ success_rate: number | null, };
 
 export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type": "status", status: TaskStatus, } | { "type": "user_message", text: string, 
 /**
- * Arquivos anexados à mensagem (imagens), guardados pelo daemon.
+ * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
 attachments?: Array<Attachment>, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
