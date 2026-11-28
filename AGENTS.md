@@ -334,10 +334,22 @@ IDs aceitam prefixo.
   lista do projeto em `hooks/use-project-work-items.ts`; as tarefas de um
   item vêm de `GET /api/tasks?source=&source_ids=` (`useSourceTasks`), que o `upsertTask` mantém ao vivo. Delegar a
   partir da janela manda `runCommand("delegate", { kind: "work-item", ... })` (`applyWorkItem` no formulário).
+  O provedor é um id de texto: **nunca compare com uma lista fechada**. `lib/work-item-sources.ts` é a
+  apresentação (`sourceBrand`, `sourceName`, `sourceItemLabel`, `sourceCommentLabel`, `sourceBoardTitle`,
+  `itemNumber`, `closesItem`): as duas embutidas têm ícone, cor e chaves de i18n próprias, e qualquer outra fonte (a
+  de um plugin) usa o padrão neutro, com o nome de `IntegrationInfo.name` e textos genéricos. O detalhe do item tem
+  o `StateMenu` (estados por `useWorkItemStates`, só com o menu aberto; `useSetWorkItemState` relê item, estados e
+  lista; confirmação quando `closesItem`).
 - Plugins: `components/settings/PluginsPanel.tsx` (seção Plugins das Configurações, grupo Daemon: lista com o
   estado de execução, estado do sandbox, diálogo de aprovação, formulário gerado do esquema e logs) e hooks em
   `lib/plugins.ts`. O aviso `plugins_changed` do WebSocket invalida a lista; mudança na pasta não é avisada (as
-  mutações e o botão Recarregar releem). Os logs abertos são relidos de tempos em tempos.
+  mutações e o botão Recarregar releem). Os logs abertos são relidos de tempos em tempos. A lista dos escopos vem do
+  daemon (`useApiScopes`, `GET /api/scopes`; `scopeLabel` usa a tradução e, sem ela, a descrição do daemon): não
+  copie a lista no app. O `PresetsDialog` escolhe `plugin_tools` entre os plugins ligados com `contributes.tools`.
+  Uma tarefa com a `meta` `<id>.by = "plugin"` (gravada só pelo daemon; `lib/task-origin.ts`) mostra "Criada por
+  Plugin <id>" nos detalhes da `TaskView`.
+- Tokens da API: `components/settings/ApiTokensPanel.tsx` (seção Tokens da API das Configurações: criar com os
+  escopos, valor mostrado uma vez, revogar) e hooks em `lib/api-tokens.ts` (reexporta `useApiScopes`/`scopeLabel`).
 - Comunicação entre agents: hooks em `lib/comms.ts` (prefixo de cache `comms`, invalidado quando a árvore
   de tarefas muda e ao reindexar sessões) e a aba em `components/CommsPanel.tsx`.
 
