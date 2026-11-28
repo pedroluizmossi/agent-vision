@@ -29,10 +29,31 @@ fn sandbox_ready() -> bool {
 /// O binário do plugin de exemplo, que o `cargo test` compila em `target/<perfil>/examples/`.
 fn example_binary() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let path = exe.parent()?.parent()?.join("examples/plugin_exemplo");
-    if path.is_file() {
-        return Some(path);
+    // O executável de teste fica em `target/<perfil>/deps/` ou, nas versões do cargo com a pasta de
+    // build separada (o runner do CI), em `target/<perfil>/build/<crate>/<hash>/out/`: sobe até achar.
+    if let Some(found) = exe.ancestors().skip(1).map(|dir| dir.join("examples/plugin_exemplo")).find(|p| p.is_file()) {
+        return Some(found);
     }
+    // Se o cargo não copiar o exemplo para `examples/`, ele ainda está em algum lugar da pasta do
+    // perfil (a que tem `build/` ou `deps/`): procura pelo nome, sem ir fundo demais.
+    fn search(dir: &std::path::Path, depth: usize) -> Option<PathBuf> {
+        for entry in std::fs::read_dir(dir).ok()?.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if depth > 0 && let Some(found) = search(&path, depth - 1) {
+                    return Some(found);
+                }
+            } else if path.file_name().is_some_and(|n| n == "plugin_exemplo") {
+                return Some(path);
+            }
+        }
+        None
+    }
+    let profile = exe.ancestors().skip(1).find(|dir| dir.join("build").is_dir() || dir.join("deps").is_dir());
+    if let Some(found) = profile.and_then(|dir| search(dir, 5)) {
+        return Some(found);
+    }
+    let path = exe.parent()?.parent()?.join("examples/plugin_exemplo");
     if std::env::var("AV_REQUIRE_SANDBOX").as_deref() == Ok("1") {
         panic!("falta {}: rode pelo `cargo test` (que compila os exemplos) ou `cargo build -p av-daemon --example plugin_exemplo`", path.display());
     }
