@@ -47,7 +47,12 @@ não pode ser quebrado.
   pausa, dependência, teto diário, revisão e tentativa automáticas, interrompidas) estão no `//!` de
   `manager/mod.rs`. **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`):
   editar um preset nunca muda tarefas existentes. Campos do usuário (`pinned`, `notes`, `labels`,
-  `chat`) são relidos do banco pelo `Runner::save`; um campo novo desse tipo precisa do mesmo cuidado.
+  `chat`) são gravados só por `Store::update_task`; quem grava o andamento (`Runner`, worktrees) usa
+  `Store::save_task_state`, que mantém esses campos do banco. Um campo novo desse tipo entra em `UserFields`
+  (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`. O `Runner` é uma task
+  assíncrona: banco ali só por `store::off_runtime`. Quem confere o estado de uma tarefa e depois age
+  (`send_message`, `delegate`) segura `Inner.claims` entre as duas coisas. `Manager::shutdown` mata as CLIs
+  pelo grupo e deixa as tarefas `running` para a próxima subida marcá-las como interrompidas.
 - `service_profiles/`: perfis de linguagem dos serviços (`LanguageProfile`; `spring.rs`, Java/Spring Boot, e
   `java.rs`, Java/Maven sem Spring Boot, que pula os módulos do Spring para não repetir sugestão; `jdk.rs` acha os
   JDKs instalados pelo arquivo `release`, sem executar nada, em lugares fixos e em `AV_JDK_DIRS`, e chega aos
@@ -61,7 +66,8 @@ não pode ser quebrado.
   Uma sugestão pode trazer preparação (`ServicePrepare`) e aviso (`SuggestionWarning`, traduzido no app pelo `kind`).
 - `orchestration.rs`: ferramentas de delegação entre agents. A tabela `TOOLS` é a fonte única do JSON
   Schema do MCP e da extensão do Oh My Pi (`omp_extension.ts`). Uma tarefa só alcança as próprias
-  subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
+  subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`). Com `notify` no `delegate`/`send`, o daemon acorda o pai
+  com o resultado quando as subtarefas terminam (`Manager::deliver_notices`, tabela `task_notices`).
 - `catalog.rs` (modelos de cada CLI e tabela `OPENAI_PRICES`), `cache.rs` (`TtlCache`), `cost.rs` (regra
   única de custo), `estimate.rs`, `formats.rs` (linhas que nenhum parser reconheceu), `presets.rs`
   (exemplos de um banco novo), `template_vars.rs` (`{{nome}}`; o app repete em `lib/template-vars.ts`),
@@ -94,6 +100,9 @@ não pode ser quebrado.
   query/body que só ele usa; `routes/mod.rs` tem os helpers comuns (`blocking`, `respond`, `error`,
   `manager_error`). Rota nova vai no arquivo do assunto; as camadas (`guard`, CORS) são aplicadas no
   `router()` depois dos `merge`, então valem para todas.
+- `routes/ws.rs`: o barramento. O cliente pode mandar `{"kind":"watch","tasks":[...]}` para receber
+  `task_event` só dessas tarefas (o app manda as que têm conversa ou atividade em cache; a CLI não manda e
+  recebe tudo). Erros do `Manager` saem com `code` (`ManagerError::code`), que o app traduz em `api.ts`.
 - `mcp.rs`: servidor MCP (Streamable HTTP sem sessão) em `/mcp/{id da tarefa}`, só JSON-RPC por
   POST. O id no caminho identifica quem chama. Cada tarefa vê as ferramentas de orquestração se
   `Manager::can_delegate` e as do code-index se `Manager::uses_code_index` (preset com `code_index`,
@@ -166,7 +175,7 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
   e no navegador.
 - `src/lib/terminals.ts` + `components/TerminalView.tsx`: terminal com `xterm.js` (addon WebGL).
 - `src/components/`: uma tela, diálogo ou peça por arquivo, com o nome do componente; ache pelo nome
-  (`rg -l NomeDoComponente app/src`). A aba Sistema do `SettingsDialog` é só leitura (`GET /api/system`) e não
+  (`rg -l NomeDoComponente app/src`). A aba Sistema das configurações (`components/settings/SystemPanel.tsx`) é só leitura (`GET /api/system`) e não
   entra em `av.settings`; o modo de seleção do `Board` guarda só um Set de ids em memória (regras em `lib/bulk.ts`).
 - Janelas de ferramentas: `lib/tool-windows.ts` (specs em `TOOL_WINDOWS`, store `toolWindows` com posição,
   visibilidade, flutuar e tela cheia em `av.layout.windows`) e `components/workbench/` (`Workbench`: a tela atual
@@ -322,12 +331,14 @@ Não crie configuração para o que só tem uma resposta certa.
 
 - **Preferência do app** (aparência, padrões de delegação, o que a barra lateral mostra):
   campo em `UserSettings` e `DEFAULT_SETTINGS` (`app/src/lib/user-settings.ts`, com validação
-  na leitura), controle na aba certa do `SettingsDialog`, textos em `en` e `pt` e teste em
-  `app/src/settings.agent.test.tsx`. Se nenhuma aba servir, crie uma.
+  na leitura), uma entrada em `SETTINGS` (`app/src/lib/settings-registry.ts`: seção, bloco, rótulo e
+  controle; a linha, a busca, a paleta e o restaurar saem dela), textos em `en` e `pt` e teste em
+  `app/src/settings.agent.test.tsx`. Controle que não cabe numa linha vai em `components/settings/custom.tsx`;
+  bloco com estado no daemon, em `components/settings/panels.tsx`. Se nenhuma seção servir, crie uma.
 - **Comportamento do daemon** (caminhos, limites, binários): variável `AV_*` lida na subida,
   com um padrão que funcione sem configurar nada, documentada em `docs/referencia/ambiente.md` (o teste
   `cargo test -p av-daemon --test docs` falha se uma `AV_*` do código faltar ali). Mostre o valor em uso na aba Sistema, acrescentando o campo em `GET /api/system`
-  (`crates/daemon/src/lib.rs`), em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel`.
+  (`crates/daemon/src/lib.rs`), em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (`components/settings/`).
 
 ## UI SDK (`app/`)
 

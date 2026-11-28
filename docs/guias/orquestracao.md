@@ -37,6 +37,32 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 As ferramentas aceitam o id da subtarefa ou o começo dele. Se o tempo do `wait` acabar antes, ele devolve
 o estado do momento; o agent chama de novo para continuar esperando.
 
+## Aviso em vez de espera
+
+O `wait` segura o turno do pai (e a CLI dele aberta) enquanto as subtarefas trabalham, e volta a cada 5
+minutos no máximo. Para trabalho longo, o pai pode pedir o aviso e encerrar o turno:
+
+1. chama `delegate` (ou `send`, para uma subtarefa que já existe) com `notify: true`;
+2. termina o turno normalmente, sem `wait`;
+3. quando **todas** as subtarefas de que ele pediu aviso tiverem terminado (concluídas, com falha ou
+   canceladas), o daemon abre um turno novo no pai, pela mesma sessão, com uma mensagem que lista cada
+   uma: id, função, estado, branch da worktree e o começo da resposta. A mensagem começa com
+   "[Aviso do agent-vision, não é uma mensagem do usuário]" e aparece na conversa do pai como a instrução
+   desse turno.
+
+Regras:
+
+- O aviso vem uma vez só, com todas juntas; para reagir a cada uma separadamente, use `wait`.
+- Se o pai ler o fim de uma subtarefa antes (o `wait` devolveu ela parada, ou ele chamou `result`), o
+  aviso dela não é mais necessário e não vem.
+- Só um pai parado depois de um turno **concluído** é acordado. Cancelado ou com falha, ele fica como
+  está; os pedidos continuam guardados e saem no fim do próximo turno que ele concluir (por exemplo
+  depois de você mandar uma mensagem).
+- O turno aberto pelo aviso é um turno comum: conta no custo e respeita o teto de custo da tarefa. Se o
+  teto já foi atingido ou a worktree do pai foi encerrada, o aviso é descartado (fica no log do daemon).
+- Os pedidos ficam no banco (tabela `task_notices`) e sobrevivem a um reinício do daemon, mas a subida
+  não entrega avisos atrasados: eles saem no fim do próximo turno do pai.
+
 ## Como cada CLI recebe
 
 O servidor MCP fica no próprio daemon, em `http://127.0.0.1:7317/mcp/{id da tarefa}` (Streamable HTTP,

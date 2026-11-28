@@ -122,10 +122,18 @@ pub fn default_db_path() -> PathBuf {
         .join("agent-vision.db")
 }
 
+/// Depois de parar serviços e tarefas, quanto o `serve` ainda espera as conexões abertas fecharem.
+const SHUTDOWN_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Sobe o daemon e atende até `shutdown` completar.
 pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
+    // A porta antes do banco: abrir o banco marca como interrompido o que estava rodando, e isso só
+    // pode acontecer num daemon que vai mesmo atender. Com a porta ocupada, nada é tocado; o banco
+    // tem ainda a própria trava (`Store::open`), para dois daemons em portas diferentes.
+    let listener = tokio::net::TcpListener::bind(config.addr)
+        .await
+        .map_err(|e| anyhow::anyhow!("não deu para ouvir em {}: {e}", config.addr))?;
     let manager = Manager::open_with_limits(&config.db_path, config.limits)?;
-    let listener = tokio::net::TcpListener::bind(config.addr).await?;
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
@@ -147,13 +155,23 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
         "agent-vision daemon ouvindo"
     );
     let services = services_for(&manager, &config);
-    let app = router_with(manager, &config, services.clone());
-    // Ao receber o sinal, para os serviços pelo grupo de processos antes de fechar as conexões.
+    let app = router_with(manager.clone(), &config, services.clone());
+    // Ao receber o sinal, para os serviços e as CLIs das tarefas pelo grupo de processos antes de
+    // fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
+    let (cleaned, mut clean) = tokio::sync::oneshot::channel::<()>();
     let shutdown = async move {
         shutdown.await;
-        services.stop_all().await;
+        tokio::join!(services.stop_all(), manager.shutdown());
+        let _ = cleaned.send(());
     };
-    axum::serve(listener, app).with_graceful_shutdown(shutdown).await?;
+    tokio::select! {
+        served = axum::serve(listener, app).with_graceful_shutdown(shutdown) => served?,
+        // O axum espera as conexões fecharem, e um WebSocket aberto (o app) não fecha sozinho.
+        _ = async {
+            let _ = (&mut clean).await;
+            tokio::time::sleep(SHUTDOWN_DRAIN).await;
+        } => {}
+    }
     Ok(())
 }
 
@@ -202,7 +220,9 @@ fn spawn_auto_prune(manager: Manager) {
     let Some(days) = manager.limits().prune_days else { return };
     tokio::spawn(async move {
         loop {
-            match manager.prune(days, false, false) {
+            let pruning = manager.clone();
+            let pruned = tokio::task::spawn_blocking(move || pruning.prune(days, false, false)).await;
+            match pruned.unwrap_or_else(|e| Err(av_core::ManagerError::Internal(anyhow::anyhow!("limpeza interrompida: {e}")))) {
                 Ok(report) if report.tasks > 0 => {
                     tracing::info!("limpeza automática: {} tarefa(s) com mais de {days} dia(s) apagada(s)", report.tasks)
                 }
@@ -1400,6 +1420,34 @@ JSON
             service_health_secs: 1,
             limits: av_core::Limits::default(),
         }
+    }
+
+    #[tokio::test]
+    async fn segundo_daemon_nao_toca_nas_tarefas_do_primeiro() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("agent-vision.db");
+        // O primeiro daemon: banco aberto, porta ocupada e uma tarefa rodando.
+        let first = av_core::Store::open(&db_path).unwrap();
+        let running: av_core::Task = serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/proj",
+            "status": "running", "created_at": "2026-11-24T10:00:00Z", "session_id": "s",
+        }))
+        .unwrap();
+        first.save_task(&running).unwrap();
+        let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let status = || first.get_task(running.id).unwrap().unwrap().status;
+
+        // Mesma porta: falha no bind, antes de abrir o banco.
+        let same_port = Config { addr: taken.local_addr().unwrap(), db_path: db_path.clone(), ..service_config() };
+        let err = serve(same_port, std::future::pending()).await.unwrap_err().to_string();
+        assert!(err.contains("não deu para ouvir"), "{err}");
+        assert_eq!(status(), av_core::TaskStatus::Running);
+
+        // Outra porta, mesmo banco: a trava do banco recusa.
+        let other_port = Config { addr: "127.0.0.1:0".parse().unwrap(), db_path, ..service_config() };
+        let err = serve(other_port, std::future::pending()).await.unwrap_err().to_string();
+        assert!(err.contains("já está em uso"), "{err}");
+        assert_eq!(status(), av_core::TaskStatus::Running);
     }
 
     /// Servidor HTTP local de teste: `/health` responde 200 ou 503 conforme `healthy`; `/redir`

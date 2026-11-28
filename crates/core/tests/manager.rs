@@ -1024,6 +1024,262 @@ async fn indice_de_arquivos_respeita_o_gitignore_e_inclui_novos() {
     std::fs::remove_dir_all(plain).ok();
 }
 
+/// CLI falsa para os avisos: o pai e as subtarefas demoram tempos diferentes, e o turno aberto pelo
+/// aviso responde na hora.
+const NOTIFIED: &str = r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"sess-n","model":"fake"}'
+answer="feito: $prompt"
+case "$prompt" in
+  *Aviso*) answer="acordado" ;;
+  *filho-lento*) sleep 1.2 ;;
+  *filho*) sleep 0.5 ;;
+  *pai-longo*) sleep 1.5 ;;
+  *pai*) sleep 0.3 ;;
+esac
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"$answer\"}""#;
+
+async fn tool(mgr: &Manager, caller: Uuid, name: &str, args: serde_json::Value) -> serde_json::Value {
+    let text = av_core::orchestration::call(mgr, caller, name, &args).await.unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+async fn wait_turns(mgr: &Manager, id: Uuid, turns: u32) -> av_core::Task {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let task = mgr.get_task(id).unwrap();
+            if task.turns >= turns && task.status.is_terminal() {
+                return task;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("o turno não terminou a tempo")
+}
+
+#[tokio::test]
+async fn pai_que_pediu_aviso_e_acordado_quando_todas_as_subtarefas_terminam() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(NOTIFIED));
+    let parent = mgr
+        .submit(TaskSpec { prompt: "pai".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    let delegate = |prompt: &'static str| {
+        tool(&mgr, parent.id, "delegate", serde_json::json!({ "agent": "claude", "prompt": prompt, "notify": true }))
+    };
+    let fast = delegate("filho").await;
+    let slow = delegate("filho-lento").await;
+    assert!(fast["notify"].as_str().unwrap().contains("acordado"));
+    let id = |v: &serde_json::Value| v["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let (fast, slow) = (id(&fast), id(&slow));
+
+    // O pai encerra o turno sem esperar; a primeira subtarefa termina e ele continua parado.
+    assert_eq!(wait_turns(&mgr, parent.id, 1).await.status, TaskStatus::Completed);
+    wait_terminal(&mgr, fast).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(mgr.get_task(parent.id).unwrap().turns, 1);
+
+    // Quando a última termina, o daemon abre um turno no pai com o resultado das duas.
+    wait_terminal(&mgr, slow).await;
+    let woken = wait_turns(&mgr, parent.id, 2).await;
+    assert_eq!(woken.status, TaskStatus::Completed);
+    assert_eq!(woken.summary.as_deref(), Some("acordado"));
+    let notices: Vec<String> = mgr
+        .events(parent.id, None)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            EventKind::UserMessage { text } if text.contains("Aviso do agent-vision") => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices.len(), 1);
+    for (child, answer) in [(fast, "feito: filho"), (slow, "feito: filho-lento")] {
+        assert!(notices[0].contains(&child.simple().to_string()[..8]), "{}", notices[0]);
+        assert!(notices[0].contains(answer), "{}", notices[0]);
+    }
+    // Um aviso só: o turno aberto por ele não gera outro.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(mgr.get_task(parent.id).unwrap().turns, 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn pai_que_ja_leu_o_fim_ou_foi_cancelado_nao_e_acordado() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(NOTIFIED));
+    let submit = |prompt: &str| {
+        mgr.submit(TaskSpec { prompt: prompt.into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+            .unwrap()
+    };
+    let notify = serde_json::json!({ "agent": "claude", "prompt": "filho", "notify": true });
+
+    // Pediu aviso, mas esperou com `wait` e viu o fim: não precisa de outro turno.
+    let waited = submit("pai-longo");
+    let child = tool(&mgr, waited.id, "delegate", notify.clone()).await;
+    let done = tool(&mgr, waited.id, "wait", serde_json::json!({ "ids": [child["id"]] })).await;
+    assert_eq!(done["done"], true);
+
+    // Cancelado pelo usuário: as subtarefas caem junto e ninguém o reabre.
+    let cancelled = submit("pai-longo");
+    let orphan = tool(&mgr, cancelled.id, "delegate", notify).await;
+    mgr.cancel(cancelled.id).unwrap();
+    wait_terminal(&mgr, orphan["id"].as_str().unwrap().parse().unwrap()).await;
+
+    assert_eq!(wait_turns(&mgr, waited.id, 1).await.status, TaskStatus::Completed);
+    assert_eq!(wait_terminal(&mgr, cancelled.id).await.status, TaskStatus::Cancelled);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(mgr.get_task(waited.id).unwrap().turns, 1);
+    assert_eq!(mgr.get_task(cancelled.id).unwrap().turns, 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn delegacoes_em_paralelo_respeitam_o_limite_da_arvore() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    let limit = mgr.limits().max_active;
+    // O agent chama a ferramenta várias vezes de uma vez: só `limit` passam.
+    let calls: Vec<_> = (0..limit * 4)
+        .map(|_| {
+            let mgr = mgr.clone();
+            tokio::task::spawn_blocking(move || mgr.delegate(parent.id, delegation("espera")))
+        })
+        .collect();
+    let mut created = 0;
+    for call in calls {
+        if call.await.unwrap().is_ok() {
+            created += 1;
+        }
+    }
+    assert_eq!(created, limit);
+    assert_eq!(mgr.children(parent.id).unwrap().len(), limit);
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn duas_mensagens_ao_mesmo_tempo_abrem_um_turno_so() {
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+sleep 0.3
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    // Oito envios juntos (duplo clique, app e CLI): um continua a conversa, os outros acham ocupada.
+    let sends: Vec<_> = (0..8)
+        .map(|n| {
+            let mgr = mgr.clone();
+            tokio::task::spawn_blocking(move || mgr.send_message(task.id, format!("mensagem {n}")))
+        })
+        .collect();
+    let mut started = 0;
+    for send in sends {
+        match send.await.unwrap() {
+            Ok(_) => started += 1,
+            Err(av_core::ManagerError::Busy(_)) => {}
+            Err(e) => panic!("erro inesperado: {e}"),
+        }
+    }
+    assert_eq!(started, 1);
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.turns, 2);
+    let events = mgr.events(task.id, None).unwrap();
+    assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
+    let asked = events.iter().filter(|e| matches!(e.kind, EventKind::UserMessage { .. })).count();
+    assert_eq!(asked, 2);
+}
+
+#[tokio::test]
+async fn desligar_encerra_as_clis_e_deixa_a_tarefa_para_a_proxima_subida() {
+    let dir = tempfile::tempdir().unwrap();
+    let mark = dir.path().join("vivo");
+    // A CLI deixa um filho no mesmo grupo; os dois precisam sair.
+    let bin = fake_claude(&format!(
+        r#"read prompt
+echo '{{"type":"system","subtype":"init","session_id":"s","model":"fake"}}'
+(sleep 30; touch {mark}) &
+sleep 30"#,
+        mark = mark.display()
+    ));
+    let db = dir.path().join("av.db");
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
+    let mgr = Manager::with_binaries(Store::open(&db).unwrap(), bins.clone()).unwrap();
+    let task = mgr.submit(spec()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(task.id).unwrap().session_id.is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a CLI não abriu");
+
+    let before = std::time::Instant::now();
+    mgr.shutdown().await;
+    assert!(before.elapsed() < Duration::from_secs(4), "o SIGTERM bastava: {:?}", before.elapsed());
+    // O `Runner` viu a CLI sair, mas não gravou falha: a tarefa segue `running` no banco.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(mgr.get_task(task.id).unwrap().status, TaskStatus::Running);
+    drop(mgr);
+    // O `Runner` ainda segura o banco por um instante depois do `drop`.
+    let reopened = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match Store::open(&db) {
+                Ok(store) => break store,
+                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+    })
+    .await
+    .expect("o banco não foi solto");
+    let mgr = Manager::with_binaries(reopened, bins).unwrap();
+    let after = mgr.get_task(task.id).unwrap();
+    assert_eq!(after.status, TaskStatus::Failed);
+    assert!(after.interrupted);
+}
+
+/// No daemon o runtime tem várias threads e o `Runner` grava com `block_in_place`; os outros
+/// testes rodam no runtime de uma thread só, que grava direto.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn varias_tarefas_gravam_e_aceitam_anotacao_no_runtime_de_varias_threads() {
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+i=0
+while [ $i -lt 150 ]; do
+  echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"linha $i\"}]}}"
+  i=$((i+1))
+done
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
+    let mgr = Manager::with_binaries(Store::open(&dir.path().join("av.db")).unwrap(), bins).unwrap();
+    let ids: Vec<Uuid> = (0..6).map(|_| mgr.submit(spec()).unwrap().id).collect();
+    // Anota todas enquanto os seis `Runner` gravam eventos e o andamento.
+    for (n, id) in ids.iter().enumerate() {
+        mgr.annotate(*id, Some(true), Some(format!("nota {n}")), Some(vec!["carga".into()])).unwrap();
+    }
+    for (n, id) in ids.iter().enumerate() {
+        let done = wait_terminal(&mgr, *id).await;
+        assert_eq!(done.status, TaskStatus::Completed);
+        assert!(done.pinned);
+        assert_eq!(done.notes, format!("nota {n}"));
+        assert_eq!(done.labels, vec!["carga".to_owned()]);
+        let events = mgr.events(*id, None).unwrap();
+        assert!(events.len() > 150, "{} eventos", events.len());
+        assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
+    }
+}
+
 #[tokio::test]
 async fn fixar_e_anotar_sobrevive_ao_runner_gravando_a_tarefa() {
     let bin = fake_claude(

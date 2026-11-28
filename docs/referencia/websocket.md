@@ -11,7 +11,29 @@ Os três passam pelas mesmas checagens de `Host` e `Origin` das rotas HTTP (ver
 
 `GET /api/ws` (em `crates/daemon/src/routes/ws.rs`) repassa ao cliente cada `BusMessage` do
 `Manager` (`crates/core/src/model.rs`) como uma mensagem de texto JSON. O cliente não precisa mandar
-nada; pings são respondidos pelo axum e o resto é ignorado.
+nada: sem pedido, recebe tudo (é o que a CLI `av` faz). Pings são respondidos pelo axum.
+
+### `watch`: eventos só das tarefas que interessam
+
+Os `task_event` são quase todo o tráfego do barramento. Um cliente que não mostra todas as conversas
+manda a lista das tarefas que acompanha:
+
+```json
+{ "kind": "watch", "tasks": ["<id>", "<id>"] }
+```
+
+A partir daí o daemon só manda os `task_event` dessas tarefas (lista vazia: nenhum). As outras
+mensagens continuam chegando todas. Cada `watch` substitui a lista inteira. O daemon responde com o
+último `seq` gravado das tarefas que entraram na lista:
+
+```json
+{ "kind": "watching", "data": { "seqs": { "<id>": 42 } } }
+```
+
+Com isso o cliente busca o que foi gravado antes de passar a recebê-las
+(`GET /api/tasks/{id}/events?after=`). O app manda a lista das tarefas com a conversa ou a atividade
+recente no cache do Query e a refaz quando uma entra ou sai (`useDaemonSync` em `app/src/lib/daemon.ts`).
+Uma mensagem de texto que não seja um `watch` válido é ignorada.
 
 Cada mensagem tem `kind` e, quando há dados, `data`:
 

@@ -186,6 +186,9 @@ impl Manager {
         if text.trim().is_empty() {
             return Err(ManagerError::Invalid("a mensagem não pode ser vazia".into()));
         }
+        // Da checagem até o `start` pôr a tarefa em `running`, só um pedido por tarefa: dois envios
+        // juntos abririam duas CLIs na mesma sessão, gravando eventos com o mesmo `seq`.
+        let _claim = self.inner.claims.lock(id);
         let mut task = self.get_task(id)?;
         if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::Busy(id));

@@ -9,9 +9,11 @@
 //! # Regras das tarefas
 //!
 //! - **Do usuário:** `pinned`, `notes` e `labels` (`annotate`; etiquetas normalizadas por
-//!   `normalize_labels`, regra que o app repete em `lib/labels.ts`). `Runner::save` relê os três e a marca
-//!   `chat` do banco antes de gravar, para o fim da tarefa não apagar o que foi marcado enquanto ela
-//!   rodava; o reenvio copia as etiquetas. Etiquetas automáticas: `LabelRule` (chave `label_rules` em
+//!   `normalize_labels`, regra que o app repete em `lib/labels.ts`). Cada lado grava só o que é seu, numa
+//!   transação: o usuário por `Store::update_task` (parte do que está no banco) e o `Runner` e as ações
+//!   de worktree por `Store::save_task_state` (mantém os três e a marca `chat` do banco), então o fim da
+//!   tarefa não apaga o que foi marcado enquanto ela rodava e uma anotação não volta o estado para trás.
+//!   Não use `Store::save_task` numa tarefa que já existe. O reenvio copia as etiquetas. Etiquetas automáticas: `LabelRule` (chave `label_rules` em
 //!   `settings`), aplicadas no `submit_inner` só sem pai.
 //! - **Chats do painel** (`TaskSpec.chat`): o daemon filtra `chat = Some(false)` quando a query não traz
 //!   `chat`, então listas, contagens e CSV ficam sem eles; `promote_chat` desliga a marca.
@@ -37,6 +39,18 @@
 //!   `start_review` cria a subtarefa de revisão só leitura com o diff. Falha no primeiro turno com
 //!   `auto_retry` chama `schedule_auto_retry` (espera `retry_delay_secs` × tentativa e reenvia com uma
 //!   tentativa a menos).
+//! - **Confere e depois age:** `send_message` e `delegate` seguram `Inner.claims` (por tarefa e por
+//!   árvore) da checagem até a tarefa estar em `running` ou gravada; sem isso dois pedidos juntos abrem
+//!   duas CLIs na mesma sessão ou furam `max_active`. Operação nova desse tipo usa a mesma trava.
+//! - **Esperas pelo barramento:** quem espera outra tarefa ou o projeto só relê o banco quando a
+//!   mensagem é sobre o que espera (`task_changed`, `projects_changed`), não a cada evento.
+//! - **Aviso em vez de espera:** o pai pede com `notify` no `delegate`/`send` (`request_notice`, tabela
+//!   `task_notices`) e encerra o turno. O `Runner` chama `deliver_notices` no fim de todo turno, para o
+//!   pai da tarefa e para ela mesma; com o pai parado depois de um turno concluído e todas as pedidas
+//!   terminadas, `Store::take_ready_notices` tira os pedidos numa transação e `send_message` abre o turno
+//!   com o resultado. `wait` e `result` apagam o pedido do que o pai já viu (`notices_seen`).
+//! - **Desligamento:** `Manager::shutdown` encerra as CLIs pelo grupo de processos e liga `stopping`; o
+//!   `Runner` para sem gravar o fim do turno, e a tarefa fica `running` para a subida seguinte.
 //! - **Subida do daemon:** `build` marca como falha (`interrupted`) o que rodava quando ele caiu, menos as
 //!   agendadas que não começaram; `serve` chama `resume_scheduled` e, com `Limits.resume_interrupted`,
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
@@ -96,6 +110,25 @@ pub enum ManagerError {
     Conflict(String),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
+}
+
+impl ManagerError {
+    /// Nome estável do erro, para um cliente tratar ou traduzir sem depender do texto (que é em
+    /// português e pode mudar). Vai em `code` nas respostas de erro da API.
+    pub fn code(&self) -> &'static str {
+        match self {
+            ManagerError::NotFound(_) => "task_not_found",
+            ManagerError::Invalid(_) => "invalid",
+            ManagerError::NotRunning(_) => "task_not_running",
+            ManagerError::Busy(_) => "task_busy",
+            ManagerError::ProjectNotFound(_) => "project_not_found",
+            ManagerError::PresetNotFound(_) => "preset_not_found",
+            ManagerError::TemplateNotFound(_) => "template_not_found",
+            ManagerError::ServiceNotFound(_) => "service_not_found",
+            ManagerError::Conflict(_) => "conflict",
+            ManagerError::Internal(_) => "internal",
+        }
+    }
 }
 
 impl From<GitError> for ManagerError {
@@ -162,7 +195,41 @@ struct Inner {
     limits_dir: OnceLock<PathBuf>,
     /// Uma passada do indexador por vez.
     scan_lock: tokio::sync::Mutex<()>,
+    /// Uma decisão por tarefa (ou por árvore) de cada vez: quem confere o estado e depois age segura
+    /// a trava da chave entre as duas coisas ([`KeyLocks`]).
+    claims: KeyLocks,
+    /// Grupo de processos da CLI de cada tarefa com ela aberta, para o desligamento do daemon.
+    children: Mutex<HashMap<Uuid, i32>>,
+    /// O daemon está desligando: os `Runner` param de gravar e as tarefas ficam como estavam, para a
+    /// próxima subida marcá-las como interrompidas.
+    stopping: std::sync::atomic::AtomicBool,
 }
+
+/// Travas por chave, em faixas: duas chaves diferentes quase nunca esperam uma pela outra, e não há
+/// mapa para crescer. Serve para trechos curtos e síncronos do tipo "confere e depois age"
+/// (continuar uma tarefa, delegar dentro de uma árvore).
+struct KeyLocks([Mutex<()>; 32]);
+
+impl KeyLocks {
+    fn new() -> Self {
+        Self(std::array::from_fn(|_| Mutex::new(())))
+    }
+
+    fn lock(&self, key: Uuid) -> std::sync::MutexGuard<'_, ()> {
+        let slot = &self.0[(key.as_u128() % 32) as usize];
+        // Quem espera aqui pode estar numa task do runtime (o MCP delegando).
+        match slot.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                crate::store::off_runtime(|| slot.lock().unwrap_or_else(|p| p.into_inner()))
+            }
+        }
+    }
+}
+
+/// Quanto o desligamento espera as CLIs saírem com `SIGTERM` antes do `SIGKILL`.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// Janela do laço quente do indexador: sessões com o arquivo mexido nos últimos 10 min.
 pub const HOT_SESSION_SECS: i64 = 10 * 60;
@@ -390,6 +457,9 @@ impl Manager {
                 claude_labels: Default::default(),
                 limits_dir: OnceLock::new(),
                 scan_lock: tokio::sync::Mutex::new(()),
+                claims: KeyLocks::new(),
+                children: Mutex::new(HashMap::new()),
+                stopping: Default::default(),
             }),
         })
     }
@@ -525,6 +595,42 @@ impl Manager {
             Some(p) => which::which(p).ok(),
             None => which::which(kind.binary()).ok(),
         }
+    }
+
+    /// Desligamento do daemon: encerra as CLIs das tarefas pelo grupo de processos (`SIGTERM`, e
+    /// `SIGKILL` depois de [`SHUTDOWN_GRACE`]), para nenhum agent continuar mexendo nos arquivos sem
+    /// ninguém acompanhando. As tarefas não mudam de estado: a próxima subida as marca como
+    /// interrompidas, e quem tem sessão pode continuar de onde parou.
+    pub async fn shutdown(&self) {
+        self.inner.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+        let groups: Vec<i32> = self.inner.children.lock().unwrap().values().copied().collect();
+        if groups.is_empty() {
+            return;
+        }
+        tracing::info!("encerrando {} CLI(s) de tarefas em andamento", groups.len());
+        #[cfg(unix)]
+        {
+            let signal = |sig: i32| {
+                for pgid in &groups {
+                    // SAFETY: kill(2) com pid negativo sinaliza o grupo criado via process_group(0).
+                    unsafe { libc::kill(-pgid, sig) };
+                }
+            };
+            // Sinal 0 só pergunta se ainda existe alguém no grupo.
+            let alive = || groups.iter().any(|pgid| unsafe { libc::kill(-pgid, 0) } == 0);
+            signal(libc::SIGTERM);
+            let deadline = tokio::time::Instant::now() + SHUTDOWN_GRACE;
+            while alive() && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            if alive() {
+                signal(libc::SIGKILL);
+            }
+        }
+    }
+
+    pub(super) fn stopping(&self) -> bool {
+        self.inner.stopping.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn publish(&self, msg: BusMessage) {

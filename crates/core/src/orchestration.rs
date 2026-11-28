@@ -17,7 +17,8 @@ pub const OMP_URL_ENV: &str = "AV_MCP_URL";
 pub const INSTRUCTIONS: &str = "Ferramentas do agent-vision para dividir o trabalho com outros agents. \
 Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar \
 uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, \
-`result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de \
+`result` para ler a resposta e o diff, `delegate` com `notify` para encerrar o seu turno e ser acordado com \
+o resultado em vez de esperar, `send` para pedir ajustes e `merge` para trazer o trabalho de \
 uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent ou com paralelismo; \
 cada subtarefa começa sem o seu contexto, então escreva um prompt completo.";
 
@@ -56,6 +57,20 @@ const fn param(name: &'static str, kind: ParamKind, required: bool, doc: &'stati
 
 const ID: Param = param("id", ParamKind::Text, true, "Id da subtarefa (ou o começo dele).");
 
+const NOTIFY: Param = param(
+    "notify",
+    ParamKind::Flag,
+    false,
+    "Avisar você quando a subtarefa terminar, em vez de você esperar com `wait`: encerre o seu turno e o \
+     agent-vision abre um turno novo em você com o resultado. Com várias subtarefas com `notify`, o aviso \
+     vem uma vez só, quando todas terminarem. Se você ler o fim dela antes com `wait` ou `result`, o aviso \
+     não vem.",
+);
+
+/// O que a resposta de `delegate` e `send` diz quando o aviso foi pedido.
+const NOTIFY_NOTE: &str = "Você será acordado com o resultado quando ela terminar (junto com as outras de que \
+pediu aviso). Pode encerrar o turno em vez de esperar.";
+
 pub const TOOLS: &[Tool] = &[
     Tool {
         name: "list_agents",
@@ -90,6 +105,7 @@ pub const TOOLS: &[Tool] = &[
                 "Rodar numa worktree própria. Padrão: sim quando a subtarefa pode escrever e a pasta \
                  é um repositório git.",
             ),
+            NOTIFY,
         ],
     },
     Tool {
@@ -109,7 +125,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "send",
         doc: "Manda uma nova instrução para uma subtarefa parada, que continua a mesma conversa.",
-        params: &[ID, param("message", ParamKind::Text, true, "A instrução.")],
+        params: &[ID, param("message", ParamKind::Text, true, "A instrução."), NOTIFY],
     },
     Tool { name: "cancel", doc: "Cancela uma subtarefa em execução (e as que ela delegou).", params: &[ID] },
     Tool {
@@ -239,7 +255,7 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
                     isolated: args["isolated"].as_bool(),
                 },
             )?;
-            pretty(&brief(&task, MAX_SUMMARY))
+            pretty(&with_notice(mgr, caller, &task, args)?)
         }
         "wait" => {
             let ids = match args["ids"].as_array().filter(|l| !l.is_empty()) {
@@ -253,11 +269,12 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
                 return Err(ManagerError::Invalid("esta tarefa não delegou nenhuma subtarefa".into()));
             }
             let secs = args["timeout_seconds"].as_f64().map_or(WAIT_DEFAULT_SECS, |s| s.max(0.0) as u64);
-            // Futuro: em vez de segurar o turno do pai aqui, ele poderia encerrar o turno e o
-            // daemon acordá-lo com `send_message` quando as subtarefas terminassem. Gasta menos
-            // tempo de processo parado, mas pede fila de avisos e retomada no `Manager`.
+            // Quem não quer segurar o turno aqui pede o aviso (`notify`) e encerra o turno.
             let tasks = mgr.wait_tasks(&ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
             let pending = tasks.iter().filter(|t| !t.status.is_terminal()).count();
+            // O que terminou já está sendo lido agora: não precisa acordar o pai por isso depois.
+            let seen: Vec<Uuid> = tasks.iter().filter(|t| t.status.is_terminal()).map(|t| t.id).collect();
+            mgr.notices_seen(&seen)?;
             pretty(&json!({
                 "done": pending == 0,
                 "pending": pending,
@@ -266,6 +283,9 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
         }
         "result" => {
             let task = child()?;
+            if task.status.is_terminal() {
+                mgr.notices_seen(&[task.id])?;
+            }
             let mut out = pretty(&brief(&task, usize::MAX));
             if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
                 let review = mgr.task_review(task.id).await?;
@@ -291,7 +311,7 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
         }
         "send" => {
             let task = mgr.send_message(child()?.id, required("message")?.to_owned())?;
-            pretty(&brief(&task, MAX_SUMMARY))
+            pretty(&with_notice(mgr, caller, &task, args)?)
         }
         "cancel" => {
             let task = child()?;
@@ -338,6 +358,16 @@ fn brief(task: &Task, max_summary: usize) -> Value {
             "state": w.state,
         })),
     })
+}
+
+/// O resumo da subtarefa e, com `notify` nos argumentos, o pedido de aviso registrado.
+fn with_notice(mgr: &Manager, caller: Uuid, task: &Task, args: &Value) -> Result<Value, ManagerError> {
+    let mut out = brief(task, MAX_SUMMARY);
+    if args["notify"].as_bool() == Some(true) {
+        mgr.request_notice(caller, task.id)?;
+        out["notify"] = NOTIFY_NOTE.into();
+    }
+    Ok(out)
 }
 
 fn pretty(value: &Value) -> String {

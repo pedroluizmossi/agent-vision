@@ -12,6 +12,12 @@ barramento e o dos terminais e serviços estão em [WebSocket](websocket.md); as
 - Erros respondem `{"error": "mensagem"}`. O status segue o tipo do erro: `404` (tarefa, projeto,
   preset, modelo ou serviço não encontrado), `400` (pedido inválido), `409` (conflito: já roda, não
   está rodando, nome repetido) e `500` (erro interno).
+- Os erros do `Manager` trazem também `code`, um nome estável para o cliente tratar ou traduzir sem
+  depender do texto (que é em português e pode mudar): `task_not_found`, `project_not_found`,
+  `preset_not_found`, `template_not_found`, `service_not_found`, `task_not_running`, `task_busy`,
+  `invalid`, `conflict` e `internal`. O app traduz os de texto fixo e mostra o texto do daemon em
+  `invalid`, `conflict` e `internal`, que dizem o motivo. As recusas das próprias rotas (parâmetro
+  inválido, caminho fora do projeto) vêm só com `error`.
 - Toda rota passa pelas checagens de `Host` e `Origin` descritas em [Segurança](../conceitos/seguranca.md).
 - IDs de tarefa, projeto, preset, modelo, serviço e terminal são UUIDs.
 

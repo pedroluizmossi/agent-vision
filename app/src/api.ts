@@ -237,7 +237,9 @@ export interface AnnotateBody {
 export type BusMessage =
   | CoreBusMessage
   /** O cliente perdeu mensagens; `seqs` traz o último evento gravado de cada tarefa ativa. */
-  | { kind: "resync"; data?: { seqs: Record<string, number> } };
+  | { kind: "resync"; data?: { seqs: Record<string, number> } }
+  /** Resposta ao `watch`: o último evento gravado das tarefas que o cliente passou a acompanhar. */
+  | { kind: "watching"; data: { seqs: Record<string, number> } };
 
 /** Recorte de `GET /tasks` e `GET /tasks/counts` (`status` e `review` só valem na lista). */
 export interface TaskFilter {
@@ -523,9 +525,39 @@ export const DAEMON_ADDR: string = import.meta.env.VITE_AV_ADDR ?? "127.0.0.1:73
 const BASE = `http://${DAEMON_ADDR}/api`;
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** `code`: o nome estável do erro que o daemon manda junto do texto. */
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
+}
+
+/**
+ * Erros do daemon cujo texto é sempre o mesmo, traduzidos pelo `code`. Os outros (`invalid`,
+ * `conflict`, `internal`) dizem o que houve no próprio texto, que o daemon escreve em português.
+ */
+const ERROR_CODES = new Set([
+  "task_not_found",
+  "task_not_running",
+  "task_busy",
+  "project_not_found",
+  "preset_not_found",
+  "template_not_found",
+  "service_not_found",
+]);
+
+/** Monta o erro de uma resposta recusada: JSON do daemon (`error` e `code`) ou texto puro do axum. */
+function apiError(raw: string, status: number): ApiError {
+  let message: string | undefined;
+  let code: string | undefined;
+  try {
+    const body = JSON.parse(raw) as { error?: string; code?: string };
+    message = body.error;
+    code = body.code;
+  } catch {
+    message = raw.trim().slice(0, 300) || undefined;
+  }
+  if (code && ERROR_CODES.has(code)) message = i18next.t(`error.code.${code}`);
+  return new ApiError(message ?? i18next.t("error.daemonResponse", { status }), status, code);
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -535,14 +567,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
-    const raw = await resp.text().catch(() => "");
-    let message: string | undefined;
-    try {
-      message = (JSON.parse(raw) as { error?: string }).error;
-    } catch {
-      message = raw.trim().slice(0, 300) || undefined;
-    }
-    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    throw apiError(await resp.text().catch(() => ""), resp.status);
   }
   const text = await resp.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -553,14 +578,7 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
   const resp = await fetch(`${BASE}/tasks/${id}/export?tools=${tools}`);
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
-    const raw = await resp.text().catch(() => "");
-    let message: string | undefined;
-    try {
-      message = (JSON.parse(raw) as { error?: string }).error;
-    } catch {
-      message = raw.trim().slice(0, 300) || undefined;
-    }
-    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    throw apiError(await resp.text().catch(() => ""), resp.status);
   }
   return resp.text();
 }
@@ -570,14 +588,7 @@ async function taskPatch(id: string): Promise<string> {
   const resp = await fetch(`${BASE}/tasks/${id}/patch`);
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
-    const raw = await resp.text().catch(() => "");
-    let message: string | undefined;
-    try {
-      message = (JSON.parse(raw) as { error?: string }).error;
-    } catch {
-      message = raw.trim().slice(0, 300) || undefined;
-    }
-    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    throw apiError(await resp.text().catch(() => ""), resp.status);
   }
   return resp.text();
 }
@@ -588,14 +599,7 @@ async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<strin
   const resp = await fetch(`${BASE}/tasks/export.csv?${params}`);
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
-    const raw = await resp.text().catch(() => "");
-    let message: string | undefined;
-    try {
-      message = (JSON.parse(raw) as { error?: string }).error;
-    } catch {
-      message = raw.trim().slice(0, 300) || undefined;
-    }
-    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    throw apiError(await resp.text().catch(() => ""), resp.status);
   }
   return resp.text();
 }

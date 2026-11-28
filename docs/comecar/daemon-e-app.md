@@ -29,7 +29,11 @@ av daemon
 ```
 
 Sobe o daemon em primeiro plano, com log no terminal (nível `info`; `RUST_LOG` muda o filtro), e para
-com `Ctrl+C`. É a forma de manter os agents vivos independentemente do app: com um daemon já rodando,
+com `Ctrl+C`, `SIGTERM` (systemd, `kill`) ou `SIGHUP` (o terminal fechou). Nos três ele para antes os
+serviços e as CLIs das tarefas em andamento, pelo grupo de processos, para nada do que abriu continuar
+rodando sem ele; as tarefas ficam como
+[interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) na próxima subida.
+Um `kill -9` não dá essa chance. É a forma de manter os agents vivos independentemente do app: com um daemon já rodando,
 o app só se conecta a ele.
 
 ## A CLI sobe o daemon se preciso
@@ -62,8 +66,9 @@ embutido (ou rascunhos que só estão na memória). Para que os agents sobreviva
 abri-lo.
 
 Ao sair, o app desliga o daemon embutido pelo caminho normal: os [serviços](../guias/servicos.md) param
-pelo grupo de processos (`SIGTERM`, e `SIGKILL` depois de `AV_SERVICE_STOP_SECS`), para não ficarem
-processos órfãos. O app espera no máximo esse prazo mais 5 s e fecha assim mesmo.
+pelo grupo de processos (`SIGTERM`, e `SIGKILL` depois de `AV_SERVICE_STOP_SECS`) e as CLIs das tarefas
+também (`SIGTERM`, e `SIGKILL` depois de 5 s), para não ficarem processos órfãos. O app espera no máximo
+o prazo dos serviços mais 8 s e fecha assim mesmo.
 
 ## Só a UI no navegador
 

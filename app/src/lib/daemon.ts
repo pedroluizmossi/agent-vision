@@ -547,10 +547,14 @@ function resync(qc: QueryClient, seqs: Record<string, number>) {
     if (!task || !isTerminal(task.status)) finished.push(id);
   }
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
-  const pending = [
+  catchUp(qc, [
     ...Object.entries(seqs),
     ...finished.map((id) => [id, Number.POSITIVE_INFINITY] as const),
-  ];
+  ]);
+}
+
+/** Das conversas em cache que estão atrás do `seq` informado, busca só os eventos que faltam. */
+function catchUp(qc: QueryClient, pending: Iterable<readonly [string, number]>) {
   for (const [id, seq] of pending) {
     const old = qc.getQueryData<TaskEvent[]>(keys.events(id));
     if (!old) continue;
@@ -569,6 +573,20 @@ function resync(qc: QueryClient, seqs: Record<string, number>) {
   }
 }
 
+/**
+ * Tarefas cujos eventos este cliente usa: as que têm a conversa (`events`) ou a atividade recente
+ * (`activity`) no cache do Query, com tela aberta ou não (o cache precisa continuar em dia até ser
+ * descartado). O daemon só manda os `task_event` delas.
+ */
+function watchedTasks(qc: QueryClient): string[] {
+  const ids = new Set<string>();
+  for (const query of qc.getQueryCache().getAll()) {
+    const [kind, id] = query.queryKey;
+    if ((kind === "events" || kind === "activity") && typeof id === "string") ids.add(id);
+  }
+  return [...ids].sort();
+}
+
 export type Connection = "connecting" | "online" | "offline";
 
 export function useDaemonSync(): Connection {
@@ -580,11 +598,29 @@ export function useDaemonSync(): Connection {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let disposed = false;
+    // A última lista enviada nesta conexão; `null` força o envio (conexão nova).
+    let watched: string | null = null;
+
+    const watch = () => {
+      // 1 = OPEN (o número, para valer também com o WebSocket trocado nos testes).
+      if (ws?.readyState !== 1) return;
+      const tasks = watchedTasks(qc);
+      const next = tasks.join(",");
+      if (next === watched) return;
+      watched = next;
+      ws.send(JSON.stringify({ kind: "watch", tasks }));
+    };
+    // Uma conversa entrou no cache ou saiu dele: a lista muda.
+    const unwatch = qc.getQueryCache().subscribe((event) => {
+      if (event.type === "added" || event.type === "removed") watch();
+    });
 
     const connect = () => {
       ws = new WebSocket(api.wsUrl());
       ws.onopen = () => {
         attempt = 0;
+        watched = null;
+        watch();
         setConnection("online");
         void qc.invalidateQueries();
       };
@@ -609,6 +645,15 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
+        // Resposta ao `watch`: o que foi gravado antes de o daemon passar a mandar estas tarefas.
+        else if (bus.kind === "watching") {
+          for (const entry of Object.entries(bus.data.seqs)) {
+            // Só a atividade recente em cache: não há conversa para completar.
+            if (!qc.getQueryState(keys.events(entry[0]))) continue;
+            // Espera a primeira leitura da conversa (a mesma requisição, sem repetir) para comparar.
+            void qc.ensureQueryData(eventsQuery(entry[0])).then(() => catchUp(qc, [entry]), () => {});
+          }
+        }
         else void qc.invalidateQueries();
       };
       ws.onclose = () => {
@@ -620,6 +665,7 @@ export function useDaemonSync(): Connection {
     connect();
     return () => {
       disposed = true;
+      unwatch();
       clearTimeout(retry);
       ws?.close();
     };

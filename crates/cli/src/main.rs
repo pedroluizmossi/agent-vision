@@ -426,10 +426,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 .init();
             let mut config = av_daemon::Config::from_env()?;
             config.addr = cli.addr.parse().context("endereço inválido")?;
-            av_daemon::serve(config, async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await?;
+            av_daemon::serve(config, shutdown_signal()).await?;
         }
         Command::Agents => {
             for a in client.agents().await? {
@@ -1047,6 +1044,28 @@ fn without_favorite(mut list: Vec<String>, number: usize) -> anyhow::Result<Vec<
     }
     list.remove(number - 1);
     Ok(list)
+}
+
+/// Pedido para o daemon parar: `Ctrl+C` e, no Unix, `SIGTERM` (systemd, `kill`) e `SIGHUP` (o terminal
+/// fechou). Nos três o `serve` para os serviços e as CLIs das tarefas antes de sair.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let (Ok(mut term), Ok(mut hup)) = (signal(SignalKind::terminate()), signal(SignalKind::hangup())) else {
+            let _ = tokio::signal::ctrl_c().await;
+            return;
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+            _ = hup.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 #[cfg(test)]

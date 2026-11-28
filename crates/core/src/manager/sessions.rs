@@ -225,7 +225,7 @@ impl Manager {
     pub async fn session_usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
         let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
         let since = usage_since(days, tz);
-        let rows = self.inner.store.session_usage(since, tz)?;
+        let rows = crate::store::off_runtime(|| self.inner.store.session_usage(since, tz))?;
         let mut prices = HashMap::new();
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
@@ -251,7 +251,7 @@ impl Manager {
 
     /// Estatísticas das sessões já indexadas; `only` restringe a uma.
     pub async fn session_stats(&self, only: Option<(AgentKind, &str)>) -> Result<Vec<crate::session_stats::SessionStats>> {
-        let rows = self.inner.store.session_stat_rows(only)?;
+        let rows = crate::store::off_runtime(|| self.inner.store.session_stat_rows(only))?;
         let mut prices = HashMap::new();
         type Entry = (crate::session_stats::SessionStats, Vec<(String, u64)>);
         let mut by_session: HashMap<(AgentKind, String), Entry> = HashMap::new();
