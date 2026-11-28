@@ -718,6 +718,32 @@ mod tests {
     use super::*;
     use av_core::{TaskSpec, TaskWorktree, WorktreeState};
 
+    #[test]
+    fn aviso_de_versao_so_quando_o_daemon_difere() {
+        assert_eq!(version_warning(Some("0.4.1"), "0.4.1"), None);
+        let w = version_warning(Some("0.4.0"), "0.4.1").unwrap();
+        assert!(w.contains("versão 0.4.0 e a CLI na 0.4.1") && w.contains("av daemon restart"), "{w}");
+        assert!(version_warning(None, "0.4.1").unwrap().contains("versão anterior"));
+    }
+
+    #[test]
+    fn status_do_daemon_com_e_sem_detalhe() {
+        assert_eq!(daemon_status("127.0.0.1:7317", None, "0.4.1"), "daemon parado em 127.0.0.1:7317\n");
+        let full = serde_json::json!({
+            "ok": true, "version": "0.4.1", "uptime_secs": 7500,
+            "tasks": { "running": 2, "queued": 1, "processes": 2 }, "terminals": 1, "services": 0,
+        });
+        assert_eq!(
+            daemon_status("127.0.0.1:7317", Some(&full), "0.4.1"),
+            "daemon no ar em 127.0.0.1:7317 · versão 0.4.1 · há 2h05m\n\
+             tarefas: 2 rodando, 1 na fila · terminais: 1 · serviços: 0\n"
+        );
+        // Sem o token mestre: só a versão, e o aviso quando ela difere.
+        let public = serde_json::json!({ "ok": true, "version": "0.4.0" });
+        let text = daemon_status("127.0.0.1:7317", Some(&public), "0.4.1");
+        assert!(text.starts_with("daemon no ar em 127.0.0.1:7317 · versão 0.4.0\naviso: o daemon está na versão 0.4.0"), "{text}");
+    }
+
     fn task(n: u128, parent: Option<u128>, status: TaskStatus, cost: Option<f64>, prompt: &str) -> Task {
         let spec: TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": "claude_code",
@@ -971,6 +997,48 @@ mod tests {
         assert!(text.ends_with("10. p10\n"));
         assert_eq!(favorites_text(&["linha\noutra".into()]), "1. linha outra\n");
     }
+}
+
+/// Aviso de daemon em outra versão que a da CLI, ou `None` se batem. `daemon` vazio: um daemon anterior
+/// à 0.4.1, que ainda não mandava a versão em toda resposta.
+pub fn version_warning(daemon: Option<&str>, cli: &str) -> Option<String> {
+    let daemon = match daemon {
+        Some(v) if v == cli => return None,
+        Some(v) => format!("na versão {v}"),
+        None => "numa versão anterior".to_string(),
+    };
+    Some(format!(
+        "o daemon está {daemon} e a CLI na {cli}; rode `av daemon restart` (se o daemon for o do app, reabra o app)"
+    ))
+}
+
+/// `av daemon status`: `health` é a resposta de `GET /api/health` (`None` se o daemon não respondeu).
+/// Sem o token mestre ela só traz `ok` e `version`, e as linhas de detalhe somem.
+pub fn daemon_status(addr: &str, health: Option<&serde_json::Value>, cli_version: &str) -> String {
+    let Some(h) = health else {
+        return format!("daemon parado em {addr}\n");
+    };
+    let version = h["version"].as_str();
+    let mut out = format!("daemon no ar em {addr} · versão {}", version.unwrap_or("?"));
+    if let Some(secs) = h["uptime_secs"].as_i64() {
+        out.push_str(&format!(" · há {}", duration_text(secs)));
+    }
+    out.push('\n');
+    if let Some(tasks) = h.get("tasks").filter(|t| t.is_object()) {
+        let n = |key: &str| tasks[key].as_u64().unwrap_or(0);
+        out.push_str(&format!("tarefas: {} rodando, {} na fila", n("running"), n("queued")));
+        if let Some(t) = h["terminals"].as_u64() {
+            out.push_str(&format!(" · terminais: {t}"));
+        }
+        if let Some(s) = h["services"].as_u64() {
+            out.push_str(&format!(" · serviços: {s}"));
+        }
+        out.push('\n');
+    }
+    if let Some(warning) = version_warning(version, cli_version) {
+        out.push_str(&format!("aviso: {warning}\n"));
+    }
+    out
 }
 
 /// Resumo de `av prune`.

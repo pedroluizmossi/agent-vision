@@ -16,10 +16,10 @@ opções saem de `build_invocation` em `crates/core/src/adapters.rs`.
 - Uma tarefa `read-only` não recebe as ferramentas de delegação em nenhuma CLI (ver
   [Orquestração](../guias/orquestracao.md)).
 
-### Exceção: Claude Code só leitura com o code-index
+### Exceção: Claude Code só leitura com o code-index ou o ai-memory
 
-Uma tarefa `read-only` do Claude Code que consulta o code-index (preset com **Consulta o code-index**)
-roda com:
+Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com **Consulta o
+code-index**, **Consulta o ai-memory**, servidores MCP ou ferramentas de plugin) roda com:
 
 ```sh
 --permission-mode dontAsk --tools Read,Grep,Glob --strict-mcp-config \
@@ -29,7 +29,7 @@ roda com:
 O modo `plan` bloqueia as ferramentas MCP, então ela vai em `dontAsk` (nega o que não foi liberado) com só
 as ferramentas de leitura e o MCP do daemon. O `--strict-mcp-config` esconde outros servidores MCP das
 configurações do usuário (um `code-index` próprio teria as mesmas ferramentas com outro prefixo e seria
-negado). Ver [code-index](../guias/integracoes/code-index.md).
+negado). Ver [code-index](../guias/integracoes/code-index.md) e [ai-memory](../guias/integracoes/ai-memory.md).
 
 ## Função e instruções
 
