@@ -147,10 +147,10 @@ test("comentários por linha no diff viram uma mensagem para o agent", async () 
   const dialog = within(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" }));
   // A linha 1 aparece duas vezes: removida (arquivo antigo) e adicionada (arquivo novo).
   fireEvent.click((await dialog.findAllByRole("button", { name: "Comentar a linha 1" }))[1]);
-  await act(async () => {
+  {
     const result = await reviewer.act({ steps: [{ ref: "Comentário em src/titulo.ts:1", action: "setValue", args: ["use um título mais curto"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Adicionar comentário" }));
   expect(dialog.getByText("use um título mais curto")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Enviar 1 comentário ao agent" }));

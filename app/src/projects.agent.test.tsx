@@ -1,5 +1,5 @@
 import { chooseMore } from "@/test/task-actions";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -84,10 +84,10 @@ test("sem projetos, não lê sessões nem deixa delegar até o usuário adiciona
   expect(screen.getByRole("button", { name: /Delegar tarefa/ })).toHaveProperty("disabled", true);
   expect(sessions).not.toHaveBeenCalled();
 
-  await act(async () => {
+  {
     const opened = await agent.act({ steps: [{ ref: "Adicionar projeto", action: "press" }] });
     expect(opened.ok, opened.error?.message).toBe(true);
-  });
+  }
   const dialog = within(await screen.findByRole("dialog", { name: "Adicionar projeto" }));
   expect(dialog.getByRole("button", { name: /Escolher pasta/ })).toBeTruthy();
   for (const path of ["/nao/existe", project.path]) {
@@ -95,10 +95,10 @@ test("sem projetos, não lê sessões nem deixa delegar até o usuário adiciona
       { ref: "Diretório do projeto", action: "setValue", args: [path] },
       { ref: "Salvar projeto", action: "press" },
     ] satisfies Parameters<typeof agent.act>[0]["steps"]) {
-      await act(async () => {
+      {
         const result = await agent.act({ steps: [step] });
         expect(result.ok, result.error?.message).toBe(true);
-      });
+      }
     }
     if (path === "/nao/existe") expect(await dialog.findByText(/diretório não existe/)).toBeTruthy();
   }
@@ -210,10 +210,10 @@ test("excluir uma tarefa pede confirmação e só então apaga", async () => {
   renderApp(`/tasks/${task.id}`);
   await screen.findByRole("heading", { name: task.prompt });
 
-  await act(async () => {
+  {
     const opened = await agent.act({ steps: [{ ref: "Mais", action: "press" }] });
     expect(opened.ok, opened.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(await screen.findByRole("menuitem", { name: "Excluir" }));
   const dialog = within(await screen.findByRole("alertdialog", { name: "Excluir esta tarefa?" }));
   fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));

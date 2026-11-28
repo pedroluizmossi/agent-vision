@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -53,10 +53,10 @@ test("o tempo máximo padrão vem das configurações, vai no envio e aparece na
   const group = dialog.getByRole("radiogroup", { name: "Tempo máximo" });
   expect(within(group).getByRole("radio", { name: "30 min" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(within(group).getByRole("radio", { name: "1 h" }));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["rodar os testes noturnos"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Delegar" }));
   await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(submit.mock.calls[0][0]).toMatchObject({ timeout_secs: 3600 });

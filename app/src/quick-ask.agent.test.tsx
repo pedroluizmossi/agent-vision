@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -45,10 +45,10 @@ test("pergunta rápida cria tarefa só leitura e mostra a resposta na visão do 
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/projects/p1"] }))} /></QueryClientProvider>);
 
   await screen.findByText(/O Codex responde só lendo/);
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Pergunta rápida sobre o projeto", action: "setValue", args: ["onde o login é validado?"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(screen.getByRole("button", { name: "Perguntar" }));
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith({ agent: "codex", prompt: "onde o login é validado?", cwd: "/projetos/meu app", autonomy: "read_only", role: "pergunta" }),

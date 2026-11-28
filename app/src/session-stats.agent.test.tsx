@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -79,10 +79,10 @@ test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as 
   const view = within(screen.getByRole("heading", { name: "Uso e custo" }).closest("section")!);
   expect(view.queryByRole("button", { name: "Atualizar sessões" })).toBeNull();
 
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Origem", action: "setValue", args: ["Sessões"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() => expect(totals.getByText("US$ 1,25")).toBeTruthy());
   expect(usage).toHaveBeenCalledWith(365, "sessions");
   expect(totals.getByText("Sessões")).toBeTruthy();
@@ -94,10 +94,10 @@ test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as 
   await waitFor(() => expect(scan).toHaveBeenCalled());
   await waitFor(() => expect(usage.mock.calls.length).toBeGreaterThan(calls));
 
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Origem", action: "setValue", args: ["Tudo"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() => expect(totals.getByText("US$ 5,75")).toBeTruthy());
   expect(usage).toHaveBeenCalledWith(365, "all");
   expect(totals.getByText("Tarefas e sessões")).toBeTruthy();

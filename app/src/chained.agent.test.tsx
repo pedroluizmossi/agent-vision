@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -69,7 +69,7 @@ test("delegar depois de uma tarefa ativa envia a dependência e a tarefa mostra 
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   await screen.findByRole("dialog", { name: "Delegar tarefa" });
-  await act(async () => {
+  {
     const result = await agent.act({
       steps: [
         { ref: "Instruções", action: "setValue", args: ["rodar os testes"] },
@@ -77,7 +77,7 @@ test("delegar depois de uma tarefa ativa envia a dependência e a tarefa mostra 
       ],
     });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(screen.getByRole("button", { name: "Delegar" }));
   await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(submit.mock.calls[0][0]).toMatchObject({ prompt: "rodar os testes", after: running.id });

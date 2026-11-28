@@ -147,9 +147,7 @@ test("um agent alterna para a linha do tempo pelos controles nomeados", async ()
   const labels = agent.snapshot().map((entry) => entry.label);
   expect(labels).toContain("Visualização da tarefa");
 
-  const result = await act(() =>
-    agent.act({ steps: [{ ref: "Visualização da tarefa", action: "setValue", args: ["timeline"] }] }),
-  );
+  const result = await agent.act({ steps: [{ ref: "Visualização da tarefa", action: "setValue", args: ["timeline"] }] });
   expect(result.ok, result.error?.message).toBe(true);
   await screen.findByRole("treegrid", { name: "Linha do tempo da tarefa" });
   expect(agent.snapshot().map((entry) => entry.label)).toContain("Só ferramentas");

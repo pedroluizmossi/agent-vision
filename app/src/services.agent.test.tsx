@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -172,7 +172,7 @@ test("criar um serviço pelo diálogo", async () => {
   // Sem sugestão, o nome do projeto vem como padrão.
   await waitFor(() => expect((dialog.getByRole("textbox", { name: "Nome" }) as HTMLInputElement).value).toBe("loja"));
   fireEvent.click(dialog.getByRole("button", { name: /Mais opções/ }));
-  await act(async () => {
+  {
     const result = await agent.act({
       steps: [
         { ref: "Nome", action: "setValue", args: ["Front"] },
@@ -182,9 +182,9 @@ test("criar um serviço pelo diálogo", async () => {
       ],
     });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Adicionar variável" }));
-  await act(async () => {
+  {
     const result = await agent.act({
       steps: [
         { ref: "Variável 1", action: "setValue", args: ["PORT"] },
@@ -192,7 +192,7 @@ test("criar um serviço pelo diálogo", async () => {
       ],
     });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0]).toEqual([
@@ -270,10 +270,10 @@ test("sem serviços, uma sugestão do projeto preenche o diálogo e só salva ao
   expect((dialog.getByRole("textbox", { name: "URL de saúde" }) as HTMLInputElement).value).toBe("http://localhost:8181/actuator/health");
   expect(create).not.toHaveBeenCalled();
   // O usuário ainda pode ajustar o comando antes de salvar.
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Comando", action: "setValue", args: ["../mvnw -q spring-boot:run"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0]).toEqual([
@@ -327,10 +327,10 @@ test("editar mostra e salva a URL de saúde", async () => {
   expect(dialog.queryByRole("region", { name: "Achados nos arquivos do projeto" })).toBeNull();
   const field = dialog.getByRole("textbox", { name: "URL de saúde" }) as HTMLInputElement;
   expect(field.value).toBe("http://localhost:8080/actuator/health");
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "URL de saúde", action: "setValue", args: ["http://127.0.0.1:9000/health"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(update).toHaveBeenCalled());
   expect(update.mock.calls[0][1]).toMatchObject({ health_url: "http://127.0.0.1:9000/health" });
@@ -392,10 +392,10 @@ test("trocar de sugestão repreenche só o que o usuário não editou, e o aviso
   renderApp();
   const dialog = await openNewDialog();
   await waitFor(() => expect(field(dialog, "Nome").value).toBe("regras-impl"));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Nome", action: "setValue", args: ["Minhas regras"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   expect(dialog.getByText(/Nenhum JDK 17 achado; o ambiente do daemon tem o JDK 21/)).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Usar pedidos: ../mvnw spring-boot:run" }));
   expect(field(dialog, "Nome").value).toBe("Minhas regras");
@@ -412,10 +412,10 @@ test("o erro de campo obrigatório só aparece depois de tentar salvar e diz o q
   expect(dialog.queryByRole("alert")).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
   expect((await dialog.findByRole("alert")).textContent).toBe("Preencha o comando.");
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Nome", action: "setValue", args: [""] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   expect(dialog.getByRole("alert").textContent).toBe("Preencha o nome e o comando.");
   expect(create).not.toHaveBeenCalled();
 });
@@ -437,20 +437,20 @@ test("colar uma lista de variáveis: conta antes de aplicar, mescla e deixa de f
 
   fireEvent.click(dialog.getByRole("button", { name: "Colar lista" }));
   const jdbc = "jdbc:sqlserver://h:1433;databaseName=x;encrypt=true";
-  await act(async () => {
+  {
     const result = await agent.act({
       steps: [{ ref: "Variáveis para colar", action: "setValue", args: [`DB_URL=${jdbc};DB_USER=sa;VAZIO=;`] }],
     });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   // Numa linha só, o ; da URL JDBC fica no valor (só separa antes de um nome em MAIÚSCULAS).
   expect(dialog.getByText(/3 variáveis reconhecidas/)).toBeTruthy();
-  await act(async () => {
+  {
     const result = await agent.act({
       steps: [{ ref: "Variáveis para colar", action: "setValue", args: [`DB_URL=${jdbc}\nDB_USER=sa\n1X=y\nVAZIO=`] }],
     });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   expect(dialog.getByText(/3 variáveis reconhecidas/)).toBeTruthy();
   expect(dialog.getByText(/Ficaram de fora \(nome inválido\): 1X/)).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Aplicar" }));

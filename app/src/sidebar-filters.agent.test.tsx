@@ -94,10 +94,10 @@ test("só fixadas e etiqueta combinam, mantêm os projetos e sobrevivem a recarr
   expect(await screen.findByText("Nenhuma tarefa com esse filtro.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Projeto site" })).toBeTruthy();
 
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Filtro de etiquetas", action: "setValue", args: ["bug"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() => expect(roles("Tarefas — meu app")).toEqual([expect.stringContaining("login")]));
   expect(JSON.parse(localStorage.getItem("av.sidebar")!)).toMatchObject({ pinnedOnly: true, label: "bug" });
 
@@ -117,10 +117,10 @@ test("só fixadas e etiqueta combinam, mantêm os projetos e sobrevivem a recarr
   expect(screen.getByText("Nenhuma tarefa com esse filtro.")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Só fixadas" }));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Filtro de etiquetas", action: "setValue", args: ["Todas"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() => expect(roles("Tarefas — meu app")).toHaveLength(3));
   expect(roles("Tarefas — site")).toHaveLength(1);
   expect(JSON.parse(localStorage.getItem("av.sidebar")!)).toMatchObject({ pinnedOnly: false, label: null });

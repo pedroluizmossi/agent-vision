@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -44,14 +44,14 @@ test("@ no prompt abre o seletor e insere o arquivo escolhido", async () => {
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   const field = dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" });
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["revise "] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
-  await act(async () => {
+  }
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["revise @"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   const search = await screen.findByRole("combobox", { name: "Buscar arquivos do projeto" });
   await waitFor(() => expect(index).toHaveBeenCalledWith("p1"));
   fireEvent.change(search, { target: { value: "board" } });

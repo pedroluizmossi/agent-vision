@@ -99,10 +99,10 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
   expect(view.getByText("bin/plugin --stdio")).toBeTruthy();
   expect(view.getByText("Plugins rodam em sandbox e não abrem sem ele.")).toBeTruthy();
 
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Aprovar e ligar", action: "press" }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   // Manda de volta exatamente o que mostrou.
   expect(enable).toHaveBeenCalledWith("workflow", {
     network: false,
@@ -184,10 +184,10 @@ test("configurações geradas do esquema, logs vazios e estado vazio", async () 
   fireEvent.click(within(card).getByRole("button", { name: "Configurações" }));
   const form = await within(card).findByRole("form", { name: "Configurações de Gerenciador de workflow" });
   await within(form).findByText("Tarefas por vez");
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Só simular", action: "setChecked", args: [true] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(within(form).getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith("workflow", { limit: 2, dry_run: true }));
   expect(await within(form).findByText("Configurações salvas.")).toBeTruthy();

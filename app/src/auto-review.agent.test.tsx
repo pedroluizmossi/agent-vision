@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -57,14 +57,14 @@ test("revisão automática envia o preset revisor quando a tarefa é isolada", a
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   await dialog.findByRole("checkbox", { name: "Codex" });
   fireEvent.click(dialog.getByRole("switch", { name: /Isolar numa worktree/ }));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Revisar ao concluir com", action: "setValue", args: ["rev"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
-  await act(async () => {
+  }
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["trocar o hash de senha"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Delegar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
   expect(submit.mock.calls[0][0]).toMatchObject({ isolated: true, review_with: "rev" });

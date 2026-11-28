@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -67,10 +67,10 @@ test("fixar sobe a tarefa na lateral e as anotações são salvas no daemon", as
   expect(within(list).getAllByRole("option")[0].textContent).toContain("antiga");
 
   fireEvent.click(screen.getByRole("button", { name: "Anotações" }));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Anotações", action: "setValue", args: ["falta revisar o CSS"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.blur(screen.getByRole("textbox", { name: "Anotações" }));
   await waitFor(() => expect(annotate).toHaveBeenLastCalledWith(older.id, { notes: "falta revisar o CSS" }));
   expect(await screen.findByText("Salvo.")).toBeTruthy();
