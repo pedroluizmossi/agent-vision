@@ -9,6 +9,7 @@ mod editor;
 mod files;
 mod mcp;
 mod integrations;
+pub mod plugins;
 mod routes;
 pub mod sandbox;
 pub mod scopes;
@@ -310,6 +311,8 @@ struct AppState {
     sessions: std::sync::Arc<av_core::sessions::SessionReader>,
     /// Medição de memória e CPU sob demanda (`GET /api/usage`).
     usage: std::sync::Arc<usage::Usage>,
+    /// Plugins: manifestos e estado (`routes/plugins.rs`); nada é executado ainda.
+    plugins: std::sync::Arc<plugins::Registry>,
 }
 
 struct SystemStatic {
@@ -367,6 +370,7 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
         }),
         sessions,
         usage: std::sync::Arc::default(),
+        plugins: std::sync::Arc::new(plugins::Registry::new(plugins::registry::default_dir(&config.db_path))),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -399,6 +403,7 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
         .merge(routes::ws::routes())
         .merge(routes::changes::routes())
         .merge(routes::tokens::routes())
+        .merge(routes::plugins::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))

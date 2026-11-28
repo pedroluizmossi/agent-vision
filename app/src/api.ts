@@ -319,8 +319,76 @@ export interface SystemInfo {
   claude_homes?: string[];
   /** Pasta onde o statusline do Claude Code deixa os limites de cada conta (`AV_LIMITS_DIR`). */
   limits_dir?: string | null;
+  /** Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco). */
+  plugins_dir?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
+}
+
+/** Estado de um plugin (`GET /plugins`). */
+export type PluginStatus = "invalid" | "disabled" | "needs_approval" | "enabled";
+
+/** O que um plugin pede ou o que foi aprovado. `max_autonomy` só existe com `tasks:write`. */
+export interface PluginPermissions {
+  network: boolean;
+  scopes: string[];
+  max_autonomy: Autonomy | null;
+}
+
+/** Manifesto validado (`plugin.toml`). Conteúdo de terceiros: textos já limitados pelo daemon. */
+export interface PluginManifest {
+  id: string;
+  name: string;
+  version: string;
+  api: number;
+  description?: string;
+  command: string[];
+  contributes: { events: boolean; tools: boolean; settings?: string };
+  permissions: PluginPermissions;
+}
+
+export interface PluginApproval extends PluginPermissions {
+  command: string[];
+  version: string;
+}
+
+/** Campo que muda e pede nova aprovação. */
+export type PluginChange = "command" | "network" | "scopes" | "max_autonomy";
+
+export interface PluginInfo {
+  id: string;
+  status: PluginStatus;
+  error?: string;
+  dir: string;
+  manifest?: PluginManifest;
+  has_settings: boolean;
+  enabled: boolean;
+  approved?: PluginApproval;
+  approved_at?: string;
+  changes: PluginChange[];
+  /** Estado de execução; nesta versão sempre `not_started` (nenhum plugin roda ainda). */
+  runtime: string;
+}
+
+/** Campo do esquema de configurações de um plugin (formato fechado; sem campo secreto). */
+export interface PluginSettingField {
+  key: string;
+  label: string;
+  type: "text" | "number" | "boolean" | "select";
+  options?: { value: string; label: string }[];
+  default?: unknown;
+  description?: string;
+}
+
+export interface PluginConfig {
+  schema: { fields: PluginSettingField[] } | null;
+  values: Record<string, unknown>;
+}
+
+export interface PluginLogLine {
+  at: string;
+  stream: string;
+  line: string;
 }
 
 /** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
@@ -621,6 +689,8 @@ const ERROR_CODES = new Set([
   "template_not_found",
   "service_not_found",
   "unauthorized",
+  "plugin_not_found",
+  "approval_mismatch",
 ]);
 
 /** Monta o erro de uma resposta recusada: JSON do daemon (`error` e `code`) ou texto puro do axum. */
@@ -771,6 +841,15 @@ export const api = {
   setTaskMeta: (id: string, change: TaskMetaChange) =>
     request<Task>(`/tasks/${id}/meta`, { method: "PUT", body: JSON.stringify(change) }),
   webhook: () => request<WebhookSettings>("/webhook"),
+  plugins: () => request<PluginInfo[]>("/plugins"),
+  /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
+  enablePlugin: (id: string, approval: PluginPermissions & { command: string[] }) =>
+    request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify(approval) }),
+  disablePlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  pluginConfig: (id: string) => request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`),
+  savePluginConfig: (id: string, values: Record<string, unknown>) =>
+    request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`, { method: "PUT", body: JSON.stringify(values) }),
+  pluginLogs: (id: string) => request<PluginLogLine[]>(`/plugins/${encodeURIComponent(id)}/logs`),
   saveWebhook: (settings: WebhookSettings) =>
     request<WebhookSettings>("/webhook", { method: "POST", body: JSON.stringify(settings) }),
   /** Manda um aviso de exemplo com a configuração da tela, sem salvar. */

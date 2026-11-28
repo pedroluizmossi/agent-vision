@@ -37,6 +37,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Statusline do Claude Code](guias/statusline.md)
 - [Automação pela API](guias/automacao.md): um sistema externo com token com escopo, envio idempotente,
   `meta` e o feed de mudanças.
+- [Plugins](guias/plugins.md): onde ficam, o manifesto, aprovação das permissões e configuração.
 
 ### Integrações
 
