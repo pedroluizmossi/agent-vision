@@ -5,7 +5,9 @@ export type CostlyItem =
   | { kind: "task"; task: Task; spent: number; api: number; estimated: boolean }
   | { kind: "session"; stats: SessionStats; spent: number; api: number; estimated: boolean };
 
-const total = (item: CostlyItem) => item.spent + item.api;
+import type { CostDisplay } from "@/lib/cost";
+
+const total = (item: CostlyItem, mode: CostDisplay) => (mode === "spent" ? item.spent : item.spent + item.api);
 
 /** Meia-noite local do primeiro dia do período de `days` dias até hoje. */
 export function periodStart(days: number, now: Date): number {
@@ -13,10 +15,13 @@ export function periodStart(days: number, now: Date): number {
 }
 
 /**
- * Tarefas e sessões que mais custaram (gasto + equivalente em API), da mais cara. Uma sessão entra
+ * Tarefas e sessões que mais custaram (pelo custo mostrado: gasto + equivalente em API, ou só o gasto), da
+ * mais cara. Uma sessão entra
  * quando teve uso no período; o valor é o da sessão inteira.
  */
-export function costliest(tasks: Task[], sessions: SessionStats[], days: number, now: Date, limit: number): CostlyItem[] {
+export function costliest(
+  tasks: Task[], sessions: SessionStats[], days: number, now: Date, limit: number, mode: CostDisplay = "equivalent",
+): CostlyItem[] {
   const since = periodStart(days, now);
   const items: CostlyItem[] = [
     ...tasks.map((task): CostlyItem => ({
@@ -28,5 +33,5 @@ export function costliest(tasks: Task[], sessions: SessionStats[], days: number,
         kind: "session", stats, spent: stats.cost_usd ?? 0, api: stats.api_equivalent_usd ?? 0, estimated: stats.cost_estimated,
       })),
   ];
-  return items.filter((item) => total(item) > 0).sort((a, b) => total(b) - total(a)).slice(0, limit);
+  return items.filter((item) => total(item, mode) > 0).sort((a, b) => total(b, mode) - total(a, mode)).slice(0, limit);
 }

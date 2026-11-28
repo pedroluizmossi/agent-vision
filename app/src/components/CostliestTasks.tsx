@@ -7,6 +7,7 @@ import { cost, money, relative } from "@/lib/format";
 import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
 import { taskTitle } from "@/lib/task-actions";
 import { costliest, type CostlyItem } from "@/lib/usage-top";
+import { costText, useCostDisplay } from "@/lib/cost";
 import { useNow } from "@/hooks/use-now";
 import { AgentChip } from "./StatusBadge";
 
@@ -22,9 +23,10 @@ export function CostliestTasks({ days, source }: { days: number; source: UsageSo
   const sessions = useProjectSessions().data?.sessions;
   const now = useNow(60_000);
   const titles = useMemo(() => new Map((sessions ?? []).map((s) => [sessionKey(s.agent, s.id), s.title])), [sessions]);
+  const costMode = useCostDisplay();
   const items = useMemo(
-    () => costliest(withTasks ? tasks ?? [] : [], withSessions && stats ? [...stats.values()] : [], days, new Date(now), LIMIT),
-    [tasks, stats, withTasks, withSessions, days, now],
+    () => costliest(withTasks ? tasks ?? [] : [], withSessions && stats ? [...stats.values()] : [], days, new Date(now), LIMIT, costMode),
+    [tasks, stats, withTasks, withSessions, days, now, costMode],
   );
   if (items.length === 0) return null;
   return (
@@ -42,9 +44,12 @@ export function CostliestTasks({ days, source }: { days: number; source: UsageSo
 
 function CostlyRow({ item, now, sessionTitle }: { item: CostlyItem; now: number; sessionTitle?: string | null }) {
   const { t } = useTranslation();
-  const value = item.spent > 0
-    ? (item.estimated ? `~${cost(item.spent)}` : cost(item.spent))
-    : t("usage.apiEquivalentValue", { cost: money(item.api) });
+  const costMode = useCostDisplay();
+  const value = costMode === "equivalent"
+    ? costText({ spent: item.spent, api: item.api, estimated: item.estimated }, costMode)
+    : item.spent > 0
+      ? (item.estimated ? `~${cost(item.spent)}` : cost(item.spent))
+      : t("usage.apiEquivalentValue", { cost: money(item.api) });
   const when = item.kind === "task" ? item.task.created_at : item.stats.last_at;
   const hint = [item.kind === "session" ? t("usage.top.sessionHint") : null, item.spent > 0 ? null : t("usage.top.apiHint")]
     .filter(Boolean).join(" · ") || undefined;

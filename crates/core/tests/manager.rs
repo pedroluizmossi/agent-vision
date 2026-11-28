@@ -2797,8 +2797,9 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     assert_eq!((user.messages, user.tool_calls), (1, 1));
     assert_eq!(user.tokens.cached, 90);
     assert_eq!(user.models, ["claude-opus-5-5"]);
-    // Sem o Oh My Pi não há preço do Claude.
-    assert_eq!((user.cost_usd, user.api_equivalent_usd), (None, None));
+    // Sem o Oh My Pi, o preço do Claude vem da tabela embutida; sem limites de plano, é gasto estimado.
+    assert!(user.cost_usd.is_some_and(|c| c > 0.0) && user.cost_estimated, "{user:?}");
+    assert_eq!(user.api_equivalent_usd, None);
     let codex = stats.iter().find(|s| s.id == "cx-1").unwrap();
     assert_eq!(codex.plan.as_deref(), Some("plus"));
     assert_eq!(codex.cost_usd, None);

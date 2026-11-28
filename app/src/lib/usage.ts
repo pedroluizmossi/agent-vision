@@ -1,4 +1,5 @@
 import { AGENT_LABEL, type Project, type UsageRow } from "@/api";
+import { rowCost, type CostDisplay } from "@/lib/cost";
 
 export const USAGE_PERIODS = [7, 30, 90] as const;
 export const USAGE_GROUPS = ["project", "agent", "model"] as const;
@@ -31,6 +32,8 @@ export interface UsageTotals {
   apiEquivalent: number;
   /** Parte de `cost` calculada pelo preço do modelo (a CLI não informou). */
   estimated: number;
+  /** Tokens que ficaram fora do custo e do equivalente em API por falta de preço do modelo. */
+  unpricedTokens: number;
 }
 
 export interface UsageGroupRow extends UsageTotals {
@@ -82,10 +85,20 @@ export function periodDays(period: number, today: Date): string[] {
   return out;
 }
 
-/** Valor de uma linha na métrica escolhida. */
-export function metricValue(row: UsageRow, metric: UsageMetric): number {
+/** Custo mostrado de um total: com `equivalent`, gasto mais equivalente em API (ver `lib/cost.ts`). */
+export function shownTotal(t: UsageTotals, mode: CostDisplay): number {
+  return mode === "spent" ? t.cost : t.cost + t.apiEquivalent;
+}
+
+/** O custo mostrado de um total é aproximado: tem parte estimada ou equivalente em API. */
+export function shownTotalApprox(t: UsageTotals, mode: CostDisplay): boolean {
+  return t.estimated > 0 || (mode === "equivalent" && t.apiEquivalent > 0);
+}
+
+/** Valor de uma linha na métrica escolhida; o custo segue o custo mostrado. */
+export function metricValue(row: UsageRow, metric: UsageMetric, mode: CostDisplay = "equivalent"): number {
   switch (metric) {
-    case "cost": return row.cost_usd;
+    case "cost": return rowCost(row, mode);
     case "tasks": return row.tasks;
     case "tokens": return (row.tokens_in ?? 0) + (row.tokens_out ?? 0);
     case "hours": return row.duration_s / 3600;
@@ -94,9 +107,9 @@ export function metricValue(row: UsageRow, metric: UsageMetric): number {
 }
 
 /** Valor de um total na métrica escolhida (o mesmo que somar `metricValue` das linhas). */
-export function totalValue(t: UsageTotals, metric: UsageMetric): number {
+export function totalValue(t: UsageTotals, metric: UsageMetric, mode: CostDisplay = "equivalent"): number {
   switch (metric) {
-    case "cost": return t.cost;
+    case "cost": return shownTotal(t, mode);
     case "tasks": return t.tasks;
     case "tokens": return t.tokensIn + t.tokensOut;
     case "hours": return t.duration / 3600;
@@ -118,9 +131,11 @@ export function change(current: number, previous: number): number | null {
 }
 
 /** Soma da métrica por dia nos `period` dias até hoje (para o calendário). */
-export function dailyTotals(rows: UsageRow[], metric: UsageMetric, period: number, today: Date): { day: string; total: number }[] {
+export function dailyTotals(
+  rows: UsageRow[], metric: UsageMetric, period: number, today: Date, mode: CostDisplay = "equivalent",
+): { day: string; total: number }[] {
   const sum = new Map<string, number>();
-  for (const row of rows) sum.set(row.day, (sum.get(row.day) ?? 0) + metricValue(row, metric));
+  for (const row of rows) sum.set(row.day, (sum.get(row.day) ?? 0) + metricValue(row, metric, mode));
   return periodDays(period, today).map((day) => ({ day, total: sum.get(day) ?? 0 }));
 }
 
@@ -141,8 +156,9 @@ export function summarizeUsage(
   metric: UsageMetric,
   period: number,
   today: Date,
+  mode: CostDisplay = "equivalent",
 ): UsageSummary {
-  const value = (t: UsageTotals) => totalValue(t, metric);
+  const value = (t: UsageTotals) => totalValue(t, metric, mode);
   const totals = emptyTotals();
   const byGroup = new Map<string, UsageGroupRow>();
   for (const row of rows) {
@@ -161,7 +177,7 @@ export function summarizeUsage(
   for (const row of rows) {
     const i = index.get(row.day);
     if (i === undefined) continue;
-    const amount = metricValue(row, metric);
+    const amount = metricValue(row, metric, mode);
     const series = seriesOf.get(groupKey(row, group, projects)[0])!;
     days[i].parts[series - 1] += amount;
     days[i].total += amount;
@@ -173,7 +189,7 @@ export function summarizeUsage(
 }
 
 export function emptyTotals(): UsageTotals {
-  return { tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0, estimated: 0 };
+  return { tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0, estimated: 0, unpricedTokens: 0 };
 }
 
 function addRow(t: UsageTotals, row: UsageRow) {
@@ -185,6 +201,16 @@ function addRow(t: UsageTotals, row: UsageRow) {
   t.tokensOut += row.tokens_out ?? 0;
   t.apiEquivalent += row.api_equivalent_usd ?? 0;
   t.estimated += row.estimated_usd ?? 0;
+  t.unpricedTokens += row.unpriced_tokens ?? 0;
+}
+
+/** Modelos com tokens sem preço, dos que mais pesam aos que menos. */
+export function unpricedModels(rows: UsageRow[]): string[] {
+  const sum = new Map<string, number>();
+  for (const row of rows) {
+    if (row.unpriced_tokens > 0) sum.set(row.model ?? "", (sum.get(row.model ?? "") ?? 0) + row.unpriced_tokens);
+  }
+  return [...sum].sort((a, b) => b[1] - a[1]).map(([model]) => model);
 }
 
 /** Totais de um conjunto de linhas. */

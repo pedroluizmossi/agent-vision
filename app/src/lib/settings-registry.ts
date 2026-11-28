@@ -8,6 +8,7 @@ import {
   ACTIVITY_INDICATORS,
   CODE_FONT_SIZES,
   COMMS_PENDING_DAYS,
+  COST_DISPLAYS,
   DEFAULT_SETTINGS,
   DENSITIES,
   EDITOR_SPLITS,
@@ -120,6 +121,9 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("showCostToday", { section: "general", block: "window", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
   onOff("countSubtasks", { section: "general", block: "window", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
   onOff("helpBot", { section: "general", block: "window", label: "settings.helpBot", description: "settings.helpBotDescription" }),
+  choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
+    section: "general", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
+  }),
   onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
 

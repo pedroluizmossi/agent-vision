@@ -56,11 +56,20 @@ cobra o resto como entrada nova.
    rota para editá-la);
 2. o catálogo de modelos do Oh My Pi, se ele estiver instalado (provedores `openai-codex` e `openai`
    para o Codex, `anthropic` para o Claude Code);
-3. só para o Codex, a tabela embutida `OPENAI_PRICES` em `crates/core/src/catalog.rs`, com os preços
-   Standard da página de preços da OpenAI (entrada, entrada em cache e saída). Quem mexe no código
-   atualiza essa tabela junto com a página.
+3. as tabelas embutidas em `crates/core/src/catalog.rs`: `OPENAI_PRICES` para o Codex, com os preços
+   Standard da página de preços da OpenAI (entrada, entrada em cache e saída), e `ANTHROPIC_PRICES` para
+   o Claude Code, com os da página de preços da Anthropic (entrada, leitura e gravação de cache por 5
+   minutos e saída; o id com data e o sufixo `[1m]` usam o preço do modelo). Quem mexe no código
+   atualiza essas tabelas junto com as páginas.
+
+O `omp models` só lista os provedores em que há login. Se o login da Anthropic no Oh My Pi expirar, o
+preço do Claude Code passa a vir da tabela embutida.
 
 O Oh My Pi não precisa de preço: ele grava o custo.
+
+Um modelo sem preço em nenhuma das três fontes fica fora do custo e do equivalente em API. Nas sessões
+locais, esses tokens voltam em `unpriced_tokens` (`GET /api/stats/usage`) e a tela **Uso** avisa quantos
+são e de quais modelos.
 
 ### Gravado no fim do turno
 
@@ -150,8 +159,23 @@ principal do agent.
 
 ## Onde ver
 
-- **Uso** (`#/usage`, `av usage`): custo, tarefas, tokens e equivalente em API por dia, projeto, agent e
-  modelo; a parte estimada aparece separada. Ver os [guias do app](../guias/app/README.md).
+- **Uso** (`#/usage`, `av usage`): custo, tarefas, tokens, horas e equivalente em API por dia, projeto,
+  agent e modelo, com a parte estimada separada. Ver os [guias do app](../guias/app/README.md).
+
+### Custo mostrado no app
+
+Em **Configurações → Geral → Custo mostrado** (`costDisplay`), o app escolhe o que entra em todo valor de
+custo que mostra: tarefas, sessões, quadro, árvore, mural ao vivo, comparação, uso, saúde do projeto,
+visão geral, gasto de hoje, resumos, estimativa, presets e o aviso de custo das notificações.
+
+- **Gasto + equivalente em API** (padrão): soma o gasto e o equivalente em API das assinaturas, o mesmo
+  consumo que conta nos tetos. O valor vem com `~` quando tem equivalente em API ou parte estimada, e as
+  telas de detalhe mostram as duas partes.
+- **Só o gasto real**: só `cost_usd`; o equivalente em API aparece à parte.
+
+A regra fica em `app/src/lib/cost.ts`. O daemon devolve as duas partes separadas (`cost_usd` e
+`api_equivalent_usd` nas tarefas, sessões, linhas de uso e presets; `cost_p50/p90` e `consumed_p50/p90` na
+estimativa), e os tetos do daemon sempre usam o consumo, qualquer que seja a escolha.
 - Tela da tarefa e `av tree`: custo da tarefa e da árvore.
 - **Configurações → Notificações**: aviso quando o custo de uma tarefa passa de um valor
   ([Configurações do app](../referencia/configuracoes-do-app.md)).

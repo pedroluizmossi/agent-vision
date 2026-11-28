@@ -24,6 +24,9 @@ export const LIMIT_WARN_PERCENTS = ["0", "50", "70", "80", "90"] as const;
 export type LimitWarnPercent = (typeof LIMIT_WARN_PERCENTS)[number];
 /** Horário do resumo do dia como notificação; "off" desliga. */
 export const SUMMARY_TIMES = ["off", "09:00", "12:00", "17:00", "18:00", "20:00"] as const;
+/** Custo mostrado: gasto mais equivalente em API das assinaturas, ou só o gasto real. */
+export const COST_DISPLAYS = ["equivalent", "spent"] as const;
+export type CostDisplay = (typeof COST_DISPLAYS)[number];
 export type SummaryTime = (typeof SUMMARY_TIMES)[number];
 /** Quantos dias para trás o aviso de mensagens entre agents pendentes olha. */
 /** Janela, em minutos, em que uma sessão local conta como ativa no Ao vivo. */
@@ -117,6 +120,8 @@ export type UserSettings = {
   notifySound: boolean;
   /** Avisa quando uma tarefa rodando passa deste custo, em dólares. `null`: desligado. */
   costAlertUsd: number | null;
+  /** O que entra no custo mostrado em todo o app (ver `lib/cost.ts`). */
+  costDisplay: CostDisplay;
   /** Painel de arquivos aberto ao entrar numa tarefa ou sessão. */
   openFiles: boolean;
   editorSplit: EditorSplit;
@@ -188,6 +193,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifyChannel: "both",
   notifySound: false,
   costAlertUsd: null,
+  costDisplay: "equivalent",
   openFiles: true,
   editorSplit: "horizontal",
   keyboardShortcuts: true,
@@ -284,6 +290,7 @@ export function loadUserSettings(): UserSettings {
       typeof values.costAlertUsd === "number" && Number.isFinite(values.costAlertUsd) && values.costAlertUsd > 0
         ? values.costAlertUsd
         : d.costAlertUsd,
+    costDisplay: oneOf(COST_DISPLAYS, values.costDisplay, d.costDisplay),
     openFiles: bool(values.openFiles, d.openFiles),
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,

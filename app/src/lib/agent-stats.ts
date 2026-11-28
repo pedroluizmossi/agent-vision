@@ -1,4 +1,5 @@
 import type { AgentKind, UsageRow } from "@/api";
+import { rowCost, type CostDisplay } from "@/lib/cost";
 
 /** Desempenho de um agent (ou de um modelo dele) no período do uso. */
 export interface AgentStat {
@@ -51,13 +52,13 @@ const byVolume = (a: AgentStat, b: AgentStat) =>
   b.tasks - a.tasks || a.failed - b.failed || a.key.localeCompare(b.key);
 
 /** Soma as linhas de `GET /stats/usage` por agent e por agent + modelo. */
-export function agentStats(rows: UsageRow[], limit = TOP_MODELS): AgentStats {
+export function agentStats(rows: UsageRow[], limit = TOP_MODELS, mode: CostDisplay = "equivalent"): AgentStats {
   const agents = new Map<AgentKind, Totals>();
   const models = new Map<string, { agent: AgentKind; model: string | null; totals: Totals }>();
   const add = (into: Totals, row: UsageRow) => {
     into.tasks += row.tasks;
     into.failed += row.failed;
-    into.cost += row.cost_usd;
+    into.cost += rowCost(row, mode);
     into.duration += row.duration_s;
   };
   for (const row of rows) {

@@ -314,8 +314,8 @@ valor responde 400.
 | GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
 | GET | `/api/stats/hours?days=&tz_offset=&source=` | Atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela. |
 | GET | `/api/stats/top-tasks?days=&tz_offset=&limit=` | As tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50. |
-| GET | `/api/stats/presets?days=30` | `[{preset_id, tasks, failed, cost_usd}]` das tarefas enviadas com cada preset (aparece na lista de presets). |
-| GET | `/api/stats/estimate?agent=&model=&preset_id=&project=` | Custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, duration_p50_s, duration_p90_s, success_rate}`. Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id`. |
+| GET | `/api/stats/presets?days=30` | `[{preset_id, tasks, failed, cost_usd, api_equivalent_usd}]` das tarefas enviadas com cada preset (aparece na lista de presets). |
+| GET | `/api/stats/estimate?agent=&model=&preset_id=&project=` | Custo e duração típicos das tarefas parecidas já terminadas (últimos 90 dias, até 200): `{basis, samples, cost_p50, cost_p90, consumed_p50, consumed_p90, duration_p50_s, duration_p90_s, success_rate}` (`consumed_*`: gasto + equivalente em API). Relaxa o critério (`basis`) de `preset` para `model` (agent + modelo) e `agent` enquanto houver menos de 3 tarefas. Exige `agent` ou `preset_id`. |
 | GET | `/api/labels` | Etiquetas em uso, das mais usadas às menos: `[{label, count}]`. |
 
 ## Configurações guardadas no daemon

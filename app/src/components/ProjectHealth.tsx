@@ -16,6 +16,7 @@ import {
   HEALTH_PERIODS, change, sortGroups, summarizeHealth, validPeriod,
   type HealthGroup, type HealthPeriod, type HealthSort, type HealthSortKey,
 } from "@/lib/project-health";
+import { useCostDisplay } from "@/lib/cost";
 import { useUsage } from "@/lib/daemon";
 import { AgentChip } from "./StatusBadge";
 
@@ -30,9 +31,10 @@ export function ProjectHealth({ project, projects, tasks }: { project: Project; 
   // O dobro do período: o anterior, de mesmo tamanho, é a base da comparação.
   const usage = useUsage(period * 2);
   const [sort, setSort] = useState<HealthSort>({ key: "cost", dir: "desc" });
+  const costMode = useCostDisplay();
   const summary = useMemo(
-    () => summarizeHealth(usage.data ?? [], tasks, projects, project.id, period, new Date()),
-    [usage.data, tasks, projects, project.id, period],
+    () => summarizeHealth(usage.data ?? [], tasks, projects, project.id, period, new Date(), costMode),
+    [usage.data, tasks, projects, project.id, period, costMode],
   );
   const groupLabel = (g: HealthGroup) => `${AGENT_LABEL[g.agent]} ${g.model ?? t("usage.defaultModel")}`;
   const rows = sortGroups(summary.groups, sort, groupLabel);

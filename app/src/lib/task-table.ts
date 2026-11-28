@@ -1,4 +1,5 @@
 import type { AgentKind, Project, Task, TaskStatus } from "@/api";
+import { taskCost, type CostDisplay } from "@/lib/cost";
 import { projectOf } from "@/lib/projects";
 import { toCsv, type CsvSeparator } from "@/lib/usage-csv";
 
@@ -14,11 +15,11 @@ export function runSeconds(task: Task, now: number): number | null {
 }
 
 /** Ordena uma cópia; valores ausentes vão para o fim nos dois sentidos. */
-export function sortTasks(tasks: Task[], sort: Sort, now: number): Task[] {
+export function sortTasks(tasks: Task[], sort: Sort, now: number, mode: CostDisplay = "equivalent"): Task[] {
   const value = (t: Task): number | string | null => {
     switch (sort.key) {
       case "created": return Date.parse(t.created_at);
-      case "cost": return t.cost_usd;
+      case "cost": return taskCost(t, mode);
       case "duration": return runSeconds(t, now);
       case "status": return t.status;
       case "agent": return t.agent;
@@ -119,6 +120,8 @@ export interface TableCsvOptions {
   title: (task: Task) => string;
   status: (status: TaskStatus) => string;
   agent: (agent: AgentKind) => string;
+  /** O custo da coluna segue o custo mostrado; sem ele, gasto + equivalente em API. */
+  costMode?: CostDisplay;
 }
 
 /** As linhas na ordem da tabela, com as colunas visíveis (tempo em segundos, custo em dólar sem símbolo). */
@@ -128,7 +131,7 @@ export function tableCsv(rows: Task[], o: TableCsvOptions): string {
     const seconds = runSeconds(t, o.now);
     return [
       o.title(t), t.id, csvDate(t.created_at), o.status(t.status), o.agent(t.agent),
-      seconds == null ? "" : Math.round(seconds), t.cost_usd ?? "",
+      seconds == null ? "" : Math.round(seconds), taskCost(t, o.costMode ?? "equivalent") ?? "",
     ];
   });
   return toCsv([[h.task, h.id, h.created, h.status, h.agent, h.duration, h.cost], ...lines], o.separator);

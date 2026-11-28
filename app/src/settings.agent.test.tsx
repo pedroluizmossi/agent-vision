@@ -577,6 +577,26 @@ test("consumo dos serviços: ligado por padrão, desligado na aba Aparência e v
   expect(loadUserSettings().serviceUsage).toBe(true);
 });
 
+test("custo mostrado: equivalente em API por padrão, só gasto pela aba Geral e validado na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().costDisplay).toBe("equivalent");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await screen.findByRole("dialog", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Custo mostrado", action: "setValue", args: ["Só o gasto real"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().costDisplay).toBe("spent"));
+  localStorage.setItem("av.settings", JSON.stringify({ costDisplay: "tudo" }));
+  expect(loadUserSettings().costDisplay).toBe("equivalent");
+});
+
 test("logs dos serviços: valor inválido guardado volta ao padrão", () => {
   localStorage.setItem("av.settings", JSON.stringify({ serviceLogColors: "sim", serviceLogCompact: 1 }));
   expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });

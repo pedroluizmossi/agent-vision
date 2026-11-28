@@ -6,9 +6,10 @@ import type { TaskTableSearch } from "@/router-search";
 import { count, cost, money } from "@/lib/format";
 import { NO_PROJECT as TABLE_NO_PROJECT } from "@/lib/task-table";
 import {
-  DEFAULT_MODEL, NO_PROJECT, OTHER, totalValue,
+  DEFAULT_MODEL, NO_PROJECT, OTHER, shownTotal, shownTotalApprox, totalValue,
   type UsageGroup, type UsageGroupRow, type UsageMetric, type UsagePeriod, type UsageTotals,
 } from "@/lib/usage";
+import { useCostDisplay } from "@/lib/cost";
 import { compact, formatMetric, hoursText } from "@/lib/usage-format";
 import { cx } from "@/lib/cx";
 
@@ -41,7 +42,8 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
 }) {
   const { t } = useTranslation();
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "share", desc: true });
-  const whole = totalValue(totals, metric);
+  const costMode = useCostDisplay();
+  const whole = totalValue(totals, metric, costMode);
   const showApi = totals.apiEquivalent > 0;
   const showTokens = totals.tokensIn + totals.tokensOut > 0;
   const value = (g: UsageGroupRow, key: SortKey): number | string => {
@@ -49,12 +51,12 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
       case "name": return label(g.key, g.label).toLocaleLowerCase();
       case "tasks": return g.tasks;
       case "failed": return g.failed;
-      case "cost": return g.cost;
-      case "avg": return g.tasks ? g.cost / g.tasks : 0;
+      case "cost": return shownTotal(g, costMode);
+      case "avg": return g.tasks ? shownTotal(g, costMode) / g.tasks : 0;
       case "tokens": return g.tokensIn + g.tokensOut;
       case "hours": return g.duration;
       case "api": return g.apiEquivalent;
-      case "share": return totalValue(g, metric);
+      case "share": return totalValue(g, metric, costMode);
     }
   };
   const sorted = [...groups].sort((a, b) => {
@@ -96,7 +98,7 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
           {sorted.map((g) => {
             const name = label(g.key, g.label);
             const search = linkTasks ? groupTaskSearch(group, g.key, period) : null;
-            const share = whole > 0 ? totalValue(g, metric) / whole : 0;
+            const share = whole > 0 ? totalValue(g, metric, costMode) / whole : 0;
             return (
               <tr key={g.key} onMouseEnter={() => onFocus(g.series)}
                 className={cx("border-line border-b transition-opacity", focus != null && focus !== g.series && "opacity-50")}>
@@ -122,9 +124,9 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
                 )}
                 <td className="py-2 text-right tabular-nums"
                   title={g.estimated > 0 ? t("usage.estimatedPart", { cost: money(g.estimated) }) : undefined}>
-                  {g.estimated > 0 ? `~${money(g.cost)}` : money(g.cost)}
+                  {`${shownTotalApprox(g, costMode) ? "~" : ""}${money(shownTotal(g, costMode))}`}
                 </td>
-                <td className="py-2 text-right tabular-nums">{g.tasks ? cost(g.cost / g.tasks) : "—"}</td>
+                <td className="py-2 text-right tabular-nums">{g.tasks ? cost(shownTotal(g, costMode) / g.tasks) : "—"}</td>
                 {showTokens && <td className="py-2 text-right tabular-nums">{g.tokensIn + g.tokensOut > 0 ? compact(g.tokensIn + g.tokensOut) : "—"}</td>}
                 <td className="py-2 text-right tabular-nums">{hoursText(g.duration / 3600, t)}</td>
                 {showApi && <td className="py-2 text-right tabular-nums">{g.apiEquivalent > 0 ? formatMetric(g.apiEquivalent, "api", t) : "—"}</td>}

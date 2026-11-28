@@ -6,7 +6,8 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import type { Task, TaskStatus } from "@/api";
 import { useNow } from "@/hooks/use-now";
-import { cost, duration, money } from "@/lib/format";
+import { duration, money } from "@/lib/format";
+import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { branchIds, buildTaskTree, countStatuses, type TaskTreeNode } from "@/lib/task-tree";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 
@@ -22,7 +23,8 @@ const SUMMARY_TEXT: Record<TaskStatus, string> = {
 /** Árvore de delegação inteira a que `task` pertence: raiz, filhos e netos. */
 export function TaskTree({ task, tasks }: { task: Task; tasks: Task[] }) {
   const { t } = useTranslation();
-  const root = useMemo(() => buildTaskTree(tasks, task), [tasks, task]);
+  const mode = useCostDisplay();
+  const root = useMemo(() => buildTaskTree(tasks, task, mode), [tasks, task, mode]);
   const counts = useMemo(() => countStatuses(root), [root]);
   const branches = useMemo(() => branchIds(root), [root]);
   // Guarda o que o usuário recolheu, não o que está aberto: ramos que surgem ao vivo já chegam abertos.
@@ -67,7 +69,7 @@ function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: stri
   const { task } = node;
   const current = task.id === currentId;
   const branch = node.children.length > 0;
-  const nodeCost = cost(task.cost_usd);
+  const nodeCost = costText(taskParts(task), useCostDisplay());
   const branchCost = branch && node.branchCost != null ? money(node.branchCost) : null;
 
   return (

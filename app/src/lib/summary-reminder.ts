@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { taskCost, type CostDisplay } from "@/lib/cost";
 import i18next from "i18next";
 import type { Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
@@ -21,13 +22,13 @@ export function summaryDue(now: Date, time: string, lastSent: string | null): bo
 }
 
 /** Uma linha com o dia: tarefas, concluídas, falhas e custo. `null` sem tarefas hoje. */
-export function summaryLine(tasks: Task[], now: Date): string | null {
+export function summaryLine(tasks: Task[], now: Date, mode: CostDisplay = "equivalent"): string | null {
   const [from] = periodRange("today", now);
   const today = tasks.filter((task) => !task.parent_id && Date.parse(task.created_at) >= from.getTime());
   if (today.length === 0) return null;
   const done = today.filter((task) => task.status === "completed").length;
   const failed = today.filter((task) => task.status === "failed").length;
-  const cost = today.reduce((sum, task) => sum + (task.cost_usd ?? 0), 0);
+  const cost = today.reduce((sum, task) => sum + (taskCost(task, mode) ?? 0), 0);
   return i18next.t("summary.totals", { count: today.length, done, failed, cost: money(cost) });
 }
 
@@ -53,7 +54,7 @@ export function useSummaryReminder(settings: UserSettings) {
     } catch {
       // Sem armazenamento, o pior caso é avisar de novo depois de recarregar.
     }
-    const line = summaryLine(tasks, date);
+    const line = summaryLine(tasks, date, settings.costDisplay);
     if (line) notifySummary(i18next.t("notify.summary"), line);
-  }, [now, time, tasks, settings.notifications]);
+  }, [now, time, tasks, settings.notifications, settings.costDisplay]);
 }

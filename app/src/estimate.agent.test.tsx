@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 const estimate = (patch: Partial<TaskEstimate>): TaskEstimate => ({
-  basis: "agent", samples: 18, cost_p50: 0.4, cost_p90: 1.2, duration_p50_s: 180, duration_p90_s: 600, success_rate: 0.94,
+  basis: "agent", samples: 18, cost_p50: 0.4, cost_p90: 1.2, consumed_p50: null, consumed_p90: null, duration_p50_s: 180, duration_p90_s: 600, success_rate: 0.94,
   ...patch,
 });
 

@@ -27,6 +27,8 @@ import { AGENT_LABEL, isTerminal, type Project, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
+import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
+import { useCostToday } from "@/lib/cost-today";
 import { UsageLimitsPanel } from "./UsageLimits";
 import { CommsPendingPanel } from "./CommsPending";
 import { RepoStatusBlock } from "./RepoStatusBlock";
@@ -70,8 +72,9 @@ export function Dashboard() {
   const finishedToday = list.filter((task) => task.finished_at && Date.parse(task.finished_at) >= dayStart);
   const completedToday = finishedToday.filter((task) => task.status === "completed").length;
   const failedToday = finishedToday.filter((task) => task.status === "failed").length;
-  const paidToday = list.filter((task) => task.cost_usd != null && Date.parse(task.created_at) >= dayStart);
-  const costToday = paidToday.reduce((sum, task) => sum + (task.cost_usd ?? 0), 0);
+  const costMode = useCostDisplay();
+  // Tarefas carregadas mais as sessões locais das CLIs de hoje.
+  const today = useCostToday(list, now);
 
   const active = list
     .filter((task) => !isTerminal(task.status))
@@ -107,8 +110,10 @@ export function Dashboard() {
           />
           <Stat
             label={t("home.stat.costToday")}
-            value={money(costToday)}
-            detail={paidToday.length ? t("home.stat.costTasks", { count: paidToday.length }) : t("home.stat.noCost")}
+            value={money(today.total ?? 0)}
+            detail={today.sessions
+              ? t("home.stat.costTasksSessions", { tasks: today.tasks, sessions: today.sessions, count: today.sessions })
+              : today.tasks ? t("home.stat.costTasks", { count: today.tasks }) : t("home.stat.noCost")}
           />
         </dl>
       </section>
@@ -179,8 +184,8 @@ export function Dashboard() {
             line={task.summary ?? (task.role ? task.prompt : null)}
             time={relative(task.finished_at ?? task.created_at, now)}
             action={
-              task.cost_usd != null && (
-                <span className="text-muted-fg shrink-0 text-xs tabular-nums">{cost(task.cost_usd)}</span>
+              taskCost(task, costMode) != null && (
+                <span className="text-muted-fg shrink-0 text-xs tabular-nums">{costText(taskParts(task), costMode)}</span>
               )
             }
           />
@@ -535,7 +540,7 @@ const PERF_DAYS = 30;
 function AgentPerformance() {
   const { t } = useTranslation();
   const usage = useUsage(PERF_DAYS);
-  const stats = agentStats(usage.data ?? []);
+  const stats = agentStats(usage.data ?? [], undefined, useCostDisplay());
   return (
     <section aria-label={t("home.perf")} className="min-w-0">
       <h2 className="text-sm font-semibold">{t("home.perf")}</h2>

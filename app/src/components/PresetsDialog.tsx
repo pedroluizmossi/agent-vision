@@ -35,6 +35,7 @@ import {
 import { useDeletePreset, useDuplicatePreset, usePresetUsage, usePresets, useSavePreset } from "@/lib/daemon";
 import { usePlugins } from "@/lib/plugins";
 import { count, money } from "@/lib/format";
+import { presetCost, useCostDisplay } from "@/lib/cost";
 import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
 import { ModelFields } from "./ModelFields";
@@ -493,10 +494,11 @@ function PluginToolsFields({
 
 function PresetUsageLine({ usage }: { usage: PresetUsage | undefined }) {
   const { t } = useTranslation();
+  const costMode = useCostDisplay();
   if (!usage) return <span className="text-muted-fg text-xs">{t("presets.usageNone")}</span>;
   return (
     <span className="text-muted-fg text-xs tabular-nums">
-      {t("presets.usage", { count: usage.tasks, cost: money(usage.cost_usd), tasks: count(usage.tasks) })}
+      {t("presets.usage", { count: usage.tasks, cost: money(presetCost(usage, costMode)), tasks: count(usage.tasks) })}
       {usage.failed > 0 && <span className="text-failed"> · {t("presets.usageFailed", { count: usage.failed })}</span>}
     </span>
   );

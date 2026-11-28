@@ -28,6 +28,8 @@ pub enum EstimateBasis {
 pub struct EstimateSample {
     pub completed: bool,
     pub cost_usd: Option<f64>,
+    /// Gasto mais equivalente em API (o consumo, ver [`crate::cost`]); `None` sem nenhum dos dois.
+    pub consumed_usd: Option<f64>,
     pub duration_s: Option<f64>,
 }
 
@@ -40,6 +42,10 @@ pub struct TaskEstimate {
     pub samples: u64,
     pub cost_p50: Option<f64>,
     pub cost_p90: Option<f64>,
+    /// Os mesmos percentis com o equivalente em API somado ao gasto: é o que o app mostra quando
+    /// o custo exibido inclui as assinaturas.
+    pub consumed_p50: Option<f64>,
+    pub consumed_p90: Option<f64>,
     pub duration_p50_s: Option<f64>,
     pub duration_p90_s: Option<f64>,
     /// Fração das tarefas concluídas com sucesso, de 0 a 1.
@@ -48,7 +54,9 @@ pub struct TaskEstimate {
 
 impl TaskEstimate {
     pub fn from_samples(basis: EstimateBasis, samples: &[EstimateSample]) -> Self {
-        let mut costs: Vec<f64> = samples.iter().filter_map(|s| s.cost_usd).filter(|c| c.is_finite() && *c >= 0.0).collect();
+        let valid = |c: &f64| c.is_finite() && *c >= 0.0;
+        let mut costs: Vec<f64> = samples.iter().filter_map(|s| s.cost_usd).filter(valid).collect();
+        let mut consumed: Vec<f64> = samples.iter().filter_map(|s| s.consumed_usd).filter(valid).collect();
         let mut durations: Vec<f64> =
             samples.iter().filter_map(|s| s.duration_s).filter(|d| d.is_finite() && *d >= 0.0).collect();
         let completed = samples.iter().filter(|s| s.completed).count();
@@ -57,6 +65,8 @@ impl TaskEstimate {
             samples: samples.len() as u64,
             cost_p50: percentile(&mut costs, 0.5),
             cost_p90: percentile(&mut costs, 0.9),
+            consumed_p50: percentile(&mut consumed, 0.5),
+            consumed_p90: percentile(&mut consumed, 0.9),
             duration_p50_s: percentile(&mut durations, 0.5),
             duration_p90_s: percentile(&mut durations, 0.9),
             success_rate: (!samples.is_empty()).then(|| completed as f64 / samples.len() as f64),
@@ -97,7 +107,7 @@ mod tests {
     use super::*;
 
     fn sample(completed: bool, cost: f64, duration: f64) -> EstimateSample {
-        EstimateSample { completed, cost_usd: Some(cost), duration_s: Some(duration) }
+        EstimateSample { completed, cost_usd: Some(cost), consumed_usd: Some(cost), duration_s: Some(duration) }
     }
 
     #[test]
@@ -116,14 +126,17 @@ mod tests {
             sample(true, 0.2, 60.0),
             sample(true, 0.4, 120.0),
             sample(false, 1.0, 600.0),
-            EstimateSample { completed: true, cost_usd: None, duration_s: None },
+            EstimateSample { completed: true, cost_usd: None, consumed_usd: None, duration_s: None },
+            // Assinatura: sem gasto, só equivalente em API.
+            EstimateSample { completed: true, cost_usd: None, consumed_usd: Some(2.0), duration_s: None },
         ];
         let e = TaskEstimate::from_samples(EstimateBasis::Agent, &samples);
-        assert_eq!(e.samples, 4);
+        assert_eq!(e.samples, 5);
         assert_eq!(e.cost_p50, Some(0.4));
         assert!((e.cost_p90.unwrap() - 0.88).abs() < 1e-9);
+        assert_eq!(e.consumed_p50, Some(0.7));
         assert_eq!(e.duration_p50_s, Some(120.0));
-        assert_eq!(e.success_rate, Some(0.75));
+        assert_eq!(e.success_rate, Some(0.8));
 
         let empty = TaskEstimate::from_samples(EstimateBasis::Model, &[]);
         assert_eq!((empty.samples, empty.cost_p50, empty.success_rate), (0, None, None));

@@ -245,6 +245,49 @@ pub fn claude_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPri
     omp_models.iter().find(|m| m.provider.as_deref() == Some("anthropic") && m.id == id).and_then(|m| m.price)
 }
 
+/// Preços da página de preços da Anthropic (platform.claude.com/docs/en/about-claude/pricing) em
+/// 28/11/2026, para quando o Oh My Pi não lista o provedor `anthropic` (sem ele instalado ou com o login
+/// da Anthropic expirado, o `omp models` só traz provedores com credencial). Entrada, entrada lida do
+/// cache, gravação no cache por 5 minutos e saída por milhão de tokens. O Haiku 5.5 usa o preço de
+/// prompts até 100 mil tokens.
+const ANTHROPIC_PRICES: &[(&str, f64, f64, f64, f64)] = &[
+    ("claude-fable-5-2", 8.00, 0.20, 10.00, 40.00),
+    ("claude-mythos-5-2", 8.00, 0.20, 10.00, 40.00),
+    ("claude-fable-5-1", 10.00, 0.25, 12.50, 50.00),
+    ("claude-mythos-5-1", 10.00, 0.25, 12.50, 50.00),
+    ("claude-fable-5", 10.00, 1.00, 12.50, 50.00),
+    ("claude-mythos-5", 10.00, 1.00, 12.50, 50.00),
+    ("claude-opus-5-5", 4.00, 0.20, 5.00, 20.00),
+    ("claude-opus-5", 5.00, 0.50, 6.25, 25.00),
+    ("claude-opus-4-8", 5.00, 0.50, 6.25, 25.00),
+    ("claude-opus-4-7", 5.00, 0.50, 6.25, 25.00),
+    ("claude-opus-4-6", 5.00, 0.50, 6.25, 25.00),
+    ("claude-opus-4-5", 5.00, 0.50, 6.25, 25.00),
+    ("claude-opus-4-1", 15.00, 1.50, 18.75, 75.00),
+    ("claude-opus-4", 15.00, 1.50, 18.75, 75.00),
+    ("claude-sonnet-5-5", 2.00, 0.10, 2.50, 10.00),
+    ("claude-sonnet-5", 2.00, 0.20, 2.50, 10.00),
+    ("claude-sonnet-4-6", 3.00, 0.30, 3.75, 15.00),
+    ("claude-sonnet-4-5", 3.00, 0.30, 3.75, 15.00),
+    ("claude-sonnet-4", 3.00, 0.30, 3.75, 15.00),
+    ("claude-haiku-5-5", 0.10, 0.01, 0.125, 0.50),
+    ("claude-haiku-4-5", 1.00, 0.10, 1.25, 5.00),
+];
+
+/// Preço embutido de um modelo do Claude. Aceita o id com data (`claude-haiku-4-5-20251001`) e o
+/// sufixo de contexto longo (`claude-opus-5-5[1m]`), que custam o mesmo.
+pub fn builtin_anthropic_price(model: &str) -> Option<ModelPrice> {
+    let model = model.split('[').next().unwrap_or(model);
+    let base = match model.rsplit_once('-') {
+        Some((base, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => base,
+        _ => model,
+    };
+    ANTHROPIC_PRICES
+        .iter()
+        .find(|(id, ..)| *id == base)
+        .map(|&(_, input, cached, cache_write, output)| ModelPrice { input, output, cached: Some(cached), cache_write: Some(cache_write) })
+}
+
 /// Preços Standard (contexto até 272 mil tokens) da página de preços da OpenAI em 24/11/2026,
 /// para quem não tem o Oh My Pi. Entrada, entrada em cache e saída por milhão de tokens.
 const OPENAI_PRICES: &[(&str, f64, f64, f64)] = &[
@@ -308,6 +351,18 @@ mod tests {
         let claude = crate::model::TokenUsage { input: 1_000_000, output: 0, cached: 900_000, cache_write: 100_000 };
         let price = ModelPrice { input: 5.0, output: 25.0, cached: Some(0.5), cache_write: Some(6.25) };
         assert!((price.cost(&claude) - (0.625 + 0.45)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn preco_embutido_do_claude_aceita_data_e_contexto_longo() {
+        let opus = ModelPrice { input: 4.0, output: 20.0, cached: Some(0.2), cache_write: Some(5.0) };
+        assert_eq!(builtin_anthropic_price("claude-opus-5-5"), Some(opus));
+        assert_eq!(builtin_anthropic_price("claude-opus-5-5[1m]"), Some(opus));
+        assert_eq!(builtin_anthropic_price("claude-haiku-4-5-20251001").map(|p| p.input), Some(1.0));
+        // `claude-opus-4` não pode casar com `claude-opus-4-8` nem o contrário.
+        assert_eq!(builtin_anthropic_price("claude-opus-4").map(|p| p.input), Some(15.0));
+        assert_eq!(builtin_anthropic_price("claude-opus-4-8").map(|p| p.input), Some(5.0));
+        assert_eq!(builtin_anthropic_price("claude-desconhecido"), None);
     }
 
     #[test]

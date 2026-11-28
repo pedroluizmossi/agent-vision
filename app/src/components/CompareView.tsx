@@ -16,7 +16,8 @@ import { toast } from "@ui-sdk/react/toast";
 import { ColumnsIcon, GitMergeIcon, PlusIcon, TrophyIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useDiscardWorktree, useMergeWorktree, useTask, useTaskReview, useTasks } from "@/lib/daemon";
 import { MAX_COMPARE, changedLines, elapsedMs, mergeFiles, winners, type Winners } from "@/lib/compare";
-import { cost, duration, shortId } from "@/lib/format";
+import { duration, shortId } from "@/lib/format";
+import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
 import { cx } from "@/lib/cx";
 import { AGENT_LABEL, type FileDiff, type Task, type TaskReview } from "@/api";
@@ -53,6 +54,7 @@ export function CompareView({ ids }: { ids: string[] }) {
   const slots = [useSlot(columns[0]), useSlot(columns[1]), useSlot(columns[2]), useSlot(columns[3])].slice(0, columns.length);
   const names = slots.map((_, i) => t("compare.column", { letter: LETTERS[i] }));
   const now = Date.now();
+  const costMode = useCostDisplay();
 
   const go = (next: string[]) => void navigate({ to: "/compare", search: next.length ? { ids: next.join(",") } : {} });
   const pick = (index: number, id: string) => {
@@ -72,7 +74,7 @@ export function CompareView({ ids }: { ids: string[] }) {
   const won = winners(
     slots.flatMap((slot) =>
       slot.task
-        ? [{ id: slot.task.id, cost: slot.task.cost_usd, ms: elapsedMs(slot.task), lines: slot.review ? changedLines(slot.review.files) : null }]
+        ? [{ id: slot.task.id, cost: taskCost(slot.task, costMode), ms: elapsedMs(slot.task), lines: slot.review ? changedLines(slot.review.files) : null }]
         : [],
     ),
   );
@@ -206,6 +208,7 @@ function stat(file?: { additions: number; deletions: number }) {
 }
 
 function Side({ task, name, now, wins }: { task: Task; name: string; now: number; wins: readonly (typeof CRITERIA)[number][] }) {
+  const costMode = useCostDisplay();
   const { t } = useTranslation();
   const state = task.worktree?.state;
   return (
@@ -233,7 +236,7 @@ function Side({ task, name, now, wins }: { task: Task; name: string; now: number
       <dl className="grid grid-cols-2 gap-2 text-sm">
         <div><dt className="text-muted-fg text-xs">{t("task.model")}</dt><dd>{task.model ?? t("compare.defaultModel")}</dd></div>
         <div><dt className="text-muted-fg text-xs">{t("compare.duration")}</dt><dd className="tabular-nums">{duration(task, now)}</dd></div>
-        <div><dt className="text-muted-fg text-xs">{t("compare.cost")}</dt><dd className="tabular-nums">{cost(task.cost_usd) ?? "—"}</dd></div>
+        <div><dt className="text-muted-fg text-xs">{t("compare.cost")}</dt><dd className="tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</dd></div>
         <div><dt className="text-muted-fg text-xs">{t("compare.turns")}</dt><dd className="tabular-nums">{task.turns}</dd></div>
       </dl>
       {task.status === "completed" && state === "active" && <MergeButton task={task} name={name} />}

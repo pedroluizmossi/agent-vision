@@ -26,7 +26,8 @@ cliente.
 | --- | --- | --- | --- |
 | **Idioma** | Inglês, Português (Brasil), Sistema | Inglês | idioma da interface; **Sistema** segue o idioma do navegador (português se for `pt*`, senão inglês) |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas rodando e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
-| **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o custo das tarefas carregadas criadas hoje (fuso local) |
+| **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o custo das tarefas carregadas criadas hoje e das sessões locais das CLIs usadas hoje (fuso local) |
+| **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
 | **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda** do assistente do [code-index](../guias/integracoes/code-index.md) (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Mostrar custo da árvore nos cartões** | Ligado, Desligado | Ligado | custo da árvore de delegação e barra de progresso no cartão de quem delegou ([Quadro](../guias/app/quadro.md#subtarefas)) |

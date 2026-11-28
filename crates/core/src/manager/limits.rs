@@ -111,7 +111,9 @@ impl Manager {
             AgentKind::Codex => omp
                 .and_then(|omp| crate::catalog::codex_price_in(&omp, model))
                 .or_else(|| crate::catalog::builtin_openai_price(model)),
-            AgentKind::ClaudeCode => omp.and_then(|omp| crate::catalog::claude_price_in(&omp, model)),
+            AgentKind::ClaudeCode => omp
+                .and_then(|omp| crate::catalog::claude_price_in(&omp, model))
+                .or_else(|| crate::catalog::builtin_anthropic_price(model)),
             // O Oh My Pi grava o custo; não precisa de preço.
             AgentKind::Omp => None,
         }
