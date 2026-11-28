@@ -148,6 +148,7 @@ inválido responde 400.
 | DELETE | `/api/tasks/{id}/queue/{item}` | Tira uma mensagem da fila sem enviá-la e devolve a tarefa. |
 | POST | `/api/tasks/{id}/attachments` | Guarda uma imagem para anexar a uma mensagem: o corpo é o arquivo e o `Content-Type` diz o tipo (PNG, JPEG, GIF ou WebP, até 10 MB). Responde 201 com `{name, path, mime}`. O arquivo fica em `<dados>/attachments/<tarefa>/`, com nome gerado pelo daemon, e some quando a tarefa é apagada. Só o token mestre. |
 | GET | `/api/tasks/{id}/attachments/{name}` | O arquivo de um anexo da tarefa. Só o token mestre. |
+| POST | `/api/attachments` | Como `POST /api/tasks/{id}/attachments`, para a primeira mensagem de uma tarefa que ainda vai ser enviada: o `POST /api/tasks` cita o `name` em `attachments`. Fica em `<dados>/attachments/pending/` e some em 24 horas se ninguém usar. Só o token mestre. |
 | POST | `/api/tasks/{id}/cancel` | Cancela a tarefa e as subtarefas (`SIGTERM` no grupo, `SIGKILL` após 5 s). |
 | POST | `/api/tasks/{id}/start-now` | Tarefa na fila começa já, sem esperar horário, tarefa anterior, pausa ou vaga (204). |
 | POST | `/api/tasks/{id}/retry` | Reenvia como nova tarefa. |
@@ -207,6 +208,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. Mandar uma lista é só do token mestre: outro token recebe 403 (ver [Segurança](../conceitos/seguranca.md)), e o mesmo vale para as listas de projetos e presets. |
 | `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
 | `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). |
+| `attachments` | Fora do `TaskSpec`, só no envio: nomes de imagens guardadas antes por `POST /api/attachments`, que vão na primeira mensagem. Passam para a pasta de anexos da tarefa no envio (cada uma serve uma vez). Só o token mestre (403). |
 
 ### Worktree e revisão
 

@@ -2330,6 +2330,17 @@ JSON
         let (status, _) = call_with(&app, Method::DELETE, &format!("/api/tasks/{}/queue/{}", task.id, Uuid::new_v4()), None, Some(&token)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 
+        // Imagem antes da tarefa: guardada à parte e citada no envio; só o mestre anexa.
+        let (status, body, _) = call_bytes(&app, "/api/attachments", "image/png", b"\x89PNG", TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let pending: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let new_task = json!({ "agent": "claude_code", "prompt": "veja", "cwd": dir.path(), "attachments": [pending["name"]] });
+        let (_, writer) = scoped_token(&app, &["tasks:write"]).await;
+        let (status, _) = call_with(&app, Method::POST, "/api/tasks", Some(new_task.clone()), Some(&writer)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, created) = call(&app, Method::POST, "/api/tasks", Some(new_task)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+
         // Nome da tarefa pelo `annotate`.
         let (status, body) = call(&app, Method::POST, &format!("/api/tasks/{}/annotate", task.id), Some(json!({ "title": "Meu chat" }))).await;
         assert_eq!((status, body["title"].as_str()), (StatusCode::OK, Some("Meu chat")));

@@ -166,7 +166,6 @@ test("anexa uma imagem e manda o nome que o daemon devolveu", async () => {
   renderTask(base);
   await screen.findByText("Há um arquivo.", { selector: "p" });
   const upload = vi.spyOn(api, "uploadAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/abc.png", mime: "image/png" });
-  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   const image = new File(["x"], "tela.png", { type: "image/png" });
   fireEvent.change(input, { target: { files: [image] } });

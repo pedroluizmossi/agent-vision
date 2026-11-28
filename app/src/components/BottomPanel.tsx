@@ -29,6 +29,8 @@ import { basename } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
 import { ChatView } from "./ChatView";
+import { AttachButton, AttachmentStrip, TurnOptionsButton, useAttachmentDraft, useHistoryKeys } from "./ComposerParts";
+import type { TurnOptions } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { TerminalScreen } from "./TerminalView";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
@@ -314,20 +316,36 @@ function NewChat({ tabId }: { tabId: string }) {
   const [autonomy, setAutonomy] = useState<Autonomy>("read_only");
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [options, setOptions] = useState<TurnOptions>({});
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
+  // O ↑ traz os pedidos dos chats recentes.
+  const recent = useChats().data ?? [];
+  const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];
+  const keys = useHistoryKeys(history, prompt, setPrompt);
   const folder = folders.find((f) => f.path === chosen) ?? folders[0];
   const agentOk = agents.some((a) => a.kind === agent);
-  const canSend = !!folder && agentOk && prompt.trim() !== "" && !submit.isPending;
+  const canSend = !!folder && agentOk && prompt.trim() !== "" && !submit.isPending && !draft.uploading;
 
   const send = async () => {
     if (!canSend || !folder) return;
     setError(null);
     try {
-      const task = await submit.mutateAsync({ agent, prompt: prompt.trim(), cwd: folder.path, autonomy, chat: true });
+      const task = await submit.mutateAsync({
+        agent,
+        prompt: prompt.trim(),
+        cwd: folder.path,
+        autonomy,
+        chat: true,
+        ...(options.model ? { model: options.model } : {}),
+        ...(options.effort ? { effort: options.effort } : {}),
+        ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
+      });
       panel.bindChat(tabId, task.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
+  const shownError = error ?? draft.error;
 
   return (
     <form
@@ -337,24 +355,34 @@ function NewChat({ tabId }: { tabId: string }) {
         e.preventDefault();
         void send();
       }}
+      onDragOver={draft.onDragOver}
+      onDrop={draft.onDrop}
     >
-      <Field invalid={error != null}>
+      <AttachmentStrip draft={draft} />
+      <Field invalid={shownError != null}>
         <FieldLabel className="sr-only">{t("panel.chatPrompt")}</FieldLabel>
         <Textarea
           autoResize
           submitShortcut="enter"
           value={prompt}
-          onValueChange={setPrompt}
+          onValueChange={keys.onChange}
+          onKeyDown={keys.onKeyDown}
+          onPaste={draft.onPaste}
           placeholder={t("panel.chatPlaceholder")}
           className="max-h-48 min-h-16 w-full"
         />
         <FieldDescription>{t("panel.chatHint")}</FieldDescription>
-        {error && <FieldError match>{error}</FieldError>}
+        {shownError && <FieldError match>{shownError}</FieldError>}
       </Field>
       <div className="flex flex-wrap items-center gap-2">
         <Select
           value={agentOk ? agent : null}
-          onValueChange={(value) => typeof value === "string" && setAgent(value as AgentKind)}
+          onValueChange={(value) => {
+            if (typeof value !== "string") return;
+            setAgent(value as AgentKind);
+            // Modelo e esforço são do catálogo de cada CLI.
+            setOptions({});
+          }}
           items={agents.map((a) => ({ value: a.kind, label: AGENT_LABEL[a.kind] }))}
           placeholder={t("delegate.agent")}
         >
@@ -396,7 +424,15 @@ function NewChat({ tabId }: { tabId: string }) {
             ))}
           </SelectContent>
         </Select>
-        <Button type="submit" disabled={!canSend} className="bg-primary text-primary-fg border-primary ms-auto">
+        <AttachButton draft={draft} className="ms-auto" />
+        <TurnOptionsButton
+          agent={agentOk ? agent : null}
+          base={{ autonomy, model: null, effort: null }}
+          options={options}
+          setOptions={setOptions}
+          showAutonomy={false}
+        />
+        <Button type="submit" disabled={!canSend} className="bg-primary text-primary-fg border-primary">
           <SendIcon aria-hidden /> {t("panel.chatSend")}
         </Button>
       </div>

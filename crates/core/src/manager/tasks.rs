@@ -142,7 +142,7 @@ impl Manager {
         let mut meta = original.meta;
         meta.extend(extra);
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
-        let options = SubmitOptions { meta, client_ref: None };
+        let options = SubmitOptions { meta, ..Default::default() };
         self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
@@ -495,6 +495,8 @@ impl Manager {
         let program = self.program_for(spec.agent)?;
         let mut turn = Turn::first(&spec);
         turn.resume = resume.clone();
+        // Confere os anexos antes de criar a worktree; eles só mudam de pasta com a tarefa pronta.
+        self.check_pending_attachments(&options.attachments)?;
 
         let id = Uuid::new_v4();
         let worktree = if spec.isolated {
@@ -547,6 +549,7 @@ impl Manager {
             title: None,
             queue: Vec::new(),
         };
+        turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;
         Ok(self.start(task, program, turn, 0)?)
     }
 

@@ -45,6 +45,10 @@ pub(crate) fn routes() -> Router<AppState> {
             post(upload_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
         )
         .route("/api/tasks/{id}/attachments/{name}", get(get_attachment))
+        .route(
+            "/api/attachments",
+            post(upload_pending_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
+        )
         .route("/api/tasks/{id}/review", get(task_review))
         .route("/api/tasks/{id}/patch", get(task_patch))
         .route("/api/tasks/{id}/worktree/merge", post(merge_worktree))
@@ -449,18 +453,28 @@ fn forbidden_meta(key: &str) -> Response {
         .into_response()
 }
 
-/// `POST /api/tasks`: o `TaskSpec` com, ao lado, `meta` (mapa inicial) e `client_ref` (envio
-/// idempotente). Responde 201 quando criou e 200 quando devolveu a tarefa que já usava o `client_ref`.
+/// `POST /api/tasks`: o `TaskSpec` com, ao lado, `meta` (mapa inicial), `client_ref` (envio
+/// idempotente) e `attachments` (imagens da primeira mensagem, de `POST /api/attachments`). Responde
+/// 201 quando criou e 200 quando devolveu a tarefa que já usava o `client_ref`.
 async fn create_task(
     State(s): State<AppState>,
     caller: Option<Extension<Caller>>,
     Json(mut body): Json<serde_json::Value>,
 ) -> Response {
     let caller = caller.map_or(Caller::Master, |Extension(c)| c);
-    let (meta, client_ref) = match body.as_object_mut() {
-        Some(object) => (object.remove("meta"), object.remove("client_ref")),
-        None => (None, None),
+    let (meta, client_ref, attachments) = match body.as_object_mut() {
+        Some(object) => (object.remove("meta"), object.remove("client_ref"), object.remove("attachments")),
+        None => (None, None, None),
     };
+    let attachments: Vec<String> =
+        match attachments.filter(|a| !a.is_null()).map(serde_json::from_value).transpose() {
+            Ok(list) => list.unwrap_or_default(),
+            Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("attachments inválido: {e}")),
+        };
+    // Anexo é arquivo gravado pelo daemon: só o token mestre os guarda, e só ele os usa.
+    if !attachments.is_empty() && !matches!(caller, Caller::Master) {
+        return forbidden("só o token mestre anexa imagens");
+    }
     let meta: BTreeMap<String, String> = match meta.filter(|m| !m.is_null()).map(serde_json::from_value).transpose() {
         Ok(meta) => meta.unwrap_or_default(),
         Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("meta inválido: {e}")),
@@ -488,7 +502,7 @@ async fn create_task(
     if let Some((key, value)) = origin_meta(&caller) {
         meta.insert(key, value);
     }
-    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref }) {
+    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref, attachments }) {
         Ok((task, true)) => (StatusCode::CREATED, Json(task)).into_response(),
         Ok((task, false)) => (StatusCode::OK, Json(task)).into_response(),
         Err(e) => manager_error(e),
@@ -679,6 +693,24 @@ async fn upload_attachment(
         .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
         .unwrap_or_default();
     match blocking(&s.manager, move |m| m.save_attachment(id, &mime, &body)).await {
+        Ok(attachment) => (StatusCode::CREATED, Json(attachment)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+/// Guarda uma imagem para a primeira mensagem de uma tarefa ainda não enviada: o `POST /api/tasks`
+/// cita o `name` em `attachments`. O que não for usado some em 24 horas.
+async fn upload_pending_attachment(
+    State(s): State<AppState>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let mime = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    match blocking(&s.manager, move |m| m.save_pending_attachment(&mime, &body)).await {
         Ok(attachment) => (StatusCode::CREATED, Json(attachment)).into_response(),
         Err(e) => manager_error(e),
     }

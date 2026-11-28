@@ -3177,7 +3177,7 @@ sleep 0.4
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     );
     let mgr = manager(bin);
-    let options = av_core::SubmitOptions { meta: meta(&[("workflow.step", "plano")]), client_ref: Some("ci:meta".into()) };
+    let options = av_core::SubmitOptions { meta: meta(&[("workflow.step", "plano")]), client_ref: Some("ci:meta".into()), ..Default::default() };
     let (task, created) = mgr.submit_with(spec(), options).unwrap();
     assert!(created);
     assert_eq!(task.meta, meta(&[("workflow.step", "plano")]));
@@ -3204,7 +3204,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
 #[tokio::test]
 async fn meta_com_namespace_so_mexe_nas_proprias_chaves() {
     let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
-    let options = av_core::SubmitOptions { meta: meta(&[("ci.run", "1"), ("workflow.step", "a")]), client_ref: None };
+    let options = av_core::SubmitOptions { meta: meta(&[("ci.run", "1"), ("workflow.step", "a")]), ..Default::default() };
     let (task, _) = mgr.submit_with(spec(), options).unwrap();
     wait_terminal(&mgr, task.id).await;
     let set = |key: &str, value: Option<&str>| -> std::collections::BTreeMap<String, Option<String>> {
@@ -3230,7 +3230,7 @@ async fn meta_com_namespace_so_mexe_nas_proprias_chaves() {
     assert!(mgr.get_task(task.id).unwrap().meta.is_empty());
     let too_many = av_core::SubmitOptions {
         meta: (0..21).map(|i| (format!("w.k{i}"), "v".to_owned())).collect(),
-        client_ref: None,
+        ..Default::default()
     };
     assert!(mgr.submit_with(spec(), too_many).is_err());
     assert!(mgr.set_meta(Uuid::new_v4(), set("w.x", Some("1")), None).is_err());
@@ -3241,7 +3241,7 @@ async fn lista_filtra_por_um_e_por_dois_pares_de_meta() {
     let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
     let mut ids = Vec::new();
     for pairs in [[("workflow.step", "a"), ("ci.run", "1")], [("workflow.step", "a"), ("ci.run", "2")], [("workflow.step", "b"), ("ci.run", "1")]] {
-        let (t, _) = mgr.submit_with(spec(), av_core::SubmitOptions { meta: meta(&pairs), client_ref: None }).unwrap();
+        let (t, _) = mgr.submit_with(spec(), av_core::SubmitOptions { meta: meta(&pairs), ..Default::default() }).unwrap();
         ids.push(t.id);
     }
     let plain = mgr.submit(spec()).unwrap();
@@ -3563,4 +3563,34 @@ async fn nome_da_tarefa_e_campo_do_usuario() {
     assert_eq!(done.title.as_deref(), Some("Conversa sobre testes"));
     assert!(mgr.rename_task(task.id, Some("x".repeat(200))).is_err());
     assert_eq!(mgr.rename_task(task.id, Some(" ".into())).unwrap().title, None);
+}
+
+#[tokio::test]
+async fn imagem_na_primeira_mensagem_passa_para_a_pasta_da_tarefa() {
+    let mgr = manager(eco_lento("0"));
+    let dir = tempfile::tempdir().unwrap();
+    mgr.set_attachments_dir(dir.path().to_path_buf());
+    let png = mgr.save_pending_attachment("image/png", b"\x89PNG").unwrap();
+    assert!(png.path.contains("/pending/"));
+
+    // Nome que não existe (ou fora da regra) recusa o envio inteiro.
+    let missing = av_core::SubmitOptions { attachments: vec![format!("{}.png", "0".repeat(32))], ..Default::default() };
+    assert!(mgr.submit_with(spec(), missing).is_err());
+    let invalid = av_core::SubmitOptions { attachments: vec!["../segredo.png".into()], ..Default::default() };
+    assert!(mgr.submit_with(spec(), invalid).is_err());
+
+    let options = av_core::SubmitOptions { attachments: vec![png.name.clone()], ..Default::default() };
+    let (task, created) = mgr.submit_with(spec(), options).unwrap();
+    assert!(created);
+    wait_terminal(&mgr, task.id).await;
+    let moved = mgr.attachments_dir(task.id).join(&png.name);
+    assert!(moved.is_file() && !std::path::Path::new(&png.path).exists());
+    let events = mgr.events(task.id, None).unwrap();
+    assert!(events.iter().any(|e| matches!(&e.kind, EventKind::UserMessage { attachments, .. }
+        if attachments.len() == 1 && attachments[0].path == moved.display().to_string())));
+    // A CLI recebeu a pasta e o caminho do anexo.
+    assert!(events.iter().any(|e| matches!(&e.kind, EventKind::Message { text } if text.contains("--add-dir"))));
+    // O mesmo anexo não serve duas vezes.
+    let again = av_core::SubmitOptions { attachments: vec![png.name], ..Default::default() };
+    assert!(mgr.submit_with(spec(), again).is_err());
 }

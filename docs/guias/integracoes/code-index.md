@@ -72,7 +72,10 @@ citando `repo/caminho:linha`.
   (`help`, ao lado do banco); escolher um projeto deixa ele ler também os arquivos desse projeto. Sem
   escolha salva, o painel sugere o projeto da tela atual.
 - Sem o code-index configurado, o assistente só responde com um projeto escolhido, lendo os arquivos dele.
-- A conversa é uma tarefa `chat` como as do painel inferior e continua aberta ao reabrir a janela.
+- A conversa é uma tarefa `chat` como as do painel inferior e continua aberta ao reabrir a janela. Desde a
+  primeira pergunta dá para anexar imagens, trocar o modelo e o esforço do preset (**Opções**) e usar
+  **↑** para trazer pedidos anteriores; depois, o campo é o mesmo da
+  [conversa da tarefa](../app/tarefa.md#campo-da-conversa).
 - A janela começa flutuando no canto inferior direito. Ali ela redimensiona pela alça do canto superior
   esquerdo (setas também; duplo clique volta ao tamanho padrão) e guarda o tamanho. **Encaixar**, no
   menu ⋮, a põe na posição dela como as outras janelas.

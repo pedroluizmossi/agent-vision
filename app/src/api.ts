@@ -888,6 +888,17 @@ async function uploadAttachment(id: string, file: Blob): Promise<Attachment> {
   return (await resp.json()) as Attachment;
 }
 
+/** Guarda uma imagem para a primeira mensagem de uma tarefa ainda não enviada (`POST /attachments`). */
+async function uploadPendingAttachment(file: Blob): Promise<Attachment> {
+  const resp = await fetch(`${base()}/attachments`, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },
+  });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return (await resp.json()) as Attachment;
+}
+
 /** O arquivo de um anexo, para mostrar (`GET /tasks/{id}/attachments/{name}`). */
 async function attachmentBlob(id: string, name: string): Promise<Blob> {
   const resp = await fetch(`${base()}/tasks/${id}/attachments/${encodeURIComponent(name)}`, { headers: await authHeaders() });
@@ -1145,7 +1156,8 @@ export const api = {
   /** Os últimos `n` eventos, em ordem. */
   recentEvents: (id: string, n: number) => request<TaskEvent[]>(`/tasks/${id}/events?tail=${n}`),
   previewTask: (spec: TaskSpecInput) => request<TaskPreview>("/tasks/preview", { method: "POST", body: JSON.stringify(spec) }),
-  submit: (spec: TaskSpecInput) =>
+  /** `attachments`: imagens da primeira mensagem, guardadas antes por `uploadPendingAttachment`. */
+  submit: (spec: TaskSpecInput & { attachments?: string[] }) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),
   /** Tira a tarefa do painel de chats e a põe no quadro e nas listas. */
@@ -1157,6 +1169,7 @@ export const api = {
   /** Tira uma mensagem da fila da conversa sem enviá-la. */
   unqueueMessage: (id: string, item: string) => request<Task>(`/tasks/${id}/queue/${item}`, { method: "DELETE" }),
   uploadAttachment,
+  uploadPendingAttachment,
   attachmentBlob,
   wsUrl: () => `${wsBase()}/ws`,
   liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>

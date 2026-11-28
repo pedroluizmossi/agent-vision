@@ -9,6 +9,8 @@
 //! - Conferir o estado e agir acontece sob `Inner.claims`, como no `send_message`.
 //! - **Anexos** ficam em `<dados>/attachments/<tarefa>/`, com nome gerado pelo daemon (o nome do
 //!   cliente nunca vira caminho), só imagens e até [`MAX_ATTACHMENT_BYTES`]. Apagar a tarefa apaga a pasta.
+//!   Os da primeira mensagem, que chegam antes de a tarefa existir, esperam em `attachments/pending/` e
+//!   passam para a pasta da tarefa no envio; os que ninguém usou somem depois de [`PENDING_TTL_HOURS`].
 //! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante.
 //!   Numa subtarefa a autonomia nunca passa da do pai (`Manager::delegate`).
 
@@ -28,6 +30,11 @@ pub const MAX_ATTACHMENT_BYTES: usize = 10 << 20;
 pub const MAX_ATTACHMENTS: usize = 8;
 /// Mais mensagens na fila de uma tarefa.
 pub const MAX_QUEUE: usize = 20;
+/// Quanto um anexo guardado antes da tarefa espera o envio.
+pub const PENDING_TTL_HOURS: u64 = 24;
+/// Pasta dos anexos que ainda não têm tarefa (nunca colide com um id de tarefa).
+const PENDING_DIR: &str = "pending";
+
 /// Maior nome de tarefa.
 pub const MAX_TITLE_CHARS: usize = 120;
 
@@ -62,35 +69,103 @@ impl Manager {
     /// Guarda um anexo da tarefa e devolve a referência para mandar junto da mensagem.
     pub fn save_attachment(&self, task: Uuid, mime: &str, bytes: &[u8]) -> Result<Attachment> {
         self.get_task(task)?;
-        let Some((mime, ext)) = ATTACHMENT_TYPES.iter().find(|(m, _)| *m == mime) else {
-            return Err(ManagerError::Invalid(format!("tipo de anexo não aceito: {mime} (só PNG, JPEG, GIF e WebP)")));
-        };
-        if bytes.is_empty() {
-            return Err(ManagerError::Invalid("anexo vazio".into()));
+        write_attachment(&self.attachments_dir(task), mime, bytes)
+    }
+
+    /// Guarda um anexo para a primeira mensagem de uma tarefa que ainda vai ser enviada
+    /// (`SubmitOptions::attachments`). Aproveita para apagar os que passaram do prazo sem uso.
+    pub fn save_pending_attachment(&self, mime: &str, bytes: &[u8]) -> Result<Attachment> {
+        let dir = self.pending_dir();
+        drop_expired(&dir);
+        write_attachment(&dir, mime, bytes)
+    }
+
+    fn pending_dir(&self) -> PathBuf {
+        self.inner.attachments_dir.read().unwrap().join(PENDING_DIR)
+    }
+
+    /// Os anexos pendentes citados existem? Erro com o primeiro que falta.
+    pub(super) fn check_pending_attachments(&self, names: &[String]) -> Result<()> {
+        if names.len() > MAX_ATTACHMENTS {
+            return Err(ManagerError::Invalid(format!("uma mensagem leva até {MAX_ATTACHMENTS} anexos")));
         }
-        if bytes.len() > MAX_ATTACHMENT_BYTES {
-            return Err(ManagerError::Invalid(format!(
-                "o anexo passa de {} MB",
-                MAX_ATTACHMENT_BYTES >> 20
-            )));
+        for name in names {
+            attachment_mime(name)?;
+            if !self.pending_dir().join(name).is_file() {
+                return Err(ManagerError::Invalid(format!("anexo não encontrado: {name}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Passa os anexos pendentes para a pasta da tarefa e devolve as referências.
+    pub(super) fn claim_pending_attachments(&self, task: Uuid, names: &[String]) -> Result<Vec<Attachment>> {
+        if names.is_empty() {
+            return Ok(Vec::new());
         }
         let dir = self.attachments_dir(task);
         std::fs::create_dir_all(&dir).map_err(anyhow::Error::from)?;
-        let name = format!("{}.{ext}", Uuid::new_v4().simple());
-        let path = dir.join(&name);
-        std::fs::write(&path, bytes).map_err(anyhow::Error::from)?;
-        Ok(Attachment { name, path: path.display().to_string(), mime: (*mime).to_owned() })
+        names
+            .iter()
+            .map(|name| {
+                let mime = attachment_mime(name)?;
+                let path = dir.join(name);
+                std::fs::rename(self.pending_dir().join(name), &path)
+                    .map_err(|e| ManagerError::Invalid(format!("anexo não encontrado: {name} ({e})")))?;
+                Ok(Attachment { name: name.clone(), path: path.display().to_string(), mime: mime.to_owned() })
+            })
+            .collect()
     }
+}
 
+/// Grava os bytes com nome gerado na pasta dada.
+fn write_attachment(dir: &std::path::Path, mime: &str, bytes: &[u8]) -> Result<Attachment> {
+    let Some((mime, ext)) = ATTACHMENT_TYPES.iter().find(|(m, _)| *m == mime) else {
+        return Err(ManagerError::Invalid(format!("tipo de anexo não aceito: {mime} (só PNG, JPEG, GIF e WebP)")));
+    };
+    if bytes.is_empty() {
+        return Err(ManagerError::Invalid("anexo vazio".into()));
+    }
+    if bytes.len() > MAX_ATTACHMENT_BYTES {
+        return Err(ManagerError::Invalid(format!(
+            "o anexo passa de {} MB",
+            MAX_ATTACHMENT_BYTES >> 20
+        )));
+    }
+    std::fs::create_dir_all(dir).map_err(anyhow::Error::from)?;
+    let name = format!("{}.{ext}", Uuid::new_v4().simple());
+    let path = dir.join(&name);
+    std::fs::write(&path, bytes).map_err(anyhow::Error::from)?;
+    Ok(Attachment { name, path: path.display().to_string(), mime: (*mime).to_owned() })
+}
+
+/// Tipo de um anexo pelo nome. Só nomes que o daemon gerou (32 hexadecimais e a extensão, sem `/` nem `..`).
+fn attachment_mime(name: &str) -> Result<&'static str> {
+    let (stem, ext) = name.rsplit_once('.').ok_or_else(|| ManagerError::Invalid("anexo inválido".into()))?;
+    ATTACHMENT_TYPES
+        .iter()
+        .find(|(_, e)| *e == ext)
+        .map(|(m, _)| *m)
+        .filter(|_| stem.len() == 32 && stem.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| ManagerError::Invalid("anexo inválido".into()))
+}
+
+/// Apaga os anexos pendentes mais velhos que [`PENDING_TTL_HOURS`].
+fn drop_expired(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let ttl = std::time::Duration::from_secs(PENDING_TTL_HOURS * 3600);
+    for entry in entries.flatten() {
+        let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > ttl);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+impl Manager {
     /// Caminho e tipo de um anexo da tarefa, pelo nome. Só nomes que o daemon gerou (sem `/` nem `..`).
     pub fn attachment_file(&self, task: Uuid, name: &str) -> Result<(PathBuf, &'static str)> {
-        let (stem, ext) = name.rsplit_once('.').ok_or_else(|| ManagerError::Invalid("anexo inválido".into()))?;
-        let mime = ATTACHMENT_TYPES
-            .iter()
-            .find(|(_, e)| *e == ext)
-            .map(|(m, _)| *m)
-            .filter(|_| stem.len() == 32 && stem.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| ManagerError::Invalid("anexo inválido".into()))?;
+        let mime = attachment_mime(name)?;
         let path = self.attachments_dir(task).join(name);
         if !path.is_file() {
             return Err(ManagerError::Invalid("anexo não encontrado".into()));

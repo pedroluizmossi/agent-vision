@@ -375,6 +375,8 @@ pub struct SubmitOptions {
     pub meta: std::collections::BTreeMap<String, String>,
     /// Envio idempotente ([`crate::model::valid_client_ref`]).
     pub client_ref: Option<String>,
+    /// Imagens da primeira mensagem: nomes devolvidos por [`Manager::save_pending_attachment`].
+    pub attachments: Vec<String>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.

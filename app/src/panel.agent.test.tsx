@@ -114,6 +114,35 @@ test("um chat solto começa só leitura, fica fora da lateral e pode virar taref
   expect(await within(again).findByRole("tab", { name: /Onde fica a autenticação\?/ })).toBeTruthy();
 });
 
+test("a primeira mensagem do chat leva imagem e o histórico traz os pedidos dos chats recentes", async () => {
+  setup();
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (filter?.chat ? [{ ...chat, id: "antigo", prompt: "pedido antigo" }] : []));
+  const upload = vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/pending/abc.png", mime: "image/png" });
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  const region = await openPanel();
+  fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
+  const form = await within(region).findByRole("form", { name: "Novo chat" });
+  const field = within(form).getByRole("textbox", { name: "Mensagem" }) as HTMLTextAreaElement;
+  await waitFor(() => {
+    fireEvent.keyDown(field, { key: "ArrowUp" });
+    expect(field.value).toBe("pedido antigo");
+  });
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+
+  const image = new File(["x"], "tela.png", { type: "image/png" });
+  fireEvent.change(form.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [image] } });
+  await waitFor(() => expect(upload).toHaveBeenCalledWith(image));
+  expect(await within(form).findByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
+  fireEvent.input(field, { target: { value: "o que tem na tela?" } });
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Pasta" }).textContent).toContain("meu app"));
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    prompt: "o que tem na tela?",
+    chat: true,
+    attachments: ["abc.png"],
+  })));
+});
+
 test("o terminal solto abre um shell na pasta do projeto e fechar a aba encerra o processo", async () => {
   setup();
   const shell: TerminalInfo = { id: "t1", agent: null, cwd: project.path, session_id: null, exit_code: null };

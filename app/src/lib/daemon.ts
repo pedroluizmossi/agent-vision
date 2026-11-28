@@ -900,7 +900,7 @@ export function useLabels() {
 export function useSubmitTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (spec: TaskSpecInput) => api.submit(spec),
+    mutationFn: (spec: TaskSpecInput & { attachments?: string[] }) => api.submit(spec),
     onSuccess: (task) => addTask(qc, task),
   });
 }

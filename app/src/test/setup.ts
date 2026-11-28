@@ -42,6 +42,10 @@ document.head.append(
   }),
 );
 
+// O jsdom não cria URLs de `Blob` (miniaturas das imagens anexadas).
+URL.createObjectURL ??= () => "blob:jsdom";
+URL.revokeObjectURL ??= () => {};
+
 // O temporizador de verdade, guardado antes de qualquer teste trocar os relógios por falsos.
 const realSetTimeout = globalThis.setTimeout;
 

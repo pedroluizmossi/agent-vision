@@ -293,7 +293,7 @@ async fn continue_session(
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
         return denied;
     }
-    let options = av_core::SubmitOptions { meta: super::tasks::origin_meta(&caller).into_iter().collect(), client_ref: None };
+    let options = av_core::SubmitOptions { meta: super::tasks::origin_meta(&caller).into_iter().collect(), ..Default::default() };
     match s.manager.continue_session_with(spec, id, options) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
         Err(e) => manager_error(e),
