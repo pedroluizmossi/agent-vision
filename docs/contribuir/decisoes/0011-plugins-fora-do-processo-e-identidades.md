@@ -68,6 +68,9 @@ plugins.
 - **Tarefas criadas por plugin** não passam da autonomia aprovada e só rodam em pasta de projeto
   cadastrado. O plugin escolhe se a tarefa roda isolada em worktree. Na tela, o escopo de criar tarefas
   aparece como "pode executar código", porque o agent que ele dispara roda fora do sandbox.
+- **Fonte de work items** (`contributes.work_items`, fase F): o plugin responde `work_items/*` e aparece como
+  mais uma fonte para todo projeto cadastrado; o que ele devolve é conteúdo não confiável (campos conhecidos,
+  com tetos). O core só conhece uma trait (`ExternalSources`); quem fala com o plugin é o daemon.
 - **Ferramentas para agents** chegam pelo servidor MCP do daemon, como as do code-index, com prefixo por
   origem, nome conferido e tamanho limitado: descrição e resultado são conteúdo não confiável.
 - **Configuração do plugin** fica em `settings` (`plugin:<id>`) e não aceita campo secreto. Estado e
@@ -120,7 +123,7 @@ valor. Servidor por comando (stdio) seria um processo de terceiro sem sandbox: e
 | C | Servidores MCP HTTP por preset, com cliente MCP genérico e fontes de ferramentas |
 | D1 | Manifesto, registro e seção Plugins nas Configurações, sem executar nada |
 | E | Sandbox no Linux e no macOS, com os jobs de CI |
-| D2 | Execução do plugin, JSON-RPC, ponte para a API, eventos e ferramentas (entregue; falta o seletor de plugins no diálogo de presets do app) |
-| F | Fontes de work items por registro (`Provider` vira id de texto), mudança de estado do item e ponto de contribuição `work_items` |
+| D2 | Execução do plugin, JSON-RPC, ponte para a API, eventos e ferramentas (entregue; o seletor de plugins no diálogo de presets do app chegou na fase F) |
+| F | Fontes de work items por registro (o provedor vira id de texto, `ProviderId`, com o mesmo JSON de antes; as fontes de fora do core entram pelo ponto de extensão `ExternalSources`), mudança de estado do item (GitHub e Azure DevOps pelas CLIs, rotas `.../states` e `.../state`, `av source-state`) e ponto de contribuição `work_items` (entregue) |
 
 A fase E termina antes da D2: não existe commit em que um plugin rode sem sandbox.

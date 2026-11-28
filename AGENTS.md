@@ -88,6 +88,16 @@ não pode ser quebrado.
   tokens. Inclui o estado dos repositórios GitHub (CI, PRs, issues), com cache próprio no `Manager`. Buscar um item
   (`get`) traz também os últimos comentários e, no Azure DevOps, pai e filhos (uma WIQL por id) e os comentários
   por `az devops invoke` (versão da API sem o `.N`); se essas consultas extras falharem, o item vem sem elas.
+  **Fontes por registro:** o provedor de um item é `ProviderId` (texto `[a-z][a-z0-9_-]{1,31}`, mesmo JSON do enum
+  antigo; no TS, `IntegrationProvider = string`); `Provider` (`BuiltinProvider` no TS) fica só para o que é das duas
+  embutidas (CLI, `AV_GH_BIN`/`AV_AZ_BIN`, checagens, configuração). Fontes de fora do core entram por
+  `ExternalSources` (`Integrations::set_external`; o daemon registra as dos plugins) e valem só com
+  `ProjectRef.id` (projeto cadastrado). O formato do id do item é da fonte (`Integration::item_id`: dígitos nas
+  embutidas, `text_item_id` nas externas), e o que uma fonte externa devolve passa por `untrusted` (campos
+  conhecidos, tetos). `states`/`set_state`: `gh issue view/close/reopen` (PR só mostra o estado atual) e, no Azure,
+  os estados do tipo do item (`az devops invoke --resource workItemTypeStates`) e `az boards work-item update
+  --state`; mudar descarta as listas guardadas da fonte. Uma embutida nova é variante em `Provider`/`Source`; uma
+  externa é só a implementação da trait.
 - `process.rs` (`av_core::process`): `CappedLines` (linhas com teto de tamanho, sem juntar a linha inteira na
   memória) e `terminate` (`SIGTERM` ao grupo, prazo, `SIGKILL`), usados pelo `Runner` e pelo sandbox dos plugins.
 - `tests/manager.rs`: integração com uma CLI falsa (script shell) via `Manager::with_binaries` e
@@ -176,10 +186,16 @@ não pode ser quebrado.
   daemon grava. O id de um plugin instalado é um namespace de `meta` reservado a ele
   (`routes/tasks.rs::reserved_namespace`). Rotas `/api/plugins*`, só com o token mestre. O plugin de exemplo
   (`examples/plugin_exemplo.rs`, manifesto em `examples/plugin-exemplo/`) é compilado pelo `cargo test` e usado
-  nos testes de `host.rs`.
+  nos testes de `host.rs`. `work_items.rs`: a contribuição `work_items` (`[contributes] work_items = { label }`;
+  o id da fonte é o do plugin): `PluginSources` é o `ExternalSources` registrado no core no `router_parts`, com
+  os plugins ligados, aprovados e não bloqueados (`Hosts::work_item_sources`), e cada pedido `work_items/*` sobe o
+  plugin sob demanda (`Hosts::work_items_request`, 30 s); a resposta passa por `untrusted`, e o que é descartado
+  vira aviso no log do plugin.
 - `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
-  `/api/projects/{id}/integrations` e `/work-items`. `GET /api/system/tools` usa `Integrations::check`
-  (versão, conta e extensão do `az`, rodando as CLIs).
+  `/api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states` e
+  `/work-items/{item}/state` (com o `ProjectRef` do projeto; o comentário da origem acha o projeto pela pasta da
+  tarefa). `GET /api/system/tools` usa `Integrations::check` (versão, conta e extensão do `az`, rodando as CLIs).
+  `GET /api/scopes` (em `routes/tokens.rs`, só o mestre) devolve `scopes::ALL`, a lista que o app usa.
 - `service.rs` + `routes/services.rs`: execução dos serviços (janela Serviços; configuração em
   `manager/services.rs`, estado só na memória). Usa o `Pty` de `terminal.rs` (com observador da saída, que acha a
   porta pelo `LogScanner` do core), roda `$SHELL -lc` (com preparação, `/bin/sh -c PREPARE_SCRIPT`, roteiro fixo
@@ -213,7 +229,8 @@ não pode ser quebrado.
 `render.rs` (saída colorida dos eventos, funções puras que devolvem `String`) e `watch.rs` (`av watch`,
 tabela ao vivo pelo WebSocket). Filtros puros em `args.rs` (ex.: `keep_event` de `av logs --since`/`--only`).
 Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av projects`, `av pause`/`av resume`,
-`av favorites`, `av token show`/`rotate` (rotate recusa com o daemon no ar: ele só lê o token ao subir).
+`av favorites`, `av comment` e `av source-state` (comentar e mudar o estado do item de origem da tarefa; o
+projeto sai da pasta dela), `av token show`/`rotate` (rotate recusa com o daemon no ar: ele só lê o token ao subir).
 IDs aceitam prefixo.
 
 ### `app/` (frontend)
