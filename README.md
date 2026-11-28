@@ -86,3 +86,7 @@ Leia o [`AGENTS.md`](AGENTS.md) (mapa do código e convenções) e
 cargo test && cargo clippy --all-targets
 cd app && pnpm test && pnpm typecheck
 ```
+
+## Licença
+
+[MIT](LICENSE). Para relatar uma vulnerabilidade, veja [SECURITY.md](SECURITY.md).
