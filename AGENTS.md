@@ -331,6 +331,7 @@ Não crie configuração para o que só tem uma resposta certa.
 
 ## UI SDK (`app/`)
 
+- A linguagem visual (tokens, temas, tipografia, componentes e o que evitar) está no `DESIGN.md`, na raiz.
 - Antes de usar ui-sdk, siga a skill `ui-sdk` (`.claude/skills/ui-sdk`) e leia
   `app/node_modules/@ui-sdk/react/docs/llms.txt`. Os componentes ficam em
   `docs/components/<nome>.md`.
