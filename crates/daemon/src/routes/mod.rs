@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::AppState;
 
+pub(super) mod plugins;
 pub(super) mod presets;
 pub(super) mod projects;
 pub(super) mod services;

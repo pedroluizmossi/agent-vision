@@ -91,6 +91,8 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
             .iter()
             .map(|p| p.display().to_string())
             .collect::<Vec<_>>(),
+        // Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco).
+        "plugins_dir": s.plugins.dir().map(|p| p.display().to_string()),
         "claude_homes": s.manager.claude_homes(),
         "limits_dir": s.manager.limits_dir().map(|p| p.display().to_string()),
         "spent_last_day": s.manager.spent_last_day().ok(),
