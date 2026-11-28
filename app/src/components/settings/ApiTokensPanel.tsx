@@ -16,7 +16,7 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
 import type { ApiToken, CreatedApiToken } from "@/api";
-import { API_SCOPES, runsAgents, scopeKey, useApiTokens, useCreateApiToken, useRevokeApiToken } from "@/lib/api-tokens";
+import { runsAgents, scopeLabel, useApiScopes, useApiTokens, useCreateApiToken, useRevokeApiToken } from "@/lib/api-tokens";
 import { dateTime } from "@/lib/format";
 
 /** O daemon recusa nomes maiores (`POST /api/tokens`). */
@@ -111,6 +111,7 @@ export function ApiTokensPanel() {
 
 function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }) {
   const { t } = useTranslation();
+  const known = useApiScopes().data;
   return (
     <li aria-label={token.name} className="border-line flex items-start justify-between gap-3 rounded-lg border p-3">
       <div className="flex min-w-0 flex-col gap-1.5">
@@ -122,7 +123,7 @@ function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }
           {token.scopes.map((scope) => (
             <li
               key={scope}
-              title={t(scopeKey(scope), { defaultValue: scope })}
+              title={scopeLabel(t, scope, known)}
               className="border-line bg-muted text-muted-fg rounded-pill border px-2 font-mono text-xs leading-5"
             >
               {scope}
@@ -149,6 +150,8 @@ function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }
 function CreateTokenDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const create = useCreateApiToken();
+  const known = useApiScopes();
+  const all = known.data?.map((s) => s.name) ?? [];
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>([]);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
@@ -165,7 +168,7 @@ function CreateTokenDialog({ open, onClose }: { open: boolean; onClose: () => vo
     onClose();
   };
   const toggle = (scope: string, on: boolean) =>
-    setScopes((current) => (on ? API_SCOPES.filter((s) => s === scope || current.includes(s)) : current.filter((s) => s !== scope)));
+    setScopes((current) => (on ? all.filter((s) => s === scope || current.includes(s)) : current.filter((s) => s !== scope)));
   const valid = name.trim().length > 0 && scopes.length > 0;
 
   const submit = async () => {
@@ -240,7 +243,9 @@ function CreateTokenDialog({ open, onClose }: { open: boolean; onClose: () => vo
             </Field>
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-1 text-sm">{t("apiTokens.scopes")}</legend>
-              {API_SCOPES.map((scope) => (
+              {known.isPending && <p role="status" className="text-muted-fg text-xs">{t("apiTokens.create.scopesLoading")}</p>}
+              {known.isError && <p role="alert" className="text-failed text-xs">{known.error.message}</p>}
+              {all.map((scope) => (
                 <label key={scope} className="flex items-start gap-2 text-sm">
                   <Checkbox
                     checked={scopes.includes(scope)}
@@ -256,7 +261,7 @@ function CreateTokenDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   </Checkbox>
                   <span className="flex min-w-0 flex-col">
                     <code className="font-mono text-xs">{scope}</code>
-                    <span className="text-muted-fg text-xs">{t(scopeKey(scope), { defaultValue: scope })}</span>
+                    <span className="text-muted-fg text-xs">{scopeLabel(t, scope, known.data)}</span>
                     {runsAgents(scope) && (
                       <span className="text-failed mt-0.5 flex items-start gap-1 text-xs">
                         <AlertTriangleIcon aria-hidden className="mt-0.5 size-3 shrink-0" />

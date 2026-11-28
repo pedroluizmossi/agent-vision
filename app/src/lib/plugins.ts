@@ -1,7 +1,8 @@
 // Plugins (Configurações → Plugins). O aviso `plugins_changed` do WebSocket (estado de execução) invalida a
 // lista (`lib/daemon.ts`); mudança na pasta não é avisada: as mutações daqui e o botão Recarregar releem.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type PluginInfo, type PluginManifest, type PluginPermissions } from "@/api";
+import type { TFunction } from "i18next";
+import { api, type ApiScope, type PluginInfo, type PluginManifest, type PluginPermissions } from "@/api";
 
 export const PLUGINS_KEY = ["plugins"] as const;
 const KEY = PLUGINS_KEY;
@@ -9,8 +10,8 @@ const KEY = PLUGINS_KEY;
 /** De quanto em quanto tempo os logs abertos são relidos (o daemon não os manda pelo barramento). */
 const LOGS_REFRESH_MS = 2000;
 
-export function usePlugins() {
-  return useQuery({ queryKey: KEY, queryFn: api.plugins, retry: false });
+export function usePlugins(enabled = true) {
+  return useQuery({ queryKey: KEY, queryFn: api.plugins, retry: false, enabled });
 }
 
 /** Troca o plugin devolvido pelo daemon na lista e relê tudo (outro plugin pode ter mudado no disco). */
@@ -69,6 +70,23 @@ function approvalOf(p: PluginPermissions): PluginPermissions {
 /** O plugin pode criar tarefas, ou seja, executar código por meio de agents. */
 export function runsCode(p: PluginPermissions): boolean {
   return p.scopes.includes("tasks:write");
+}
+
+/**
+ * Os escopos que o daemon conhece (`GET /api/scopes`, a lista de `crates/daemon/src/scopes.rs`), na ordem
+ * dele: a fonte da lista dos tokens e da descrição de reserva na tela de plugins. Não muda com o daemon no ar.
+ */
+export function useApiScopes() {
+  return useQuery({ queryKey: ["api-scopes"], queryFn: api.scopes, staleTime: Infinity, retry: false });
+}
+
+/**
+ * Descrição de um escopo: a tradução do app quando existe, senão a descrição do daemon (um escopo novo
+ * aparece antes de o app ganhar o texto), senão o próprio nome.
+ */
+export function scopeLabel(t: TFunction, scope: string, scopes?: readonly ApiScope[]): string {
+  const description = scopes?.find((s) => s.name === scope)?.description;
+  return t(scopeKey(scope), { defaultValue: description ?? scope });
 }
 
 /** Chave do i18n de um escopo (`tasks:read` → `plugins.scope.tasks.read`; o `:` separaria namespace). */

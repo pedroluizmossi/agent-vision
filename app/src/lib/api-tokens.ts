@@ -2,30 +2,13 @@
 // barramento não avisa quando um token muda: a lista é relida pelas mutações daqui.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api";
-import { scopeKey } from "@/lib/plugins";
+import { scopeKey, scopeLabel, useApiScopes } from "@/lib/plugins";
 
 const KEY = ["api-tokens"] as const;
 
-/**
- * Os escopos que o daemon conhece, na ordem de `crates/daemon/src/scopes.rs` (`ALL`). A descrição de cada
- * um é a mesma da tela de plugins (`scopeKey`).
- */
-export const API_SCOPES = [
-  "tasks:read",
-  "tasks:write",
-  "tasks:delete",
-  "worktrees:write",
-  "projects:read",
-  "projects:write",
-  "presets:read",
-  "presets:write",
-  "events:read",
-  "work_items:read",
-  "work_items:write",
-  "stats:read",
-] as const;
-
-export { scopeKey };
+// Os escopos vêm do daemon (`useApiScopes`, `GET /api/scopes`), na ordem dele; a descrição é a mesma da tela
+// de plugins (`scopeLabel`).
+export { scopeKey, scopeLabel, useApiScopes };
 
 /** Escopos que deixam criar ou continuar tarefas, ou seja, executar agents. */
 export function runsAgents(scope: string): boolean {
