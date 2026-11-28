@@ -12,7 +12,8 @@
 //!   a única pasta gravável do plugin; o registro nunca a apaga.
 //! - **Configuração** do plugin: conferida contra o esquema dele (`manifest::SettingsSchema`).
 //!
-//! Nada aqui executa o plugin: `runtime` fica `not_started` até o hospedeiro (fase D2) existir.
+//! Nada aqui executa o plugin: quem abre o processo é o hospedeiro (`host.rs`), que pergunta ao registro
+//! o que está ligado e aprovado ([`Registry::approved`]) e preenche o estado de execução da lista.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -98,12 +99,53 @@ pub enum PluginStatus {
     Enabled,
 }
 
-/// Estado de execução. O hospedeiro (fase D2) preenche: `blocked` com motivo quando não há sandbox,
-/// `running`, `crashed`... Nesta fase nenhum plugin roda.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+/// Estado de execução, que o hospedeiro (`host.rs`) mantém. Um plugin que nunca subiu (desligado, ou sob
+/// demanda e ainda não chamado) fica `not_started`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Runtime {
     NotStarted,
+    /// Abrindo o processo ou esperando a resposta do `initialize` (ou esperando para reiniciar).
+    Starting,
+    Running,
+    /// Não pode rodar aqui (sem sandbox, interpretador fora do sandbox...): nada foi executado.
+    Blocked(String),
+    /// Falhou ao iniciar ou caiu vezes demais; fica assim até o usuário desligar e ligar.
+    Crashed(String),
+    /// Parou: ocioso (sob demanda), ou caiu e espera a próxima chamada.
+    Stopped,
+}
+
+/// O nome do estado, como vai na API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeState {
+    NotStarted,
+    Starting,
+    Running,
+    Blocked,
+    Crashed,
+    Stopped,
+}
+
+impl Runtime {
+    pub fn state(&self) -> RuntimeState {
+        match self {
+            Runtime::NotStarted => RuntimeState::NotStarted,
+            Runtime::Starting => RuntimeState::Starting,
+            Runtime::Running => RuntimeState::Running,
+            Runtime::Blocked(_) => RuntimeState::Blocked,
+            Runtime::Crashed(_) => RuntimeState::Crashed,
+            Runtime::Stopped => RuntimeState::Stopped,
+        }
+    }
+
+    /// O motivo, em `blocked` e `crashed`.
+    pub fn reason(&self) -> Option<&str> {
+        match self {
+            Runtime::Blocked(reason) | Runtime::Crashed(reason) => Some(reason),
+            _ => None,
+        }
+    }
 }
 
 /// Um plugin na lista de `GET /api/plugins`.
@@ -128,7 +170,18 @@ pub struct PluginInfo {
     pub approved_at: Option<DateTime<Utc>>,
     /// Em `needs_approval`: o que mudou desde a aprovação (`command`, `network`, `scopes`, `max_autonomy`).
     pub changes: Vec<&'static str>,
-    pub runtime: Runtime,
+    /// Estado de execução (preenchido pelo hospedeiro; ver [`PluginInfo::set_runtime`]).
+    pub runtime: RuntimeState,
+    /// Motivo, quando `runtime` é `blocked` ou `crashed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime_reason: Option<String>,
+}
+
+impl PluginInfo {
+    pub fn set_runtime(&mut self, runtime: &Runtime) {
+        self.runtime = runtime.state();
+        self.runtime_reason = runtime.reason().map(str::to_owned);
+    }
 }
 
 /// `GET`/`PUT /api/plugins/{id}/config`.
@@ -138,12 +191,16 @@ pub struct PluginConfig {
     pub values: Map<String, Value>,
 }
 
-/// Uma linha do log de um plugin (`GET /api/plugins/{id}/logs`). Vazio até o hospedeiro existir.
+/// Uma linha do log de um plugin (`GET /api/plugins/{id}/logs`; ver `logs.rs`).
 #[derive(Debug, Clone, Serialize)]
 pub struct LogLine {
     pub at: DateTime<Utc>,
-    /// `stdout`, `stderr` ou `host` (avisos do próprio hospedeiro).
+    /// `stderr` (saída de erro do processo), `plugin` (método `log` do protocolo) ou `host` (avisos do
+    /// próprio hospedeiro: subiu, caiu, linha inválida...).
     pub stream: String,
+    /// Nível do método `log` (`debug`, `info`, `warn`, `error`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
     pub line: String,
 }
 
@@ -293,10 +350,9 @@ impl Registry {
         Ok(PluginConfig { schema: Some(schema), values })
     }
 
-    /// Log do plugin. Vazio nesta fase: nenhum plugin roda.
-    pub fn logs(&self, id: &str) -> Result<Vec<LogLine>, PluginError> {
-        self.folder(id)?;
-        Ok(Vec::new())
+    /// Erro `NotFound` se o plugin não está na pasta.
+    pub fn exists(&self, id: &str) -> Result<(), PluginError> {
+        self.folder(id).map(|_| ())
     }
 
     /// Os plugins que o hospedeiro pode subir: ligados, com manifesto válido e a aprovação batendo.
@@ -367,7 +423,8 @@ impl Registry {
             approved: stored.approved.clone(),
             approved_at: stored.approved_at,
             changes,
-            runtime: Runtime::NotStarted,
+            runtime: RuntimeState::NotStarted,
+            runtime_reason: None,
         }
     }
 
@@ -549,7 +606,7 @@ max_autonomy = "edit"
         assert!(list[0].manifest.is_some() && list[0].has_settings);
         assert_eq!(list[1].status, PluginStatus::Invalid);
         assert!(list[1].error.as_deref().unwrap().contains("api"));
-        assert_eq!(list[0].runtime, Runtime::NotStarted);
+        assert_eq!(list[0].runtime, RuntimeState::NotStarted);
     }
 
     #[cfg(unix)]

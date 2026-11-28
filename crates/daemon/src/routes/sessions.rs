@@ -243,9 +243,11 @@ struct ContinueBody {
 /// Continua uma sessão local da CLI como tarefa (ou chat do painel) do daemon, na pasta da sessão.
 async fn continue_session(
     State(s): State<AppState>,
+    caller: Option<axum::extract::Extension<crate::scopes::Caller>>,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
     Json(body): Json<ContinueBody>,
 ) -> Response {
+    let caller = caller.map_or(crate::scopes::Caller::Master, |axum::extract::Extension(c)| c);
     let projects = match project_paths(&s) {
         Ok(projects) => projects,
         Err(err) => return manager_error(err),
@@ -282,9 +284,14 @@ async fn continue_session(
         chat: body.chat,
         code_index: false,
         mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
         account,
     };
-    match s.manager.continue_session(spec, id) {
+    if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
+        return denied;
+    }
+    let options = av_core::SubmitOptions { meta: super::tasks::origin_meta(&caller).into_iter().collect(), client_ref: None };
+    match s.manager.continue_session_with(spec, id, options) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
         Err(e) => manager_error(e),
     }

@@ -81,7 +81,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/health` | Única rota sem credencial: sem o token responde só `{ok, version}`. Com o token, o status do daemon: `ok`, `version`, `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
-| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
+| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `plugin_sandbox` (`{available: true, tool, version}` ou `{available: false, reason}`: o sandbox dos plugins), `bwrap_bin` (o `AV_BWRAP_BIN` em uso, ou `null`), `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
 | GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, path, version, account, extension, error}], editor: {command, path}}`. `extension` é a versão da extensão `azure-devops` do `az`; `path` nulo quer dizer não instalado. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
 | GET | `/api/agents` | CLIs suportadas e se estão instaladas (caminho encontrado). Com mais de uma conta do Claude Code, traz as contas em `accounts`. |
@@ -132,7 +132,7 @@ inválido responde 400.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| POST | `/api/tasks` | Delega e responde 201 com a tarefa; com um `client_ref` que já existe, 200 com a tarefa que o usou, sem criar outra. Corpo: ver [abaixo](#corpo-de-post-apitasks). |
+| POST | `/api/tasks` | Delega e responde 201 com a tarefa; com um `client_ref` que já existe, 200 com a tarefa que o usou, sem criar outra. Corpo: ver [abaixo](#corpo-de-post-apitasks). Um plugin não passa da autonomia aprovada nem sai dos projetos cadastrados (403), aqui e em `/retry`, `/messages`, `/api/templates/{id}/run` e `/api/sessions/{agent}/{id}/continue`; ver [Plugins](plugins.md#tarefas-criadas-por-um-plugin). |
 | POST | `/api/tasks/preview` | Mesmo corpo de `POST /api/tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin, labels}` (o que a CLI receberia). |
 | GET | `/api/tasks/{id}` | Detalhes da tarefa. |
 | DELETE | `/api/tasks/{id}` | Apaga a tarefa, as subtarefas e os eventos (409 se alguma roda). |
@@ -145,7 +145,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/retry` | Reenvia como nova tarefa. |
 | POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
 | POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota e etiqueta a tarefa `{pinned?, notes?, labels?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada. |
-| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele (403). |
+| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). |
 | POST | `/api/tasks/{id}/source/comment` | Comenta `{body}` na issue ou work item de onde a tarefa saiu (pelo `gh`/`az`). |
 | POST | `/api/tasks/{id}/open-editor` | Abre a pasta da tarefa (a worktree, se houver) no editor `AV_EDITOR`. |
 | POST | `/api/tasks/wait` | `{ids, timeout_secs}` (de 1 a 100 ids; `timeout_secs` padrão 30, até 300): segura a resposta até as tarefas pararem ou o prazo acabar e devolve o estado delas. O `av wait` repete até acabar. |
@@ -285,7 +285,7 @@ Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets e modelos](../gu
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/presets` | Presets de agent. |
-| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?, mcp_servers?}` (409 se o nome já existe, sem diferenciar maiúsculas; `mcp_servers` é uma lista de `{name, url, token_env?}`, ver [Presets](../guias/presets-e-modelos.md#servidores-mcp)). |
+| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?, mcp_servers?, plugin_tools?}` (409 se o nome já existe, sem diferenciar maiúsculas; `mcp_servers` é uma lista de `{name, url, token_env?}`, ver [Presets](../guias/presets-e-modelos.md#servidores-mcp); `plugin_tools` é uma lista de ids de plugins, até 8, cujas ferramentas as tarefas do preset recebem, ver [Plugins](plugins.md#ferramentas)). |
 | PUT | `/api/presets/{id}` | Substitui o preset, com o mesmo corpo. |
 | DELETE | `/api/presets/{id}` | Apaga o preset e o tira de quem delegava para ele. |
 | POST | `/api/presets/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |
@@ -442,15 +442,17 @@ Handlers em `crates/daemon/src/code_index.rs`. Uso em [code-index](../guias/inte
 ## Plugins
 
 Arquivo: `crates/daemon/src/routes/plugins.rs` (regras em `crates/daemon/src/plugins/`). Uso em
-[Plugins](../guias/plugins.md). Só com o token mestre; nesta versão nenhuma rota executa o plugin.
+[Plugins](../guias/plugins.md); o protocolo do plugin está em [Plugins: manifesto e protocolo](plugins.md). Só
+com o token mestre. Ligar, desligar e salvar a configuração já reconciliam o hospedeiro: o plugin sobe, para
+ou recebe `config_changed` antes da resposta.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/plugins` | Os plugins da pasta, em ordem de `id`: `[{id, status, error, dir, manifest, has_settings, enabled, approved, approved_at, changes, runtime}]`. `status` é `invalid` (com `error`), `disabled`, `needs_approval` (com `changes`: o que mudou entre `command`, `network`, `scopes` e `max_autonomy`) ou `enabled`. `manifest` traz `{id, name, version, api, description, command, contributes: {events, tools, settings}, permissions: {network, scopes, max_autonomy}}` (o que ele pede); `approved` é `{network, scopes, max_autonomy, command, version}`. `runtime` é sempre `not_started` nesta versão. |
-| POST | `/api/plugins/{id}/enable` | Liga com as permissões que a tela mostrou: `{network, scopes, max_autonomy, command}`. Se não baterem com o manifesto atual, `409` com `code` `approval_mismatch`; manifesto inválido, `409` com `plugin_invalid`. Cria a pasta `data` do plugin (`0700`). Devolve o plugin. |
-| POST | `/api/plugins/{id}/disable` | Desliga. Devolve o plugin. |
+| GET | `/api/plugins` | Os plugins da pasta, em ordem de `id`: `[{id, status, error, dir, manifest, has_settings, enabled, approved, approved_at, changes, runtime}]`. `status` é `invalid` (com `error`), `disabled`, `needs_approval` (com `changes`: o que mudou entre `command`, `network`, `scopes` e `max_autonomy`) ou `enabled`. `manifest` traz `{id, name, version, api, description, command, contributes: {events, tools, settings}, permissions: {network, scopes, max_autonomy}}` (o que ele pede); `approved` é `{network, scopes, max_autonomy, command, version}`. `runtime` é o estado de execução: `not_started`, `starting`, `running`, `blocked` ou `crashed` (os dois com `runtime_reason`) ou `stopped` (ver [Plugins](../guias/plugins.md#estados-de-execução)). |
+| POST | `/api/plugins/{id}/enable` | Liga com as permissões que a tela mostrou: `{network, scopes, max_autonomy, command}`. Se não baterem com o manifesto atual, `409` com `code` `approval_mismatch`; manifesto inválido, `409` com `plugin_invalid`. Cria a pasta `data` do plugin (`0700`) e, se ele sobe com o daemon, abre o processo. Devolve o plugin. |
+| POST | `/api/plugins/{id}/disable` | Desliga e encerra o processo (responde depois de encerrado). Devolve o plugin. |
 | GET, PUT | `/api/plugins/{id}/config` | `{schema, values}`: o esquema das configurações (`{fields: [{key, label, type, options, default, description}]}` ou `null`) e os valores, com os padrões. O PUT recebe o objeto de valores, confere contra o esquema (`400` se não bater) e devolve o mesmo formato. |
-| GET | `/api/plugins/{id}/logs` | Log do plugin, `[{at, stream, line}]`. Vazio nesta versão. |
+| GET | `/api/plugins/{id}/logs` | As últimas 500 linhas do log do plugin, mais antigas primeiro: `[{at, stream, level?, line}]`. `stream` é `stderr` (saída de erro do processo), `plugin` (método `log`, com `level`) ou `host` (avisos do daemon: subiu, caiu, linha inválida, lote não confirmado). Vazio se ele nunca rodou desde que o daemon subiu; o histórico fica no arquivo `plugin-logs/<id>.log` ao lado do banco. |
 
 Plugin que não existe responde `404` com `code` `plugin_not_found`.
 

@@ -95,6 +95,7 @@ Chaves conhecidas de `settings`:
 | `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
 | `code_index` | A integração com o code-index. |
 | `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version}, approved_at, config}`. Ver [Plugins](../guias/plugins.md). |
+| `plugin-cursor:<id>` | Até onde o plugin com `contributes.events` confirmou o feed de mudanças (um número). Ver [Plugins: manifesto e protocolo](../referencia/plugins.md#changes). |
 | `claude_accounts` | As contas do Claude Code e os apelidos. |
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |
 | `model_prices` | Preços de modelo definidos por você. |
@@ -218,6 +219,7 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   ([Statusline](../guias/statusline.md)).
 - **Plugins:** pasta `plugins` ao lado do banco, ou `AV_PLUGINS_DIR`, uma subpasta por plugin. O daemon só
   lê o que há ali, menos `<plugin>/data`, que ele cria com modo `0700` ao ligar o plugin (a única pasta em
-  que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)).
+  que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
+  pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees
   quando o daemon sobe.

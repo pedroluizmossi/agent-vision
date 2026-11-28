@@ -37,7 +37,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Statusline do Claude Code](guias/statusline.md)
 - [Automação pela API](guias/automacao.md): um sistema externo com token com escopo, envio idempotente,
   `meta` e o feed de mudanças.
-- [Plugins](guias/plugins.md): onde ficam, o manifesto, aprovação das permissões e configuração.
+- [Plugins](guias/plugins.md): onde ficam, aprovação das permissões, quando rodam, estados e logs.
 
 ### Integrações
 
@@ -49,6 +49,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [CLI](referencia/cli.md) *(gerada)* · [Ferramentas MCP](referencia/mcp.md) *(gerada)* ·
   [Atalhos](referencia/atalhos.md) *(gerada)*
 - [API REST](referencia/api-rest.md) · [WebSocket](referencia/websocket.md)
+- [Plugins: manifesto e protocolo](referencia/plugins.md): o `plugin.toml`, o JSON-RPC, a ponte para a API,
+  eventos, ferramentas e limites.
 - [Variáveis de ambiente](referencia/ambiente.md) · [Configurações do app](referencia/configuracoes-do-app.md)
 - [Autonomia](referencia/autonomia.md) · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
 

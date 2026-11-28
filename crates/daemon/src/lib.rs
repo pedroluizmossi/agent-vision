@@ -199,13 +199,15 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         "agent-vision daemon ouvindo"
     );
     let services = services_for(&manager, &config);
-    let app = router_with(manager.clone(), &config, services.clone());
-    // Ao receber o sinal, para os serviços e as CLIs das tarefas pelo grupo de processos antes de
-    // fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
+    let (app, plugin_hosts) = router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
+    // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
+    plugin_hosts.start();
+    // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
+    // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
     let (cleaned, mut clean) = tokio::sync::oneshot::channel::<()>();
     let shutdown = async move {
         shutdown.await;
-        tokio::join!(services.stop_all(), manager.shutdown());
+        tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown());
         let _ = cleaned.send(());
     };
     tokio::select! {
@@ -315,8 +317,10 @@ struct AppState {
     sessions: std::sync::Arc<av_core::sessions::SessionReader>,
     /// Medição de memória e CPU sob demanda (`GET /api/usage`).
     usage: std::sync::Arc<usage::Usage>,
-    /// Plugins: manifestos e estado (`routes/plugins.rs`); nada é executado ainda.
+    /// Plugins: manifestos e estado (`routes/plugins.rs`).
     plugins: std::sync::Arc<plugins::Registry>,
+    /// Hospedeiro dos plugins: processos, estado de execução, logs e ferramentas (`plugins/host.rs`).
+    plugin_hosts: std::sync::Arc<plugins::host::Hosts>,
 }
 
 struct SystemStatic {
@@ -332,7 +336,7 @@ struct SystemStatic {
 
 pub fn router(manager: Manager, config: &Config) -> Router {
     let services = services_for(&manager, config);
-    router_with(manager, config, services)
+    router_parts(manager, config, services, plugins::host::HostOptions::default()).0
 }
 
 fn services_for(manager: &Manager, config: &Config) -> Services {
@@ -343,9 +347,21 @@ fn services_for(manager: &Manager, config: &Config) -> Services {
     )
 }
 
-fn router_with(manager: Manager, config: &Config, services: Services) -> Router {
+/// O roteador e o hospedeiro dos plugins, que precisa do roteador pronto (a ponte repassa os pedidos do
+/// plugin a ele): o `serve` sobe os plugins com [`plugins::host::Hosts::start`] e os encerra no fim; o
+/// [`router`] dos testes não sobe nenhum.
+pub(crate) fn router_parts(
+    manager: Manager,
+    config: &Config,
+    services: Services,
+    plugin_options: plugins::host::HostOptions,
+) -> (Router, std::sync::Arc<plugins::host::Hosts>) {
     // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
     let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
+    let registry = std::sync::Arc::new(plugins::Registry::new(plugins::registry::default_dir(&config.db_path)));
+    // Log dos plugins ao lado do banco, fora da pasta de cada plugin (ele não apaga o próprio log).
+    let plugin_logs = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|d| d.join("plugin-logs"));
+    let plugin_hosts = plugins::host::Hosts::new(registry.clone(), manager.clone(), plugin_logs, plugin_options);
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
@@ -375,7 +391,8 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
         }),
         sessions,
         usage: std::sync::Arc::default(),
-        plugins: std::sync::Arc::new(plugins::Registry::new(plugins::registry::default_dir(&config.db_path))),
+        plugins: registry,
+        plugin_hosts: plugin_hosts.clone(),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -395,7 +412,7 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
         .route("/api/projects/{id}/files", get(files::project_list))
         .route("/api/projects/{id}/file", get(files::project_read).put(files::project_save));
 
-    app
+    let app = app
         .merge(routes::system::routes())
         .merge(routes::tasks::routes())
         .merge(routes::stats::routes())
@@ -434,7 +451,9 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
         .route_layer(middleware::from_fn(scopes::enforce))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .layer(cors)
-        .with_state(state)
+        .with_state(state);
+    plugin_hosts.set_router(app.clone());
+    (app, plugin_hosts)
 }
 
 /// O daemon dispara processos com acesso ao disco, então só aceita:
@@ -1334,7 +1353,7 @@ JSON
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = Config { service_stop_secs: 1, ..Config::for_tests() };
         let services = services_for(&manager, &config);
-        let app = router_with(manager.clone(), &config, services.clone());
+        let app = router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default()).0;
         let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
         let project_id = created["id"].as_str().unwrap().to_owned();
         let list_uri = format!("/api/projects/{project_id}/services");
@@ -1562,7 +1581,7 @@ JSON
         let config = service_config();
         // Intervalo curto só no teste; pela variável de ambiente o mínimo é 1 s.
         let services = Services::new(manager.clone(), std::time::Duration::from_secs(1), std::time::Duration::from_millis(100));
-        let app = router_with(manager.clone(), &config, services.clone());
+        let app = router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default()).0;
         let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
         let project_id = created["id"].as_str().unwrap().to_owned();
         let healthy = std::sync::Arc::new(AtomicBool::new(false));
@@ -1712,7 +1731,7 @@ JSON
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = service_config();
         let services = services_for(&manager, &config);
-        let app = router_with(manager.clone(), &config, services.clone());
+        let app = router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default()).0;
         let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
         let project_id = created["id"].as_str().unwrap().to_owned();
         let list_uri = format!("/api/projects/{project_id}/services");

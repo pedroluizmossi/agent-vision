@@ -1,0 +1,11 @@
+{
+  "fields": [
+    {
+      "key": "recusar_mudancas",
+      "label": "Recusar as mudanças",
+      "type": "boolean",
+      "default": false,
+      "description": "Responde erro ao pedido changes: o cursor do feed não avança (serve para testar)."
+    }
+  ]
+}

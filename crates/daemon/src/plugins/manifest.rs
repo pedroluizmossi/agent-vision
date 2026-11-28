@@ -46,12 +46,9 @@ pub const MAX_TEXT_VALUE: usize = 4096;
 /// Teto de uma mensagem de erro que vai para a tela (o erro do TOML cita trechos do arquivo).
 const MAX_ERROR: usize = 600;
 
-/// `id` válido: `^[a-z][a-z0-9-]{1,31}$`.
+/// `id` válido: `^[a-z][a-z0-9-]{1,31}$` (a regra mora no core, que confere o `plugin_tools` dos presets).
 pub fn valid_id(id: &str) -> bool {
-    let mut chars = id.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && (2..=32).contains(&id.len())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    av_core::valid_plugin_id(id)
 }
 
 // ------------------------------------------------------------------ formato do arquivo

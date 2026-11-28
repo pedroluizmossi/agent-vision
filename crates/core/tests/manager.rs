@@ -51,6 +51,7 @@ fn spec() -> TaskSpec {
         chat: false,
         code_index: false,
         mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
         account: None,
     }
 }
@@ -735,6 +736,7 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         max_cost_usd: None,
         code_index: false,
         mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
     }
 }
 
@@ -785,6 +787,43 @@ async fn servidores_mcp_do_preset_sao_validados_e_copiados_no_envio() {
     let loose = mgr.submit(TaskSpec { mcp_servers: vec![mcp_server("livre", None)], ..spec() }).unwrap();
     assert_eq!(loose.spec.mcp_servers, vec![mcp_server("livre", None)]);
     wait_terminal(&mgr, loose.id).await;
+}
+
+#[tokio::test]
+async fn plugins_com_ferramentas_vem_so_do_preset_e_sao_copiados_no_envio() {
+    let mgr = manager(fake_claude("true"));
+    let bad = |ids: &[&str]| {
+        let plugin_tools = ids.iter().map(|s| s.to_string()).collect();
+        mgr.create_preset(av_core::PresetInput { plugin_tools, ..preset_input("Ruim") }).unwrap_err().to_string()
+    };
+    assert!(bad(&["Maiusculo"]).contains("inválido"));
+    assert!(bad(&["a"]).contains("inválido"));
+    assert!(bad(&["um_dois"]).contains("inválido"));
+    let many: Vec<String> = (0..=av_core::MAX_PLUGIN_TOOLS).map(|i| format!("p{i}")).collect();
+    assert!(bad(&many.iter().map(String::as_str).collect::<Vec<_>>()).contains("até"));
+
+    let preset = mgr
+        .create_preset(av_core::PresetInput {
+            plugin_tools: vec![" fluxo ".into(), "fluxo".into(), "docs".into()],
+            ..preset_input("Com plugin")
+        })
+        .unwrap();
+    assert_eq!(preset.plugin_tools, ["fluxo", "docs"]);
+
+    let task = mgr.submit(TaskSpec { preset_id: Some(preset.id), ..spec() }).unwrap();
+    assert_eq!(task.spec.plugin_tools, ["fluxo", "docs"]);
+    assert!(Manager::uses_plugin_tools(&task));
+    wait_terminal(&mgr, task.id).await;
+    // Editar o preset depois não muda a tarefa.
+    mgr.update_preset(preset.id, av_core::PresetInput { plugin_tools: Vec::new(), ..preset_input("Com plugin") }).unwrap();
+    assert_eq!(mgr.get_task(task.id).unwrap().spec.plugin_tools, ["fluxo", "docs"]);
+
+    // Sem preset, o envio não escolhe plugins.
+    let err = mgr.submit(TaskSpec { plugin_tools: vec!["fluxo".into()], ..spec() }).unwrap_err();
+    assert!(err.to_string().contains("só valem num preset"), "{err}");
+    // O Oh My Pi não recebe (a extensão dele só conhece a orquestração).
+    let omp = av_core::Task { spec: TaskSpec { agent: AgentKind::Omp, ..task.spec.clone() }, ..task };
+    assert!(!Manager::uses_plugin_tools(&omp));
 }
 
 #[tokio::test]

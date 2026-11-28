@@ -119,6 +119,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                     max_cost_usd: p.max_cost_usd,
                     code_index: p.code_index,
                     mcp_servers: p.mcp_servers.clone(),
+                    plugin_tools: p.plugin_tools.clone(),
                 },
                 delegates_to_names: p.delegates_to.iter().filter_map(name_of).collect(),
             })
@@ -206,6 +207,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             max_cost_usd: target.max_cost_usd,
             code_index: target.code_index,
             mcp_servers: target.mcp_servers.clone(),
+            plugin_tools: target.plugin_tools.clone(),
         };
         mgr.update_preset(target.id, input)?;
     }

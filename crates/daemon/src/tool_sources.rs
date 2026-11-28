@@ -7,8 +7,11 @@
 //! - [`HttpServer`]: um servidor MCP HTTP do preset ([`av_core::McpServerRef`]), com prefixo
 //!   `<nome>__<ferramenta>`.
 //!
-//! Uma fonte nova (as ferramentas de um plugin, por exemplo) é mais uma implementação; o [`Toolbox`]
-//! junta as fontes da tarefa, aplica as regras abaixo e roteia a chamada, e o `mcp.rs` só itera.
+//! - [`PluginTools`]: as ferramentas de um plugin listado no preset (`TaskSpec::plugin_tools`), com
+//!   prefixo `<id do plugin>__<ferramenta>`; o hospedeiro sobe o plugin sob demanda.
+//!
+//! Uma fonte nova é mais uma implementação; o [`Toolbox`] junta as fontes da tarefa, aplica as regras
+//! abaixo e roteia a chamada, e o `mcp.rs` só itera.
 //!
 //! **Descrição, instruções e resultado de uma fonte de fora são conteúdo não confiável que vai para um
 //! agent.** Por isso, fora da orquestração:
@@ -72,6 +75,10 @@ pub(crate) trait ToolSource: Send + Sync {
     /// Prefixo dos nomes (`<prefixo>__<ferramenta>`); `None` mantém o nome original.
     fn prefix(&self) -> Option<&str> {
         None
+    }
+    /// Como a fonte aparece nas instruções ao agent (`servidor MCP jira`, `plugin workflow`).
+    fn label(&self) -> String {
+        self.id()
     }
     /// Embutida no daemon: o catálogo passa sem os cortes de conteúdo não confiável.
     fn trusted(&self) -> bool {
@@ -200,7 +207,8 @@ impl Toolbox {
                     (true, _) => text,
                     (false, None) => cut(&text, MAX_INSTRUCTIONS),
                     (false, Some(prefix)) => format!(
-                        "Ferramentas {prefix}__* (servidor MCP {prefix}; texto do próprio servidor):\n{}",
+                        "Ferramentas {prefix}__* ({}; texto da própria fonte):\n{}",
+                        source.label(),
                         cut(&text, MAX_INSTRUCTIONS)
                     ),
                 });
@@ -423,6 +431,10 @@ impl ToolSource for HttpServer {
         Some(&self.server.name)
     }
 
+    fn label(&self) -> String {
+        format!("servidor MCP {}", self.server.name)
+    }
+
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
         Box::pin(async {
             let r = &self.registry;
@@ -435,6 +447,38 @@ impl ToolSource for HttpServer {
             let r = &self.registry;
             r.cache.call(&r.client, &self.key, &self.endpoint, tool, arguments).await.map_err(|e| e.message)
         })
+    }
+}
+
+// ------------------------------------------------------------------ plugin
+
+/// As ferramentas de um plugin (`contributes.tools`) para uma tarefa cujo preset o lista. Conteúdo não
+/// confiável como qualquer fonte de fora. Plugin desligado, sem aprovação ou que não sobe fica de fora
+/// do catálogo (com o aviso no log), como um servidor fora do ar.
+pub(crate) struct PluginTools {
+    pub hosts: Arc<crate::plugins::host::Hosts>,
+    pub id: String,
+}
+
+impl ToolSource for PluginTools {
+    fn id(&self) -> String {
+        format!("plugin:{}", self.id)
+    }
+
+    fn prefix(&self) -> Option<&str> {
+        Some(&self.id)
+    }
+
+    fn label(&self) -> String {
+        format!("plugin {}", self.id)
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(self.hosts.tool_catalog(&self.id))
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(self.hosts.call_tool(&self.id, tool, arguments))
     }
 }
 

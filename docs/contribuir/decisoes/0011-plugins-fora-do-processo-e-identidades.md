@@ -120,7 +120,7 @@ valor. Servidor por comando (stdio) seria um processo de terceiro sem sandbox: e
 | C | Servidores MCP HTTP por preset, com cliente MCP genérico e fontes de ferramentas |
 | D1 | Manifesto, registro e seção Plugins nas Configurações, sem executar nada |
 | E | Sandbox no Linux e no macOS, com os jobs de CI |
-| D2 | Execução do plugin, JSON-RPC, ponte para a API, eventos e ferramentas |
+| D2 | Execução do plugin, JSON-RPC, ponte para a API, eventos e ferramentas (entregue; falta o seletor de plugins no diálogo de presets do app) |
 | F | Fontes de work items por registro (`Provider` vira id de texto), mudança de estado do item e ponto de contribuição `work_items` |
 
 A fase E termina antes da D2: não existe commit em que um plugin rode sem sandbox.

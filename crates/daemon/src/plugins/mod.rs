@@ -1,21 +1,35 @@
 //! Plugins: programas de terceiros que conversam com o daemon (decisão 0011).
 //!
-//! Esta fase (D1) só **lê** os manifestos e guarda o estado: nenhum plugin é executado aqui, nem
-//! existe código que abra o processo de um. O hospedeiro (fase D2) usa [`Registry::approved`] para saber
-//! o que pode subir, e só depois do sandbox (fase E).
-//!
 //! - [`manifest`]: o `plugin.toml` e o esquema das configurações, lidos como conteúdo não confiável.
 //! - [`registry`]: a pasta dos plugins (`<pasta do banco>/plugins` ou `AV_PLUGINS_DIR`), o estado de
 //!   cada um (`invalid`, `disabled`, `needs_approval`, `enabled`) e a aprovação das permissões, guardados
 //!   na tabela `settings` (chave `plugin:<id>`).
+//! - [`host`]: o hospedeiro, que abre o processo de cada plugin ligado e aprovado **só** pelo sandbox
+//!   ([`crate::sandbox`]), cuida do ciclo de vida (subir, reiniciar, parar), entrega o feed de mudanças e
+//!   as ferramentas, e guarda o log ([`logs`]).
+//! - [`rpc`]: o JSON-RPC por linha na entrada e saída padrão do plugin.
+//! - [`bridge`]: o método `api` do plugin, repassado ao roteador do daemon com a identidade dele.
 
+pub mod bridge;
+pub mod host;
+pub mod logs;
 pub mod manifest;
 pub mod registry;
+pub mod rpc;
 
 pub use manifest::{Manifest, Permissions, SettingsSchema};
-pub use registry::{Approval, LogLine, PluginError, PluginInfo, PluginStatus, Registry, Runtime};
+pub use registry::{Approval, LogLine, PluginError, PluginInfo, PluginStatus, Registry, Runtime, RuntimeState};
 
 /// O escopo existe na API: a lista é a de [`crate::scopes`], a mesma dos tokens com escopo.
 pub fn is_known_scope(scope: &str) -> bool {
     crate::scopes::is_known(scope)
+}
+
+/// Um texto vindo do plugin, curto e sem caracteres de controle, para mensagens de erro e log.
+pub(crate) fn logs_safe(text: &str) -> String {
+    let mut out: String = text.chars().take(100).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    if text.chars().count() > 100 {
+        out.push('…');
+    }
+    out
 }

@@ -159,6 +159,10 @@ pub struct TaskSpec {
     /// Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mcp_servers: Vec<McpServerRef>,
+    /// Plugins (ids) cujas ferramentas o daemon repassa à tarefa (`<plugin>__<ferramenta>`). Vem só do
+    /// preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_tools: Vec<String>,
     /// Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
     /// `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -203,6 +207,9 @@ pub struct Preset {
     /// Servidores MCP HTTP das tarefas do preset (ver [`TaskSpec::mcp_servers`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mcp_servers: Vec<McpServerRef>,
+    /// Plugins (ids) que oferecem ferramentas às tarefas do preset (ver [`TaskSpec::plugin_tools`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_tools: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -233,6 +240,39 @@ pub struct PresetInput {
     pub code_index: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mcp_servers: Vec<McpServerRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_tools: Vec<String>,
+}
+
+/// Quantos plugins um preset pode listar em `plugin_tools`.
+pub const MAX_PLUGIN_TOOLS: usize = 8;
+
+/// `id` de plugin: `^[a-z][a-z0-9-]{1,31}$` (o mesmo do manifesto, no daemon).
+pub fn valid_plugin_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && (2..=32).contains(&id.len())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Confere e normaliza a lista `plugin_tools` de um preset: ids válidos, sem repetir, até
+/// [`MAX_PLUGIN_TOOLS`]. Não confere se o plugin está instalado: o daemon ignora o que não estiver
+/// ligado na hora de montar as ferramentas.
+pub fn validate_plugin_tools(ids: &[String]) -> Result<Vec<String>, String> {
+    if ids.len() > MAX_PLUGIN_TOOLS {
+        return Err(format!("um preset aceita até {MAX_PLUGIN_TOOLS} plugins com ferramentas"));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(ids.len());
+    for id in ids {
+        let id = id.trim().to_owned();
+        if !valid_plugin_id(&id) {
+            return Err(format!("id de plugin inválido: {id:?} (use de 2 a 32 letras minúsculas, números ou -, começando por letra)"));
+        }
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    Ok(out)
 }
 
 /// Um servidor MCP HTTP (Streamable HTTP) que o daemon consulta em nome das tarefas do preset. As
@@ -904,6 +944,9 @@ pub enum BusMessage {
     /// Os serviços mudaram: configuração (criar, editar, apagar, projeto removido) ou estado de
     /// execução (o daemon avisa por [`crate::Manager::notify_services_changed`]). O cliente relê a lista.
     ServicesChanged,
+    /// Os plugins mudaram: estado de execução (subiu, caiu, parou) ou ligar e desligar. O cliente relê
+    /// a lista (`GET /api/plugins`). O daemon avisa por [`crate::Manager::notify_plugins_changed`].
+    PluginsChanged,
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.
