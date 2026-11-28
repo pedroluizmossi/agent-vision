@@ -728,6 +728,7 @@ mod tests {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            mcp_servers: Vec::new(),
             account: None,
         }
     }

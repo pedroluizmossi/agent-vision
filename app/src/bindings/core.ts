@@ -455,6 +455,25 @@ task_id: string | null,
 account?: string, };
 
 /**
+ * Um servidor MCP HTTP (Streamable HTTP) que o daemon consulta em nome das tarefas do preset. As
+ * ferramentas dele chegam ao agent pelo MCP do daemon, com o nome `<name>__<ferramenta>`.
+ */
+export type McpServerRef = { 
+/**
+ * Prefixo das ferramentas: `[a-z0-9_-]`, até 32 caracteres, sem `__`.
+ */
+name: string, 
+/**
+ * `https://`, ou `http://` só em localhost, 127.0.0.1 ou [::1].
+ */
+url: string, 
+/**
+ * NOME da variável de ambiente do daemon com o token (vai como `Authorization: Bearer`), lida a
+ * cada pedido. O valor nunca é guardado.
+ */
+token_env?: string | null, };
+
+/**
  * Estado de uma mensagem, do mais fraco ao mais forte.
  */
 export type MessageStatus = "failed" | "sent" | "delivered" | "read";
@@ -560,12 +579,16 @@ delegates_to: Array<string>, max_cost_usd: number | null,
 /**
  * As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
  */
-code_index: boolean, created_at: string, updated_at: string, };
+code_index: boolean, 
+/**
+ * Servidores MCP HTTP das tarefas do preset (ver [`TaskSpec::mcp_servers`]).
+ */
+mcp_servers?: Array<McpServerRef>, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, mcp_servers?: Array<McpServerRef>, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -999,6 +1022,11 @@ chat?: boolean,
  */
 code_index?: boolean, 
 /**
+ * Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
+ * Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
+ */
+mcp_servers?: Array<McpServerRef>, 
+/**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
@@ -1176,6 +1204,11 @@ chat?: boolean,
  * Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
  */
 code_index?: boolean, 
+/**
+ * Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
+ * Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
+ */
+mcp_servers?: Array<McpServerRef>, 
 /**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
