@@ -15,25 +15,7 @@ pub mod registry;
 pub use manifest::{Manifest, Permissions, SettingsSchema};
 pub use registry::{Approval, LogLine, PluginError, PluginInfo, PluginStatus, Registry, Runtime};
 
-/// Escopos da API que um plugin pode pedir.
-// substituir por crate::scopes na integração
-pub const KNOWN_SCOPES: &[&str] = &[
-    "tasks:read",
-    "tasks:write",
-    "tasks:delete",
-    "worktrees:write",
-    "projects:read",
-    "projects:write",
-    "presets:read",
-    "presets:write",
-    "events:read",
-    "work_items:read",
-    "work_items:write",
-    "stats:read",
-];
-
-/// O escopo existe na API.
-// substituir por crate::scopes::is_known na integração
+/// O escopo existe na API: a lista é a de [`crate::scopes`], a mesma dos tokens com escopo.
 pub fn is_known_scope(scope: &str) -> bool {
-    KNOWN_SCOPES.contains(&scope)
+    crate::scopes::is_known(scope)
 }

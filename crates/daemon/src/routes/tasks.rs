@@ -332,10 +332,15 @@ async fn preview_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> 
 }
 
 /// Se o namespace de `meta` é de um plugin instalado: um token externo não grava nele (o plugin grava
-/// só no dele, e o usuário, pelo token mestre, em todos). Hoje não há registro de plugins, então nada
-/// é reservado; o registro de plugins (fase D1 da decisão 0011) preenche esta consulta.
-pub(crate) fn reserved_namespace(_state: &AppState, _namespace: &str) -> bool {
-    false
+/// só no dele, e o usuário, pelo token mestre, em todos). O namespace de um plugin é o id dele, que é
+/// o nome da pasta: vale para todo plugin instalado, ligado ou não, para ninguém plantar chaves que
+/// ele leria como suas ao ser ligado. O namespace já passou pela regra das chaves de `meta`
+/// (`[a-z0-9_-]`, sem ponto nem barra); fora dela a resposta é `false`, e a consulta não sai da pasta.
+pub(crate) fn reserved_namespace(state: &AppState, namespace: &str) -> bool {
+    // Esta checagem pode rodar antes de o core validar a chave: confere os caracteres aqui também.
+    let plain = !namespace.is_empty()
+        && namespace.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'));
+    plain && state.plugins.dir().is_some_and(|dir| dir.join(namespace).join("plugin.toml").is_file())
 }
 
 /// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace, o token

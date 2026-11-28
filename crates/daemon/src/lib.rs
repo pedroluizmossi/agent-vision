@@ -2073,6 +2073,32 @@ JSON
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn token_externo_nao_grava_meta_no_namespace_de_um_plugin_instalado() {
+        let dir = tempfile::tempdir().unwrap();
+        // Um plugin instalado (ligado ou não) reserva o próprio id como namespace.
+        let plugin = dir.path().join("plugins/fluxo");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(plugin.join("plugin.toml"), "id = \"fluxo\"\n").unwrap();
+        let manager = manager_with_fake_claude(dir.path());
+        let config = Config { db_path: dir.path().join("agent-vision.db"), ..Config::for_tests() };
+        let app = router(manager, &config);
+        let cwd = dir.path().canonicalize().unwrap().display().to_string();
+        let (_, writer) = scoped_token(&app, &["tasks:read", "tasks:write"]).await;
+        let body = |key: &str| {
+            json!({ "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "read_only", "meta": { key: "1" } })
+        };
+        let (status, refused) = call_with(&app, Method::POST, "/api/tasks", Some(body("fluxo.etapa")), Some(&writer)).await;
+        assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{refused}");
+        // Outro namespace passa, e o usuário (token mestre) grava em qualquer um.
+        let (status, task) = call_with(&app, Method::POST, "/api/tasks", Some(body("ci.run")), Some(&writer)).await;
+        assert_eq!(status, StatusCode::CREATED, "{task}");
+        let uri = format!("/api/tasks/{}/meta", task["id"].as_str().unwrap());
+        let change = json!({ "set": { "fluxo.etapa": "2" } });
+        assert_eq!(call_with(&app, Method::PUT, &uri, Some(change.clone()), Some(&writer)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&app, Method::PUT, &uri, Some(change)).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
     async fn envio_com_client_ref_meta_filtros_e_put_meta() {
         let dir = tempfile::tempdir().unwrap();
         let manager = manager_with_fake_claude(dir.path());

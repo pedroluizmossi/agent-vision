@@ -160,8 +160,9 @@ não pode ser quebrado.
   configurações fechado e sem campo secreto); `registry.rs` varre `AV_PLUGINS_DIR` ou `plugins` ao lado do
   banco (sem seguir links), calcula o estado (`invalid`, `disabled`, `needs_approval`, `enabled`) contra a
   aprovação guardada em `settings` (`plugin:<id>`) e cria `<plugin>/data` (0700) ao ligar. O hospedeiro
-  pergunta por `Registry::approved`/`approved_plugin`. A lista provisória de escopos (`plugins::KNOWN_SCOPES`)
-  dá lugar a `crate::scopes` na integração. Rotas `/api/plugins*`, só com o token mestre.
+  pergunta por `Registry::approved`/`approved_plugin`. Os escopos que um manifesto pode pedir são os de
+  `crate::scopes`, e o id de um plugin instalado é um namespace de `meta` reservado a ele
+  (`routes/tasks.rs::reserved_namespace`). Rotas `/api/plugins*`, só com o token mestre.
 - `integrations.rs`: rotas `/api/integrations*` (configuração e teste) e
   `/api/projects/{id}/integrations` e `/work-items`. `GET /api/system/tools` usa `Integrations::check`
   (versão, conta e extensão do `az`, rodando as CLIs).
