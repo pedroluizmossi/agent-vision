@@ -50,10 +50,11 @@ diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta
 
 ## Quando o plugin roda
 
-- **Com o daemon:** o plugin que recebe eventos (`contributes.events`) ou que não oferece ferramentas sobe
-  quando o daemon sobe, e logo depois de ser ligado.
-- **Sob demanda:** o plugin que só oferece ferramentas (`contributes.tools`) sobe na primeira vez que uma
-  tarefa pede as ferramentas dele, e para depois de 10 minutos sem uso.
+- **Com o daemon:** o plugin que recebe eventos (`contributes.events`), ou que não oferece ferramentas nem
+  fonte de work items, sobe quando o daemon sobe, e logo depois de ser ligado.
+- **Sob demanda:** o plugin que só oferece ferramentas (`contributes.tools`) ou uma fonte de work items
+  (`contributes.work_items`) sobe na primeira vez que uma tarefa pede as ferramentas dele ou que a fonte é
+  consultada, e para depois de 10 minutos sem uso.
 - **Quedas:** se o processo cai, o daemon o abre de novo depois de 1 s, dobrando a espera a cada queda
   (até 30 s). Na terceira queda em 60 s, ele desiste: o plugin fica **Caiu** até você desligar e ligar de
   novo. Um plugin que não consegue nem iniciar (não responde ao `initialize` em 10 s, por exemplo) fica
@@ -88,9 +89,15 @@ feed). Ligado pela primeira vez, ele começa do que acontecer dali em diante.
 ## Ferramentas para os agents
 
 Um plugin com `contributes.tools` oferece ferramentas às tarefas de um preset que o lista (campo
-`plugin_tools` do preset, pela API; o diálogo de presets do app ainda não tem esse seletor). Os agents
+`plugin_tools` do preset; no app, a seção **Plugins** do diálogo de presets mostra os plugins ligados que
+oferecem ferramentas). Os agents
 dessas tarefas veem as ferramentas como `<id do plugin>__<ferramenta>`, pelo mesmo MCP do daemon que leva as
 ferramentas de orquestração. As outras tarefas não as veem nem conseguem chamá-las.
+
+## Fonte de work items
+
+Um plugin com `contributes.work_items` vira mais uma fonte de work items, ao lado do GitHub e do Azure
+DevOps, para todo projeto cadastrado: ver [Fonte por plugin](integracoes/fonte-por-plugin.md).
 
 ## Tarefas criadas por um plugin
 

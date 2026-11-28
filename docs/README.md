@@ -42,7 +42,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 ### Integrações
 
 - [GitHub](guias/integracoes/github.md) · [Azure DevOps](guias/integracoes/azure-devops.md) ·
-  [code-index](guias/integracoes/code-index.md) · [Webhook](guias/integracoes/webhook.md)
+  [Fonte por plugin](guias/integracoes/fonte-por-plugin.md) · [code-index](guias/integracoes/code-index.md) ·
+  [Webhook](guias/integracoes/webhook.md)
 
 ## Referência
 

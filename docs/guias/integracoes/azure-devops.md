@@ -46,4 +46,5 @@ comentários (por `az devops invoke`). Se essas consultas extras falharem, o ite
 que o GitHub traz, as instruções do Delegar ganham os passos para reproduzir, os critérios de aceite, o
 item pai e os filhos.
 
-O comentário do resultado é publicado com `az boards work-item update --discussion`.
+O comentário do resultado é publicado com `az boards work-item update --discussion`, e a mudança de
+estado usa os estados do tipo do item ([Mudar o estado do item](github.md#mudar-o-estado-do-item)).

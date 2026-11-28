@@ -145,6 +145,13 @@ continuam confiáveis dentro da autonomia escolhida.
   sai), até 64 ferramentas por servidor. Nome que colide com o de outra fonte perde (a orquestração vem
   primeiro). O `tools/call` só atende nome do catálogo daquela tarefa, e o resultado passa de 512 KiB vira
   erro de ferramenta. Cada resposta HTTP tem teto de 4 MiB, inclusive no SSE.
+- **Work items de uma fonte de plugin** (`crates/daemon/src/plugins/work_items.rs`, regras em
+  `av_core::integrations::untrusted`): o que o plugin devolve vai para a tela e para o prompt. Só os campos
+  conhecidos de um item passam, sem caracteres de controle e com tetos (título 300 caracteres, descrição
+  20.000, comentários os 10 últimos com 4.000 cada, até 50 itens na lista, 20 rótulos, 50 filhos); o
+  provedor é sempre o id do plugin, o link só `https://` (o resto vira vazio), as datas são conferidas, e um
+  item fora do formato é descartado com aviso no log do plugin. O id do item é `[A-Za-z0-9._:#/-]{1,128}`.
+  Cada pedido tem 30 s.
 - **URL de saúde dos serviços**: só host local, conferido de novo antes de cada consulta, sem
   redirecionamento nem proxy.
 - **Links no app desktop**: o comando `open_url` (`app/src-tauri/src/links.rs`) só abre `https://` e,
@@ -249,6 +256,9 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
   `<id>.by = "plugin"`, para você saber a origem.
 - **Ferramentas para agents** só chegam às tarefas cujo preset lista o plugin, e o que elas devolvem é
   conteúdo não confiável (acima).
+- **Fonte de work items** (`contributes.work_items`): o daemon pergunta ao plugin, e a resposta é conteúdo
+  não confiável (acima). A contribuição não dá acesso a outras fontes: para ler ou mudar itens do GitHub,
+  do Azure DevOps ou de outro plugin, ele precisa dos escopos `work_items:*` na ponte, como qualquer rota.
 - **Mudou o manifesto, para.** Um manifesto que passa a pedir outra coisa (`command`, rede, escopos,
   autonomia) volta a pedir aprovação, e o processo é encerrado na hora.
 - **Log fora do alcance dele.** O log do plugin fica em `plugin-logs/` ao lado do banco, fora da pasta

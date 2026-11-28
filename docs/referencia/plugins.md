@@ -1,7 +1,7 @@
 # Plugins: manifesto e protocolo
 
 A referência para quem escreve um plugin: o `plugin.toml` campo a campo, o protocolo JSON-RPC entre o
-daemon e o plugin, a ponte para a API, os eventos, as ferramentas e os limites. Como instalar, ligar e
+daemon e o plugin, a ponte para a API, os eventos, as ferramentas, a fonte de work items e os limites. Como instalar, ligar e
 acompanhar um plugin está no guia [Plugins](../guias/plugins.md); o que ele alcança de fato, em
 [Segurança](../conceitos/seguranca.md#o-que-um-plugin-alcança). A decisão de arquitetura é a
 [0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
@@ -52,6 +52,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `contributes.events` | não | Recebe as mudanças das tarefas (pedido [`changes`](#changes)). Plugin com eventos sobe junto com o daemon. |
 | `contributes.tools` | não | Oferece ferramentas MCP aos agents ([`tools/list` e `tools/call`](#toolslist-e-toolscall)). Plugin só com ferramentas sobe sob demanda. |
 | `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta ([abaixo](#esquema-das-configurações)). |
+| `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. Um plugin com o id `github` não pode ter esta contribuição (é o id da integração embutida). |
 | `permissions.network` | não | Rede ligada ou desligada (padrão desligada). Não existe lista de domínios: o sandbox não teria como aplicar. |
 | `permissions.scopes` | não | Escopos da API que o plugin usa ([abaixo](#escopos)). Escopo desconhecido invalida o manifesto. |
 | `permissions.max_autonomy` | não | `read_only`, `edit` ou `full`: teto da autonomia das tarefas que o plugin cria ou continua. Só vale com `tasks:write` (padrão `read_only`); sem ele, é erro. |
@@ -191,6 +192,10 @@ Só com `contributes.tools`, e só quando uma tarefa cujo preset lista o plugin 
 O `tools/list` tem **10 s** (contando a subida do plugin sob demanda) e o `tools/call`, **120 s**. O
 catálogo fica guardado por 60 s enquanto o plugin roda.
 
+#### `work_items/list`, `work_items/get`, `work_items/comment`, `work_items/states` e `work_items/set_state`
+
+Só com `contributes.work_items` ([Fonte de work items](#fonte-de-work-items)).
+
 #### `config_changed`
 
 Notificação, quando o usuário salva a configuração com o plugin rodando: `{"config": {...}}` (a efetiva).
@@ -274,6 +279,52 @@ preset depois não muda tarefas existentes); uma tarefa enviada sem preset não 
 - Plugin desligado, sem aprovação, bloqueado ou caído fica fora do catálogo (os outros seguem).
 - O Oh My Pi não recebe ferramentas de plugin (a extensão dele só conhece as de orquestração).
 
+## Fonte de work items
+
+Um plugin com `contributes.work_items` é uma fonte de work items para **todo projeto cadastrado**, enquanto
+está ligado, aprovado e não bloqueado (uso em [Fonte por plugin](../guias/integracoes/fonte-por-plugin.md)).
+O daemon faz os pedidos abaixo quando a janela Work items, o Delegar, o board ou a API consultam a fonte; o
+plugin sobe sob demanda e cada pedido tem **30 s** (contando a subida). Todo pedido leva `project`, com
+`id`, `path` e `name` do projeto: o plugin decide o que devolver para cada um.
+
+| Método | `params` (além de `project`) | `result` |
+| ------ | ---------------------------- | -------- |
+| `work_items/list` | `query` (texto ou `null`): a busca do usuário (título ou id). | `{"items": [item, ...]}`, os abertos, mais recentes primeiro. |
+| `work_items/get` | `id` | `{"item": item}` com descrição e comentários; `{"item": null}` quando não existe (404 na API). |
+| `work_items/comment` | `id`, `body` (texto, não vazio) | `{}` |
+| `work_items/states` | `id` | `{"states": [{"id", "label", "current"}]}`: os estados para os quais o item pode ir, com o atual em `current: true`. |
+| `work_items/set_state` | `id`, `state` (um `id` de `states`) | `{}` |
+
+```json
+{"jsonrpc":"2.0","id":5,"method":"work_items/list","params":{"project":{"id":"0193…","path":"/home/u/app","name":"app"},"query":null}}
+{"jsonrpc":"2.0","id":5,"result":{"items":[{"id":"PROJ-12","title":"Tela branca no login","kind":"Bug","state":"To Do","url":"https://empresa.atlassian.net/browse/PROJ-12","labels":["ui"],"assignees":["ana"],"updated_at":"2026-11-28T12:00:00Z"}]}}
+```
+
+Um item tem os campos de `WorkItem` da [API](api-rest.md#integrações-github-azure-devops-e-fontes-de-plugins):
+`id` e `title` (obrigatórios), `kind`, `state`, `column` (agrupa a lista, como a coluna do board), `url`,
+`labels`, `assignees`, `updated_at`, `body`, `parent` e `children` (`{id, title, kind, state, url}`) e
+`comments` (`{author, created_at, body}`, do mais antigo ao mais novo). O resto é ignorado. Para responder
+com erro (estado recusado, item que o serviço não aceita), use um erro JSON-RPC: a mensagem chega ao
+usuário (502 na API).
+
+**O que o daemon confere** (conteúdo não confiável; ver [Segurança](../conceitos/seguranca.md#conteúdo-não-confiável)):
+
+- `id` no formato `[A-Za-z0-9._:#/-]{1,128}` e `title` não vazio; sem eles, o item é descartado e o log do
+  plugin ganha um aviso (`work_items/list: item 3 descartado: ...`). Em `get`, um item fora do formato é
+  erro 502.
+- O provedor é sempre o id do plugin, não importa o que vier.
+- Textos sem caracteres de controle e com tetos: `title` 300 caracteres, `body` 20.000 (corta com `…`),
+  `kind`/`state`/`column`/rótulos/pessoas 100, até 20 `labels` e 20 `assignees`, até 50 `children`, os 10
+  últimos `comments` com até 4.000 caracteres cada, até 50 `states`.
+- `url` só `https://` (até 2.048 caracteres, sem espaço); outro esquema vira vazio.
+- Datas em RFC 3339 (`updated_at`, `created_at`); o que não for vira `null`.
+- A lista passa de 50 itens: o resto é descartado, com aviso.
+- Resposta sem `items`/`states` em lista, ou `result` fora do formato: erro 502 e aviso no log.
+
+A lista fica guardada por 1 min (o botão de atualizar pula a cópia), e mudar o estado descarta as listas
+guardadas da fonte. A contribuição é só do daemon para o plugin: para ler ou mudar itens de outras fontes,
+o plugin usa a [ponte](#ponte-para-a-api) com os escopos `work_items:*`, como qualquer rota.
+
 ## Limites
 
 | O quê | Valor |
@@ -286,8 +337,10 @@ preset depois não muda tarefas existentes); uma tarefa enviada sem preset não 
 | Prazo do `shutdown`, depois `SIGTERM` → `SIGKILL` | 2 s, 3 s |
 | Mudanças por pedido `changes` / prazo / espera para repetir | 100 / 30 s / 5 s |
 | Prazo de `tools/list` / `tools/call` | 10 s / 120 s |
+| Prazo de cada pedido `work_items/*` | 30 s |
+| Itens por `work_items/list` | 50 |
 | Resposta da ponte / prazo da ponte | 4 MiB / 330 s |
-| Ocioso até parar (só ferramentas) | 10 min |
+| Ocioso até parar (só ferramentas ou fonte de work items) | 10 min |
 | Reinício depois de uma queda | 1 s, dobrando até 30 s |
 | Quedas até `crashed` | 3 em 60 s |
 | Log na memória / arquivo antes de girar | 500 linhas / 1 MiB |
