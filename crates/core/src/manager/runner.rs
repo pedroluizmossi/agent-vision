@@ -5,12 +5,13 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use chrono::Utc;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
+use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use crate::adapters::{self, ParseState, Turn};
+use crate::process::{CappedLines, Line};
 use crate::model::{AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason, WorktreeState};
 
 use super::Manager;
@@ -40,67 +41,8 @@ const EVENT_BATCH: usize = 64;
 /// ficar na memória; nenhum evento legítimo chega perto (uma imagem em base64 fica em poucos MB).
 const MAX_LINE_BYTES: usize = 32 << 20;
 
-/// Uma linha da saída da CLI.
-#[derive(Debug, PartialEq)]
-enum Line {
-    Text(String),
-    /// Passou de [`MAX_LINE_BYTES`]: só o tamanho sobra.
-    TooLong(usize),
-}
-
-/// Leitor de linhas com teto de tamanho, no lugar do `lines()` do tokio, que junta a linha inteira
-/// na memória e falha com UTF-8 inválido. Pode ser abandonado no meio de uma espera sem perder o que
-/// já leu (o estado só muda depois que os bytes chegam).
-struct CappedLines<R> {
-    reader: BufReader<R>,
-    max: usize,
-    buf: Vec<u8>,
-    /// Bytes já descartados da linha atual, quando ela passou do teto.
-    dropped: usize,
-}
-
-impl<R: AsyncRead + Unpin> CappedLines<R> {
-    fn new(inner: R, max: usize) -> Self {
-        Self { reader: BufReader::new(inner), max, buf: Vec::new(), dropped: 0 }
-    }
-
-    fn finish(&mut self) -> Line {
-        if self.dropped > 0 {
-            return Line::TooLong(std::mem::take(&mut self.dropped));
-        }
-        if self.buf.last() == Some(&b'\r') {
-            self.buf.pop();
-        }
-        let line = String::from_utf8_lossy(&self.buf).into_owned();
-        self.buf.clear();
-        Line::Text(line)
-    }
-
-    async fn next_line(&mut self) -> std::io::Result<Option<Line>> {
-        loop {
-            let available = self.reader.fill_buf().await?;
-            if available.is_empty() {
-                // Fim da saída: o que sobrou sem quebra de linha ainda é uma linha.
-                return Ok((self.dropped > 0 || !self.buf.is_empty()).then(|| self.finish()));
-            }
-            let end = available.iter().position(|b| *b == b'\n');
-            let chunk = &available[..end.unwrap_or(available.len())];
-            if self.dropped > 0 {
-                self.dropped += chunk.len();
-            } else if self.buf.len() + chunk.len() > self.max {
-                self.dropped = self.buf.len() + chunk.len();
-                self.buf = Vec::new();
-            } else {
-                self.buf.extend_from_slice(chunk);
-            }
-            let used = chunk.len() + usize::from(end.is_some());
-            self.reader.consume(used);
-            if end.is_some() {
-                return Ok(Some(self.finish()));
-            }
-        }
-    }
-}
+/// Prazo entre o `SIGTERM` e o `SIGKILL` ao encerrar a CLI.
+const TERMINATE_GRACE: Duration = Duration::from_secs(5);
 
 /// Espera o barramento dizer que a tarefa `id` mudou (ou sumiu). Os eventos das outras tarefas passam
 /// direto: quem espera não relê o banco a cada linha que um agent qualquer escreve.
@@ -720,50 +662,12 @@ impl Runner {
 
 /// SIGTERM no grupo de processos (a CLI costuma ter filhos), SIGKILL após 5s.
 async fn terminate(child: &mut Child) {
-    #[cfg(unix)]
-    if let Some(pid) = child.id() {
-        // SAFETY: kill(2) com pid negativo sinaliza o grupo criado via process_group(0).
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGTERM);
-        }
-        if tokio::time::timeout(Duration::from_secs(5), child.wait())
-            .await
-            .is_ok()
-        {
-            return;
-        }
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
-        }
-    }
-    let _ = child.kill().await;
+    crate::process::terminate(child, TERMINATE_GRACE).await;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    async fn all_lines(input: &[u8], max: usize) -> Vec<Line> {
-        // Leitor de 7 em 7 bytes: as linhas atravessam as leituras.
-        let mut lines = CappedLines { reader: BufReader::with_capacity(7, input), max, buf: Vec::new(), dropped: 0 };
-        let mut out = Vec::new();
-        while let Some(line) = lines.next_line().await.unwrap() {
-            out.push(line);
-        }
-        out
-    }
-
-    #[tokio::test]
-    async fn linhas_com_teto_descartam_so_a_que_passa_do_limite() {
-        let text = |s: &str| Line::Text(s.to_owned());
-        let lines = all_lines(b"curta\r\n\numa linha comprida demais para caber\nfim sem quebra", 20).await;
-        assert_eq!(lines, vec![text("curta"), text(""), Line::TooLong(36), text("fim sem quebra")]);
-        // Bytes que não são UTF-8 não derrubam a leitura.
-        assert_eq!(all_lines(b"ol\xff\n", 20).await, vec![text("ol\u{fffd}")]);
-        assert_eq!(all_lines(b"", 20).await, vec![]);
-        // Passou do teto e a saída acabou sem quebra de linha.
-        assert_eq!(all_lines(&[b'x'; 50], 20).await, vec![Line::TooLong(50)]);
-    }
 
     #[tokio::test]
     async fn quem_espera_uma_tarefa_ignora_os_eventos_das_outras() {
