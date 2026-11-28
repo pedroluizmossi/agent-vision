@@ -726,6 +726,7 @@ impl Hosts {
         let catalog = SourceCatalog {
             tools: listed["tools"].as_array().cloned().unwrap_or_default(),
             instructions: listed["instructions"].as_str().map(str::to_owned),
+            ..Default::default()
         };
         *host.catalog.lock().unwrap() = Some((Instant::now(), catalog.clone()));
         Ok(catalog)

@@ -230,6 +230,12 @@ pub fn import_text(r: &av_core::bundle::ImportReport) -> String {
         "projetos: {} atualizado(s)\nregras de etiqueta: {} adicionada(s)\nprompts favoritos: {} adicionado(s)\n",
         r.projects_updated, r.label_rules_added, r.favorites_added
     ));
+    if r.connections_created > 0 || r.skills_created > 0 {
+        out.push_str(&format!(
+            "conexões: {} criada(s), desligadas até você revisar\nskills: {} criada(s)\n",
+            r.connections_created, r.skills_created
+        ));
+    }
     for warning in &r.warnings {
         out.push_str(&format!("aviso: {warning}\n"));
     }
@@ -249,6 +255,85 @@ pub fn favorites_text(list: &[String]) -> String {
             format!("{:>width$}. {prompt}\n", i + 1)
         })
         .collect()
+}
+
+/// Uma conexão numa linha: nome, transporte, onde vale e avisos.
+pub fn connection_line(c: &av_core::connections::Connection) -> String {
+    use av_core::connections::{ConnectionTransport, CredentialSource};
+    let transport = match &c.transport {
+        ConnectionTransport::Http { url } => url.clone(),
+        ConnectionTransport::Stdio { command, .. } => command.join(" "),
+    };
+    let mut flags = Vec::new();
+    if !c.enabled {
+        flags.push("desligada".to_owned());
+    }
+    if c.everywhere {
+        flags.push("toda tarefa".to_owned());
+    }
+    if c.terminal {
+        flags.push("terminal".to_owned());
+    }
+    match c.credential.as_ref().map(|c| &c.source) {
+        Some(CredentialSource::Env { var }) => flags.push(format!("credencial ${var}")),
+        Some(CredentialSource::Command { command }) => flags.push(format!("credencial: {}", command.join(" "))),
+        None => {}
+    }
+    let flags = if flags.is_empty() { String::new() } else { format!("  [{}]", flags.join(", ")) };
+    let note = c.note.as_deref().map(|n| format!("\n    {n}")).unwrap_or_default();
+    format!("{}  {transport}{flags}{note}", c.name)
+}
+
+/// Uma skill numa linha.
+pub fn skill_line(s: &av_core::skills::Skill) -> String {
+    let mut flags = Vec::new();
+    if s.everywhere {
+        flags.push("toda tarefa");
+    }
+    if s.terminal {
+        flags.push("terminal");
+    }
+    let flags = if flags.is_empty() { String::new() } else { format!("  [{}]", flags.join(", ")) };
+    let description: String = s.description.chars().take(100).collect();
+    format!("{}{flags}  {description}", s.name)
+}
+
+/// O estado das CLIs ligadas ao agent-vision.
+pub fn cli_links_text(links: &[av_core::cli_link::CliLink]) -> String {
+    links
+        .iter()
+        .map(|l| {
+            let state = match (l.available, l.linked) {
+                (_, true) => format!("ligada ({})", l.command.as_deref().unwrap_or("av mcp")),
+                (true, false) => "não ligada (av mcp install)".to_owned(),
+                (false, false) => "CLI não encontrada".to_owned(),
+            };
+            format!("{:<12} {state}\n", l.agent.label())
+        })
+        .collect()
+}
+
+/// O que uma sessão do terminal recebe (`av mcp status`).
+pub fn hub_status_text(status: &serde_json::Value) -> String {
+    let mut out = String::new();
+    match status["project"]["name"].as_str() {
+        Some(name) => out.push_str(&format!("projeto: {name}\n")),
+        None => out.push_str("projeto: nenhum (a pasta não é de um projeto cadastrado)\n"),
+    }
+    let tools = status["tools"].as_array().cloned().unwrap_or_default();
+    if tools.is_empty() {
+        out.push_str("nenhuma ferramenta: marque conexões e skills para o terminal no app ou no projeto\n");
+    } else {
+        out.push_str(&format!("{} ferramenta(s):\n", tools.len()));
+        for tool in &tools {
+            out.push_str(&format!("  {}  ({})\n", tool["name"].as_str().unwrap_or("?"), tool["source"].as_str().unwrap_or("?")));
+        }
+    }
+    for skipped in status["skipped"].as_array().into_iter().flatten() {
+        let what = skipped["tool"].as_str().or(skipped["source"].as_str()).unwrap_or("?");
+        out.push_str(&format!("de fora: {what}: {}\n", skipped["reason"].as_str().unwrap_or("")));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -978,6 +1063,8 @@ mod tests {
             projects_updated: 1,
             label_rules_added: 4,
             favorites_added: 2,
+            connections_created: 0,
+            skills_created: 0,
             warnings: vec!["projeto /x não existe aqui".into()],
         };
         assert_eq!(
@@ -1516,7 +1603,7 @@ mod cli_tests {
     }
 
     fn project(n: u128, name: &str, path: &str) -> Project {
-        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false }
+        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new() }
     }
 
     fn row(agent: AgentKind, model: Option<&str>, cwd: &str, tasks: u64, failed: u64, cost: f64, secs: f64) -> UsageRow {

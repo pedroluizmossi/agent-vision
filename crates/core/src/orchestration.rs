@@ -12,6 +12,8 @@ use crate::model::{Task, WorktreeState};
 
 /// Variável com o endpoint MCP da tarefa, lida pela extensão do Oh My Pi.
 pub const OMP_URL_ENV: &str = "AV_MCP_URL";
+/// Com `1`, a extensão do Oh My Pi registra as ferramentas de orquestração (a tarefa pode delegar).
+pub const OMP_DELEGATE_ENV: &str = "AV_MCP_DELEGATE";
 
 /// Orientação que o servidor MCP entrega à CLI junto com as ferramentas.
 pub const INSTRUCTIONS: &str = "Ferramentas do agent-vision para dividir o trabalho com outros agents. \
@@ -187,6 +189,7 @@ pub fn omp_extension_source() -> String {
     include_str!("omp_extension.ts")
         .replace("__TOOLS__", &Value::from(tools).to_string())
         .replace("__URL_ENV__", OMP_URL_ENV)
+        .replace("__DELEGATE_ENV__", OMP_DELEGATE_ENV)
         .replace("__TOKEN_ENV__", crate::adapters::MCP_TOKEN_ENV)
 }
 
@@ -401,9 +404,10 @@ mod tests {
              - O mesmo servidor MCP também pode expor as ferramentas do code-index, quando o preset liga o acesso e a \
              integração está configurada. Elas vêm do servidor do code-index e não são listadas aqui; veja \
              [code-index](../guias/integracoes/code-index.md).\n\
-             - E as dos servidores MCP HTTP do preset, com o nome `<servidor>__<ferramenta>`; veja \
-             [Presets](../guias/presets-e-modelos.md#servidores-mcp). O Oh My Pi não recebe as do code-index nem \
-             as dos servidores do preset: a extensão dele só conhece as desta página.\n\n\
+             - E as das conexões e skills da tarefa (decisão 0013), com o nome `<conexão>__<ferramenta>` e \
+             `skill_get`/`skill_file`; veja [Conexões e skills](../guias/conexoes.md).\n\
+             - O Oh My Pi alcança essas outras ferramentas pela extensão, com `av_tools` (lista) e `av_call` \
+             (chama), menos na tarefa só leitura, que roda sem extensões.\n\n\
              Orientação que o servidor entrega à CLI junto com as ferramentas:\n\n",
         );
         out.push_str(&format!("> {INSTRUCTIONS}\n\n## Ferramentas\n\n"));
@@ -462,6 +466,8 @@ mod tests {
     fn extensao_do_omp_leva_todas_as_ferramentas() {
         let source = omp_extension_source();
         assert!(!source.contains("__TOOLS__") && !source.contains("__URL_ENV__") && !source.contains("__TOKEN_ENV__"));
+        assert!(!source.contains("__DELEGATE_ENV__") && source.contains(OMP_DELEGATE_ENV));
+        assert!(source.contains("name: \"av_tools\"") && source.contains("name: \"av_call\""));
         assert!(source.contains(OMP_URL_ENV));
         assert!(source.contains(&format!("process.env.{}", crate::adapters::MCP_TOKEN_ENV)));
         assert!(source.contains("authorization: `Bearer ${token}`"));

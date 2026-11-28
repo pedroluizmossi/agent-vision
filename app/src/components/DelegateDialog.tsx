@@ -1,4 +1,5 @@
 import { ActionKeys } from "@/components/ActionKeys";
+import { ToolsSection } from "@/components/delegate/ToolsSection";
 import { memo } from "react";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
@@ -149,6 +150,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 reviewWith={fields.reviewWith}
                 onReviewWithChange={set.reviewWith}
               />
+              <ToolsSection open={open} project={project} preset={form.preset} value={form.tools} onChange={form.setTools} />
               <LimitsSection
                 autoRetry={fields.autoRetry}
                 onAutoRetryChange={set.autoRetry}

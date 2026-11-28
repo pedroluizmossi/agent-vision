@@ -32,6 +32,7 @@ import { taskTitle } from "@/lib/task-actions";
 import { cx } from "@/lib/cx";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { LiveNarrator } from "./LiveNarrator";
 import { waitText } from "./WaitReason";
 import { StallBadge } from "./StallBadge";
 
@@ -172,6 +173,7 @@ export function LiveWall() {
           </label>
         )}
       </header>
+      <LiveNarrator />
       {sessionsQuery.isError && <p role="alert" className="text-failed text-sm">{t("live.sessionsError")}</p>}
       {!busy ? (
         !sessionsQuery.isPending && <LiveEmpty tasks={tasks} />

@@ -1,10 +1,9 @@
 # WebSocket
 
-O daemon tem três WebSockets: o do barramento (`/api/ws`), que avisa o que mudou em tarefas,
-projetos, presets, sessões e serviços, e os de cada terminal e serviço, que transmitem a saída de um
-PTY. As rotas HTTP estão em [API REST](api-rest.md).
+O daemon tem um WebSocket para o barramento (`/api/ws`), um para a narração do mural e um por terminal
+ou serviço para a saída do processo. As rotas HTTP estão em [API REST](api-rest.md).
 
-Os três passam pelas mesmas checagens de `Host` e `Origin` das rotas HTTP (ver
+Todos passam pelas mesmas checagens de `Host` e `Origin` das rotas HTTP (ver
 [Segurança](../conceitos/seguranca.md)) e exigem o token mestre, de um destes jeitos:
 
 - `Authorization: Bearer <token>` no pedido de upgrade (a CLI `av`);
@@ -16,7 +15,7 @@ Sem credencial, o upgrade responde `401`.
 
 Um [token com escopo](api-rest.md#escopos-dos-tokens) (`avt_...`) também abre o barramento, pelos mesmos
 dois jeitos, se tiver o escopo `events:read`; sem ele, o upgrade responde `403`. Os WebSockets dos
-terminais e dos serviços são só do token mestre. O barramento é ao vivo e perde o que acontece com o
+terminais, dos serviços e da narração são só do token mestre. O barramento é ao vivo e perde o que acontece com o
 cliente desconectado (ver `resync` abaixo); para acompanhar tarefas sem perder nada, um sistema externo
 segue o feed durável `GET /api/changes` (ver [Automação](../guias/automacao.md)).
 
@@ -105,6 +104,22 @@ listas e contagens e busca só os eventos que faltam (`GET /api/tasks/{id}/event
 as conversas de novo. Fora do `resync`, um `task_event` com o `seq` seguinte ao último do cache entra
 direto; se houver um buraco na sequência, o app invalida e relê a lista de eventos daquela tarefa. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
 perdidas** na aba **Sistema**).
+
+## Narração ao vivo
+
+`GET /api/live/narration?interval_secs=15&language=pt-BR` usa a autenticação do WebSocket do
+barramento com o token mestre. O intervalo aceita 5, 15 ou 30 segundos. O idioma aceita `pt-BR` e `en`.
+A conexão observa eventos novos de tarefas, chats do Vision e sessões locais dos projetos
+cadastrados. O daemon reúne as novidades por
+intervalo e consulta a API local configurada quando há conteúdo. Eventos antigos, raciocínio e
+logs de depuração ficam fora do lote.
+
+- `{"kind":"ready"}` indica que a conexão está pronta para acompanhar eventos.
+- `{"kind":"narration","text":"…","task_id":"…","seq":42}` traz a fala e o evento que a originou.
+- `{"kind":"narration","text":"…","session":{"agent":"codex","id":"…"}}` aponta para uma sessão local.
+- `{"kind":"unavailable"}` indica que a narração está indisponível. O mural continua recebendo a atividade.
+
+Quando o modelo decide ficar em silêncio, o daemon espera o próximo lote de eventos novos.
 
 ## Terminais e serviços
 

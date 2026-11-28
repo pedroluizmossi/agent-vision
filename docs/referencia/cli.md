@@ -55,6 +55,9 @@ Valem em qualquer posição da linha de comando.
 - [`av config`](#av-config): Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
 - [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
 - [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
+- [`av mcp`](#av-mcp): Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
+- [`av connections`](#av-connections): Lista as conexões (servidores MCP que o daemon entrega às tarefas e ao terminal); `import` traz as configuradas no Claude Code, no Codex e no Oh My Pi.
+- [`av skills`](#av-skills): Lista as skills da biblioteca do daemon; `import` copia as das pastas de skills das CLIs.
 
 ### `av daemon`
 
@@ -690,4 +693,122 @@ av token revoke <ID>
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
 | `<ID>` | sim | Id do token, ou um prefixo único. |
+
+### `av mcp`
+
+Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
+
+```sh
+av mcp [subcomando]
+```
+
+Subcomandos: `av mcp status`, `av mcp install`, `av mcp uninstall`, `av mcp clis`.
+
+### `av mcp status`
+
+Mostra o que uma sessão do terminal recebe nesta pasta (ou em `--cwd`), e o que ficou de fora.
+
+```sh
+av mcp status [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--cwd <CWD>` | - | Pasta da sessão; padrão: a atual. |
+
+### `av mcp install`
+
+Liga as CLIs ao agent-vision: registra `av mcp` como o servidor `agent-vision` (Claude Code e Codex pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup). Sem agent: as três que existirem.
+
+```sh
+av mcp install [AGENTS]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[AGENTS]...` | não | claude_code, codex ou omp. |
+
+### `av mcp uninstall`
+
+Tira o servidor `agent-vision` das CLIs. Sem agent: das três.
+
+```sh
+av mcp uninstall [AGENTS]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[AGENTS]...` | não | claude_code, codex ou omp. |
+
+### `av mcp clis`
+
+Mostra se cada CLI está ligada ao agent-vision.
+
+```sh
+av mcp clis
+```
+
+### `av connections`
+
+Lista as conexões (servidores MCP que o daemon entrega às tarefas e ao terminal); `import` traz as configuradas no Claude Code, no Codex e no Oh My Pi.
+
+```sh
+av connections [subcomando]
+```
+
+Subcomandos: `av connections import`, `av connections test`.
+
+### `av connections import`
+
+Lista os servidores MCP configurados nas CLIs que podem virar conexões; com nomes (ou `--all`), importa. Segredo escrito na configuração não é copiado: a conexão vem sem credencial, com aviso.
+
+```sh
+av connections import [opções] [NAMES]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[NAMES]...` | não | Nomes (como na CLI de origem) a importar. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--all` | - | Importa todos os que ainda não existem. |
+
+### `av connections test`
+
+Fala com uma conexão salva e lista as ferramentas dela.
+
+```sh
+av connections test <NAME>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<NAME>` | sim | - |
+
+### `av skills`
+
+Lista as skills da biblioteca do daemon; `import` copia as das pastas de skills das CLIs.
+
+```sh
+av skills [subcomando]
+```
+
+Subcomandos: `av skills import`.
+
+### `av skills import`
+
+Lista as skills das pastas das CLIs; com nomes (ou `--all`), copia para a biblioteca.
+
+```sh
+av skills import [opções] [NAMES]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[NAMES]...` | não | - |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--all` | - | Importa todas as que ainda não existem. |
 

@@ -9,6 +9,10 @@ import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
 
 const agent = createAgent();
+const narrationDefaults = {
+  base_url: "http://127.0.0.1:8090/v1", model: "spark-x2.6-4b", temperature: 0.1,
+  max_tokens: 380, timeout_secs: 15, prompt: "Narre as novidades.",
+};
 
 function renderApp() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -17,6 +21,7 @@ function renderApp() {
 }
 
 function setupDaemon() {
+  vi.spyOn(api, "liveNarrationSettings").mockResolvedValue({ settings: narrationDefaults, defaults: narrationDefaults });
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
   vi.spyOn(api, "projects").mockResolvedValue([
@@ -39,6 +44,34 @@ afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test("a configuração do narrador permite testar um rascunho, salvar e carregar os padrões", async () => {
+  setupDaemon();
+  const preview = vi.spyOn(api, "testLiveNarrationSettings").mockResolvedValue({ text: "Fala de teste.", elapsed_ms: 840 });
+  const save = vi.spyOn(api, "saveLiveNarrationSettings").mockImplementation(async (settings) => ({ settings, defaults: narrationDefaults }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  const prompt = await screen.findByRole("textbox", { name: "Prompt da narração" }) as HTMLTextAreaElement;
+  const temperature = screen.getByRole("spinbutton", { name: "Temperatura" });
+  expect(prompt.value).toBe(narrationDefaults.prompt);
+  fireEvent.change(prompt, { target: { value: "Dê prioridade a bloqueios." } });
+  fireEvent.change(temperature, { target: { value: "0.25" } });
+  fireEvent.click(screen.getByRole("button", { name: "Testar narração" }));
+  expect(await screen.findByText("Fala de teste.")).toBeTruthy();
+  const next = { ...narrationDefaults, prompt: "Dê prioridade a bloqueios.", temperature: 0.25 };
+  expect(preview).toHaveBeenCalledWith(next, "pt-BR");
+  expect(save).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da narração" }));
+  expect(await screen.findByText("Configuração da narração salva.")).toBeTruthy();
+  expect(save).toHaveBeenCalledWith(next);
+  fireEvent.click(screen.getByRole("button", { name: "Carregar padrões" }));
+  expect(prompt.value).toBe(narrationDefaults.prompt);
+  expect(save).toHaveBeenCalledTimes(1);
 });
 
 test("preferências são editáveis pelo agent, gravadas na hora e viram padrões de delegação após reabrir o app", async () => {
@@ -91,6 +124,8 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   await run(option("Tempo máximo padrão", "2 h"));
   await run(option("Avisar de tarefa parada", "30 min"));
   await run(option("Janela de sessão ativa no Ao vivo", "15 min"));
+  await run(option("Narrador Spark", "Texto e voz"));
+  await run(option("Intervalo de atualização", "5 s"));
   await run(option("Avisar dos limites do plano", "90%"));
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
@@ -104,6 +139,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   expect(JSON.parse(localStorage.getItem("av.settings")!).taskTimeout).toBe("120");
   expect(JSON.parse(localStorage.getItem("av.settings")!).stallMinutes).toBe("30");
   expect(JSON.parse(localStorage.getItem("av.settings")!).liveSessionMinutes).toBe("15");
+  expect(loadUserSettings()).toMatchObject({ liveNarrationMode: "voice", liveNarrationInterval: "5" });
   expect(JSON.parse(localStorage.getItem("av.settings")!).limitWarnPercent).toBe("90");
   expect(JSON.parse(localStorage.getItem("av.settings")!).openFiles).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");

@@ -70,7 +70,7 @@ pub struct ConversationEvent {
     kind: ConversationKind,
 }
 
-#[derive(Serialize, ts_rs::TS)]
+#[derive(Clone, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ConversationKind {
@@ -84,6 +84,42 @@ pub enum ConversationKind {
         input: Value,
     },
     ToolResult { id: String, output: String, is_error: bool },
+}
+
+/// Evento de conversa vindo de um trecho novo do índice. Fica no feed local do daemon.
+#[derive(Clone)]
+pub struct LocalSessionEvent {
+    pub session: crate::model::SessionRef,
+    pub at: chrono::DateTime<chrono::Utc>,
+    pub kind: ConversationKind,
+}
+
+pub(crate) fn emit_local_events(
+    sender: &tokio::sync::broadcast::Sender<LocalSessionEvent>,
+    session: &IndexableSession,
+    root: Option<&str>,
+    chunk: &str,
+) {
+    if sender.receiver_count() == 0 || session.cwd.is_none() {
+        return;
+    }
+    let child = session.agent == Agent::ClaudeCode
+        && session.path.parent().and_then(Path::file_name).is_some_and(|name| name == "subagents");
+    let Ok(events) = parse_conversation(io::Cursor::new(chunk), session.agent, &session.id, child) else { return };
+    let reference = crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: root.map(str::to_owned) };
+    for event in events {
+        let Some(at) = event.ts.as_deref().and_then(|ts| chrono::DateTime::parse_from_rfc3339(ts).ok()) else { continue };
+        let mut kind = event.kind;
+        let text = match &mut kind {
+            ConversationKind::UserMessage { text } | ConversationKind::Message { text } => text,
+            ConversationKind::ToolResult { output, .. } => output,
+            _ => continue,
+        };
+        if let Some((end, _)) = text.char_indices().nth(520) {
+            text.truncate(end);
+        }
+        let _ = sender.send(LocalSessionEvent { session: reference.clone(), at: at.to_utc(), kind });
+    }
 }
 
 /// Sessão que casou com uma busca, com até [`MAX_SNIPPETS`] trechos marcados entre

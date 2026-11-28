@@ -131,6 +131,7 @@ impl Manager {
             // As ferramentas de plugin só valem por um preset.
             original.spec.plugin_tools.clear();
         }
+        self.forget_missing_tools(&mut original.spec)?;
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
         let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
         // A espera e o horário já foram cumpridos (ou falharam) na tarefa original.
@@ -202,6 +203,8 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            connections: None,
+            skills: None,
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
@@ -355,12 +358,14 @@ impl Manager {
                 return Err(ManagerError::Invalid(format!("conta do Claude Code desconhecida: {account}")));
             }
         }
+        let mut preset_tools: (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
         if let Some(id) = spec.preset_id {
             let preset = self
                 .presets()?
                 .into_iter()
                 .find(|p| p.id == id)
                 .ok_or(ManagerError::PresetNotFound(id))?;
+            preset_tools = (preset.connections.clone(), preset.skills.clone());
             spec.role = Some(preset.name);
             spec.instructions = Some(preset.instructions).filter(|text| !text.is_empty());
             spec.delegates_to = Some(preset.delegates_to);
@@ -413,16 +418,8 @@ impl Manager {
             .display()
             .to_string();
         // Instruções do projeto (o mais específico que contém a pasta) vão junto, copiadas no envio.
-        if let Some(project) = self
-            .projects()?
-            .into_iter()
-            .filter(|p| {
-                let root = p.path.trim_end_matches('/');
-                spec.cwd == root || spec.cwd.starts_with(&format!("{root}/"))
-            })
-            .max_by_key(|p| p.path.len())
-            .filter(|p| !p.instructions.is_empty())
-        {
+        let project = self.project_for_dir(&spec.cwd)?;
+        if let Some(project) = project.as_ref().filter(|p| !p.instructions.is_empty()) {
             let block = format!("Instruções do projeto {}:\n{}", project.name, project.instructions);
             spec.instructions = Some(match spec.instructions.take().filter(|i| !i.trim().is_empty()) {
                 Some(own) if own.contains(&block) => own,
@@ -430,7 +427,14 @@ impl Manager {
                 None => block,
             });
         }
+        self.resolve_layers(&mut spec, project.as_ref(), (&preset_tools.0, &preset_tools.1))?;
         Ok(spec)
+    }
+
+    /// Só para os testes: o que o envio faria com o pedido.
+    #[doc(hidden)]
+    pub fn prepare_spec_for_tests(&self, spec: TaskSpec) -> Result<TaskSpec> {
+        self.prepare_spec(spec)
     }
 
     /// Como a tarefa seria enviada, sem criar nada: as instruções finais e o comando da CLI.

@@ -2,6 +2,8 @@ import { Fragment, useEffect, useRef, useState, type ComponentType } from "react
 import { useTranslation } from "react-i18next";
 import {
   BellIcon,
+  BookOpenIcon,
+  CableIcon,
   KeyboardIcon,
   KeyRoundIcon,
   ListTodoIcon,
@@ -63,6 +65,8 @@ const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; 
   notifications: BellIcon,
   tasks: ListTodoIcon,
   accounts: UsersIcon,
+  connections: CableIcon,
+  skills: BookOpenIcon,
   integrations: PlugIcon,
   tokens: KeyRoundIcon,
   plugins: PuzzleIcon,

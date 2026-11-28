@@ -39,10 +39,18 @@ struct ProjectUpdate {
     name: Option<String>,
     instructions: Option<String>,
     defaults: Option<av_core::ProjectDefaults>,
+    /// Conexões e skills que o projeto entrega às tarefas e ao terminal (decisão 0013).
+    connections: Option<Vec<String>>,
+    skills: Option<Vec<String>>,
 }
 
 async fn update_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<ProjectUpdate>) -> Response {
-    respond(s.manager.update_project(id, body.name, body.instructions, body.defaults))
+    let tools = body.connections.is_some() || body.skills.is_some();
+    let updated = s.manager.update_project(id, body.name, body.instructions, body.defaults);
+    match updated {
+        Ok(_) if tools => respond(s.manager.set_project_tools(id, body.connections, body.skills)),
+        other => respond(other),
+    }
 }
 
 async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> Response {

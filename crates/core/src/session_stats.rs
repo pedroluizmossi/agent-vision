@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::model::{AgentKind, TokenUsage, UsageLimit};
+use crate::sessions::LocalSessionEvent;
+use tokio::sync::broadcast::Sender;
 
 /// O que precisa sobreviver entre uma leitura e a próxima do mesmo arquivo.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -535,6 +537,7 @@ pub fn scan(
     homes: &crate::sessions::Homes,
     projects: Vec<String>,
     task_sessions: &std::collections::HashSet<String>,
+    local_events: Option<&Sender<LocalSessionEvent>>,
 ) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     let sessions = crate::sessions::indexable_sessions(homes, projects);
     let parents: HashMap<(AgentKind, &str), &str> = sessions
@@ -542,7 +545,7 @@ pub fn scan(
         .filter_map(|s| Some(((s.agent, s.id.as_str()), s.parent.as_deref()?)))
         .collect();
     let roots: Vec<Option<String>> = sessions.iter().map(|s| root_of(&parents, s.agent, s.parent.as_deref())).collect();
-    index(store, sessions.into_iter().zip(roots), task_sessions)
+    index(store, sessions.into_iter().zip(roots), task_sessions, local_events)
 }
 
 /// Passada curta do laço quente: só as sessões já indexadas com o arquivo mexido a partir de
@@ -555,6 +558,7 @@ pub fn scan_hot(
     projects: &[String],
     since_mtime: i64,
     task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
+    local_events: Option<&Sender<LocalSessionEvent>>,
 ) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     let in_projects = |cwd: Option<&str>| cwd.is_none_or(|c| projects.iter().any(|p| std::path::Path::new(c).starts_with(p)));
     let changed: Vec<_> = store
@@ -571,7 +575,7 @@ pub fn scan_hot(
         let session = crate::sessions::IndexableSession { agent: f.agent, id: f.id, path: f.path, cwd: f.cwd, title: f.title, parent: f.parent };
         (session, f.root)
     });
-    index(store, sessions, &task_sessions)
+    index(store, sessions, &task_sessions, local_events)
 }
 
 /// Horário de modificação em segundos desde a época (0 quando o sistema não informa).
@@ -588,6 +592,7 @@ fn index(
     store: &crate::Store,
     sessions: impl IntoIterator<Item = (crate::sessions::IndexableSession, Option<String>)>,
     task_sessions: &std::collections::HashSet<String>,
+    local_events: Option<&Sender<LocalSessionEvent>>,
 ) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     use std::io::{Read, Seek, SeekFrom};
 
@@ -619,6 +624,8 @@ fn index(
             continue;
         }
         let mut reset = previous.as_ref().is_none_or(|p| p.path != path || p.skipped || size < p.offset || p.parent != parent);
+        // Reindexar uma sessão conhecida (por exemplo ao arquivá-la) não publica o histórico de novo.
+        let publish = !reset || previous.is_none();
         let mut file = match previous {
             Some(p) if !reset => SessionFile { size, mtime, root, ..p },
             _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped: false, parent: parent.clone(), root },
@@ -648,6 +655,9 @@ fn index(
             file.offset += (end + 1) as u64;
             sidecar.append(&mut parsed.comms);
             store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets, &sidecar)?;
+            if publish && let Some(sender) = local_events {
+                crate::sessions::emit_local_events(sender, &session, file.root.as_deref(), &text);
+            }
             sidecar.clear();
             reset = false;
             saved = true;
@@ -820,7 +830,7 @@ mod tests {
         let (root, homes) = claude_home();
         let store = crate::Store::in_memory().unwrap();
         let projects = vec!["/av-comms/proj".to_owned()];
-        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default()).unwrap();
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &Default::default(), None).unwrap();
         // Duas sessões e o subagente, que a lista de sessões não mostra.
         assert_eq!(report.files, 3);
 
@@ -879,7 +889,7 @@ mod tests {
         assert_eq!((b.model.as_deref(), b.started_at), (None, None), "bbbb não tem uso indexado");
 
         // Uma segunda passada sem mudanças não repete nada.
-        scan(&store, &homes, projects, &Default::default()).unwrap();
+        scan(&store, &homes, projects, &Default::default(), None).unwrap();
         assert_eq!(crate::comms::session_view(&store, AgentKind::ClaudeCode, "aaaa").unwrap().messages.len(), 1);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -892,13 +902,13 @@ mod tests {
         let projects = vec!["/av-comms/proj".to_owned()];
         let tasks = std::collections::HashSet::new();
         let sref = |id: &str, root: Option<&str>| SessionRef { agent: AgentKind::ClaudeCode, id: id.into(), root: root.map(Into::into) };
-        let (report, _, _) = scan(&store, &homes, projects.clone(), &tasks).unwrap();
+        let (report, _, _) = scan(&store, &homes, projects.clone(), &tasks, None).unwrap();
         let mut changed = report.changed.clone();
         changed.sort_by(|a, b| a.id.cmp(&b.id));
         assert_eq!(changed, [sref("a1b2", Some("aaaa")), sref("aaaa", None), sref("bbbb", None)]);
         // Sem mudança: a passada completa e o laço quente não avisam nada (nem leem a lista de tarefas).
-        assert!(scan(&store, &homes, projects.clone(), &tasks).unwrap().0.changed.is_empty());
-        let (hot, _, _) = scan_hot(&store, &projects, 0, || panic!("nada mudou")).unwrap();
+        assert!(scan(&store, &homes, projects.clone(), &tasks, None).unwrap().0.changed.is_empty());
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || panic!("nada mudou"), None).unwrap();
         assert_eq!((hot.updated, hot.changed.len()), (0, 0));
 
         // O subagente ganha uma resposta: o laço quente relê só ele e avisa com a raiz.
@@ -907,21 +917,56 @@ mod tests {
         std::io::Write::write_all(&mut file, br#"{"sessionId":"aaaa","agentId":"a1b2","isSidechain":true,"type":"assistant","timestamp":"2026-11-25T01:00:09Z","message":{"id":"s2","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":7,"output_tokens":1}}}"#).unwrap();
         std::io::Write::write_all(&mut file, b"\n").unwrap();
         drop(file);
-        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone()), None).unwrap();
         assert_eq!(hot.changed, [sref("a1b2", Some("aaaa"))]);
         let tokens: u64 = store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap().iter().map(|r| r.tokens.input).sum();
         assert_eq!(tokens, 127, "a linha nova soma no pai");
         // A passada completa não relê o que o laço quente já leu.
-        assert!(scan(&store, &homes, projects.clone(), &tasks).unwrap().0.changed.is_empty());
+        assert!(scan(&store, &homes, projects.clone(), &tasks, None).unwrap().0.changed.is_empty());
         // Fora da janela (arquivos mexidos antes de `since`) ou de um projeto, o laço quente nem olha.
         assert_eq!(store.hot_session_files(i64::MAX).unwrap(), []);
         // A sessão principal ganha só um pedaço de linha (a CLI ainda está escrevendo).
         let main = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
         std::fs::OpenOptions::new().append(true).open(&main).unwrap().set_len(std::fs::metadata(&main).unwrap().len() + 1).unwrap();
-        let (hot, _, _) = scan_hot(&store, &["/outro".to_owned()], 0, || panic!("fora dos projetos")).unwrap();
+        let (hot, _, _) = scan_hot(&store, &["/outro".to_owned()], 0, || panic!("fora dos projetos"), None).unwrap();
         assert!(hot.changed.is_empty());
-        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
+        let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone()), None).unwrap();
         assert_eq!((hot.updated, hot.changed.len()), (1, 0), "um pedaço de linha não vira aviso");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn narra_so_linhas_completas_acrescentadas_sem_repetir_ao_reindexar() {
+        use std::io::Write;
+        use crate::sessions::ConversationKind;
+
+        let (root, homes) = claude_home();
+        let store = crate::Store::in_memory().unwrap();
+        let projects = vec!["/av-comms/proj".to_owned()];
+        let tasks = std::collections::HashSet::new();
+        let path = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
+        let line = br#"{"type":"assistant","sessionId":"aaaa","timestamp":"2026-11-25T01:00:10Z","message":{"content":[{"type":"text","text":"Uma novidade."}]}}"#;
+        let (feed, _) = tokio::sync::broadcast::channel(16);
+        scan(&store, &homes, projects.clone(), &tasks, Some(&feed)).unwrap();
+        let mut updates = feed.subscribe();
+
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(line).unwrap();
+        scan_hot(&store, &projects, 0, || Ok(tasks.clone()), Some(&feed)).unwrap();
+        assert!(updates.try_recv().is_err(), "a última linha ainda não terminou");
+        file.write_all(b"\n").unwrap();
+        scan_hot(&store, &projects, 0, || Ok(tasks.clone()), Some(&feed)).unwrap();
+        let update = updates.try_recv().unwrap();
+        assert_eq!((update.session.agent, update.session.id.as_str()), (AgentKind::ClaudeCode, "aaaa"));
+        assert!(matches!(update.kind, ConversationKind::Message { text } if text == "Uma novidade."));
+        drop(file);
+
+        scan(&store, &homes, projects.clone(), &tasks, Some(&feed)).unwrap();
+        assert!(updates.try_recv().is_err(), "a passada completa não repete o que o laço quente já viu");
+        let rewritten = [line.as_slice(), b"\n"].concat();
+        std::fs::write(&path, rewritten).unwrap();
+        scan_hot(&store, &projects, 0, || Ok(tasks), Some(&feed)).unwrap();
+        assert!(updates.try_recv().is_err(), "a releitura após o arquivo diminuir não emite o histórico");
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -930,7 +975,7 @@ mod tests {
         let (root, homes) = claude_home();
         let store = crate::Store::in_memory().unwrap();
         let tasks = std::collections::HashSet::from(["aaaa".to_owned()]);
-        scan(&store, &homes, vec!["/av-comms/proj".to_owned()], &tasks).unwrap();
+        scan(&store, &homes, vec!["/av-comms/proj".to_owned()], &tasks, None).unwrap();
         assert!(store.session_file(AgentKind::ClaudeCode, "a1b2").unwrap().unwrap().skipped);
         assert!(store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();

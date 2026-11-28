@@ -28,6 +28,7 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_ALLOWED_ORIGINS` | vazio | Origens extras aceitas no cabeçalho `Origin`, separadas por vírgula. Somam-se às padrão (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). | não |
 | `AV_WORKTREES` | pasta `worktrees` ao lado do banco | Onde ficam as worktrees das tarefas isoladas. | sim |
 | `AV_PLUGINS_DIR` | `plugins` ao lado do banco | Pasta dos plugins, uma subpasta por plugin (ver [Plugins](../guias/plugins.md)). | sim |
+| `AV_SKILLS_DIR` | `skills` ao lado do banco | Biblioteca de [skills](../guias/conexoes.md#skills), uma subpasta por skill com o `SKILL.md` (`skills_dir` de `GET /api/system`). | sim |
 | `AV_LIMITS_DIR` | `limits` ao lado do banco | Onde o statusline do Claude Code deixa os limites de cada conta, em `claude_code/<conta>.json` (ver [Statusline](../guias/statusline.md)). | sim |
 
 ### Orquestração, fila e custos
@@ -53,6 +54,15 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | `AV_CLAUDE_HOMES` | vazio | Pastas das contas do Claude Code, separadas por `:`, além da principal (`CLAUDE_CONFIG_DIR` ou `~/.claude`, a que as tarefas usam). Sem a variável, o daemon acha `~/.claude` e `~/.claude-*` que têm a pasta `projects`. | sim |
 | `AV_SESSION_SCAN_SECS` | `60` | Intervalo da indexação das sessões locais, em segundos; `0` desliga. | sim |
 | `AV_SESSION_WATCH_SECS` | `3` | Intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga. | sim |
+| `AV_LIVE_NARRATION_URL` | `http://127.0.0.1:8090/v1` | Endereço padrão da API compatível com OpenAI para a narração. O daemon aceita HTTP em loopback. A configuração salva no app tem precedência. | sim |
+| `AV_LIVE_NARRATION_MODEL` | `spark-x2.6-4b` | ID padrão do modelo de narração. A configuração salva no app tem precedência. | sim |
+
+### Conexões
+
+| Variável | Padrão | Descrição | Na aba Sistema |
+| -------- | ------ | --------- | -------------- |
+| `AV_CREDENTIAL_TTL_SECS` | `300` | Por quantos segundos o daemon guarda em memória o valor de uma credencial vinda de comando ([Conexões](../guias/conexoes.md#credencial)); um 401/403 do servidor descarta antes. `0` roda o comando a cada uso (`credential_ttl_secs` de `GET /api/system`). | sim |
+| `AV_STDIO_IDLE_SECS` | `600` | Segundos sem uso até o daemon encerrar o processo de uma conexão stdio; o próximo uso abre outro. `0` vale o padrão (`stdio_idle_secs` de `GET /api/system`). | sim |
 
 ### Serviços
 
@@ -81,6 +91,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | Variável | Descrição |
 | -------- | --------- |
 | `AV_MCP_URL` | Não é lida pelo daemon: ele a define no ambiente do Oh My Pi com o endpoint MCP da tarefa, e a extensão de orquestração (`omp_extension.ts`) repassa as chamadas para lá. Ver [MCP](mcp.md). |
+| `AV_MCP_DELEGATE` | Não é lida pelo daemon: com `1` no ambiente do Oh My Pi, a extensão registra as ferramentas de orquestração (a tarefa pode delegar); sem ela, só `av_tools` e `av_call` ([Autonomia](autonomia.md)). |
 
 ### Passada pelo daemon aos plugins
 
@@ -128,7 +139,7 @@ abrir (`app/src-tauri/src/wsl.rs`); o daemon roda no WSL2 e lê as variáveis ac
 ## O que aparece na aba Sistema
 
 Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
-`AV_MCP_URL`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT`, `AV_REQUIRE_SANDBOX`, `AV_WSL_DISTRO` e `AV_WSL_AV`, que não configuram o daemon). As CLIs de agents aparecem pelo
+`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT`, `AV_REQUIRE_SANDBOX`, `AV_WSL_DISTRO` e `AV_WSL_AV`, que não configuram o daemon). As CLIs de agents aparecem pelo
 caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
 (`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
 ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver

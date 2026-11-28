@@ -320,6 +320,22 @@ Na importação, presets e modelos com o mesmo nome são atualizados. Um arquivo
 `av config export` dá erro antes de chegar ao daemon. O que o arquivo leva está em
 [Presets e modelos](presets-e-modelos.md#exportar-e-importar).
 
+## Conexões, skills e o terminal
+
+```sh
+av connections                           # conexões cadastradas, onde valem e a credencial
+av connections import                    # servidores MCP das CLIs que podem virar conexões
+av connections import jira sentry        # importa esses (ou --all)
+av connections test jira                 # fala com a conexão e lista as ferramentas
+av skills                                # a biblioteca de skills
+av skills import --all                   # copia as skills das pastas das CLIs
+av mcp install                           # liga o Claude Code, o Codex e o Oh My Pi ao agent-vision
+av mcp status                            # o que uma sessão nesta pasta recebe
+```
+
+Depois do `av mcp install`, as sessões que você abre no terminal recebem as conexões e skills marcadas
+para o terminal e as do projeto da pasta. Ver [Conexões e skills](conexoes.md).
+
 ## Prompts favoritos
 
 ```sh

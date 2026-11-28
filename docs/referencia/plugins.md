@@ -277,7 +277,8 @@ preset depois não muda tarefas existentes); uma tarefa enviada sem preset não 
   8.000, `inputSchema` até 32 KiB, resultado até 512 KiB; o `tools/call` só atende nome do catálogo
   daquela tarefa.
 - Plugin desligado, sem aprovação, bloqueado ou caído fica fora do catálogo (os outros seguem).
-- O Oh My Pi não recebe ferramentas de plugin (a extensão dele só conhece as de orquestração).
+- O Oh My Pi recebe as ferramentas de plugin por `av_tools` e `av_call`, menos na tarefa só leitura
+  ([Conexões e skills](../guias/conexoes.md#oh-my-pi)).
 
 ## Fonte de work items
 

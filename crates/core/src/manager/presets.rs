@@ -50,6 +50,15 @@ impl Manager {
         }
         let mcp_servers = crate::model::validate_mcp_servers(&input.mcp_servers).map_err(ManagerError::Invalid)?;
         let plugin_tools = crate::model::validate_plugin_tools(&input.plugin_tools).map_err(ManagerError::Invalid)?;
+        let mut connections =
+            crate::connections::validate_names(&input.connections, "conexões do preset").map_err(ManagerError::Invalid)?;
+        // Servidores MCP no formato de antes das conexões (um bundle antigo, a API) viram conexões.
+        for name in self.adopt_legacy_servers(&mcp_servers)? {
+            if !connections.contains(&name) {
+                connections.push(name);
+            }
+        }
+        let skills = crate::skills::validate_names(&input.skills, "skills do preset").map_err(ManagerError::Invalid)?;
         let now = Utc::now();
         let preset = Preset {
             id: id.unwrap_or_else(Uuid::new_v4),
@@ -65,8 +74,10 @@ impl Manager {
             max_cost_usd: input.max_cost_usd,
             code_index: input.code_index,
             ai_memory: input.ai_memory,
-            mcp_servers,
+            mcp_servers: Vec::new(),
             plugin_tools,
+            connections,
+            skills,
             created_at: existing.map_or(now, |p| p.created_at),
             updated_at: now,
         };
@@ -123,6 +134,8 @@ impl Manager {
             ai_memory: original.ai_memory,
             mcp_servers: original.mcp_servers.clone(),
             plugin_tools: original.plugin_tools.clone(),
+            connections: original.connections.clone(),
+            skills: original.skills.clone(),
         })
     }
 
@@ -269,6 +282,8 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            connections: None,
+            skills: None,
             account: None,
         };
         check(&spec)?;

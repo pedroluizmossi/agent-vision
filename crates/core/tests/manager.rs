@@ -53,6 +53,8 @@ fn spec() -> TaskSpec {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        connections: None,
+        skills: None,
         account: None,
     }
 }
@@ -739,6 +741,8 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
+        connections: Vec::new(),
+        skills: Vec::new(),
     }
 }
 
@@ -783,7 +787,7 @@ fn mcp_server(name: &str, token_env: Option<&str>) -> av_core::McpServerRef {
 }
 
 #[tokio::test]
-async fn servidores_mcp_do_preset_sao_validados_e_copiados_no_envio() {
+async fn servidores_mcp_do_preset_viram_conexoes_e_a_tarefa_copia_os_nomes() {
     let mgr = manager(fake_claude("true"));
     let bad = |servers: Vec<av_core::McpServerRef>| {
         mgr.create_preset(av_core::PresetInput { mcp_servers: servers, ..preset_input("Ruim") }).unwrap_err().to_string()
@@ -794,24 +798,32 @@ async fn servidores_mcp_do_preset_sao_validados_e_copiados_no_envio() {
     assert!(bad(vec![http]).contains("http://"));
     assert!(bad(vec![mcp_server("x", Some("token"))]).contains("variável"));
 
+    // O servidor do preset vira uma conexão (decisão 0013), que o preset cita pelo nome.
     let preset = mgr
         .create_preset(av_core::PresetInput {
             mcp_servers: vec![av_core::McpServerRef { name: " jira ".into(), ..mcp_server("jira", Some("JIRA_TOKEN")) }],
             ..preset_input("Com MCP")
         })
         .unwrap();
-    assert_eq!(preset.mcp_servers, vec![mcp_server("jira", Some("JIRA_TOKEN"))]);
+    assert!(preset.mcp_servers.is_empty());
+    assert_eq!(preset.connections, ["jira"]);
+    let connection = mgr.connection("jira").unwrap();
+    assert_eq!(
+        connection.credential.map(|c| c.source),
+        Some(av_core::connections::CredentialSource::Env { var: "JIRA_TOKEN".into() })
+    );
 
-    // O envio copia a lista do preset, por cima do que vier no pedido.
+    // O envio copia os nomes do preset; servidores soltos no pedido ficam de fora.
     let task = mgr
         .submit(TaskSpec { preset_id: Some(preset.id), mcp_servers: vec![mcp_server("outro", None)], ..spec() })
         .unwrap();
-    assert_eq!(task.spec.mcp_servers, preset.mcp_servers);
-    assert!(Manager::uses_mcp_servers(&task));
+    assert_eq!(task.spec.connections.as_deref(), Some(&["jira".to_owned()][..]));
+    assert!(task.spec.mcp_servers.is_empty());
+    assert!(Manager::uses_connections(&task));
     wait_terminal(&mgr, task.id).await;
     // Editar o preset depois não muda a tarefa.
-    mgr.update_preset(preset.id, av_core::PresetInput { mcp_servers: Vec::new(), ..preset_input("Com MCP") }).unwrap();
-    assert_eq!(mgr.get_task(task.id).unwrap().spec.mcp_servers, vec![mcp_server("jira", Some("JIRA_TOKEN"))]);
+    mgr.update_preset(preset.id, preset_input("Com MCP")).unwrap();
+    assert_eq!(mgr.get_task(task.id).unwrap().spec.connections.as_deref(), Some(&["jira".to_owned()][..]));
 
     // Sem preset: a lista é validada e não pode escolher variável de ambiente do daemon.
     let err = mgr.submit(TaskSpec { mcp_servers: vec![mcp_server("x", Some("HOME"))], ..spec() }).unwrap_err();
@@ -1669,10 +1681,12 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     let gerente = presets.iter().find(|p| p.name == "Gerente").unwrap();
     let operario = presets.iter().find(|p| p.name == "Operário").unwrap();
     assert_eq!(gerente.delegates_to, vec![operario.id]);
-    // Os servidores MCP vão no arquivo com o nome da variável do token, não com o valor.
-    assert!(json.contains("\"token_env\":\"JIRA_TOKEN\""));
-    assert_eq!(operario.mcp_servers, vec![mcp_server("jira", Some("JIRA_TOKEN"))]);
-    assert!(gerente.mcp_servers.is_empty());
+    // O servidor MCP virou conexão: vai no arquivo com o nome da variável do token, não com o valor, e
+    // chega desligada (decisão 0013).
+    assert!(json.contains("\"var\":\"JIRA_TOKEN\""));
+    assert_eq!(operario.connections, ["jira"]);
+    assert!(gerente.connections.is_empty());
+    assert!(!target.connection("jira").unwrap().enabled);
     let template = &target.templates().unwrap()[0];
     assert_eq!(template.input.preset_id, Some(operario.id));
     assert_eq!(template.input.project_id, None);
@@ -3337,4 +3351,45 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
             (Deleted, Some(Completed), None),
         ]
     );
+}
+
+#[test]
+fn bundle_leva_conexoes_e_skills_desligadas() {
+    use av_core::connections::{ConnectionInput, ConnectionTransport};
+    let dir = tempfile::tempdir().unwrap();
+    let source = Manager::new(Store::in_memory().unwrap()).unwrap();
+    source.set_skills_dir(dir.path().join("origem"));
+    source
+        .save_connection(
+            None,
+            ConnectionInput {
+                name: "local".into(),
+                description: "servidor local".into(),
+                transport: ConnectionTransport::Stdio { command: vec!["npx".into(), "srv".into()], env: Default::default(), cwd: None },
+                credential: None,
+                tools: Vec::new(),
+                read_tools: None,
+                everywhere: true,
+                terminal: true,
+                enabled: true,
+                note: None,
+            },
+        )
+        .unwrap();
+    source.save_skill("revisar", Some("---\ndescription: Revisa.\n---\ncorpo"), None).unwrap();
+    source.skill_library().write_file("revisar", "refs/guia.md", "guia").unwrap();
+    let bundle = av_core::bundle::export(&source).unwrap();
+    assert_eq!(bundle.connections.len(), 1);
+    assert_eq!(bundle.skills[0].files.get("refs/guia.md").map(String::as_str), Some("guia"));
+
+    let target = Manager::new(Store::in_memory().unwrap()).unwrap();
+    target.set_skills_dir(dir.path().join("destino"));
+    let report = av_core::bundle::import(&target, bundle.clone()).unwrap();
+    assert_eq!((report.connections_created, report.skills_created), (1, 1));
+    let imported = target.connection("local").unwrap();
+    assert!(!imported.enabled, "conexão de arquivo entra desligada");
+    assert!(imported.note.is_some());
+    assert_eq!(target.skill_library().read_file("revisar", "refs/guia.md").unwrap(), "guia");
+    let again = av_core::bundle::import(&target, bundle).unwrap();
+    assert_eq!((again.connections_created, again.skills_created), (0, 0));
 }

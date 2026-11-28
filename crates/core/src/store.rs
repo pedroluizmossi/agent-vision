@@ -11,6 +11,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
+use crate::connections::{Connection as McpConnection, ToolCallRecord, ConnectionToolUsage};
 use crate::estimate::EstimateSample;
 use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, ServiceConfig, TaskTemplate, ToolUsage};
 
@@ -504,6 +505,23 @@ impl Store {
                  key  TEXT PRIMARY KEY,
                  data TEXT NOT NULL
              );
+             -- Conexões (servidores MCP do usuário, decisão 0013): a credencial é só uma referência.
+             CREATE TABLE IF NOT EXISTS connections (
+                 name TEXT PRIMARY KEY,
+                 data TEXT NOT NULL
+             );
+             -- Uma linha por chamada de ferramenta de fora (conexões, skills, plugins...), com retenção.
+             CREATE TABLE IF NOT EXISTS tool_calls (
+                 id      INTEGER PRIMARY KEY,
+                 at      TEXT NOT NULL,
+                 origin  TEXT NOT NULL,
+                 task_id TEXT,
+                 source  TEXT NOT NULL,
+                 tool    TEXT NOT NULL,
+                 ms      INTEGER NOT NULL,
+                 ok      INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS tool_calls_at ON tool_calls(at);
              -- Tokens com escopo da API (sistemas externos): só o hash, nunca o valor.
              CREATE TABLE IF NOT EXISTS api_tokens (
                  id           TEXT PRIMARY KEY,
@@ -1335,6 +1353,82 @@ impl Store {
             params![key, data],
         )?;
         Ok(())
+    }
+
+    pub fn list_connections(&self) -> anyhow::Result<Vec<McpConnection>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare("SELECT data FROM connections ORDER BY name")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            match serde_json::from_str(&row?) {
+                Ok(connection) => out.push(connection),
+                Err(e) => tracing::warn!("conexão ilegível no banco ignorada: {e}"),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Grava a conexão; com `previous` diferente do nome novo, apaga a antiga na mesma transação.
+    pub fn save_connection(&self, connection: &McpConnection, previous: Option<&str>) -> anyhow::Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        if let Some(previous) = previous.filter(|p| *p != connection.name) {
+            tx.execute("DELETE FROM connections WHERE name = ?1", [previous])?;
+        }
+        tx.execute(
+            "INSERT INTO connections (name, data) VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET data = excluded.data",
+            params![connection.name, serde_json::to_string(connection)?],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_connection(&self, name: &str) -> anyhow::Result<bool> {
+        Ok(self.conn().execute("DELETE FROM connections WHERE name = ?1", [name])? > 0)
+    }
+
+    /// Guarda uma chamada de ferramenta e, de vez em quando, apaga as mais antigas que `keep_days`.
+    pub fn record_tool_call(&self, call: &ToolCallRecord, keep_days: i64) -> anyhow::Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO tool_calls (at, origin, task_id, source, tool, ms, ok) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                Utc::now().to_rfc3339(),
+                call.origin,
+                call.task_id.map(|id| id.to_string()),
+                call.source,
+                call.tool,
+                call.ms as i64,
+                call.ok,
+            ],
+        )?;
+        if conn.last_insert_rowid() % 500 == 0 {
+            let before = (Utc::now() - chrono::Duration::days(keep_days)).to_rfc3339();
+            conn.execute("DELETE FROM tool_calls WHERE at < ?1", [before])?;
+        }
+        Ok(())
+    }
+
+    /// Uso por fonte e ferramenta desde `since`, da mais chamada para a menos.
+    pub fn connection_tool_usage(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<ConnectionToolUsage>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT source, tool, COUNT(*), SUM(ok = 0), CAST(AVG(ms) AS INTEGER), MAX(at), SUM(origin = 'terminal')
+             FROM tool_calls WHERE at >= ?1 GROUP BY source, tool ORDER BY COUNT(*) DESC, source, tool",
+        )?;
+        let rows = stmt.query_map([since.to_rfc3339()], |r| {
+            Ok(ConnectionToolUsage {
+                source: r.get(0)?,
+                tool: r.get(1)?,
+                calls: r.get::<_, i64>(2)? as u64,
+                errors: r.get::<_, i64>(3)? as u64,
+                avg_ms: r.get::<_, i64>(4)? as u64,
+                last_at: r.get::<_, String>(5)?.parse().unwrap_or_else(|_| Utc::now()),
+                terminal_calls: r.get::<_, i64>(6)? as u64,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn list_projects(&self) -> anyhow::Result<Vec<Project>> {

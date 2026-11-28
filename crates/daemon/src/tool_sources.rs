@@ -67,6 +67,20 @@ pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) struct SourceCatalog {
     pub tools: Vec<Value>,
     pub instructions: Option<String>,
+    /// Ferramentas que a própria fonte deixou de fora, com o motivo (`(nome original, motivo)`): fora da
+    /// lista da conexão, escrita numa tarefa só leitura.
+    pub skipped: Vec<(String, String)>,
+}
+
+/// O que ficou de fora do catálogo de uma tarefa ou sessão, e por quê (`GET /api/tasks/{id}/tools`).
+#[derive(Clone, Debug, serde::Serialize)]
+pub(crate) struct Skipped {
+    /// A fonte (`mcp:<conexão>`, `skills`, `plugin:<id>`...).
+    pub source: String,
+    /// O nome final da ferramenta; vazio quando a fonte inteira ficou de fora.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    pub reason: String,
 }
 
 /// Uma origem de ferramentas para as tarefas.
@@ -138,6 +152,8 @@ pub(crate) struct Toolbox {
     sources: Vec<Box<dyn ToolSource>>,
     pub tools: Vec<Value>,
     pub instructions: Vec<String>,
+    /// O que ficou de fora, com o motivo (também vai para o log).
+    pub skipped: Vec<Skipped>,
     /// Nome final → (fonte, nome original).
     routes: HashMap<String, (usize, String)>,
 }
@@ -147,14 +163,14 @@ impl Toolbox {
     pub(crate) async fn assemble(sources: Vec<Box<dyn ToolSource>>) -> Self {
         let catalogs = futures_util::future::join_all(sources.iter().map(|source| async move {
             match tokio::time::timeout(LIST_TIMEOUT, source.catalog()).await {
-                Ok(Ok(catalog)) => Some(catalog),
+                Ok(Ok(catalog)) => Ok(catalog),
                 Ok(Err(e)) => {
                     tracing::warn!(source = %source.id(), "ferramentas indisponíveis: {e}");
-                    None
+                    Err(e)
                 }
                 Err(_) => {
                     tracing::warn!(source = %source.id(), "ferramentas indisponíveis: não respondeu a tempo");
-                    None
+                    Err(format!("não respondeu em {} s", LIST_TIMEOUT.as_secs()))
                 }
             }
         }))
@@ -162,8 +178,25 @@ impl Toolbox {
         let mut tools = Vec::new();
         let mut instructions = Vec::new();
         let mut routes = HashMap::new();
+        let mut skipped: Vec<Skipped> = Vec::new();
         for (index, (source, catalog)) in sources.iter().zip(catalogs).enumerate() {
-            let Some(catalog) = catalog else { continue };
+            let catalog = match catalog {
+                Ok(catalog) => catalog,
+                Err(reason) => {
+                    skipped.push(Skipped { source: source.id(), tool: None, reason });
+                    continue;
+                }
+            };
+            let final_name = |original: &str| match source.prefix() {
+                Some(prefix) => format!("{prefix}__{original}"),
+                None => original.to_owned(),
+            };
+            for (original, reason) in &catalog.skipped {
+                skipped.push(Skipped { source: source.id(), tool: Some(final_name(original)), reason: reason.clone() });
+            }
+            let mut skip = |name: &str, reason: &str| {
+                skipped.push(Skipped { source: source.id(), tool: Some(name.to_owned()), reason: reason.to_owned() });
+            };
             let trusted = source.trusted();
             let mut taken = 0usize;
             let mut seen = HashSet::new();
@@ -178,14 +211,17 @@ impl Toolbox {
                 };
                 if !valid_tool_name(&name) {
                     tracing::warn!(source = %source.id(), "ferramenta com nome inválido descartada");
+                    skip(&name, "nome fora da regra [A-Za-z0-9_-]{1,64}");
                     continue;
                 }
                 if routes.contains_key(&name) {
                     tracing::warn!(source = %source.id(), tool = %name, "ferramenta com nome já usado por outra fonte descartada");
+                    skip(&name, "nome já usado por outra fonte");
                     continue;
                 }
                 if !trusted && taken >= MAX_TOOLS_PER_SOURCE {
                     tracing::warn!(source = %source.id(), "mais de {MAX_TOOLS_PER_SOURCE} ferramentas; o resto ficou de fora");
+                    skip(&name, &format!("a fonte passou de {MAX_TOOLS_PER_SOURCE} ferramentas"));
                     break;
                 }
                 let definition = if trusted {
@@ -195,6 +231,7 @@ impl Toolbox {
                         Some(definition) => definition,
                         None => {
                             tracing::warn!(source = %source.id(), tool = %name, "ferramenta com inputSchema grande ou inválido descartada");
+                            skip(&name, "inputSchema grande demais ou inválido");
                             continue;
                         }
                     }
@@ -215,7 +252,21 @@ impl Toolbox {
                 });
             }
         }
-        Self { sources, tools, instructions, routes }
+        Self { sources, tools, instructions, skipped, routes }
+    }
+
+    /// A fonte (`id`) e o nome original de uma ferramenta do catálogo.
+    pub(crate) fn route(&self, name: &str) -> Option<(String, String)> {
+        let (index, original) = self.routes.get(name)?;
+        Some((self.sources[*index].id(), original.clone()))
+    }
+
+    /// Acrescenta o que ficou de fora antes de virar fonte (conexão desligada ou que não existe mais).
+    pub(crate) fn with_skipped(mut self, extra: Vec<Skipped>) -> Self {
+        let mut extra = extra;
+        extra.append(&mut self.skipped);
+        self.skipped = extra;
+        self
     }
 
     /// Chama a ferramenta pelo nome final; `None` se ela não está no catálogo da tarefa.
@@ -272,6 +323,7 @@ impl ToolSource for Orchestration {
                     }))
                     .collect(),
                 instructions: Some(av_core::orchestration::INSTRUCTIONS.to_owned()),
+                ..Default::default()
             })
         })
     }
@@ -301,7 +353,7 @@ impl ToolSource for CodeIndexSource {
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
         Box::pin(async {
             let catalog = self.service.catalog(&self.target).await.map_err(|e| e.to_string())?;
-            Ok(SourceCatalog { tools: catalog.tools, instructions: catalog.instructions })
+            Ok(SourceCatalog { tools: catalog.tools, instructions: catalog.instructions, ..Default::default() })
         })
     }
 
@@ -356,7 +408,7 @@ impl CatalogCache {
             let session = client.initialize(endpoint, LIST_TIMEOUT).await?;
             let listed = client.request(endpoint, &session, "tools/list", json!({}), LIST_TIMEOUT).await?;
             let tools = listed["tools"].as_array().cloned().unwrap_or_default();
-            let catalog = SourceCatalog { tools, instructions: session.instructions.clone() };
+            let catalog = SourceCatalog { tools, instructions: session.instructions.clone(), ..Default::default() };
             Ok::<_, McpError>((session, catalog))
         }
         .await;
@@ -505,7 +557,7 @@ mod tests {
         }
         fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
             let tools = self.tools.as_array().cloned().unwrap_or_default();
-            Box::pin(async move { Ok(SourceCatalog { tools, instructions: Some("x".repeat(MAX_INSTRUCTIONS + 10)) }) })
+            Box::pin(async move { Ok(SourceCatalog { tools, instructions: Some("x".repeat(MAX_INSTRUCTIONS + 10)), ..Default::default() }) })
         }
         fn call<'a>(&'a self, tool: &'a str, _: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
             let mut result = self.result.clone();

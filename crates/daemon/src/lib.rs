@@ -5,9 +5,12 @@
 
 mod ai_memory;
 mod code_index;
+mod connections;
+mod credentials;
 #[cfg(unix)]
 mod editor;
 mod files;
+mod live_narration;
 mod mcp;
 mod mcp_client;
 mod integrations;
@@ -16,6 +19,7 @@ mod routes;
 pub mod sandbox;
 pub mod scopes;
 mod service;
+mod stdio_mcp;
 mod terminal;
 pub mod token;
 mod tool_sources;
@@ -75,6 +79,11 @@ pub struct Config {
     /// o daemon embutido no app e o `av daemon --exit-on-eof` que o app do Windows sobe no WSL. Esses
     /// terminam com o app, e desligá-los por fora deixaria a janela sem daemon.
     pub api_shutdown: bool,
+    /// Por quanto tempo o valor de uma credencial vinda de comando fica guardado (`AV_CREDENTIAL_TTL_SECS`,
+    /// padrão 300).
+    pub credential_ttl_secs: u64,
+    /// Ociosidade até encerrar o processo de uma conexão stdio (`AV_STDIO_IDLE_SECS`, padrão 600).
+    pub stdio_idle_secs: u64,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -127,6 +136,15 @@ impl Config {
             limits: av_core::Limits::from_env(),
             token: String::new(),
             api_shutdown: true,
+            credential_ttl_secs: std::env::var("AV_CREDENTIAL_TTL_SECS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(credentials::DEFAULT_TTL_SECS),
+            stdio_idle_secs: std::env::var("AV_STDIO_IDLE_SECS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|secs| *secs > 0)
+                .unwrap_or(stdio_mcp::DEFAULT_IDLE_SECS),
         })
     }
 
@@ -146,6 +164,8 @@ impl Config {
             limits: av_core::Limits::default(),
             token: TEST_TOKEN.into(),
             api_shutdown: true,
+            credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
+            stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
         }
     }
 }
@@ -210,7 +230,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         "agent-vision daemon ouvindo"
     );
     let services = services_for(&manager, &config);
-    let (app, plugin_hosts, api_stop) =
+    let (app, plugin_hosts, api_stop, connections) =
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
@@ -229,7 +249,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
             _ = shutdown => {}
             _ = api => tracing::info!("desligamento pedido pela API"),
         }
-        tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown());
+        tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
         let _ = cleaned.send(());
     };
     tokio::select! {
@@ -321,6 +341,7 @@ fn spawn_trim_changes(manager: Manager) {
 
 #[derive(Clone)]
 struct AppState {
+    narrator: std::sync::Arc<live_narration::Narrator>,
     manager: Manager,
     terminals: Terminals,
     services: Services,
@@ -330,6 +351,8 @@ struct AppState {
     ai_memory: std::sync::Arc<ai_memory::AiMemory>,
     /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
     mcp_servers: std::sync::Arc<tool_sources::McpServers>,
+    /// Conexões: servidores HTTP e stdio do usuário, credenciais (`connections.rs`).
+    connections: std::sync::Arc<connections::Connections>,
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
     /// Token mestre: o `guard` exige em toda rota, menos `/api/health` e o MCP (que tem token por tarefa).
@@ -355,6 +378,8 @@ struct SystemStatic {
     session_watch_secs: u64,
     service_stop_secs: u64,
     service_health_secs: u64,
+    credential_ttl_secs: u64,
+    stdio_idle_secs: u64,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -382,7 +407,12 @@ pub(crate) fn router_parts(
     config: &Config,
     services: Services,
     plugin_options: plugins::host::HostOptions,
-) -> (Router, std::sync::Arc<plugins::host::Hosts>, Option<std::sync::Arc<tokio::sync::Notify>>) {
+) -> (
+    Router,
+    std::sync::Arc<plugins::host::Hosts>,
+    Option<std::sync::Arc<tokio::sync::Notify>>,
+    std::sync::Arc<connections::Connections>,
+) {
     // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
     let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
     let registry = std::sync::Arc::new(plugins::Registry::new(plugins::registry::default_dir(&config.db_path)));
@@ -392,11 +422,16 @@ pub(crate) fn router_parts(
     // As fontes de work items dos plugins entram nas integrações do core pelo ponto de extensão dele.
     manager.integrations().set_external(std::sync::Arc::new(plugins::work_items::PluginSources::new(&plugin_hosts)));
     let api_stop = config.api_shutdown.then(std::sync::Arc::default);
+    let connections = std::sync::Arc::new(connections::Connections::new(
+        std::time::Duration::from_secs(config.credential_ttl_secs),
+        std::time::Duration::from_secs(config.stdio_idle_secs),
+    ));
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
         ai_memory: std::sync::Arc::default(),
         mcp_servers: std::sync::Arc::default(),
+        connections: connections.clone(),
         manager,
         terminals: Terminals::default(),
         services,
@@ -416,11 +451,14 @@ pub(crate) fn router_parts(
             session_watch_secs: config.session_watch_secs,
             service_stop_secs: config.service_stop_secs,
             service_health_secs: config.service_health_secs,
+            credential_ttl_secs: config.credential_ttl_secs,
+            stdio_idle_secs: config.stdio_idle_secs,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
         }),
         sessions,
+        narrator: std::sync::Arc::new(live_narration::Narrator::from_env()),
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),
@@ -455,9 +493,13 @@ pub(crate) fn router_parts(
         .merge(routes::terminals::routes())
         .merge(routes::services::routes())
         .merge(routes::ws::routes())
+        .route("/api/live/narration", get(live_narration::upgrade))
+        .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
+        .route("/api/live/narration/test", post(live_narration::test_settings))
         .merge(routes::changes::routes())
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())
+        .merge(routes::connections::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))
@@ -489,7 +531,7 @@ pub(crate) fn router_parts(
         .layer(middleware::map_response(version_header))
         .with_state(state);
     plugin_hosts.set_router(app.clone());
-    (app, plugin_hosts, api_stop)
+    (app, plugin_hosts, api_stop, connections)
 }
 
 async fn version_header(mut resp: Response) -> Response {
@@ -1102,7 +1144,7 @@ JSON
     #[tokio::test]
     async fn shutdown_pela_api_so_com_o_token_mestre_e_nunca_no_daemon_do_app() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let (app, _, stop) = router_parts(manager.clone(), &Config::for_tests(), services_for(&manager, &Config::for_tests()), Default::default());
+        let (app, _, stop, _) = router_parts(manager.clone(), &Config::for_tests(), services_for(&manager, &Config::for_tests()), Default::default());
         let stop = stop.expect("aviso de parada");
         let (status, _) = call_with(&app, Method::POST, "/api/shutdown", None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -1112,7 +1154,7 @@ JSON
         tokio::time::timeout(std::time::Duration::from_secs(1), stop.notified()).await.expect("o serve seria avisado");
 
         let owned = Config { api_shutdown: false, ..Config::for_tests() };
-        let (app, _, stop) = router_parts(manager.clone(), &owned, services_for(&manager, &owned), Default::default());
+        let (app, _, stop, _) = router_parts(manager.clone(), &owned, services_for(&manager, &owned), Default::default());
         assert!(stop.is_none());
         let (status, body) = call(&app, Method::POST, "/api/shutdown", None).await;
         assert_eq!(status, StatusCode::CONFLICT);

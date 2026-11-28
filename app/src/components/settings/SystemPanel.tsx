@@ -64,6 +64,7 @@ export function SystemPanel({ active }: { active: boolean }) {
               <Row label={t("settings.system.worktrees")} mono>{info.worktrees}</Row>
               {info.plugins_dir && <Row label={t("settings.system.pluginsDir")} mono>{info.plugins_dir}</Row>}
               {info.ai_memory_bin && <Row label={t("settings.system.aiMemoryBin")} mono>{info.ai_memory_bin}</Row>}
+              {info.skills_dir && <Row label={t("settings.system.skillsDir")} mono>{info.skills_dir}</Row>}
               {info.plugin_sandbox && <Row label={t("plugins.sandbox.label")} mono><span className={cx(!info.plugin_sandbox.available && "text-failed")}>{info.plugin_sandbox.available ? t("plugins.sandbox.value", { tool: info.plugin_sandbox.tool, version: info.plugin_sandbox.version }) : info.plugin_sandbox.reason}{info.bwrap_bin ? ` · ${info.bwrap_bin}` : ""}</span></Row>}
             </>
           )}
@@ -119,9 +120,26 @@ export function SystemPanel({ active }: { active: boolean }) {
                 {t("settings.system.serviceStopSeconds", { count: info.service_stop_secs })}
               </Row>
             )}
+            {info.live_narration && (
+              <Row label={t("settings.system.liveNarration")}>
+                {info.live_narration.base_url
+                  ? `${info.live_narration.model} · ${info.live_narration.base_url}`
+                  : t("settings.system.off")}
+              </Row>
+            )}
             {info.service_health_secs != null && (
               <Row label={t("settings.system.serviceHealth")}>
                 {t("settings.system.sessionScanEvery", { count: info.service_health_secs })}
+              </Row>
+            )}
+            {info.credential_ttl_secs != null && (
+              <Row label={t("settings.system.credentialTtl")}>
+                {t("settings.system.sessionScanEvery", { count: info.credential_ttl_secs })}
+              </Row>
+            )}
+            {info.stdio_idle_secs != null && (
+              <Row label={t("settings.system.stdioIdle")}>
+                {t("settings.system.sessionScanEvery", { count: info.stdio_idle_secs })}
               </Row>
             )}
             {info.jdk_dirs != null && (

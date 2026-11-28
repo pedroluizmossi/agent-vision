@@ -129,7 +129,7 @@ impl Daemon {
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, cli)].into()).unwrap();
         manager.add_project(root.join("projeto").to_str().unwrap(), None).unwrap();
         let config = Config { db_path: root.join("agent-vision.db"), ..Config::for_tests() };
-        let (app, hosts, _) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), options);
+        let (app, hosts, _, _) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), options);
         hosts.start();
         Self { _tmp: tmp, root, manager, app, hosts }
     }
@@ -495,6 +495,8 @@ async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: vec!["exemplo".into()],
+            connections: Vec::new(),
+            skills: Vec::new(),
         })
         .unwrap();
     let com = d.manager.submit(av_core::TaskSpec { preset_id: Some(preset.id), ..d.task_spec(true) }).unwrap();

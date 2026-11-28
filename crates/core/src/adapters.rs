@@ -37,6 +37,8 @@ pub struct Orchestration {
     /// Token desta tarefa no `/mcp/{id}`, criado quando o turno abre. Vai para a CLI só pela
     /// variável [`MCP_TOKEN_ENV`], nunca no argv (que qualquer usuário da máquina lê no `ps`).
     pub token: String,
+    /// A tarefa pode delegar: no Oh My Pi, a extensão só registra as ferramentas de orquestração com isto.
+    pub delegate: bool,
 }
 
 /// Variável de ambiente com o token da tarefa no servidor MCP do daemon (as três CLIs).
@@ -473,6 +475,9 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     {
         args.push(format!("--extension={}", extension.display()));
         env.push((crate::orchestration::OMP_URL_ENV.to_owned(), o.url.clone()));
+        if o.delegate {
+            env.push((crate::orchestration::OMP_DELEGATE_ENV.to_owned(), "1".to_owned()));
+        }
         env.extend(token_env(turn));
     }
     // O modo print também despacha slash commands locais; a mensagem é para o modelo.
@@ -731,6 +736,8 @@ mod tests {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            connections: None,
+            skills: None,
             account: None,
         }
     }
@@ -758,6 +765,7 @@ mod tests {
             url: "http://127.0.0.1:7317/mcp/abc".into(),
             omp_extension: Some("/tmp/av.ts".into()),
             token: "token-da-tarefa".into(),
+            delegate: true,
         };
         let token_env = [(MCP_TOKEN_ENV.to_string(), "token-da-tarefa".to_string())];
         let no_token_in_argv = |args: &[String]| !args.iter().any(|a| a.contains("token-da-tarefa"));
@@ -797,7 +805,14 @@ mod tests {
         let s = spec(AgentKind::Omp);
         let inv = build_invocation(&s, "omp".into(), &turn(&s));
         assert!(inv.args.contains(&"--extension=/tmp/av.ts".to_string()));
-        assert_eq!(inv.env, [("AV_MCP_URL".to_string(), orchestration.url.clone()), token_env[0].clone()]);
+        assert_eq!(
+            inv.env,
+            [
+                ("AV_MCP_URL".to_string(), orchestration.url.clone()),
+                ("AV_MCP_DELEGATE".to_string(), "1".to_string()),
+                token_env[0].clone()
+            ]
+        );
         assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
 
         // Sem orquestração nada disso aparece.

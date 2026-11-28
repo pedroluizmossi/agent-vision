@@ -9,6 +9,9 @@ import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { WebhookSettings } from "@/components/WebhookSettings";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
+import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
+import { LiveNarrationPanel } from "@/components/settings/LiveNarrationPanel";
+import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { cx } from "@/lib/cx";
@@ -78,8 +81,11 @@ function IntegrationsPanel() {
 
 export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   webhook: () => <WebhookSettings />,
+  liveNarration: () => <LiveNarrationPanel />,
   labelRules: () => <LabelRulesSettings />,
   claudeAccounts: () => <ClaudeAccountsSettings />,
+  connections: () => <ConnectionsPanel />,
+  skills: () => <SkillsPanel />,
   integrations: () => <IntegrationsPanel />,
   codeIndex: () => <CodeIndexSettings />,
   apiTokens: () => <ApiTokensPanel />,

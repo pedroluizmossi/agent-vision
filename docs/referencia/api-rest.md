@@ -56,7 +56,7 @@ mestre).
 
 | Escopo | O que alcança | Rotas |
 | ------ | ------------- | ----- |
-| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`; `POST /api/tasks/wait` |
+| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`; `POST /api/tasks/wait` |
 | `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
@@ -86,7 +86,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | ------ | ---- | --------- |
 | GET | `/api/health` | Única rota sem credencial: sem o token responde só `{ok, version}`. Com o token, o status do daemon: `ok`, `version`, `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
 | POST | `/api/shutdown` | Desliga o daemon pelo mesmo caminho do `SIGTERM`: para serviços, plugins e as CLIs das tarefas e fecha as conexões. Responde `202` com `{ok: true}` antes de desligar e continua atendendo enquanto para; quem pediu espera o `/api/health` deixar de responder (é o que o `av daemon stop` faz). O daemon que tem dono (o embutido no app e o `av daemon --exit-on-eof` do app do Windows) recusa com `409`. Só o token mestre. |
-| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `plugin_sandbox` (`{available: true, tool, version}` ou `{available: false, reason}`: o sandbox dos plugins), `bwrap_bin` (o `AV_BWRAP_BIN` em uso, ou `null`), `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
+| GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `plugin_sandbox` (`{available: true, tool, version}` ou `{available: false, reason}`: o sandbox dos plugins), `bwrap_bin` (o `AV_BWRAP_BIN` em uso, ou `null`), `claude_homes`, `limits_dir`, `credential_ttl_secs`, `stdio_idle_secs`, `skills_dir` (conexões e skills), `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
 | GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, path, version, account, extension, error}], editor: {command, path}}`. `extension` é a versão da extensão `azure-devops` do `az`; `path` nulo quer dizer não instalado. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
 | GET | `/api/agents` | CLIs suportadas e se estão instaladas (caminho encontrado). Com mais de uma conta do Claude Code, traz as contas em `accounts`. |
@@ -201,6 +201,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `timeout_secs` | Tempo máximo de cada turno; passado, a CLI é encerrada e a tarefa falha. |
 | `chat` | Conversa solta do painel inferior: fica fora do quadro, das listas e das contagens. |
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`); vazio usa a conta do daemon. |
+| `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. |
 | `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
 | `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). |
 
@@ -234,7 +235,7 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | ------ | ---- | --------- |
 | GET | `/api/projects` | Projetos cadastrados. |
 | POST | `/api/projects` | Cadastra `{path, name?}` (409 se já existe). |
-| PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?, max_daily_cost?}` (`max_daily_cost`: teto de gasto das tarefas do projeto nas últimas 24 h, em dólares). As instruções vão para toda tarefa nova do projeto. |
+| PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?, connections?, skills?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?, max_daily_cost?}` (`max_daily_cost`: teto de gasto das tarefas do projeto nas últimas 24 h, em dólares). As instruções vão para toda tarefa nova do projeto. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele. |
 | DELETE | `/api/projects/{id}` | Remove o projeto da lista (e apaga os serviços dele). |
 | POST | `/api/projects/{id}/pause` | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila; as que rodam seguem. |
 | GET | `/api/projects/{id}/git` | Branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório). |
@@ -290,7 +291,7 @@ Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets e modelos](../gu
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/presets` | Presets de agent. |
-| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?, ai_memory?, mcp_servers?, plugin_tools?}` (409 se o nome já existe, sem diferenciar maiúsculas; `mcp_servers` é uma lista de `{name, url, token_env?}`, ver [Presets](../guias/presets-e-modelos.md#servidores-mcp); `plugin_tools` é uma lista de ids de plugins, até 8, cujas ferramentas as tarefas do preset recebem, ver [Plugins](plugins.md#ferramentas)). |
+| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?, ai_memory?, connections?, skills?, plugin_tools?}` (409 se o nome já existe, sem diferenciar maiúsculas). `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) das tarefas do preset. `mcp_servers` (`[{name, url, token_env?}]`, o formato de antes das conexões) ainda é aceito: cada servidor vira uma conexão e o preset passa a citá-la. `plugin_tools` é uma lista de ids de plugins, até 8, cujas ferramentas as tarefas do preset recebem, ver [Plugins](plugins.md#ferramentas). |
 | PUT | `/api/presets/{id}` | Substitui o preset, com o mesmo corpo. |
 | DELETE | `/api/presets/{id}` | Apaga o preset e o tira de quem delegava para ele. |
 | POST | `/api/presets/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |
@@ -324,8 +325,8 @@ Arquivo: `crates/daemon/src/routes/settings.rs`.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/limits` | Últimos limites de uso dos planos por assinatura, por agent (e por conta do Claude Code): `[{agent, account?, limits, plan?, updated_at}]`. Ver [Custos e limites](../conceitos/custos-e-limites.md). |
-| GET | `/api/config/export` | Presets, modelos e configurações dos projetos num JSON portátil `{version, presets, templates, projects}` (referências por nome e caminho). |
-| POST | `/api/config/import` | Importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, warnings}`. |
+| GET | `/api/config/export` | Presets, modelos, configurações dos projetos, conexões (a credencial só como referência) e skills (com os arquivos de texto) num JSON portátil `{version, presets, templates, projects, label_rules, favorite_prompts, connections, skills}` (referências por nome e caminho). |
+| POST | `/api/config/import` | Importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, projects_updated, label_rules_added, favorites_added, connections_created, skills_created, warnings}`. Conexões e skills só são criadas quando o nome ainda não existe; a conexão entra desligada e a skill sem valer em lugar nenhum (ver [Conexões e skills](../guias/conexoes.md#kits)). |
 | GET, PUT | `/api/prompts/favorites` | Prompts favoritos do Delegar (lista de textos; o PUT troca a lista inteira, sem repetidos, até 50). |
 | GET, PUT | `/api/label-rules` | Regras de etiqueta automática `[{label, prompt_contains?, project?, agent?}]` (o PUT troca a lista inteira, até 50, cada uma com pelo menos uma condição). |
 | GET | `/api/accounts/claude` | Contas do Claude Code: `[{name, path, label?, primary, detected, has_sessions, statusline, limits_at?}]`. |
@@ -379,6 +380,35 @@ Um serviço nas respostas de `/api/services*` é a configuração mais o estado 
 - `started_at` é o início da última execução neste daemon.
 - Toda mudança de configuração ou de estado manda `{"kind":"services_changed"}` no `/api/ws`, sem
   dados: o cliente relê a lista.
+
+## Conexões, skills e o MCP do terminal
+
+As [conexões](../guias/conexoes.md) (servidores MCP do usuário), a biblioteca de skills e o MCP das sessões
+do terminal. **Só o token mestre**, menos `GET /api/tasks/{id}/tools` (`tasks:read`): uma conexão roda um
+comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credenciais dele.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/connections` | As conexões, por nome: `[{name, description, transport, credential?, tools?, read_tools?, everywhere, terminal, enabled, note?, created_at, updated_at}]`. `transport` é `{kind: "http", url}` ou `{kind: "stdio", command, env?, cwd?}`; `credential` é `{source, target}`, com `source` `{from: "env", var}` ou `{from: "command", command}` e `target` `{to: "bearer"}`, `{to: "header", name}` ou `{to: "env", var}`. O valor do segredo nunca aparece. |
+| POST | `/api/connections` | Cria a conexão com esse corpo (sem as datas) → 201. 400 se inválida, 409 se o nome já existe; até 64 conexões. |
+| PUT | `/api/connections/{name}` | Substitui a conexão; mudar o nome atualiza os presets e projetos que a citam. Fecha o processo stdio e esquece catálogo e credencial guardados. |
+| DELETE | `/api/connections/{name}` | Apaga a conexão (204) e a tira dos presets e projetos. |
+| POST | `/api/connections/test` | Fala com uma conexão (salva ou não), com o corpo de criação, sem cache: `{ok, error?, instructions?, tools: [{name, description?, read_only_hint, read_only, offered}]}`. `read_only` diz se a ferramenta conta como leitura para a conexão; `offered`, se passa na lista `tools` dela. |
+| GET | `/api/connections/import` | Os servidores MCP configurados no Claude Code, no Codex e no Oh My Pi que podem virar conexões: `[{origin, source_name, connection, warnings?, exists, duplicate_of?}]`. Só lê as configurações; o que não foi copiado (segredo escrito no arquivo, cabeçalho fixo) vem em `warnings`. Para importar, crie com `POST /api/connections` usando `connection`. |
+| GET | `/api/connections/usage?days=` | Uso das ferramentas de fora nos últimos `days` dias (padrão 7, até 30): `{days, usage: [{source, tool, calls, errors, avg_ms, last_at, terminal_calls}], running}`. `running` são as conexões stdio com processo aberto. |
+| GET | `/api/skills` | As skills da biblioteca: `[{name, description, files?, everywhere, terminal}]`. |
+| POST | `/api/skills` | Cria `{name, content, everywhere?, terminal?}` (`content` é o `SKILL.md`) → 201; 409 se o nome já existe. |
+| GET | `/api/skills/{name}` | `{skill, content}`. |
+| PUT | `/api/skills/{name}` | Muda `{content?, everywhere?, terminal?}`. |
+| DELETE | `/api/skills/{name}` | Apaga a skill (204) e a tira dos presets e projetos. |
+| GET | `/api/skills/import` | Skills das pastas das CLIs: `[{origin, name, description, path, exists}]`. |
+| POST | `/api/skills/import` | Copia `{origin, name}` para a biblioteca (troca a que existir) → 201 com a skill. |
+| POST | `/api/hub/mcp?cwd=` | O MCP das sessões do terminal, que o `av mcp` repassa: uma mensagem JSON-RPC por pedido (`initialize`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, `ping`). `cwd` é a pasta da sessão e escolhe o projeto. Notificação responde 202 sem corpo. |
+| GET | `/api/hub/status?cwd=` | O que uma sessão do terminal na pasta recebe: `{project, tools: [{name, source, description}], skipped: [{source, tool?, reason}]}`. |
+| GET | `/api/hub/clis` | Se cada CLI está ligada ao agent-vision: `{av, clis: [{agent, available, linked, command?, config}]}`. `av` é o binário que as CLIs vão abrir. |
+| POST | `/api/hub/clis/{agent}` | Liga a CLI (`claude_code`, `codex` ou `omp`): registra `av mcp` como o servidor `agent-vision`. Responde como o GET; 400 sem o `av` no PATH do daemon. |
+| DELETE | `/api/hub/clis/{agent}` | Tira o servidor `agent-vision` da CLI. |
+| GET | `/api/tasks/{id}/tools` | As ferramentas que a tarefa recebe agora pelo MCP do daemon e o que ficou de fora, com o motivo: `{tools: [{name, source, description}], skipped: [{source, tool?, reason}]}`. Monta o catálogo de verdade (pode subir um servidor stdio). |
 
 ## Terminais
 
@@ -472,4 +502,7 @@ Plugin que não existe responde `404` com `code` `plugin_not_found`.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed` e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/live/narration` | WebSocket do narrador do mural. Só o token mestre. Ver [Narração ao vivo](websocket.md#narração-ao-vivo). |
+| GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt}`. Só o token mestre. |
+| POST | `/api/live/narration/test` | Testa `{settings, language?}` com uma mensagem de exemplo e retorna `{text, elapsed_ms}`. Só o token mestre. |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |

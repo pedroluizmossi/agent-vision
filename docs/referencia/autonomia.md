@@ -15,11 +15,17 @@ opções saem de `build_invocation` em `crates/core/src/adapters.rs`.
   `-c sandbox_mode="read-only"` ou `"workspace-write"`. O `full` usa a mesma opção nos dois casos.
 - Uma tarefa `read-only` não recebe as ferramentas de delegação em nenhuma CLI (ver
   [Orquestração](../guias/orquestracao.md)).
+- As ferramentas de fora do daemon (code-index, ai-memory, [conexões e skills](../guias/conexoes.md),
+  plugins) chegam ao Claude Code e ao Codex pelo MCP do daemon em qualquer nível. O Oh My Pi as recebe pela
+  extensão (`av_tools` e `av_call`) em `edit` e `full`; em `read-only` ele roda sem extensões e não recebe
+  nenhuma. Numa tarefa `read-only`, cada conexão entrega só as ferramentas de leitura
+  ([Tarefas só leitura](../guias/conexoes.md#tarefas-só-leitura)).
 
-### Exceção: Claude Code só leitura com o code-index ou o ai-memory
+### Exceção: Claude Code só leitura com ferramentas do daemon
 
 Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com **Consulta o
-code-index**, **Consulta o ai-memory**, servidores MCP ou ferramentas de plugin) roda com:
+code-index**, **Consulta o ai-memory**, conexões, skills, servidores MCP antigos ou ferramentas de plugin)
+roda com:
 
 ```sh
 --permission-mode dontAsk --tools Read,Grep,Glob --strict-mcp-config \
@@ -29,7 +35,9 @@ code-index**, **Consulta o ai-memory**, servidores MCP ou ferramentas de plugin)
 O modo `plan` bloqueia as ferramentas MCP, então ela vai em `dontAsk` (nega o que não foi liberado) com só
 as ferramentas de leitura e o MCP do daemon. O `--strict-mcp-config` esconde outros servidores MCP das
 configurações do usuário (um `code-index` próprio teria as mesmas ferramentas com outro prefixo e seria
-negado). Ver [code-index](../guias/integracoes/code-index.md) e [ai-memory](../guias/integracoes/ai-memory.md).
+negado; o mesmo vale para o `agent-vision` do [terminal](../guias/conexoes.md#terminal)). Ver
+[code-index](../guias/integracoes/code-index.md), [ai-memory](../guias/integracoes/ai-memory.md) e
+[Conexões e skills](../guias/conexoes.md).
 
 ## Função e instruções
 

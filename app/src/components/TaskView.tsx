@@ -72,6 +72,7 @@ import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
 import { PinButton, TaskNotes } from "./TaskNotes";
 import { ResumeInterrupted } from "./ResumeInterrupted";
+import { TaskTools } from "./TaskTools";
 import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
@@ -432,6 +433,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <TaskTree task={task} tasks={tree} />
             <TaskLabels task={task} />
             <TaskCriteria task={task} />
+            <TaskTools task={task} />
             <TaskNotes task={task} />
           </div>
         </aside>

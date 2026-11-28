@@ -29,6 +29,10 @@ export type SummaryTime = (typeof SUMMARY_TIMES)[number];
 /** Janela, em minutos, em que uma sessão local conta como ativa no Ao vivo. */
 export const LIVE_SESSION_MINUTES = ["1", "2", "5", "10", "15", "30", "60"] as const;
 export type LiveSessionMinutes = (typeof LIVE_SESSION_MINUTES)[number];
+export const NARRATION_MODES = ["off", "text", "voice"] as const;
+export type NarrationMode = (typeof NARRATION_MODES)[number];
+export const NARRATION_INTERVALS = ["5", "15", "30"] as const;
+export type NarrationInterval = (typeof NARRATION_INTERVALS)[number];
 export const COMMS_PENDING_DAYS = ["1", "3", "7", "30"] as const;
 export type CommsPendingDays = (typeof COMMS_PENDING_DAYS)[number];
 export const REPO_STATUS_REFRESH_MINUTES = [1, 5, 10, 15, 30] as const;
@@ -86,6 +90,8 @@ export type UserSettings = {
   taskTimeout: TaskTimeout;
   stallMinutes: StallMinutes;
   liveSessionMinutes: LiveSessionMinutes;
+  liveNarrationMode: NarrationMode;
+  liveNarrationInterval: NarrationInterval;
   limitWarnPercent: LimitWarnPercent;
   summaryTime: SummaryTime;
   sessionActivity: SessionActivity;
@@ -162,6 +168,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   taskTimeout: "0",
   stallMinutes: "10",
   liveSessionMinutes: "5",
+  liveNarrationMode: "text",
+  liveNarrationInterval: "15",
   limitWarnPercent: "80",
   summaryTime: "off",
   sessionActivity: "recent",
@@ -253,6 +261,8 @@ export function loadUserSettings(): UserSettings {
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),
     stallMinutes: oneOf(STALL_MINUTES, values.stallMinutes, d.stallMinutes),
     liveSessionMinutes: oneOf(LIVE_SESSION_MINUTES, values.liveSessionMinutes, d.liveSessionMinutes),
+    liveNarrationMode: oneOf(NARRATION_MODES, values.liveNarrationMode, d.liveNarrationMode),
+    liveNarrationInterval: oneOf(NARRATION_INTERVALS, values.liveNarrationInterval, d.liveNarrationInterval),
     limitWarnPercent: oneOf(LIMIT_WARN_PERCENTS, values.limitWarnPercent, d.limitWarnPercent),
     summaryTime: oneOf(SUMMARY_TIMES, values.summaryTime, d.summaryTime),
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),

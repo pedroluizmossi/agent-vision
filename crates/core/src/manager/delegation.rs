@@ -24,6 +24,7 @@ impl Manager {
             url: url.trim_end_matches('/').to_owned(),
             omp_extension: written.is_ok().then_some(path),
             token: String::new(),
+            delegate: false,
         });
     }
 
@@ -138,6 +139,8 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
+            connections: None,
+            skills: None,
             // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
             account: parent.spec.account.clone().filter(|_| agent == AgentKind::ClaudeCode && parent.spec.agent == AgentKind::ClaudeCode),
         };
@@ -229,43 +232,59 @@ impl Manager {
         true
     }
 
-    /// As ferramentas do code-index chegam pelo mesmo MCP do daemon, também a quem só lê. O Oh My
-    /// Pi fica de fora: a extensão dele só conhece as ferramentas de orquestração.
+    /// Se a CLI da tarefa alcança as ferramentas de fora do daemon (code-index, ai-memory, conexões,
+    /// skills, plugins). Claude Code e Codex pelo MCP; o Oh My Pi pela extensão (`av_tools`/`av_call`),
+    /// menos na tarefa só leitura, que roda sem extensões.
+    fn reaches_tools(task: &Task) -> bool {
+        task.spec.agent != AgentKind::Omp || task.spec.autonomy != Autonomy::ReadOnly
+    }
+
+    /// As ferramentas do code-index chegam pelo mesmo MCP do daemon, também a quem só lê.
     pub fn uses_code_index(task: &Task) -> bool {
-        task.spec.code_index && task.spec.agent != AgentKind::Omp
+        task.spec.code_index && Self::reaches_tools(task)
     }
 
-    /// As ferramentas do ai-memory chegam pelo mesmo MCP do daemon, como as do code-index (e com a
-    /// mesma exceção do Oh My Pi).
+    /// As ferramentas do ai-memory chegam pelo mesmo MCP do daemon, como as do code-index.
     pub fn uses_ai_memory(task: &Task) -> bool {
-        task.spec.ai_memory && task.spec.agent != AgentKind::Omp
+        task.spec.ai_memory && Self::reaches_tools(task)
     }
 
-    /// A tarefa recebe as ferramentas dos servidores MCP do preset. O Oh My Pi fica de fora: a extensão
-    /// dele só conhece as ferramentas de orquestração.
+    /// A tarefa recebe as ferramentas dos servidores MCP que ela guardou antes das conexões.
     pub fn uses_mcp_servers(task: &Task) -> bool {
-        !task.spec.mcp_servers.is_empty() && task.spec.agent != AgentKind::Omp
+        !task.spec.mcp_servers.is_empty() && Self::reaches_tools(task)
     }
 
-    /// A tarefa recebe as ferramentas dos plugins listados no preset. O Oh My Pi fica de fora, como
-    /// nos servidores MCP.
+    /// A tarefa recebe as ferramentas dos plugins listados no preset.
     pub fn uses_plugin_tools(task: &Task) -> bool {
-        !task.spec.plugin_tools.is_empty() && task.spec.agent != AgentKind::Omp
+        !task.spec.plugin_tools.is_empty() && Self::reaches_tools(task)
+    }
+
+    /// A tarefa recebe as ferramentas das conexões dela (decisão 0013).
+    pub fn uses_connections(task: &Task) -> bool {
+        task.spec.connections.as_ref().is_some_and(|c| !c.is_empty()) && Self::reaches_tools(task)
+    }
+
+    /// A tarefa recebe as skills dela pelo MCP do daemon.
+    pub fn uses_skills(task: &Task) -> bool {
+        task.spec.skills.as_ref().is_some_and(|s| !s.is_empty()) && Self::reaches_tools(task)
     }
 
     pub(super) fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {
         let base = self.inner.orchestration.get()?;
+        let delegate = self.can_delegate(task);
         if !Self::uses_code_index(task)
             && !Self::uses_ai_memory(task)
             && !Self::uses_mcp_servers(task)
             && !Self::uses_plugin_tools(task)
-            && !self.can_delegate(task)
+            && !Self::uses_connections(task)
+            && !Self::uses_skills(task)
+            && !delegate
         {
             return None;
         }
         // Um token novo a cada turno: o anterior já foi apagado quando o turno dele acabou.
         let token = self.issue_task_token(task.id);
-        Some(Orchestration { url: format!("{}/{}", base.url, task.id), token, ..base.clone() })
+        Some(Orchestration { url: format!("{}/{}", base.url, task.id), token, delegate, ..base.clone() })
     }
 
     fn issue_task_token(&self, id: Uuid) -> String {

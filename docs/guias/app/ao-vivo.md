@@ -3,6 +3,22 @@
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, o que está rodando agora:
 tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebSocket.
 
+## Narração
+
+O balão no mural usa o Spark do llama-swap para destacar novidades de tarefas, chats e sessões
+locais do Claude Code, Codex e Oh My Pi enquanto a tela está aberta. Nas sessões locais, ele
+acompanha o que as CLIs acrescentam ao histórico após a abertura do narrador. As sessões novas
+são descobertas na próxima varredura do indexador. **Abrir origem** leva à conversa da fala.
+O balão e a voz usam uma frase resumida. O resultado original da ferramenta continua na conversa.
+
+O padrão é **Texto**, em lotes de até uma fala a cada 15 segundos quando houver novidade. No
+balão ou em **Configurações → Tarefas → Monitoramento**, você pode desligar a narração, escolher
+**Texto e voz** ou mudar o intervalo. A voz usa a síntese do sistema quando disponível. O texto continua
+visível. Na mesma seção de configurações, **Modelo e prompt da narração** permite editar o modelo,
+o endereço HTTP local, a temperatura, o limite de tokens, o tempo limite e o prompt. **Testar
+narração** usa uma mensagem de exemplo sem salvar. **Carregar padrões** preenche os valores
+iniciais. Depois de salvar, os ajustes valem para o próximo lote.
+
 ## Cartões
 
 - **Tarefas**: um cartão por tarefa rodando ou na fila, com as últimas mensagens, ferramentas e erros do

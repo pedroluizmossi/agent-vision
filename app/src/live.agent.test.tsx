@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -27,21 +27,71 @@ function setup(tasks: Task[], sessions: ActiveSession[] = []) {
     vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
   }
   const active = vi.spyOn(api, "activeSessions").mockResolvedValue(sessions);
-  vi.stubGlobal("WebSocket", class {
+  const sockets: TestSocket[] = [];
+  class TestSocket {
     onopen?: () => void;
-    constructor() { queueMicrotask(() => this.onopen?.()); }
-    close() {}
-  });
+    onmessage?: (event: { data: string }) => void;
+    send = vi.fn();
+    close = vi.fn();
+    constructor(readonly url: string, readonly protocols: string[]) {
+      sockets.push(this);
+      queueMicrotask(() => this.onopen?.());
+    }
+    emit(frame: unknown) { this.onmessage?.({ data: JSON.stringify(frame) }); }
+  }
+  vi.stubGlobal("WebSocket", TestSocket);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: ["/live"] }));
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
-  return { router, active };
+  return { router, active, sockets };
 }
 
 afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test("o narrador do mural começa em texto, aceita voz, abre a origem e pode ser desligado", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const speak = vi.fn();
+  const cancel = vi.fn();
+  vi.stubGlobal("speechSynthesis", { speak, cancel });
+  vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(readonly text: string) {} });
+  vi.spyOn(api, "task").mockResolvedValue(base);
+  const { sockets } = setup([base]);
+  const narrator = within(await screen.findByRole("complementary", { name: "Narrador Spark" }));
+  const socket = sockets.find((ws) => ws.url.includes("/live/narration?"))!;
+  expect(socket.url).toContain("interval_secs=15&language=pt-BR");
+  expect(socket.protocols).toContain("av.v1");
+  expect(await narrator.findByText("Aguardando atividade em chats, tarefas e sessões locais.")).toBeTruthy();
+  act(() => socket.emit({ kind: "narration", text: "O agente terminou o teste.", task_id: base.id }));
+  expect(narrator.getByText("O agente terminou o teste.")).toBeTruthy();
+  expect((await narrator.findByRole("link", { name: "Abrir origem" })).getAttribute("href")).toContain(base.id);
+  act(() => socket.emit({ kind: "narration", text: "A sessão local concluiu a verificação.", session: { agent: "codex", id: "local-1" } }));
+  expect(narrator.getByText("A sessão local concluiu a verificação.")).toBeTruthy();
+  expect(narrator.getByRole("link", { name: "Abrir origem" }).getAttribute("href")).toContain("/sessions/codex/local-1");
+  expect(speak).not.toHaveBeenCalled();
+
+  const choose = async (name: string) => {
+    const trigger = narrator.getByRole("button", { name: "Configurações da narração" });
+    if (trigger.getAttribute("aria-expanded") !== "true") fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("menuitemradio", { name }));
+  };
+  await choose("5 s");
+  expect(socket.close).toHaveBeenCalledOnce();
+  await waitFor(() => expect(sockets.at(-1)?.url).toContain("interval_secs=5"));
+  const reconnected = sockets.at(-1)!;
+  await choose("Texto e voz");
+  act(() => reconnected.emit({ kind: "narration", text: "Ainda falta a revisão." }));
+  expect(speak).toHaveBeenCalledWith(expect.objectContaining({ text: "Ainda falta a revisão.", lang: "pt-BR" }));
+  act(() => reconnected.emit({ kind: "unavailable" }));
+  expect(narrator.getByText("Spark temporariamente indisponível no llama-swap.")).toBeTruthy();
+  await choose("Desligado");
+  expect(reconnected.close).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(narrator.queryByText("Ainda falta a revisão.")).toBeNull();
+  expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({ liveNarrationMode: "off", liveNarrationInterval: "5" });
 });
 
 test("o mural mostra a atividade das tarefas ativas e esconde subtarefas se pedir", async () => {
