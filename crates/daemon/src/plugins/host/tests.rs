@@ -34,24 +34,38 @@ fn example_binary() -> Option<PathBuf> {
     if let Some(found) = exe.ancestors().skip(1).map(|dir| dir.join("examples/plugin_exemplo")).find(|p| p.is_file()) {
         return Some(found);
     }
-    // Se o cargo não copiar o exemplo para `examples/`, ele ainda está em algum lugar da pasta do
-    // perfil (a que tem `build/` ou `deps/`): procura pelo nome, sem ir fundo demais.
-    fn search(dir: &std::path::Path, depth: usize) -> Option<PathBuf> {
-        for entry in std::fs::read_dir(dir).ok()?.flatten() {
+    // Se o cargo não copiar o exemplo para `examples/` ao lado do executável de teste, ele ainda está em
+    // algum lugar da pasta `target/` (cada versão do cargo arruma isso de um jeito): procura pelo nome.
+    // Serve `plugin_exemplo` ou `plugin_exemplo-<hash>`, sem extensão, o mais novo.
+    fn is_example(path: &std::path::Path) -> bool {
+        path.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
+            (name == "plugin_exemplo" || name.starts_with("plugin_exemplo-")) && !name.contains('.')
+        })
+    }
+    fn search(dir: &std::path::Path, depth: usize, found: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                if depth > 0 && let Some(found) = search(&path, depth - 1) {
-                    return Some(found);
+                if depth > 0 {
+                    search(&path, depth - 1, found);
                 }
-            } else if path.file_name().is_some_and(|n| n == "plugin_exemplo") {
-                return Some(path);
+            } else if is_example(&path) {
+                found.push(path);
             }
         }
-        None
     }
-    let profile = exe.ancestors().skip(1).find(|dir| dir.join("build").is_dir() || dir.join("deps").is_dir());
-    if let Some(found) = profile.and_then(|dir| search(dir, 5)) {
-        return Some(found);
+    let target = exe
+        .ancestors()
+        .find(|dir| dir.file_name().is_some_and(|n| n == "target"))
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
+    let mut found = Vec::new();
+    search(&target, 8, &mut found);
+    let modified = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    found.sort_by_key(modified);
+    if let Some(newest) = found.pop() {
+        return Some(newest);
     }
     let path = exe.parent()?.parent()?.join("examples/plugin_exemplo");
     if std::env::var("AV_REQUIRE_SANDBOX").as_deref() == Ok("1") {
