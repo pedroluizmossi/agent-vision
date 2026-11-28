@@ -1,7 +1,9 @@
 //! Cliente HTTP/WebSocket da API do daemon.
 
+use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use av_core::{
@@ -9,6 +11,7 @@ use av_core::{
     TaskStatus, TaskTemplate, UsageRow,
 };
 use futures_util::{Stream, StreamExt};
+use reqwest::header::HeaderMap;
 use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
 use tokio_tungstenite::tungstenite::Message;
@@ -146,15 +149,67 @@ impl Client {
             .is_ok_and(|r| r.status().is_success())
     }
 
+    /// Resposta de `GET /api/health`, ou `None` se o daemon não responde. Com o token mestre vem o
+    /// detalhe (tarefas, uptime...); com outro, só `ok` e `version`.
+    pub async fn health_info(&self) -> Option<serde_json::Value> {
+        let resp = self.http().get(format!("{}/health", self.base)).timeout(Duration::from_secs(1)).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        resp.json().await.ok()
+    }
+
+    /// Pede ao daemon para parar (`POST /api/shutdown`) e espera ele sair. `false` se ele não estava no
+    /// ar. O daemon responde na hora e continua atendendo enquanto para serviços, plugins e CLIs das
+    /// tarefas; a CLI espera até a porta fechar.
+    pub async fn stop_daemon(&self) -> anyhow::Result<bool> {
+        if !self.health().await {
+            return Ok(false);
+        }
+        // Sem o aviso de versão do `check`: parar é justamente o que ele sugere.
+        let resp = self.http().post(format!("{}/shutdown", self.base)).send().await.map_err(|e| self.connect_error(e))?;
+        if matches!(resp.status(), StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED) {
+            // Daemon anterior à rota: só dá para parar o processo, e o `/api/system` diz qual é.
+            let pid = match self.http().get(format!("{}/system", self.base)).send().await {
+                Ok(r) if r.status().is_success() => r.json::<serde_json::Value>().await.ok().and_then(|v| v["pid"].as_u64()),
+                _ => None,
+            };
+            bail!(
+                "o daemon em {} é de uma versão que não para por pedido; encerre o processo ({})",
+                self.addr,
+                pid.map_or("`pkill -f \"av --addr\"`, por exemplo".to_string(), |pid| format!("`kill {pid}`"))
+            );
+        }
+        check_status(resp).await?;
+        let wait = stop_wait();
+        let deadline = Instant::now() + wait;
+        while Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if !self.health().await {
+                // A porta fecha um instante antes de o processo sair e soltar a trava do banco; sem
+                // essa folga, o `restart` podia subir o daemon novo e esbarrar nela.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                return Ok(true);
+            }
+        }
+        bail!(
+            "o daemon em {} aceitou o pedido mas não parou em {} s; veja o log dele ({})",
+            self.addr,
+            wait.as_secs(),
+            daemon_log_path().display()
+        )
+    }
+
     /// Sobe o daemon em segundo plano se ele não estiver respondendo.
     pub async fn ensure_daemon(&self) -> anyhow::Result<()> {
         if self.health().await {
             return Ok(());
         }
-        let log_path = av_daemon::default_db_path().with_file_name("daemon.log");
+        let log_path = daemon_log_path();
         if let Some(dir) = log_path.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        rotate_log(&log_path, LOG_MAX_BYTES);
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -524,7 +579,51 @@ impl Client {
     }
 }
 
+/// Onde vai a saída do daemon que a CLI sobe em segundo plano.
+fn daemon_log_path() -> std::path::PathBuf {
+    av_daemon::default_db_path().with_file_name("daemon.log")
+}
+
+/// Acima disso, o `daemon.log` vira `daemon.log.1` (o `.1` anterior some) antes de a CLI subir um daemon
+/// novo, que começa um arquivo limpo. Só gira na subida: o daemon no ar continua escrevendo no dele.
+const LOG_MAX_BYTES: u64 = 5 * 1024 * 1024;
+
+fn rotate_log(path: &Path, max_bytes: u64) {
+    if !std::fs::metadata(path).is_ok_and(|m| m.len() > max_bytes) {
+        return;
+    }
+    let mut old = path.as_os_str().to_owned();
+    old.push(".1");
+    if let Err(e) = std::fs::rename(path, &old) {
+        eprintln!("aviso: não deu para girar {}: {e}", path.display());
+    }
+}
+
+/// Quanto `stop_daemon` espera o daemon sair: o prazo de parada dos serviços (`AV_SERVICE_STOP_SECS`,
+/// o mesmo que o daemon usa, padrão 10) e o das CLIs das tarefas (5 s), mais folga para as conexões.
+fn stop_wait() -> Duration {
+    let services: u64 = std::env::var("AV_SERVICE_STOP_SECS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(10);
+    Duration::from_secs(services.max(5) + 15)
+}
+
+/// Avisa, uma vez por processo, quando o daemon responde de outra versão: o `av` foi atualizado e o
+/// daemon antigo continua no ar, com uma API que pode não ser a que esta CLI espera.
+fn warn_version(headers: &HeaderMap) {
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    let daemon = headers.get(av_daemon::VERSION_HEADER).and_then(|v| v.to_str().ok());
+    if let Some(warning) = crate::render::version_warning(daemon, env!("CARGO_PKG_VERSION"))
+        && !WARNED.swap(true, Ordering::Relaxed)
+    {
+        eprintln!("aviso: {warning}");
+    }
+}
+
 async fn check(resp: Response) -> anyhow::Result<Response> {
+    warn_version(resp.headers());
+    check_status(resp).await
+}
+
+async fn check_status(resp: Response) -> anyhow::Result<Response> {
     let status = resp.status();
     if status.is_success() {
         return Ok(resp);
@@ -563,6 +662,62 @@ mod tests {
     #[test]
     fn codifica_a_busca_para_a_url() {
         assert_eq!(super::encode("ação & x=1"), "a%C3%A7%C3%A3o%20%26%20x%3D1");
+    }
+
+    /// Sobe um `serve` de teste numa porta livre e espera ele responder.
+    async fn test_daemon(
+        config: av_daemon::Config,
+    ) -> (Client, tokio::task::JoinHandle<anyhow::Result<()>>, tokio::sync::oneshot::Sender<()>) {
+        let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let daemon = tokio::spawn(av_daemon::serve(av_daemon::Config { addr, ..config }, async move {
+            let _ = stopped.await;
+        }));
+        let client = Client::with_token(&addr.to_string(), av_daemon::TEST_TOKEN);
+        for _ in 0..100 {
+            if client.health().await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        (client, daemon, stop)
+    }
+
+    #[tokio::test]
+    async fn daemon_stop_para_o_daemon_e_o_do_app_recusa() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = av_daemon::Config { db_path: dir.path().join("agent-vision.db"), ..av_daemon::Config::for_tests() };
+        let (client, daemon, _stop) = test_daemon(config.clone()).await;
+        let health = client.health_info().await.expect("no ar");
+        assert_eq!(health["version"], env!("CARGO_PKG_VERSION"));
+        assert!(health["tasks"].is_object(), "com o token mestre vem o detalhe: {health}");
+        assert!(client.stop_daemon().await.unwrap());
+        tokio::time::timeout(Duration::from_secs(5), daemon).await.expect("o serve terminou").unwrap().unwrap();
+        assert!(client.health_info().await.is_none());
+        assert!(!client.stop_daemon().await.unwrap(), "parado: nada a fazer");
+
+        let owned = av_daemon::Config { api_shutdown: false, db_path: dir.path().join("app.db"), ..config };
+        let (client, daemon, stop) = test_daemon(owned).await;
+        let err = client.stop_daemon().await.unwrap_err();
+        assert!(err.to_string().contains("app"), "{err}");
+        assert!(client.health().await, "continua no ar");
+        let _ = stop.send(());
+        daemon.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn gira_o_log_so_acima_do_limite() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("daemon.log");
+        std::fs::write(&log, "0123456789").unwrap();
+        rotate_log(&log, 10);
+        assert!(log.exists(), "no limite fica");
+        std::fs::write(&log, "0123456789a").unwrap();
+        std::fs::write(dir.path().join("daemon.log.1"), "antigo").unwrap();
+        rotate_log(&log, 10);
+        assert!(!log.exists());
+        assert_eq!(std::fs::read_to_string(dir.path().join("daemon.log.1")).unwrap(), "0123456789a");
+        rotate_log(&dir.path().join("nao-existe.log"), 10);
     }
 
     #[tokio::test]

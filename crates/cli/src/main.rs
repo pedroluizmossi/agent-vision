@@ -34,8 +34,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Sobe o daemon em primeiro plano.
-    Daemon,
+    /// Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
+    #[command(args_conflicts_with_subcommands = true)]
+    Daemon {
+        /// Para o daemon quando a entrada padrão fecha. O app do Windows usa para o daemon do WSL
+        /// terminar junto com ele; um daemon assim recusa `av daemon stop`.
+        #[arg(long)]
+        exit_on_eof: bool,
+        #[command(subcommand)]
+        action: Option<DaemonAction>,
+    },
     /// Lista as CLIs de agents suportadas e se estão instaladas.
     Agents,
     /// Delega uma tarefa a um agent.
@@ -345,6 +353,19 @@ enum Command {
 }
 
 #[derive(Subcommand)]
+enum DaemonAction {
+    /// Para o daemon e espera ele sair. Antes, ele para os serviços, os plugins e as CLIs das tarefas em
+    /// andamento, como no `SIGTERM`. O daemon do app recusa: ele termina quando o app fecha.
+    Stop,
+    /// Mostra se o daemon está no ar, a versão dele (e se bate com a da CLI), há quanto tempo roda e o que
+    /// está em andamento. Sai com código 1 se o daemon estiver parado.
+    Status,
+    /// Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `daemon.log`. Use depois
+    /// de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
+    Restart,
+}
+
+#[derive(Subcommand)]
 enum TokenAction {
     /// Imprime o token (cria o arquivo se ainda não existe), para scripts que chamam a API.
     Show,
@@ -458,7 +479,36 @@ async fn main() -> ExitCode {
 async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let client = Client::new(&cli.addr);
     match cli.command {
-        Command::Daemon => {
+        Command::Daemon { action: Some(DaemonAction::Stop), .. } => {
+            if client.stop_daemon().await? {
+                eprintln!("daemon em {} parado", cli.addr);
+            } else {
+                eprintln!("o daemon em {} não estava no ar", cli.addr);
+            }
+        }
+        Command::Daemon { action: Some(DaemonAction::Status), .. } => {
+            let health = client.health_info().await;
+            if cli.json {
+                print_json(&serde_json::json!({
+                    "running": health.is_some(),
+                    "addr": cli.addr,
+                    "cli_version": env!("CARGO_PKG_VERSION"),
+                    "health": health,
+                }))?;
+            } else {
+                print!("{}", render::daemon_status(&cli.addr, health.as_ref(), env!("CARGO_PKG_VERSION")));
+            }
+            if health.is_none() {
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+        Command::Daemon { action: Some(DaemonAction::Restart), .. } => {
+            if client.stop_daemon().await? {
+                eprintln!("daemon em {} parado", cli.addr);
+            }
+            client.ensure_daemon().await?;
+        }
+        Command::Daemon { exit_on_eof, action: None } => {
             tracing_subscriber::fmt()
                 .with_env_filter(
                     tracing_subscriber::EnvFilter::try_from_default_env()
@@ -467,7 +517,15 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 .init();
             let mut config = av_daemon::Config::from_env()?;
             config.addr = cli.addr.parse().context("endereço inválido")?;
-            av_daemon::serve(config, shutdown_signal()).await?;
+            // Com `--exit-on-eof` o daemon tem dono (o app do Windows), que é quem o desliga.
+            config.api_shutdown = !exit_on_eof;
+            let shutdown = async move {
+                tokio::select! {
+                    _ = shutdown_signal() => {}
+                    _ = stdin_closed(), if exit_on_eof => {}
+                }
+            };
+            av_daemon::serve(config, shutdown).await?;
         }
         Command::Agents => {
             for a in client.agents().await? {
@@ -537,6 +595,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 timeout_secs: timeout,
                 chat: false,
                 code_index: false,
+                ai_memory: false,
                 mcp_servers: Vec::new(),
                 plugin_tools: Vec::new(),
                 account: None,
@@ -1201,6 +1260,18 @@ async fn shutdown_signal() {
     }
 }
 
+/// Espera a entrada padrão fechar (`av daemon --exit-on-eof`). A leitura fica numa thread própria, fora
+/// do pool do tokio: uma leitura bloqueada ali seguraria a saída do processo quando o daemon para por
+/// outro motivo.
+async fn stdin_closed() {
+    let (closed, wait) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        let _ = closed.send(());
+    });
+    let _ = wait.await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1429,6 +1500,26 @@ mod tests {
         assert!(matches!(cli.command, Command::Config { action: ConfigAction::Import { ref file } } if file.as_os_str() == "av.json"));
         assert!(parse(&["config", "import"]).is_err());
         assert!(parse(&["config"]).is_err());
+    }
+
+    #[test]
+    fn daemon_para_no_fim_da_entrada_so_com_a_opcao() {
+        assert!(matches!(parse(&["daemon"]).unwrap().command, Command::Daemon { exit_on_eof: false, action: None }));
+        assert!(matches!(
+            parse(&["daemon", "--exit-on-eof"]).unwrap().command,
+            Command::Daemon { exit_on_eof: true, action: None }
+        ));
+    }
+
+    #[test]
+    fn daemon_stop_status_e_restart() {
+        assert!(matches!(parse(&["daemon", "stop"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Stop), .. }));
+        let cli = parse(&["daemon", "status", "--json"]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(cli.command, Command::Daemon { action: Some(DaemonAction::Status), .. }));
+        assert!(matches!(parse(&["daemon", "restart"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Restart), .. }));
+        // A opção só vale para subir em primeiro plano.
+        assert!(parse(&["daemon", "--exit-on-eof", "stop"]).is_err());
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! dele. Hoje são três:
 //! - [`Orchestration`]: a tabela `TOOLS` do core, sem prefixo; a única fonte confiável.
 //! - [`CodeIndexSource`]: o MCP do code-index, sem prefixo (os agents já usam `search_code`...).
+//! - [`crate::ai_memory::AiMemorySource`]: as ferramentas `memory_*` do ai-memory, sem prefixo, pela CLI.
 //! - [`HttpServer`]: um servidor MCP HTTP do preset ([`av_core::McpServerRef`]), com prefixo
 //!   `<nome>__<ferramenta>`.
 //!

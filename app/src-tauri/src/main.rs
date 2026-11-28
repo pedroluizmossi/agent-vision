@@ -2,17 +2,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod links;
+#[cfg(windows)]
+mod wsl;
 
-use std::net::TcpStream;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use tauri::{Emitter, RunEvent, WindowEvent};
-use tokio::sync::oneshot;
 
-/// O daemon roda dentro do app e termina junto com ele.
+/// O app subiu o daemon (embutido no Unix, no WSL no Windows), que termina junto com ele.
 static EMBEDDED: AtomicBool = AtomicBool::new(false);
 /// Último pedido de fechar que a UI ainda não respondeu.
 static CLOSE_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
@@ -22,14 +21,17 @@ const CLOSE_GRACE: Duration = Duration::from_secs(3);
 /// Cobre o prazo das CLIs das tarefas (5 s) e o das conexões abertas (2 s) no `serve`.
 const SHUTDOWN_EXTRA: Duration = Duration::from_secs(8);
 
-/// O daemon embutido: o sinal de desligar o `serve` e o aviso de que ele terminou.
-struct EmbeddedDaemon {
-    stop: oneshot::Sender<()>,
-    done: mpsc::Receiver<()>,
-    wait: Duration,
+/// O daemon que o app subiu.
+enum OwnDaemon {
+    /// Unix: o `serve` no próprio processo; o sinal de desligar e o aviso de que ele terminou.
+    #[cfg(unix)]
+    Embedded { stop: tokio::sync::oneshot::Sender<()>, done: std::sync::mpsc::Receiver<()>, wait: Duration },
+    /// Windows: `av daemon --exit-on-eof` no WSL, pelo `wsl.exe` ([`wsl`]).
+    #[cfg(windows)]
+    Wsl { child: std::process::Child, wait: Duration },
 }
 
-static EMBEDDED_DAEMON: Mutex<Option<EmbeddedDaemon>> = Mutex::new(None);
+static OWN_DAEMON: Mutex<Option<OwnDaemon>> = Mutex::new(None);
 
 /// Token mestre da API do daemon, lido (ou criado) no `setup` antes de o daemon embutido subir.
 struct DaemonToken(String);
@@ -41,22 +43,94 @@ fn daemon_token(token: tauri::State<'_, DaemonToken>) -> String {
     token.0.clone()
 }
 
-/// Ao sair do app, desliga o daemon embutido pelo caminho normal do `serve`, que para os serviços
+/// Ao sair do app, desliga o daemon que ele subiu pelo caminho normal do `serve`, que para os serviços
 /// pelo grupo de processos (`SIGTERM`, `SIGKILL` depois do prazo). Sem isso, os processos dos
 /// serviços ficariam órfãos. Espera no máximo o prazo de parada mais uma folga: um cliente que
 /// segura uma conexão aberta não pode prender o fechamento.
-fn stop_embedded_daemon() {
-    let Some(daemon) = EMBEDDED_DAEMON.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+fn stop_own_daemon() {
+    let Some(daemon) = OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()).take() else {
         return;
     };
-    // O `serve` já terminou (falhou ao subir): não há o que parar.
-    if daemon.stop.send(()).is_err() {
-        return;
+    match daemon {
+        #[cfg(unix)]
+        OwnDaemon::Embedded { stop, done, wait } => {
+            // O `serve` já terminou (falhou ao subir): não há o que parar.
+            if stop.send(()).is_err() {
+                return;
+            }
+            tracing::info!("parando o daemon embutido e os serviços");
+            if done.recv_timeout(wait).is_err() {
+                tracing::warn!("o daemon embutido não terminou em {wait:?}; fechando assim mesmo");
+            }
+        }
+        #[cfg(windows)]
+        OwnDaemon::Wsl { child, wait } => {
+            tracing::info!("parando o daemon do WSL e os serviços");
+            wsl::stop(child, wait);
+        }
     }
-    tracing::info!("parando o daemon embutido e os serviços");
-    if daemon.done.recv_timeout(daemon.wait).is_err() {
-        tracing::warn!("o daemon embutido não terminou em {:?}; fechando assim mesmo", daemon.wait);
+}
+
+/// Unix: usa um daemon já rodando (ex.: `av daemon`) ou sobe um embutido, que vive enquanto o app
+/// estiver aberto. Devolve o token mestre.
+#[cfg(unix)]
+fn start_daemon(_app: &tauri::App) -> anyhow::Result<String> {
+    use std::net::TcpStream;
+    let mut config = av_daemon::Config::from_env()?;
+    // Síncrono, antes do daemon embutido: ele e a UI usam o mesmo token, sem corrida com o
+    // `serve` criando o arquivo. Com um daemon já rodando, é o arquivo que ele criou.
+    config.token = av_daemon::token::load_or_create(&config.db_path)?;
+    let token = config.token.clone();
+    if TcpStream::connect_timeout(&config.addr, Duration::from_millis(300)).is_ok() {
+        tracing::info!(addr = %config.addr, "usando daemon existente");
+        return Ok(token);
     }
+    EMBEDDED.store(true, Ordering::Relaxed);
+    // Quem desliga o embutido é o app: `av daemon stop` deixaria a janela sem daemon.
+    config.api_shutdown = false;
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let (finished, done) = std::sync::mpsc::channel();
+    let wait = Duration::from_secs(config.service_stop_secs) + SHUTDOWN_EXTRA;
+    *OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()) = Some(OwnDaemon::Embedded { stop, done, wait });
+    tauri::async_runtime::spawn(async move {
+        // Só desliga com o sinal; o `Sender` fica guardado até a saída do app.
+        let shutdown = async move {
+            if stopped.await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        };
+        if let Err(e) = av_daemon::serve(config, shutdown).await {
+            tracing::error!("daemon embutido falhou: {e:#}");
+        }
+        let _ = finished.send(());
+    });
+    Ok(token)
+}
+
+/// Windows: o daemon roda no WSL2 ([`wsl`]). Sem o token (WSL ou `av` ausentes), a UI abre sem
+/// daemon e o motivo fica no log.
+#[cfg(windows)]
+fn start_daemon(app: &tauri::App) -> anyhow::Result<String> {
+    use tauri::Manager;
+    let wsl = wsl::Wsl::from_env();
+    let log = app.path().app_log_dir()?.join("daemon-wsl.log");
+    let token = match wsl.token() {
+        Ok(token) => token,
+        Err(e) => {
+            tracing::error!("{e:#}");
+            if let Some(dir) = log.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&log, format!("{e:#}\n"));
+            return Ok(String::new());
+        }
+    };
+    if let Some(child) = wsl.start(&log)? {
+        EMBEDDED.store(true, Ordering::Relaxed);
+        let wait = Duration::from_secs(wsl::STOP_SECS) + SHUTDOWN_EXTRA;
+        *OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()) = Some(OwnDaemon::Wsl { child, wait });
+    }
+    Ok(token)
 }
 
 /// A UI recebeu o pedido de fechar: está viva, então o próximo pedido volta a perguntar.
@@ -123,41 +197,15 @@ fn main() {
         })
         .setup(|app| {
             use tauri::Manager;
-            let mut config = av_daemon::Config::from_env()?;
-            // Síncrono, antes do daemon embutido: ele e a UI usam o mesmo token, sem corrida com o
-            // `serve` criando o arquivo. Com um daemon já rodando, é o arquivo que ele criou.
-            config.token = av_daemon::token::load_or_create(&config.db_path)?;
-            app.manage(DaemonToken(config.token.clone()));
-            // Se já há um daemon (ex.: `av daemon`), a UI só se conecta a ele.
-            // Caso contrário sobe um embutido, que vive enquanto o app estiver aberto.
-            if TcpStream::connect_timeout(&config.addr, Duration::from_millis(300)).is_ok() {
-                tracing::info!(addr = %config.addr, "usando daemon existente");
-            } else {
-                EMBEDDED.store(true, Ordering::Relaxed);
-                let (stop, stopped) = oneshot::channel();
-                let (finished, done) = mpsc::channel();
-                let wait = Duration::from_secs(config.service_stop_secs) + SHUTDOWN_EXTRA;
-                *EMBEDDED_DAEMON.lock().unwrap_or_else(|e| e.into_inner()) = Some(EmbeddedDaemon { stop, done, wait });
-                tauri::async_runtime::spawn(async move {
-                    // Só desliga com o sinal; o `Sender` fica guardado até a saída do app.
-                    let shutdown = async move {
-                        if stopped.await.is_err() {
-                            std::future::pending::<()>().await;
-                        }
-                    };
-                    if let Err(e) = av_daemon::serve(config, shutdown).await {
-                        tracing::error!("daemon embutido falhou: {e:#}");
-                    }
-                    let _ = finished.send(());
-                });
-            }
+            let token = start_daemon(app)?;
+            app.manage(DaemonToken(token));
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o agent-vision")
         .run(|_app, event| {
             if let RunEvent::Exit = event {
-                stop_embedded_daemon();
+                stop_own_daemon();
             }
         });
 }

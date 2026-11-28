@@ -23,7 +23,7 @@ ausente, salvo quando a tabela diz outra coisa.
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
 | `AV_ADDR` | `127.0.0.1:7317` | Endereço do daemon. A CLI `av` também lê (`--addr`). Na porta 0, o sistema escolhe a porta. Fora de loopback, a checagem de `Host` é desligada (ver [Segurança](../conceitos/seguranca.md)). | sim (endereço) |
-| `AV_DB` | `~/.local/share/agent-vision/agent-vision.db` no Linux (`dirs::data_dir()/agent-vision/agent-vision.db`; no macOS, `~/Library/Application Support`) | Caminho do banco SQLite. | sim |
+| `AV_DB` | `~/.local/share/agent-vision/agent-vision.db` (`dirs::data_dir()/agent-vision/agent-vision.db`) | Caminho do banco SQLite. | sim |
 | `AV_TOKEN` | vazio (lê o arquivo `token` ao lado do banco) | Token mestre que a CLI `av` manda ao daemon. Sem a variável, a CLI lê o arquivo `token` da pasta de `AV_DB` (ou da padrão), que o daemon cria na primeira subida com modo `0600`. O daemon não lê a variável: o token dele é sempre o do arquivo (ver [Segurança](../conceitos/seguranca.md#token-da-api)). | não (o token nunca aparece) |
 | `AV_ALLOWED_ORIGINS` | vazio | Origens extras aceitas no cabeçalho `Origin`, separadas por vírgula. Somam-se às padrão (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). | não |
 | `AV_WORKTREES` | pasta `worktrees` ao lado do banco | Onde ficam as worktrees das tarefas isoladas. | sim |
@@ -72,6 +72,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | `AV_GH_BIN` | `gh` no PATH | Integração com o GitHub. | sim (Ferramentas das integrações) |
 | `AV_AZ_BIN` | `az` no PATH | Integração com o Azure DevOps. | sim (Ferramentas das integrações) |
 | `AV_GITHUB_STATUS_SECS` | `180` | Validade do cache remoto do estado do GitHub, em segundos (`limits.github_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)**) |
+| `AV_AI_MEMORY_BIN` | `ai-memory` no PATH | CLI do [ai-memory](../guias/integracoes/ai-memory.md), que o daemon chama (`ai-memory call`) para as tarefas de preset com **Consulta o ai-memory**. Lida ao subir o daemon (`ai_memory_bin` de `GET /api/system`). | sim |
 | `AV_EDITOR` | `code` | Programa e argumentos do **Abrir no editor** (ex.: `zed`, `code -n`, `idea`). | sim |
 | `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins). Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, ao subir; instalar depois pede reiniciar (`bwrap_bin` e `plugin_sandbox` de `GET /api/system`). | sim (e o estado do sandbox também na seção **Plugins**) |
 
@@ -112,10 +113,22 @@ No Linux, o app desktop também define `__NV_DISABLE_EXPLICIT_SYNC=1` (driver NV
 `WEBKIT_DISABLE_DMABUF_RENDERER=1` (outros drivers) antes de abrir o WebKit; ver
 [Wayland e NVIDIA](../guias/app/README.md#wayland-e-nvidia).
 
+## App no Windows
+
+Definidas no Windows (Configurações do sistema → Variáveis de ambiente) e lidas pelo app do Windows ao
+abrir (`app/src-tauri/src/wsl.rs`); o daemon roda no WSL2 e lê as variáveis acima lá dentro (ver
+[Windows (WSL2)](../comecar/windows.md)).
+
+| Variável | Padrão | Descrição |
+| -------- | ------ | --------- |
+| `AV_WSL_DISTRO` | a distro padrão do WSL | Distro onde o app sobe o daemon e roda o `av token show` (`wsl -l -v` lista os nomes). |
+| `AV_WSL_AV` | `av` | O comando `av` dentro da distro, achado pelo `PATH` do shell de login (`sh -lc`). Use o caminho completo, sem espaços, quando ele não estiver ali (ex.: `/home/eu/.cargo/bin/av`). |
+| `AV_TOKEN` | vazio | Também vale no app do Windows: com ela, o app não roda o `av token show`. |
+
 ## O que aparece na aba Sistema
 
 Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
-`AV_MCP_URL`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
+`AV_MCP_URL`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT`, `AV_REQUIRE_SANDBOX`, `AV_WSL_DISTRO` e `AV_WSL_AV`, que não configuram o daemon). As CLIs de agents aparecem pelo
 caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
 (`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
 ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver

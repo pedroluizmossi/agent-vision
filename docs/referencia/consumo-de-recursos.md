@@ -35,7 +35,7 @@ essa medição. A implementação fica em `crates/daemon/src/usage.rs`.
   2 s para os pedidos seguintes (refeito antes disso se um serviço subiu ou parou). Ninguém pedindo,
   nada é gasto.
 - A amostra anterior fica guardada por PID, para a conta da CPU.
-- Linux lê `/proc/<pid>/stat`; macOS roda `/bin/ps -axo pid=,pgid=,rss=,time=` (argumentos fixos).
+- Lê `/proc/<pid>/stat` (Linux). Em outro sistema, os campos saem vazios.
   Em outra plataforma os campos vêm `null`.
 - O consumo fica fora de `/api/services` e do aviso `services_changed`: o estado de um serviço muda
   pouco e o consumo, o tempo todo.

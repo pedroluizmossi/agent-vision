@@ -84,6 +84,7 @@ function blank(defaults: UserSettings): PresetInput {
     delegates_to: [],
     max_cost_usd: null,
     code_index: false,
+    ai_memory: false,
     mcp_servers: [],
     plugin_tools: [],
   };
@@ -306,6 +307,20 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
                   </FieldDescription>
                 </div>
                 <Switch checked={draft.code_index} onCheckedChange={(value) => set("code_index", value)}>
+                  <SwitchThumb />
+                </Switch>
+              </div>
+            </Field>
+
+            <Field>
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <FieldLabel>{t("presets.aiMemory")}</FieldLabel>
+                  <FieldDescription>
+                    {draft.agent === "omp" ? t("presets.aiMemoryOmp") : t("presets.aiMemoryHint")}
+                  </FieldDescription>
+                </div>
+                <Switch checked={draft.ai_memory ?? false} onCheckedChange={(value) => set("ai_memory", value)}>
                   <SwitchThumb />
                 </Switch>
               </div>

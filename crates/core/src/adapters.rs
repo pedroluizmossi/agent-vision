@@ -728,6 +728,7 @@ mod tests {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             account: None,

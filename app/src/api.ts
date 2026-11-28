@@ -331,6 +331,8 @@ export interface SystemInfo {
   plugin_sandbox?: PluginSandbox;
   /** O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); `null` usa o do PATH. */
   bwrap_bin?: string | null;
+  /** A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; `null` usa a do PATH. */
+  ai_memory_bin?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
 }

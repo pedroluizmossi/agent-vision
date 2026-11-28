@@ -19,7 +19,7 @@ Valem em qualquer posição da linha de comando.
 
 ## Comandos
 
-- [`av daemon`](#av-daemon): Sobe o daemon em primeiro plano.
+- [`av daemon`](#av-daemon): Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
 - [`av agents`](#av-agents): Lista as CLIs de agents suportadas e se estão instaladas.
 - [`av run`](#av-run): Delega uma tarefa a um agent.
 - [`av presets`](#av-presets): Lista os presets (agents pré-configurados) que dá para usar em `av run`.
@@ -58,10 +58,40 @@ Valem em qualquer posição da linha de comando.
 
 ### `av daemon`
 
-Sobe o daemon em primeiro plano.
+Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
 
 ```sh
-av daemon
+av daemon [opções] [subcomando]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--exit-on-eof` | - | Para o daemon quando a entrada padrão fecha. O app do Windows usa para o daemon do WSL terminar junto com ele; um daemon assim recusa `av daemon stop`. |
+
+Subcomandos: `av daemon stop`, `av daemon status`, `av daemon restart`.
+
+### `av daemon stop`
+
+Para o daemon e espera ele sair. Antes, ele para os serviços, os plugins e as CLIs das tarefas em andamento, como no `SIGTERM`. O daemon do app recusa: ele termina quando o app fecha.
+
+```sh
+av daemon stop
+```
+
+### `av daemon status`
+
+Mostra se o daemon está no ar, a versão dele (e se bate com a da CLI), há quanto tempo roda e o que está em andamento. Sai com código 1 se o daemon estiver parado.
+
+```sh
+av daemon status
+```
+
+### `av daemon restart`
+
+Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `daemon.log`. Use depois de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
+
+```sh
+av daemon restart
 ```
 
 ### `av agents`
