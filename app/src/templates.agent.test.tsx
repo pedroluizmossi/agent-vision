@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -89,7 +89,7 @@ test("salvar como modelo guarda o formulário do Delegar", async () => {
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
-  await act(async () => {
+  {
     const result = await agent.act({
       steps: [
         { ref: "Agent", action: "setValue", args: ["codex"] },
@@ -99,7 +99,7 @@ test("salvar como modelo guarda o formulário do Delegar", async () => {
       ],
     });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Salvar como modelo" }));
   const name = await screen.findByRole("textbox", { name: "Nome do modelo" });
   fireEvent.change(name, { target: { value: "Rodar testes" } });

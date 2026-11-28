@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -73,10 +73,10 @@ async function openDialog() {
 }
 
 async function type(text: string) {
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Próxima instrução", action: "setValue", args: [text] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
 }
 
 test("sessão local continua como tarefa do daemon", async () => {

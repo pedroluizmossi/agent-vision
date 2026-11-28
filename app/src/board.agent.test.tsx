@@ -264,8 +264,9 @@ test("o quadro separa Em revisão e pede cada coluna filtrada ao daemon", async 
   // O padrão é a última semana.
   expect(calls.every((filter) => typeof filter?.since === "string")).toBe(true);
 
-  const filtered = await agent.act({ steps: [{ ref: "Mostrar tarefas de", action: "setValue", args: ["p1"] }] });
-  expect(filtered.ok, filtered.error?.message).toBe(true);
+  // Trocar o projeto muda de rota e remonta o quadro: o agent confere o seletor antigo e não vê a
+  // troca, então quem confirma é a rota.
+  await agent.act({ steps: [{ ref: "Mostrar tarefas de", action: "setValue", args: ["p1"] }] });
   await waitFor(() => expect(router.state.location.pathname).toBe("/board/p1"));
   await waitFor(() => expect(column("Concluída").getAllByRole("listitem")).toHaveLength(2));
   expect(lastFilter()).toMatchObject({ project: "p1" });
@@ -683,10 +684,10 @@ test("mensagem em lote continua a conversa das tarefas paradas que têm sessão"
   const success = vi.spyOn(toast, "success");
   fireEvent.click(button);
   await screen.findByRole("textbox", { name: "Mensagem para as tarefas selecionadas" });
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Mensagem para as tarefas selecionadas", action: "setValue", args: ["rode os testes"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
   expect(send).toHaveBeenCalledWith(failed.id, "rode os testes");

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -277,10 +277,10 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   expect(submit).not.toHaveBeenCalled();
 
   approve = true;
-  await act(async () => {
+  {
     const result = await agent.act(press);
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith({
       agent: "codex",
@@ -302,15 +302,15 @@ test("escolher um preset preenche a delegação e vai com a tarefa", async () =>
   await screen.findByText("Há um arquivo.");
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...task, id: "novo", status: "queued", role: "Revisor" });
   approve = true;
-  await act(async () => {
+  {
     const opened = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press" }] });
     expect(opened.ok, opened.error?.message).toBe(true);
-  });
+  }
   const delegate = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   await delegate.findByRole("radio", { name: /Codex/ });
 
   // O nome do preset, em qualquer caixa, traz a configuração dele para o formulário.
-  await act(async () => {
+  {
     const fill = await agent.act({
       steps: [
         { ref: "Preset ou função", action: "setValue", args: ["revisor"] },
@@ -318,7 +318,7 @@ test("escolher um preset preenche a delegação e vai com a tarefa", async () =>
       ],
     });
     expect(fill.ok, fill.error?.message).toBe(true);
-  });
+  }
   expect(screen.getByText(/Preset Revisor: as instruções e os limites dele vão com a tarefa/)).toBeTruthy();
   expect(delegate.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe("true");
   // O nome amigável aparece quando o catálogo do agent do preset carrega.
@@ -326,10 +326,10 @@ test("escolher um preset preenche a delegação e vai com a tarefa", async () =>
     expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Modelo" }).value).toBe("GPT-6.2-Sol"),
   );
 
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press", args: ["Delegar"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({
       agent: "codex",

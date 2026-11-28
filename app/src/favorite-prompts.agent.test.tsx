@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -52,10 +52,10 @@ test("prompts favoritos ficam no daemon e voltam pelo menu do Delegar", async ()
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["rodar os testes noturnos"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Guardar o prompt nos favoritos" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith(["rodar os testes noturnos", "revise o PR aberto"]));
   const star = await dialog.findByRole("button", { name: "Tirar o prompt dos favoritos" });

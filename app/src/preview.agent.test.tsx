@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -55,14 +55,14 @@ test("a prévia mostra as instruções finais e o comando antes de enviar", asyn
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Critérios de aceite (um por linha)", action: "setValue", args: ["os testes passam\n\n sem warnings "] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
-  await act(async () => {
+  }
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["rodar os testes noturnos"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "O que o agent vai receber" }));
   await waitFor(() => expect(preview).toHaveBeenCalled());
   expect(preview.mock.calls[0][0]).toMatchObject({ criteria: ["os testes passam", "sem warnings"] });

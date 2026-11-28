@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -97,10 +97,10 @@ test("adicionar e remover etiquetas na tela da tarefa salva no daemon", async ()
   expect(within(section).getByText("Nenhuma etiqueta ainda.")).toBeTruthy();
 
   const input = within(section).getByRole("combobox", { name: "Adicionar etiqueta" });
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Adicionar etiqueta", action: "setValue", args: ["Sprint 13"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.keyDown(input, { key: "Enter" });
   await waitFor(() => expect(annotate).toHaveBeenCalledWith(docs.id, { labels: ["sprint-13"] }));
   expect(await within(section).findByText("sprint-13")).toBeTruthy();
@@ -133,9 +133,9 @@ test("clicar na etiqueta de um cartão filtra o quadro e o filtro volta a mostra
   expect(vi.mocked(api.tasks).mock.calls.at(-1)?.[2]).toMatchObject({ label: "bug" });
   expect(vi.mocked(api.taskCounts).mock.calls.some(([filter]) => filter?.label === "bug")).toBe(true);
 
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Etiqueta", action: "setValue", args: ["all"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() => expect(done().getAllByRole("listitem")).toHaveLength(2));
 });
