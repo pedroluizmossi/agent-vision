@@ -6,6 +6,10 @@ acontece ao fechar o app, por exemplo) e para quem vai mexer no código.
 
 ## Visão geral
 
+> Versões interativas, com links para o código: [daemon](../diagramas/arquitetura-do-daemon.html),
+> [app desktop](../diagramas/arquitetura-do-app.html) e [turno de uma tarefa](../diagramas/turno-de-uma-tarefa.html)
+> (abra no navegador a partir de um clone; todos os diagramas em [`docs/diagramas`](../diagramas/README.md)).
+
 O agent-vision é um orquestrador local de agents de IA. Ele não fala com nenhum modelo diretamente:
 delega tarefas para as CLIs de agents que você já usa (**Claude Code**, **Codex** e **Oh My Pi**),
 lê a saída delas, guarda tudo em SQLite e mostra o andamento ao vivo pela CLI `av`, pela API ou pelo
@@ -144,11 +148,12 @@ sequenceDiagram
     M->>R: tokio::spawn(runner.run)
     D-->>C: 201 com a tarefa
     R->>R: esperas: horário, dependência, pausa, vaga
+    R->>S: user_message (o prompt do turno)
     R->>CLI: build_invocation → spawn (prompt no stdin)
     R->>S: running
     R-->>W: task_updated
-    loop cada linha do stdout
-        CLI-->>R: linha JSONL
+    loop cada lote de linhas do stdout (até 64)
+        CLI-->>R: linhas JSONL
         R->>R: parse_line → EventKind
         R->>S: grava os eventos numa transação
         R-->>W: task_event

@@ -58,6 +58,17 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Armazenamento](conceitos/armazenamento.md): o banco do daemon e o que o app guarda.
 - [Segurança](conceitos/seguranca.md): modelo de ameaça.
 
+## Diagramas
+
+Diagramas interativos gerados a partir do código, com links para os trechos que sustentam cada parte. Abra
+[`diagramas/index.html`](diagramas/index.html) no navegador, a partir de um clone, para ver todos; a lista
+está em [`diagramas/README.md`](diagramas/README.md).
+
+- Arquitetura: [daemon](diagramas/arquitetura-do-daemon.html) · [app desktop](diagramas/arquitetura-do-app.html)
+- Fluxos: [turno de uma tarefa](diagramas/turno-de-uma-tarefa.html) ·
+  [delegação entre agents](diagramas/delegacao-entre-agents.html) · [uso e custo](diagramas/uso-e-custo.html)
+- Estados: [ciclo da tarefa](diagramas/ciclo-da-tarefa.html) · [ciclo de um serviço](diagramas/ciclo-de-um-servico.html)
+
 ## Contribuir
 
 - [Desenvolvimento](contribuir/desenvolvimento.md) · [Testes](contribuir/testes.md) · [Release](contribuir/release.md)

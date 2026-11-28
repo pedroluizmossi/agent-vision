@@ -92,7 +92,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | `CODE_INDEX_CREDENTIALS` | `$XDG_CONFIG_HOME/code-index/credentials.toml` | O arquivo do `code-index login`. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Conta principal do Claude Code, a que as tarefas usam. |
 | `CODEX_HOME` | `~/.codex` | Pasta do Codex, de onde o daemon lê as sessões e os limites (só leitura). |
-| `VITE_AV_ADDR` (UI) | `127.0.0.1:7317` | Endereço do daemon que a UI usa, lido pelo Vite no `pnpm dev` e no build do frontend. |
+| `VITE_AV_ADDR` (UI) | `127.0.0.1:7317` | Endereço do daemon que a UI usa, lido pelo Vite no `pnpm dev` e no build do frontend. Só para a UI no navegador: a CSP do app desktop libera apenas `127.0.0.1:7317`. |
 
 No Linux, o app desktop também define `__NV_DISABLE_EXPLICIT_SYNC=1` (driver NVIDIA) ou
 `WEBKIT_DISABLE_DMABUF_RENDERER=1` (outros drivers) antes de abrir o WebKit; ver

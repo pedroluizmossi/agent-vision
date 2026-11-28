@@ -7,6 +7,9 @@ as tarefas que rodavam quando ele parou e como continuar uma conversa. As regras
 
 ## Estados
 
+> Versão interativa, com links para o código: [ciclo da tarefa](../diagramas/ciclo-da-tarefa.html)
+> (abra no navegador a partir de um clone; todos os diagramas em [`docs/diagramas`](../diagramas/README.md)).
+
 Uma tarefa tem um de cinco estados (`TaskStatus`):
 
 | Estado | Quando |
@@ -149,7 +152,8 @@ o preset de revisão foi apagado, ela não é criada.
 ### Tentativa automática
 
 Com **Se falhar, tentar de novo** (`auto_retry`, até 3), uma tarefa que **falha no primeiro turno** (falha,
-não cancelamento) é reenviada sozinha depois de uma espera. Cada reenvio é uma tarefa nova com uma
+não cancelamento) é reenviada sozinha depois de uma espera. Uma tarefa marcada como interrompida na
+subida do daemon não dispara a tentativa: ela falha fora do Runner, que é quem agenda o reenvio. Cada reenvio é uma tarefa nova com uma
 tentativa a menos. A espera é `AV_RETRY_DELAY` (padrão 10 s) multiplicado pelo número da tentativa:
 a primeira espera 1 × o atraso, a segunda 2 ×, a terceira 3 ×, qualquer que seja o total pedido. O número
 sai da cadeia de reenvios automáticos seguidos (`retry_of`); um reenvio manual recomeça a contagem.
@@ -175,7 +179,9 @@ mensagem no chat da tarefa). O daemon:
 2. volta a tarefa para `queued`, limpa resultado, código de saída e a marca de interrompida, e soma um
    em `turns`;
 3. abre a CLI de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` no Codex),
-   com a mensagem como prompt. O turno passa pelas mesmas esperas de pausa e vaga.
+   com a mensagem como prompt. O turno refaz todas as esperas do começo: o horário já passou, a
+   dependência é conferida de novo (se a tarefa anterior foi apagada, a continuação é cancelada), e
+   pausa e vaga valem como no envio.
 
 Cada turno é um processo novo; custo e tokens são somados.
 

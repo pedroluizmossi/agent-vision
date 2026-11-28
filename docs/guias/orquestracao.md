@@ -3,6 +3,8 @@
 Uma tarefa pode delegar subtarefas a outros agents pelas ferramentas que o daemon publica por MCP. Esta
 página explica quem recebe as ferramentas, como elas chegam a cada CLI e quais são as regras e os limites.
 A referência completa das ferramentas, com os parâmetros, está em [MCP](../referencia/mcp.md).
+A sequência inteira, com links para o código, está no
+[diagrama de delegação](../diagramas/delegacao-entre-agents.html) (abra no navegador a partir de um clone).
 
 ## Quem recebe as ferramentas
 

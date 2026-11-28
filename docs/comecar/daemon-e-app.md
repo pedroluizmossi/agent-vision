@@ -57,8 +57,8 @@ Ao abrir, o app tenta conectar no endereço do daemon (por 300 ms):
 - **Nenhum daemon:** o app sobe um embutido, no mesmo processo, que vive enquanto o app estiver aberto.
 
 O daemon embutido termina quando o app fecha, e as tarefas em andamento nele param junto. Por isso, ao
-fechar a janela, o app pede confirmação se houver tarefas rodando no daemon embutido (ou rascunhos que
-só estão na memória). Para que os agents sobrevivam ao app, rode `av daemon` separadamente antes de
+fechar a janela, o app pede confirmação se houver tarefas rodando ou serviços com processo no daemon
+embutido (ou rascunhos que só estão na memória). Para que os agents sobrevivam ao app, rode `av daemon` separadamente antes de
 abri-lo.
 
 Ao sair, o app desliga o daemon embutido pelo caminho normal: os [serviços](../guias/servicos.md) param
@@ -75,7 +75,9 @@ cd app && pnpm dev        # http://localhost:1420
 ```
 
 Abra `http://localhost:1420` no navegador. A UI fala com o daemon em `127.0.0.1:7317` (no build,
-`VITE_AV_ADDR`, lida pelo Vite no `pnpm dev` e no `pnpm build`, troca esse endereço).
+`VITE_AV_ADDR`, lida pelo Vite no `pnpm dev` e no `pnpm build`, troca esse endereço). No app desktop, a
+CSP do Tauri (`app/src-tauri/tauri.conf.json`) só libera conexões com `127.0.0.1:7317`, então outro
+endereço vale só para a UI no navegador.
 
 O daemon só aceita pedidos de navegador vindos de origens permitidas. As padrão são o Vite
 (`http://localhost:1420` e `http://127.0.0.1:1420`) e o webview do Tauri (`tauri://localhost`,

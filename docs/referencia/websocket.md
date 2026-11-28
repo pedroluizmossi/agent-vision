@@ -66,7 +66,8 @@ O mesmo formato volta em `GET /api/tasks/{id}/events`.
 Quando um cliente fica para trás no WebSocket, o daemon descarta o que ele perdeu e manda
 `{"kind":"resync"}` com o último evento gravado de cada tarefa ativa (`data.seqs`). O app relê
 listas e contagens e busca só os eventos que faltam (`GET /api/tasks/{id}/events?after=`), sem baixar
-as conversas de novo. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
+as conversas de novo. Fora do `resync`, um `task_event` com o `seq` seguinte ao último do cache entra
+direto; se houver um buraco na sequência, o app invalida e relê a lista de eventos daquela tarefa. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
 perdidas** na aba **Sistema**).
 
 ## Terminais e serviços

@@ -4,6 +4,13 @@ A tela **Uso** (`#/usage`, no cabeçalho) mostra quanto os agents gastaram e tra
 tokens, tempo, gráficos por dia, a tabela por grupo, o calendário do ano e as ferramentas mais usadas.
 No fim, um resumo de como o custo é contado.
 
+## Origem dos dados
+
+O seletor de origem escolhe o que a tela conta: as tarefas do daemon, as sessões locais das CLIs ou as
+duas. Com sessões, um botão reindexa as sessões locais na hora, sem esperar a varredura periódica. De
+onde vem cada número, passo a passo: [diagrama de uso e custo](../../diagramas/uso-e-custo.html) (abra no
+navegador a partir de um clone).
+
 ## Números do período
 
 Para os últimos 7, 30 ou 90 dias, a tela mostra custo, número de tarefas, taxa de falha (só com
@@ -37,10 +44,12 @@ falhas, às que falharam).
 - O **calendário de atividade**: cobre sempre o último ano, com uma coluna por semana (segunda a
   domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
 - O mapa de **Atividade por hora** (dia da semana × hora local).
-- As **Tarefas mais caras** do período.
+- As **mais caras** do período: tarefas ou sessões, conforme a origem escolhida. Uma sessão entra pelo
+  custo da sessão inteira, se a última atividade dela cair no período.
 - **Ferramentas mais usadas**: por agent, as ferramentas que ele mais chamou no período e em quantas
   tarefas ou sessões, conforme a origem escolhida. Os nomes do Codex nas sessões são trocados pelos das
-  tarefas: `exec` vira `shell` e `apply_patch` vira `file_change`.
+  tarefas: `exec` vira `shell` e `apply_patch` vira `file_change`. Este bloco conta as últimas N × 24 h
+  a partir de agora (os outros usam o dia local).
 
 ## Baixar CSV
 
