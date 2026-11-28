@@ -510,10 +510,7 @@ pub(crate) struct NarrationQuery {
 }
 
 pub(crate) async fn upgrade(State(s): State<AppState>, Query(query): Query<NarrationQuery>, ws: WebSocketUpgrade) -> Response {
-    let interval = match query.interval_secs {
-        Some(secs @ (5 | 15 | 30)) => secs,
-        _ => 15,
-    };
+    let interval = query.interval_secs.filter(|secs| matches!(secs, 5 | 15 | 30)).unwrap_or(15);
     ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| {
         stream(socket, s.manager, s.narrator, Duration::from_secs(interval), query.language)
     })
