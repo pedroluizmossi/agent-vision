@@ -257,6 +257,10 @@ struct UserFields {
     chat: bool,
     #[serde(default)]
     meta: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    queue: Vec<crate::model::QueuedMessage>,
 }
 
 /// Quanto o feed `task_changes` guarda: linhas de até 7 dias...
@@ -732,6 +736,8 @@ impl Store {
             task.labels = user.labels;
             task.spec.chat = user.chat;
             task.meta = user.meta;
+            task.title = user.title;
+            task.queue = user.queue;
         }
         upsert_task(&tx, task)?;
         tx.commit()?;

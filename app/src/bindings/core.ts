@@ -131,6 +131,23 @@ id: string, from: NodeRef | null, from_name: string | null, to: NodeRef | null, 
 handback: boolean, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
 
 /**
+ * Arquivo anexado a uma mensagem, guardado na pasta de anexos do daemon.
+ */
+export type Attachment = { 
+/**
+ * Nome do arquivo na pasta de anexos da tarefa (`GET /api/tasks/{id}/attachments/{name}`).
+ */
+name: string, 
+/**
+ * Caminho absoluto, o que a CLI recebe.
+ */
+path: string, 
+/**
+ * Tipo do conteúdo (`image/png`...).
+ */
+mime: string, };
+
+/**
  * Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
  * A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
  */
@@ -168,7 +185,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" };
 
 /**
  * Uma candidata comparada com a biblioteca.
@@ -416,7 +433,11 @@ export type EstimateBasis = "preset" | "model" | "agent";
 /**
  * Evento normalizado, independente da CLI que o produziu.
  */
-export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "user_message", text: string, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "user_message", text: string, 
+/**
+ * Arquivos anexados à mensagem (imagens), guardados pelo daemon.
+ */
+attachments?: Array<Attachment>, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -429,7 +450,7 @@ tokens?: TokenUsage | null,
 /**
  * Modelo que respondeu no turno, quando a CLI informa só no fim (Oh My Pi).
  */
-model?: string | null, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, };
+model?: string | null, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "partial", thinking: boolean, text: string, };
 
 /**
  * Causa provável de uma falha, reconhecida no texto de erro da CLI.
@@ -838,6 +859,11 @@ subtasks: number,
 skipped: number, dry_run: boolean, };
 
 /**
+ * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
+ */
+export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, created_at: string, };
+
+/**
  * Resumo de um repositório GitHub associado a um projeto do av.
  */
 export type RepoStatus = { project_id: string, repo: string, url: string, default_branch: string | null, ci: CiState, 
@@ -1226,7 +1252,16 @@ meta?: { [key in string]: string },
  * tarefa em vez de criar outra. Única entre as tarefas; reenvio, repetição, revisão e subtarefas
  * não copiam.
  */
-client_ref?: string | null, agent: AgentKind, prompt: string, cwd: string, 
+client_ref?: string | null, 
+/**
+ * Nome dado pelo usuário (no lugar da primeira linha do pedido). Campo do usuário.
+ */
+title?: string, 
+/**
+ * Mensagens do usuário esperando o turno atual acabar; saem uma por turno, na ordem. Campo do
+ * usuário: só [`crate::Store::update_task`] grava.
+ */
+queue?: Array<QueuedMessage>, agent: AgentKind, prompt: string, cwd: string, 
 /**
  * Função atribuída ao agent (ex.: "revisor", "implementador").
  */
@@ -1388,7 +1423,11 @@ consumed_p50: number | null, consumed_p90: number | null, duration_p50_s: number
  */
 success_rate: number | null, };
 
-export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type": "status", status: TaskStatus, } | { "type": "user_message", text: string, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type": "status", status: TaskStatus, } | { "type": "user_message", text: string, 
+/**
+ * Arquivos anexados à mensagem (imagens), guardados pelo daemon.
+ */
+attachments?: Array<Attachment>, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1401,7 +1440,20 @@ tokens?: TokenUsage | null,
 /**
  * Modelo que respondeu no turno, quando a CLI informa só no fim (Oh My Pi).
  */
-model?: string | null, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, });
+model?: string | null, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "partial", thinking: boolean, text: string, });
+
+/**
+ * Resposta parcial de uma tarefa, publicada enquanto o agent escreve ([`EventKind::Partial`]).
+ */
+export type TaskPartial = { task_id: string, 
+/**
+ * Último `seq` gravado quando o pedaço saiu: um evento gravado depois dele substitui o pedaço.
+ */
+seq: number, thinking: boolean, 
+/**
+ * Texto acumulado do bloco atual (não só o que chegou agora).
+ */
+text: string, };
 
 /**
  * Prévia de um envio (`POST /api/tasks/preview`): o que o agent recebe, sem criar a tarefa.

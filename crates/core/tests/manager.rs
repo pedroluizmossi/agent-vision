@@ -197,7 +197,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     let events = mgr.events(task.id, None).unwrap();
     assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
     let second: Vec<_> = events.iter().filter(|e| e.seq > first_turn).map(|e| &e.kind).collect();
-    assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into() });
+    assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into(), attachments: vec![] });
     assert!(second.iter().any(
         |k| matches!(k, EventKind::Message { text } if text.contains("--resume sess-1"))
     ));
@@ -1270,7 +1270,7 @@ async fn pai_que_pediu_aviso_e_acordado_quando_todas_as_subtarefas_terminam() {
         .unwrap()
         .into_iter()
         .filter_map(|e| match e.kind {
-            EventKind::UserMessage { text } if text.contains("Aviso do agent-vision") => Some(text),
+            EventKind::UserMessage { text, .. } if text.contains("Aviso do agent-vision") => Some(text),
             _ => None,
         })
         .collect();
@@ -3450,4 +3450,111 @@ fn bundle_nao_liga_servidor_antigo_nem_skill_nova_e_nao_apaga_lista_do_projeto()
     assert_eq!(project.connections, vec!["docs".to_owned()], "lista vazia no arquivo não apaga a daqui");
     assert!(project.skills.is_empty());
     assert_eq!(report.warnings.iter().filter(|w| w.contains("revisar")).count(), 2, "{:?}", report.warnings);
+}
+
+/// CLI falsa que responde ecoando o prompt e os argumentos; o turno demora `pausa` segundos.
+fn eco_lento(pausa: &str) -> PathBuf {
+    fake_claude(&format!(
+        r#"read prompt
+echo '{{"type":"system","subtype":"init","session_id":"sess-1"}}'
+sleep {pausa}
+echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"args: $*\"}}]}}}}"
+echo "{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\"}}""#
+    ))
+}
+
+#[tokio::test]
+async fn mensagem_na_fila_sai_quando_o_turno_conclui() {
+    let mgr = manager(eco_lento("0.5"));
+    let task = mgr.submit(spec()).unwrap();
+    // Rodando: a mensagem espera na fila em vez de ser recusada.
+    let queued = mgr.queue_message(task.id, "segunda".into(), vec![]).unwrap();
+    assert_eq!(queued.queue.len(), 1);
+    let outra = mgr.queue_message(task.id, "descartada".into(), vec![]).unwrap();
+    let descartada = outra.queue[1].id;
+    assert_eq!(mgr.unqueue_message(task.id, descartada).unwrap().queue.len(), 1);
+    assert!(mgr.unqueue_message(task.id, descartada).is_err());
+
+    // O primeiro turno acaba, a fila manda a segunda mensagem e esvazia.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        let t = mgr.get_task(task.id).unwrap();
+        if t.turns == 2 && t.status.is_terminal() {
+            assert!(t.queue.is_empty());
+            assert_eq!(t.summary.as_deref(), Some("ok: segunda"));
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "a fila não andou");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    // Parada e sem fila, a mensagem vai na hora.
+    let now = mgr.queue_message(task.id, "terceira".into(), vec![]).unwrap();
+    assert!(now.queue.is_empty() && now.turns == 3);
+    wait_terminal(&mgr, task.id).await;
+}
+
+#[tokio::test]
+async fn turno_com_falha_segura_a_fila() {
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
+sleep 0.5
+exit 3"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    mgr.queue_message(task.id, "depois".into(), vec![]).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Failed);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let t = mgr.get_task(task.id).unwrap();
+    assert_eq!((t.turns, t.queue.len()), (1, 1));
+}
+
+#[tokio::test]
+async fn mensagem_com_anexo_autonomia_e_modelo() {
+    let mgr = manager(eco_lento("0"));
+    let dir = tempfile::tempdir().unwrap();
+    mgr.set_attachments_dir(dir.path().to_path_buf());
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+
+    // Só imagem, e o nome do arquivo é do daemon.
+    assert!(mgr.save_attachment(task.id, "text/plain", b"oi").is_err());
+    let png = mgr.save_attachment(task.id, "image/png", b"\x89PNG").unwrap();
+    assert!(png.path.starts_with(&dir.path().display().to_string()) && png.name.ends_with(".png"));
+    assert!(mgr.resolve_attachments(task.id, &["../../etc/passwd".into()]).is_err());
+    let resolved = mgr.resolve_attachments(task.id, std::slice::from_ref(&png.name)).unwrap();
+
+    let options = av_core::MessageOptions {
+        attachments: resolved,
+        autonomy: Some(av_core::Autonomy::Full),
+        model: Some("opus".into()),
+    };
+    let sent = mgr.send_message_with(task.id, "veja".into(), options).unwrap();
+    assert_eq!((sent.spec.autonomy, sent.spec.model.as_deref()), (av_core::Autonomy::Full, Some("opus")));
+    wait_terminal(&mgr, task.id).await;
+    let events = mgr.events(task.id, None).unwrap();
+    assert!(events.iter().any(|e| matches!(&e.kind, EventKind::UserMessage { attachments, .. } if attachments.len() == 1)));
+    // A CLI recebeu a autonomia, o modelo e a pasta do anexo.
+    assert!(events.iter().any(|e| matches!(&e.kind, EventKind::Message { text }
+        if text.contains("--dangerously-skip-permissions") && text.contains("--model opus") && text.contains("--add-dir"))));
+
+    // Apagar a tarefa apaga os anexos.
+    let attachments = mgr.attachments_dir(task.id);
+    assert!(attachments.exists());
+    mgr.delete_task(task.id).unwrap();
+    assert!(!attachments.exists());
+}
+
+#[tokio::test]
+async fn nome_da_tarefa_e_campo_do_usuario() {
+    let mgr = manager(eco_lento("0.3"));
+    let task = mgr.submit(spec()).unwrap();
+    assert_eq!(mgr.rename_task(task.id, Some("  Conversa sobre testes ".into())).unwrap().title.as_deref(), Some("Conversa sobre testes"));
+    // O fim do turno (gravado pelo `Runner`) mantém o nome.
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.title.as_deref(), Some("Conversa sobre testes"));
+    assert!(mgr.rename_task(task.id, Some("x".repeat(200))).is_err());
+    assert_eq!(mgr.rename_task(task.id, Some(" ".into())).unwrap().title, None);
 }

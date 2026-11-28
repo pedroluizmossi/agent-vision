@@ -76,8 +76,11 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
     let mut last_speaker = "";
     for event in events {
         match &event.kind {
-            EventKind::UserMessage { text } => {
+            EventKind::UserMessage { text, attachments } => {
                 let _ = writeln!(out, "## Você\n\n{}\n", text.trim());
+                for a in attachments {
+                    let _ = writeln!(out, "- anexo: `{}`\n", a.name);
+                }
                 last_speaker = "user";
             }
             EventKind::Message { text } => {

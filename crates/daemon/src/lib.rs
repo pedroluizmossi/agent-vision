@@ -2262,6 +2262,79 @@ JSON
         Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap()
     }
 
+    /// Manda bytes crus (o corpo de um anexo) com o `Content-Type` dado.
+    async fn call_bytes(app: &Router, uri: &str, mime: &str, body: &'static [u8], token: &str) -> (StatusCode, Vec<u8>, Option<String>) {
+        use tower::ServiceExt;
+        let req = axum::http::Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(header::HOST, "127.0.0.1:7317")
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        let status = resp.status();
+        let kind = resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
+        (status, axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap().to_vec(), kind)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn anexos_e_fila_da_conversa_pela_api() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager_with_fake_claude(dir.path());
+        manager.set_attachments_dir(dir.path().join("anexos"));
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec: av_core::TaskSpec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit"
+        }))
+        .unwrap();
+        let task = manager.submit(spec).unwrap();
+        let uri = format!("/api/tasks/{}/attachments", task.id);
+
+        // Só imagem; o nome vem do daemon e o arquivo volta pelo GET.
+        let (status, _, _) = call_bytes(&app, &uri, "text/plain", b"oi", TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, body, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG", TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let attachment: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let name = attachment["name"].as_str().unwrap().to_owned();
+        let (status, bytes, kind) = {
+            use tower::ServiceExt;
+            let req = axum::http::Request::builder()
+                .uri(format!("{uri}/{name}"))
+                .header(header::HOST, "127.0.0.1:7317")
+                .header(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            let kind = resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
+            (resp.status(), axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap(), kind)
+        };
+        assert_eq!((status, &bytes[..], kind.as_deref()), (StatusCode::OK, &b"\x89PNG"[..], Some("image/png")));
+        let (status, _) = call(&app, Method::GET, &format!("{uri}/..%2F..%2Fetc%2Fpasswd"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Anexo de fora da tarefa não passa; fila com autonomia é recusada.
+        let messages = format!("/api/tasks/{}/messages", task.id);
+        let (status, _) = call(&app, Method::POST, &messages, Some(json!({ "text": "x", "attachments": ["/etc/passwd"] }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = call(&app, Method::POST, &messages, Some(json!({ "text": "x", "queue": true, "autonomy": "full" }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Token com escopo de tarefas não guarda anexo (grava arquivo no daemon), mas mexe na fila.
+        let (_, token) = scoped_token(&app, &["tasks:write"]).await;
+        let (status, _, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG", &token).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = call_with(&app, Method::DELETE, &format!("/api/tasks/{}/queue/{}", task.id, Uuid::new_v4()), None, Some(&token)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Nome da tarefa pelo `annotate`.
+        let (status, body) = call(&app, Method::POST, &format!("/api/tasks/{}/annotate", task.id), Some(json!({ "title": "Meu chat" }))).await;
+        assert_eq!((status, body["title"].as_str()), (StatusCode::OK, Some("Meu chat")));
+    }
+
     #[tokio::test]
     async fn so_o_token_mestre_escolhe_conexoes_e_skills_de_tarefa_projeto_e_preset() {
         let dir = tempfile::tempdir().unwrap();

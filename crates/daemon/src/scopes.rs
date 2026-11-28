@@ -71,6 +71,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/tasks/preview", "tasks:write"),
     ("POST", "/api/tasks/cancel-all", "tasks:write"),
     ("POST", "/api/tasks/{id}/messages", "tasks:write"),
+    ("DELETE", "/api/tasks/{id}/queue/{item}", "tasks:write"),
     ("POST", "/api/tasks/{id}/cancel", "tasks:write"),
     ("POST", "/api/tasks/{id}/retry", "tasks:write"),
     ("POST", "/api/tasks/{id}/start-now", "tasks:write"),

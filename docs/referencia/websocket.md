@@ -34,8 +34,9 @@ manda a lista das tarefas que acompanha:
 { "kind": "watch", "tasks": ["<id>", "<id>"] }
 ```
 
-A partir daí o daemon só manda os `task_event` dessas tarefas (lista vazia: nenhum). As outras
-mensagens continuam chegando todas. Cada `watch` substitui a lista inteira. O daemon responde com o
+A partir daí o daemon só manda os `task_event` e os `task_partial` dessas tarefas (lista vazia:
+nenhum). As outras mensagens continuam chegando todas. Um cliente que não manda `watch` recebe tudo,
+menos os `task_partial`. Cada `watch` substitui a lista inteira. O daemon responde com o
 último `seq` gravado das tarefas que entraram na lista:
 
 ```json
@@ -57,6 +58,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | ------ | ------ | ------ |
 | `task_updated` | a `Task` inteira | A tarefa mudou (status, custo, anotações, chat virou tarefa...). |
 | `task_event` | um `TaskEvent` | Um evento novo no log de uma tarefa (ver [abaixo](#task_event)). |
+| `task_partial` | `{task_id, seq, thinking, text}` | Resposta sendo gerada (ver [abaixo](#task_partial)). Não fica gravada. |
 | `task_deleted` | o id da tarefa | A tarefa foi apagada. |
 | `projects_changed` | (nenhum) | Projetos cadastrados, editados, pausados ou removidos. |
 | `presets_changed` | (nenhum) | Presets criados, editados ou apagados. |
@@ -81,7 +83,7 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `type` | Campos | O que é |
 | ------ | ------ | ------- |
 | `status` | `status` | Mudança de status da tarefa. |
-| `user_message` | `text` | Instrução enviada ao agent: a inicial ou uma continuação. |
+| `user_message` | `text`, `attachments?` | Instrução enviada ao agent: a inicial ou uma continuação. `attachments` lista as imagens anexadas `{name, path, mime}`. |
 | `session_started` | `session_id`, `model?` | A CLI abriu (ou retomou) a sessão. |
 | `message` | `text` | Texto do agent. |
 | `thinking` | `text` | Raciocínio. |
@@ -95,6 +97,15 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 Os limites do plano (`rate_limit`) não entram no log: chegam como `limits_updated`.
 
 O mesmo formato volta em `GET /api/tasks/{id}/events`.
+
+### `task_partial`
+
+Enquanto o agent escreve, o daemon publica o texto do bloco atual (resposta ou raciocínio, com
+`thinking`), **acumulado**, não só o pedaço novo: perder um não estraga o próximo. `seq` é o último
+evento gravado quando o pedaço saiu; o primeiro `task_event` com `seq` maior (a mensagem completa, uma
+ferramenta, o fim do turno) o substitui. Num lote de linhas da CLI só sai o último pedaço. Vêm do Claude
+Code (`--include-partial-messages`) e do Oh My Pi (`message_update`); o Codex não manda a resposta aos
+pedaços. Os de subagentes do Claude Code ficam de fora.
 
 ### `resync`
 

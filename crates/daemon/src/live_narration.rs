@@ -298,7 +298,7 @@ fn short_text(text: &str, max: usize) -> String {
 impl Evidence {
     fn from_event(event: TaskEvent) -> Option<Self> {
         let (kind, text) = match &event.kind {
-            EventKind::UserMessage { text } => (Source::User, text.as_str()),
+            EventKind::UserMessage { text, .. } => (Source::User, text.as_str()),
             EventKind::Message { text } => (Source::Agent, text.as_str()),
             EventKind::ToolResult { output, is_error, .. } => {
                 (if *is_error { Source::ToolError } else { Source::ToolOk }, output.as_str())

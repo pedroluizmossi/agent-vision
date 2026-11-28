@@ -127,6 +127,7 @@ impl Manager {
             if !self.inner.store.delete_task(task.id)? && task.id == id {
                 return Err(ManagerError::NotFound(id));
             }
+            self.drop_attachments(task.id);
             self.publish(BusMessage::TaskDeleted(task.id));
         }
         Ok(())
