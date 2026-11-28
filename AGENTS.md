@@ -131,8 +131,9 @@ não pode ser quebrado.
   `--extension` + `AV_MCP_URL` no Oh My Pi, que não aceita servidor MCP por execução.
 - `editor.rs`: "Abrir no editor" (`AV_EDITOR` em `Config.editor`); só abre pastas de tarefas e projetos
   que o daemon conhece, nunca um caminho vindo do cliente.
-- `webhook.rs`: webhook de fim de tarefa. `serve` chama `webhook::spawn`, que segue o barramento e,
-  na transição para um estado final, faz o POST (reqwest). Configuração na tabela `settings`
+- `webhook.rs`: webhook de fim de tarefa. `serve` chama `webhook::spawn`, que segue o feed de mudanças
+  (`Manager::changes`) com um cursor em `settings` (`webhook_cursor`; o barramento só o acorda) e, na
+  transição para um estado final, faz o POST (reqwest), com até 3 tentativas em falha de rede ou 5xx. Configuração na tabela `settings`
   (`Manager::load_setting`/`save_setting`, chave `webhook`); o core continua sem rede. A configuração
   filtra por `projects` e `labels`.
 - `code_index.rs`: integração com o code-index (outro projeto, servidor próprio). Login do
@@ -332,7 +333,7 @@ Um agent novo passa por todas as camadas:
   - `services(id, project_id, name NOCASE, data)`: configurações da janela Serviços (`ServiceConfig` em
     JSON), nome único por projeto; `delete_project` apaga as do projeto.
   - `settings(key, data)`: configurações do daemon em JSON (`integrations`: GitHub e Azure DevOps;
-    `webhook`; `code_index`).
+    `webhook` e `webhook_cursor`; `code_index`).
   - `api_tokens(id, name, hash UNIQUE, scopes, created_at, last_used_at)`: tokens com escopo da API, só o
     hash (SHA-256) do valor; fachada em `manager/api_tokens.rs`.
   - `session_files(agent, id, ...)`, `session_usage(agent, id, hour, model, ...)` e

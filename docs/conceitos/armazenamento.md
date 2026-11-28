@@ -92,6 +92,7 @@ Chaves conhecidas de `settings`:
 | ----- | -------- |
 | `integrations` | Configuração do GitHub e do Azure DevOps. |
 | `webhook` | O webhook de fim de tarefa. |
+| `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
 | `code_index` | A integração com o code-index. |
 | `claude_accounts` | As contas do Claude Code e os apelidos. |
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |

@@ -30,6 +30,15 @@ Em **Configurações → Notificações → Webhook**:
 O aviso sai só na transição para um estado final. Uma atualização de uma tarefa que já tinha terminado
 (uma anotação, por exemplo) não avisa de novo.
 
+O daemon decide o que avisar pelo [feed de mudanças](../../conceitos/armazenamento.md#feed-de-mudanças),
+com um cursor guardado no banco (tabela `settings`, chave `webhook_cursor`). Assim:
+
+- O que terminou com o daemon parado (ou enquanto ele estava ocupado) é avisado quando ele volta.
+- Na primeira vez, o cursor começa no fim: o histórico não é reenviado. Com o webhook desligado o
+  cursor anda do mesmo jeito, então ligar depois não despeja o passado.
+- Uma mudança com mais de 24 horas é descartada (o daemon ficou parado muito tempo).
+- Cada mudança é avisada uma vez, na ordem em que aconteceu.
+
 | Evento      | Quando                                                     |
 | ----------- | ---------------------------------------------------------- |
 | `completed` | concluiu                                                   |
@@ -81,8 +90,10 @@ Tarefa do <agent> <concluiu|falhou|foi cancelada|terminou e aguarda revisão>: <
 }
 ```
 
-O POST tem 10 s de limite. Uma falha (erro de rede ou resposta fora de 2xx) só fica no log do daemon; não
-há nova tentativa.
+O POST tem 10 s de limite. Em erro de rede (inclusive o limite estourado) ou resposta `5xx`, o daemon
+tenta de novo até 3 vezes no total, esperando 2 s e depois 8 s. Outra resposta fora de `2xx` (um `404`,
+por exemplo) não se repete. Um aviso segura os seguintes por no máximo um minuto; depois disso, ou na
+última falha, ele fica só no log do daemon.
 
 ## API
 
