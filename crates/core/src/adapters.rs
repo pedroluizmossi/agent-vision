@@ -729,6 +729,7 @@ mod tests {
             chat: false,
             code_index: false,
             mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
             account: None,
         }
     }

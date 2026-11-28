@@ -131,8 +131,10 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 
 ## Plugins
 
-Sem preferências do app: a lista dos plugins da pasta do daemon, com o estado de cada um, a aprovação das
-permissões ao ligar, o formulário de configurações de cada plugin e os logs. Ver [Plugins](../guias/plugins.md).
+Sem preferências do app: o estado do sandbox dos plugins, a lista dos plugins da pasta do daemon, com o
+estado de cada um e o de execução (rodando, bloqueado ou caiu, com o motivo), a aprovação das permissões ao
+ligar, o formulário de configurações de cada plugin e os logs (relidos enquanto abertos). Ver
+[Plugins](../guias/plugins.md).
 
 ## Manutenção
 
@@ -146,7 +148,8 @@ subiu (ver [Ambiente](ambiente.md)).
 
 - **Daemon**: estado, endereço, versão, processo (executável e PID), início, tarefas ativas, memória e
   CPU, tamanho do banco, clientes conectados, atualizações perdidas, caminho do banco, das worktrees e
-  dos plugins.
+  dos plugins, o sandbox dos plugins (ferramenta e versão, ou o motivo de estar indisponível) e o
+  bubblewrap pedido em `AV_BWRAP_BIN`.
 - **Orquestração entre agents**: servidor MCP, níveis de subtarefas, subtarefas simultâneas, teto de
   custo por árvore, teto de gasto diário (com o gasto das últimas 24 h), editor do **Abrir no editor**,
   limpeza automática (`AV_PRUNE_DAYS`), espera antes de uma tentativa automática, tarefas ao mesmo tempo

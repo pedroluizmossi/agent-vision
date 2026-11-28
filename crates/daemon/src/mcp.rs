@@ -10,7 +10,11 @@
 //!   o prefixo `<nome>__`. O token de cada um sai de uma variável de ambiente do daemon e também nunca
 //!   chega à CLI.
 //!
-//! O Oh My Pi não recebe as duas últimas: a extensão dele só conhece a tabela `TOOLS`.
+//! - as dos plugins que o preset lista (`TaskSpec::plugin_tools`, `Manager::uses_plugin_tools`), com o
+//!   prefixo `<id do plugin>__`, se o plugin está ligado, aprovado e tem `contributes.tools` (o
+//!   hospedeiro o sobe sob demanda).
+//!
+//! O Oh My Pi não recebe as três últimas: a extensão dele só conhece a tabela `TOOLS`.
 //!
 //! A checagem vale também na chamada: `tools/call` só atende nome que está no catálogo da tarefa, então
 //! uma tarefa que só lê não delega nem sabendo o nome da ferramenta. Toda requisição é um POST com uma
@@ -26,7 +30,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, ToolSource, Toolbox, text_result};
+use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, PluginTools, ToolSource, Toolbox, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -50,6 +54,7 @@ async fn sources(s: &AppState, id: Uuid) -> (Vec<Box<dyn ToolSource>>, bool) {
     {
         sources.push(Box::new(CodeIndexSource { service: s.code_index.clone(), target }));
     }
+    let plugin_tools = Manager::uses_plugin_tools(&task);
     if Manager::uses_mcp_servers(&task) {
         for server in task.spec.mcp_servers {
             let name = server.name.clone();
@@ -57,6 +62,11 @@ async fn sources(s: &AppState, id: Uuid) -> (Vec<Box<dyn ToolSource>>, bool) {
                 Some(source) => sources.push(Box::new(source)),
                 None => tracing::warn!(task = %id, server = %name, "servidor MCP com URL inválida ignorado"),
             }
+        }
+    }
+    if plugin_tools {
+        for id in task.spec.plugin_tools {
+            sources.push(Box::new(PluginTools { hosts: s.plugin_hosts.clone(), id }));
         }
     }
     (sources, delegate)
@@ -171,6 +181,7 @@ mod tests {
                 max_cost_usd: None,
                 code_index: false,
                 mcp_servers: vec![server("fora", &down), server("docs", &url)],
+                plugin_tools: Vec::new(),
             })
             .unwrap();
         let task = manager

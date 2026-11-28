@@ -73,7 +73,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | `AV_AZ_BIN` | `az` no PATH | Integração com o Azure DevOps. | sim (Ferramentas das integrações) |
 | `AV_GITHUB_STATUS_SECS` | `180` | Validade do cache remoto do estado do GitHub, em segundos (`limits.github_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)**) |
 | `AV_EDITOR` | `code` | Programa e argumentos do **Abrir no editor** (ex.: `zed`, `code -n`, `idea`). | sim |
-| `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins). Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, na primeira vez que precisa; instalar depois pede reiniciar. | não (ainda: o estado do sandbox vai para a seção Plugins) |
+| `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins). Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, ao subir; instalar depois pede reiniciar (`bwrap_bin` e `plugin_sandbox` de `GET /api/system`). | sim (e o estado do sandbox também na seção **Plugins**) |
 
 ### Passada pelo daemon aos agents
 
@@ -81,12 +81,22 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | -------- | --------- |
 | `AV_MCP_URL` | Não é lida pelo daemon: ele a define no ambiente do Oh My Pi com o endpoint MCP da tarefa, e a extensão de orquestração (`omp_extension.ts`) repassa as chamadas para lá. Ver [MCP](mcp.md). |
 
+### Passada pelo daemon aos plugins
+
+O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HOME` (a pasta `data` dele),
+`TMPDIR` e estas (ver [Plugins: manifesto e protocolo](plugins.md#o-processo)).
+
+| Variável | Descrição |
+| -------- | --------- |
+| `AV_PLUGIN_ID` | O `id` do plugin. |
+| `AV_PLUGIN_API` | A versão do protocolo entre daemon e plugin (`1`). |
+
 ### Só de teste
 
 | Variável | Descrição |
 | -------- | --------- |
 | `AV_REAL_PROJECT` | Usada só num teste do core (`service_profiles/java.rs`) que confere a detecção de serviços num projeto real, só lendo: `AV_REAL_PROJECT=/caminho cargo test -p av-core ...`. Sem ela, o teste não faz nada. |
-| `AV_REQUIRE_SANDBOX` | Lida só nos testes do sandbox (`cargo test -p av-daemon sandbox`, ver [Desenvolvimento](../contribuir/desenvolvimento.md)). Com `1`, um sandbox indisponível faz os testes falharem em vez de pular; o CI usa. |
+| `AV_REQUIRE_SANDBOX` | Lida só nos testes do sandbox e do hospedeiro de plugins (`cargo test -p av-daemon sandbox`, `cargo test -p av-daemon plugins`, ver [Desenvolvimento](../contribuir/desenvolvimento.md)). Com `1`, um sandbox indisponível (ou o plugin de exemplo não compilado) faz os testes falharem em vez de pular; o CI usa. |
 
 ## Outras variáveis
 
@@ -105,7 +115,7 @@ No Linux, o app desktop também define `__NV_DISABLE_EXPLICIT_SYNC=1` (driver NV
 ## O que aparece na aba Sistema
 
 Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
-`AV_MCP_URL`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon, e por enquanto `AV_BWRAP_BIN`). As CLIs de agents aparecem pelo
+`AV_MCP_URL`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
 caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
 (`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
 ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver

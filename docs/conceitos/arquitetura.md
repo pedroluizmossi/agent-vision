@@ -61,6 +61,7 @@ flowchart LR
         ws["WebSocket /api/ws"]
         mcp["MCP /mcp/{id da tarefa}"]
         pty["PTY<br/>terminais e serviços"]
+        host["hospedeiro de plugins"]
         mgr["Manager (av-core)"]
         bus(("barramento"))
     end
@@ -70,6 +71,7 @@ flowchart LR
     tui["TUI do agent ou shell"]
     svc["serviços do projeto"]
     hist["histórico local das CLIs<br/>(somente leitura)"]
+    plugin["plugins<br/>(no sandbox)"]
     ext["gh / az / code-index / webhook"]
 
     cli -- HTTP --> api
@@ -87,6 +89,10 @@ flowchart LR
     pty --> svc
     app -- "WebSocket do terminal" --> pty
     mgr -. lê .-> hist
+    host -- "JSON-RPC no stdin/stdout" --> plugin
+    host -- "api (Caller::Plugin)" --> api
+    host -- "feed de mudanças" --> mgr
+    mcp -- "ferramentas do plugin" --> host
     daemon -.-> ext
 ```
 
@@ -107,6 +113,13 @@ flowchart LR
   delegam subtarefas, esperam e leem o resultado; ver [Orquestração](../guias/orquestracao.md) e a
   [referência MCP](../referencia/mcp.md). O Oh My Pi, que não aceita servidor MCP por execução, recebe
   as mesmas ferramentas por uma extensão.
+- **Plugins:** o hospedeiro (`crates/daemon/src/plugins/host.rs`) abre cada plugin ligado e aprovado,
+  sempre dentro do sandbox, e conversa com ele por JSON-RPC na entrada e na saída padrão. O plugin chama a
+  API pelo mesmo canal (`api`): o hospedeiro repassa o pedido ao roteador do daemon, dentro do processo, com
+  a identidade do plugin, e a mesma tabela de escopos dos tokens decide o que ele alcança. Na outra
+  direção, o hospedeiro entrega o feed de mudanças (`changes`, com cursor por plugin) e repassa as
+  ferramentas do plugin às tarefas cujo preset o lista. Ver [Plugins](../guias/plugins.md) e
+  [Plugins: manifesto e protocolo](../referencia/plugins.md).
 - **Histórico das CLIs:** o daemon lê as sessões locais do Claude Code, do Codex e do Oh My Pi,
   somente leitura e só dentro dos projetos cadastrados.
 - **Saída para fora:** só o daemon sai da máquina, e só pelo que você configurou: as CLIs `gh` e `az`
@@ -115,7 +128,7 @@ flowchart LR
 
 ## O daemon é o dono dos processos
 
-Tarefas, terminais e serviços rodam no daemon. A CLI `av` e o app são só clientes: fechar a CLI ou a
+Tarefas, terminais, serviços e plugins rodam no daemon. A CLI `av` e o app são só clientes: fechar a CLI ou a
 janela não encerra os agents. A exceção é o daemon embutido do app desktop, que termina junto com
 ele (o app pergunta antes de fechar se ainda houver tarefas ou serviços nele). As formas de subir o
 daemon estão em [Daemon e app](../comecar/daemon-e-app.md); a decisão está no

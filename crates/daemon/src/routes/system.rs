@@ -72,6 +72,14 @@ async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
 
 /// Como este daemon está rodando: processo, armazenamento e orquestração. Só leitura.
 async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
+    // O teste real do sandbox roda uma vez (o hospedeiro já o faz ao subir); depois é só o resultado.
+    let sandbox = match tokio::task::spawn_blocking(s.plugin_hosts.availability_fn()).await {
+        Ok(crate::sandbox::Availability::Ready { tool, version }) => {
+            json!({ "available": true, "tool": tool.display().to_string(), "version": version })
+        }
+        Ok(crate::sandbox::Availability::Unavailable { reason }) => json!({ "available": false, "reason": reason }),
+        Err(e) => json!({ "available": false, "reason": format!("não deu para conferir o sandbox: {e}") }),
+    };
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "addr": s.system.addr.to_string(),
@@ -95,6 +103,10 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
             .collect::<Vec<_>>(),
         // Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco).
         "plugins_dir": s.plugins.dir().map(|p| p.display().to_string()),
+        // Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados).
+        "plugin_sandbox": sandbox,
+        // O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); vazio: o `bwrap` do PATH.
+        "bwrap_bin": std::env::var("AV_BWRAP_BIN").ok().filter(|v| !v.trim().is_empty()),
         "claude_homes": s.manager.claude_homes(),
         "limits_dir": s.manager.limits_dir().map(|p| p.display().to_string()),
         "spent_last_day": s.manager.spent_last_day().ok(),

@@ -9,8 +9,10 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::tasks::{origin_meta, plugin_task_limits};
 use super::{error, manager_error, respond};
 use crate::AppState;
+use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -69,9 +71,11 @@ struct RunTemplateBody {
 
 async fn run_template(
     State(s): State<AppState>,
+    caller: Option<axum::extract::Extension<Caller>>,
     Path(id): Path<Uuid>,
     body: axum::body::Bytes,
 ) -> Response {
+    let caller = caller.map_or(Caller::Master, |axum::extract::Extension(c)| c);
     // Corpo opcional: vazio roda no projeto do modelo.
     let body = match body.is_empty() {
         true => RunTemplateBody::default(),
@@ -80,7 +84,20 @@ async fn run_template(
             Err(e) => return error(StatusCode::BAD_REQUEST, &format!("corpo inválido: {e}")),
         },
     };
-    match s.manager.run_template(id, body.project_id, &body.vars) {
+    // Plugin: o teto vale para a tarefa que o modelo monta, e ela leva a marca de origem.
+    let options = av_core::SubmitOptions { meta: origin_meta(&caller).into_iter().collect(), client_ref: None };
+    let mut denied = None;
+    let result = s.manager.run_template_with(id, body.project_id, &body.vars, options, |spec| {
+        denied = plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd);
+        match denied {
+            Some(_) => Err(av_core::ManagerError::Invalid("recusado pelo teto do plugin".into())),
+            None => Ok(()),
+        }
+    });
+    if let Some(denied) = denied {
+        return denied;
+    }
+    match result {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
         Err(e) => manager_error(e),
     }

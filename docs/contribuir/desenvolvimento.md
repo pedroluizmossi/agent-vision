@@ -30,11 +30,13 @@ cd app && pnpm install
 `cargo build` na raiz ignora o crate Tauri (`default-members` do `Cargo.toml`), que precisa de
 webkit2gtk. Para o app, use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
 
-Sem o sandbox, os testes dele pulam com um aviso no stderr. Para conferir que eles rodaram de verdade,
-como o CI faz:
+Sem o sandbox, os testes dele e os do hospedeiro de plugins (que rodam o plugin de exemplo,
+`crates/daemon/examples/plugin_exemplo.rs`, compilado pelo próprio `cargo test`) pulam com um aviso no
+stderr. Para conferir que eles rodaram de verdade, como o CI faz:
 
 ```sh
 AV_REQUIRE_SANDBOX=1 cargo test -p av-daemon sandbox
+AV_REQUIRE_SANDBOX=1 cargo test -p av-daemon plugins
 ```
 
 ## Rodar em desenvolvimento

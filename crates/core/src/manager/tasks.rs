@@ -1,5 +1,6 @@
 //! Ciclo de vida das tarefas: envio, reenvio, mensagens, cancelamento e filas.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -93,21 +94,33 @@ impl Manager {
 
     /// Nova tarefa que retoma uma sessão local da CLI (feita fora do daemon): o primeiro turno
     /// já roda com `--resume`/`resume`. Fica na pasta da sessão, sem worktree.
-    pub fn continue_session(&self, mut spec: TaskSpec, session_id: String) -> Result<Task> {
+    pub fn continue_session(&self, spec: TaskSpec, session_id: String) -> Result<Task> {
+        self.continue_session_with(spec, session_id, SubmitOptions::default())
+    }
+
+    /// Como [`Manager::continue_session`], com o `meta` inicial de `options`.
+    pub fn continue_session_with(&self, mut spec: TaskSpec, session_id: String, options: SubmitOptions) -> Result<Task> {
         if session_id.trim().is_empty() {
             return Err(ManagerError::Invalid("sessão sem id".into()));
         }
+        crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
         spec.isolated = false;
-        self.submit_inner(spec, None, None, Some(session_id))
+        self.submit_inner_with(spec, None, None, Some(session_id), SubmitOptions { client_ref: None, ..options })
     }
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
     pub fn retry(&self, id: Uuid) -> Result<Task> {
-        self.retry_inner(id, false)
+        self.retry_inner(id, false, BTreeMap::new())
+    }
+
+    /// Como [`Manager::retry`], acrescentando `extra` ao `meta` copiado da original (o daemon marca ali
+    /// o reenvio pedido por um plugin).
+    pub fn retry_with(&self, id: Uuid, extra: BTreeMap<String, String>) -> Result<Task> {
+        self.retry_inner(id, false, extra)
     }
 
     /// Reenvio automático de uma tarefa que falhou: gasta uma das tentativas que ela tinha.
-    fn retry_inner(&self, id: Uuid, automatic: bool) -> Result<Task> {
+    fn retry_inner(&self, id: Uuid, automatic: bool, extra: BTreeMap<String, String>) -> Result<Task> {
         let mut original = self.get_task(id)?;
         if automatic {
             original.spec.auto_retry = original.spec.auto_retry.saturating_sub(1);
@@ -115,6 +128,8 @@ impl Manager {
         // Se o preset foi apagado, o reenvio usa o que a tarefa copiou dele.
         if original.spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
             original.spec.preset_id = None;
+            // As ferramentas de plugin só valem por um preset.
+            original.spec.plugin_tools.clear();
         }
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
         let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
@@ -123,7 +138,10 @@ impl Manager {
         original.spec.start_at = None;
         original.spec.repeat_daily = false;
         // `meta` acompanha o reenvio, como as etiquetas; o `client_ref` fica só na original.
-        let options = SubmitOptions { meta: original.meta, client_ref: None };
+        let mut meta = original.meta;
+        meta.extend(extra);
+        crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
+        let options = SubmitOptions { meta, client_ref: None };
         self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
@@ -182,6 +200,7 @@ impl Manager {
             chat: false,
             code_index: false,
             mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
@@ -203,7 +222,7 @@ impl Manager {
         let id = task.id;
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
-            if let Err(e) = mgr.retry_inner(id, true) {
+            if let Err(e) = mgr.retry_inner(id, true, BTreeMap::new()) {
                 tracing::warn!(task = %id, "a tentativa automática não começou: {e}");
             }
         });
@@ -347,10 +366,15 @@ impl Manager {
             spec.max_cost_usd = preset.max_cost_usd;
             spec.code_index = preset.code_index;
             spec.mcp_servers = preset.mcp_servers;
+            spec.plugin_tools = preset.plugin_tools;
         } else if spec.mcp_servers.iter().any(|s| s.token_env.is_some()) {
             // Sem preset, quem envia escolheria qual variável do daemon vai para qual servidor.
             return Err(ManagerError::Invalid("o token de um servidor MCP só vale num preset".into()));
+        } else if !spec.plugin_tools.is_empty() {
+            // Quem lista os plugins de uma tarefa é o preset (decisão do usuário), não o envio.
+            return Err(ManagerError::Invalid("as ferramentas de plugin só valem num preset".into()));
         }
+        spec.plugin_tools = crate::model::validate_plugin_tools(&spec.plugin_tools).map_err(ManagerError::Invalid)?;
         spec.mcp_servers = crate::model::validate_mcp_servers(&spec.mcp_servers).map_err(ManagerError::Invalid)?;
         if !spec.criteria.is_empty() {
             let list: Vec<String> = spec.criteria.iter().map(|c| format!("- {c}")).collect();

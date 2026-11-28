@@ -343,21 +343,89 @@ pub(crate) fn reserved_namespace(state: &AppState, namespace: &str) -> bool {
     plain && state.plugins.dir().is_some_and(|dir| dir.join(namespace).join("plugin.toml").is_file())
 }
 
-/// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace, o token
-/// externo fora dos namespaces de plugins, o mestre em todos. As outras regras da chave (formato,
-/// tamanho) ficam com o core.
+/// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace (menos a
+/// marca de origem, [`ORIGIN_KEY`], que é do daemon), o token externo fora dos namespaces de plugins, o
+/// mestre em todos. As outras regras da chave (formato, tamanho) ficam com o core.
 /// Devolve a recusa (403) da primeira chave proibida, se houver.
 fn check_meta_keys<'a>(state: &AppState, caller: &Caller, keys: impl IntoIterator<Item = &'a String>) -> Option<Response> {
+    let origin = origin_meta(caller).map(|(key, _)| key);
     keys.into_iter()
         .find(|key| {
             let namespace = av_core::meta_namespace(key);
             match caller {
                 Caller::Master => false,
-                Caller::Plugin { .. } => caller.meta_namespace() != Some(namespace),
+                Caller::Plugin { .. } => caller.meta_namespace() != Some(namespace) || origin.as_ref() == Some(*key),
                 Caller::External { .. } => reserved_namespace(state, namespace),
             }
         })
         .map(|key| forbidden_meta(key))
+}
+
+/// Sufixo da chave de `meta` que marca a tarefa criada (ou reenviada) por um plugin: `<id>.by = "plugin"`,
+/// no namespace dele. Só o daemon grava essa chave; o plugin não a muda nem apaga.
+pub(crate) const ORIGIN_KEY: &str = "by";
+
+/// A marca de origem que o daemon põe nas tarefas de um plugin.
+pub(crate) fn origin_meta(caller: &Caller) -> Option<(String, String)> {
+    match caller {
+        Caller::Plugin { id, .. } => Some((format!("{id}.{ORIGIN_KEY}"), "plugin".to_owned())),
+        _ => None,
+    }
+}
+
+/// O teto das tarefas que um plugin cria ou continua (decisão 0011): a autonomia não passa da aprovada
+/// (`max_autonomy`) e a pasta fica dentro de um projeto cadastrado. Vale no envio, no reenvio, na
+/// mensagem que continua uma tarefa, no modelo e na sessão continuada. Para as outras identidades,
+/// nada muda. Devolve a recusa (403).
+pub(crate) fn plugin_task_limits(s: &AppState, caller: &Caller, autonomy: av_core::Autonomy, cwd: &str) -> Option<Response> {
+    let Caller::Plugin { id, max_autonomy, .. } = caller else { return None };
+    if autonomy > *max_autonomy {
+        return Some(forbidden(&format!(
+            "o plugin {id} só cria ou continua tarefas com autonomia até {} (pedida: {})",
+            autonomy_name(*max_autonomy),
+            autonomy_name(autonomy)
+        )));
+    }
+    if !inside_project(s, cwd) {
+        return Some(forbidden(&format!("o plugin {id} só cria ou continua tarefas dentro de um projeto cadastrado")));
+    }
+    None
+}
+
+fn autonomy_name(autonomy: av_core::Autonomy) -> &'static str {
+    match autonomy {
+        av_core::Autonomy::ReadOnly => "read_only",
+        av_core::Autonomy::Edit => "edit",
+        av_core::Autonomy::Full => "full",
+    }
+}
+
+/// `cwd` (caminho absoluto, seguido até o fim) fica dentro de um projeto cadastrado?
+fn inside_project(s: &AppState, cwd: &str) -> bool {
+    let path = std::path::Path::new(cwd);
+    let Ok(cwd) = path.canonicalize().map_err(|_| ()).and_then(|p| if path.is_absolute() { Ok(p) } else { Err(()) }) else {
+        return false;
+    };
+    s.manager.projects().is_ok_and(|projects| {
+        projects
+            .iter()
+            .filter_map(|p| std::path::Path::new(&p.path).canonicalize().ok())
+            .any(|root| cwd.starts_with(root))
+    })
+}
+
+fn forbidden(message: &str) -> Response {
+    (StatusCode::FORBIDDEN, Json(json!({ "error": message, "code": "forbidden" }))).into_response()
+}
+
+/// Para as rotas que continuam uma tarefa existente (`/retry`, `/messages`): o teto do plugin vale para
+/// a tarefa como ela está. Tarefa que não existe segue para o handler, que responde 404.
+fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Response> {
+    if !matches!(caller, Caller::Plugin { .. }) {
+        return None;
+    }
+    let task = s.manager.get_task(id).ok()?;
+    plugin_task_limits(s, caller, task.spec.autonomy, &task.spec.cwd)
 }
 
 fn forbidden_meta(key: &str) -> Response {
@@ -396,7 +464,13 @@ async fn create_task(
     if let Some(denied) = check_meta_keys(&s, &caller, meta.keys()) {
         return denied;
     }
-    // Plugin: o teto de autonomia (`max_autonomy`) é aplicado pelo hospedeiro de plugins (fase D2).
+    if let Some(denied) = plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
+        return denied;
+    }
+    let mut meta = meta;
+    if let Some((key, value)) = origin_meta(&caller) {
+        meta.insert(key, value);
+    }
     match s.manager.submit_with(spec, SubmitOptions { meta, client_ref }) {
         Ok((task, true)) => (StatusCode::CREATED, Json(task)).into_response(),
         Ok((task, false)) => (StatusCode::OK, Json(task)).into_response(),
@@ -503,8 +577,13 @@ async fn cancel_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respons
     }
 }
 
-async fn retry_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.retry(id) {
+async fn retry_task(State(s): State<AppState>, caller: Option<Extension<Caller>>, Path(id): Path<Uuid>) -> Response {
+    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+        return denied;
+    }
+    let extra = origin_meta(&caller).into_iter().collect();
+    match s.manager.retry_with(id, extra) {
         Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
         Err(e) => manager_error(e),
     }
@@ -517,9 +596,14 @@ struct MessageBody {
 
 async fn send_message(
     State(s): State<AppState>,
+    caller: Option<Extension<Caller>>,
     Path(id): Path<Uuid>,
     Json(body): Json<MessageBody>,
 ) -> Response {
+    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+        return denied;
+    }
     match s.manager.send_message(id, body.text) {
         Ok(task) => (StatusCode::ACCEPTED, Json(task)).into_response(),
         Err(e) => manager_error(e),
@@ -579,5 +663,99 @@ mod tests {
         assert!(source(Some("github"), Some(",")).is_err());
         let many = (0..=SOURCE_IDS).map(|n| n.to_string()).collect::<Vec<_>>().join(",");
         assert!(source(Some("github"), Some(&many)).is_err());
+    }
+
+    /// Daemon com um projeto cadastrado e uma CLI que nunca roda (as tarefas ficam agendadas).
+    fn daemon(tmp: &std::path::Path) -> (axum::Router, av_core::Manager, std::path::PathBuf) {
+        let projeto = tmp.join("projeto");
+        std::fs::create_dir_all(&projeto).unwrap();
+        std::fs::create_dir_all(tmp.join("fora")).unwrap();
+        let bin = std::env::current_exe().unwrap();
+        let manager = av_core::Manager::with_binaries(
+            av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, bin)].into(),
+        )
+        .unwrap();
+        manager.add_project(projeto.to_str().unwrap(), None).unwrap();
+        (crate::router(manager.clone(), &crate::Config::for_tests()), manager, projeto)
+    }
+
+    #[tokio::test]
+    async fn plugin_tem_teto_de_autonomia_pasta_de_projeto_e_meta_no_namespace() {
+        use crate::plugins::bridge;
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, manager, projeto) = daemon(&tmp.path().canonicalize().unwrap());
+        let caller = Caller::Plugin {
+            id: "fluxo".into(),
+            scopes: vec!["tasks:read".into(), "tasks:write".into()],
+            max_autonomy: av_core::Autonomy::Edit,
+        };
+        let api = |method: &str, path: String, body: serde_json::Value| {
+            let (app, caller) = (app.clone(), caller.clone());
+            let params = json!({ "method": method, "path": path, "body": body });
+            async move { bridge::call(app, caller, params, bridge::Limits::default()).await.unwrap() }
+        };
+        let amanha = (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339();
+        let spec = |autonomy: &str, cwd: &std::path::Path| {
+            json!({ "agent": "claude_code", "prompt": "x", "cwd": cwd, "autonomy": autonomy, "start_at": amanha })
+        };
+        let recusa = |r: &serde_json::Value, trecho: &str| {
+            assert_eq!(r["status"], 403, "{r}");
+            assert_eq!(r["body"]["code"], "forbidden");
+            assert!(r["body"]["error"].as_str().unwrap().contains(trecho), "{r}");
+        };
+
+        // Autonomia acima do teto e pasta fora de projeto: 403.
+        recusa(&api("POST", "/api/tasks".into(), spec("full", &projeto)).await, "autonomia até edit");
+        recusa(&api("POST", "/api/tasks".into(), spec("edit", &tmp.path().join("fora"))).await, "projeto cadastrado");
+        let mut relativa = spec("edit", &projeto);
+        relativa["cwd"] = json!("projeto");
+        recusa(&api("POST", "/api/tasks".into(), relativa).await, "projeto cadastrado");
+        // Meta fora do namespace, ou a marca de origem: 403.
+        for meta in [json!({ "outro.passo": "a" }), json!({ "fluxo.by": "eu" })] {
+            let mut body = spec("edit", &projeto);
+            body["meta"] = meta;
+            recusa(&api("POST", "/api/tasks".into(), body).await, "chave de meta");
+        }
+
+        // Dentro do teto: criada, com a marca de origem no namespace do plugin; a worktree é escolha dele.
+        let mut body = spec("edit", &projeto.join("."));
+        body["meta"] = json!({ "fluxo.passo": "a" });
+        let criada = api("POST", "/api/tasks".into(), body).await;
+        assert_eq!(criada["status"], 201, "{criada}");
+        assert_eq!(criada["body"]["meta"], json!({ "fluxo.by": "plugin", "fluxo.passo": "a" }));
+        let id = criada["body"]["id"].as_str().unwrap().to_owned();
+        for change in [json!({ "set": { "fluxo.by": "x" } }), json!({ "unset": ["fluxo.by"] })] {
+            recusa(&api("PUT", format!("/api/tasks/{id}/meta"), change).await, "chave de meta");
+        }
+        let reenviada = api("POST", format!("/api/tasks/{id}/retry"), json!(null)).await;
+        assert_eq!(reenviada["status"], 201, "{reenviada}");
+        assert_eq!(reenviada["body"]["meta"]["fluxo.by"], "plugin");
+
+        // Tarefa do usuário acima do teto: o plugin não reenvia nem continua.
+        let alta = manager
+            .submit(av_core::TaskSpec {
+                autonomy: av_core::Autonomy::Full,
+                ..serde_json::from_value(spec("full", &projeto)).unwrap()
+            })
+            .unwrap();
+        recusa(&api("POST", format!("/api/tasks/{}/retry", alta.id), json!(null)).await, "autonomia até edit");
+        recusa(&api("POST", format!("/api/tasks/{}/messages", alta.id), json!({ "text": "oi" })).await, "autonomia até edit");
+        // Fora de projeto, também não.
+        let solta = manager.submit(serde_json::from_value(spec("read_only", &tmp.path().join("fora"))).unwrap()).unwrap();
+        recusa(&api("POST", format!("/api/tasks/{}/retry", solta.id), json!(null)).await, "projeto cadastrado");
+
+        // Modelo com autonomia acima do teto: recusado antes de criar a tarefa.
+        let project = manager.projects().unwrap()[0].id;
+        let modelo = manager
+            .save_template(
+                None,
+                serde_json::from_value(json!({ "name": "m", "agent": "claude_code", "prompt": "p", "project_id": project, "autonomy": "full" }))
+                    .unwrap(),
+            )
+            .unwrap();
+        let antes = manager.list_tasks(100, None, &TaskFilter::default()).unwrap().len();
+        recusa(&api("POST", format!("/api/templates/{}/run", modelo.id), json!({})).await, "autonomia até edit");
+        assert_eq!(manager.list_tasks(100, None, &TaskFilter::default()).unwrap().len(), antes);
     }
 }

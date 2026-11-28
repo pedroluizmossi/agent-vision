@@ -92,7 +92,7 @@ daemon para garantir isso.
 | Usuário (app, CLI `av`) | Token mestre | Tudo. |
 | Sistema externo | Token com escopo (`avt_...`) | Só as rotas dos escopos dele e `GET /api/health` (que, sem o mestre, mostra só `ok` e a versão). |
 | Tarefa (a CLI do agent) | Token da tarefa | Só `/mcp/{id daquela tarefa}`. |
-| Plugin (fase futura) | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar. |
+| Plugin | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar, com teto de autonomia nas tarefas (ver [abaixo](#o-que-um-plugin-alcança)). |
 
 - **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava arquivos (terminais,
   arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
@@ -103,8 +103,8 @@ daemon para garantir isso.
   qualquer sandbox. Um token externo é do usuário e segue as regras normais do envio, sem teto próprio de
   autonomia.
 - **`meta`**: um token externo grava em qualquer namespace, menos no de um plugin instalado (o namespace
-  de um plugin é o id dele); um plugin só grava no próprio. O registro de plugins ainda não existe, então
-  hoje nenhum namespace é reservado.
+  de um plugin é o id dele, e vale para todo plugin na pasta, ligado ou não); um plugin só grava no
+  próprio, menos a marca de origem `<id>.by`, que só o daemon grava.
 - **Identidade de plugin dentro do processo**: o `guard` aceita um `Caller::Plugin` que já chega nas
   extensões do pedido, porque extensões não vêm da rede (o servidor HTTP monta cada pedido com as
   extensões vazias, e nenhum cabeçalho vira extensão). Qualquer outra identidade já presente é
@@ -187,7 +187,10 @@ Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-iden
 (`deny default`) no macOS. Todo processo de plugin abre por `sandbox::command`, que recusa quando o
 sandbox não está disponível: **sem a ferramenta, ou se o teste real dela falhar, o plugin fica
 bloqueado**, com o motivo. Não há variável nem opção para desligar. O daemon testa uma vez, na
-primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)).
+primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)); a aba
+**Sistema** e a seção **Plugins** mostram a ferramenta e a versão, ou o motivo. No macOS, os plugins ficam
+bloqueados até o perfil do `sandbox-exec` ser dado como conferido no CI (`MACOS_SANDBOX_VERIFIED` em
+`crates/daemon/src/plugins/host.rs`); não existe o caminho contrário, de rodar sem sandbox.
 
 O que o sandbox garante:
 
@@ -225,6 +228,31 @@ O que ele **não** garante:
   macOS só roda no CI (job `sandbox-macos`); as máquinas de desenvolvimento são Linux.
 - **O que o plugin faz pela API** não passa pelo sandbox: tarefas que ele cria rodam agents fora do
   sandbox, dentro da autonomia aprovada no plugin.
+
+### O que um plugin alcança
+
+O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outras regras
+(`crates/daemon/src/plugins/`; protocolo em [Plugins: manifesto e protocolo](../referencia/plugins.md)):
+
+- **Escopos aprovados, negar por padrão.** O plugin chama a API pelo próprio canal stdio (a ponte repassa
+  ao roteador do daemon com a identidade dele), e só alcança as rotas dos escopos que você aprovou ao
+  ligar. Terminais, arquivos, serviços, configurações, tokens, plugins e sistema ficam de fora para
+  qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+- **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara
+  roda como você, com a autonomia pedida. Por isso o plugin tem um **teto de autonomia**
+  (`max_autonomy`, aprovado junto) que vale no envio, no reenvio, na mensagem que continua uma tarefa, no
+  modelo e na sessão continuada, inclusive para tarefas acima do teto que não são dele; e só cria ou
+  continua tarefas **dentro de projetos cadastrados**. Com `full`, o agent roda sem sandbox nem
+  aprovações: aprovar `full` num plugin é dar a ele o que um agent `full` faz.
+- **Age sobre qualquer tarefa do escopo.** Não há posse: com `tasks:write` ele cancela ou anota qualquer
+  tarefa, com `tasks:delete` apaga qualquer uma. As tarefas que ele cria ou reenvia levam `meta`
+  `<id>.by = "plugin"`, para você saber a origem.
+- **Ferramentas para agents** só chegam às tarefas cujo preset lista o plugin, e o que elas devolvem é
+  conteúdo não confiável (acima).
+- **Mudou o manifesto, para.** Um manifesto que passa a pedir outra coisa (`command`, rede, escopos,
+  autonomia) volta a pedir aprovação, e o processo é encerrado na hora.
+- **Log fora do alcance dele.** O log do plugin fica em `plugin-logs/` ao lado do banco, fora da pasta
+  `data`: ele não apaga nem reescreve o que registrou.
 
 ### Entre agents
 

@@ -21,6 +21,7 @@ pub fn starter() -> Vec<Preset> {
         max_cost_usd: None,
         code_index: false,
         mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
         created_at: now,
         updated_at: now,
     };
@@ -73,6 +74,7 @@ pub fn starter() -> Vec<Preset> {
         max_cost_usd: input.max_cost_usd,
         code_index: true,
         mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
         delegates_to: Vec::new(),
         ..preset(&input.name, &input.description, input.agent, input.autonomy, false, &input.instructions)
     };
@@ -110,5 +112,6 @@ pub fn code_index_assistant() -> PresetInput {
         max_cost_usd: Some(1.0),
         code_index: true,
         mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
     }
 }

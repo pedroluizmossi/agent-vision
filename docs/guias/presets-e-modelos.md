@@ -80,6 +80,14 @@ O que esperar:
 - Uma tarefa enviada pela API sem preset pode levar `mcp_servers`, validados com as mesmas regras, mas sem
   variável de token: só um preset escolhe qual variável do daemon vai para qual servidor.
 
+### Ferramentas de plugins
+
+Um preset também pode listar plugins (`plugin_tools`, uma lista de ids, até 8) cujas ferramentas as tarefas
+dele recebem, como `<id do plugin>__<ferramenta>`. Vale só para plugins ligados com `contributes.tools`; o
+daemon sobe o plugin na primeira chamada. Por enquanto o campo é definido pela API (`POST`/`PUT
+/api/presets`) ou importando presets: o diálogo de presets do app ainda não tem o seletor. Uma tarefa
+enviada sem preset não escolhe plugins. Ver [Plugins](plugins.md#ferramentas-para-os-agents).
+
 ## Modelos de tarefa
 
 Um modelo guarda um envio que se repete (rodar os testes, revisar o último commit): prompt, agent ou

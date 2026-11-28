@@ -1,6 +1,7 @@
-//! Plugins (seção Plugins das Configurações): lista, ligar com aprovação das permissões, desligar,
-//! configuração e logs. Só leitura de manifesto e estado: nada aqui executa um plugin
-//! (ver `crate::plugins`). Rotas só do token mestre, fora da tabela de escopos.
+//! Plugins (seção Plugins das Configurações): lista com o estado de execução, ligar com aprovação das
+//! permissões, desligar, configuração e logs. Ligar, desligar e configurar já pedem ao hospedeiro
+//! (`crate::plugins::host`) para reconciliar: o plugin sobe, para ou recebe `config_changed` logo em
+//! seguida. Rotas só do token mestre, fora da tabela de escopos.
 
 use std::sync::Arc;
 
@@ -13,8 +14,8 @@ use serde_json::{Map, Value, json};
 
 use super::manager_error;
 use crate::AppState;
-use crate::plugins::PluginError;
 use crate::plugins::registry::EnableRequest;
+use crate::plugins::{PluginError, PluginInfo};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -26,15 +27,47 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 /// Roda no pool de bloqueio: a varredura lê o disco e o estado vem do SQLite.
+async fn blocking<T: Send + 'static>(
+    s: &AppState,
+    f: impl FnOnce(&crate::plugins::Registry, &av_core::Manager) -> Result<T, PluginError> + Send + 'static,
+) -> Result<T, Box<Response>> {
+    let (registry, manager) = (Arc::clone(&s.plugins), s.manager.clone());
+    match tokio::task::spawn_blocking(move || f(&registry, &manager)).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(e)) => Err(Box::new(plugin_error(e))),
+        Err(e) => Err(Box::new(super::error(StatusCode::INTERNAL_SERVER_ERROR, &format!("consulta interrompida: {e}")))),
+    }
+}
+
 async fn run<T: serde::Serialize + Send + 'static>(
     s: &AppState,
     f: impl FnOnce(&crate::plugins::Registry, &av_core::Manager) -> Result<T, PluginError> + Send + 'static,
 ) -> Response {
-    let (registry, manager) = (Arc::clone(&s.plugins), s.manager.clone());
-    match tokio::task::spawn_blocking(move || f(&registry, &manager)).await {
-        Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(e)) => plugin_error(e),
-        Err(e) => super::error(StatusCode::INTERNAL_SERVER_ERROR, &format!("consulta interrompida: {e}")),
+    match blocking(s, f).await {
+        Ok(value) => Json(value).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// O estado de execução que o hospedeiro conhece vai junto do que o registro leu do disco.
+fn with_runtime(s: &AppState, mut info: PluginInfo) -> PluginInfo {
+    if let Some(runtime) = s.plugin_hosts.runtime(&info.id) {
+        info.set_runtime(&runtime);
+    }
+    info
+}
+
+/// Muda o estado no registro, reconcilia o hospedeiro e devolve o plugin com o estado de execução.
+async fn change(
+    s: &AppState,
+    f: impl FnOnce(&crate::plugins::Registry, &av_core::Manager) -> Result<PluginInfo, PluginError> + Send + 'static,
+) -> Response {
+    match blocking(s, f).await {
+        Ok(info) => {
+            s.plugin_hosts.sync().await;
+            Json(with_runtime(s, info)).into_response()
+        }
+        Err(response) => *response,
     }
 }
 
@@ -56,15 +89,18 @@ fn plugin_error(e: PluginError) -> Response {
 }
 
 async fn list(State(s): State<AppState>) -> Response {
-    run(&s, |registry, manager| registry.list(manager)).await
+    match blocking(&s, |registry, manager| registry.list(manager)).await {
+        Ok(list) => Json(list.into_iter().map(|info| with_runtime(&s, info)).collect::<Vec<_>>()).into_response(),
+        Err(response) => *response,
+    }
 }
 
 async fn enable(State(s): State<AppState>, Path(id): Path<String>, Json(body): Json<EnableRequest>) -> Response {
-    run(&s, move |registry, manager| registry.enable(manager, &id, body)).await
+    change(&s, move |registry, manager| registry.enable(manager, &id, body)).await
 }
 
 async fn disable(State(s): State<AppState>, Path(id): Path<String>) -> Response {
-    run(&s, move |registry, manager| registry.disable(manager, &id)).await
+    change(&s, move |registry, manager| registry.disable(manager, &id)).await
 }
 
 async fn config(State(s): State<AppState>, Path(id): Path<String>) -> Response {
@@ -72,11 +108,23 @@ async fn config(State(s): State<AppState>, Path(id): Path<String>) -> Response {
 }
 
 async fn save_config(State(s): State<AppState>, Path(id): Path<String>, Json(values): Json<Map<String, Value>>) -> Response {
-    run(&s, move |registry, manager| registry.set_config(manager, &id, values)).await
+    match blocking(&s, move |registry, manager| registry.set_config(manager, &id, values)).await {
+        Ok(config) => {
+            // O plugin rodando recebe `config_changed`.
+            s.plugin_hosts.sync().await;
+            Json(config).into_response()
+        }
+        Err(response) => *response,
+    }
 }
 
+/// As últimas linhas do log do plugin (memória do hospedeiro; vazio se ele nunca rodou).
 async fn logs(State(s): State<AppState>, Path(id): Path<String>) -> Response {
-    run(&s, move |registry, _| registry.logs(&id)).await
+    let check = id.clone();
+    match blocking(&s, move |registry, _| registry.exists(&check)).await {
+        Ok(()) => Json(s.plugin_hosts.logs(&id)).into_response(),
+        Err(response) => *response,
+    }
 }
 
 #[cfg(test)]

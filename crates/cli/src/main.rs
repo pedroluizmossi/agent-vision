@@ -530,6 +530,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 chat: false,
                 code_index: false,
                 mcp_servers: Vec::new(),
+                plugin_tools: Vec::new(),
                 account: None,
             };
             let task = client.submit(&spec).await?;

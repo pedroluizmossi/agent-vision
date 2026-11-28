@@ -163,7 +163,7 @@ export type BacklogLevel = "all" | "requirements" | "features" | "epics";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" };
 
 /**
  * Estado do CI no último commit da branch padrão.
@@ -583,12 +583,16 @@ code_index: boolean,
 /**
  * Servidores MCP HTTP das tarefas do preset (ver [`TaskSpec::mcp_servers`]).
  */
-mcp_servers?: Array<McpServerRef>, created_at: string, updated_at: string, };
+mcp_servers?: Array<McpServerRef>, 
+/**
+ * Plugins (ids) que oferecem ferramentas às tarefas do preset (ver [`TaskSpec::plugin_tools`]).
+ */
+plugin_tools?: Array<string>, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, mcp_servers?: Array<McpServerRef>, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -1027,6 +1031,11 @@ code_index?: boolean,
  */
 mcp_servers?: Array<McpServerRef>, 
 /**
+ * Plugins (ids) cujas ferramentas o daemon repassa à tarefa (`<plugin>__<ferramenta>`). Vem só do
+ * preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
+ */
+plugin_tools?: Array<string>, 
+/**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
@@ -1209,6 +1218,11 @@ code_index?: boolean,
  * Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
  */
 mcp_servers?: Array<McpServerRef>, 
+/**
+ * Plugins (ids) cujas ferramentas o daemon repassa à tarefa (`<plugin>__<ferramenta>`). Vem só do
+ * preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
+ */
+plugin_tools?: Array<string>, 
 /**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.

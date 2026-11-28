@@ -1,12 +1,10 @@
 # Plugins
 
 Um plugin é um programa de terceiros que conversa com o daemon: recebe as mudanças das tarefas, oferece
-ferramentas aos agents e chama a API com as permissões que o usuário aprovou. A decisão de arquitetura está
-em [0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
-
-> **Nesta versão o plugin ainda não é executado.** O daemon lê os manifestos, mostra os plugins em
-> **Configurações → Plugins** e guarda a aprovação e a configuração de cada um. A execução (em sandbox) vem
-> numa versão seguinte; até lá, um plugin ligado fica com o estado de execução "não iniciado".
+ferramentas aos agents e chama a API com as permissões que o usuário aprovou. O daemon o executa **sempre
+dentro de um sandbox** e só enquanto ele estiver ligado. A decisão de arquitetura está em
+[0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md); o manifesto campo a campo e o
+protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
 ## Onde ficam
 
@@ -28,89 +26,8 @@ plugins/
 ```
 
 Links simbólicos e pastas ocultas na pasta dos plugins são ignorados. Para instalar, copie a pasta; para
-remover, apague-a (a configuração guardada no banco fica, e volta se a pasta voltar).
-
-## O manifesto
-
-```toml
-id = "workflow"
-name = "Gerenciador de workflow"
-version = "0.1.0"
-api = 1
-description = "Move as tarefas pelo quadro do Azure DevOps."
-command = ["bin/plugin", "--stdio"]
-
-[contributes]
-events = true
-tools = true
-settings = "settings.schema.json"
-
-[permissions]
-network = false
-scopes = ["tasks:read", "tasks:write", "events:read"]
-max_autonomy = "edit"
-```
-
-A leitura é estrita: um campo que o daemon não conhece invalida o manifesto.
-
-| Campo | Obrigatório | Regra |
-| ----- | ----------- | ----- |
-| `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. |
-| `name` | sim | Até 80 caracteres, sem caracteres de controle. |
-| `version` | sim | Até 32 caracteres entre letras, números, `.`, `+` e `-`. |
-| `api` | sim | Versão do protocolo entre daemon e plugin. Hoje só `1`. |
-| `description` | não | Até 300 caracteres. |
-| `command` | sim | Programa e argumentos (até 32 itens). O programa é um caminho relativo **dentro** da pasta do plugin (sem `..`; seguindo os links simbólicos, continua dentro dela) ou um caminho absoluto, sem `..`, de um arquivo que existe. |
-| `contributes.events` | não | Recebe as mudanças das tarefas. |
-| `contributes.tools` | não | Oferece ferramentas MCP aos agents. |
-| `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta (ver abaixo). |
-| `permissions.network` | não | Rede ligada ou desligada (padrão desligada). Não existe lista de domínios: o sandbox não teria como aplicar. |
-| `permissions.scopes` | não | Escopos da API que o plugin usa (tabela abaixo). Escopo desconhecido invalida o manifesto. |
-| `permissions.max_autonomy` | não | `read_only`, `edit` ou `full`: teto da autonomia das tarefas que o plugin cria. Só vale com `tasks:write` (padrão `read_only`); sem ele, é erro. |
-
-O `plugin.toml` tem até 64 KiB e não pode ser link simbólico.
-
-### Escopos
-
-| Escopo | O que permite |
-| ------ | ------------- |
-| `tasks:read` | Ler tarefas, eventos e conversas. |
-| `tasks:write` | Criar tarefas, mandar mensagens, cancelar e reenviar. **Pode executar código**: o agent que o plugin dispara roda fora do sandbox, com a autonomia até `max_autonomy`. |
-| `tasks:delete` | Apagar tarefas. |
-| `worktrees:write` | Fazer merge e descartar as worktrees das tarefas. |
-| `projects:read` | Ler os projetos cadastrados. |
-| `projects:write` | Cadastrar, editar e remover projetos. |
-| `presets:read` | Ler presets e modelos de tarefa. |
-| `presets:write` | Criar, editar e apagar presets e modelos. |
-| `events:read` | Seguir o feed de mudanças das tarefas. |
-| `work_items:read` | Ler os work items das integrações. |
-| `work_items:write` | Comentar e mudar work items. |
-| `stats:read` | Ler uso, custo e estatísticas. |
-
-### Esquema das configurações
-
-O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, não JSON Schema:
-
-```json
-{
-  "fields": [
-    { "key": "board", "label": "Quadro", "type": "select",
-      "options": [{ "value": "dev", "label": "Desenvolvimento" }, { "value": "ops", "label": "Operação" }],
-      "default": "dev" },
-    { "key": "limit", "label": "Tarefas por vez", "type": "number", "default": 2,
-      "description": "Quantas tarefas o plugin cria em paralelo." },
-    { "key": "dry_run", "label": "Só simular", "type": "boolean", "default": false },
-    { "key": "prefix", "label": "Prefixo do título", "type": "text" }
-  ]
-}
-```
-
-- `key`: `^[a-z][a-z0-9_]{0,63}$`, sem repetir. `label` até 80 caracteres, `description` até 300.
-- `type`: `text` (até 4096 caracteres), `number`, `boolean` ou `select` (com 1 a 50 `options`; só ele as aceita).
-- `default`: opcional, do tipo do campo.
-- **Campo secreto é recusado** (`"secret": true`, `"type": "password"` e afins): a configuração fica no
-  banco em texto claro e aparece na tela. Plugin que precisa de credencial usa o login de uma CLI, como as
-  integrações do daemon.
+remover, apague-a (a configuração guardada no banco fica, e volta se a pasta voltar). O repositório traz um
+plugin de exemplo pronto para copiar ([referência](../referencia/plugins.md)).
 
 ## Estados
 
@@ -119,7 +36,7 @@ O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, n
 | Inválido | O manifesto ou o esquema tem erro; a tela mostra a mensagem. Não dá para ligar. |
 | Desligado | Padrão de um plugin novo, ou desligado por você. |
 | Ligado | Você aprovou as permissões e o manifesto continua pedindo as mesmas. |
-| Precisa de aprovação | Estava ligado, mas o manifesto mudou `command`, `network`, `scopes` ou `max_autonomy` desde a aprovação. A tela mostra o que mudou. Mudar só a `version` não pede aprovação. |
+| Precisa de aprovação | Estava ligado, mas o manifesto mudou `command`, `network`, `scopes` ou `max_autonomy` desde a aprovação. A tela mostra o que mudou, e o processo dele é encerrado. Mudar só a `version` não pede aprovação. |
 
 ## Aprovação
 
@@ -129,12 +46,71 @@ executado. Plugins rodam em sandbox e não abrem sem ele ([Segurança](../concei
 
 O pedido de ligar leva de volta as permissões que o diálogo mostrou. Se o manifesto mudou entre abrir o
 diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta `data` do plugin com modo
-`0700`; desligar não apaga nada.
+`0700`; desligar encerra o processo e não apaga nada.
+
+## Quando o plugin roda
+
+- **Com o daemon:** o plugin que recebe eventos (`contributes.events`) ou que não oferece ferramentas sobe
+  quando o daemon sobe, e logo depois de ser ligado.
+- **Sob demanda:** o plugin que só oferece ferramentas (`contributes.tools`) sobe na primeira vez que uma
+  tarefa pede as ferramentas dele, e para depois de 10 minutos sem uso.
+- **Quedas:** se o processo cai, o daemon o abre de novo depois de 1 s, dobrando a espera a cada queda
+  (até 30 s). Na terceira queda em 60 s, ele desiste: o plugin fica **Caiu** até você desligar e ligar de
+  novo. Um plugin que não consegue nem iniciar (não responde ao `initialize` em 10 s, por exemplo) fica
+  **Caiu** na hora.
+- **Desligar, manifesto alterado e daemon saindo** encerram o processo: o daemon pede `shutdown`, espera
+  2 s e encerra tudo o que estiver no sandbox. Nenhum processo de plugin fica rodando sem o daemon.
+
+### Estados de execução
+
+A seção Plugins mostra, para cada plugin ligado:
+
+| Estado | Quando |
+| ------ | ------ |
+| Não iniciado | Ainda não subiu (sob demanda, sem nenhuma chamada). |
+| Iniciando | Abrindo o processo, esperando o `initialize`, ou esperando para reiniciar depois de uma queda. |
+| Rodando | O processo está de pé e respondeu ao `initialize`. |
+| Bloqueado | Não pode rodar aqui, com o motivo: sem sandbox (o bubblewrap não está instalado, ou o teste real dele falhou) ou com o interpretador fora do sandbox. Nada foi executado. |
+| Caiu | Não iniciou ou caiu vezes demais, com o motivo. Desligue e ligue para tentar de novo. |
+| Parado | Ficou ocioso (sob demanda) ou caiu sendo sob demanda; volta na próxima chamada. |
+
+A seção também mostra o estado do sandbox: a ferramenta e a versão (no Linux, o bubblewrap, que
+[`AV_BWRAP_BIN`](../referencia/ambiente.md) troca) ou por que ele está indisponível. No macOS, os plugins
+ficam bloqueados nesta versão ([Segurança](../conceitos/seguranca.md#sandbox-dos-plugins)).
+
+## Eventos
+
+Um plugin com `contributes.events` recebe as mudanças das tarefas (criada, mudou de estado, apagada) do
+[feed durável](automacao.md), em ordem. O daemon guarda até onde cada plugin confirmou: um plugin parado,
+desligado ou com o daemon fora do ar recebe, quando volta, o que aconteceu no meio (dentro da retenção do
+feed). Ligado pela primeira vez, ele começa do que acontecer dali em diante.
+
+## Ferramentas para os agents
+
+Um plugin com `contributes.tools` oferece ferramentas às tarefas de um preset que o lista (campo
+`plugin_tools` do preset, pela API; o diálogo de presets do app ainda não tem esse seletor). Os agents
+dessas tarefas veem as ferramentas como `<id do plugin>__<ferramenta>`, pelo mesmo MCP do daemon que leva as
+ferramentas de orquestração. As outras tarefas não as veem nem conseguem chamá-las.
+
+## Tarefas criadas por um plugin
+
+Com `tasks:write`, o plugin cria e continua tarefas como você faria pela API, mas com um teto: a autonomia
+não passa da que você aprovou (`max_autonomy`) e a pasta fica dentro de um projeto cadastrado. As tarefas que
+ele cria ou reenvia levam a chave de `meta` `<id do plugin>.by = "plugin"`, que mostra a origem (e filtra:
+a lista de tarefas da API aceita `meta.<id>.by=plugin`). Detalhes em
+[Plugins: manifesto e protocolo](../referencia/plugins.md#tarefas-criadas-por-um-plugin).
 
 ## Configuração e logs
 
 Plugins com esquema mostram um formulário gerado dele. Os valores são conferidos contra o esquema no daemon e
 guardados com o estado (tabela `settings`, chave `plugin:<id>`; ver
-[Armazenamento](../conceitos/armazenamento.md)). A área de logs fica vazia nesta versão.
+[Armazenamento](../conceitos/armazenamento.md)). Salvar com o plugin rodando o avisa na hora
+(`config_changed`).
+
+**Logs**, por plugin, na seção Plugins (atualizados enquanto abertos): a saída de erro do processo, as
+linhas que o plugin manda pelo método `log` (com o nível) e os avisos do daemon (subiu, caiu, linha
+inválida, mudanças não confirmadas). A tela mostra as últimas 500 linhas desde que o daemon subiu; o
+histórico fica em `plugin-logs/<id>.log` ao lado do banco, até 1 MiB (o anterior vira `<id>.log.1`). O
+arquivo fica fora da pasta do plugin, que não consegue apagá-lo.
 
 As rotas estão em [API REST](../referencia/api-rest.md#plugins).
