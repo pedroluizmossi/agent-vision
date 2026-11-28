@@ -6,9 +6,8 @@
 //!   `contributes.tools` ou `contributes.work_items` sobe **sob demanda**, na primeira chamada de
 //!   ferramenta ou pedido `work_items/*` ([`super::work_items`]), e para depois de [`Timings::idle`] sem uso.
 //! - **Sem sandbox, nada roda:** o estado vira `blocked` com o motivo (sem a ferramenta, teste real
-//!   falhando, interpretador fora do sandbox). No macOS vale ainda [`MACOS_SANDBOX_VERIFIED`]: o
-//!   perfil do `sandbox-exec` só pode ser conferido no CI, e a constante volta a `false` se o job
-//!   `sandbox-macos` deixar de passar; não há variável para rodar sem sandbox.
+//!   falhando, interpretador fora do sandbox, sistema que não é Linux); não há variável para rodar sem
+//!   sandbox.
 //! - **Subida:** processo no sandbox, depois o pedido `initialize`, com prazo [`Timings::init`]. Falhar ao
 //!   iniciar (o processo sai, responde erro, ou não responde no prazo) deixa o plugin `crashed` na hora:
 //!   reiniciar não conserta um plugin que não sobe.
@@ -52,11 +51,6 @@ use super::{LogLine, bridge};
 use crate::sandbox::{self, Availability, SandboxSpec};
 use crate::scopes::Caller;
 use crate::tool_sources::SourceCatalog;
-
-/// O perfil do `sandbox-exec` passou no job de CI do macOS (`sandbox-macos`, execução 46105678945 do
-/// GitHub Actions, com os testes de integração do sandbox). Com `false`, plugins ficam bloqueados no macOS
-/// (decisão 0011): é o que fazer se o job deixar de passar. Só serve para bloquear: não existe o contrário.
-pub const MACOS_SANDBOX_VERIFIED: bool = true;
 
 /// Mudanças do feed por pedido `changes`.
 pub const CHANGES_BATCH: usize = 100;
@@ -117,13 +111,8 @@ impl Default for Timings {
 /// Como o hospedeiro descobre se há sandbox (os testes trocam).
 pub type AvailabilityFn = fn() -> Availability;
 
-/// O sandbox desta máquina, com a regra do macOS.
+/// O sandbox desta máquina.
 pub fn availability() -> Availability {
-    if cfg!(target_os = "macos") && !MACOS_SANDBOX_VERIFIED {
-        return Availability::Unavailable {
-            reason: "no macOS os plugins ficam bloqueados até o teste do sandbox-exec passar no CI (decisão 0011)".into(),
-        };
-    }
     sandbox::detect()
 }
 

@@ -21,7 +21,8 @@ Se uma CLI não estiver no `PATH`, aponte o binário com `AV_CLAUDE_BIN`, `AV_CO
 As integrações estão em [GitHub](../guias/integracoes/github.md) e
 [Azure DevOps](../guias/integracoes/azure-devops.md).
 
-O daemon usa APIs de Unix: Linux e macOS funcionam, Windows não.
+O daemon e a CLI rodam no Linux. No Windows, eles rodam dentro do WSL2, e o app do Windows é a
+interface: veja [Windows (WSL2)](windows.md). O macOS não é suportado.
 
 ## CLI `av`
 
@@ -80,15 +81,14 @@ Cada tag `vX.Y.Z` gera um GitHub Release com:
 | Plataforma | App desktop | CLI `av` |
 | ---------- | ----------- | -------- |
 | Linux x86_64 (`x86_64-unknown-linux-gnu`) | `.deb`, `.rpm` e AppImage | `av-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
-| macOS arm64 (`aarch64-apple-darwin`) | `.app` e `.dmg` | `av-vX.Y.Z-aarch64-apple-darwin.tar.gz` |
-| macOS x86_64 (`x86_64-apple-darwin`) | `.app` e `.dmg` | `av-vX.Y.Z-x86_64-apple-darwin.tar.gz` |
+| Windows x86_64 (`x86_64-pc-windows-msvc`) | `.msi` e `.exe` (NSIS), sem daemon | o do Linux, dentro do WSL2 |
 
 - O `.tar.gz` da CLI tem o binário `av` e o `README.md`, e vem com um `.tar.gz.sha256` ao lado para
   conferir o download (`shasum -a 256 -c av-...tar.gz.sha256`).
 - Os pacotes de Linux são compilados no Ubuntu 22.04, com uma glibc mais antiga, para rodar em mais
   distribuições.
-- O workflow não assina nem notariza o app de macOS.
-- Windows fica de fora.
+- O app do Windows não traz o daemon: ele usa o do WSL2 ([Windows (WSL2)](windows.md)). O workflow
+  não assina o instalador, então o Windows pode mostrar o aviso do SmartScreen.
 
 Como publicar uma versão: [Release](../contribuir/release.md).
 
@@ -99,8 +99,7 @@ O daemon guarda tarefas, eventos, projetos e configurações num SQLite em
 
 | Sistema | Caminho padrão |
 | ------- | -------------- |
-| Linux | `~/.local/share/agent-vision/agent-vision.db` (ou `$XDG_DATA_HOME/agent-vision/...`) |
-| macOS | `~/Library/Application Support/agent-vision/agent-vision.db` |
+| Linux (e dentro do WSL2) | `~/.local/share/agent-vision/agent-vision.db` (ou `$XDG_DATA_HOME/agent-vision/...`) |
 
 `AV_DB` troca o caminho (veja [Ambiente](../referencia/ambiente.md)). Quando a CLI sobe o daemon
 sozinha, o log vai para `<pasta de dados>/agent-vision/daemon.log`, mesmo com `AV_DB` apontando para

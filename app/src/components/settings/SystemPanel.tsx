@@ -63,6 +63,7 @@ export function SystemPanel({ active }: { active: boolean }) {
               <Row label={t("settings.system.database")} mono>{info.db_path}</Row>
               <Row label={t("settings.system.worktrees")} mono>{info.worktrees}</Row>
               {info.plugins_dir && <Row label={t("settings.system.pluginsDir")} mono>{info.plugins_dir}</Row>}
+              {info.ai_memory_bin && <Row label={t("settings.system.aiMemoryBin")} mono>{info.ai_memory_bin}</Row>}
               {info.plugin_sandbox && <Row label={t("plugins.sandbox.label")} mono><span className={cx(!info.plugin_sandbox.available && "text-failed")}>{info.plugin_sandbox.available ? t("plugins.sandbox.value", { tool: info.plugin_sandbox.tool, version: info.plugin_sandbox.version }) : info.plugin_sandbox.reason}{info.bwrap_bin ? ` · ${info.bwrap_bin}` : ""}</span></Row>}
             </>
           )}
