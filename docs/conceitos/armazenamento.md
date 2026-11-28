@@ -1,0 +1,156 @@
+# Armazenamento
+
+Onde o agent-vision guarda os dados: o banco SQLite do daemon, que é a fonte da verdade, e o
+`localStorage` do app, que guarda só preferências de interface. O código do banco está em
+`crates/core/src/store.rs`.
+
+## O banco do daemon
+
+O daemon guarda tudo num arquivo SQLite (via `rusqlite`, com o SQLite embutido no build):
+
+- caminho padrão: `dirs::data_dir()/agent-vision/agent-vision.db`, ou seja,
+  `~/.local/share/agent-vision/agent-vision.db` no Linux e
+  `~/Library/Application Support/agent-vision/agent-vision.db` no macOS;
+- `AV_DB` troca o caminho ([Ambiente](../referencia/ambiente.md));
+- a aba **Sistema** mostra o caminho em uso e o tamanho do banco.
+
+A CLI e o app não têm banco próprio: tudo o que eles mostram vem da API do daemon.
+
+### Conexões
+
+O banco roda em modo WAL (`journal_mode = WAL`, `synchronous = NORMAL`). O `Store` abre:
+
+- **uma conexão que grava** (`conn()`), a única;
+- **quatro conexões só de leitura** (`read()`), que atendem as consultas em paralelo com a gravação.
+  Sem elas, uma busca ou um relatório longo seguraria a gravação dos eventos das tarefas rodando.
+
+Cada conexão espera até 5 s por um lock antes de desistir. O banco em memória dos testes
+(`Store::in_memory()`) usa só a conexão de escrita.
+
+As rotas do daemon que consultam o banco chamam o `Manager` por `spawn_blocking`, para não segurar as
+threads do runtime assíncrono.
+
+### O objeto inteiro em JSON
+
+As tabelas principais guardam o objeto inteiro, serializado em JSON, numa coluna `data`. As outras
+colunas existem só para chave, índice e ordenação. Os filtros usam `json_extract(data, '$.campo')`, com
+índices sobre as mesmas expressões. Um campo novo num tipo do domínio não precisa de migração: basta o
+`#[serde(default)]`. Ver o [ADR 0002](../contribuir/decisoes/0002-sqlite-com-json-na-coluna-data.md).
+
+### Tabelas
+
+| Tabela | Colunas | O que guarda |
+| ------ | ------- | ------------ |
+| `tasks` | `id`, `status`, `created_at`, `data` | As tarefas (`Task` em JSON). Lista paginada por cursor (`before` = id da última tarefa da página). |
+| `events` | `task_id`, `seq`, `data` | O log de eventos de cada tarefa (`TaskEvent` em JSON), **só de inserção**, lido de forma incremental (`events?after=<seq>`). |
+| `projects` | `id`, `path` (único), `data` | As pastas que você cadastrou como projetos. |
+| `presets` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os presets de agent. |
+| `templates` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os modelos de tarefa. |
+| `services` | `id`, `project_id`, `name`, `data` | As configurações da janela Serviços, com nome único por projeto. Remover o projeto apaga os serviços dele. O estado de execução fica só na memória do daemon. |
+| `settings` | `key`, `data` | Configurações do daemon em JSON, uma por chave (ver abaixo). |
+| `session_files`, `session_usage`, `session_tools` | | O índice das sessões locais das CLIs ([abaixo](#índice-das-sessões-locais)). |
+| `comms_events` | `agent`, `session`, `seq`, `kind`, `key`, `aux`, `at`, `data` | O que cada sessão local viu da comunicação entre agents. |
+| `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
+
+Índices de `tasks`:
+
+| Índice | Sobre | Atende |
+| ------ | ----- | ------ |
+| `tasks_created` | `created_at` | ordem da lista |
+| `tasks_status` | `status` | filtro por estado |
+| `tasks_root` | `$.root_id` | a árvore de delegação |
+| `tasks_parent` | `$.parent_id` | subtarefas |
+| `tasks_cwd` | `$.cwd` | filtro por pasta ou projeto |
+| `tasks_source` | `$.source.id` | tarefas de uma issue ou work item |
+
+O filtro por pasta não usa `LIKE` (caminhos podem ter `%` e `_`): pede `cwd = pasta` ou `cwd` no
+intervalo [`pasta/`, `pasta0`), que é tudo o que começa com `pasta/` (`0` vem logo depois de `/`). Assim
+o SQLite usa o índice `tasks_cwd`, desde que a expressão seja idêntica à do índice.
+
+Chaves conhecidas de `settings`:
+
+| Chave | Conteúdo |
+| ----- | -------- |
+| `integrations` | Configuração do GitHub e do Azure DevOps. |
+| `webhook` | O webhook de fim de tarefa. |
+| `code_index` | A integração com o code-index. |
+| `claude_accounts` | As contas do Claude Code e os apelidos. |
+| `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |
+| `model_prices` | Preços de modelo definidos por você. |
+| `favorite_prompts` | Os prompts favoritos. |
+| `label_rules` | As regras de etiqueta automática. |
+| `presets_seeded`, `comms_index_version` | Marcas internas: os presets de exemplo já foram criados uma vez; versão do extrator do índice de comunicação. |
+
+Nenhuma delas guarda token: as integrações usam o login das CLIs `gh` e `az` e do `code-index`.
+
+### Busca (FTS5)
+
+A tabela virtual `search` é um índice FTS5 (`tokenize = 'unicode61 remove_diacritics 2'`, então a busca
+ignora acentos e maiúsculas) com:
+
+- uma linha por tarefa (`seq` 0): prompt, função e resultado;
+- uma linha por evento legível: mensagem do usuário e do agent, resultado, erro e chamada de ferramenta
+  (nome e os primeiros 2.000 caracteres da entrada). Raciocínio, stderr e linhas cruas ficam de fora.
+
+Triggers em `tasks` e `events` mantêm o índice. Num banco antigo, a tabela nasce no `open` e é
+preenchida com o que já existe. Cada palavra digitada vira um prefixo obrigatório (até 12 palavras).
+
+### Índice das sessões locais
+
+O daemon lê o histórico das CLIs (`~/.claude` e as outras contas do Claude Code, `~/.codex`,
+`~/.omp/agent`), só dentro dos projetos cadastrados e **somente leitura**. Para não reler arquivos
+grandes a cada consulta, ele mantém um índice:
+
+- `session_files`: um arquivo de sessão por linha, com tamanho, data de modificação, até onde já foi
+  lido (`offset`) e o estado do parser; `parent` e `root` ligam as sessões filhas (subagentes) à sessão
+  que as criou.
+- `session_usage`: tokens, custo informado pela CLI, mensagens e chamadas de ferramenta por sessão,
+  **hora** e modelo.
+- `session_tools`: chamadas por ferramenta, por sessão e hora.
+
+O indexador lê só o que cada arquivo ganhou desde a última passada, a cada `AV_SESSION_SCAN_SECS`
+(padrão 60 s), e um laço mais rápido (`AV_SESSION_WATCH_SECS`, padrão 3 s) relê as sessões mexidas nos
+últimos 10 minutos. As sessões das tarefas do próprio daemon ficam de fora. O custo das sessões não é
+gravado: é calculado na consulta ([Custos e limites](custos-e-limites.md)).
+
+Essas tabelas podem ser apagadas a qualquer momento: o indexador refaz tudo a partir das pastas das
+CLIs. O próprio `open` apaga o índice quando precisa reler as sessões (ao criar `session_tools` ou
+`comms_events`, ou quando a versão do extrator de comunicação muda).
+
+### Mudanças de esquema
+
+Não há sistema de migrações. O `open` usa `CREATE TABLE IF NOT EXISTS` e `CREATE INDEX IF NOT EXISTS`,
+acrescenta colunas que faltam com `ALTER TABLE` e preenche o que der a partir dos dados antigos. **Um
+banco existente precisa continuar abrindo**: ao mudar o esquema, teste com um banco criado pela versão
+anterior.
+
+## O que o app guarda
+
+O app (desktop ou navegador) guarda no `localStorage` **só preferências de interface**, sempre em
+chaves com o prefixo `av.`:
+
+| Onde | Chaves | O que guarda |
+| ---- | ------ | ------------ |
+| `lib/user-settings.ts` | `av.settings` | As preferências de **Configurações** (idioma, tema, padrões de delegação, notificações, atalhos...). Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
+| `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da tarefa e blocos da visão geral. |
+| `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
+| `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
+| `lib/task-workspace.tsx` | `av.workspace` | Abas do editor, rascunhos de arquivo e mensagem não enviada, por tarefa ou projeto. |
+| `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, filtro de sessões e última tela. |
+| `lib/work-items.ts` | `av.workItems` | Projeto, fonte e filtros da janela Work Items. |
+| `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`). |
+
+Essas chaves valem só naquele navegador ou naquela instalação do app.
+
+**Nunca** ficam no `localStorage` tarefas, eventos, projetos, presets ou histórico: eles vêm sempre da
+API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivado das tarefas do daemon
+(`lib/prompt-history.ts`). Assim, abrir o app em outra janela ou no navegador mostra os mesmos dados.
+
+## Fora do banco
+
+- **Worktrees** das tarefas isoladas: pasta `worktrees` ao lado do banco, ou `AV_WORKTREES`
+  ([Worktrees](worktrees.md)).
+- **Limites do statusline** do Claude Code: `limits` ao lado do banco, ou `AV_LIMITS_DIR`
+  ([Statusline](../guias/statusline.md)).
+- **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees
+  quando o daemon sobe.

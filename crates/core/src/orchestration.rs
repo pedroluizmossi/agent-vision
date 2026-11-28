@@ -348,6 +348,69 @@ fn pretty(value: &Value) -> String {
 mod tests {
     use super::*;
 
+    /// `docs/referencia/mcp.md`, gerada de [`TOOLS`] e [`input_schema`] (o que o `tools/list` devolve).
+    fn referencia_mcp() -> String {
+        let mut out = String::from(
+            "# Ferramentas MCP de orquestração\n\n\
+             <!-- Arquivo gerado: não edite à mão. -->\n\n\
+             > **Página gerada** a partir da tabela `TOOLS` de `crates/core/src/orchestration.rs` pelo teste \
+             `orchestration::tests::referencia_mcp_em_dia` do crate `av-core`. Para mudar um texto, mude a tabela e \
+             regenere com `cargo test -p av-core referencia_mcp`; o CI falha se o arquivo commitado ficar diferente.\n\n\
+             Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma tarefa as vê quando pode \
+             delegar (`Manager::can_delegate`): a autonomia não é `read-only`, o preset não fechou a lista de para quem \
+             delegar e a tarefa não está no último nível de subtarefas (`AV_MAX_DEPTH`, ver \
+             [variáveis de ambiente](ambiente.md)). Como usar e os limites: [orquestração](../guias/orquestracao.md).\n\n\
+             - Claude Code e Codex recebem as ferramentas pelo servidor MCP do daemon em `/mcp/{id da tarefa}`.\n\
+             - O Oh My Pi recebe as mesmas ferramentas por uma extensão, com o prefixo `av_` (`av_delegate`, \
+             `av_wait`...), que repassa cada chamada ao mesmo endpoint (variável `AV_MCP_URL`).\n\
+             - O mesmo servidor MCP também pode expor as ferramentas do code-index, quando o preset liga o acesso e a \
+             integração está configurada. Elas vêm do servidor do code-index e não são listadas aqui; veja \
+             [code-index](../guias/integracoes/code-index.md).\n\n\
+             Orientação que o servidor entrega à CLI junto com as ferramentas:\n\n",
+        );
+        out.push_str(&format!("> {INSTRUCTIONS}\n\n## Ferramentas\n\n"));
+        for tool in TOOLS {
+            out.push_str(&format!("- [`{0}`](#{0})\n", tool.name));
+        }
+        out.push('\n');
+        for tool in TOOLS {
+            out.push_str(&format!("### `{}`\n\n{}\n\n", tool.name, tool.doc.split_whitespace().collect::<Vec<_>>().join(" ")));
+            let schema = input_schema(tool);
+            let required = schema["required"].as_array().cloned().unwrap_or_default();
+            let Some(properties) = schema["properties"].as_object().filter(|p| !p.is_empty()) else {
+                out.push_str("Sem parâmetros.\n\n");
+                continue;
+            };
+            out.push_str("| Parâmetro | Tipo | Obrigatório | Descrição |\n|---|---|---|---|\n");
+            // A ordem da tabela, não a do mapa do JSON.
+            for param in tool.params {
+                let prop = &properties[param.name];
+                let kind = match prop["type"].as_str().unwrap_or_default() {
+                    "array" => format!("array de {}", prop["items"]["type"].as_str().unwrap_or_default()),
+                    other => other.to_owned(),
+                };
+                let doc = prop["description"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+                let obrigatorio = if required.contains(&Value::from(param.name)) { "sim" } else { "não" };
+                out.push_str(&format!("| `{}` | {kind} | {obrigatorio} | {} |\n", param.name, doc.replace('|', "\\|")));
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn referencia_mcp_em_dia() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/referencia/mcp.md");
+        let page = referencia_mcp();
+        for tool in TOOLS {
+            assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
+        }
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(page.as_str()) {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, page).unwrap();
+        }
+    }
+
     #[test]
     fn esquema_marca_os_obrigatorios() {
         let delegate = TOOLS.iter().find(|t| t.name == "delegate").unwrap();

@@ -1,0 +1,165 @@
+# Configurações do app
+
+Todas as opções da janela **Configurações** (ícone de engrenagem no cabeçalho), aba por aba, com o valor
+padrão. As preferências do app ficam no navegador, em `av.settings` (`app/src/lib/user-settings.ts`,
+`DEFAULT_SETTINGS`); as opções marcadas **(daemon)** ficam no banco do daemon e valem para qualquer
+cliente.
+
+- As mudanças só são gravadas com **Salvar configurações**; **Cancelar** descarta.
+- Na aba **Aparência**, a prévia aparece na hora, antes de salvar.
+- **Restaurar padrões** volta o rascunho de todas as preferências do app aos valores desta página
+  (não mexe nas opções do daemon).
+- O comportamento do daemon (caminhos, limites, binários) não se configura aqui: são as variáveis
+  `AV_*` de [Ambiente](ambiente.md), mostradas na aba **Sistema**.
+
+## Geral
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Idioma** | Inglês, Português (Brasil), Sistema | Inglês | idioma da interface; **Sistema** segue o idioma do navegador (português se for `pt*`, senão inglês) |
+| **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas rodando e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
+| **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o custo das tarefas carregadas criadas hoje (fuso local) |
+| **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda** do assistente do [code-index](../guias/integracoes/code-index.md) (`Alt+3`) |
+| **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
+| **Mostrar custo da árvore nos cartões** | Ligado, Desligado | Ligado | custo da árvore de delegação e barra de progresso no cartão de quem delegou ([Quadro](../guias/app/quadro.md#subtarefas)) |
+| **Subtarefas como cartões no quadro** | Ligado, Desligado | Desligado | cada subtarefa ganha cartão próprio; desligado, ficam resumidas no cartão da mãe |
+
+## Aparência
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Modo** | Sistema, Claro, Escuro | Sistema | claro, escuro ou seguir o sistema |
+| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
+| **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
+| **Tingir os blocos** | Desligado, Suave, Médio, Forte | Desligado | quanto da cor de destaque o fundo e a borda dos blocos levam |
+| **Tamanho da fonte** | Pequeno, Médio, Grande | Médio | |
+| **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
+| **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
+| **Fonte do código e do terminal** | 11 a 16 (px) | 13 | código, editor e [terminais](../guias/app/terminais.md) |
+| **Terminal ocupa a área inteira** | Ligado, Desligado | Desligado | sem margem nem cantos arredondados no terminal |
+| **Efeitos do terminal** | CRT, Brilho, Fósforo, Chuva, Estado, Personalizado | nenhum | shaders em cadeia sobre o terminal, com o **Código do shader (GLSL)** do efeito personalizado (até 20.000 caracteres); ver [Terminais](../guias/app/terminais.md#efeitos-do-terminal) |
+| **Colorir os logs dos serviços** | Ligado, Desligado | Ligado | nível, logger e stack trace em cores na janela Serviços ([Serviços](../guias/servicos.md)) |
+| **Logs dos serviços compactos** | Ligado, Desligado | Desligado | esconde a thread e o contexto vazio e encurta os UUIDs do contexto; o botão da barra do log muda esta mesma opção |
+| **Mostrar o consumo dos serviços** | Ligado, Desligado | Ligado | memória e CPU de cada serviço na janela Serviços e no mural ao vivo, pedidos ao daemon a cada 5 s enquanto estão abertos; desligado, o app nem pede |
+| **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | também para os efeitos do terminal que usam `iTime` |
+| **Barras das janelas de ferramentas** | Ligado, Desligado | Ligado | faixas com os botões das [janelas de ferramentas](../guias/app/README.md#janelas-de-ferramentas) nas bordas; os botões do cabeçalho e os atalhos valem de qualquer jeito |
+
+O tema **Anime** combina rosa e índigo com retícula de mangá no cabeçalho e sombras marcadas nos
+painéis.
+
+## Lateral
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Atividade ao lado dos projetos** | Número com cor, Apenas indicador | Número com cor | como a lateral mostra as tarefas ativas (na fila ou rodando) de cada projeto |
+| **Sessões locais na lateral** | Todas, 7, 30 ou 90 dias | Todas | esconde as sessões sem uso há mais tempo; a aberta continua e a busca ainda as encontra |
+| **Sessões das tarefas do av** | Ligado, Desligado | Desligado | lista também as sessões das CLIs que pertencem a uma tarefa do av, com o selo **Tarefa** |
+| **Sessões ativas** | Terminal aberto ou uso recente, Só terminal aberto | Terminal aberto ou uso recente | uso recente conta também as sessões com histórico alterado nos últimos 5 minutos |
+
+Ver [Sessões locais](../guias/app/sessoes.md#na-lateral).
+
+## Tarefas
+
+Os padrões desta aba podem ser mudados ao delegar cada tarefa.
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Agent padrão** | Claude Code, Codex, Oh My Pi | Claude Code | agent que o Delegar e o Delegar rápido usam |
+| **Modelo padrão por agent** | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo que o Delegar escolhe ao selecionar o agent |
+| **Autonomia padrão** | Somente leitura, Pode editar | Pode editar | autonomia total só pode ser escolhida por tarefa ([Autonomia](autonomia.md)) |
+| **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
+| **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo |
+| **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
+| **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
+| **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Aberto | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
+| **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
+| **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |
+| **Mensagens pendentes entre agents** | 1, 3, 7, 30 dias | 7 dias | até quantos dias atrás a visão geral procura mensagens entre agents que falharam ou não chegaram |
+| **Mostrar mensagens inferidas** | Ligado, Desligado | Ligado | na aba **Comunicação**, mensagens ligadas por texto e horário parecidos, sem a chave da CLI |
+| **Etiquetas automáticas** **(daemon)** | regras com etiqueta, **Prompt contém**, **Projeto**, **Agent** | nenhuma | etiquetam as tarefas no envio, até 50 regras, gravadas com **Salvar regras** ([Delegar](../guias/app/delegar.md#etiquetas-automáticas)) |
+
+## Atalhos
+
+| Opção | Padrão | O que faz |
+| --- | --- | --- |
+| **Atalhos de teclado** | Ligado | liga ou desliga todos os atalhos; o `Ctrl+K` sempre abre a paleta |
+| lista de ações (**Mudar**, **Tirar**, **Padrão**) | teclas padrão | muda a tecla de cada ação; guardado em `keymap` |
+
+Ver [Atalhos e paleta](../guias/app/atalhos-e-paleta.md) e a lista em [Atalhos](atalhos.md).
+
+## Notificações
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Avisar quando uma tarefa termina** | Ligado, Desligado | Ligado | liga ou desliga todos os avisos de tarefa |
+| **Resumo do dia como notificação** | Desligado, 09:00, 12:00, 17:00, 18:00, 20:00 | Desligado | uma notificação por dia com as tarefas de hoje (com o app aberto) |
+| **Avisar quando uma tarefa**: **Termina** | marcado ou não | marcado | |
+| **Falha** | marcado ou não | marcado | |
+| **É cancelada** | marcado ou não | desmarcado | |
+| **Fica pronta para revisar** | marcado ou não | marcado | worktree aguardando merge |
+| **Avisar também de subtarefas delegadas por outros agents** | marcado ou não | desmarcado | |
+| **Onde avisar** | Sistema + app, Só no app, Só do sistema | Sistema + app | sistema + app usa a notificação do sistema com a janela fora de foco e um aviso no app em outra tela |
+| **Tocar um som curto** | marcado ou não | desmarcado | |
+| **Avisar quando uma tarefa passar de (US$)** | valor | vazio (desligado) | um aviso, uma vez, enquanto a tarefa roda |
+| **Webhook** **(daemon)** | URL, formato, eventos, projetos, etiquetas | desligado | ver [Webhook](../guias/integracoes/webhook.md) |
+
+**Testar notificação** mostra um aviso de exemplo com as escolhas atuais. Ver
+[Notificações](../guias/app/notificacoes.md).
+
+## Contas
+
+**(daemon)** As pastas de configuração do Claude Code: **Achar as pastas sozinho** (ligado por padrão),
+a lista de contas com **Apelido** e **Tirar**, e o statusline de cada conta (**Mostrar o uso desta
+conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/contas.md) e
+[Statusline](../guias/statusline.md).
+
+## Integrações
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Mostrar só repositórios que precisam de atenção** | Ligado, Desligado | Ligado | filtra o bloco **Repositórios** da visão geral; erros continuam visíveis |
+| **Intervalo de atualização do GitHub** | 1, 5, 10, 15, 30 min | 5 min | frequência de atualização na visão geral e na tela do projeto |
+| GitHub e Azure DevOps **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
+| code-index **(daemon)** | | | ver [code-index](../guias/integracoes/code-index.md) |
+
+## Manutenção
+
+Sem preferências: ações sobre o banco do daemon (apagar tarefas antigas, exportar e importar presets,
+modelos e configurações, worktrees abertas). Ver [Manutenção](../guias/app/manutencao.md).
+
+## Sistema
+
+Só leitura (`GET /api/system`): como está rodando o daemon. Os valores vêm do ambiente em que ele
+subiu (ver [Ambiente](ambiente.md)).
+
+- **Daemon**: estado, endereço, versão, processo (executável e PID), início, tarefas ativas, memória e
+  CPU, tamanho do banco, clientes conectados, atualizações perdidas, caminho do banco e das worktrees.
+- **Orquestração entre agents**: servidor MCP, níveis de subtarefas, subtarefas simultâneas, teto de
+  custo por árvore, teto de gasto diário (com o gasto das últimas 24 h), editor do **Abrir no editor**,
+  limpeza automática (`AV_PRUNE_DAYS`), espera antes de uma tentativa automática, tarefas ao mesmo tempo
+  por projeto (`AV_MAX_RUNNING`), retomar interrompidas (`AV_RESUME_INTERRUPTED`), indexação e
+  atualização ao vivo das sessões, parada e saúde dos serviços, pastas extras de JDKs, cache do estado
+  do GitHub, contas do Claude Code e pasta dos limites do statusline.
+- **CLIs de agents** (`GET /api/agents`): o caminho de cada CLI e a versão que ela informa em
+  `--version` (ou o erro, quando ela não responde: ajuda a entender por que um agent falha logo ao
+  começar), com **Verificar o ... de novo**.
+- **Formato dos logs**: por agent, as linhas JSON que o daemon leu desde que subiu, na saída das tarefas
+  e nos logs das sessões locais, e quantas nenhum parser reconheceu, com os tipos mais frequentes. Os
+  tipos que não trazem uso (títulos, anexos, estado da interface) ficam numa lista de ignorados com o
+  motivo de cada um (`session_stats.rs` e `adapters.rs`) e não entram na conta. Um tipo novo aqui
+  costuma ser mudança de formato da CLI, e o uso dela pode estar subcontado.
+- **Ferramentas das integrações** (`GET /api/system/tools`): o daemon roda de verdade o `gh` e o `az` e
+  mostra se estão instalados, a versão e a conta logada (no `az`, também a extensão `azure-devops`), e
+  se acha o editor do **Abrir no editor**. **Verificar de novo** repete a checagem.
+
+A saúde do daemon vem de `GET /api/health` e a memória e a CPU, de `GET /api/usage` (ver
+[Consumo de memória e CPU](consumo-de-recursos.md)); "atualizações perdidas" são as que clientes lentos
+perderam (ver [`resync`](websocket.md#resync)).
+
+## Outras preferências guardadas no navegador
+
+Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
+`av.layout.*` (tamanhos e janelas), `av.board`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`,
+`av.projectHealth.period`, `av.live.*`, `av.services.list`, `av.workItems`, `av.dnd`, `av.workspace` e
+`av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
+[Armazenamento](../conceitos/armazenamento.md).

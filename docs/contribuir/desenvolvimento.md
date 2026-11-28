@@ -1,0 +1,132 @@
+# Desenvolvimento
+
+Como montar o ambiente, rodar o daemon e o app em modo de desenvolvimento, onde fica cada parte do
+código e as convenções do projeto. Os testes estão em [Testes](testes.md) e a publicação de versões
+em [Release](release.md).
+
+## Montar o ambiente
+
+Você precisa de:
+
+- Rust stable (edition 2024) com `clippy`;
+- Node 24 e pnpm 11 (as versões do CI);
+- para o app desktop no Linux, `webkit2gtk-4.1` e as bibliotecas do Tauri (ver
+  [Instalação](../comecar/instalacao.md));
+- pelo menos uma das CLIs `claude`, `codex` ou `omp` para rodar tarefas de verdade. Os testes não
+  precisam delas: usam uma CLI falsa.
+
+```sh
+git clone https://github.com/pedroluizmossi/agent-vision.git
+cd agent-vision
+cargo build                 # av-core, av-daemon e av
+cd app && pnpm install
+```
+
+`cargo build` na raiz ignora o crate Tauri (`default-members` do `Cargo.toml`), que precisa de
+webkit2gtk. Para o app, use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
+
+## Rodar em desenvolvimento
+
+Daemon e UI separados (a UI recarrega sozinha, o daemon sobrevive a ela):
+
+```sh
+cargo run -p av -- daemon             # daemon em 127.0.0.1:7317
+cd app && pnpm dev                    # UI em http://localhost:1420
+```
+
+O app desktop inteiro, com o Vite em modo dev (`beforeDevCommand` do `tauri.conf.json`):
+
+```sh
+cd app && pnpm tauri dev
+```
+
+O app usa um daemon que já esteja rodando ou sobe um embutido, que termina junto com ele. Para não
+perder as tarefas ao recompilar o app, deixe um `av daemon` rodando à parte (ver
+[Daemon e app](../comecar/daemon-e-app.md)).
+
+Para não misturar o banco de desenvolvimento com o seu, aponte `AV_DB` (e, se quiser, `AV_ADDR`) para
+outro lugar. A UI acha o daemon por `VITE_AV_ADDR`. Origens extras do navegador entram por
+`AV_ALLOWED_ORIGINS`. Ver [Ambiente](../referencia/ambiente.md).
+
+```sh
+AV_DB=/tmp/av-dev.db AV_ADDR=127.0.0.1:7400 cargo run -p av -- daemon
+cd app && VITE_AV_ADDR=127.0.0.1:7400 pnpm dev
+```
+
+## Onde fica cada coisa
+
+```
+crates/core    (av-core)    domínio, adapters das CLIs, Manager e SQLite
+crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY
+crates/cli     (av)         CLI; `av daemon` sobe o daemon
+app/                        React + Vite (UI)
+app/src-tauri               shell Tauri; sobe um daemon embutido
+```
+
+O daemon é o dono dos processos: tarefas, terminais e serviços rodam nele. A explicação de cada
+camada está em [Arquitetura](../conceitos/arquitetura.md). O mapa detalhado, arquivo por arquivo,
+fica no `AGENTS.md` na raiz do repositório. Cada módulo do core explica as próprias regras no `//!` do
+topo; leia antes de mexer.
+
+Guias para mudanças comuns:
+
+- [Adicionar um agent](adicionar-agent.md)
+- [Adicionar um perfil de serviço](adicionar-perfil-de-servico.md)
+- [Decisões de arquitetura](decisoes/README.md)
+
+## Convenções
+
+### Idioma e commits
+
+- Comentários, nomes de testes, documentação e mensagens de commit em **português**.
+- Commits no formato Conventional Commits: `feat:`, `fix(app):`, `docs:`, `test(app):`...
+- Mantenha o `README.md` e esta documentação em dia quando mudar comandos, rotas, variáveis de
+  ambiente ou comportamento visível ao usuário.
+
+### Rust
+
+- Edition 2024, workspace com as dependências compartilhadas no `Cargo.toml` da raiz.
+- Um warning novo quebra o CI (`RUSTFLAGS=-D warnings`).
+- Git só com `git2` (libgit2 vendorizada), nunca o binário `git` (ver
+  [Segurança](../conceitos/seguranca.md#conteúdo-não-confiável)).
+- Rota nova vai no arquivo do assunto em `crates/daemon/src/routes/` (cada um com
+  `pub(crate) fn routes()`); as camadas de segurança são aplicadas depois dos `merge`, então valem para
+  todas. Documente a rota em [API REST](../referencia/api-rest.md).
+- Mudou um tipo que a API devolve? Regere os tipos do TypeScript (ver
+  [Testes](testes.md#tipos-do-typescript-gerados)).
+
+### Frontend
+
+- Alias `@/` para `app/src`.
+- **i18n**: i18next, textos em `app/src/locales/{foundation,home,projects,task}.ts`, cada arquivo com
+  `en` e `pt`. Toda chave nova vai nos dois idiomas; plurais em pt precisam de `_one`, `_many` e
+  `_other`. Nada de texto visível fixo em componente. Datas, números e moeda passam por
+  `app/src/lib/format.ts`.
+- **ui-sdk**: antes de usar, siga a skill `ui-sdk` (`.claude/skills/ui-sdk`) e leia
+  `app/node_modules/@ui-sdk/react/docs/llms.txt`.
+- **Tokens de tema**: cores pelos tokens (`text-muted-fg`, `border-line`, `bg-muted`, `text-failed`,
+  `primary`...), nunca cores fixas, porque tema e cor de destaque são configuráveis. Cantos com as
+  classes `rounded-*` (seguem `--ui-radius`); `rounded-pill` para pílulas e pontos, nunca
+  `rounded-full`. Cores de marca dos agents por `data-brand` (`app/src/lib/brands.ts`).
+- Ícones de `lucide-react`, com `aria-hidden` e rótulo acessível no controle.
+- O WebSocket do daemon só atualiza o cache do TanStack Query; não crie estado paralelo.
+- Atalho de teclado novo é uma ação em `lib/actions.ts`/`lib/app-actions.ts`, nunca um listener de
+  `keydown` global.
+- `localStorage` só para preferências de UI (chaves `av.*`); tarefas, projetos e histórico vêm da API.
+
+### Configurações junto com a funcionalidade
+
+Ao criar ou mudar uma funcionalidade, veja se ela tem uma escolha que o usuário pode querer diferente:
+um padrão, um limite, um comportamento opcional, um detalhe visual. Sempre que for útil, crie a
+configuração junto, em vez de deixar o valor fixo no código. Não crie configuração para o que só tem
+uma resposta certa.
+
+- **Preferência do app** (aparência, padrões de delegação, o que a barra lateral mostra): campo em
+  `UserSettings` e `DEFAULT_SETTINGS` (`app/src/lib/user-settings.ts`, com validação na leitura),
+  controle na aba certa do `SettingsDialog`, textos em `en` e `pt` e teste em
+  `app/src/settings.agent.test.tsx`. Se nenhuma aba servir, crie uma. Documente em
+  [Configurações do app](../referencia/configuracoes-do-app.md).
+- **Comportamento do daemon** (caminhos, limites, binários): variável `AV_*` lida na subida, com um
+  padrão que funcione sem configurar nada, documentada em [Ambiente](../referencia/ambiente.md).
+  Mostre o valor em uso na aba **Sistema**: campo em `GET /api/system` (`crates/daemon/src/routes/system.rs`),
+  em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel`.

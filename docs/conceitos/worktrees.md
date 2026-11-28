@@ -1,0 +1,116 @@
+# Worktrees
+
+Como funcionam as tarefas isoladas numa `git worktree`: onde ficam, como o trabalho volta para o
+projeto (mesclar ou descartar), a limpeza das worktrees e das pastas órfãs, e por que o daemon usa a
+libgit2 em vez do binário `git`. O código está em `crates/core/src/git.rs` e
+`crates/core/src/manager/projects.rs`.
+
+## Para que serve
+
+**Isolar numa worktree** (ao delegar, ou `av run -w`) faz o agent trabalhar numa branch própria, numa
+`git worktree` fora da pasta do projeto. Assim vários agents podem mexer no mesmo repositório ao mesmo
+tempo sem se atropelar, e nada chega à sua pasta até você revisar e mesclar.
+
+Exige um repositório git com pelo menos um commit. Mudanças sem commit do projeto e arquivos ignorados
+(como `node_modules`) **não vão junto**: a worktree parte do `HEAD`.
+
+## Como é criada
+
+No envio da tarefa, antes de abrir a CLI, o daemon:
+
+1. acha o repositório que contém a pasta da tarefa;
+2. cria a branch `av/<id>` no `HEAD` (o `<id>` são os 8 primeiros caracteres do id da tarefa);
+3. cria a worktree `av-<id>` dessa branch em `<pasta de worktrees>/av-<id>`;
+4. grava na tarefa (`Task.worktree`) o repositório, a pasta, a branch, o commit de partida (`base`) e o
+   estado `active`.
+
+O agent roda na pasta da worktree **equivalente** à pasta da tarefa: se você delegou em
+`repo/app/web`, ele roda em `<worktree>/app/web`. Essa subpasta é criada se não existir (ela pode não
+ter nada rastreado). Fora de um repositório, ou num repositório sem commits, o envio é recusado.
+
+### Onde ficam
+
+Na pasta `worktrees` ao lado do banco (`~/.local/share/agent-vision/worktrees` no Linux, com o banco
+no lugar padrão), ou em `AV_WORKTREES`. A aba **Sistema** mostra a pasta em uso. Ver
+[Ambiente](../referencia/ambiente.md).
+
+### Subtarefas
+
+Uma subtarefa delegada por outro agent vê a mesma pasta que o pai (inclusive a worktree do pai, se ele
+estiver numa). Se o pedido não disser se ela deve ser isolada:
+
+- um preset que não pede worktree roda na pasta do pai;
+- uma subtarefa só leitura roda na pasta do pai;
+- as outras tentam uma worktree própria e, fora de um repositório git, rodam na pasta do pai.
+
+O pai leva o trabalho da subtarefa para a pasta dele com as ferramentas `merge` e `discard` do MCP
+([Orquestração](../guias/orquestracao.md)).
+
+## Revisar, mesclar e descartar
+
+Uma tarefa concluída com a worktree aberta fica **aguardando revisão**. Em **Revisar mudanças**, no app,
+ou com `av diff`:
+
+- **Diff:** compara o commit de partida com o estado atual da worktree, incluindo arquivos novos e
+  mudanças sem commit. Mostra até 300 arquivos (os outros são contados como omitidos), e o patch de cada
+  arquivo é cortado em 256 KiB. Depois do merge, compara com o commit mesclado.
+- **Patch:** o diff inteiro, sem cortes, em formato `git apply` (`GET /api/tasks/{id}/patch`, que baixa
+  `tarefa-<id>.patch`, ou `av diff --patch`).
+
+E escolha:
+
+- **Mesclar** (`av merge`): o que estiver solto na worktree vira um commit (mensagem: a primeira linha
+  do prompt, até 72 caracteres; autor: o do `git config` do repositório, ou `agent-vision
+  <agent-vision@localhost>`). Esse commit entra na branch atual do projeto por fast-forward ou por um
+  commit de merge (`Merge da branch 'av/<id>'`), e a pasta do projeto é atualizada. Depois a worktree e
+  a branch são removidas, e a tarefa guarda o commit (o histórico do projeto mostra qual tarefa gerou
+  cada commit).
+- **Descartar** (`av discard`): apaga a worktree e a branch. O que não foi mesclado se perde. Excluir a
+  tarefa faz o mesmo.
+
+O merge **não mexe em nada** quando:
+
+- a tarefa não alterou nenhum arquivo;
+- o projeto está com o `HEAD` destacado (faça checkout de uma branch antes);
+- há conflito entre a branch da tarefa e a do projeto (a mensagem lista os arquivos; peça ao agent para
+  atualizar a branch, continuando a conversa, ou resolva pelo terminal);
+- o projeto tem mudanças locais em arquivos que a tarefa alterou (faça commit ou guarde-as antes).
+
+Só uma tarefa parada pode ser mesclada ou descartada. Depois de mesclar ou descartar, a worktree deixa
+de existir e a conversa não pode ser retomada; reenvie como tarefa nova.
+
+Enquanto a worktree está aberta, dá para continuar a conversa nela, inclusive mandando comentários
+feitos nas linhas do diff (**Enviar N comentários ao agent**), abrir um terminal ou o editor nela.
+A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma worktree, só leitura.
+
+## Limpeza
+
+Worktrees ocupam disco, então o daemon oferece três caminhos:
+
+- **Worktrees abertas** (**Configurações → Manutenção**, `GET /api/worktrees`): lista cada worktree que
+  ainda existe com tarefa, branch, idade e espaço em disco, com um botão para descartar. O tamanho
+  soma os arquivos sem seguir links e para depois de 200 mil entradas; nesse caso aparece como parcial.
+- **Pastas órfãs:** a mesma lista mostra as pastas `av-*` da pasta de worktrees que não pertencem a
+  nenhuma tarefa com worktree aberta (por exemplo, de uma tarefa apagada à mão ou de um banco antigo).
+  O daemon só as aponta; apague-as você mesmo.
+- **Limpeza de tarefas antigas** (**Manutenção**, `av prune`, ou `AV_PRUNE_DAYS`): apagar uma tarefa apaga
+  junto a worktree dela, se ainda estiver aberta. As que aguardam revisão só entram se você marcar, e a
+  limpeza automática nunca as apaga.
+
+Remover uma worktree apaga a pasta só se ela for mesmo uma worktree ligada (com `.git` como arquivo), e
+remove também a branch `av/<id>`.
+
+## Por que libgit2
+
+O daemon lê e escreve no git pela libgit2 (crate `git2`, com a libgit2 vendorizada no build), não pelo
+binário `git`. O `git status` executa comandos da configuração do repositório (`core.fsmonitor`,
+filtros, hooks), e os agents editam essas pastas: um agent poderia fazer o daemon executar o que ele
+quisesse só mudando o `.git/config`. A libgit2 só lê os dados. Ver o
+[ADR 0004](../contribuir/decisoes/0004-libgit2-em-vez-do-binario-git.md).
+
+Consequências no código:
+
+- Não troque chamadas da `git2` por `std::process::Command::new("git")`.
+- A libgit2 é síncrona: o `Manager` chama as operações por `spawn_blocking`.
+- A busca pelo repositório de um projeto não sobe até a pasta pessoal, para um repositório de dotfiles
+  em `~` não "conter" todo projeto fora de um repositório.

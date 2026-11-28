@@ -1,0 +1,97 @@
+# Testes
+
+Como rodar os testes do Rust e do app, como os testes de UI são escritos e o que o CI confere em todo
+push e PR.
+
+## Comandos
+
+```sh
+cargo test                     # core (adapters + manager com CLI falsa) e daemon
+cargo clippy --all-targets
+cd app && pnpm test            # vitest + jsdom
+cd app && pnpm typecheck       # tsc -b
+cd app && pnpm build           # typecheck + build do frontend
+```
+
+No dia a dia, rode só os testes ligados à mudança e deixe a suíte inteira para o CI:
+
+```sh
+cargo test -p av-core adapters               # um crate, filtrando pelo nome
+cd app && pnpm typecheck && pnpm vitest run src/board.agent.test.tsx
+```
+
+No frontend, rode os testes que usam o componente ou a lib alterada. Ao mudar comportamento
+visível, atualize ou crie o teste correspondente.
+
+## Rust
+
+- **Adapters** (`crates/core/src/adapters.rs`): testes com linhas JSONL reais de cada CLI no fim do
+  arquivo. Um formato novo de CLI entra ali como teste de parsing.
+- **Manager** (`crates/core/tests/manager.rs`): integração com uma CLI falsa, um script shell, via
+  `Manager::with_binaries` e `Store::in_memory()`. Cobre envio, fila, delegação e o resto das regras
+  de tarefa sem chamar nenhuma CLI de verdade.
+- **Daemon** (`crates/daemon/src/lib.rs` e módulos): rotas chamadas direto no `Router` (`tower`),
+  inclusive as checagens de `Host` e `Origin`. Os testes de serviços sobem servidores HTTP locais de
+  mentira (`/health`, `/redir`) e os do code-index, um servidor falso do code-index.
+- `AV_REAL_PROJECT=/caminho cargo test -p av-core` liga um teste que confere a detecção de serviços
+  Java num projeto real, só lendo.
+
+## App
+
+- Vitest com jsdom. `app/src/test/setup.ts` cobre lacunas do jsdom que o ui-sdk usa; se um componente
+  novo quebrar no jsdom, complete ali.
+- Regras puras ficam em `app/src/lib/*.ts` com testes próprios (`*.test.ts`), como
+  `lib/delegate-form.ts`, `lib/keymap.ts` e `lib/log-format.ts`.
+
+### Testes de UI
+
+- Ficam em `app/src/*.agent.test.tsx` e rodam em **pt-BR** (`av.settings`): use os textos em português
+  nas consultas.
+- Usam `createAgent` do ui-sdk (`agent.act`) e Testing Library, com `api.*` mockado via `vi.spyOn`.
+- Popovers como `Menu` funcionam melhor com `fireEvent` + `findByRole("menuitem")`.
+- Uma preferência nova do app ganha teste em `app/src/settings.agent.test.tsx`.
+
+### Fixtures
+
+`app/src/test/fixtures.ts` tem os valores padrão dos campos que o daemon sempre envia
+(`taskDefaults`, `usageRowDefaults`, `sessionDefaults`...). Uma fixture nova espalha o objeto e define
+só o que importa para o caso:
+
+```ts
+const task = { ...taskDefaults, id: "t1", status: "running" };
+```
+
+Um campo novo obrigatório num tipo gerado entra ali.
+
+## Tipos do TypeScript gerados
+
+Os tipos que a API devolve saem dos tipos Rust do core pelo ts-rs: levam `#[derive(ts_rs::TS)]` e
+`#[ts(export, export_to = "core.ts")]`, e o `cargo test` grava `app/src/bindings/core.ts`
+(`TS_RS_EXPORT_DIR` em `.cargo/config.toml`). `app/src/api.ts` e `lib/sessions.ts` reexportam de lá.
+Não edite o arquivo gerado.
+
+Mudou um desses tipos? Rode e commite o arquivo gerado:
+
+```sh
+cargo test -p av-core export_bindings
+```
+
+Regras do ts-rs no projeto:
+
+- Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também.
+- `skip_serializing_if` só vira `?:` com `default` junto; sem `default`, use `#[ts(optional)]`.
+- `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
+- Só o core gera (cada crate testa num processo próprio e o export reescreve o arquivo). Os tipos do
+  daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...) seguem escritos à mão
+  no `api.ts`.
+
+## O que o CI confere
+
+`.github/workflows/ci.yml` roda em todo push na `master`, em todo PR e sob demanda. Um push novo na
+mesma branch cancela a execução anterior.
+
+| Job | O que faz |
+| --- | --------- |
+| **Rust (core, daemon, cli)** | `cargo clippy --locked --all-targets` e `cargo test --locked` com `RUSTFLAGS=-D warnings` (um warning novo quebra). Depois confere que `app/src/bindings` não mudou: se mudou, alguém alterou um tipo Rust sem commitar o arquivo gerado. |
+| **App (typecheck, testes, build)** | `pnpm install --frozen-lockfile`, `pnpm build` (`tsc -b` + `vite build`) e `pnpm test`, com Node 24 e pnpm 11. Guarda o `dist` para o job seguinte. |
+| **Tauri (shell do app)** | Instala o webkit2gtk e roda `cargo clippy --locked -p agent-vision-app --all-targets` com o `dist` do job anterior (o `generate_context!` embute o frontend). |

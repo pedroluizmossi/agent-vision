@@ -1,0 +1,48 @@
+# Atalhos e paleta de comandos
+
+Como navegar e agir pelo teclado: a paleta de comandos, os atalhos de uma tecla e como mudar ou
+desligar as teclas. A lista completa de ações e teclas padrão está em
+[Atalhos](../../referencia/atalhos.md).
+
+## Paleta de comandos
+
+A **paleta de comandos** abre com `Ctrl+K` (`⌘K` no macOS) ou pelo botão de busca no cabeçalho.
+
+- Navega para a visão geral, o quadro, as sessões, o quadro de um projeto, a visão de um projeto ou uma
+  tarefa recente (busca pelo prompt, id, agent ou função).
+- Roda as ações do app (delegar, presets, configurações, janelas...), cada uma com o atalho em vigor ao
+  lado. É por ela que se chega, por exemplo, a **Todas as tarefas**, **Parar todas as tarefas** e **Restaurar o
+  layout padrão das janelas**.
+- Digitar um id ou prefixo de id (8+ dígitos hexadecimais, com ou sem hífens) oferece **Abrir tarefa
+  …**, que procura nas tarefas carregadas e, com o id completo, no daemon.
+- Digitar um texto oferece **Buscar "…" em tarefas e conversas** (ver [Busca](tarefas.md#busca)).
+
+## Atalhos de uma tecla
+
+Fora de campos de texto e de diálogos também valem atalhos de uma tecla:
+
+| Tecla | Ação |
+| --- | --- |
+| `N` | delegar tarefa |
+| `?` | mostra a lista de atalhos |
+| `G` e depois `H` / `B` / `S` | vai para início, quadro ou sessões |
+| `[` | recolhe a lateral |
+
+As teclas das janelas de ferramentas estão em [App desktop](README.md#janelas-de-ferramentas), e as do
+quadro, em [Quadro](quadro.md#teclado).
+
+## Mudar as teclas
+
+**Configurações → Atalhos** lista todas as ações, agrupadas (Ir para, Exibição, Janelas de ferramentas,
+Tarefas, Ajuda, No quadro, Janela Serviços), com uma busca por ação ou tecla.
+
+- **Mudar** grava a tecla pressionada: um acorde com modificador, como `Ctrl+Shift+B`, ou duas teclas
+  soltas em sequência, como `G B`. Esc cancela a gravação.
+- **Tirar** deixa a ação sem atalho.
+- **Padrão** volta ao original; **Restaurar todos os atalhos padrão** volta todos.
+- A mesma tecla em duas ações do mesmo lugar é avisada. Teclas do quadro só valem nele e podem repetir
+  as do resto do app.
+- A mesma aba desliga todos os atalhos (**Atalhos de teclado**); o `Ctrl+K` continua valendo.
+- O `?` também leva até ela por **Personalizar**.
+
+As teclas mudadas ficam em `av.settings` (`keymap`), no navegador.

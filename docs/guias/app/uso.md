@@ -1,0 +1,62 @@
+# Uso
+
+A tela **Uso** (`#/usage`, no cabeçalho) mostra quanto os agents gastaram e trabalharam: custo, tarefas,
+tokens, tempo, gráficos por dia, a tabela por grupo, o calendário do ano e as ferramentas mais usadas.
+No fim, um resumo de como o custo é contado.
+
+## Números do período
+
+Para os últimos 7, 30 ou 90 dias, a tela mostra custo, número de tarefas, taxa de falha (só com
+tarefas), tokens e tempo de execução, cada um com a variação contra o período anterior de mesmo
+tamanho.
+
+- O custo calculado pelo preço do modelo aparece com `~`, e a parte estimada embaixo.
+- O teto diário e os **Limites do plano** ficam lado a lado (os limites estão explicados na
+  [visão geral](visao-geral.md#limites-do-plano)).
+
+## Gráfico por dia
+
+O gráfico tem **Agrupar por** e **Métrica** (custo, tarefas, tokens, horas ou equivalente em API) no
+próprio cartão.
+
+- Empilha por projeto, agent ou modelo (os cinco maiores; o resto vira "Outros").
+- Mostra a linha da média, a do teto diário quando cabe na escala e uma dica com a divisão de cada dia.
+- Clicar na legenda esconde ou mostra uma série, e passar o mouse destaca a série no gráfico e na
+  tabela.
+- No agrupamento por modelo, uma tarefa enviada sem modelo conta pelo modelo que a CLI disse ter usado
+  (`model_used` da tarefa; nas antigas, o do início da sessão), como as sessões locais.
+
+## Tabela
+
+A tabela ordena por qualquer coluna (tarefas, falhas, custo, média, tokens, horas, equivalente em API e
+a fatia da métrica). Cada grupo leva à tela [Todas as tarefas](tarefas.md#todas-as-tarefas) filtrada (as
+falhas, às que falharam).
+
+## Embaixo
+
+- O **calendário de atividade**: cobre sempre o último ano, com uma coluna por semana (segunda a
+  domingo), meses e dias da semana, e a cor de cada dia pela métrica escolhida.
+- O mapa de **Atividade por hora** (dia da semana × hora local).
+- As **Tarefas mais caras** do período.
+- **Ferramentas mais usadas**: por agent, as ferramentas que ele mais chamou no período e em quantas
+  tarefas ou sessões, conforme a origem escolhida. Os nomes do Codex nas sessões são trocados pelos das
+  tarefas: `exec` vira `shell` e `apply_patch` vira `file_change`.
+
+## Baixar CSV
+
+**Baixar CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` do período escolhido:
+
+- **Por dia**: dia × grupo atual, com tarefas, falhas, custo em dólares e horas.
+- **Detalhado**: as linhas do daemon, com o projeto ao lado da pasta.
+
+O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em inglês) e pode ser
+trocado no próprio menu.
+
+Período, agrupamento, métrica e separador ficam no navegador (`av.usage`).
+
+## Como o custo é calculado
+
+Os números da tela somam o custo gravado em cada tarefa e o calculado na hora para as sessões locais,
+pela mesma regra; o que aparece com `~` foi estimado pelos tokens e o **Equivalente em API** (planos
+por assinatura) não conta como gasto. A regra, de onde vêm os preços e os tetos de gasto estão em
+[Custos e limites](../../conceitos/custos-e-limites.md).

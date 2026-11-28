@@ -1,0 +1,231 @@
+# Ciclo da tarefa
+
+O que acontece com uma tarefa do envio ao fim: os estados, as esperas antes de abrir a CLI (horário,
+dependência, pausa, vaga), o teto diário, a revisão e a tentativa automáticas, o que o daemon faz com
+as tarefas que rodavam quando ele parou e como continuar uma conversa. As regras estão no `//!` de
+`crates/core/src/manager/mod.rs` e no `Runner` (`manager/runner.rs`).
+
+## Estados
+
+Uma tarefa tem um de cinco estados (`TaskStatus`):
+
+| Estado | Quando |
+| ------ | ------ |
+| `queued` | Criada e ainda sem a CLI aberta: esperando horário, dependência, pausa do projeto ou vaga. Também é o estado de uma tarefa que recebeu uma mensagem nova e vai abrir a CLI de novo. |
+| `running` | A CLI do agent está aberta. |
+| `completed` | A CLI terminou com sucesso e o resultado não veio marcado como erro. |
+| `failed` | A CLI terminou com erro, passou do tempo máximo, não abriu, ou o daemon caiu com ela rodando. |
+| `cancelled` | O usuário cancelou, ou a dependência dela não terminou bem. |
+
+`completed`, `failed` e `cancelled` são finais: a tarefa só sai deles se você continuar a conversa.
+**Aguardando revisão** não é um estado à parte: é uma tarefa `completed` com a
+[worktree](worktrees.md) ainda aberta.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: envio
+    queued --> running: CLI aberta
+    queued --> cancelled: cancelada esperando<br/>ou dependência falhou
+    queued --> failed: daemon reiniciou
+    running --> completed: saiu bem
+    running --> failed: erro, tempo máximo<br/>ou daemon reiniciou
+    running --> cancelled: cancelada
+    completed --> queued: nova mensagem
+    failed --> queued: nova mensagem
+    cancelled --> queued: nova mensagem
+    completed --> [*]
+    failed --> [*]
+    cancelled --> [*]
+```
+
+Reenviar (**Reenviar como nova**, `av retry`) e a tentativa automática não mudam o estado da tarefa
+original: criam uma tarefa nova, ligada à anterior por `retry_of`.
+
+Enquanto está em `queued`, a tarefa diz por que ainda não começou em `waiting` (`WaitReason`):
+`schedule` (horário), `dependency` (outra tarefa), `paused` (projeto pausado) ou `slot` (vaga). O campo
+é limpo quando a CLI abre.
+
+## Envio
+
+Ao receber uma tarefa (`POST /api/tasks`, `av run`, o **Delegar tarefa** do app ou outro agent pelo
+MCP), o daemon prepara o pedido (`prepare_spec`, o mesmo que gera a prévia do envio) e depois o valida:
+
+- **Copia o preset**, se houver: o nome vira a função (`role`), e vêm junto as instruções, para quais
+  presets ela pode delegar, o teto de custo da tarefa e o acesso ao code-index.
+- **Acrescenta as instruções do projeto** mais específico que contém a pasta, depois das do preset.
+- **Critérios de aceite** (até 20) entram nas instruções, normalizados, sem repetir num reenvio, e vão
+  também para o prompt da revisão automática.
+- **Conta do Claude Code** (`account`): só vale para o Claude Code e precisa ser uma conta conhecida.
+  É herdada pelas subtarefas e pela revisão.
+- A pasta precisa existir; `~` é expandido e o caminho vira absoluto.
+- Tempo máximo entre 1 segundo e 24 horas; teto de custo maior que zero; esforço com uma palavra curta.
+- Horário (`start_at`) nos próximos 31 dias; **Repetir todo dia** precisa de horário; no máximo 3
+  tentativas automáticas; a tarefa de que ela depende não pode já ter falhado ou sido cancelada.
+- O [teto diário](#teto-diário) é conferido para as tarefas do usuário.
+
+Como preset e instruções são **copiados** no envio, editar um preset ou as instruções do projeto nunca
+muda tarefas existentes ([ADR 0006](../contribuir/decisoes/0006-tarefa-copia-preset-no-envio.md)).
+
+Com **Isolar numa worktree**, a worktree é criada já no envio ([Worktrees](worktrees.md)). As regras de
+etiqueta automática acrescentam etiquetas só às tarefas do usuário (não às subtarefas); num reenvio, as
+etiquetas da tarefa original vão junto.
+
+## Esperas antes de abrir a CLI
+
+Depois de criada, a tarefa passa por quatro esperas, nesta ordem. Cada uma grava o motivo em `waiting`.
+
+```mermaid
+flowchart LR
+    A[queued] --> H{horário?}
+    H -- "start_at no futuro" --> H1[espera o horário] --> D
+    H -- não --> D{depende de outra?}
+    D -- sim --> D1[espera ela concluir] --> P
+    D -- não --> P{projeto pausado?}
+    P -- sim --> P1[espera retomar] --> V
+    P -- não --> V{há vaga?}
+    V -- não --> V1[fila do projeto] --> R
+    V -- sim --> R[running]
+    D1 -- "falhou, cancelada<br/>ou apagada" --> X[cancelled]
+```
+
+1. **Horário** (`start_at`): a tarefa agendada espera o horário relendo o relógio a cada minuto (por
+   causa de suspensões da máquina). Com **Repetir todo dia** (`repeat_daily`), ao começar ela já cria a
+   próxima para o mesmo horário do dia seguinte.
+2. **Dependência** (`after`): só começa quando a outra tarefa concluir com sucesso. O daemon confere a
+   cada aviso do barramento e a cada 2 s. Se a anterior falhar, for cancelada ou apagada, esta é
+   cancelada sem abrir a CLI, com o motivo no resumo.
+3. **Pausa do projeto** (`Project.paused`): enquanto o projeto mais específico da pasta estiver pausado,
+   as tarefas novas do usuário esperam. Subtarefas não param, porque quem as delegou está esperando.
+4. **Vaga** (`AV_MAX_RUNNING`): com o limite configurado, cada projeto (ou pasta fora de projetos) roda
+   no máximo esse número de tarefas do usuário ao mesmo tempo; as outras esperam numa fila por ordem de
+   envio. Subtarefas não entram na fila: o pai já ocupa a vaga.
+
+**Começar agora** (`av start`, `POST /api/tasks/{id}/start-now`) marca a tarefa como forçada e ela pula
+todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga).
+
+Cancelar durante qualquer espera leva a tarefa a `cancelled` sem abrir a CLI, com o motivo no resumo
+(por exemplo "cancelada enquanto esperava na fila").
+
+## Execução e fim do turno
+
+Com as esperas cumpridas, o `Runner` abre a CLI (ver [Arquitetura](arquitetura.md#de-uma-tarefa-a-um-processo-e-de-volta)),
+grava `started_at` e passa a tarefa para `running`. A CLI roda num grupo de processos próprio. O fim do
+turno decide o estado:
+
+| Como terminou | Estado |
+| ------------- | ------ |
+| Processo saiu com sucesso e o `result` não veio com erro | `completed` |
+| Processo saiu com sucesso, mas o `result` veio com erro | `failed` |
+| Processo saiu com código diferente de zero | `failed` ("processo terminou com ...") |
+| Passou do **tempo máximo** (`timeout_secs`) | `failed`: a CLI é encerrada e o motivo começa com "tempo máximo de" |
+| Cancelada | `cancelled` |
+
+Para encerrar a CLI (cancelamento ou tempo máximo), o daemon manda `SIGTERM` ao grupo de processos e,
+se ela não sair em 5 s, `SIGKILL`. Cancelar uma tarefa cancela junto todas as subtarefas que ainda rodam
+abaixo dela.
+
+Numa falha, o daemon procura a causa provável nos erros do turno (stderr, erros e resultado com erro) e
+grava em `failure` (`FailureKind`), que o app usa para sugerir o que fazer:
+
+| `failure` | Reconhecido por (exemplos) |
+| --------- | -------------------------- |
+| `timeout` | a mensagem do tempo máximo |
+| `rate_limit` | "rate limit", "too many requests", "usage limit", "quota", "overloaded", "429" |
+| `auth` | "not logged in", "unauthorized", "invalid api key", "401" |
+| `context` | "prompt is too long", "context window", "maximum context" |
+| `network` | "econnrefused", "connection refused", "fetch failed", "dns error" |
+
+No fim de cada turno o daemon também fecha a conta de tokens e custo
+([Custos e limites](custos-e-limites.md)).
+
+### Revisão automática
+
+Com **Revisar ao concluir com** (`review_with`) e a tarefa isolada numa worktree, quando ela conclui e a
+worktree ainda está aberta o daemon cria uma **subtarefa só leitura** com o preset escolhido, na mesma
+worktree. O prompt leva o pedido original, o diff (cortado em 40 mil caracteres) e, se houver, os
+critérios de aceite para conferir um a um. A revisão fica na árvore da tarefa e não edita arquivos. Se
+o preset de revisão foi apagado, ela não é criada.
+
+### Tentativa automática
+
+Com **Se falhar, tentar de novo** (`auto_retry`, até 3), uma tarefa que **falha no primeiro turno** (falha,
+não cancelamento) é reenviada sozinha depois de uma espera. Cada reenvio é uma tarefa nova com uma
+tentativa a menos. A espera é `AV_RETRY_DELAY` (padrão 10 s) multiplicado pelo número da tentativa:
+a primeira espera 1 × o atraso, a segunda 2 ×, a terceira 3 ×, qualquer que seja o total pedido. O número
+sai da cadeia de reenvios automáticos seguidos (`retry_of`); um reenvio manual recomeça a contagem.
+
+Um reenvio (automático ou não) limpa o horário, a repetição e a dependência, que já foram cumpridos na
+original; um reenvio de subtarefa continua no mesmo lugar da árvore; se o preset da original foi
+apagado, ele usa o que a tarefa tinha copiado.
+
+## Teto diário
+
+`AV_MAX_DAILY_COST` (global) e o **Teto de gasto diário (US$)** de cada projeto recusam **novos envios
+do usuário** quando as tarefas criadas nas últimas 24 horas (no projeto, para o teto do projeto) já
+consumiram esse valor. Subtarefas não são barradas por ele: seguem o teto da árvore. Detalhes de como o
+consumo é somado em [Custos e limites](custos-e-limites.md#teto-diário).
+
+## Continuar a conversa
+
+Uma tarefa parada pode receber outra instrução (`POST /api/tasks/{id}/messages`, `av send`, o campo de
+mensagem no chat da tarefa). O daemon:
+
+1. recusa se a tarefa ainda está rodando ou na fila, se a worktree dela já foi mesclada ou descartada
+   (reenvie como tarefa nova), se ela não registrou sessão ou se já atingiu o teto de custo dela;
+2. volta a tarefa para `queued`, limpa resultado, código de saída e a marca de interrompida, e soma um
+   em `turns`;
+3. abre a CLI de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` no Codex),
+   com a mensagem como prompt. O turno passa pelas mesmas esperas de pausa e vaga.
+
+Cada turno é um processo novo; custo e tokens são somados.
+
+Duas variações:
+
+- **Continuar uma sessão local** (`continue_session`) cria uma tarefa nova que já começa retomando uma
+  sessão feita fora do daemon, na pasta da sessão e sem worktree.
+- **Continuar em tarefa nova** (no app) abre o Delegar com um prompt que resume a tarefa anterior; o
+  envio é uma tarefa comum.
+
+## Interrompidas na subida do daemon
+
+Os processos das CLIs morrem com o daemon. Na subida seguinte:
+
+- Tudo o que estava `running` ou `queued` vira `failed` com o resumo "interrompida: o daemon foi
+  reiniciado". As que já tinham sessão ficam marcadas como `interrupted`: dá para continuar a conversa
+  de onde parou.
+- A exceção são as tarefas **agendadas que ainda não começaram**: elas voltam a esperar o horário
+  (`resume_scheduled`).
+- Com `AV_RESUME_INTERRUPTED` ligado, o daemon continua sozinho, uma vez, as tarefas **do usuário**
+  interrompidas que têm sessão, mandando pela sessão a mensagem "A execução anterior foi interrompida
+  (o orquestrador reiniciou). Continue de onde parou." As subtarefas ficam a cargo de quem as delegou.
+
+## Campos do usuário
+
+`pinned` (fixada), `notes` (anotações, que não vão para o agent) e `labels` (etiquetas) são do usuário e
+podem mudar enquanto a tarefa roda. Antes de gravar, o `Runner` relê esses campos (e a marca de chat)
+do banco, para o fim da tarefa não apagar o que foi marcado durante a execução.
+
+## Chats do painel
+
+Uma conversa aberta no painel inferior é uma tarefa com `chat: true`: tem o mesmo ciclo, custo, busca e
+continuação, mas fica fora do quadro, das listas, das contagens e do CSV, a menos que o filtro peça.
+**Virar tarefa** (`POST /api/tasks/{id}/promote`) desliga a marca.
+
+## Limpeza
+
+Apagar uma tarefa parada apaga junto as subtarefas, o histórico e a worktree que ainda estiver aberta
+(o que não foi mesclado se perde). Tarefas rodando nunca são apagadas. A limpeza por idade
+(**Configurações → Manutenção**, `av prune`, ou sozinha com `AV_PRUNE_DAYS`) apaga as tarefas do usuário
+encerradas há mais de N dias; as que aguardam revisão só entram se você pedir (a automática nunca as
+apaga). Ver [Worktrees](worktrees.md#limpeza).
+
+## Eventos
+
+O log de uma tarefa é uma sequência de eventos (`EventKind`), numerados por `seq` e só de inserção: a
+instrução enviada (`user_message`), a sessão aberta, o texto e o raciocínio do agent, as chamadas de
+ferramenta e os resultados, o `result` do fim de cada turno, o stderr, as linhas que o adapter não
+entendeu (`raw`) e os erros. A lista com os campos de cada tipo está em
+[WebSocket](../referencia/websocket.md#task_event).
+
+`rate_limit` (limites do plano informados pela CLI) também sai do adapter, mas não entra no log: vira o
+estado de limites do agent ([Custos e limites](custos-e-limites.md#limites-do-plano)).
