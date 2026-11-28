@@ -10,7 +10,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::tasks::{origin_meta, plugin_task_limits};
-use super::{error, manager_error, respond};
+use super::{error, manager_error, respond, tools_need_master};
 use crate::AppState;
 use crate::scopes::Caller;
 
@@ -107,7 +107,17 @@ async fn list_presets(State(s): State<AppState>) -> Response {
     respond(s.manager.presets())
 }
 
-async fn create_preset(State(s): State<AppState>, Json(input): Json<PresetInput>) -> Response {
+async fn create_preset(
+    State(s): State<AppState>,
+    caller: Option<axum::extract::Extension<Caller>>,
+    Json(input): Json<PresetInput>,
+) -> Response {
+    let caller = caller.map_or(Caller::Master, |axum::extract::Extension(c)| c);
+    // `mcp_servers` (formato antigo) vira conexão na gravação: conta como escolher uma.
+    let touches = !input.connections.is_empty() || !input.skills.is_empty() || !input.mcp_servers.is_empty();
+    if let Some(denied) = tools_need_master(&caller, touches) {
+        return denied;
+    }
     match s.manager.create_preset(input) {
         Ok(preset) => (StatusCode::CREATED, Json(preset)).into_response(),
         Err(e) => manager_error(e),
@@ -116,9 +126,23 @@ async fn create_preset(State(s): State<AppState>, Json(input): Json<PresetInput>
 
 async fn update_preset(
     State(s): State<AppState>,
+    caller: Option<axum::extract::Extension<Caller>>,
     Path(id): Path<Uuid>,
     Json(input): Json<PresetInput>,
 ) -> Response {
+    let caller = caller.map_or(Caller::Master, |axum::extract::Extension(c)| c);
+    if !caller.is_master() {
+        // Fora do mestre, o preset pode mudar à vontade, menos as conexões e skills que já tem.
+        let current = match s.manager.presets() {
+            Ok(list) => list.into_iter().find(|p| p.id == id),
+            Err(e) => return manager_error(e),
+        };
+        let touches = !input.mcp_servers.is_empty()
+            || current.is_some_and(|p| p.connections != input.connections || p.skills != input.skills);
+        if let Some(denied) = tools_need_master(&caller, touches) {
+            return denied;
+        }
+    }
     respond(s.manager.update_preset(id, input))
 }
 

@@ -467,6 +467,10 @@ async fn create_task(
     if let Some(denied) = plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
         return denied;
     }
+    // Sem lista, a tarefa recebe as camadas que o usuário configurou; com lista, só o mestre.
+    if let Some(denied) = super::tools_need_master(&caller, spec.connections.is_some() || spec.skills.is_some()) {
+        return denied;
+    }
     let mut meta = meta;
     if let Some((key, value)) = origin_meta(&caller) {
         meta.insert(key, value);

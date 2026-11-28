@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -38,10 +38,10 @@ test("instruções do projeto são salvas no daemon pela visão do projeto", asy
   expect(field.value).toBe("Use pnpm.");
   const save = screen.getByRole("button", { name: "Salvar instruções" });
   expect(save).toHaveProperty("disabled", true);
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções do projeto", action: "setValue", args: ["Use pnpm. Rode os testes."] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(save);
   await waitFor(() => expect(update).toHaveBeenCalledWith("p1", { instructions: "Use pnpm. Rode os testes." }));
   expect(await screen.findByText("Instruções salvas.")).toBeTruthy();

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -64,10 +64,10 @@ test("paleta de comandos abre as páginas dos projetos e tarefas recentes", asyn
   const router = renderApp();
   await screen.findByRole("button", { name: "Paleta de comandos" });
 
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Paleta de comandos", action: "press" }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
   await palette.findByRole("option", { name: /corrigir o login/ });
   fireEvent.click(palette.getByRole("option", { name: /meu app/ }));

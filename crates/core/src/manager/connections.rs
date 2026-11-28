@@ -92,10 +92,15 @@ impl Manager {
 
     /// Converte servidores MCP de preset (antes das conexões) em conexões e devolve os nomes. Um servidor
     /// igual a uma conexão existente usa a existente; nome já usado por outro servidor ganha sufixo.
-    pub(super) fn adopt_legacy_servers(&self, servers: &[McpServerRef]) -> Result<Vec<String>> {
+    /// `from_file` (bundle importado): a conexão nova fica desligada, como toda conexão que vem de arquivo.
+    pub(crate) fn adopt_legacy_servers(&self, servers: &[McpServerRef], from_file: bool) -> Result<Vec<String>> {
         let mut names = Vec::new();
         for server in servers {
-            let input = connections::from_legacy(server);
+            let mut input = connections::from_legacy(server);
+            if from_file {
+                input.enabled = false;
+                input.note = Some(connections::IMPORTED_NOTE.into());
+            }
             let all = self.connections()?;
             if let Some(same) = all.iter().find(|c| connections::same_server(&c.input(), &input)) {
                 names.push(same.name.clone());
@@ -113,14 +118,21 @@ impl Manager {
         Ok(names)
     }
 
-    /// Na subida: presets que ainda guardam `mcp_servers` passam a citar conexões.
+    /// Na subida: presets que ainda guardam `mcp_servers` passam a citar conexões. Um preset que não
+    /// converte fica como está (com aviso no log) e não impede os outros.
     pub(super) fn migrate_legacy_presets(&self) -> Result<usize> {
         let mut migrated = 0;
         for mut preset in self.inner.store.list_presets()? {
             if preset.mcp_servers.is_empty() {
                 continue;
             }
-            let names = self.adopt_legacy_servers(&preset.mcp_servers)?;
+            let names = match self.adopt_legacy_servers(&preset.mcp_servers, false) {
+                Ok(names) => names,
+                Err(e) => {
+                    tracing::warn!("preset {}: não deu para converter os servidores MCP em conexões: {e}", preset.name);
+                    continue;
+                }
+            };
             for name in names {
                 if !preset.connections.contains(&name) {
                     preset.connections.push(name);

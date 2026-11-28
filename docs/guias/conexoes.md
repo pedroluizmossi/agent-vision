@@ -226,11 +226,15 @@ A exportação de configuração (`GET /api/config/export`, `av config export`) 
 credencial só como referência, e as skills, com os arquivos de texto. Na importação, o que já existe com o
 mesmo nome fica como está, e **o que vem do arquivo nunca liga sozinho**: a conexão entra desligada, com uma
 nota (ela roda um comando ou manda uma variável do daemon para uma URL), e a skill entra sem valer em lugar
-nenhum. Revise e ligue onde quiser.
+nenhum: os presets e projetos do arquivo que citavam uma skill nova chegam sem ela, com um aviso no
+relatório. Um preset no formato antigo (`mcp_servers`) também vira conexão desligada. Uma lista vazia de
+conexões ou skills de um projeto no arquivo não apaga a lista que ele já tem aqui. Revise e ligue onde quiser.
 
 ## Servidores MCP de antes das conexões
 
 Os presets guardavam servidores MCP HTTP (`mcp_servers`). Ao abrir o banco, cada um vira uma conexão (um
 servidor igual a uma conexão existente reaproveita a conexão; nome já usado ganha sufixo `-2`) e o preset
-passa a citá-la. O `mcp_servers` ainda é aceito ao criar ou mudar um preset pela API e vira conexão do
+passa a citá-la. Um nome que hoje não vale perde o `_` ou `-` do começo, e um nome reservado (`memory`,
+`skills`...) ganha `-mcp` no fim. Um preset que não converte fica como estava, com aviso no log, e não
+impede os outros. O `mcp_servers` ainda é aceito ao criar ou mudar um preset pela API e vira conexão do
 mesmo jeito. Tarefas que já existiam continuam com os servidores que copiaram.

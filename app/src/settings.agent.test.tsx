@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -79,10 +79,10 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const app = renderApp();
   await screen.findByRole("button", { name: "Configurações" });
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await screen.findByRole("dialog", { name: "Configurações" });
   const option = (ref: string, label: string) => {
     const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
@@ -90,11 +90,10 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
     expect(item, `${ref}: ${label}`).toBeDefined();
     return { ref, action: "setValue" as const, args: [item!.label] };
   };
-  const run = async (step: Parameters<typeof agent.act>[0]["steps"][number]) =>
-    act(async () => {
-      const result = await agent.act({ steps: [step] });
-      expect(result.ok, result.error?.message).toBe(true);
-    });
+  const run = async (step: Parameters<typeof agent.act>[0]["steps"][number]) => {
+    const result = await agent.act({ steps: [step] });
+    expect(result.ok, result.error?.message).toBe(true);
+  };
   const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
   const check = (ref: string, checked: boolean) => run({ ref, action: "setChecked", args: [checked] });
 
@@ -203,10 +202,10 @@ test("a aba Integrações grava na hora o filtro e o intervalo de repositórios"
     { ref: "Mostrar só repositórios que precisam de atenção", action: "setChecked", args: [false] },
     { ref: "Intervalo de atualização do GitHub", action: "setValue", args: ["15 min"] },
   ] satisfies Parameters<typeof agent.act>[0]["steps"]) {
-    await act(async () => {
+    {
       const result = await agent.act({ steps: [step] });
       expect(result.ok, result.error?.message).toBe(true);
-    });
+    }
   }
   expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: false, repoStatusRefreshMinutes: 15 });
 });
@@ -245,10 +244,10 @@ test("idioma começa em inglês, muda na hora sem fechar e persiste ao reabrir",
   const choice = agent.snapshot().find((entry) => entry.label === "Language")
     ?.items?.find((item) => item.label === "Portuguese (Brazil)");
   expect(choice).toBeDefined();
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Language", action: "setValue", args: [choice!.label] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   expect(await screen.findByRole("dialog", { name: "Configurações" })).toBeTruthy();
   expect(document.documentElement.lang).toBe("pt-BR");
   expect(JSON.parse(localStorage.getItem("av.settings")!).language).toBe("pt-BR");
@@ -309,10 +308,10 @@ test("o tema Anime é selecionável pelo agent e continua no modo escuro ao reab
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
 
   expect(dialog.getByRole("radio", { name: "Anime" }).getAttribute("aria-checked")).toBe("false");
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Tema", action: "setValue", args: ["Anime"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   expect(dialog.getByRole("radio", { name: "Anime" }).getAttribute("aria-checked")).toBe("true");
   expect(loadUserSettings()).toMatchObject({ preset: "anime", theme: "dark" });
 
@@ -474,10 +473,10 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   fireEvent.click(toggle(subtasks));
   fireEvent.click(toggle("Tocar um som curto"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Onde avisar" })).getByRole("radio", { name: "Só no app" }));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Resumo do dia como notificação", action: "setValue", args: ["18:00"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
 
   fireEvent.click(dialog.getByRole("button", { name: "Testar notificação" }));
   expect(success).toHaveBeenCalledWith("Notificação de teste", expect.anything());
@@ -584,15 +583,15 @@ test("custo mostrado: equivalente em API por padrão, só gasto pela aba Geral e
   expect(loadUserSettings().costDisplay).toBe("equivalent");
   renderApp();
   await screen.findByRole("button", { name: "Configurações" });
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await screen.findByRole("dialog", { name: "Configurações" });
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Custo mostrado", action: "setValue", args: ["Só o gasto real"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() => expect(loadUserSettings().costDisplay).toBe("spent"));
   localStorage.setItem("av.settings", JSON.stringify({ costDisplay: "tudo" }));
   expect(loadUserSettings().costDisplay).toBe("equivalent");

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -45,7 +45,7 @@ test("padrões do projeto são salvos na visão do projeto", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/projects/p1"] }))} /></QueryClientProvider>);
   await screen.findByRole("heading", { name: "Padrões ao delegar" });
-  await act(async () => {
+  {
     const result = await agent.act({
       steps: [
         { ref: "Agent", action: "setValue", args: ["codex"] },
@@ -55,13 +55,13 @@ test("padrões do projeto são salvos na visão do projeto", async () => {
       ],
     });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   // Valor inválido trava o salvar.
   expect(screen.getByRole("button", { name: "Salvar padrões" })).toHaveProperty("disabled", true);
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Teto de gasto diário (US$)", action: "setValue", args: ["2,5"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(screen.getByRole("button", { name: "Salvar padrões" }));
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith("p1", { defaults: { agent: "codex", autonomy: "read_only", isolated: true, max_daily_cost: 2.5 } }),

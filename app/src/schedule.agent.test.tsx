@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -57,10 +57,10 @@ test("agendar envia o horário e a repetição, e a tarefa mostra quando roda", 
   fireEvent.click(dialog.getByRole("radio", { name: "Agendar" }));
   fireEvent.change(dialog.getByLabelText("Data e hora"), { target: { value: local } });
   fireEvent.click(dialog.getByRole("checkbox", { name: "Repetir todo dia" }));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["rodar os testes noturnos"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Delegar" }));
   await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(submit.mock.calls[0][0]).toMatchObject({ start_at: later.toISOString(), repeat_daily: true });

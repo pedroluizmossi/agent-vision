@@ -99,12 +99,12 @@ test("delegar rápido envia com o agent padrão, no último projeto usado, e abr
 
   const send = quick.getByRole("button", { name: "Enviar" }) as HTMLButtonElement;
   expect(send.disabled).toBe(true);
-  await act(async () => {
+  {
     const result = await agent.act({
       steps: [{ ref: "Pedido rápido", action: "setValue", args: ["corrija o teste"] }],
     });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   expect(send.disabled).toBe(false);
   fireEvent.keyDown(quick.getByRole("textbox", { name: "Pedido rápido" }), { key: "Enter", ctrlKey: true });
 
@@ -125,7 +125,7 @@ test("delegar rápido troca de projeto pelo seletor e mostra o erro do daemon", 
   renderApp();
   const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
   await waitFor(() => expect(quick.getByRole("combobox", { name: "Projeto" }).textContent).toContain("app"));
-  await act(async () => {
+  {
     const result = await agent.act({
       steps: [
         { ref: "Projeto", action: "setValue", args: ["p2"] },
@@ -133,7 +133,7 @@ test("delegar rápido troca de projeto pelo seletor e mostra o erro do daemon", 
       ],
     });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(quick.getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ cwd: "/home/dev/lib", prompt: "revise" })));
   expect(await quick.findByText("falhou no daemon")).toBeTruthy();
@@ -149,10 +149,10 @@ test("delegar rápido com o toggle Total envia com autonomia total e avisa", asy
   fireEvent.click(toggle);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(quick.getByText("Sem sandbox nem aprovações. Use com cuidado.")).toBeTruthy();
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Pedido rápido", action: "setValue", args: ["limpe tudo"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(quick.getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: "limpe tudo", autonomy: "full" })));
 });

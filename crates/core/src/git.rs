@@ -78,13 +78,13 @@ pub fn inspect_within(path: &Path, ceiling: Option<&Path>) -> anyhow::Result<Opt
         Err(e) => return Err(e.into()),
     };
     let branch = match &head {
-        Some(head) if head.is_branch() => head.shorthand().map(str::to_owned),
+        Some(head) if head.is_branch() => head.shorthand().ok().map(str::to_owned),
         Some(_) => None,
         // Sem commits, o HEAD ainda aponta para o nome da branch.
         None => repo
             .find_reference("HEAD")
             .ok()
-            .and_then(|r| r.symbolic_target().map(|t| t.trim_start_matches("refs/heads/").to_owned())),
+            .and_then(|r| r.symbolic_target().ok().flatten().map(|t| t.trim_start_matches("refs/heads/").to_owned())),
     };
     let commit = head.as_ref().and_then(|h| h.peel_to_commit().ok());
 
@@ -104,9 +104,9 @@ pub fn inspect_within(path: &Path, ceiling: Option<&Path>) -> anyhow::Result<Opt
         branch,
         head: commit.map(|c| GitCommit {
             id: c.id().to_string(),
-            short_id: c.as_object().short_id().ok().and_then(|b| b.as_str().map(str::to_owned))
+            short_id: c.as_object().short_id().ok().and_then(|b| b.as_str().ok().map(str::to_owned))
                 .unwrap_or_else(|| c.id().to_string()[..7].to_owned()),
-            summary: c.summary().unwrap_or_default().to_owned(),
+            summary: c.summary().ok().flatten().unwrap_or_default().to_owned(),
             author: c.author().name().unwrap_or_default().to_owned(),
             time: Utc.timestamp_opt(c.time().seconds(), 0).single().unwrap_or_default(),
         }),
@@ -283,7 +283,7 @@ pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
         .head()
         .ok()
         .filter(|h| h.is_branch())
-        .and_then(|h| h.shorthand().map(str::to_owned));
+        .and_then(|h| h.shorthand().ok().map(str::to_owned));
 
     match wt.state {
         WorktreeState::Active => {
@@ -371,7 +371,7 @@ pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {
         .head()
         .ok()
         .filter(|h| h.is_branch())
-        .and_then(|h| h.shorthand().map(str::to_owned));
+        .and_then(|h| h.shorthand().ok().map(str::to_owned));
     // Repositório sem commits: tudo aparece como novo.
     let tree = repo.head().and_then(|h| h.peel_to_tree()).ok();
     let mut options = DiffOptions::new();
@@ -537,7 +537,7 @@ pub fn merge(wt: &TaskWorktree, summary: &str) -> Result<Oid, GitError> {
 
     let repo = Repository::open(&wt.repo)?;
     let head = repo.head()?;
-    let (Some(head_ref), true) = (head.name().map(str::to_owned), head.is_branch()) else {
+    let (Some(head_ref), true) = (head.name().ok().map(str::to_owned), head.is_branch()) else {
         return Err(GitError::Invalid(
             "o projeto está com o HEAD destacado; faça checkout de uma branch antes de mesclar".into(),
         ));
@@ -652,12 +652,12 @@ pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
     }
     for status in repo.statuses(Some(&mut options))?.iter() {
         if status.status().contains(git2::Status::WT_NEW)
-            && let Some(rel) = status.path().and_then(|p| p.strip_prefix(&prefix))
+            && let Some(rel) = status.path().ok().and_then(|p| p.strip_prefix(&prefix))
         {
             files.insert(rel.to_owned());
         }
         if status.status().contains(git2::Status::WT_DELETED)
-            && let Some(rel) = status.path().and_then(|p| p.strip_prefix(&prefix))
+            && let Some(rel) = status.path().ok().and_then(|p| p.strip_prefix(&prefix))
         {
             files.remove(rel);
         }
@@ -714,9 +714,9 @@ pub fn recent_commits(path: &Path, limit: usize) -> anyhow::Result<Option<Vec<Gi
         let c = repo.find_commit(oid?)?;
         out.push(GitCommit {
             id: c.id().to_string(),
-            short_id: c.as_object().short_id().ok().and_then(|b| b.as_str().map(str::to_owned))
+            short_id: c.as_object().short_id().ok().and_then(|b| b.as_str().ok().map(str::to_owned))
                 .unwrap_or_else(|| c.id().to_string()[..7].to_owned()),
-            summary: c.summary().unwrap_or_default().to_owned(),
+            summary: c.summary().ok().flatten().unwrap_or_default().to_owned(),
             author: c.author().name().unwrap_or_default().to_owned(),
             time: Utc.timestamp_opt(c.time().seconds(), 0).single().unwrap_or_default(),
         });
@@ -759,7 +759,7 @@ pub fn distance_to(path: &Path, commit: &str) -> anyhow::Result<Option<CommitDis
         Err(e) => return Err(e.into()),
     };
     let (ahead, behind) = repo.graph_ahead_behind(head.id(), other.id())?;
-    let head = head.as_object().short_id().ok().and_then(|b| b.as_str().map(str::to_owned))
+    let head = head.as_object().short_id().ok().and_then(|b| b.as_str().ok().map(str::to_owned))
         .unwrap_or_else(|| head.id().to_string()[..7].to_owned());
     Ok(Some(CommitDistance { head, ahead, behind }))
 }
@@ -964,7 +964,7 @@ mod tests {
         assert!(!dir.join("a.txt").exists());
         assert_eq!(fs::read_to_string(dir.join("b.txt")).unwrap(), "b\n");
         assert_eq!(fs::read_to_string(dir.join("local.txt")).unwrap(), "meu\n");
-        assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().summary(), Some("troca a por b"));
+        assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().summary().unwrap(), Some("troca a por b"));
 
         remove_worktree(&wt).unwrap();
         wt.state = WorktreeState::Merged;

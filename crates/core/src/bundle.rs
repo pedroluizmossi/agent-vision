@@ -208,8 +208,14 @@ fn export_skills(mgr: &Manager) -> Result<Vec<BundleSkill>> {
     Ok(out)
 }
 
-/// Cria as conexões e skills do pacote que ainda não existem aqui, desligadas.
-fn import_tools(mgr: &Manager, connections: Vec<ConnectionInput>, skills: Vec<BundleSkill>, report: &mut ImportReport) -> Result<()> {
+/// Cria as conexões e skills do pacote que ainda não existem aqui, desligadas. Devolve os nomes das
+/// skills criadas, que os presets e projetos do pacote não podem ligar sozinhos.
+fn import_tools(
+    mgr: &Manager,
+    connections: Vec<ConnectionInput>,
+    skills: Vec<BundleSkill>,
+    report: &mut ImportReport,
+) -> Result<Vec<String>> {
     let existing = mgr.connections()?;
     for input in connections {
         if let Some(same) = existing.iter().find(|c| c.name == input.name.trim()) {
@@ -221,7 +227,7 @@ fn import_tools(mgr: &Manager, connections: Vec<ConnectionInput>, skills: Vec<Bu
         let name = input.name.clone();
         let input = ConnectionInput {
             enabled: false,
-            note: Some("Veio de um arquivo importado: revise o comando e a credencial antes de ligar.".into()),
+            note: Some(crate::connections::IMPORTED_NOTE.into()),
             ..input
         };
         match mgr.save_connection(None, input) {
@@ -230,6 +236,7 @@ fn import_tools(mgr: &Manager, connections: Vec<ConnectionInput>, skills: Vec<Bu
         }
     }
     let library = mgr.skill_library();
+    let mut created = Vec::new();
     for skill in skills {
         if library.exists(&skill.name) {
             report.warnings.push(format!("skill {}: já existe aqui; ficou a daqui", skill.name));
@@ -239,14 +246,29 @@ fn import_tools(mgr: &Manager, connections: Vec<ConnectionInput>, skills: Vec<Bu
             skill.files.iter().try_for_each(|(path, text)| library.write_file(&skill.name, path, text))
         });
         match written {
-            Ok(()) => report.skills_created += 1,
+            Ok(()) => {
+                report.skills_created += 1;
+                created.push(skill.name);
+            }
             Err(e) => {
                 let _ = library.delete(&skill.name);
                 report.warnings.push(format!("skill {}: {e}", skill.name));
             }
         }
     }
-    Ok(())
+    Ok(created)
+}
+
+/// Tira de `list` as skills que o pacote acabou de criar, com um aviso: skill importada só passa a valer
+/// num preset ou projeto quando o usuário marca.
+fn drop_new_skills(list: &mut Vec<String>, new_skills: &[String], owner: &str, report: &mut ImportReport) {
+    list.retain(|name| {
+        let new = new_skills.contains(name);
+        if new {
+            report.warnings.push(format!("{owner}: a skill {name} veio no arquivo e ficou de fora; marque onde ela vale"));
+        }
+        !new
+    });
 }
 
 /// Cria ou atualiza (pelo nome, sem diferenciar maiúsculas) os presets e modelos do pacote.
@@ -257,11 +279,18 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     let mut report = ImportReport::default();
     let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
     // Antes dos presets e projetos, que citam conexões e skills pelo nome.
-    import_tools(mgr, bundle.connections, bundle.skills, &mut report)?;
+    let new_skills = import_tools(mgr, bundle.connections, bundle.skills, &mut report)?;
     // Primeiro sem delegação (os alvos podem vir depois no arquivo), depois liga os nomes.
     for preset in &bundle.presets {
         let existing = mgr.presets()?.into_iter().find(|p| same(&p.name, &preset.input.name));
-        let input = PresetInput { delegates_to: Vec::new(), ..preset.input.clone() };
+        let mut input = PresetInput { delegates_to: Vec::new(), ..preset.input.clone() };
+        // Servidores no formato antigo viram conexões aqui, desligadas como as outras do arquivo.
+        for name in mgr.adopt_legacy_servers(&std::mem::take(&mut input.mcp_servers), true)? {
+            if !input.connections.contains(&name) {
+                input.connections.push(name);
+            }
+        }
+        drop_new_skills(&mut input.skills, &new_skills, &format!("preset {}", input.name), &mut report);
         match existing {
             Some(p) => {
                 let keep = PresetInput { delegates_to: p.delegates_to.clone(), ..input };
@@ -349,7 +378,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             report.templates_created += 1;
         }
     }
-    for item in bundle.projects {
+    for mut item in bundle.projects {
         let Some(project) = projects.iter().find(|p| p.path == item.path) else {
             report.warnings.push(format!("projeto {}: não está cadastrado aqui", item.path));
             continue;
@@ -372,8 +401,12 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             max_daily_cost: item.max_daily_cost.filter(|m| m.is_finite() && *m > 0.0),
         };
         mgr.update_project(project.id, None, Some(item.instructions), Some(defaults))?;
-        if !item.connections.is_empty() || !item.skills.is_empty() {
-            mgr.set_project_tools(project.id, Some(item.connections), Some(item.skills))?;
+        drop_new_skills(&mut item.skills, &new_skills, &format!("projeto {}", item.path), &mut report);
+        // Lista vazia no arquivo não apaga a daqui: só troca a lista que veio.
+        let connections = (!item.connections.is_empty()).then_some(item.connections);
+        let skills = (!item.skills.is_empty()).then_some(item.skills);
+        if connections.is_some() || skills.is_some() {
+            mgr.set_project_tools(project.id, connections, skills)?;
         }
         report.projects_updated += 1;
     }
