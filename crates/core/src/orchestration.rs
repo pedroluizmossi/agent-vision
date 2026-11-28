@@ -162,7 +162,8 @@ pub fn input_schema(tool: &Tool) -> Value {
 }
 
 /// Fonte da extensão do Oh My Pi: registra as ferramentas de [`TOOLS`] (com prefixo `av_`) e
-/// repassa cada chamada ao endpoint MCP que vem em [`OMP_URL_ENV`].
+/// repassa cada chamada ao endpoint MCP que vem em [`OMP_URL_ENV`], com o token da tarefa de
+/// [`crate::adapters::MCP_TOKEN_ENV`].
 pub fn omp_extension_source() -> String {
     let tools: Vec<Value> = TOOLS
         .iter()
@@ -186,6 +187,7 @@ pub fn omp_extension_source() -> String {
     include_str!("omp_extension.ts")
         .replace("__TOOLS__", &Value::from(tools).to_string())
         .replace("__URL_ENV__", OMP_URL_ENV)
+        .replace("__TOKEN_ENV__", crate::adapters::MCP_TOKEN_ENV)
 }
 
 /// Executa uma ferramenta em nome da tarefa `caller`. O texto devolvido vai para o agent;
@@ -393,6 +395,9 @@ mod tests {
              - Claude Code e Codex recebem as ferramentas pelo servidor MCP do daemon em `/mcp/{id da tarefa}`.\n\
              - O Oh My Pi recebe as mesmas ferramentas por uma extensão, com o prefixo `av_` (`av_delegate`, \
              `av_wait`...), que repassa cada chamada ao mesmo endpoint (variável `AV_MCP_URL`).\n\
+             - Cada turno recebe um token só daquela tarefa, na variável `AV_MCP_TOKEN` (nunca no argv), que a CLI \
+             manda em `Authorization: Bearer`. O servidor recusa com `401` outro token, inclusive o mestre, e o de um \
+             turno que já acabou; ver [Segurança](../conceitos/seguranca.md).\n\
              - O mesmo servidor MCP também pode expor as ferramentas do code-index, quando o preset liga o acesso e a \
              integração está configurada. Elas vêm do servidor do code-index e não são listadas aqui; veja \
              [code-index](../guias/integracoes/code-index.md).\n\n\
@@ -453,8 +458,10 @@ mod tests {
     #[test]
     fn extensao_do_omp_leva_todas_as_ferramentas() {
         let source = omp_extension_source();
-        assert!(!source.contains("__TOOLS__") && !source.contains("__URL_ENV__"));
+        assert!(!source.contains("__TOOLS__") && !source.contains("__URL_ENV__") && !source.contains("__TOKEN_ENV__"));
         assert!(source.contains(OMP_URL_ENV));
+        assert!(source.contains(&format!("process.env.{}", crate::adapters::MCP_TOKEN_ENV)));
+        assert!(source.contains("authorization: `Bearer ${token}`"));
         for tool in TOOLS {
             assert!(source.contains(&format!("\"name\":\"{}\"", tool.name)), "{}", tool.name);
         }

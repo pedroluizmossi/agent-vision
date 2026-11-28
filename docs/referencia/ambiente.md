@@ -24,6 +24,7 @@ ausente, salvo quando a tabela diz outra coisa.
 | -------- | ------ | --------- | -------------- |
 | `AV_ADDR` | `127.0.0.1:7317` | Endereço do daemon. A CLI `av` também lê (`--addr`). Na porta 0, o sistema escolhe a porta. Fora de loopback, a checagem de `Host` é desligada (ver [Segurança](../conceitos/seguranca.md)). | sim (endereço) |
 | `AV_DB` | `~/.local/share/agent-vision/agent-vision.db` no Linux (`dirs::data_dir()/agent-vision/agent-vision.db`; no macOS, `~/Library/Application Support`) | Caminho do banco SQLite. | sim |
+| `AV_TOKEN` | vazio (lê o arquivo `token` ao lado do banco) | Token mestre que a CLI `av` manda ao daemon. Sem a variável, a CLI lê o arquivo `token` da pasta de `AV_DB` (ou da padrão), que o daemon cria na primeira subida com modo `0600`. O daemon não lê a variável: o token dele é sempre o do arquivo (ver [Segurança](../conceitos/seguranca.md#token-da-api)). | não (o token nunca aparece) |
 | `AV_ALLOWED_ORIGINS` | vazio | Origens extras aceitas no cabeçalho `Origin`, separadas por vírgula. Somam-se às padrão (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). | não |
 | `AV_WORKTREES` | pasta `worktrees` ao lado do banco | Onde ficam as worktrees das tarefas isoladas. | sim |
 | `AV_LIMITS_DIR` | `limits` ao lado do banco | Onde o statusline do Claude Code deixa os limites de cada conta, em `claude_code/<conta>.json` (ver [Statusline](../guias/statusline.md)). | sim |

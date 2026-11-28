@@ -172,6 +172,11 @@ impl Runner {
     /// (ela terminou) e para ela mesma (parou, e alguma subtarefa dela pode já ter terminado).
     async fn run(mut self, program: PathBuf, cancel: oneshot::Receiver<()>) {
         self.turn(program, cancel).await;
+        // Qualquer que seja o fim do turno (concluído, cancelado, desligamento), a CLI não está mais
+        // aberta e o token do MCP desta tarefa deixa de valer.
+        if let Some(o) = &self.turn.orchestration {
+            self.mgr.drop_task_token(self.task.id, &o.token);
+        }
         if self.mgr.stopping() || !self.task.status.is_terminal() {
             return;
         }

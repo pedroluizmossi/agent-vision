@@ -172,6 +172,9 @@ struct Inner {
     github: TtlCache<(), Vec<RepoStatus>>,
     /// Endpoint MCP do daemon (sem o id da tarefa); vazio enquanto ninguém ligou a orquestração.
     orchestration: OnceLock<Orchestration>,
+    /// Token de cada tarefa no `/mcp/{id}`, só em memória: criado quando o turno abre e apagado
+    /// quando ele acaba e no desligamento ([`Manager::task_token_matches`]).
+    task_tokens: Mutex<HashMap<Uuid, String>>,
     limits: Limits,
     /// Vagas por projeto (ou pasta fora de projetos) quando `limits.max_running` existe.
     slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
@@ -445,6 +448,7 @@ impl Manager {
                 integrations: Arc::new(integrations),
                 github: TtlCache::new(Duration::from_secs(limits.github_status_secs)),
                 orchestration: OnceLock::new(),
+                task_tokens: Mutex::new(HashMap::new()),
                 limits,
                 slots: Mutex::new(HashMap::new()),
                 interrupted: Mutex::new(interrupted),
@@ -603,6 +607,7 @@ impl Manager {
     /// interrompidas, e quem tem sessão pode continuar de onde parou.
     pub async fn shutdown(&self) {
         self.inner.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.inner.task_tokens.lock().unwrap().clear();
         let groups: Vec<i32> = self.inner.children.lock().unwrap().values().copied().collect();
         if groups.is_empty() {
             return;

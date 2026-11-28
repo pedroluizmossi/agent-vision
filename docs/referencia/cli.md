@@ -53,6 +53,7 @@ Valem em qualquer posição da linha de comando.
 - [`av comment`](#av-comment): Comenta na issue ou work item de onde a tarefa saiu. Sem texto, manda o resultado, a branch e o custo da tarefa.
 - [`av config`](#av-config): Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
 - [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
+- [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600).
 
 ### `av daemon`
 
@@ -583,4 +584,30 @@ av favorites rm <NUMBER>
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
 | `<NUMBER>` | sim | Número na listagem, a partir de 1. |
+
+### `av token`
+
+Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600).
+
+```sh
+av token <subcomando>
+```
+
+Subcomandos: `av token show`, `av token rotate`.
+
+### `av token show`
+
+Imprime o token (cria o arquivo se ainda não existe), para scripts que chamam a API.
+
+```sh
+av token show
+```
+
+### `av token rotate`
+
+Troca o token por um novo. O daemon só lê o arquivo ao subir: pare o daemon (e o app) antes; com o daemon no ar, o comando recusa.
+
+```sh
+av token rotate
+```
 

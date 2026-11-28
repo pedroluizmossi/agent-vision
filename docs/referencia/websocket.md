@@ -5,7 +5,14 @@ projetos, presets, sessões e serviços, e os de cada terminal e serviço, que t
 PTY. As rotas HTTP estão em [API REST](api-rest.md).
 
 Os três passam pelas mesmas checagens de `Host` e `Origin` das rotas HTTP (ver
-[Segurança](../conceitos/seguranca.md)).
+[Segurança](../conceitos/seguranca.md)) e exigem o token mestre, de um destes jeitos:
+
+- `Authorization: Bearer <token>` no pedido de upgrade (a CLI `av`);
+- os subprotocolos `av.v1` e `av.token.<token>` no `Sec-WebSocket-Protocol`, para o navegador, que não
+  deixa pôr cabeçalho num WebSocket: `new WebSocket(url, ["av.v1", "av.token." + token])`. O daemon
+  responde com `av.v1` (sem isso o navegador derruba a conexão); peça sempre `av.v1`.
+
+Sem credencial, o upgrade responde `401`.
 
 ## Barramento: `/api/ws`
 

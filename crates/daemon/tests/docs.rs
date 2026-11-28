@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 const VARIAVEIS_FORA_DA_DOC: &[&str] = &[
     // O daemon define para a extensão do Oh My Pi (endpoint MCP da tarefa); ninguém configura.
     "AV_MCP_URL",
+    // O daemon define para a CLI de cada tarefa (token dela no `/mcp/{id}`); ninguém configura.
+    "AV_MCP_TOKEN",
 ];
 
 fn raiz() -> PathBuf {

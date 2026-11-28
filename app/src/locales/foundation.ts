@@ -590,6 +590,8 @@ export const en = {
   "error.code.preset_not_found": "This preset no longer exists.",
   "error.code.template_not_found": "This task template no longer exists.",
   "error.code.service_not_found": "This service no longer exists.",
+  "error.code.unauthorized":
+    "The daemon refused the credential. Restart the app; if the token was rotated (`av token rotate`), restart the daemon too.",
   "shortcuts.boardSection": "On the board",
   "shortcuts.or": "or",
   "shortcuts.boardDown": "Next card in the column",
@@ -1230,6 +1232,8 @@ export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, stri
   "error.code.preset_not_found": "Este preset não existe mais.",
   "error.code.template_not_found": "Este modelo de tarefa não existe mais.",
   "error.code.service_not_found": "Este serviço não existe mais.",
+  "error.code.unauthorized":
+    "O daemon recusou a credencial. Reinicie o app; se o token foi trocado (`av token rotate`), reinicie também o daemon.",
   "shortcuts.boardSection": "No quadro",
   "shortcuts.or": "ou",
   "shortcuts.boardDown": "Próximo cartão da coluna",

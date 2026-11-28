@@ -79,16 +79,33 @@ av daemon &
 cd app && pnpm dev        # http://localhost:1420
 ```
 
-Abra `http://localhost:1420` no navegador. A UI fala com o daemon em `127.0.0.1:7317` (no build,
-`VITE_AV_ADDR`, lida pelo Vite no `pnpm dev` e no `pnpm build`, troca esse endereço). No app desktop, a
+Abra `http://localhost:1420` no navegador. No navegador a UI fala com o daemon pelo proxy do Vite
+(caminhos `/api` relativos), que repassa para `127.0.0.1:7317` (`VITE_AV_ADDR` troca esse endereço) e
+põe em cada pedido o token mestre, lido do arquivo `token` ao lado do banco (se o daemon usa outro
+banco, passe o mesmo `AV_DB` ao `pnpm dev`). O token não chega ao JavaScript da página; por isso, no
+navegador, a UI só funciona servida pelo `pnpm dev`. O app desktop fala direto com o daemon e recebe o
+token do shell (comando `daemon_token`). No app desktop, a
 CSP do Tauri (`app/src-tauri/tauri.conf.json`) só libera conexões com `127.0.0.1:7317`, então outro
 endereço vale só para a UI no navegador.
 
 O daemon só aceita pedidos de navegador vindos de origens permitidas. As padrão são o Vite
 (`http://localhost:1420` e `http://127.0.0.1:1420`) e o webview do Tauri (`tauri://localhost`,
 `http://tauri.localhost`, `https://tauri.localhost`). Para servir a UI de outra origem, acrescente-a com
-`AV_ALLOWED_ORIGINS`. As outras checagens (só `127.0.0.1`, `Host` local) estão em
+`AV_ALLOWED_ORIGINS`. As outras checagens (só `127.0.0.1`, `Host` local, token) estão em
 [Segurança](../conceitos/seguranca.md).
+
+## Token da API
+
+Toda rota do daemon, menos `GET /api/health`, pede o token mestre. Ele fica no arquivo `token`, ao lado
+do banco, com modo `0600`, e nasce na primeira subida do daemon. A CLI `av` e o app o leem sozinhos;
+para um script, use `av token show`:
+
+```sh
+curl -H "Authorization: Bearer $(av token show)" http://127.0.0.1:7317/api/tasks
+```
+
+Para trocar o token, pare o daemon (e o app) e rode `av token rotate`; o daemon só lê o arquivo ao
+subir. Detalhes em [Segurança](../conceitos/seguranca.md#token-da-api).
 
 No navegador não há o seletor de pastas do Tauri: em **Adicionar projeto**, digite o caminho do
 diretório.

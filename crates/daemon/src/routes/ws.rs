@@ -21,7 +21,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn ws_upgrade(State(s): State<AppState>, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |socket| stream_bus(socket, s.manager))
+    ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| stream_bus(socket, s.manager))
 }
 
 /// Aviso de mensagens perdidas: o cliente relê listas e contagens e, das tarefas ativas, busca

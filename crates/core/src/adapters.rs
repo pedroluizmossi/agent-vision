@@ -34,6 +34,17 @@ pub struct Orchestration {
     pub url: String,
     /// Extensão que expõe as mesmas ferramentas no Oh My Pi, que não aceita MCP por execução.
     pub omp_extension: Option<PathBuf>,
+    /// Token desta tarefa no `/mcp/{id}`, criado quando o turno abre. Vai para a CLI só pela
+    /// variável [`MCP_TOKEN_ENV`], nunca no argv (que qualquer usuário da máquina lê no `ps`).
+    pub token: String,
+}
+
+/// Variável de ambiente com o token da tarefa no servidor MCP do daemon (as três CLIs).
+pub const MCP_TOKEN_ENV: &str = "AV_MCP_TOKEN";
+
+/// Variáveis que levam o token da tarefa à CLI.
+fn token_env(turn: &Turn) -> Vec<(String, String)> {
+    turn.orchestration.iter().map(|o| (MCP_TOKEN_ENV.to_owned(), o.token.clone())).collect()
 }
 
 /// Um turno da conversa: a instrução e, a partir do segundo, a sessão a retomar.
@@ -181,7 +192,13 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
         args.extend(["--max-budget-usd".into(), format!("{budget:.4}")]);
     }
     if let Some(o) = &turn.orchestration {
-        let config = json!({ "mcpServers": { MCP_SERVER: { "type": "http", "url": o.url } } });
+        // O Claude Code expande `${VAR}` nos cabeçalhos do `--mcp-config` (conferido com a CLI real):
+        // o argv leva só o nome da variável, e o token fica no ambiente do processo.
+        let config = json!({ "mcpServers": { MCP_SERVER: {
+            "type": "http",
+            "url": o.url,
+            "headers": { "Authorization": format!("Bearer ${{{MCP_TOKEN_ENV}}}") },
+        } } });
         // Sem terminal ninguém aprova a chamada; as ferramentas do servidor já saem liberadas.
         args.extend([
             "--mcp-config".into(),
@@ -199,7 +216,7 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
         program,
         args,
         stdin: turn.prompt.clone(),
-        env: Vec::new(),
+        env: token_env(turn),
     }
 }
 
@@ -300,6 +317,9 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         args.extend([
             "-c".into(),
             format!("mcp_servers.{MCP_SERVER}.url=\"{}\"", o.url),
+            // O Codex lê o token da variável e manda `Authorization: Bearer`.
+            "-c".into(),
+            format!("mcp_servers.{MCP_SERVER}.bearer_token_env_var=\"{MCP_TOKEN_ENV}\""),
             // `wait` segura a chamada até as subtarefas terminarem; o padrão do Codex é 60 s.
             "-c".into(),
             format!("mcp_servers.{MCP_SERVER}.tool_timeout_sec=600"),
@@ -323,7 +343,7 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         program,
         args,
         stdin,
-        env: Vec::new(),
+        env: token_env(turn),
     }
 }
 
@@ -453,6 +473,7 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     {
         args.push(format!("--extension={}", extension.display()));
         env.push((crate::orchestration::OMP_URL_ENV.to_owned(), o.url.clone()));
+        env.extend(token_env(turn));
     }
     // O modo print também despacha slash commands locais; a mensagem é para o modelo.
     let stdin = if turn.prompt.trim_start().starts_with('/') {
@@ -733,14 +754,21 @@ mod tests {
         let orchestration = Orchestration {
             url: "http://127.0.0.1:7317/mcp/abc".into(),
             omp_extension: Some("/tmp/av.ts".into()),
+            token: "token-da-tarefa".into(),
         };
+        let token_env = [(MCP_TOKEN_ENV.to_string(), "token-da-tarefa".to_string())];
+        let no_token_in_argv = |args: &[String]| !args.iter().any(|a| a.contains("token-da-tarefa"));
         let turn = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
 
         let s = spec(AgentKind::ClaudeCode);
-        let args = build_invocation(&s, "claude".into(), &turn(&s)).args;
+        let inv = build_invocation(&s, "claude".into(), &turn(&s));
+        assert_eq!(inv.env, token_env);
+        assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
+        let args = inv.args;
         let config = &args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1];
         let config: Value = serde_json::from_str(config).unwrap();
         assert_eq!(config["mcpServers"]["agent_vision"]["url"], orchestration.url);
+        assert_eq!(config["mcpServers"]["agent_vision"]["headers"]["Authorization"], "Bearer ${AV_MCP_TOKEN}");
         assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision"]));
 
         // Só leitura com MCP (code-index): `plan` bloquearia o MCP; vai `dontAsk` só com leitura.
@@ -755,14 +783,19 @@ mod tests {
         assert!(without_mcp.windows(2).any(|w| w == ["--permission-mode", "plan"]));
 
         let s = spec(AgentKind::Codex);
-        let args = build_invocation(&s, "codex".into(), &turn(&s)).args;
+        let inv = build_invocation(&s, "codex".into(), &turn(&s));
+        assert_eq!(inv.env, token_env);
+        assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
+        let args = inv.args;
         assert!(args.contains(&"mcp_servers.agent_vision.url=\"http://127.0.0.1:7317/mcp/abc\"".to_string()));
+        assert!(args.contains(&"mcp_servers.agent_vision.bearer_token_env_var=\"AV_MCP_TOKEN\"".to_string()));
         assert_eq!(args.last().map(String::as_str), Some("-"));
 
         let s = spec(AgentKind::Omp);
         let inv = build_invocation(&s, "omp".into(), &turn(&s));
         assert!(inv.args.contains(&"--extension=/tmp/av.ts".to_string()));
-        assert_eq!(inv.env, [("AV_MCP_URL".to_string(), orchestration.url.clone())]);
+        assert_eq!(inv.env, [("AV_MCP_URL".to_string(), orchestration.url.clone()), token_env[0].clone()]);
+        assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
 
         // Sem orquestração nada disso aparece.
         let inv = build_invocation(&s, "omp".into(), &Turn::first(&s));

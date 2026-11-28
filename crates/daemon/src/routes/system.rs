@@ -2,7 +2,7 @@
 //! agents (versão e modelos).
 
 use av_core::AgentKind;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{manager_error, respond};
-use crate::AppState;
+use crate::{AppState, Authenticated};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -24,7 +24,11 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 /// Barato o bastante para a CLI usar como "o daemon está no ar?" e para a aba Sistema reler.
-async fn health(State(s): State<AppState>) -> Json<serde_json::Value> {
+/// É a única rota sem credencial; sem o token mestre só diz que está no ar e a versão.
+async fn health(State(s): State<AppState>, auth: Option<Extension<Authenticated>>) -> Json<serde_json::Value> {
+    if auth.is_none() {
+        return Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }));
+    }
     let manager = s.manager.clone();
     let health = tokio::task::spawn_blocking(move || manager.health()).await.ok();
     Json(json!({

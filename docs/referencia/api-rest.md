@@ -19,6 +19,13 @@ barramento e o dos terminais e serviços estão em [WebSocket](websocket.md); as
   `invalid`, `conflict` e `internal`, que dizem o motivo. As recusas das próprias rotas (parâmetro
   inválido, caminho fora do projeto) vêm só com `error`.
 - Toda rota passa pelas checagens de `Host` e `Origin` descritas em [Segurança](../conceitos/seguranca.md).
+- **Autenticação:** toda rota exige o token mestre em `Authorization: Bearer <token>`, menos
+  `GET /api/health`. O token fica no arquivo `token` ao lado do banco (modo `0600`); `av token show` o
+  imprime. Sem credencial, ou com uma errada, a resposta é `401` com
+  `{"error": "credencial ausente ou inválida", "code": "unauthorized"}`. O servidor MCP (`/mcp/{task}`)
+  não aceita o token mestre: só o token da própria tarefa, que o daemon entrega à CLI do agent (ver
+  [MCP](mcp.md) e [Segurança](../conceitos/seguranca.md#token-da-api)). Exemplo:
+  `curl -H "Authorization: Bearer $(av token show)" http://127.0.0.1:7317/api/tasks`.
 - IDs de tarefa, projeto, preset, modelo, serviço e terminal são UUIDs.
 
 ## Sistema e agents
@@ -27,7 +34,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/health` | Status do daemon: `ok`, `version`, `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
+| GET | `/api/health` | Única rota sem credencial: sem o token responde só `{ok, version}`. Com o token, o status do daemon: `ok`, `version`, `uptime_secs`, `tasks` (`running`, `queued`, `processes`), `subscribers` (clientes no WebSocket), `bus_lagged` (atualizações que clientes lentos perderam), `db_bytes` (tamanho do banco). `formats` e `unknown_lines` contam as linhas de log das CLIs que nenhum parser reconheceu; `terminals` e `services` contam terminais abertos e serviços com processo. Barata: a CLI usa para saber se o daemon está no ar. |
 | GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `claude_homes`, `limits_dir`, `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
 | GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, path, version, account, extension, error}], editor: {command, path}}`. `extension` é a versão da extensão `azure-devops` do `az`; `path` nulo quer dizer não instalado. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
