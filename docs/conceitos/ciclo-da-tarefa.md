@@ -208,7 +208,7 @@ A mensagem pode levar:
 - **imagens anexadas** (`attachments`), guardadas antes pelo daemon na pasta de anexos da tarefa: o
   Codex recebe por `--image`; o Claude Code e o Oh My Pi recebem o caminho no fim do prompt (no Claude,
   com a pasta liberada por `--add-dir`);
-- uma **nova autonomia** ou um **novo modelo**, que ficam no `spec` e valem desse turno em diante.
+- uma **nova autonomia**, um **novo modelo** ou um **novo esforço**, que ficam no `spec` e valem desse turno em diante.
 
 **Fila.** Com a tarefa rodando, `queue: true` guarda a mensagem em `queue` (campo do usuário, até 20)
 em vez de recusar. No fim de um turno **concluído** o daemon manda a primeira da fila (depois dos

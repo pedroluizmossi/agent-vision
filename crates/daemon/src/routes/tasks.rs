@@ -620,6 +620,8 @@ struct MessageBody {
     autonomy: Option<av_core::Autonomy>,
     /// Novo modelo, do turno em diante; vazio volta ao padrão da CLI (só no envio imediato).
     model: Option<String>,
+    /// Novo esforço, do turno em diante; vazio volta ao padrão do modelo (só no envio imediato).
+    effort: Option<String>,
 }
 
 async fn send_message(
@@ -639,8 +641,8 @@ async fn send_message(
     {
         return denied;
     }
-    if body.queue && (body.autonomy.is_some() || body.model.is_some()) {
-        return error(StatusCode::BAD_REQUEST, "autonomia e modelo valem só no envio imediato, não na fila");
+    if body.queue && (body.autonomy.is_some() || body.model.is_some() || body.effort.is_some()) {
+        return error(StatusCode::BAD_REQUEST, "autonomia, modelo e esforço valem só no envio imediato, não na fila");
     }
     let attachments = match s.manager.resolve_attachments(id, &body.attachments) {
         Ok(list) => list,
@@ -649,7 +651,7 @@ async fn send_message(
     let sent = if body.queue {
         s.manager.queue_message(id, body.text, attachments)
     } else {
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort };
         s.manager.send_message_with(id, body.text, options)
     };
     match sent {

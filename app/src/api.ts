@@ -295,6 +295,8 @@ export interface MessageOptions {
   autonomy?: Autonomy;
   /** Novo modelo, do turno em diante; vazio volta ao padrão da CLI (só no envio imediato). */
   model?: string;
+  /** Novo esforço, do turno em diante; vazio volta ao padrão do modelo (só no envio imediato). */
+  effort?: string;
   /** Com a tarefa rodando, a mensagem espera o turno acabar em vez de ser recusada. */
   queue?: boolean;
 }

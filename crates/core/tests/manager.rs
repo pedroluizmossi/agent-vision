@@ -3530,15 +3530,21 @@ async fn mensagem_com_anexo_autonomia_e_modelo() {
         attachments: resolved,
         autonomy: Some(av_core::Autonomy::Full),
         model: Some("opus".into()),
+        effort: Some("high".into()),
     };
+    let bad = av_core::MessageOptions { effort: Some("high\" -x".into()), ..Default::default() };
+    assert!(mgr.send_message_with(task.id, "veja".into(), bad).is_err());
     let sent = mgr.send_message_with(task.id, "veja".into(), options).unwrap();
-    assert_eq!((sent.spec.autonomy, sent.spec.model.as_deref()), (av_core::Autonomy::Full, Some("opus")));
+    assert_eq!(
+        (sent.spec.autonomy, sent.spec.model.as_deref(), sent.spec.effort.as_deref()),
+        (av_core::Autonomy::Full, Some("opus"), Some("high"))
+    );
     wait_terminal(&mgr, task.id).await;
     let events = mgr.events(task.id, None).unwrap();
     assert!(events.iter().any(|e| matches!(&e.kind, EventKind::UserMessage { attachments, .. } if attachments.len() == 1)));
     // A CLI recebeu a autonomia, o modelo e a pasta do anexo.
     assert!(events.iter().any(|e| matches!(&e.kind, EventKind::Message { text }
-        if text.contains("--dangerously-skip-permissions") && text.contains("--model opus") && text.contains("--add-dir"))));
+        if text.contains("--dangerously-skip-permissions") && text.contains("--model opus") && text.contains("--effort high") && text.contains("--add-dir"))));
 
     // Apagar a tarefa apaga os anexos.
     let attachments = mgr.attachments_dir(task.id);

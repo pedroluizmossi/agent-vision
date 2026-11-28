@@ -209,3 +209,30 @@ test("cada resposta tem o botão de copiar", async () => {
   // A última resposta vira o cartão Resultado; o botão de copiar da mensagem continua lá.
   expect(screen.getAllByRole("button", { name: "Copiar resposta" }).length).toBeGreaterThan(0);
 });
+
+test("as opções do turno mandam o esforço que o modelo escolhido aceita", async () => {
+  vi.spyOn(api, "models").mockResolvedValue([
+    { id: "sonnet", name: "Sonnet", description: null, provider: null, default: true, efforts: ["low", "high"], default_effort: "low" },
+    { id: "opus", name: "Opus", description: null, provider: null, default: false, efforts: ["low", "high", "max"], default_effort: "high" },
+  ]);
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  fireEvent.click(screen.getByRole("button", { name: "Opções do turno" }));
+  await screen.findByRole("combobox", { name: "Esforço" });
+  const chosen = await agent.act({
+    steps: [
+      { ref: "Modelo", action: "setValue", args: ["opus"] },
+      { ref: "Esforço", action: "setValue", args: ["max"] },
+    ],
+  });
+  expect(chosen.ok, chosen.error?.message).toBe(true);
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
+  const result = await agent.act({
+    steps: [
+      { ref: "Continuar a conversa", action: "setValue", args: ["capriche"] },
+      { ref: "Enviar ao agent", action: "press" },
+    ],
+  });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "capriche", { model: "opus", effort: "max" }));
+});

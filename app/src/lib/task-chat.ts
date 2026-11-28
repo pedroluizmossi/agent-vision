@@ -8,14 +8,32 @@ export interface TurnOptions {
   autonomy?: Autonomy;
   /** `""` volta ao padrão da CLI. */
   model?: string;
+  /** `""` volta ao padrão do modelo. */
+  effort?: string;
 }
 
 /** Só o que mudou em relação à tarefa vai no envio. */
-export function changedOptions(task: Pick<Task, "autonomy" | "model">, options: TurnOptions): TurnOptions {
+export function changedOptions(task: Pick<Task, "autonomy" | "model" | "effort">, options: TurnOptions): TurnOptions {
   const out: TurnOptions = {};
   if (options.autonomy && options.autonomy !== task.autonomy) out.autonomy = options.autonomy;
   if (options.model !== undefined && options.model !== (task.model ?? "")) out.model = options.model;
+  if (options.effort !== undefined && options.effort !== (task.effort ?? "")) out.effort = options.effort;
   return out;
+}
+
+/**
+ * Níveis de esforço que o modelo aceita: os do modelo escolhido, os do padrão quando nenhum foi
+ * escolhido, ou todos os do catálogo para um id que o catálogo não conhece. Um esforço atual que a
+ * lista não tem (preset antigo) continua escolhível.
+ */
+export function effortChoices(
+  catalog: ReadonlyArray<{ id: string; default: boolean; efforts: string[] }>,
+  model: string,
+  current: string,
+): string[] {
+  const target = model ? catalog.find((m) => m.id === model) : catalog.find((m) => m.default);
+  const efforts = target ? target.efforts : model ? [...new Set(catalog.flatMap((m) => m.efforts))] : [];
+  return current && !efforts.includes(current) ? [...efforts, current] : efforts;
 }
 
 /** O último pedido do usuário, para repeti-lo depois de um turno que não concluiu. */

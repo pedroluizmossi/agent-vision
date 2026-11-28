@@ -29,8 +29,9 @@ outros agents. A escolha fica em `av.taskView`.
   da fila). A fila é do daemon: fechar o app não a perde.
 - **Anexar imagem** (ou colar, ou arrastar para o campo): PNG, JPEG, GIF ou WebP, até 10 MB. O Codex
   recebe a imagem direto; o Claude Code e o Oh My Pi recebem o caminho e leem o arquivo.
-- **Opções do turno** (com o agent parado): muda a **autonomia** e o **modelo** da próxima mensagem em
-  diante, sem criar outra tarefa. Numa subtarefa, a autonomia não passa da de quem a delegou.
+- **Opções do turno** (com o agent parado): muda a **autonomia**, o **modelo** e o **esforço** da próxima
+  mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o modelo escolhido, como no
+  Delegar. Numa subtarefa, a autonomia não passa da de quem a delegou.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos.
 - Se o envio for recusado (teto de custo, worktree encerrada), o texto continua no campo.

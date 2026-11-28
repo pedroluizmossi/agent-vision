@@ -10,7 +10,7 @@ import { isTerminal, type Attachment, type Autonomy, type Task } from "@/api";
 import { attachableFiles, useObjectUrl } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
 import { useModels, useUnqueueMessage } from "@/lib/daemon";
-import { changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
+import { changedOptions, effortChoices, type LastRequest, type TurnOptions } from "@/lib/task-chat";
 import { api } from "@/api";
 
 const AUTONOMIES: Autonomy[] = ["read_only", "edit", "full"];
@@ -260,7 +260,7 @@ function PendingAttachment({ item, onRemove }: { item: Pending; onRemove: () => 
   );
 }
 
-/** Autonomia e modelo deste turno em diante. Só aparecem com a tarefa parada (envio imediato). */
+/** Autonomia, modelo e esforço deste turno em diante. Só aparecem com a tarefa parada (envio imediato). */
 function TurnOptionsButton({ task, options, setOptions }: {
   task: Task;
   options: TurnOptions;
@@ -273,7 +273,20 @@ function TurnOptionsButton({ task, options, setOptions }: {
   const changed = Object.keys(changedOptions(task, options)).length > 0;
   const autonomy = options.autonomy ?? task.autonomy;
   const model = options.model ?? task.model ?? "";
+  const effort = options.effort ?? task.effort ?? "";
   const known = models.data ?? [];
+  const target = model ? known.find((m) => m.id === model) : known.find((m) => m.default);
+  const effortLabel = (id: string) => t(`delegate.effort.${id}`, { defaultValue: id });
+  const defaultEffort = target?.default_effort ?? null;
+  const effortItems = [
+    { value: "", label: defaultEffort ? t("delegate.defaultEffortNamed", { name: effortLabel(defaultEffort) }) : t("delegate.defaultEffort") },
+    ...effortChoices(known, model, effort).map((id) => ({ value: id, label: effortLabel(id) })),
+  ];
+  const chooseModel = (next: string) => {
+    // O esforço só fica se o novo modelo também o aceitar.
+    const keep = effort === "" || effortChoices(known, next, "").includes(effort);
+    setOptions({ ...options, model: next, ...(keep ? {} : { effort: "" }) });
+  };
   const modelItems = [
     { value: "", label: t("delegate.defaultModel") },
     ...known.map((m) => ({ value: m.id, label: m.name })),
@@ -313,7 +326,7 @@ function TurnOptionsButton({ task, options, setOptions }: {
           <FieldLabel>{t("delegate.model")}</FieldLabel>
           <Select
             value={model}
-            onValueChange={(value) => typeof value === "string" && setOptions({ ...options, model: value })}
+            onValueChange={(value) => typeof value === "string" && chooseModel(value)}
             items={modelItems}
           >
             <SelectTrigger aria-label={t("delegate.model")} className="justify-between">
@@ -321,6 +334,23 @@ function TurnOptionsButton({ task, options, setOptions }: {
             </SelectTrigger>
             <SelectContent>
               {modelItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field>
+          <FieldLabel>{t("delegate.effort")}</FieldLabel>
+          <Select
+            value={effort}
+            onValueChange={(value) => typeof value === "string" && setOptions({ ...options, effort: value })}
+            items={effortItems}
+          >
+            <SelectTrigger aria-label={t("delegate.effort")} className="justify-between">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {effortItems.map((item) => (
                 <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
               ))}
             </SelectContent>

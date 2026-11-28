@@ -9,8 +9,8 @@
 //! - Conferir o estado e agir acontece sob `Inner.claims`, como no `send_message`.
 //! - **Anexos** ficam em `<dados>/attachments/<tarefa>/`, com nome gerado pelo daemon (o nome do
 //!   cliente nunca vira caminho), só imagens e até [`MAX_ATTACHMENT_BYTES`]. Apagar a tarefa apaga a pasta.
-//! - Mudar a autonomia vale do turno em diante e fica no `spec`. Numa subtarefa ela nunca passa da do
-//!   pai (`Manager::delegate`).
+//! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante.
+//!   Numa subtarefa a autonomia nunca passa da do pai (`Manager::delegate`).
 
 use std::path::PathBuf;
 
@@ -44,6 +44,8 @@ pub struct MessageOptions {
     pub autonomy: Option<Autonomy>,
     /// Novo modelo, do turno em diante (`Some("")` volta ao padrão da CLI).
     pub model: Option<String>,
+    /// Novo esforço de raciocínio, do turno em diante (`Some("")` volta ao padrão do modelo).
+    pub effort: Option<String>,
 }
 
 impl Manager {
@@ -152,6 +154,13 @@ impl Manager {
         if let Some(model) = options.model {
             let model = model.trim();
             task.spec.model = (!model.is_empty()).then(|| model.to_owned());
+        }
+        if let Some(effort) = options.effort {
+            let effort = effort.trim();
+            if !effort.is_empty() && !crate::model::valid_effort(effort) {
+                return Err(ManagerError::Invalid(format!("esforço inválido: {effort}")));
+            }
+            task.spec.effort = (!effort.is_empty()).then(|| effort.to_owned());
         }
         let program = self.program_for(task.spec.agent)?;
         if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
