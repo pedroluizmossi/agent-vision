@@ -28,8 +28,6 @@ pub fn open_url(url: String) -> Result<(), String> {
     }
     #[cfg(target_os = "linux")]
     let mut command = Command::new("xdg-open");
-    #[cfg(target_os = "macos")]
-    let mut command = Command::new("open");
     #[cfg(target_os = "windows")]
     let mut command = Command::new("explorer");
     command

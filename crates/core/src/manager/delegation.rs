@@ -135,6 +135,7 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
@@ -234,6 +235,12 @@ impl Manager {
         task.spec.code_index && task.spec.agent != AgentKind::Omp
     }
 
+    /// As ferramentas do ai-memory chegam pelo mesmo MCP do daemon, como as do code-index (e com a
+    /// mesma exceção do Oh My Pi).
+    pub fn uses_ai_memory(task: &Task) -> bool {
+        task.spec.ai_memory && task.spec.agent != AgentKind::Omp
+    }
+
     /// A tarefa recebe as ferramentas dos servidores MCP do preset. O Oh My Pi fica de fora: a extensão
     /// dele só conhece as ferramentas de orquestração.
     pub fn uses_mcp_servers(task: &Task) -> bool {
@@ -248,7 +255,12 @@ impl Manager {
 
     pub(super) fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {
         let base = self.inner.orchestration.get()?;
-        if !Self::uses_code_index(task) && !Self::uses_mcp_servers(task) && !Self::uses_plugin_tools(task) && !self.can_delegate(task) {
+        if !Self::uses_code_index(task)
+            && !Self::uses_ai_memory(task)
+            && !Self::uses_mcp_servers(task)
+            && !Self::uses_plugin_tools(task)
+            && !self.can_delegate(task)
+        {
             return None;
         }
         // Um token novo a cada turno: o anterior já foi apagado quando o turno dele acabou.

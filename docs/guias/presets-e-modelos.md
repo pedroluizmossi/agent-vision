@@ -13,6 +13,7 @@ Um preset é um agent já configurado para um papel:
 - instruções;
 - para quais presets pode delegar (**Pode delegar para**);
 - **Consulta o code-index**;
+- **Consulta o ai-memory**;
 - **Servidores MCP** (ver [abaixo](#servidores-mcp));
 - teto de custo.
 
@@ -48,6 +49,9 @@ O nome é único, sem diferenciar maiúsculas, e não pode ser o de um agent (`c
 - **Consulta o code-index**: as tarefas do preset recebem as ferramentas de busca do code-index pelo MCP
   do daemon (ver [code-index](integracoes/code-index.md)). Um banco novo também traz o **Assistente
   code-index**, usado pelo botão de ajuda.
+- **Consulta o ai-memory**: as tarefas do preset recebem as ferramentas `memory_*` do ai-memory pelo MCP do
+  daemon, presas ao projeto da tarefa; as que gravam na memória só quando o preset não é só leitura (ver
+  [ai-memory](integracoes/ai-memory.md)).
 - **Teto de custo**: vale por tarefa, somando os turnos; atingido, a tarefa não aceita novas mensagens.
   Como cada CLI recebe o teto está em [Custos e limites](../conceitos/custos-e-limites.md#tetos-de-gasto).
 

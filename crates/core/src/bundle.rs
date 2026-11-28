@@ -118,6 +118,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                     delegates_to: Vec::new(),
                     max_cost_usd: p.max_cost_usd,
                     code_index: p.code_index,
+                    ai_memory: p.ai_memory,
                     mcp_servers: p.mcp_servers.clone(),
                     plugin_tools: p.plugin_tools.clone(),
                 },
@@ -206,6 +207,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             delegates_to: ids,
             max_cost_usd: target.max_cost_usd,
             code_index: target.code_index,
+            ai_memory: target.ai_memory,
             mcp_servers: target.mcp_servers.clone(),
             plugin_tools: target.plugin_tools.clone(),
         };

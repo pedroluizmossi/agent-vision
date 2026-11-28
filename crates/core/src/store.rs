@@ -371,8 +371,7 @@ impl Drop for DbLock {
 ///
 /// É uma trava POSIX (`fcntl` com `F_SETLK`), não `flock`. A `flock` pertence à descrição do arquivo,
 /// que um filho criado naquele instante (do `fork` ao `exec`) também segura: fechar o arquivo não a
-/// soltava enquanto o daemon criava processos, e no macOS, onde criar processo é mais lento, a próxima
-/// abertura falhava. A POSIX é do processo: o filho não a herda e fechar o arquivo a solta na hora. Ela
+/// soltava enquanto o daemon criava processos, e a próxima abertura podia falhar. A POSIX é do processo: o filho não a herda e fechar o arquivo a solta na hora. Ela
 /// não conflita dentro do mesmo processo, e fechar qualquer descritor do arquivo a solta; por isso o
 /// registro [`HELD_LOCKS`] recusa a segunda abertura do processo antes de abrir o arquivo.
 fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
@@ -405,7 +404,7 @@ fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
     // SAFETY: descritor aberto por `file` e ponteiro para uma struct válida durante a chamada.
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &request) } == -1 {
         let err = std::io::Error::last_os_error();
-        // A trava de outro processo: `EAGAIN` no Linux e no macOS, `EACCES` em outros Unix.
+        // A trava de outro processo: `EAGAIN` no Linux, `EACCES` em outros Unix.
         return match err.raw_os_error() {
             Some(libc::EAGAIN | libc::EACCES) => Err(busy()),
             _ => Err(err.into()),

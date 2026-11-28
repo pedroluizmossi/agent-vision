@@ -17,8 +17,7 @@ Você precisa de:
 - no Linux, o bubblewrap (`bwrap`) para os testes do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins):
   `sudo pacman -S bubblewrap` (Arch/Manjaro), `sudo apt install bubblewrap` (Debian/Ubuntu) ou
   `sudo dnf install bubblewrap` (Fedora). No Ubuntu 24.04+, o AppArmor bloqueia user namespaces sem
-  privilégio; libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. No macOS o
-  `sandbox-exec` já vem no sistema.
+  privilégio; libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 
 ```sh
 git clone https://github.com/pedroluizmossi/agent-vision.git

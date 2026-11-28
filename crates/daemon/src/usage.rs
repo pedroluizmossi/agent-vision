@@ -24,9 +24,8 @@
 //!   novo. Somar o tempo do grupo inteiro e subtrair daria negativo quando um filho sai.
 //! - **Plataformas.** Linux: `/proc/<pid>/stat` de cada processo (só o arquivo `stat`, lido com limite de
 //!   tamanho; processo que some no meio é pulado); RSS em páginas × `_SC_PAGESIZE`, tempos em ticks de
-//!   `_SC_CLK_TCK`. Sem serviço com processo, só `/proc/<pid do daemon>/stat` é lido. macOS (não há
-//!   `/proc`): uma chamada a `/bin/ps -axo pid=,pgid=,rss=,time=` (caminho e argumentos fixos), analisada
-//!   por [`parse_ps`]. Outras plataformas: campos `null`.
+//!   `_SC_CLK_TCK`. Sem serviço com processo, só `/proc/<pid do daemon>/stat` é lido. Outras plataformas:
+//!   campos `null`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
@@ -227,53 +226,6 @@ fn parse_stat(text: &str) -> Option<Stat> {
     Some(Stat { pgid, cpu_ticks: utime.saturating_add(stime), rss_pages: rss.max(0) as u64 })
 }
 
-/// Saída de `ps -axo pid=,pgid=,rss=,time=` (macOS): RSS em KiB e tempo de CPU como
-/// `[dd-][hh:]mm:ss[.cc]`. Linhas que não seguem o formato são puladas.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn parse_ps(text: &str) -> Vec<Proc> {
-    text.lines()
-        .filter_map(|line| {
-            let mut cols = line.split_whitespace();
-            let pid = cols.next()?.parse().ok()?;
-            let pgid = cols.next()?.parse().ok()?;
-            let rss_kib: u64 = cols.next()?.parse().ok()?;
-            let cpu_micros = parse_cpu_time(cols.next()?)?;
-            Some(Proc { pid, pgid, rss_bytes: rss_kib.saturating_mul(1024), cpu_micros })
-        })
-        .collect()
-}
-
-/// `[dd-][hh:]mm:ss[.frac]` em microssegundos.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn parse_cpu_time(text: &str) -> Option<u64> {
-    let (days, clock) = match text.split_once('-') {
-        Some((d, rest)) => (d.parse::<u64>().ok()?, rest),
-        None => (0, text),
-    };
-    let parts: Vec<&str> = clock.split(':').collect();
-    if parts.is_empty() || parts.len() > 3 {
-        return None;
-    }
-    let (whole, frac) = parts[parts.len() - 1].split_once('.').unwrap_or((parts[parts.len() - 1], ""));
-    let mut secs: u64 = whole.parse().ok()?;
-    let mut scale = 60;
-    for part in parts[..parts.len() - 1].iter().rev() {
-        secs = secs.checked_add(part.parse::<u64>().ok()?.checked_mul(scale)?)?;
-        scale *= 60;
-    }
-    secs = secs.checked_add(days.checked_mul(86_400)?)?;
-    let frac = frac.get(..frac.len().min(6)).unwrap_or("");
-    let micros = if frac.is_empty() {
-        0
-    } else {
-        if !frac.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        frac.parse::<u64>().ok()? * 10u64.pow(6 - frac.len() as u32)
-    };
-    secs.checked_mul(1_000_000)?.checked_add(micros)
-}
-
 #[cfg(target_os = "linux")]
 mod platform {
     use super::{Proc, parse_stat};
@@ -316,24 +268,7 @@ mod platform {
     }
 }
 
-#[cfg(target_os = "macos")]
-mod platform {
-    //! Não compilado nem testado no Linux: só chama o `ps`; a análise é [`super::parse_ps`].
-    use super::{Proc, parse_ps};
-    use std::process::{Command, Stdio};
-
-    pub(super) fn snapshot(_daemon_pid: u32, _all: bool) -> Option<Vec<Proc>> {
-        let out = Command::new("/bin/ps")
-            .args(["-axo", "pid=,pgid=,rss=,time="])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        out.status.success().then(|| parse_ps(&String::from_utf8_lossy(&out.stdout)))
-    }
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(target_os = "linux"))]
 mod platform {
     use super::Proc;
 
@@ -353,22 +288,6 @@ mod tests {
         assert_eq!(parse_stat(line), Some(Stat { pgid: 4200, cpu_ticks: 300, rss_pages: 2048 }));
         assert_eq!(parse_stat("1 (curto) S 0 1"), None);
         assert_eq!(parse_stat("sem parênteses"), None);
-    }
-
-    #[test]
-    fn saida_do_ps_do_macos() {
-        let text = "    1     1  12000   1:02.50\n  500   500 204800  0:00.01\n  501   500   1024 1-02:03:04.5\nlixo\n";
-        assert_eq!(
-            parse_ps(text),
-            vec![
-                Proc { pid: 1, pgid: 1, rss_bytes: 12000 * 1024, cpu_micros: 62_500_000 },
-                Proc { pid: 500, pgid: 500, rss_bytes: 204800 * 1024, cpu_micros: 10_000 },
-                Proc { pid: 501, pgid: 500, rss_bytes: 1024 * 1024, cpu_micros: (86_400 + 7_384) * 1_000_000 + 500_000 },
-            ]
-        );
-        assert_eq!(parse_cpu_time("0:07"), Some(7_000_000));
-        assert_eq!(parse_cpu_time("x:07"), None);
-        assert_eq!(parse_cpu_time("1:2:3:4"), None);
     }
 
     fn proc(pid: u32, pgid: u32, rss: u64, cpu_ms: u64) -> Proc {

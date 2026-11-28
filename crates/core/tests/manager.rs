@@ -50,6 +50,7 @@ fn spec() -> TaskSpec {
         timeout_secs: None,
         chat: false,
         code_index: false,
+        ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
         account: None,
@@ -735,9 +736,42 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         delegates_to: Vec::new(),
         max_cost_usd: None,
         code_index: false,
+        ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
     }
+}
+
+#[tokio::test]
+async fn preset_com_ai_memory_leva_o_mcp_do_daemon_a_tarefa_que_so_le() {
+    let bin = fake_claude(
+        r#"read prompt
+printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' "$(echo "$@" | tr -d '"\\\n')""#,
+    );
+    let mgr = manager(bin);
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
+    let preset = mgr
+        .create_preset(av_core::PresetInput { ai_memory: true, autonomy: Autonomy::ReadOnly, ..preset_input("Com memória") })
+        .unwrap();
+    assert!(preset.ai_memory);
+
+    // O acesso vem do preset: a tarefa só leitura, que não delega, recebe o MCP do daemon só por ele.
+    let task = mgr.submit(TaskSpec { preset_id: Some(preset.id), ..spec() }).unwrap();
+    assert!(task.spec.ai_memory);
+    let done = wait_terminal(&mgr, task.id).await;
+    let args = done.summary.clone().unwrap();
+    assert!(args.contains(&format!("http://127.0.0.1:7317/mcp/{}", task.id)), "{args}");
+    assert!(!mgr.can_delegate(&done));
+    assert!(Manager::uses_ai_memory(&done));
+
+    // O Oh My Pi não recebe, e sem o preset a tarefa não pede o MCP.
+    let mut omp = done.clone();
+    omp.spec.agent = AgentKind::Omp;
+    assert!(!Manager::uses_ai_memory(&omp));
+    let plain = mgr.submit(spec()).unwrap();
+    assert!(!plain.spec.ai_memory);
+    let args = wait_terminal(&mgr, plain.id).await.summary.unwrap();
+    assert!(!args.contains("/mcp/"), "{args}");
 }
 
 fn mcp_server(name: &str, token_env: Option<&str>) -> av_core::McpServerRef {
@@ -2223,6 +2257,7 @@ async fn duplicar_preset_copia_tudo_com_nome_livre() {
             delegates_to: vec![target.id],
             max_cost_usd: Some(2.5),
             code_index: false,
+            ai_memory: false,
             mcp_servers: vec![mcp_server("jira", Some("JIRA_TOKEN"))],
             ..preset_input("Poeta")
         })
