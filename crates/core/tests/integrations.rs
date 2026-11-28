@@ -236,7 +236,24 @@ fn script(name: &str, body: &str) -> PathBuf {
     let path = temp_dir("av-tool").join(name);
     std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    wait_until_runnable(&path);
     path
+}
+
+/// Espera o script poder ser executado. Outro teste que cria um processo na mesma hora fica, do `fork`
+/// até o `exec`, com uma cópia do descritor que ainda estava aberto para escrita, e nesse intervalo o
+/// kernel recusa executar o arquivo (`ETXTBSY`, "Text file busy"). O código de produção trata isso como
+/// "a CLI não respondeu", então o teste via a versão vazia de vez em quando. O argumento de sonda não
+/// casa com nenhum `case` dos scripts, que saem sem fazer nada.
+fn wait_until_runnable(path: &std::path::Path) {
+    const ETXTBSY: i32 = 26;
+    for _ in 0..400 {
+        match std::process::Command::new(path).arg("__sonda__").output() {
+            Err(e) if e.raw_os_error() == Some(ETXTBSY) => std::thread::sleep(std::time::Duration::from_millis(5)),
+            _ => return,
+        }
+    }
+    panic!("o script {} continuou ocupado", path.display());
 }
 
 #[tokio::test]
