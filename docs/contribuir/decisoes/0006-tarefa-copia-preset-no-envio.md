@@ -14,8 +14,11 @@ instruções a tarefa rodou.
 ## Decisão
 
 No envio, `prepare_spec` copia do preset para a `TaskSpec` a função (o nome do preset), as instruções,
-`delegates_to`, o teto de custo e o acesso ao code-index, e acrescenta as instruções do projeto mais
-específico que contém a pasta. A tarefa guarda o `preset_id` só como referência.
+`delegates_to`, o teto de custo, o acesso ao code-index e ao ai-memory, as ferramentas de plugins
+(`plugin_tools`) e os `mcp_servers` antigos, e acrescenta as instruções do projeto mais específico que
+contém a pasta. As listas de conexões e skills são resolvidas no mesmo passo, pelas camadas (toda tarefa,
+projeto, preset; [0013](0013-conexoes-e-skills-no-daemon.md)), e a tarefa guarda os nomes resolvidos. A
+tarefa guarda o `preset_id` só como referência.
 
 ## Consequências
 

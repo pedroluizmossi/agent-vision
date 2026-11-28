@@ -10,8 +10,9 @@ Um ADR (Architecture Decision Record) é uma página curta sobre **uma** decisã
 código (isso fica no `//!` de cada módulo e nos [conceitos](../../conceitos/arquitetura.md)): explica o
 problema, a escolha e as consequências, para que ninguém desfaça a decisão sem saber o que ela protege.
 
-Os registros aqui foram escritos depois das decisões, a partir do código, do `AGENTS.md` e do histórico
-do git. A data é a do commit que introduziu a decisão, quando dá para achar.
+Os registros de 0001 a 0010 foram escritos depois das decisões, a partir do código, do `AGENTS.md` e do
+histórico do git; a data é a do commit que introduziu a decisão, quando dá para achar. Do 0011 em diante,
+o registro foi escrito antes ou durante a implementação, e a data é a da decisão.
 
 ## Formato
 

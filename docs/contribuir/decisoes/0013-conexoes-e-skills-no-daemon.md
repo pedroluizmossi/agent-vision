@@ -70,7 +70,11 @@ do processo (stdio). O valor nunca vai para o banco, para o log, para o argv nem
 ### Skills
 
 - **Biblioteca** na pasta de dados do daemon (`skills/<nome>/SKILL.md` e os arquivos dela), importável
-  das pastas de skills das três CLIs (cópia, só leitura nelas).
+  das pastas de skills das três CLIs, de `~/.agents/skills` (lida pelo Codex e pelo Oh My Pi), das pastas
+  dos plugins do Claude Code e das `.claude/skills` e `.agents/skills` dos projetos cadastrados (cópia, só
+  leitura nelas). A importação guarda de onde veio cada skill e o hash do conteúdo (`settings`, chave
+  `skill_sources`), para mostrar se ela já está na biblioteca vinda de outro provider, se foi editada e
+  se a origem tem versão nova.
 - **Entregues pelo MCP**, igual nos três agents: as instruções listam nome e descrição das skills da
   tarefa, `skill_get` devolve o `SKILL.md` e a lista de arquivos, e `skill_file` lê um arquivo dela. No
   terminal, as skills também saem como *prompts* MCP. Mesmas camadas das conexões.
@@ -113,8 +117,8 @@ continua valendo para as tarefas que já existem e para quem envia pela API.
   Quem tem o token mestre já podia ler as mesmas credenciais no `HOME`.
 - Um servidor stdio fora do ar, uma credencial que falha ou um catálogo lento deixam só aquela fonte de
   fora, com o motivo visível, e as outras seguem (como em 0011).
-- Os nomes `agent_vision`, `agent-vision`, `av`, `code_index`, `code-index`, `orchestration`, `skill` e
-  `skills` ficam reservados para conexões.
+- Os nomes `agent_vision`, `agent-vision`, `av`, `code_index`, `code-index`, `orchestration`, `skill`,
+  `skills` e `memory` ficam reservados para conexões.
 - O code-index e o ai-memory continuam embutidos (a integração deles faz mais que repassar ferramentas).
 - **Fica para depois:** OAuth de servidores remotos (pediria guardar token, contra a 0005), sandbox para
   servidores stdio, e ferramentas para a tarefa só leitura do Oh My Pi.

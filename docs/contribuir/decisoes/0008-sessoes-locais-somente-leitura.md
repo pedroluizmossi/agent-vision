@@ -16,6 +16,10 @@ cadastrou.
 O daemon lê as sessões locais **somente leitura** e **só dentro dos projetos cadastrados**. A leitura
 começou no app Tauri e foi para o `av-core` (`sessions.rs`), servida pela API, também no navegador.
 
+A regra dos projetos cadastrados vale para as conversas. As configurações e as pastas de skills das CLIs
+(`~/.claude.json`, `~/.codex/config.toml`, `~/.agents/skills`...) são lidas fora dos projetos, sem gravar,
+só quando o usuário pede para importar ([0013](0013-conexoes-e-skills-no-daemon.md)).
+
 ## Consequências
 
 - Nada no código escreve nas pastas das CLIs. As exceções são duas, e só a pedido do usuário: o

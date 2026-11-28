@@ -28,5 +28,7 @@ uma entram em consideração (`claude` com `stream-json`, `codex app-server`, `o
 - A permissão é conferida também no `tools/call`: uma tarefa que só lê não delega nem sabendo o nome da
   ferramenta.
 - Sem terminal ninguém aprova a chamada, então cada adapter entrega as ferramentas já liberadas.
-- O mesmo endpoint serve as ferramentas do code-index às tarefas cujo preset liga o acesso.
+- O mesmo endpoint serve as outras ferramentas da tarefa: code-index e ai-memory (quando o preset liga),
+  conexões, skills e ferramentas de plugins, pelas fontes de ferramentas
+  ([0011](0011-plugins-fora-do-processo-e-identidades.md), [0013](0013-conexoes-e-skills-no-daemon.md)).
 - Ver [Orquestração](../../guias/orquestracao.md) e a [referência MCP](../../referencia/mcp.md).

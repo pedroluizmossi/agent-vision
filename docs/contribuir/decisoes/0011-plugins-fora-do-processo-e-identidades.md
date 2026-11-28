@@ -1,7 +1,8 @@
 # 0011. Plugins fora do processo, com sandbox obrigatório, e identidades na API do daemon
 
-- **Estado:** aceita (em implementação por fases; ver "Fases"); a parte do macOS foi substituída por
-  [0012](0012-linux-e-windows-pelo-wsl2.md)
+- **Estado:** aceita (todas as fases entregues; ver "Fases"); a parte do macOS foi substituída por
+  [0012](0012-linux-e-windows-pelo-wsl2.md) e a de servidores MCP por preset, por
+  [0013](0013-conexoes-e-skills-no-daemon.md)
 - **Data:** 2026-11-28 (branch `plugins`, a partir do commit `f56d761`)
 
 ## Contexto
@@ -43,8 +44,8 @@ plugins.
 - Toda rota exige credencial, menos `/api/health`. O `Host` e o `Origin` continuam sendo conferidos.
 - O token nunca vai em URL nem em argumento de linha de comando quando há alternativa: o navegador o
   manda no `Sec-WebSocket-Protocol` dos WebSockets, e as CLIs dos agents o recebem por variável de
-  ambiente (no Claude Code, se a expansão de variável no `--mcp-config` não funcionar, por um arquivo de
-  configuração 0600 apagado no fim do turno).
+  ambiente (`AV_MCP_TOKEN`; no Claude Code, o `--mcp-config` cita `${AV_MCP_TOKEN}` no cabeçalho, que a
+  CLI expande).
 - O token **não** protege contra um agent com autonomia de escrita: ele roda como o usuário e lê o
   arquivo. Protege contra outros usuários da máquina, contra um plugin com rede e contra `AV_ADDR` fora
   de loopback.
@@ -94,6 +95,9 @@ plugins.
 
 ### Servidores MCP por preset
 
+> Substituída por [0013](0013-conexoes-e-skills-no-daemon.md): os servidores MCP viraram conexões, com
+> transporte HTTP ou stdio, e os `mcp_servers` dos presets são convertidos em conexões ao abrir o banco.
+
 O preset pode listar servidores MCP **HTTP**, que o daemon repassa aos agents pelo mesmo caminho das
 outras ferramentas. O segredo de um servidor é o **nome de uma variável de ambiente** do daemon, nunca o
 valor. Servidor por comando (stdio) seria um processo de terceiro sem sandbox: entra como plugin.
@@ -112,8 +116,8 @@ valor. Servidor por comando (stdio) seria um processo de terceiro sem sandbox: e
 - Quem grava em `tasks` passa por `upsert_task`, que alimenta o feed; gravar por fora perde eventos.
 - Dependências novas: `sha2` (hash dos tokens) e `toml` (manifesto).
 - O CI ganha bubblewrap no job do Linux e um job de macOS para os testes do sandbox.
-- **Fica para depois:** interface própria de plugin (webview), servidor MCP por comando, limites de CPU e
-  memória por plugin, loja ou instalação por repositório git, agents como plugin (`AgentKind` atravessa
+- **Fica para depois:** interface própria de plugin (webview), servidor MCP por comando (feito na
+  [0013](0013-conexoes-e-skills-no-daemon.md), como conexão stdio), limites de CPU e memória por plugin, loja ou instalação por repositório git, agents como plugin (`AgentKind` atravessa
   todas as camadas).
 
 ## Fases
