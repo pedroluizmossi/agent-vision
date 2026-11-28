@@ -75,7 +75,7 @@ pede os valores antes de enviar.
 - A mesma variável repetida pede um valor só e é trocada em todos os lugares.
 - O valor entra sem os espaços das pontas. Uma variável sem valor (ou só com espaços) faz o daemon recusar
   o envio com "faltam valores para: …".
-- A CLI (`av templates run`) não pede valores: um modelo com variáveis só roda pelo app.
+- Na CLI, os valores vão em `--var nome=valor`, um por variável (`av templates run revisão --var arquivo=src/main.rs`).
 
 ## Exportar e importar
 

@@ -211,6 +211,7 @@ av templates run [opções] <TEMPLATE>
 | `-C, --cwd <CWD>` | - | Roda no projeto que contém esta pasta. |
 | `-p, --project <PROJECT>` | - | Roda neste projeto (nome ou prefixo do id). Padrão: o do modelo, ou o da pasta atual. |
 | `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
+| `--var <NOME=VALOR>` | - | Valor de uma variável `{{nome}}` do prompt do modelo; repita para cada variável. |
 
 ### `av models`
 

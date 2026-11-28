@@ -397,6 +397,9 @@ enum TemplatesAction {
         /// Acompanha a saída até a tarefa terminar.
         #[arg(short, long)]
         follow: bool,
+        /// Valor de uma variável `{{nome}}` do prompt do modelo; repita para cada variável.
+        #[arg(long = "var", value_name = "NOME=VALOR", value_parser = args::parse_var)]
+        vars: Vec<(String, String)>,
     },
 }
 
@@ -600,7 +603,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print!("{}", render::templates_text(&templates, &projects, &presets, color()));
             }
         }
-        Command::Templates { action: Some(TemplatesAction::Run { template, cwd, project, follow }) } => {
+        Command::Templates { action: Some(TemplatesAction::Run { template, cwd, project, follow, vars }) } => {
             client.ensure_daemon().await?;
             let templates = client.templates().await?;
             let template = find_template(&templates, &template)?;
@@ -612,7 +615,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 (None, None) if template.input.project_id.is_none() => project_in(&projects, ".").ok().map(|p| p.id),
                 (None, None) => None,
             };
-            let task = client.run_template(template.id, project_id).await?;
+            let values = args::template_values(&template.input.prompt, &vars)?;
+            let task = client.run_template(template.id, project_id, &values).await?;
             if cli.json {
                 if follow {
                     return follow_jsonl(&client, task.id).await;
@@ -1154,7 +1158,7 @@ mod tests {
         assert!(matches!(
             cli.command,
             Command::Templates {
-                action: Some(TemplatesAction::Run { ref template, cwd: None, project: Some(ref p), follow: true })
+                action: Some(TemplatesAction::Run { ref template, cwd: None, project: Some(ref p), follow: true, .. })
             } if template == "revisao" && p == "web"
         ));
         let cli = parse(&["templates", "run", "ab12", "-C", "/w/mono"]).unwrap();
@@ -1163,6 +1167,13 @@ mod tests {
             Command::Templates { action: Some(TemplatesAction::Run { cwd: Some(_), project: None, follow: false, .. }) }
         ));
         assert!(parse(&["templates", "run", "x", "-C", ".", "--project", "web"]).is_err());
+        let cli = parse(&["templates", "run", "revisao", "--var", "ticket=AB-12", "--var", "filtro=a=b"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Templates { action: Some(TemplatesAction::Run { ref vars, .. }) }
+                if vars == &[("ticket".to_owned(), "AB-12".to_owned()), ("filtro".to_owned(), "a=b".to_owned())]
+        ));
+        assert!(parse(&["templates", "run", "revisao", "--var", "sem-valor"]).is_err());
         assert!(parse(&["templates", "run"]).is_err());
     }
 

@@ -321,9 +321,16 @@ impl Client {
         self.get("/templates").await
     }
 
-    /// Roda um modelo de tarefa; sem `project`, no projeto salvo no modelo.
-    pub async fn run_template(&self, id: Uuid, project: Option<Uuid>) -> anyhow::Result<Task> {
-        self.post(&format!("/templates/{id}/run"), Some(&serde_json::json!({ "project_id": project }))).await
+    /// Roda um modelo de tarefa; sem `project`, no projeto salvo no modelo. `vars` preenche as
+    /// variáveis `{{nome}}` do prompt.
+    pub async fn run_template(
+        &self,
+        id: Uuid,
+        project: Option<Uuid>,
+        vars: &std::collections::HashMap<String, String>,
+    ) -> anyhow::Result<Task> {
+        let body = serde_json::json!({ "project_id": project, "vars": vars });
+        self.post(&format!("/templates/{id}/run"), Some(&body)).await
     }
 
     /// Mensagens do barramento do daemon. `None` é um `resync`: o cliente ficou para trás e deve
