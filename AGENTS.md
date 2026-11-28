@@ -88,6 +88,8 @@ não pode ser quebrado.
   tokens. Inclui o estado dos repositórios GitHub (CI, PRs, issues), com cache próprio no `Manager`. Buscar um item
   (`get`) traz também os últimos comentários e, no Azure DevOps, pai e filhos (uma WIQL por id) e os comentários
   por `az devops invoke` (versão da API sem o `.N`); se essas consultas extras falharem, o item vem sem elas.
+- `process.rs` (`av_core::process`): `CappedLines` (linhas com teto de tamanho, sem juntar a linha inteira na
+  memória) e `terminate` (`SIGTERM` ao grupo, prazo, `SIGKILL`), usados pelo `Runner` e pelo sandbox dos plugins.
 - `tests/manager.rs`: integração com uma CLI falsa (script shell) via `Manager::with_binaries` e
   `Store::in_memory()`.
 
@@ -160,6 +162,12 @@ não pode ser quebrado.
   argumentos fixos (a análise fica numa função pura testada em qualquer plataforma). No app, o hook
   `useResourceUsage` (`lib/services.ts`) só pede enquanto a janela Serviços, o mural com serviços ou a aba
   Sistema estão montados, e a preferência `serviceUsage` desliga o pedido da janela e do mural.
+- `sandbox/`: sandbox obrigatório dos processos de plugin (ADR 0011): `mod.rs` (`SandboxSpec`, `detect` com
+  cache e teste real, `command`, `stop`), `linux.rs` (bubblewrap; `AV_BWRAP_BIN`) e `macos.rs` (`sandbox-exec`
+  com perfil SBPL gerado). A montagem do argv e do perfil é pura e testada em qualquer plataforma; os testes de
+  integração pulam sem sandbox, menos com `AV_REQUIRE_SANDBOX=1` (o CI). **Nenhum caminho abre processo de
+  plugin sem `sandbox::command`**, e o encerramento é por `sandbox::stop` (no Linux o bwrap faz `setsid`:
+  sinal no grupo não chega aos de dentro). O macOS só é testado no CI (job `sandbox-macos`).
 - `terminal.rs`: PTY (`portable-pty`) com um shell solto (`TerminalSpec.agent` vazio: `$SHELL -l`, só em
   pastas que `known_dir` aceita: projetos e worktrees) ou a TUI interativa do agent, retomando a sessão
   (`claude --resume`, `codex resume`, `omp --resume`). Mantém scrollback para reconectar.
