@@ -11,12 +11,22 @@ function renderApp() {
   return render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 }
 
+/** A lista do daemon (`GET /api/scopes`), com um escopo que o app ainda não traduz. */
+const SCOPES = [
+  { name: "tasks:read", description: "Ler tarefas" },
+  { name: "tasks:write", description: "Criar tarefas" },
+  { name: "events:read", description: "Seguir o feed" },
+  { name: "stats:read", description: "Ler uso" },
+  { name: "builds:read", description: "Ler os builds (escopo novo do daemon)" },
+];
+
 function setupDaemon() {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "scopes").mockResolvedValue(SCOPES);
   vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -96,6 +106,10 @@ test("cria um token, mostra o valor uma vez e o descarta ao fechar", async () =>
   expect(submit.disabled).toBe(true);
 
   fireEvent.change(form.getByRole("textbox", { name: "Nome" }), { target: { value: "  deploy  " } });
+  // A lista vem do daemon, na ordem dele: o escopo sem tradução mostra a descrição que ele mandou.
+  await form.findByRole("checkbox", { name: /builds:read/ });
+  expect(form.getAllByRole("checkbox").length).toBe(SCOPES.length);
+  expect(form.getByText("Ler os builds (escopo novo do daemon)")).toBeTruthy();
   // Marcados fora da ordem: o corpo segue a ordem dos escopos.
   fireEvent.click(form.getByRole("checkbox", { name: /tasks:write/ }));
   fireEvent.click(form.getByRole("checkbox", { name: /tasks:read/ }));
@@ -140,7 +154,7 @@ test("a recusa do daemon (limite de tokens) aparece no diálogo", async () => {
   fireEvent.click(within(settings).getByRole("button", { name: "Novo token" }));
   const form = within(await screen.findByRole("dialog", { name: "Novo token da API" }));
   fireEvent.change(form.getByRole("textbox", { name: "Nome" }), { target: { value: "mais um" } });
-  fireEvent.click(form.getByRole("checkbox", { name: /stats:read/ }));
+  fireEvent.click(await form.findByRole("checkbox", { name: /stats:read/ }));
   fireEvent.click(form.getByRole("button", { name: "Criar token" }));
   expect((await form.findByRole("alert")).textContent).toContain("limite de 50 tokens");
   // Continua no formulário: nada de valor.

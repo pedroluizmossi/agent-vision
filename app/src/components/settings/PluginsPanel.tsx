@@ -20,7 +20,8 @@ import { useSystem } from "@/lib/daemon";
 import { dateTime } from "@/lib/format";
 import {
   runsCode,
-  scopeKey,
+  scopeLabel,
+  useApiScopes,
   useDisablePlugin,
   useEnablePlugin,
   usePluginConfig,
@@ -230,6 +231,8 @@ function RuntimePill({ runtime }: { runtime: PluginRuntime }) {
 /** O que o plugin pede, em linguagem clara. Confirmar manda de volta exatamente o que foi mostrado. */
 function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null; onClose: () => void }) {
   const { t } = useTranslation();
+  // Descrição de reserva para um escopo que o app ainda não traduz.
+  const knownScopes = useApiScopes().data;
   const enable = useEnablePlugin();
   // Fica com o último plugin enquanto o diálogo fecha, para o conteúdo não sumir na animação.
   const [shown, setShown] = useState<PluginInfo | null>(plugin);
@@ -298,7 +301,7 @@ function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null; onClos
                     {permissions.scopes.map((scope) => (
                       <li key={scope} className="flex flex-col">
                         <code className="font-mono text-xs">{scope}</code>
-                        <span className="text-muted-fg text-xs">{t(scopeKey(scope), { defaultValue: scope })}</span>
+                        <span className="text-muted-fg text-xs">{scopeLabel(t, scope, knownScopes)}</span>
                       </li>
                     ))}
                   </ul>
