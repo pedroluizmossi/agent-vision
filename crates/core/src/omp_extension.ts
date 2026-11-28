@@ -5,6 +5,8 @@ const TOOLS = __TOOLS__;
 export default function agentVision(pi) {
 	const url = process.env.__URL_ENV__;
 	if (!url) return;
+	// Token desta tarefa no MCP do daemon; sem ele o daemon responde 401.
+	const token = process.env.__TOKEN_ENV__ ?? "";
 	const z = pi.zod;
 	for (const tool of TOOLS) {
 		const shape = {};
@@ -32,7 +34,11 @@ export default function agentVision(pi) {
 				const signal = rest.find(value => value instanceof AbortSignal);
 				const response = await fetch(url, {
 					method: "POST",
-					headers: { "content-type": "application/json", accept: "application/json" },
+					headers: {
+						"content-type": "application/json",
+						accept: "application/json",
+						authorization: `Bearer ${token}`,
+					},
 					body: JSON.stringify({
 						jsonrpc: "2.0",
 						id: 1,

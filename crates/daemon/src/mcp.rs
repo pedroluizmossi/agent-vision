@@ -1,6 +1,8 @@
 //! Servidor MCP (Streamable HTTP, sem sessão) com as ferramentas de cada tarefa.
 //!
-//! Cada tarefa recebe a URL `/mcp/<id>`: é o id no caminho que diz quem chama. O que ela vê:
+//! Cada tarefa recebe a URL `/mcp/<id>`: é o id no caminho que diz quem chama, e o `guard` (`lib.rs`)
+//! só deixa passar o token daquela tarefa, criado quando o turno abre ([`Manager::task_token_matches`];
+//! o token mestre é recusado aqui). O que ela vê:
 //! - as ferramentas de orquestração, se pode delegar (`Manager::can_delegate`);
 //! - as do code-index, se o preset liga o acesso (`Manager::uses_code_index`) e a integração está
 //!   configurada. O daemon repassa a chamada ao MCP do code-index com o token, que nunca chega à CLI.

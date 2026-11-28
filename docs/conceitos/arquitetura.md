@@ -102,7 +102,8 @@ flowchart LR
   da janela Serviços rodam num pseudo-terminal do daemon. O cliente se conecta por WebSocket, recebe o
   scrollback e depois a saída ao vivo; desconectar não encerra o processo.
 - **MCP (`/mcp/{id da tarefa}`):** o daemon é um servidor MCP (Streamable HTTP, sem sessão, só POST com
-  JSON-RPC). Cada tarefa recebe a própria URL, e é o id no caminho que diz quem chama. Por ele os agents
+  JSON-RPC). Cada tarefa recebe a própria URL e um token só dela, válido enquanto o turno está aberto
+  (variável `AV_MCP_TOKEN` na CLI); o id no caminho diz quem chama e o token confirma. Por ele os agents
   delegam subtarefas, esperam e leem o resultado; ver [Orquestração](../guias/orquestracao.md) e a
   [referência MCP](../referencia/mcp.md). O Oh My Pi, que não aceita servidor MCP por execução, recebe
   as mesmas ferramentas por uma extensão.
@@ -216,9 +217,10 @@ vivo pelo barramento. Ver o [ADR 0009](../contribuir/decisoes/0009-websocket-so-
 
 ## Segurança da superfície local
 
-O daemon só escuta em `127.0.0.1`, recusa `Host` que não seja local (contra DNS rebinding) e só aceita
-`Origin` de uma lista (Vite dev em `:1420` e o Tauri, mais `AV_ALLOWED_ORIGINS`). Os detalhes estão em
-[Segurança](seguranca.md).
+O daemon só escuta em `127.0.0.1`, recusa `Host` que não seja local (contra DNS rebinding), só aceita
+`Origin` de uma lista (Vite dev em `:1420` e o Tauri, mais `AV_ALLOWED_ORIGINS`) e exige o token mestre
+(arquivo `token` ao lado do banco, modo `0600`) em toda rota menos `GET /api/health`; o MCP aceita só o
+token da tarefa. Os detalhes estão em [Segurança](seguranca.md#token-da-api).
 
 ## Veja também
 

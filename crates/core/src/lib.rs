@@ -17,6 +17,7 @@ pub mod model;
 pub mod orchestration;
 pub mod service_profiles;
 pub mod session_stats;
+pub mod secret;
 pub mod sessions;
 pub mod statusline;
 mod presets;

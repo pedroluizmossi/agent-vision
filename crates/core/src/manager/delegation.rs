@@ -23,6 +23,7 @@ impl Manager {
         let _ = self.inner.orchestration.set(Orchestration {
             url: url.trim_end_matches('/').to_owned(),
             omp_extension: written.is_ok().then_some(path),
+            token: String::new(),
         });
     }
 
@@ -236,7 +237,41 @@ impl Manager {
         if !Self::uses_code_index(task) && !self.can_delegate(task) {
             return None;
         }
-        Some(Orchestration { url: format!("{}/{}", base.url, task.id), ..base.clone() })
+        // Um token novo a cada turno: o anterior já foi apagado quando o turno dele acabou.
+        let token = self.issue_task_token(task.id);
+        Some(Orchestration { url: format!("{}/{}", base.url, task.id), token, ..base.clone() })
+    }
+
+    fn issue_task_token(&self, id: Uuid) -> String {
+        let token = crate::secret::random_token();
+        self.inner.task_tokens.lock().unwrap().insert(id, token.clone());
+        token
+    }
+
+    /// Só para os testes do daemon: o token que um turno aberto da tarefa `id` teria.
+    #[doc(hidden)]
+    pub fn issue_task_token_for_tests(&self, id: Uuid) -> String {
+        self.issue_task_token(id)
+    }
+
+    /// O token confere com o da tarefa `id` no turno aberto agora. Tarefa sem turno aberto (terminada,
+    /// ou sem orquestração) não tem token, e nada confere.
+    pub fn task_token_matches(&self, id: Uuid, token: &str) -> bool {
+        self.inner
+            .task_tokens
+            .lock()
+            .unwrap()
+            .get(&id)
+            .is_some_and(|expected| crate::secret::constant_time_eq(expected, token))
+    }
+
+    /// O turno acabou: a CLI fechou, e o token dela deixa de valer. Só apaga se ainda for o token
+    /// deste turno: um turno seguinte da mesma tarefa pode já ter aberto com outro.
+    pub(super) fn drop_task_token(&self, id: Uuid, token: &str) {
+        let mut tokens = self.inner.task_tokens.lock().unwrap();
+        if tokens.get(&id).is_some_and(|current| current == token) {
+            tokens.remove(&id);
+        }
     }
 }
 

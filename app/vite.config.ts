@@ -1,14 +1,58 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+
+const DAEMON_ADDR = process.env.VITE_AV_ADDR ?? "127.0.0.1:7317";
+
+/** O arquivo `token` ao lado do banco do daemon: `AV_DB` ou a pasta de dados padrão (a de `dirs::data_dir`). */
+function tokenFile(): string {
+  if (process.env.AV_DB) return path.join(path.dirname(process.env.AV_DB), "token");
+  const data =
+    process.platform === "darwin"
+      ? path.join(os.homedir(), "Library", "Application Support")
+      : (process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"));
+  return path.join(data, "agent-vision", "token");
+}
+
+/** Lido a cada pedido: o daemon pode ter subido (e criado o arquivo) depois do Vite. */
+function authorization(): string | undefined {
+  try {
+    const token = fs.readFileSync(tokenFile(), "utf8").trim();
+    return token ? `Bearer ${token}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // Porta fixa: o Tauri aponta para ela e o daemon a aceita como origem.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   clearScreen: false,
-  server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
+  server: {
+    port: 1420,
+    strictPort: true,
+    watch: { ignored: ["**/src-tauri/**"] },
+    // No navegador o app fala com o daemon por aqui (caminhos relativos `/api`): o proxy põe o token
+    // em cada pedido, inclusive no upgrade dos WebSockets, e o token não chega ao JavaScript.
+    proxy: {
+      "/api": {
+        target: `http://${DAEMON_ADDR}`,
+        ws: true,
+        configure: (proxy) => {
+          const inject = (req: { setHeader(name: string, value: string): void }) => {
+            const value = authorization();
+            if (value) req.setHeader("authorization", value);
+          };
+          proxy.on("proxyReq", inject);
+          proxy.on("proxyReqWs", inject);
+        },
+      },
+    },
+  },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   build: {
     target: "es2022",

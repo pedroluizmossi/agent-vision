@@ -164,7 +164,7 @@ async fn service_ws(State(s): State<AppState>, Path(id): Path<Uuid>, ws: WebSock
         return manager_error(e);
     }
     match s.services.pty(id) {
-        Some(pty) => ws.on_upgrade(move |socket| pipe_pty(socket, pty)),
+        Some(pty) => ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| pipe_pty(socket, pty)),
         None => error(StatusCode::CONFLICT, "o serviço ainda não rodou desde que o daemon subiu"),
     }
 }

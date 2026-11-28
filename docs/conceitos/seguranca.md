@@ -20,6 +20,8 @@ conteúdo que o daemon lê mas não controla.
 ## De quem
 
 - **Outras máquinas da rede**: não devem alcançar a porta.
+- **Outros usuários da mesma máquina** e processos que não rodam como você: alcançam `127.0.0.1`, mas
+  não leem o arquivo do token.
 - **Sites abertos no navegador**: uma página qualquer pode tentar mandar requisições para
   `127.0.0.1` (CSRF) ou apontar um domínio dela para `127.0.0.1` (DNS rebinding).
 - **Conteúdo não confiável**: arquivos dos projetos (que agents e terceiros editam), a configuração
@@ -42,8 +44,39 @@ Checagens em `crates/daemon/src/lib.rs` (`guard`), aplicadas a todas as rotas, i
 - **`Origin` numa lista permitida**: uma requisição sem `Origin` (a CLI) passa; com `Origin`, só as
   conhecidas (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). Outra
   origem responde 403. Para adicionar origens, use `AV_ALLOWED_ORIGINS`.
+- **Credencial em toda rota** (ver abaixo), menos `GET /api/health`. Sem ela, `401` com
+  `{"error": "...", "code": "unauthorized"}`.
 
 Não afrouxe essas checagens.
+
+### Token da API
+
+Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
+
+- **Token mestre.** O daemon guarda um token no arquivo `token`, ao lado do banco
+  (`~/.local/share/agent-vision/token` no Linux, ou na pasta de `AV_DB`), com modo `0600`; o arquivo
+  nasce na primeira subida (`crates/daemon/src/token.rs`) e, se alguém afrouxar o modo, volta para
+  `0600` na leitura. O app desktop (pelo comando `daemon_token` do shell) e a CLI `av` (arquivo ou
+  `AV_TOKEN`) mandam o token em `Authorization: Bearer <token>`. Nos WebSockets o navegador não manda
+  cabeçalho: o app pede os subprotocolos `av.v1` e `av.token.<token>` (`Sec-WebSocket-Protocol`), e o
+  daemon responde com `av.v1`. No `pnpm dev` pelo navegador, o proxy do Vite lê o arquivo e põe o
+  cabeçalho, e o token não chega ao JavaScript. A comparação é em tempo constante.
+- **`GET /api/health` é livre**: sem o token, só responde `ok` e a versão; com ele, o resto.
+- **Token por tarefa no MCP.** `/mcp/{task}` só aceita o token daquela tarefa, criado quando o turno
+  abre e descartado quando ele acaba (e no desligamento), só em memória. O mestre é recusado ali, e o
+  token de uma tarefa não abre o MCP de outra nem o resto da API. As CLIs recebem o token pela
+  variável `AV_MCP_TOKEN`, nunca no argv (que qualquer usuário vê no `ps`): o Claude Code expande
+  `${AV_MCP_TOKEN}` no cabeçalho do `--mcp-config`, o Codex lê pela chave `bearer_token_env_var` e a
+  extensão do Oh My Pi lê a variável.
+- **Troca:** `av token rotate` grava um token novo; o daemon só lê o arquivo ao subir, então o comando
+  recusa com o daemon no ar. Pare o daemon (e o app), troque e suba de novo.
+- **`GET /api/system` não mostra o token.**
+
+O que o token protege: outros usuários da máquina, processos sem acesso ao seu `HOME` (um plugin num
+sandbox, por exemplo) e um daemon com `AV_ADDR` fora de loopback, que sem token ficaria aberto a quem
+alcançasse a porta. O que ele **não** protege: um agent com autonomia de escrita, ou qualquer processo
+que roda como você, lê o arquivo `token` e fala com a API como você. Os agents que você delega
+continuam confiáveis dentro da autonomia escolhida.
 
 ### Só pastas que o daemon conhece
 
@@ -90,7 +123,8 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
 - **Sessões das CLIs são somente leitura.** O daemon lê as sessões do Claude Code, do Codex e do Oh My
   Pi só dentro dos projetos cadastrados e nunca escreve nessas pastas. A única exceção é o statusline
   do Claude Code, e só quando o usuário pede pelo botão (ver [Statusline](../guias/statusline.md)).
-- **O daemon não guarda tokens.** GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
+- **O daemon não guarda tokens de terceiros.** O único segredo que ele guarda é o próprio token
+  mestre (arquivo `0600`, acima). GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
   login. O token do code-index vem do ambiente ou do arquivo do `code-index login`, nunca é salvo no
   banco, não sai nas respostas da API e não chega à CLI do agent: o daemon repassa as chamadas MCP com
   o token.

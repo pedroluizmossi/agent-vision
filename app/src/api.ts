@@ -1,4 +1,5 @@
 import i18next from "i18next";
+import { tauri } from "@/lib/tauri";
 
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
 // rode `cargo test -p av-core export_bindings`; o CI confere se o arquivo gerado está em dia.
@@ -522,7 +523,52 @@ export interface EstimateQuery {
 }
 
 export const DAEMON_ADDR: string = import.meta.env.VITE_AV_ADDR ?? "127.0.0.1:7317";
-const BASE = `http://${DAEMON_ADDR}/api`;
+
+/**
+ * Credencial da API do daemon (token mestre). No app desktop o shell entrega o token pelo comando
+ * `daemon_token` e o app fala direto com o daemon. No navegador (`pnpm dev`), o proxy do Vite
+ * (`vite.config.ts`) lê o arquivo `token` e põe o cabeçalho em cada pedido: o app usa caminhos
+ * relativos e o token nunca chega ao JavaScript.
+ */
+const direct = (): boolean => tauri() !== undefined;
+const base = (): string => (direct() ? `http://${DAEMON_ADDR}/api` : "/api");
+const wsBase = (): string => (direct() ? `ws://${DAEMON_ADDR}/api` : `ws://${window.location.host}/api`);
+
+let token: string | null = null;
+let tokenLoad: Promise<void> | null = null;
+
+/** Busca o token no shell do desktop (uma vez). No navegador não há o que buscar. */
+function loadToken(): Promise<void> {
+  tokenLoad ??= (async () => {
+    const desktop = tauri();
+    if (!desktop) return;
+    try {
+      token = await desktop.core.invoke<string>("daemon_token");
+    } catch {
+      // Shell sem o comando: os pedidos saem sem credencial e o daemon responde 401 com o motivo.
+      token = null;
+    }
+  })();
+  return tokenLoad;
+}
+
+/** Cabeçalho `Authorization` dos pedidos HTTP, quando o app tem o token. */
+async function authHeaders(): Promise<Record<string, string>> {
+  await loadToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/** Subprotocolos de um WebSocket do daemon: `av.v1` e, com o token, `av.token.<token>` (o navegador
+ *  não manda cabeçalho num WebSocket). O daemon responde com `av.v1`. */
+function wsProtocols(): string[] {
+  return token ? ["av.v1", `av.token.${token}`] : ["av.v1"];
+}
+
+/** Para os testes: esquece o token buscado. */
+export function resetDaemonAuth(): void {
+  token = null;
+  tokenLoad = null;
+}
 
 export class ApiError extends Error {
   /** `code`: o nome estável do erro que o daemon manda junto do texto. */
@@ -543,6 +589,7 @@ const ERROR_CODES = new Set([
   "preset_not_found",
   "template_not_found",
   "service_not_found",
+  "unauthorized",
 ]);
 
 /** Monta o erro de uma resposta recusada: JSON do daemon (`error` e `code`) ou texto puro do axum. */
@@ -561,9 +608,9 @@ function apiError(raw: string, status: number): ApiError {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(`${BASE}${path}`, {
+  const resp = await fetch(`${base()}${path}`, {
     ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(await authHeaders()) },
   });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
@@ -575,7 +622,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** A conversa da tarefa em Markdown (`GET /tasks/{id}/export`). */
 async function exportTask(id: string, tools: boolean): Promise<string> {
-  const resp = await fetch(`${BASE}/tasks/${id}/export?tools=${tools}`);
+  const resp = await fetch(`${base()}/tasks/${id}/export?tools=${tools}`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
     throw apiError(await resp.text().catch(() => ""), resp.status);
@@ -585,7 +632,7 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
 
 /** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`). */
 async function taskPatch(id: string): Promise<string> {
-  const resp = await fetch(`${BASE}/tasks/${id}/patch`);
+  const resp = await fetch(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
     throw apiError(await resp.text().catch(() => ""), resp.status);
@@ -596,7 +643,7 @@ async function taskPatch(id: string): Promise<string> {
 /** As tarefas do filtro em CSV (`GET /tasks/export.csv`), com BOM para o Excel. */
 async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<string> {
   const params = filterParams(filter, new URLSearchParams({ sep }));
-  const resp = await fetch(`${BASE}/tasks/export.csv?${params}`);
+  const resp = await fetch(`${base()}/tasks/export.csv?${params}`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
     throw apiError(await resp.text().catch(() => ""), resp.status);
@@ -605,6 +652,9 @@ async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<strin
 }
 
 export const api = {
+  /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
+  ready: loadToken,
+  wsProtocols,
   exportTask,
   taskPatch,
   exportTasksCsv,
@@ -765,7 +815,7 @@ export const api = {
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
   sendMessage: (id: string, text: string) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
-  wsUrl: () => `ws://${DAEMON_ADDR}/api/ws`,
+  wsUrl: () => `${wsBase()}/ws`,
   taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),
   taskFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
@@ -826,7 +876,7 @@ export const api = {
   openTerminal: (target: TerminalTarget & { cols: number; rows: number }) =>
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
-  terminalWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/terminals/${id}/ws`,
+  terminalWsUrl: (id: string) => `${wsBase()}/terminals/${id}/ws`,
   services: () => request<Service[]>("/services"),
   resourceUsage: () => request<ResourceUsage>("/usage"),
   createService: (projectId: string, input: ServiceInput) =>
@@ -841,7 +891,7 @@ export const api = {
   /** Roda só a preparação; termina em `exited` com o código dela. */
   prepareService: (id: string) => request<Service>(`/services/${id}/prepare`, { method: "POST" }),
   /** Log do serviço, no protocolo dos terminais; 409 se ainda não rodou desde que o daemon subiu. */
-  serviceWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/services/${id}/ws`,
+  serviceWsUrl: (id: string) => `${wsBase()}/services/${id}/ws`,
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
   serviceSuggestions: (projectId: string) => request<ServiceSuggestion[]>(`/projects/${projectId}/services/suggestions`),
   /** Perfis de linguagem: os padrões de stack trace que o log transforma em link. */

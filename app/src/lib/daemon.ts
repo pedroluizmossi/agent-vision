@@ -616,7 +616,7 @@ export function useDaemonSync(): Connection {
     });
 
     const connect = () => {
-      ws = new WebSocket(api.wsUrl());
+      ws = new WebSocket(api.wsUrl(), api.wsProtocols());
       ws.onopen = () => {
         attempt = 0;
         watched = null;

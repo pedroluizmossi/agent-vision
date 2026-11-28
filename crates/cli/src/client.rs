@@ -17,21 +17,58 @@ use uuid::Uuid;
 pub struct Client {
     addr: String,
     base: String,
-    http: reqwest::Client,
+    /// Cliente HTTP com o token mestre como cabeçalho padrão. Refeito depois do `ensure_daemon`, que
+    /// pode ter acabado de criar o arquivo do token.
+    http: std::sync::RwLock<reqwest::Client>,
+    token: std::sync::RwLock<Option<String>>,
 }
 
 impl Client {
     pub fn new(addr: &str) -> Self {
-        Self {
+        let client = Self {
             addr: addr.to_string(),
             base: format!("http://{addr}/api"),
-            http: reqwest::Client::new(),
+            http: std::sync::RwLock::new(reqwest::Client::new()),
+            token: std::sync::RwLock::new(None),
+        };
+        client.reload_token();
+        client
+    }
+
+    /// Relê o token (`AV_TOKEN` ou o arquivo `token` ao lado do banco) e refaz o cliente HTTP.
+    fn reload_token(&self) {
+        let token = av_daemon::token::client_token().unwrap_or_else(|e| {
+            eprintln!("aviso: {e:#}");
+            None
+        });
+        let mut headers = reqwest::header::HeaderMap::new();
+        if let Some(value) = token.as_deref().and_then(|t| reqwest::header::HeaderValue::from_str(&format!("Bearer {t}")).ok()) {
+            let mut value = value;
+            value.set_sensitive(true);
+            headers.insert(reqwest::header::AUTHORIZATION, value);
         }
+        let http = reqwest::Client::builder().default_headers(headers).build().unwrap_or_default();
+        *self.http.write().unwrap() = http;
+        *self.token.write().unwrap() = token;
+    }
+
+    fn http(&self) -> reqwest::Client {
+        self.http.read().unwrap().clone()
+    }
+
+    /// Pedido de WebSocket para `path`, com o token no `Authorization` (a CLI não é navegador).
+    fn ws_request(&self, path: &str) -> anyhow::Result<tokio_tungstenite::tungstenite::handshake::client::Request> {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let mut request = format!("ws://{}{path}", self.addr).into_client_request()?;
+        if let Some(token) = self.token.read().unwrap().as_deref() {
+            request.headers_mut().insert(reqwest::header::AUTHORIZATION, format!("Bearer {token}").parse()?);
+        }
+        Ok(request)
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> anyhow::Result<T> {
         let resp = self
-            .http
+            .http()
             .get(format!("{}{path}", self.base))
             .send()
             .await
@@ -44,7 +81,7 @@ impl Client {
         path: &str,
         body: Option<&impl serde::Serialize>,
     ) -> anyhow::Result<T> {
-        let mut req = self.http.post(format!("{}{path}", self.base));
+        let mut req = self.http().post(format!("{}{path}", self.base));
         if let Some(body) = body {
             req = req.json(body);
         }
@@ -54,7 +91,7 @@ impl Client {
 
     async fn put<T: DeserializeOwned>(&self, path: &str, body: &impl serde::Serialize) -> anyhow::Result<T> {
         let resp = self
-            .http
+            .http()
             .put(format!("{}{path}", self.base))
             .json(body)
             .send()
@@ -75,7 +112,7 @@ impl Client {
     }
 
     pub async fn health(&self) -> bool {
-        self.http
+        self.http()
             .get(format!("{}/health", self.base))
             .timeout(Duration::from_secs(1))
             .send()
@@ -109,6 +146,8 @@ impl Client {
         for _ in 0..30 {
             tokio::time::sleep(Duration::from_millis(100)).await;
             if self.health().await {
+                // O daemon novo pode ter acabado de criar o arquivo do token.
+                self.reload_token();
                 return Ok(());
             }
         }
@@ -199,7 +238,7 @@ impl Client {
     /// Segura até `timeout_secs` esperando as tarefas pararem; devolve o estado delas.
     pub async fn wait(&self, ids: &[Uuid], timeout_secs: u64) -> anyhow::Result<Vec<Task>> {
         let resp = self
-            .http
+            .http()
             .post(format!("{}/tasks/wait", self.base))
             .timeout(std::time::Duration::from_secs(timeout_secs + 30))
             .json(&serde_json::json!({ "ids": ids, "timeout_secs": timeout_secs }))
@@ -211,7 +250,7 @@ impl Client {
 
     pub async fn patch(&self, id: Uuid) -> anyhow::Result<String> {
         let resp = self
-            .http
+            .http()
             .get(format!("{}/tasks/{id}/patch", self.base))
             .send()
             .await
@@ -221,7 +260,7 @@ impl Client {
 
     pub async fn start_now(&self, id: Uuid) -> anyhow::Result<()> {
         let resp = self
-            .http
+            .http()
             .post(format!("{}/tasks/{id}/start-now", self.base))
             .send()
             .await
@@ -231,7 +270,7 @@ impl Client {
 
     pub async fn cancel(&self, id: Uuid) -> anyhow::Result<()> {
         let resp = self
-            .http
+            .http()
             .post(format!("{}/tasks/{id}/cancel", self.base))
             .send()
             .await
@@ -241,7 +280,7 @@ impl Client {
 
     pub async fn delete(&self, id: Uuid) -> anyhow::Result<()> {
         let resp = self
-            .http
+            .http()
             .delete(format!("{}/tasks/{id}", self.base))
             .send()
             .await
@@ -288,7 +327,7 @@ impl Client {
     /// A conversa da tarefa em Markdown.
     pub async fn export(&self, id: Uuid, tools: bool, thinking: bool) -> anyhow::Result<String> {
         let resp = self
-            .http
+            .http()
             .get(format!("{}/tasks/{id}/export?tools={tools}&thinking={thinking}", self.base))
             .send()
             .await
@@ -336,7 +375,7 @@ impl Client {
     /// Mensagens do barramento do daemon. `None` é um `resync`: o cliente ficou para trás e deve
     /// recarregar o estado pelo REST.
     pub async fn subscribe(&self) -> anyhow::Result<impl Stream<Item = anyhow::Result<Option<BusMessage>>> + use<>> {
-        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/ws", self.addr))
+        let (ws, _) = tokio_tungstenite::connect_async(self.ws_request("/api/ws")?)
             .await
             .map_err(|_| anyhow::anyhow!("não foi possível falar com o daemon em {} (rode `av daemon`)", self.addr))?;
         Ok(ws.filter_map(|msg| async move {
@@ -376,7 +415,7 @@ impl Client {
         mut on_event: impl FnMut(&TaskEvent),
     ) -> anyhow::Result<TaskStatus> {
         // Assina antes de ler o histórico para não perder eventos no intervalo.
-        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/ws", self.addr))
+        let (mut ws, _) = tokio_tungstenite::connect_async(self.ws_request("/api/ws")?)
             .await
             .context("falha ao conectar no WebSocket do daemon")?;
 
@@ -426,6 +465,10 @@ async fn check(resp: Response) -> anyhow::Result<Response> {
     let msg = body["error"].as_str().unwrap_or("erro desconhecido");
     match status {
         StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST | StatusCode::CONFLICT => bail!("{msg}"),
+        StatusCode::UNAUTHORIZED => bail!(
+            "o daemon recusou a credencial: o token vem de `AV_TOKEN` ou do arquivo `token` ao lado do banco \
+             (`AV_DB`); confira com `av token show` (depois de `av token rotate`, reinicie o daemon)"
+        ),
         _ => bail!("daemon respondeu {status}: {msg}"),
     }
 }

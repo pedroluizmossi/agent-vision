@@ -50,6 +50,9 @@ uma `Invocation` (programa, argumentos, stdin e variáveis de ambiente). Ela pre
   `default_tools_approval_mode="approve"` no Codex. Uma CLI que não aceita servidor MCP por execução
   precisa de outro caminho, como a extensão do Oh My Pi (`--extension` com `o.omp_extension` e
   `AV_MCP_URL` no ambiente), gerada da mesma tabela `TOOLS` de `orchestration.rs`.
+  O servidor só aceita o token da tarefa (`o.token`) em `Authorization: Bearer`: ponha-o no ambiente
+  (`AV_MCP_TOKEN`, função `token_env`) e faça a CLI lê-lo de lá, nunca no argv. O Claude Code expande
+  `${AV_MCP_TOKEN}` no cabeçalho do `--mcp-config` e o Codex usa `bearer_token_env_var`.
 
 ### `parse_line`
 

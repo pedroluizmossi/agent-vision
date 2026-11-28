@@ -637,6 +637,51 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
 }
 
 #[tokio::test]
+async fn token_do_mcp_vale_so_para_a_tarefa_e_so_enquanto_o_turno_esta_aberto() {
+    // A CLI falsa grava o token que recebeu no ambiente e espera o teste liberar.
+    let dir = std::env::temp_dir().join(format!("av-token-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (seen, release) = (dir.join("token"), dir.join("pode-terminar"));
+    let bin = fake_claude(&format!(
+        r#"read prompt
+printf '%s' "$AV_MCP_TOKEN" > '{seen}.tmp' && mv '{seen}.tmp' '{seen}'
+while [ ! -f '{release}' ]; do sleep 0.05; done
+echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok"}}'"#,
+        seen = seen.display(),
+        release = release.display(),
+    ));
+    let mgr = manager(bin);
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
+
+    let task = mgr.submit(TaskSpec { autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let token = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(token) = std::fs::read_to_string(&seen) {
+                return token;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a CLI falsa não recebeu o token");
+    assert_eq!(token.len(), 64, "{token}");
+    assert!(mgr.task_token_matches(task.id, &token));
+    assert!(!mgr.task_token_matches(task.id, "outro"));
+    assert!(!mgr.task_token_matches(Uuid::new_v4(), &token), "token de uma tarefa não vale em outra");
+
+    std::fs::write(&release, "").unwrap();
+    wait_terminal(&mgr, task.id).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.task_token_matches(task.id, &token) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("o token continuou valendo depois do fim do turno");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn o_assistente_do_code_index_le_pelo_mcp_mas_nao_delega() {
     let bin = fake_claude(
         r#"read prompt

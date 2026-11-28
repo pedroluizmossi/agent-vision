@@ -328,6 +328,20 @@ enum Command {
         #[command(subcommand)]
         action: Option<FavoritesAction>,
     },
+    /// Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600).
+    Token {
+        #[command(subcommand)]
+        action: TokenAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum TokenAction {
+    /// Imprime o token (cria o arquivo se ainda não existe), para scripts que chamam a API.
+    Show,
+    /// Troca o token por um novo. O daemon só lê o arquivo ao subir: pare o daemon (e o app) antes;
+    /// com o daemon no ar, o comando recusa.
+    Rotate,
 }
 
 #[derive(Subcommand)]
@@ -905,6 +919,22 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 None => println!("{bundle}"),
             }
         }
+        Command::Token { action: TokenAction::Show } => {
+            let db = av_daemon::token::client_db_path();
+            println!("{}", av_daemon::token::load_or_create(&db)?);
+        }
+        Command::Token { action: TokenAction::Rotate } => {
+            if client.health().await {
+                bail!(
+                    "o daemon em {} está no ar e só lê o token ao subir; pare o daemon (e o app) e rode de novo",
+                    cli.addr
+                );
+            }
+            let db = av_daemon::token::client_db_path();
+            av_daemon::token::rotate(&db)?;
+            let path = av_daemon::token::path_for(&db).expect("banco em arquivo");
+            eprintln!("token trocado em {}; vale na próxima subida do daemon", path.display());
+        }
         Command::Favorites { action } => {
             let current = client.favorite_prompts().await?;
             let list = match action {
@@ -1291,6 +1321,13 @@ mod tests {
         assert!(matches!(cli.command, Command::Config { action: ConfigAction::Import { ref file } } if file.as_os_str() == "av.json"));
         assert!(parse(&["config", "import"]).is_err());
         assert!(parse(&["config"]).is_err());
+    }
+
+    #[test]
+    fn token_show_e_rotate() {
+        assert!(matches!(parse(&["token", "show"]).unwrap().command, Command::Token { action: TokenAction::Show }));
+        assert!(matches!(parse(&["token", "rotate"]).unwrap().command, Command::Token { action: TokenAction::Rotate }));
+        assert!(parse(&["token"]).is_err());
     }
 
     #[test]

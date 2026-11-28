@@ -92,9 +92,13 @@ não pode ser quebrado.
 ### `crates/daemon`
 
 - `lib.rs`: `router()` junta as rotas e aplica as camadas, `Config::from_env()` (`AV_ADDR`, `AV_DB`,
-  `AV_ALLOWED_ORIGINS`) e a segurança: só `127.0.0.1`, `Host` local (contra DNS rebinding) e
-  `Origin` numa lista permitida (Vite dev em `:1420` e Tauri). Não afrouxe essas checagens: o
-  daemon executa processos com acesso ao disco.
+  `AV_ALLOWED_ORIGINS`) e a segurança (`guard`): só `127.0.0.1`, `Host` local (contra DNS rebinding),
+  `Origin` numa lista permitida (Vite dev em `:1420` e Tauri) e o token mestre em toda rota menos
+  `GET /api/health` (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` num upgrade de
+  WebSocket; os handlers de WebSocket respondem `.protocols(["av.v1"])`). Não afrouxe essas checagens: o
+  daemon executa processos com acesso ao disco. `token.rs` lê ou cria o arquivo `token` (0600) ao lado do
+  banco; `serve` o carrega se o `Config` não trouxer um. Nos testes, `Config::for_tests()` (com
+  `TEST_TOKEN`) e `..Config::for_tests()` para mudar só um campo; o helper `call` manda o token.
 - `routes/`: handlers por assunto (`tasks`, `projects`, `services`, `sessions`, `stats`, `presets`, `settings`,
   `system`, `terminals`, `ws`), cada um com `pub(crate) fn routes() -> Router<AppState>` e as structs de
   query/body que só ele usa; `routes/mod.rs` tem os helpers comuns (`blocking`, `respond`, `error`,
@@ -104,7 +108,11 @@ não pode ser quebrado.
   `task_event` só dessas tarefas (o app manda as que têm conversa ou atividade em cache; a CLI não manda e
   recebe tudo). Erros do `Manager` saem com `code` (`ManagerError::code`), que o app traduz em `api.ts`.
 - `mcp.rs`: servidor MCP (Streamable HTTP sem sessão) em `/mcp/{id da tarefa}`, só JSON-RPC por
-  POST. O id no caminho identifica quem chama. Cada tarefa vê as ferramentas de orquestração se
+  POST. O id no caminho identifica quem chama, e o `guard` só deixa passar o token daquela tarefa
+  (`Manager::task_token_matches`; o mestre é recusado ali). O token nasce em `orchestration_for` a cada
+  turno, só em memória, e some no fim do turno e no desligamento; chega à CLI por `AV_MCP_TOKEN`, nunca
+  no argv (`${AV_MCP_TOKEN}` no cabeçalho do `--mcp-config` do Claude, `bearer_token_env_var` no Codex,
+  a extensão lê a variável no Oh My Pi). Cada tarefa vê as ferramentas de orquestração se
   `Manager::can_delegate` e as do code-index se `Manager::uses_code_index` (preset com `code_index`,
   menos Oh My Pi); a checagem vale também no `tools/call`. `serve` liga a orquestração com
   `Manager::enable_orchestration`, e `adapters.rs` injeta o endpoint em cada CLI
@@ -147,15 +155,20 @@ não pode ser quebrado.
 
 ### `crates/cli`
 
-`main.rs` (clap), `client.rs` (HTTP + WebSocket para o daemon; sobe o daemon se preciso),
+`main.rs` (clap), `client.rs` (HTTP + WebSocket para o daemon, com o token de `AV_TOKEN` ou do arquivo
+`token` como cabeçalho padrão, relido depois de subir o daemon; sobe o daemon se preciso),
 `render.rs` (saída colorida dos eventos, funções puras que devolvem `String`) e `watch.rs` (`av watch`,
 tabela ao vivo pelo WebSocket). Filtros puros em `args.rs` (ex.: `keep_event` de `av logs --since`/`--only`).
 Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av projects`, `av pause`/`av resume`,
-`av favorites`. IDs aceitam prefixo.
+`av favorites`, `av token show`/`rotate` (rotate recusa com o daemon no ar: ele só lê o token ao subir).
+IDs aceitam prefixo.
 
 ### `app/` (frontend)
 
-- `src/api.ts`: cliente HTTP (`api.*`), `AGENT_LABEL`, os tipos gerados do Rust reexportados de
+- `src/api.ts`: cliente HTTP (`api.*`, com o token mestre: no desktop vem do comando `daemon_token` do shell,
+  buscado uma vez por `api.ready()` antes de montar; no navegador o proxy `/api` do `vite.config.ts` põe o
+  cabeçalho e o app usa caminhos relativos; todo `new WebSocket` do daemon passa `api.wsProtocols()`),
+  `AGENT_LABEL`, os tipos gerados do Rust reexportados de
   `src/bindings/core.ts` (não edite esse arquivo; ver **Tipos do TypeScript gerados** acima) e os poucos
   tipos que só o daemon ou o app conhecem.
 - `src/lib/daemon.ts`: hooks TanStack Query (`useTasks` paginado com `TASK_PAGE`,
@@ -256,7 +269,8 @@ Além de `av run`/`av logs`: `av wait`, `av start`, `av diff --patch`, `av proje
 
 ### `app/src-tauri`
 
-- `main.rs`: usa um daemon já rodando ou sobe um embutido (no `RunEvent::Exit` manda o sinal de desligar do `serve`,
+- `main.rs`: usa um daemon já rodando ou sobe um embutido (lê ou cria o token no `setup`, síncrono, e o passa
+  no `Config` e ao comando `daemon_token`; no `RunEvent::Exit` manda o sinal de desligar do `serve`,
   que para os serviços, e espera até `AV_SERVICE_STOP_SECS` + 5 s), registra `tauri-plugin-dialog`
   (seletor de pasta) e `tauri-plugin-notification` (que substitui `window.Notification`, usado
   por `app/src/lib/notify.ts`) e, no Linux, `webkit_render_defaults` define `__NV_DISABLE_EXPLICIT_SYNC=1` com driver NVIDIA (mantém o
@@ -273,7 +287,8 @@ Um agent novo passa por todas as camadas:
 2. `build_invocation` e `parse_line` em `adapters.rs`, com testes de parsing.
 3. `catalog.rs` (modelos) e `resume_args` em `crates/daemon/src/terminal.rs`. Em
    `build_invocation`, entregue também as ferramentas de orquestração (`Turn.orchestration`)
-   de um jeito que a CLI aceite sem pedir aprovação.
+   de um jeito que a CLI aceite sem pedir aprovação, com o token da tarefa (`Orchestration.token`) só
+   por variável de ambiente (`AV_MCP_TOKEN`), nunca no argv.
 4. `AgentKind` e `AGENT_LABEL` em `app/src/api.ts`, filtros em `ProjectSidebar.tsx`.
 5. Leitura de sessões em `crates/core/src/sessions.rs`, se a CLI guardar histórico local.
 6. Tabela de autonomia em `docs/referencia/autonomia.md` e requisitos em `docs/comecar/instalacao.md`
