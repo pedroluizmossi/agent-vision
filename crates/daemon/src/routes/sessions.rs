@@ -281,6 +281,7 @@ async fn continue_session(
         timeout_secs: None,
         chat: body.chat,
         code_index: false,
+        mcp_servers: Vec::new(),
         account,
     };
     match s.manager.continue_session(spec, id) {

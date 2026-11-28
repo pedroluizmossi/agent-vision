@@ -118,6 +118,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                     delegates_to: Vec::new(),
                     max_cost_usd: p.max_cost_usd,
                     code_index: p.code_index,
+                    mcp_servers: p.mcp_servers.clone(),
                 },
                 delegates_to_names: p.delegates_to.iter().filter_map(name_of).collect(),
             })
@@ -204,6 +205,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             delegates_to: ids,
             max_cost_usd: target.max_cost_usd,
             code_index: target.code_index,
+            mcp_servers: target.mcp_servers.clone(),
         };
         mgr.update_preset(target.id, input)?;
     }

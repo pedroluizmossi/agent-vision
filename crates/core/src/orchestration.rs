@@ -400,7 +400,10 @@ mod tests {
              turno que já acabou; ver [Segurança](../conceitos/seguranca.md).\n\
              - O mesmo servidor MCP também pode expor as ferramentas do code-index, quando o preset liga o acesso e a \
              integração está configurada. Elas vêm do servidor do code-index e não são listadas aqui; veja \
-             [code-index](../guias/integracoes/code-index.md).\n\n\
+             [code-index](../guias/integracoes/code-index.md).\n\
+             - E as dos servidores MCP HTTP do preset, com o nome `<servidor>__<ferramenta>`; veja \
+             [Presets](../guias/presets-e-modelos.md#servidores-mcp). O Oh My Pi não recebe as do code-index nem \
+             as dos servidores do preset: a extensão dele só conhece as desta página.\n\n\
              Orientação que o servidor entrega à CLI junto com as ferramentas:\n\n",
         );
         out.push_str(&format!("> {INSTRUCTIONS}\n\n## Ferramentas\n\n"));
