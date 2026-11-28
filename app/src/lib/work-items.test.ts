@@ -113,12 +113,17 @@ test("o prompt leva descrição, pai, filhos, comentários e o link, só o que e
 
 test("a preferência da janela volta ao padrão com valores estranhos", () => {
   expect(readWorkItemsView(null)).toEqual(DEFAULT_WORK_ITEMS_VIEW);
-  expect(readWorkItemsView({ projectId: 3, provider: "gitlab", mine: "sim", sprint: false })).toEqual({
+  expect(readWorkItemsView({ projectId: 3, provider: "Git Lab!", mine: "sim", sprint: false })).toEqual({
     projectId: null,
     provider: null,
     mine: true,
     sprint: false,
   });
+  // Qualquer fonte no formato do daemon vale (a de um plugin, por exemplo); só o formato é conferido.
+  expect(readWorkItemsView({ provider: "gitlab" }).provider).toBe("gitlab");
+  expect(readWorkItemsView({ provider: "azure_devops" }).provider).toBe("azure_devops");
+  expect(readWorkItemsView({ provider: "j" }).provider).toBeNull();
+  expect(readWorkItemsView({ provider: 7 }).provider).toBeNull();
   expect(isDelegateWorkItem({ kind: "work-item", projectId: "p1", item: item("1") })).toBe(true);
   expect(isDelegateWorkItem({ kind: "prefill", prompt: "", cwd: "" })).toBe(false);
 });

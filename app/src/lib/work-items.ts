@@ -3,6 +3,7 @@
 // com o daemon.
 import { useSyncExternalStore } from "react";
 import { isTerminal, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
+import { PROVIDER_ID } from "./work-item-sources";
 
 /** Um grupo da lista: a coluna do board (Azure Boards) ou, sem ela, o estado do item. */
 export interface WorkItemGroup {
@@ -169,8 +170,8 @@ export const isDelegateWorkItem = (value: unknown): value is DelegateWorkItem =>
 export interface WorkItemsView {
   /** Projeto escolhido; `null` segue o da tela aberta. */
   projectId: string | null;
-  /** Fonte escolhida quando o projeto tem GitHub e Azure DevOps. */
-  provider: "github" | "azure_devops" | null;
+  /** Fonte escolhida quando o projeto tem mais de uma (id de texto: embutida ou de plugin). */
+  provider: string | null;
   /** Só os atribuídos a quem está logado na CLI. */
   mine: boolean;
   /** Só a sprint atual do time (Azure DevOps com time configurado). */
@@ -186,7 +187,7 @@ export function readWorkItemsView(raw: unknown): WorkItemsView {
   const value = raw as Record<string, unknown>;
   return {
     projectId: typeof value.projectId === "string" ? value.projectId : null,
-    provider: value.provider === "github" || value.provider === "azure_devops" ? value.provider : null,
+    provider: typeof value.provider === "string" && PROVIDER_ID.test(value.provider) ? value.provider : null,
     mine: typeof value.mine === "boolean" ? value.mine : DEFAULT_WORK_ITEMS_VIEW.mine,
     sprint: typeof value.sprint === "boolean" ? value.sprint : DEFAULT_WORK_ITEMS_VIEW.sprint,
   };
@@ -250,7 +251,7 @@ export function useWorkItemsView() {
 /** Item escolhido em outra tela (o board ao lado do quadro) para abrir na janela Work Items. */
 export interface WorkItemSelection {
   projectId: string;
-  provider: "github" | "azure_devops";
+  provider: string;
   id: string;
 }
 
