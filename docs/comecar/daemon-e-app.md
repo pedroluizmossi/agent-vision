@@ -29,7 +29,8 @@ av daemon
 ```
 
 Sobe o daemon em primeiro plano, com log no terminal (nível `info`; `RUST_LOG` muda o filtro), e para
-com `Ctrl+C`, `SIGTERM` (systemd, `kill`) ou `SIGHUP` (o terminal fechou). Nos três ele para antes os
+com `Ctrl+C`, `SIGTERM` (systemd, `kill`) ou `SIGHUP` (o terminal fechou); com `--exit-on-eof`, também
+quando a entrada padrão fecha (é como o [app do Windows](windows.md) controla o daemon do WSL). Em todos ele para antes os
 serviços e as CLIs das tarefas em andamento, pelo grupo de processos, para nada do que abriu continuar
 rodando sem ele; as tarefas ficam como
 [interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) na próxima subida.
@@ -59,6 +60,8 @@ Ao abrir, o app tenta conectar no endereço do daemon (por 300 ms):
 - **Daemon já rodando** (de `av daemon` ou subido pela CLI): o app só se conecta a ele. Fechar o app
   não afeta as tarefas.
 - **Nenhum daemon:** o app sobe um embutido, no mesmo processo, que vive enquanto o app estiver aberto.
+  No Windows, em vez do embutido, o app sobe o daemon dentro do WSL2, com o mesmo ciclo de vida
+  ([Windows (WSL2)](windows.md)).
 
 O daemon embutido termina quando o app fecha, e as tarefas em andamento nele param junto. Por isso, ao
 fechar a janela, o app pede confirmação se houver tarefas rodando ou serviços com processo no daemon

@@ -24,8 +24,8 @@ Se a tag não bater com as três versões, o primeiro job falha e nada é public
 ```mermaid
 flowchart LR
     tag[tag vX.Y.Z] --> prepare[Conferir versão e criar rascunho]
-    prepare --> desktop[App desktop: Linux x86_64, macOS arm64 e x86_64]
-    prepare --> cli[CLI av: mesmos alvos]
+    prepare --> desktop[App desktop: Linux x86_64 e Windows x86_64]
+    prepare --> cli[CLI av: Linux x86_64]
     desktop --> publish[Publicar release]
     cli --> publish
 ```
@@ -45,7 +45,8 @@ flowchart LR
 | Alvo | App desktop | CLI `av` |
 | ---- | ----------- | -------- |
 | `x86_64-unknown-linux-gnu` | sim | sim |
-| `aarch64-apple-darwin` | sim | sim |
-| `x86_64-apple-darwin` | sim | sim |
+| `x86_64-pc-windows-msvc` | sim, sem daemon embutido | não (no Windows o `av` roda dentro do WSL2) |
 
-Windows fica de fora: o daemon usa APIs de Unix (grupos de processos, PTY, `rustix`).
+O daemon usa APIs de Unix (grupos de processos, PTY, `rustix`) e só roda no Linux; no Windows, roda dentro
+do WSL2 e o app é só a interface ([0012](decisoes/0012-linux-e-windows-pelo-wsl2.md)). O macOS não é
+suportado.

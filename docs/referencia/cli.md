@@ -61,8 +61,12 @@ Valem em qualquer posição da linha de comando.
 Sobe o daemon em primeiro plano.
 
 ```sh
-av daemon
+av daemon [opções]
 ```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--exit-on-eof` | - | Para o daemon quando a entrada padrão fecha. O app do Windows usa para o daemon do WSL terminar junto com ele. |
 
 ### `av agents`
 

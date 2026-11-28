@@ -17,13 +17,15 @@ crates/core    (av-core)    domínio, adapters das CLIs, Manager e SQLite
 crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY, MCP, plugins
 crates/cli     (av)         CLI; `av daemon` sobe o daemon
 app/                        React + Vite (UI)
-app/src-tauri               shell Tauri; sobe um daemon embutido
+app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no WSL2)
 ```
 
 - **O daemon é o dono dos processos.** Tarefas e terminais rodam nele. Fechar a CLI ou a UI não
   encerra os agents (exceto o daemon embutido do app, que termina junto com ele).
 - `cargo build` na raiz ignora o crate Tauri (`default-members`), que precisa de webkit2gtk.
   Use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
+- **Plataformas** (ADR 0012): o daemon e a CLI só no Linux; no Windows, o daemon roda dentro do WSL2 e o
+  app do Windows é só a interface. Não há suporte a macOS.
 
 ### `crates/core`
 
@@ -135,7 +137,9 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
 
 ### `app/src-tauri`
 
-`main.rs` usa um daemon já rodando ou sobe um embutido e o desliga no `RunEvent::Exit`; `links.rs`
+`main.rs` usa um daemon já rodando ou sobe um e o desliga no `RunEvent::Exit`: no Unix, o embutido
+(`av-daemon` é dependência só de `cfg(unix)`); no Windows, `wsl.rs` lê o token por `av token show` na distro e
+sobe `av daemon --exit-on-eof` pelo `wsl.exe`, segurando a entrada padrão. `links.rs`
 (`open_url`) abre só `https://` (e `http://` em host local).
 
 ## Adicionar ou mudar um agent

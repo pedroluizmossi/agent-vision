@@ -35,7 +35,12 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Sobe o daemon em primeiro plano.
-    Daemon,
+    Daemon {
+        /// Para o daemon quando a entrada padrão fecha. O app do Windows usa para o daemon do WSL
+        /// terminar junto com ele.
+        #[arg(long)]
+        exit_on_eof: bool,
+    },
     /// Lista as CLIs de agents suportadas e se estão instaladas.
     Agents,
     /// Delega uma tarefa a um agent.
@@ -458,7 +463,7 @@ async fn main() -> ExitCode {
 async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let client = Client::new(&cli.addr);
     match cli.command {
-        Command::Daemon => {
+        Command::Daemon { exit_on_eof } => {
             tracing_subscriber::fmt()
                 .with_env_filter(
                     tracing_subscriber::EnvFilter::try_from_default_env()
@@ -467,7 +472,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 .init();
             let mut config = av_daemon::Config::from_env()?;
             config.addr = cli.addr.parse().context("endereço inválido")?;
-            av_daemon::serve(config, shutdown_signal()).await?;
+            let shutdown = async move {
+                tokio::select! {
+                    _ = shutdown_signal() => {}
+                    _ = stdin_closed(), if exit_on_eof => {}
+                }
+            };
+            av_daemon::serve(config, shutdown).await?;
         }
         Command::Agents => {
             for a in client.agents().await? {
@@ -1201,6 +1212,18 @@ async fn shutdown_signal() {
     }
 }
 
+/// Espera a entrada padrão fechar (`av daemon --exit-on-eof`). A leitura fica numa thread própria, fora
+/// do pool do tokio: uma leitura bloqueada ali seguraria a saída do processo quando o daemon para por
+/// outro motivo.
+async fn stdin_closed() {
+    let (closed, wait) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        let _ = closed.send(());
+    });
+    let _ = wait.await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1429,6 +1452,12 @@ mod tests {
         assert!(matches!(cli.command, Command::Config { action: ConfigAction::Import { ref file } } if file.as_os_str() == "av.json"));
         assert!(parse(&["config", "import"]).is_err());
         assert!(parse(&["config"]).is_err());
+    }
+
+    #[test]
+    fn daemon_para_no_fim_da_entrada_so_com_a_opcao() {
+        assert!(matches!(parse(&["daemon"]).unwrap().command, Command::Daemon { exit_on_eof: false }));
+        assert!(matches!(parse(&["daemon", "--exit-on-eof"]).unwrap().command, Command::Daemon { exit_on_eof: true }));
     }
 
     #[test]

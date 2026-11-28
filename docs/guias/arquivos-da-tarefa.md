@@ -29,7 +29,7 @@ Ele só é carregado quando o primeiro arquivo abre.
 - Um arquivo alterado abre no diff lado a lado (original à esquerda, atual à direita, editável); arquivos
   novos abrem direto para editar. **Editar** e **Ver diff** alternam entre os dois.
 - Cada aba guarda o rascunho e o histórico de desfazer até ser fechada.
-- No Linux e macOS, o editor abre arquivos de texto UTF-8 de até 256 KiB.
+- O editor abre arquivos de texto UTF-8 de até 256 KiB.
 - **Salvar arquivo** ou `Ctrl+S` (`⌘S` no macOS) grava. Se o arquivo tiver mudado no disco, o editor
   mostra a versão atual para comparar com sua edição antes de uma nova tentativa.
 - **Referenciar no chat** insere o caminho e, quando houver uma seleção no editor, o intervalo de linhas na

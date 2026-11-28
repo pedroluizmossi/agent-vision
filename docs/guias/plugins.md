@@ -76,8 +76,8 @@ A seção Plugins mostra, para cada plugin ligado:
 | Parado | Ficou ocioso (sob demanda) ou caiu sendo sob demanda; volta na próxima chamada. |
 
 A seção também mostra o estado do sandbox: a ferramenta e a versão (no Linux, o bubblewrap, que
-[`AV_BWRAP_BIN`](../referencia/ambiente.md) troca) ou por que ele está indisponível. No macOS, os plugins
-ficam bloqueados nesta versão ([Segurança](../conceitos/seguranca.md#sandbox-dos-plugins)).
+[`AV_BWRAP_BIN`](../referencia/ambiente.md) troca) ou por que ele está indisponível. No Windows os plugins rodam no
+daemon dentro do WSL2, com o mesmo bubblewrap ([Segurança](../conceitos/seguranca.md#sandbox-dos-plugins)).
 
 ## Eventos
 
