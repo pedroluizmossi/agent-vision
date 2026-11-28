@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -47,10 +47,10 @@ async function openDelegate(agents: AgentInfo[]) {
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["revisar o PR"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   return { dialog, submit };
 }
 

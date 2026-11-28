@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -156,10 +156,10 @@ test("a atualização força a API e o link do projeto reutiliza o resumo atuali
   expect(failedCi.querySelector('[aria-hidden="true"].rounded-pill.bg-current')).toBeTruthy();
   fireEvent.click(failedCi);
   expect(open).toHaveBeenCalledWith(first.github.ci_url, "_blank", "noopener,noreferrer");
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Atualizar repositórios", action: "press" }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await repos.findByRole("link", { name: "CI pendente" });
   expect(status.mock.calls).toEqual([[], [true]]);
   const projectLink = repos.getByRole("link", { name: "Meu app" });
@@ -198,10 +198,10 @@ test("a lista é atualizada depois de adicionar e remover projetos", async () =>
     { ref: "Diretório do projeto", action: "setValue", args: [added.project.path] },
     { ref: "Salvar projeto", action: "press" },
   ] satisfies Parameters<typeof agent.act>[0]["steps"]) {
-    await act(async () => {
+    {
       const result = await agent.act({ steps: [step] });
       expect(result.ok, result.error?.message).toBe(true);
-    });
+    }
   }
   expect(addProject).toHaveBeenCalledWith(added.project.path);
   await repos.findByRole("link", { name: added.project.name });

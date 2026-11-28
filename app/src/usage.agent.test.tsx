@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -69,15 +69,15 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   expect(table.getByText("Fora de projetos")).toBeTruthy();
   expect(screen.getAllByRole("listitem", { name: /US\$/ })).toHaveLength(30);
 
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Agrupar por", action: "setValue", args: ["Agent"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() => expect(within(screen.getByRole("table")).getByText("Codex")).toBeTruthy());
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Período", action: "setValue", args: ["7 dias"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() => expect(screen.getAllByRole("listitem", { name: /US\$/ })).toHaveLength(7));
   expect(usage).toHaveBeenCalledTimes(1);
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ period: 7, group: "agent" });

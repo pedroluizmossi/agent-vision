@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -111,10 +111,10 @@ test("copiar o prompt e o resultado da tarefa avisa por toast", async () => {
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("corrigir o login quebrado"));
   await waitFor(() => expect(success).toHaveBeenCalledWith("Copiado para a área de transferência"));
 
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Copiar resultado", action: "press" }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("login corrigido e testado"));
 
   writeText.mockRejectedValueOnce(new Error("sem permissão"));
@@ -134,10 +134,10 @@ test("tarefa com falha copia o motivo", async () => {
 
 async function openPalette(query: string) {
   await screen.findByRole("button", { name: "Paleta de comandos" });
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Paleta de comandos", action: "press" }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
   // O setValue do agent na paleta escolhe um comando; digitar a busca é um change no campo.
   fireEvent.change(palette.getByRole("combobox", { name: "Buscar comandos, projetos e tarefas" }), { target: { value: query } });

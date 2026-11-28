@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -56,10 +56,10 @@ test("comparar agents manda o mesmo pedido isolado para cada CLI e abre a compar
   expect(dialog.queryByRole("checkbox", { name: "Oh My Pi" })).toBeNull();
   fireEvent.click(codex);
   expect(dialog.getByText(/Todos rodam isolados em worktrees/)).toBeTruthy();
-  await act(async () => {
+  {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["trocar o hash de senha"] }] });
     expect(result.ok, result.error?.message).toBe(true);
-  });
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Delegar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
   expect(submit.mock.calls[0][0]).toMatchObject({ agent: "claude_code", isolated: true, prompt: "trocar o hash de senha" });
