@@ -181,6 +181,7 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            mcp_servers: Vec::new(),
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
@@ -345,7 +346,12 @@ impl Manager {
             spec.delegates_to = Some(preset.delegates_to);
             spec.max_cost_usd = preset.max_cost_usd;
             spec.code_index = preset.code_index;
+            spec.mcp_servers = preset.mcp_servers;
+        } else if spec.mcp_servers.iter().any(|s| s.token_env.is_some()) {
+            // Sem preset, quem envia escolheria qual variável do daemon vai para qual servidor.
+            return Err(ManagerError::Invalid("o token de um servidor MCP só vale num preset".into()));
         }
+        spec.mcp_servers = crate::model::validate_mcp_servers(&spec.mcp_servers).map_err(ManagerError::Invalid)?;
         if !spec.criteria.is_empty() {
             let list: Vec<String> = spec.criteria.iter().map(|c| format!("- {c}")).collect();
             let block = format!(

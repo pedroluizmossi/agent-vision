@@ -135,6 +135,7 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            mcp_servers: Vec::new(),
             // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
             account: parent.spec.account.clone().filter(|_| agent == AgentKind::ClaudeCode && parent.spec.agent == AgentKind::ClaudeCode),
         };
@@ -232,9 +233,15 @@ impl Manager {
         task.spec.code_index && task.spec.agent != AgentKind::Omp
     }
 
+    /// A tarefa recebe as ferramentas dos servidores MCP do preset. O Oh My Pi fica de fora: a extensão
+    /// dele só conhece as ferramentas de orquestração.
+    pub fn uses_mcp_servers(task: &Task) -> bool {
+        !task.spec.mcp_servers.is_empty() && task.spec.agent != AgentKind::Omp
+    }
+
     pub(super) fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {
         let base = self.inner.orchestration.get()?;
-        if !Self::uses_code_index(task) && !self.can_delegate(task) {
+        if !Self::uses_code_index(task) && !Self::uses_mcp_servers(task) && !self.can_delegate(task) {
             return None;
         }
         // Um token novo a cada turno: o anterior já foi apagado quando o turno dele acabou.

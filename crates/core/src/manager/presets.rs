@@ -48,6 +48,7 @@ impl Manager {
         if delegates_to.iter().any(|target| Some(*target) == id || !all.iter().any(|p| p.id == *target)) {
             return invalid("um preset só pode delegar para outros presets que existem");
         }
+        let mcp_servers = crate::model::validate_mcp_servers(&input.mcp_servers).map_err(ManagerError::Invalid)?;
         let now = Utc::now();
         let preset = Preset {
             id: id.unwrap_or_else(Uuid::new_v4),
@@ -62,6 +63,7 @@ impl Manager {
             delegates_to,
             max_cost_usd: input.max_cost_usd,
             code_index: input.code_index,
+            mcp_servers,
             created_at: existing.map_or(now, |p| p.created_at),
             updated_at: now,
         };
@@ -115,6 +117,7 @@ impl Manager {
             delegates_to: original.delegates_to.clone(),
             max_cost_usd: original.max_cost_usd,
             code_index: original.code_index,
+            mcp_servers: original.mcp_servers.clone(),
         })
     }
 
@@ -245,6 +248,7 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            mcp_servers: Vec::new(),
             account: None,
         })
     }

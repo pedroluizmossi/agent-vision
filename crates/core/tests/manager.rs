@@ -50,6 +50,7 @@ fn spec() -> TaskSpec {
         timeout_secs: None,
         chat: false,
         code_index: false,
+        mcp_servers: Vec::new(),
         account: None,
     }
 }
@@ -733,7 +734,57 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         delegates_to: Vec::new(),
         max_cost_usd: None,
         code_index: false,
+        mcp_servers: Vec::new(),
     }
+}
+
+fn mcp_server(name: &str, token_env: Option<&str>) -> av_core::McpServerRef {
+    av_core::McpServerRef {
+        name: name.into(),
+        url: format!("https://{name}.exemplo.com/mcp"),
+        token_env: token_env.map(str::to_owned),
+    }
+}
+
+#[tokio::test]
+async fn servidores_mcp_do_preset_sao_validados_e_copiados_no_envio() {
+    let mgr = manager(fake_claude("true"));
+    let bad = |servers: Vec<av_core::McpServerRef>| {
+        mgr.create_preset(av_core::PresetInput { mcp_servers: servers, ..preset_input("Ruim") }).unwrap_err().to_string()
+    };
+    assert!(bad(vec![mcp_server("agent_vision", None)]).contains("reservado"));
+    assert!(bad(vec![mcp_server("a", None), mcp_server("a", None)]).contains("dois servidores"));
+    let http = av_core::McpServerRef { url: "http://exemplo.com".into(), ..mcp_server("x", None) };
+    assert!(bad(vec![http]).contains("http://"));
+    assert!(bad(vec![mcp_server("x", Some("token"))]).contains("variável"));
+
+    let preset = mgr
+        .create_preset(av_core::PresetInput {
+            mcp_servers: vec![av_core::McpServerRef { name: " jira ".into(), ..mcp_server("jira", Some("JIRA_TOKEN")) }],
+            ..preset_input("Com MCP")
+        })
+        .unwrap();
+    assert_eq!(preset.mcp_servers, vec![mcp_server("jira", Some("JIRA_TOKEN"))]);
+
+    // O envio copia a lista do preset, por cima do que vier no pedido.
+    let task = mgr
+        .submit(TaskSpec { preset_id: Some(preset.id), mcp_servers: vec![mcp_server("outro", None)], ..spec() })
+        .unwrap();
+    assert_eq!(task.spec.mcp_servers, preset.mcp_servers);
+    assert!(Manager::uses_mcp_servers(&task));
+    wait_terminal(&mgr, task.id).await;
+    // Editar o preset depois não muda a tarefa.
+    mgr.update_preset(preset.id, av_core::PresetInput { mcp_servers: Vec::new(), ..preset_input("Com MCP") }).unwrap();
+    assert_eq!(mgr.get_task(task.id).unwrap().spec.mcp_servers, vec![mcp_server("jira", Some("JIRA_TOKEN"))]);
+
+    // Sem preset: a lista é validada e não pode escolher variável de ambiente do daemon.
+    let err = mgr.submit(TaskSpec { mcp_servers: vec![mcp_server("x", Some("HOME"))], ..spec() }).unwrap_err();
+    assert!(err.to_string().contains("só vale num preset"), "{err}");
+    let err = mgr.submit(TaskSpec { mcp_servers: vec![mcp_server("Ruim", None)], ..spec() }).unwrap_err();
+    assert!(err.to_string().contains("inválido"), "{err}");
+    let loose = mgr.submit(TaskSpec { mcp_servers: vec![mcp_server("livre", None)], ..spec() }).unwrap();
+    assert_eq!(loose.spec.mcp_servers, vec![mcp_server("livre", None)]);
+    wait_terminal(&mgr, loose.id).await;
 }
 
 #[tokio::test]
@@ -1505,7 +1556,12 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     let dir = std::env::temp_dir().join(format!("av-bundle-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let project = source.add_project(&dir.display().to_string(), None).unwrap();
-    let worker = source.create_preset(preset_input("Operário")).unwrap();
+    let worker = source
+        .create_preset(av_core::PresetInput {
+            mcp_servers: vec![mcp_server("jira", Some("JIRA_TOKEN"))],
+            ..preset_input("Operário")
+        })
+        .unwrap();
     source
         .create_preset(av_core::PresetInput { delegates_to: vec![worker.id], ..preset_input("Gerente") })
         .unwrap();
@@ -1539,6 +1595,10 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     let gerente = presets.iter().find(|p| p.name == "Gerente").unwrap();
     let operario = presets.iter().find(|p| p.name == "Operário").unwrap();
     assert_eq!(gerente.delegates_to, vec![operario.id]);
+    // Os servidores MCP vão no arquivo com o nome da variável do token, não com o valor.
+    assert!(json.contains("\"token_env\":\"JIRA_TOKEN\""));
+    assert_eq!(operario.mcp_servers, vec![mcp_server("jira", Some("JIRA_TOKEN"))]);
+    assert!(gerente.mcp_servers.is_empty());
     let template = &target.templates().unwrap()[0];
     assert_eq!(template.input.preset_id, Some(operario.id));
     assert_eq!(template.input.project_id, None);
@@ -2123,6 +2183,7 @@ async fn duplicar_preset_copia_tudo_com_nome_livre() {
             delegates_to: vec![target.id],
             max_cost_usd: Some(2.5),
             code_index: false,
+            mcp_servers: vec![mcp_server("jira", Some("JIRA_TOKEN"))],
             ..preset_input("Poeta")
         })
         .unwrap();
@@ -2134,6 +2195,7 @@ async fn duplicar_preset_copia_tudo_com_nome_livre() {
     assert_eq!(first.model, original.model);
     assert_eq!(first.delegates_to, vec![target.id]);
     assert_eq!(first.max_cost_usd, Some(2.5));
+    assert_eq!(first.mcp_servers, original.mcp_servers);
 
     // O nome é único sem diferenciar maiúsculas: as próximas cópias ganham um número.
     mgr.create_preset(preset_input("POETA (CÓPIA 2)")).unwrap();
