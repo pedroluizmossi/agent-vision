@@ -78,7 +78,10 @@ jobs:
           AV_REQUIRE_SANDBOX: "1"
       # Os plugins rodando de verdade dentro do `sandbox-exec` (o exemplo `plugin_exemplo`): é isto que
       # sustenta `MACOS_SANDBOX_VERIFIED` em `crates/daemon/src/plugins/host.rs`.
-      - run: "cargo test --locked -p av-daemon plugins::"
+      - run: |
+          cargo build --locked -p av-daemon --example plugin_exemplo
+          find target -name 'plugin_exemplo*' -type f -not -name '*.d' -not -name '*.rmeta' | head -20
+          cargo test --locked -p av-daemon plugins::
         env:
           AV_REQUIRE_SANDBOX: "1"
       # Só o módulo `process` (`terminate`, usado pelo `sandbox::stop`); o filtro sem `::` pegaria
