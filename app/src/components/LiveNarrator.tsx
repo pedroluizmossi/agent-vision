@@ -5,7 +5,7 @@ import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Menu, MenuContent, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger,
 } from "@ui-sdk/react/menu";
-import { ArrowUpRightIcon, ChevronDownIcon, ChevronUpIcon, MessageSquareTextIcon, SlidersHorizontalIcon } from "lucide-react";
+import { ArrowUpRightIcon, AudioLinesIcon, ChevronDownIcon, ChevronUpIcon, MessageSquareOffIcon, MessageSquareTextIcon } from "lucide-react";
 import { api, isAgentKind, type AgentKind } from "@/api";
 import { panel } from "@/lib/bottom-panel";
 import { cx } from "@/lib/cx";
@@ -21,14 +21,46 @@ type NarrationEntry = Narration & { id: number; receivedAt: string };
 type Connection = "connecting" | "ready" | "unavailable" | "modelUnavailable";
 
 const historyKey = ["live-narration-history"] as const;
-const historyLimit = 12;
+// O histórico é de todas as origens; cada cartão mostra as dele e o painel, as de quem não está no mural.
+const historyLimit = 40;
+const panelLimit = 12;
 const compactLimit = 3;
+const cardLimit = 2;
 const sourceClass = "text-muted-fg hover:text-fg focus-visible:outline-ring inline-flex w-fit items-center gap-1 text-xs underline-offset-2 hover:underline";
 
 function localSource(value: unknown): LocalSource | undefined {
   if (!value || typeof value !== "object") return undefined;
   const { agent, id } = value as { agent?: unknown; id?: unknown };
   if (isAgentKind(agent) && typeof id === "string" && id) return { agent, id };
+}
+
+/** A chave do cartão do mural de onde a fala veio (`task:<id>` ou `session:<agent>:<id>`), igual à do `LiveWall`. */
+export function narrationKey(entry: Narration): string | null {
+  if (entry.session) return `session:${entry.session.agent}:${entry.session.id}`;
+  return entry.taskId ? `task:${entry.taskId}` : null;
+}
+
+function useNarrationHistory() {
+  return useQuery<NarrationEntry[]>({ queryKey: historyKey, queryFn: skipToken, gcTime: Infinity }).data ?? [];
+}
+
+/** As falas mais recentes de um cartão, numa faixa no topo dele. `keys`: o cartão e as subtarefas dentro dele. */
+export function CardNarration({ keys }: { keys: readonly string[] }) {
+  const { t } = useTranslation();
+  const entries = useNarrationHistory().filter((entry) => keys.includes(narrationKey(entry) ?? "")).slice(0, cardLimit);
+  if (entries.length === 0) return null;
+  return (
+    <ol role="list" aria-label={t("live.narrator.card")} aria-live="polite" aria-relevant="additions"
+      className="border-line bg-muted/25 flex flex-col gap-1 border-b px-3 py-1.5 text-xs">
+      {entries.map((entry, index) => (
+        <li key={entry.id} className="flex min-w-0 items-start gap-2">
+          <MessageSquareTextIcon aria-hidden className="text-primary mt-0.5 size-3.5 shrink-0" />
+          <time dateTime={entry.receivedAt} className="text-muted-fg shrink-0 tabular-nums">{timeOfDay(entry.receivedAt)}</time>
+          <p className={cx("min-w-0 line-clamp-2 [overflow-wrap:anywhere]", index === 0 ? "font-medium" : "text-muted-fg")}>{entry.text}</p>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 function NarrationRow({ entry, latest }: { entry: NarrationEntry; latest: boolean }) {
@@ -57,19 +89,28 @@ function NarrationRow({ entry, latest }: { entry: NarrationEntry; latest: boolea
   );
 }
 
-/** O socket fica aberto enquanto o mural está montado. A narração vem pronta do daemon. */
-export function LiveNarrator() {
-  const { t, i18n } = useTranslation();
+export type NarrationState = {
+  mode: (typeof NARRATION_MODES)[number];
+  interval: (typeof NARRATION_INTERVALS)[number];
+  connection: Connection;
+  voiceSupported: boolean;
+  voiceFailed: boolean;
+  setVoiceFailed: (failed: boolean) => void;
+};
+
+/**
+ * A conexão com o narrador do daemon: o socket fica aberto enquanto o mural está montado e a narração está
+ * ligada. A narração vem pronta; as falas vão para o histórico (cache do Query), que os cartões
+ * ([`CardNarration`]) e o balão ([`NarratorFeed`]) leem.
+ */
+export function useLiveNarration(): NarrationState {
+  const { i18n } = useTranslation();
   const { liveNarrationMode: mode, liveNarrationInterval: interval } = useUserSettings();
-  const update = useUpdateUserSettings();
   const enabled = mode !== "off";
   const language = i18n.resolvedLanguage?.startsWith("pt") ? "pt-BR" : "en";
   const voiceSupported = typeof window.speechSynthesis?.speak === "function" && typeof SpeechSynthesisUtterance === "function";
   const [connection, setConnection] = useState<Connection>("connecting");
   const client = useQueryClient();
-  const { data: history = [] } = useQuery<NarrationEntry[]>({ queryKey: historyKey, queryFn: skipToken, gcTime: Infinity });
-  const [expanded, setExpanded] = useState(false);
-  const historyId = useId();
   const [voiceFailed, setVoiceFailed] = useState(false);
   const speaking = useRef<SpeechSynthesisUtterance | null>(null);
 
@@ -115,7 +156,6 @@ export function LiveNarrator() {
   useEffect(() => {
     if (!enabled) {
       client.setQueryData<NarrationEntry[]>(historyKey, []);
-      setExpanded(false);
       return;
     }
     let disposed = false;
@@ -179,21 +219,101 @@ export function LiveNarrator() {
     };
   }, [client, enabled, interval, language]);
 
-  if (!enabled) return null;
+  return { mode, interval, connection, voiceSupported, voiceFailed, setVoiceFailed };
+}
 
-  const notice = connection === "ready"
-    ? history.length ? null : t("live.narrator.waiting")
-    : t(`live.narrator.${connection}`);
-  const settings = t("live.narrator.settings");
+/** O estado da narração numa frase e o tom do ponto do ícone. */
+function useNarrationStatus(state: NarrationState): { text: string; tone: "off" | "busy" | "ok" | "problem" } {
+  const { t } = useTranslation();
+  const { mode, interval, connection, voiceSupported, voiceFailed } = state;
+  if (mode === "off") return { text: t("live.narrator.off"), tone: "off" };
+  if (connection === "connecting") return { text: t("live.narrator.connecting"), tone: "busy" };
+  if (connection !== "ready") return { text: t(`live.narrator.${connection}`), tone: "problem" };
+  if (mode === "voice" && (!voiceSupported || voiceFailed)) return { text: t("live.narrator.voiceUnavailable"), tone: "problem" };
+  return { text: `${t(`live.narrator.${mode}`)} · ${t("live.narrator.seconds", { count: Number(interval) })}`, tone: "ok" };
+}
+
+const TONE: Record<"busy" | "ok" | "problem", string> = {
+  busy: "bg-muted-fg animate-pulse motion-reduce:animate-none",
+  ok: "bg-running",
+  problem: "bg-failed",
+};
+
+/**
+ * O narrador num ícone: o desenho diz o modo (desligado, texto, voz), o ponto diz a conexão, e o menu
+ * mostra o estado e troca modo e intervalo. Fica no cabeçalho do mural mesmo com a narração desligada.
+ */
+export function NarratorButton({ state }: { state: NarrationState }) {
+  const { t } = useTranslation();
+  const update = useUpdateUserSettings();
+  const hasHistory = useNarrationHistory().length > 0;
+  const status = useNarrationStatus(state);
+  const { mode, interval, voiceSupported, setVoiceFailed } = state;
+  const label = `${t("live.narrator.title")}: ${status.text}`;
+  const Icon = mode === "off" ? MessageSquareOffIcon : mode === "voice" ? AudioLinesIcon : MessageSquareTextIcon;
+  return (
+    <Menu>
+      <MenuTrigger aria-label={label} title={label}
+        className={cx("relative size-8 border-transparent bg-transparent p-1.5 shadow-none", mode === "off" && "text-muted-fg")}>
+        <Icon aria-hidden className="size-5" />
+        {status.tone !== "off" && (
+          <span aria-hidden className={cx("ring-bg absolute end-1 top-1 size-2 rounded-pill ring-2", TONE[status.tone])} />
+        )}
+      </MenuTrigger>
+      <MenuContent className="min-w-52">
+        <div role="status" className="flex max-w-64 flex-col gap-0.5 px-2 py-1.5 text-xs">
+          <span className="font-medium">{t("live.narrator.title")}</span>
+          <span className="text-muted-fg">{status.text}</span>
+          {status.tone === "ok" && !hasHistory && <span className="text-muted-fg">{t("live.narrator.waiting")}</span>}
+        </div>
+        <MenuSeparator />
+        <MenuRadioGroup value={mode} onValueChange={(value) => {
+          if (!isOneOf(NARRATION_MODES, value)) return;
+          setVoiceFailed(false);
+          update({ liveNarrationMode: value });
+        }}>
+          <MenuGroupLabel>{t("live.narrator.mode")}</MenuGroupLabel>
+          {NARRATION_MODES.map((value) => (
+            <MenuRadioItem key={value} value={value} disabled={value === "voice" && !voiceSupported}>
+              <MenuItemIndicator />
+              {t(`live.narrator.${value}`)}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+        <MenuSeparator />
+        <MenuRadioGroup value={interval} onValueChange={(value) => {
+          if (isOneOf(NARRATION_INTERVALS, value)) update({ liveNarrationInterval: value });
+        }}>
+          <MenuGroupLabel>{t("live.narrator.interval")}</MenuGroupLabel>
+          {NARRATION_INTERVALS.map((value) => (
+            <MenuRadioItem key={value} value={value} disabled={mode === "off"}>
+              <MenuItemIndicator />
+              {t("live.narrator.seconds", { count: Number(value) })}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/**
+ * As falas de quem não tem cartão no mural (`placed`: chaves de [`narrationKey`] dos cartões). Só aparece
+ * quando há alguma; as dos cartões ficam neles ([`CardNarration`]).
+ */
+export function NarratorFeed({ state, placed }: { state: NarrationState; placed?: ReadonlySet<string> }) {
+  const { t } = useTranslation();
+  const history = useNarrationHistory().filter((entry) => !placed?.has(narrationKey(entry) ?? "")).slice(0, panelLimit);
+  const [expanded, setExpanded] = useState(false);
+  const historyId = useId();
+  if (state.mode === "off" || history.length === 0) return null;
   const visible = expanded ? history : history.slice(0, compactLimit);
   const HistoryIcon = expanded ? ChevronUpIcon : ChevronDownIcon;
   return (
     <aside aria-label={t("live.narrator.title")} className="@container border-line min-w-0 shrink-0 rounded-lg border px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="bg-muted text-muted-fg grid size-7 shrink-0 place-items-center rounded-md">
-          <MessageSquareTextIcon aria-hidden className="size-4" />
-        </div>
-        <h2 className="me-auto text-sm font-medium">{t("live.narrator.title")}</h2>
+        <MessageSquareTextIcon aria-hidden className="text-muted-fg size-4" />
+        <h2 className="me-auto text-sm font-medium">{t("live.narrator.offWall")}</h2>
         {history.length > compactLimit && (
           <button type="button" aria-expanded={expanded} aria-controls={historyId}
             className="text-muted-fg hover:text-fg focus-visible:outline-ring inline-flex items-center gap-1 text-xs"
@@ -202,51 +322,11 @@ export function LiveNarrator() {
             <HistoryIcon aria-hidden className="size-3.5" />
           </button>
         )}
-        <Menu>
-          <MenuTrigger aria-label={settings} title={settings} className="text-muted-fg size-7 border-transparent bg-transparent p-1 shadow-none">
-            <SlidersHorizontalIcon aria-hidden className="size-4" />
-          </MenuTrigger>
-          <MenuContent className="min-w-44">
-            <MenuRadioGroup value={mode} onValueChange={(value) => {
-              if (!isOneOf(NARRATION_MODES, value)) return;
-              setVoiceFailed(false);
-              update({ liveNarrationMode: value });
-            }}>
-              <MenuGroupLabel>{t("live.narrator.mode")}</MenuGroupLabel>
-              {NARRATION_MODES.map((value) => (
-                <MenuRadioItem key={value} value={value} disabled={value === "voice" && !voiceSupported}>
-                  <MenuItemIndicator />
-                  {t(`live.narrator.${value}`)}
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-            <MenuSeparator />
-            <MenuRadioGroup value={interval} onValueChange={(value) => {
-              if (isOneOf(NARRATION_INTERVALS, value)) update({ liveNarrationInterval: value });
-            }}>
-              <MenuGroupLabel>{t("live.narrator.interval")}</MenuGroupLabel>
-              {NARRATION_INTERVALS.map((value) => (
-                <MenuRadioItem key={value} value={value}>
-                  <MenuItemIndicator />
-                  {t("live.narrator.seconds", { count: Number(value) })}
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-          </MenuContent>
-        </Menu>
       </div>
-      {(notice || (mode === "voice" && (!voiceSupported || voiceFailed))) && (
-        <div role="status" className="text-muted-fg mt-1 text-xs">
-          {notice && <p>{notice}</p>}
-          {mode === "voice" && (!voiceSupported || voiceFailed) && <p>{t("live.narrator.voiceUnavailable")}</p>}
-        </div>
-      )}
-      {history.length > 0 && (
-        <ol role="list" id={historyId} aria-label={t("live.narrator.history")} aria-live="polite" aria-relevant="additions"
-          className="mt-2 grid max-h-[min(36vh,20rem)] gap-2 overflow-y-auto @2xl:grid-cols-2">
-          {visible.map((entry, index) => <NarrationRow key={entry.id} entry={entry} latest={index === 0} />)}
-        </ol>
-      )}
+      <ol role="list" id={historyId} aria-label={t("live.narrator.history")} aria-live="polite" aria-relevant="additions"
+        className="mt-2 grid max-h-[min(36vh,20rem)] gap-2 overflow-y-auto @2xl:grid-cols-2">
+        {visible.map((entry, index) => <NarrationRow key={entry.id} entry={entry} latest={index === 0} />)}
+      </ol>
     </aside>
   );
 }

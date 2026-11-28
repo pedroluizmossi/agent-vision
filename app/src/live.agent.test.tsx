@@ -52,7 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("o narrador do mural começa em texto, aceita voz, abre a origem e pode ser desligado", async () => {
+test("o narrador do mural é um ícone com o estado, fala nos cartões e pode ser desligado e religado", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const speak = vi.fn();
   const cancel = vi.fn();
@@ -60,23 +60,33 @@ test("o narrador do mural começa em texto, aceita voz, abre a origem e pode ser
   vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(readonly text: string) {} });
   vi.spyOn(api, "task").mockResolvedValue(base);
   const { sockets } = setup([base]);
-  const narrator = within(await screen.findByRole("complementary", { name: "Narrador Spark" }));
+  const button = () => screen.getByRole("button", { name: /^Narrador Spark:/ });
+  await screen.findByRole("button", { name: "Narrador Spark: Texto · 15 s" });
   const socket = sockets.find((ws) => ws.url.includes("/live/narration?"))!;
   expect(socket.url).toContain("interval_secs=15&language=pt-BR");
   expect(socket.protocols).toContain("av.v1");
-  expect(await narrator.findByText("Aguardando atividade em chats, tarefas e sessões locais.")).toBeTruthy();
+  // Sem fala de fora do mural, não há balão: só o ícone, com o estado no menu.
+  expect(screen.queryByRole("complementary", { name: "Narrador Spark" })).toBeNull();
+  fireEvent.click(button());
+  expect(await screen.findByText("Aguardando atividade em chats, tarefas e sessões locais.")).toBeTruthy();
+  fireEvent.click(button());
+
+  // A tarefa está no mural: a fala vai para o topo do cartão dela.
   act(() => socket.emit({ kind: "narration", text: "O agente terminou o teste.", task_id: base.id }));
-  expect(await narrator.findByText("O agente terminou o teste.")).toBeTruthy();
-  expect((await narrator.findByRole("link", { name: "Abrir origem" })).getAttribute("href")).toContain(base.id);
+  const card = within(await screen.findByRole("listitem", { name: /migrar o banco/ }));
+  expect(within(await card.findByRole("list", { name: "Narração" })).getByText("O agente terminou o teste.")).toBeTruthy();
+  expect(screen.queryByRole("complementary", { name: "Narrador Spark" })).toBeNull();
+  // Sem cartão no mural, a fala aparece no balão, com o link para a origem.
   act(() => socket.emit({ kind: "narration", text: "A sessão local concluiu a verificação.", session: { agent: "codex", id: "local-1" } }));
-  expect(await narrator.findByText("A sessão local concluiu a verificação.")).toBeTruthy();
+  const narrator = within(await screen.findByRole("complementary", { name: "Narrador Spark" }));
+  expect(narrator.getByText("A sessão local concluiu a verificação.")).toBeTruthy();
+  expect(narrator.queryByText("O agente terminou o teste.")).toBeNull();
   const latest = within(narrator.getAllByRole("listitem")[0]!);
   expect(latest.getByRole("link", { name: "Abrir origem" }).getAttribute("href")).toContain("/sessions/codex/local-1");
   expect(speak).not.toHaveBeenCalled();
 
   const choose = async (name: string) => {
-    const trigger = narrator.getByRole("button", { name: "Configurações da narração" });
-    if (trigger.getAttribute("aria-expanded") !== "true") fireEvent.click(trigger);
+    if (button().getAttribute("aria-expanded") !== "true") fireEvent.click(button());
     fireEvent.click(await screen.findByRole("menuitemradio", { name }));
   };
   await choose("5 s");
@@ -87,18 +97,35 @@ test("o narrador do mural começa em texto, aceita voz, abre a origem e pode ser
   act(() => reconnected.emit({ kind: "narration", text: "Ainda falta a revisão." }));
   expect(speak).toHaveBeenCalledWith(expect.objectContaining({ text: "Ainda falta a revisão.", lang: "pt-BR" }));
   act(() => reconnected.emit({ kind: "unavailable" }));
-  expect(narrator.getByText("Spark temporariamente indisponível no llama-swap.")).toBeTruthy();
+  expect(button().getAttribute("aria-label")).toBe("Narrador Spark: Spark temporariamente indisponível no llama-swap.");
   await choose("Desligado");
   expect(reconnected.close).toHaveBeenCalledOnce();
   expect(cancel).toHaveBeenCalledOnce();
   expect(screen.queryByRole("complementary", { name: "Narrador Spark" })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Narração" })).toBeNull());
   expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({ liveNarrationMode: "off", liveNarrationInterval: "5" });
+  // Desligado, o ícone continua no mural para religar.
+  expect(button().getAttribute("aria-label")).toBe("Narrador Spark: Desligado");
+  const before = sockets.length;
+  await choose("Texto");
+  await waitFor(() => expect(sockets.length).toBe(before + 1));
+});
+
+test("a fala de uma subtarefa sem cartão próprio aparece no cartão da mãe", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const { sockets } = setup([base, sub]);
+  await screen.findByRole("button", { name: "Narrador Spark: Texto · 15 s" });
+  const socket = sockets.find((ws) => ws.url.includes("/live/narration?"))!;
+  act(() => socket.emit({ kind: "narration", text: "A revisão achou um problema.", task_id: sub.id }));
+  const card = within(await screen.findByRole("listitem", { name: /migrar o banco/ }));
+  expect(within(await card.findByRole("list", { name: "Narração" })).getByText("A revisão achou um problema.")).toBeTruthy();
+  expect(screen.queryByRole("complementary", { name: "Narrador Spark" })).toBeNull();
 });
 
 test("o mural mantém as falas recentes em ordem e permite expandir o histórico", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const { router, sockets } = setup([]);
-  const narrator = within(await screen.findByRole("complementary", { name: "Narrador Spark" }));
+  await screen.findByRole("button", { name: "Narrador Spark: Texto · 15 s" });
   const socket = sockets.find((ws) => ws.url.includes("/live/narration?"))!;
 
   act(() => {
@@ -106,6 +133,7 @@ test("o mural mantém as falas recentes em ordem e permite expandir o histórico
       socket.emit({ kind: "narration", text: `Fala ${i}`, session: { agent: "claude_code", id: `local-${i}` } });
     }
   });
+  const narrator = within(await screen.findByRole("complementary", { name: "Narrador Spark" }));
   await narrator.findByText("Fala 14");
   const list = within(narrator.getByRole("list", { name: "Falas recentes" }));
   expect(list.getAllByRole("listitem")).toHaveLength(3);
