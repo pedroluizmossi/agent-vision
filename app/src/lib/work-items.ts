@@ -264,18 +264,24 @@ export function selectWorkItem(selection: WorkItemSelection) {
   window.dispatchEvent(new CustomEvent<WorkItemSelection>(SELECT_EVENT, { detail: selection }));
 }
 
-/** A escolha feita antes de a janela montar; lida uma vez só. */
-export function takePendingWorkItem(): WorkItemSelection | null {
-  const pending = pendingSelection;
-  pendingSelection = null;
-  return pending;
+/**
+ * A escolha feita antes de a janela montar, sem consumi-la: serve ao valor inicial do estado, e o render
+ * pode ser descartado e refeito (uma retomada do `lazy` interrompida por outra atualização). Quem consome
+ * é o `onWorkItemSelected`, já num efeito.
+ */
+export function peekPendingWorkItem(): WorkItemSelection | null {
+  return pendingSelection;
 }
 
+/** Segue as escolhas; a que ficou pendente antes de inscrever é entregue na hora, uma vez só. */
 export function onWorkItemSelected(listener: (selection: WorkItemSelection) => void) {
   const handle = (event: Event) => {
     pendingSelection = null;
     listener((event as CustomEvent<WorkItemSelection>).detail);
   };
   window.addEventListener(SELECT_EVENT, handle);
+  const pending = pendingSelection;
+  pendingSelection = null;
+  if (pending) listener(pending);
   return () => window.removeEventListener(SELECT_EVENT, handle);
 }
