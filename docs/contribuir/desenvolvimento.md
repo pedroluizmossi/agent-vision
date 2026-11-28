@@ -14,6 +14,11 @@ Você precisa de:
   [Instalação](../comecar/instalacao.md));
 - pelo menos uma das CLIs `claude`, `codex` ou `omp` para rodar tarefas de verdade. Os testes não
   precisam delas: usam uma CLI falsa.
+- no Linux, o bubblewrap (`bwrap`) para os testes do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins):
+  `sudo pacman -S bubblewrap` (Arch/Manjaro), `sudo apt install bubblewrap` (Debian/Ubuntu) ou
+  `sudo dnf install bubblewrap` (Fedora). No Ubuntu 24.04+, o AppArmor bloqueia user namespaces sem
+  privilégio; libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. No macOS o
+  `sandbox-exec` já vem no sistema.
 
 ```sh
 git clone https://github.com/pedroluizmossi/agent-vision.git
@@ -24,6 +29,13 @@ cd app && pnpm install
 
 `cargo build` na raiz ignora o crate Tauri (`default-members` do `Cargo.toml`), que precisa de
 webkit2gtk. Para o app, use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
+
+Sem o sandbox, os testes dele pulam com um aviso no stderr. Para conferir que eles rodaram de verdade,
+como o CI faz:
+
+```sh
+AV_REQUIRE_SANDBOX=1 cargo test -p av-daemon sandbox
+```
 
 ## Rodar em desenvolvimento
 
