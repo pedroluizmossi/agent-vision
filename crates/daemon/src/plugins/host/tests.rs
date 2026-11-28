@@ -492,6 +492,7 @@ async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
             delegates_to: Vec::new(),
             max_cost_usd: None,
             code_index: false,
+            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: vec!["exemplo".into()],
         })

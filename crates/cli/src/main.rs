@@ -595,6 +595,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 timeout_secs: timeout,
                 chat: false,
                 code_index: false,
+                ai_memory: false,
                 mcp_servers: Vec::new(),
                 plugin_tools: Vec::new(),
                 account: None,

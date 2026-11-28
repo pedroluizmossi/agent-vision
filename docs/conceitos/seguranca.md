@@ -138,13 +138,15 @@ continuam confiáveis dentro da autonomia escolhida.
   editam essas pastas.
 - **code-index**: a resposta do índice não é confiável. O daemon só aceita campos conhecidos, com
   tamanho limitado.
-- **Ferramentas MCP de fora** (code-index e servidores MCP dos presets, `crates/daemon/src/tool_sources.rs`):
+- **Ferramentas MCP de fora** (code-index, ai-memory e servidores MCP dos presets, `crates/daemon/src/tool_sources.rs`):
   descrição, instruções e resultado vão para um agent e não são confiáveis. Só passam `name`, `title`,
   `description` e `inputSchema`; o nome final só `[A-Za-z0-9_-]{1,64}`; descrição até 4.000 caracteres,
   instruções até 8.000 (marcadas como texto do servidor), `inputSchema` até 32 KiB (acima, a ferramenta
   sai), até 64 ferramentas por servidor. Nome que colide com o de outra fonte perde (a orquestração vem
   primeiro). O `tools/call` só atende nome do catálogo daquela tarefa, e o resultado passa de 512 KiB vira
-  erro de ferramenta. Cada resposta HTTP tem teto de 4 MiB, inclusive no SSE.
+  erro de ferramenta. Cada resposta HTTP tem teto de 4 MiB, inclusive no SSE. O ai-memory vem da CLI
+  dele (`ai-memory call`, `crates/daemon/src/ai_memory.rs`), com uma lista fixa de ferramentas, o projeto
+  fixado no da tarefa e as que gravam só para quem não é só leitura.
 - **Work items de uma fonte de plugin** (`crates/daemon/src/plugins/work_items.rs`, regras em
   `av_core::integrations::untrusted`): o que o plugin devolve vai para a tela e para o prompt. Só os campos
   conhecidos de um item passam, sem caracteres de controle e com tetos (título 300 caracteres, descrição

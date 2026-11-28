@@ -600,6 +600,10 @@ delegates_to: Array<string>, max_cost_usd: number | null,
  */
 code_index: boolean, 
 /**
+ * As tarefas do preset consultam o ai-memory (ver [`TaskSpec::ai_memory`]).
+ */
+ai_memory?: boolean, 
+/**
  * Servidores MCP HTTP das tarefas do preset (ver [`TaskSpec::mcp_servers`]).
  */
 mcp_servers?: Array<McpServerRef>, 
@@ -611,7 +615,7 @@ plugin_tools?: Array<string>, created_at: string, updated_at: string, };
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -1045,6 +1049,12 @@ chat?: boolean,
  */
 code_index?: boolean, 
 /**
+ * Recebe as ferramentas do ai-memory (memória de longo prazo dos projetos) pelo MCP do daemon,
+ * que as chama pela CLI `ai-memory` na pasta da tarefa: o escopo é o projeto dela. Vem do preset
+ * ([`Preset::ai_memory`]).
+ */
+ai_memory?: boolean, 
+/**
  * Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
  * Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
  */
@@ -1232,6 +1242,12 @@ chat?: boolean,
  * Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
  */
 code_index?: boolean, 
+/**
+ * Recebe as ferramentas do ai-memory (memória de longo prazo dos projetos) pelo MCP do daemon,
+ * que as chama pela CLI `ai-memory` na pasta da tarefa: o escopo é o projeto dela. Vem do preset
+ * ([`Preset::ai_memory`]).
+ */
+ai_memory?: boolean, 
 /**
  * Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
  * Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.

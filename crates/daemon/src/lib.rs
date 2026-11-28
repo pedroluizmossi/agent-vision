@@ -3,6 +3,7 @@
 //! Ele é o dono dos processos dos agents. A CLI `av` e o app Tauri são só clientes,
 //! então fechar a UI não interrompe nada.
 
+mod ai_memory;
 mod code_index;
 #[cfg(unix)]
 mod editor;
@@ -325,6 +326,8 @@ struct AppState {
     services: Services,
     integrations: std::sync::Arc<av_core::integrations::Integrations>,
     code_index: std::sync::Arc<code_index::CodeIndex>,
+    /// Catálogo da CLI do ai-memory, para as tarefas cujo preset o liga (`ai_memory.rs`).
+    ai_memory: std::sync::Arc<ai_memory::AiMemory>,
     /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
     mcp_servers: std::sync::Arc<tool_sources::McpServers>,
     allowed_origins: std::sync::Arc<Vec<String>>,
@@ -392,6 +395,7 @@ pub(crate) fn router_parts(
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
+        ai_memory: std::sync::Arc::default(),
         mcp_servers: std::sync::Arc::default(),
         manager,
         terminals: Terminals::default(),

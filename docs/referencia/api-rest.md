@@ -290,7 +290,7 @@ Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets e modelos](../gu
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/presets` | Presets de agent. |
-| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?, mcp_servers?, plugin_tools?}` (409 se o nome já existe, sem diferenciar maiúsculas; `mcp_servers` é uma lista de `{name, url, token_env?}`, ver [Presets](../guias/presets-e-modelos.md#servidores-mcp); `plugin_tools` é uma lista de ids de plugins, até 8, cujas ferramentas as tarefas do preset recebem, ver [Plugins](plugins.md#ferramentas)). |
+| POST | `/api/presets` | Cria `{name, agent, description?, model?, effort?, autonomy?, isolated?, instructions?, delegates_to?, max_cost_usd?, code_index?, ai_memory?, mcp_servers?, plugin_tools?}` (409 se o nome já existe, sem diferenciar maiúsculas; `mcp_servers` é uma lista de `{name, url, token_env?}`, ver [Presets](../guias/presets-e-modelos.md#servidores-mcp); `plugin_tools` é uma lista de ids de plugins, até 8, cujas ferramentas as tarefas do preset recebem, ver [Plugins](plugins.md#ferramentas)). |
 | PUT | `/api/presets/{id}` | Substitui o preset, com o mesmo corpo. |
 | DELETE | `/api/presets/{id}` | Apaga o preset e o tira de quem delegava para ele. |
 | POST | `/api/presets/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |

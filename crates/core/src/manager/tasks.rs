@@ -199,6 +199,7 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             code_index: false,
+            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
@@ -365,6 +366,7 @@ impl Manager {
             spec.delegates_to = Some(preset.delegates_to);
             spec.max_cost_usd = preset.max_cost_usd;
             spec.code_index = preset.code_index;
+            spec.ai_memory = preset.ai_memory;
             spec.mcp_servers = preset.mcp_servers;
             spec.plugin_tools = preset.plugin_tools;
         } else if spec.mcp_servers.iter().any(|s| s.token_env.is_some()) {
