@@ -319,7 +319,7 @@ export function ServicesPanel() {
       )}
       <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogBackdrop />
-        <AlertDialogContent className="flex w-[min(30rem,calc(100vw-2rem))] flex-col gap-4">
+        <AlertDialogContent className="modal-confirm">
           <AlertDialogTitle className="text-lg font-semibold">
             {t("services.deleteTitle", { name: deleting?.name ?? "" })}
           </AlertDialogTitle>

@@ -1,0 +1,241 @@
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { BellIcon, CheckIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
+import { AGENT_LABEL, type AgentKind } from "@/api";
+import { KeymapSettings } from "@/components/KeymapSettings";
+import { TerminalEffectsField } from "@/components/TerminalEffectsField";
+import { notifyTest } from "@/lib/notify";
+import { ACCENTS, PRESETS, isOneOf, type UserSettings } from "@/lib/user-settings";
+
+export type CustomProps = {
+  settings: UserSettings;
+  update: (patch: Partial<UserSettings>) => void;
+  disabled: boolean;
+  label: string;
+  description?: string;
+};
+
+/** Rótulo e descrição à esquerda, controle à direita; abaixo de `sm`, empilha. */
+export function InlineField({ label, description, disabled, children }: {
+  label: string;
+  description?: string;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Field disabled={disabled} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <FieldLabel>{label}</FieldLabel>
+        {description && <FieldDescription>{description}</FieldDescription>}
+      </div>
+      <div className="flex shrink-0 sm:justify-end">{children}</div>
+    </Field>
+  );
+}
+
+// Indigo é nome próprio, igual nos dois idiomas.
+const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
+  graphite: "settings.graphite",
+  indigo: null,
+  slate: "settings.slate",
+  sand: "settings.sand",
+  paper: "settings.paper",
+  mist: "settings.mist",
+  dusk: "settings.dusk",
+  olive: "settings.olive",
+  orchid: "settings.orchid",
+  clay: "settings.clay",
+  anime: "settings.anime",
+  glass: "settings.glass",
+  glass3d: "settings.glass3d",
+  contrast: "settings.highContrast",
+};
+
+// Miniatura com as cores do tema: `data-av-preview` aplica os tokens do tema só neste elemento.
+function ThemePreview({ preset }: { preset: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-av-preview={preset}
+      className="border-line bg-bg flex h-12 items-end gap-1.5 rounded-sm border p-1.5"
+    >
+      <span className="border-line flex h-full flex-1 flex-col justify-center gap-1 rounded-xs border bg-[var(--av-surface,var(--ui-background))] px-1.5">
+        <span className="bg-fg h-1 w-3/4 rounded-pill" />
+        <span className="bg-muted-fg h-1 w-1/2 rounded-pill" />
+      </span>
+      <span className="size-3 shrink-0 rounded-pill bg-[var(--av-preset-primary)]" />
+    </span>
+  );
+}
+
+function Preset({ settings, update, label }: CustomProps) {
+  const { t } = useTranslation();
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <RadioGroup
+        value={settings.preset}
+        onValueChange={(v) => isOneOf(PRESETS, v) && update({ preset: v })}
+        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+      >
+        {PRESETS.map((preset) => (
+          <label
+            key={preset}
+            className="border-line flex flex-col gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
+          >
+            <ThemePreview preset={preset} />
+            <span className="flex items-center gap-2">
+              <Radio value={preset}>
+                <RadioIndicator />
+              </Radio>
+              {PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : "Indigo"}
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+    </Field>
+  );
+}
+
+function Accent({ settings, update, label }: CustomProps) {
+  const { t } = useTranslation();
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <RadioGroup
+        value={settings.accent}
+        onValueChange={(v) => isOneOf(ACCENTS, v) && update({ accent: v })}
+        className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+      >
+        {ACCENTS.map((accent) => (
+          <label key={accent} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[[data-checked]]:border-primary">
+            <Radio value={accent}>
+              <RadioIndicator />
+            </Radio>
+            <span aria-hidden="true" data-av-swatch={accent} className="size-3 shrink-0 rounded-pill" />
+            {t(`settings.accent.${accent}`)}
+          </label>
+        ))}
+      </RadioGroup>
+    </Field>
+  );
+}
+
+function TerminalEffects({ settings, update }: CustomProps) {
+  return (
+    <TerminalEffectsField
+      effects={settings.terminalEffects}
+      code={settings.terminalShaderCode}
+      onEffectsChange={(terminalEffects) => update({ terminalEffects })}
+      onCodeChange={(terminalShaderCode) => update({ terminalShaderCode })}
+    />
+  );
+}
+
+function DefaultModels({ settings, update, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  return (
+    <FieldSet className="flex flex-col gap-2">
+      <FieldLegend>{label}</FieldLegend>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => (
+          <Field key={agent}>
+            <FieldLabel>{t("settings.defaultModelFor", { agent: AGENT_LABEL[agent] })}</FieldLabel>
+            <Input
+              value={settings.defaultModels[agent] ?? ""}
+              placeholder={t("settings.defaultModelCli")}
+              onChange={(e) => {
+                const value = e.currentTarget.value.trim();
+                const models = { ...settings.defaultModels };
+                if (value) models[agent] = value;
+                else delete models[agent];
+                update({ defaultModels: models });
+              }}
+            />
+          </Field>
+        ))}
+      </div>
+      {description && <FieldDescription>{description}</FieldDescription>}
+    </FieldSet>
+  );
+}
+
+const NOTIFY_EVENTS = ["notifyCompleted", "notifyFailed", "notifyCancelled", "notifyReview"] as const;
+
+function NotifyEvents({ settings, update, disabled, label }: CustomProps) {
+  const { t } = useTranslation();
+  return (
+    <FieldSet disabled={disabled} className="flex flex-col gap-2">
+      <FieldLegend>{label}</FieldLegend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {NOTIFY_EVENTS.map((key) => (
+          <label key={key} data-slot="label" className="flex items-center gap-2 text-sm">
+            <Checkbox checked={settings[key]} disabled={disabled} onCheckedChange={(v) => update({ [key]: v === true })}>
+              <CheckboxIndicator>
+                <CheckIcon aria-hidden="true" />
+              </CheckboxIndicator>
+            </Checkbox>
+            {t(`settings.${key}`)}
+          </label>
+        ))}
+      </div>
+    </FieldSet>
+  );
+}
+
+function CostAlert({ settings, update, disabled, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  return (
+    <InlineField label={label} description={description} disabled={disabled}>
+      <Input
+        type="number"
+        min={0}
+        step="0.5"
+        inputMode="decimal"
+        value={settings.costAlertUsd != null ? String(settings.costAlertUsd) : ""}
+        placeholder={t("settings.costAlertOff")}
+        onChange={(e) => {
+          const value = Number.parseFloat(e.currentTarget.value);
+          update({ costAlertUsd: Number.isFinite(value) && value > 0 ? value : null });
+        }}
+        className="w-32"
+      />
+    </InlineField>
+  );
+}
+
+function NotifyTest({ settings, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-sm font-medium">{label}</span>
+        {description && <span className="text-muted-fg text-sm">{description}</span>}
+      </div>
+      <Button onClick={() => notifyTest(settings)} className="shrink-0">
+        <BellIcon aria-hidden="true" />
+        {t("settings.notifyTest")}
+      </Button>
+    </div>
+  );
+}
+
+function Keymap({ settings, update }: CustomProps) {
+  return <KeymapSettings value={settings.keymap} onChange={(keymap) => update({ keymap })} />;
+}
+
+export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> = {
+  preset: Preset,
+  accent: Accent,
+  terminalEffects: TerminalEffects,
+  defaultModels: DefaultModels,
+  notifyEvents: NotifyEvents,
+  costAlert: CostAlert,
+  notifyTest: NotifyTest,
+  keymap: Keymap,
+};

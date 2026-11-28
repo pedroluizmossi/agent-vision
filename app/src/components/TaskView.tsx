@@ -619,7 +619,7 @@ function DeleteTaskDialog({ task, subtasks, controller }: {
         .catch((e: Error) => toast.error(t("task.deleteError"), { description: e.message }));
     }}>
       <AlertDialogBackdrop />
-      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+      <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{t("task.deleteTitle")}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">
           {t("task.deleteDescription", { agent: AGENT_LABEL[task.agent] })}

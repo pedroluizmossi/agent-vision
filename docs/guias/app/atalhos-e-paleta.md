@@ -15,7 +15,9 @@ A **paleta de comandos** abre com `Ctrl+K` (`⌘K` no macOS) ou pelo botão de b
   layout padrão das janelas**.
 - Digitar um id ou prefixo de id (8+ dígitos hexadecimais, com ou sem hífens) oferece **Abrir tarefa
   …**, que procura nas tarefas carregadas e, com o id completo, no daemon.
-- Digitar um texto oferece **Buscar "…" em tarefas e conversas** (ver [Busca](tarefas.md#busca)).
+- Digitar um texto oferece **Buscar "…" em tarefas e conversas** (ver [Busca](tarefas.md#busca)) e lista as
+  opções das [configurações](../../referencia/configuracoes-do-app.md) com aquele nome; escolher uma abre a
+  seção com a opção marcada.
 
 ## Atalhos de uma tecla
 

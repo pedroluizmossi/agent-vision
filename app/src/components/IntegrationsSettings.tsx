@@ -21,10 +21,7 @@ const BACKLOG_LEVELS: BacklogLevel[] = ["all", "requirements", "features", "epic
 
 type TestState = { status: "testing" } | { status: "ok"; message: string } | { status: "error"; message: string };
 
-/**
- * Configuração das integrações na tela de configurações. Edita um rascunho; quem salva é o
- * botão Salvar do diálogo, que grava no daemon.
- */
+// Edita um rascunho; quem grava no daemon é o Salvar do painel (`components/settings/panels.tsx`).
 export function IntegrationsSettings({
   value,
   clis,
@@ -221,7 +218,7 @@ function Section({
           className="ms-auto text-xs"
         >
           <PlugZapIcon aria-hidden className="size-3.5" />
-          {t(test?.status === "testing" ? "integrations.testing" : "integrations.test")}
+          <span>{t(test?.status === "testing" ? "integrations.testing" : "integrations.test")}</span>
         </Button>
         {test && test.status !== "testing" && (
           <p

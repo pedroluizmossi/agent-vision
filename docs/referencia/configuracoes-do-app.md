@@ -5,10 +5,17 @@ padrão. As preferências do app ficam no navegador, em `av.settings` (`app/src/
 `DEFAULT_SETTINGS`); as opções marcadas **(daemon)** ficam no banco do daemon e valem para qualquer
 cliente.
 
-- As mudanças só são gravadas com **Salvar configurações**; **Cancelar** descarta.
-- Na aba **Aparência**, a prévia aparece na hora, antes de salvar.
-- **Restaurar padrões** volta o rascunho de todas as preferências do app aos valores desta página
-  (não mexe nas opções do daemon).
+- As preferências do app valem e são gravadas na hora, sem botão de salvar.
+- As seções ficam na barra lateral, em três grupos: **App** (Geral, Aparência, Lateral, Atalhos,
+  Notificações), **Trabalho** (Tarefas, Contas) e **Daemon** (Integrações, Manutenção, Sistema).
+- Uma opção diferente do padrão mostra o botão de restaurar (↺) na própria linha;
+  **Restaurar padrões da seção** volta todas as da seção aberta aos valores desta página. O idioma fica
+  de fora, e nenhum dos dois mexe nas opções do daemon.
+- **Buscar nas configurações**, no alto da barra lateral, acha opções de todas as seções pelo nome, pela
+  descrição ou pelos valores, sem diferenciar acentos, e deixa mudar ali mesmo. Com texto digitado, a
+  [paleta de comandos](../guias/app/atalhos-e-paleta.md) também lista as opções e abre a seção com a opção marcada.
+- As opções **(daemon)** são gravadas no banco do daemon pelo botão de salvar do próprio bloco
+  (**Salvar integrações**, **Salvar regras**...), porque o daemon pode recusar.
 - O comportamento do daemon (caminhos, limites, binários) não se configura aqui: são as variáveis
   `AV_*` de [Ambiente](ambiente.md), mostradas na aba **Sistema**.
 

@@ -462,7 +462,7 @@ function RemoveProjectDialog({ project, open, onOpenChange }: { project: Project
       }
     }}>
       <AlertDialogBackdrop />
-      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+      <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{t("sidebar.removeConfirmTitle", { name: project.name })}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg text-sm">
           <Trans t={t} i18nKey="sidebar.removeConfirmDescription" components={{ path: <code className="font-mono">{project.path}</code> }} />

@@ -1,0 +1,298 @@
+// Fonte única das configurações do app: cada entrada vira uma linha na seção certa, entra na busca do
+// diálogo e da paleta, e sabe dizer se está diferente do padrão e como voltar a ele.
+import type { TFunction } from "i18next";
+import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
+import { timeoutLabel } from "@/lib/timeout";
+import {
+  ACCENT_BLOCKS,
+  ACTIVITY_INDICATORS,
+  CODE_FONT_SIZES,
+  COMMS_PENDING_DAYS,
+  DEFAULT_SETTINGS,
+  DENSITIES,
+  EDITOR_SPLITS,
+  FONT_SIZES,
+  LIMIT_WARN_PERCENTS,
+  LIVE_SESSION_MINUTES,
+  MOTIONS,
+  NOTIFY_CHANNELS,
+  RADII,
+  REPO_STATUS_REFRESH_MINUTES,
+  SESSION_ACTIVITY,
+  SESSION_AGES,
+  STALL_MINUTES,
+  SUMMARY_TIMES,
+  TASK_TIMEOUTS,
+  THEMES,
+  type UserSettings,
+} from "@/lib/user-settings";
+
+export const SETTINGS_SECTIONS = [
+  "general",
+  "appearance",
+  "sidebar",
+  "shortcuts",
+  "notifications",
+  "tasks",
+  "accounts",
+  "integrations",
+  "maintenance",
+  "system",
+] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
+export const SECTION_GROUPS: readonly { id: string; sections: readonly SettingsSection[] }[] = [
+  { id: "app", sections: ["general", "appearance", "sidebar", "shortcuts", "notifications"] },
+  { id: "work", sections: ["tasks", "accounts"] },
+  { id: "daemon", sections: ["integrations", "maintenance", "system"] },
+];
+
+type Options = (t: TFunction) => readonly (readonly [string, string])[];
+
+type Base = {
+  id: string;
+  section: SettingsSection;
+  /** Bloco com título dentro da seção; entradas seguidas do mesmo bloco ficam no mesmo cartão. */
+  block?: string;
+  /** Chaves do i18n. */
+  label: string;
+  description?: string;
+  disabledWhen?: (s: UserSettings) => boolean;
+  /** Fora do "restaurar padrão" (o idioma, que voltaria para o inglês). */
+  keepOnReset?: boolean;
+};
+
+type BooleanKey = { [K in keyof UserSettings]: UserSettings[K] extends boolean ? K : never }[keyof UserSettings];
+type StringKey = { [K in keyof UserSettings]: UserSettings[K] extends string ? K : never }[keyof UserSettings];
+
+export type SwitchSetting = Base & { kind: "switch"; key: BooleanKey };
+export type ChoiceSetting = Base & {
+  kind: "choice";
+  keys: readonly (keyof UserSettings)[];
+  options: Options;
+  get: (s: UserSettings) => string;
+  set: (value: string) => Partial<UserSettings> | null;
+  /** Até 4 opções viram botões lado a lado; mais que isso, uma lista. */
+  control?: "segmented" | "select";
+};
+/** Controle próprio (`components/settings/custom.tsx`), achado pelo `id`. */
+export type CustomSetting = Base & { kind: "custom"; keys: readonly (keyof UserSettings)[]; layout: "inline" | "stacked" };
+/** Bloco inteiro com estado próprio, em geral guardado no daemon: não tem padrão para restaurar. */
+export type PanelSetting = Base & { kind: "panel" };
+
+export type SettingDef = SwitchSetting | ChoiceSetting | CustomSetting | PanelSetting;
+
+const onOff = (key: BooleanKey, base: Omit<Base, "id">): SwitchSetting => ({ ...base, id: key, kind: "switch", key });
+
+function choice<K extends StringKey>(
+  key: K,
+  values: readonly UserSettings[K][],
+  label: (value: UserSettings[K], t: TFunction) => string,
+  base: Omit<Base, "id">,
+  control?: ChoiceSetting["control"],
+): ChoiceSetting {
+  return {
+    ...base,
+    id: key,
+    kind: "choice",
+    keys: [key],
+    control,
+    options: (t) => values.map((value) => [value as string, label(value, t)] as const),
+    get: (s) => s[key] as string,
+    set: (value) => ((values as readonly string[]).includes(value) ? ({ [key]: value } as Partial<UserSettings>) : null),
+  };
+}
+
+const minutes = (value: string, t: TFunction) => timeoutLabel(Number(value), t);
+const notificationsOff = (s: UserSettings) => !s.notifications;
+
+export const SETTINGS: readonly SettingDef[] = [
+  choice("language", ["en", "pt-BR", "system"], (v, t) => t(v === "en" ? "settings.english" : v === "pt-BR" ? "settings.portuguese" : "settings.system"), {
+    section: "general", block: "language", label: "settings.language", keepOnReset: true,
+  }),
+  onOff("titleCounts", { section: "general", block: "window", label: "settings.titleCounts", description: "settings.titleCountsDescription" }),
+  onOff("showCostToday", { section: "general", block: "window", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
+  onOff("countSubtasks", { section: "general", block: "window", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
+  onOff("helpBot", { section: "general", block: "window", label: "settings.helpBot", description: "settings.helpBotDescription" }),
+  onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
+  onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
+
+  choice("theme", THEMES, (v, t) => t(v === "system" ? "settings.system" : v === "light" ? "settings.light" : "settings.dark"), {
+    section: "appearance", block: "theme", label: "settings.mode",
+  }),
+  { id: "preset", kind: "custom", keys: ["preset"], layout: "stacked", section: "appearance", block: "theme", label: "settings.theme" },
+  { id: "accent", kind: "custom", keys: ["accent"], layout: "stacked", section: "appearance", block: "theme", label: "settings.accent" },
+  choice("accentBlocks", ACCENT_BLOCKS, (v, t) => t(`settings.accentBlocks.${v}`), {
+    section: "appearance", block: "theme", label: "settings.accentBlocks",
+  }),
+  choice("fontSize", FONT_SIZES, (v, t) => t(v === "sm" ? "settings.small" : v === "md" ? "settings.medium" : "settings.large"), {
+    section: "appearance", block: "text", label: "settings.fontSize",
+  }),
+  choice("density", DENSITIES, (v, t) => t(v === "comfortable" ? "settings.comfortable" : "settings.compact"), {
+    section: "appearance", block: "text", label: "settings.density",
+  }),
+  choice("radius", RADII, (v, t) => t(v === "none" ? "settings.none" : v === "sm" ? "settings.small" : "settings.medium"), {
+    section: "appearance", block: "text", label: "settings.radius",
+  }),
+  choice("reduceMotion", MOTIONS, (v, t) => t(v === "system" ? "settings.followSystem" : v === "always" ? "settings.always" : "settings.never"), {
+    section: "appearance", block: "text", label: "settings.reduceMotion",
+  }),
+  onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
+  choice("codeFontSize", CODE_FONT_SIZES, (v) => v, {
+    section: "appearance", block: "terminal", label: "settings.codeFontSize", description: "settings.pixels",
+  }, "select"),
+  onOff("terminalFullBleed", { section: "appearance", block: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
+  {
+    id: "terminalEffects", kind: "custom", keys: ["terminalEffects", "terminalShaderCode"], layout: "stacked",
+    section: "appearance", block: "terminal", label: "settings.terminalEffects",
+  },
+  onOff("serviceLogColors", { section: "appearance", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),
+  onOff("serviceLogCompact", { section: "appearance", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
+  onOff("serviceUsage", { section: "appearance", block: "services", label: "settings.serviceUsage", description: "settings.serviceUsageDescription" }),
+
+  choice("activityIndicator", ACTIVITY_INDICATORS, (v, t) => t(v === "count" ? "settings.activityCount" : "settings.activityDot"), {
+    section: "sidebar", block: "sidebar", label: "settings.activityIndicator", description: "settings.activityIndicatorDescription",
+  }),
+  choice("sessionMaxAge", SESSION_AGES, (v, t) => (v === "0" ? t("settings.sessionMaxAge.all") : t("settings.sessionMaxAge.days", { count: Number(v) })), {
+    section: "sidebar", block: "sidebar", label: "settings.sessionMaxAge", description: "settings.sessionMaxAgeDescription",
+  }),
+  onOff("showTaskSessions", { section: "sidebar", block: "sidebar", label: "settings.showTaskSessions", description: "settings.showTaskSessionsDescription" }),
+  choice("sessionActivity", SESSION_ACTIVITY, (v, t) => t(`settings.sessionActivity.${v}`), {
+    section: "sidebar", block: "sidebar", label: "settings.sessionActivity", description: "settings.sessionActivityDescription",
+  }),
+
+  onOff("keyboardShortcuts", { section: "shortcuts", block: "keys", label: "settings.keyboardShortcuts", description: "settings.keyboardShortcutsDescription" }),
+  { id: "keymap", kind: "custom", keys: ["keymap"], layout: "stacked", section: "shortcuts", label: "settings.keymap" },
+
+  onOff("notifications", { section: "notifications", block: "tasks", label: "settings.notifications", description: "settings.notificationsDescription" }),
+  {
+    id: "notifyEvents", kind: "custom", keys: ["notifyCompleted", "notifyFailed", "notifyCancelled", "notifyReview"], layout: "stacked",
+    section: "notifications", block: "tasks", label: "settings.notifyEvents", disabledWhen: notificationsOff,
+  },
+  onOff("notifySubtasks", { section: "notifications", block: "tasks", label: "settings.notifySubtasks", disabledWhen: notificationsOff }),
+  choice("notifyChannel", NOTIFY_CHANNELS, (v, t) => t(`settings.notifyChannel.${v}`), {
+    section: "notifications", block: "tasks", label: "settings.notifyChannel", description: "settings.notifyChannelDescription",
+  }),
+  onOff("notifySound", { section: "notifications", block: "tasks", label: "settings.notifySound", disabledWhen: notificationsOff }),
+  {
+    id: "costAlert", kind: "custom", keys: ["costAlertUsd"], layout: "inline",
+    section: "notifications", block: "tasks", label: "settings.costAlert", description: "settings.costAlertDescription", disabledWhen: notificationsOff,
+  },
+  {
+    id: "notifyTest", kind: "custom", keys: [], layout: "inline",
+    section: "notifications", block: "tasks", label: "settings.notifyTestRow", description: "settings.notifyTestDescription",
+  },
+  choice("summaryTime", SUMMARY_TIMES, (v, t) => (v === "off" ? t("settings.notificationsOff") : v), {
+    section: "notifications", block: "summary", label: "settings.summaryTime", description: "settings.summaryTimeDescription",
+  }, "select"),
+  { id: "webhook", kind: "panel", section: "notifications", label: "webhook.title", description: "webhook.description" },
+
+  {
+    id: "agent", kind: "choice", keys: ["agent"], section: "tasks", block: "delegate", label: "settings.defaultAgent",
+    options: () => Object.entries(AGENT_LABEL),
+    get: (s) => s.agent,
+    set: (v) => (isAgentKind(v) ? { agent: v as AgentKind } : null),
+  },
+  choice("autonomy", ["read_only", "edit"], (v, t) => t(v === "read_only" ? "settings.readOnly" : "settings.edit"), {
+    section: "tasks", block: "delegate", label: "settings.defaultAutonomy", description: "settings.autonomyDescription",
+  }),
+  {
+    id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
+    section: "tasks", block: "delegate", label: "settings.defaultModels", description: "settings.defaultModelsHint",
+  },
+  choice("taskTimeout", TASK_TIMEOUTS, minutes, {
+    section: "tasks", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
+  }, "select"),
+  onOff("warnDuplicatePrompt", { section: "tasks", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
+  choice("stallMinutes", STALL_MINUTES, (v, t) => (v === "0" ? t("settings.stallOff") : minutes(v, t)), {
+    section: "tasks", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
+  }, "select"),
+  choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
+    section: "tasks", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
+  }, "select"),
+  choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
+    section: "tasks", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
+  }, "select"),
+  {
+    id: "openFiles", kind: "choice", keys: ["openFiles"], section: "tasks", block: "editor",
+    label: "settings.openFiles", description: "settings.openFilesDescription",
+    options: (t) => [["open", t("settings.openFilesOpen")], ["closed", t("settings.openFilesClosed")]],
+    get: (s) => (s.openFiles ? "open" : "closed"),
+    set: (v) => (v === "open" || v === "closed" ? { openFiles: v === "open" } : null),
+  },
+  choice("editorSplit", EDITOR_SPLITS, (v, t) => t(v === "vertical" ? "settings.editorSplitVertical" : "settings.editorSplitHorizontal"), {
+    section: "tasks", block: "editor", label: "settings.editorSplit", description: "settings.editorSplitDescription",
+  }),
+  choice("commsPendingDays", COMMS_PENDING_DAYS, (v, t) => t("settings.commsPendingDaysValue", { count: Number(v) }), {
+    section: "tasks", block: "comms", label: "settings.commsPendingDays", description: "settings.commsPendingDaysDescription",
+  }),
+  onOff("commsShowInferred", { section: "tasks", block: "comms", label: "settings.commsShowInferred", description: "settings.commsShowInferredDescription" }),
+  { id: "labelRules", kind: "panel", section: "tasks", label: "labelRules.title", description: "labelRules.description" },
+
+  { id: "claudeAccounts", kind: "panel", section: "accounts", label: "claudeAccounts.title", description: "claudeAccounts.description" },
+
+  onOff("repoStatusOnlyAttention", {
+    section: "integrations", block: "repos", label: "settings.repoStatusOnlyAttention", description: "settings.repoStatusOnlyAttentionDescription",
+  }),
+  {
+    id: "repoStatusRefreshMinutes", kind: "choice", keys: ["repoStatusRefreshMinutes"], control: "select",
+    section: "integrations", block: "repos", label: "settings.repoStatusRefreshMinutes", description: "settings.repoStatusRefreshMinutesDescription",
+    options: (t) => REPO_STATUS_REFRESH_MINUTES.map((m) => [String(m), timeoutLabel(m, t)] as const),
+    get: (s) => String(s.repoStatusRefreshMinutes),
+    set: (v) => {
+      const value = REPO_STATUS_REFRESH_MINUTES.find((m) => String(m) === v);
+      return value === undefined ? null : { repoStatusRefreshMinutes: value };
+    },
+  },
+  { id: "integrations", kind: "panel", section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
+  { id: "codeIndex", kind: "panel", section: "integrations", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
+
+  { id: "maintenance", kind: "panel", section: "maintenance", label: "settings.tab.maintenance", description: "maintenance.description" },
+
+  { id: "system", kind: "panel", section: "system", label: "settings.tab.system", description: "settings.system.description" },
+];
+
+export function settingKeys(def: SettingDef): readonly (keyof UserSettings)[] {
+  if (def.kind === "switch") return [def.key];
+  if (def.kind === "panel" || def.keepOnReset) return [];
+  return def.keys;
+}
+
+export function isModified(def: SettingDef, settings: UserSettings): boolean {
+  return settingKeys(def).some((key) => JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key]));
+}
+
+export function resetPatch(defs: readonly SettingDef[]): Partial<UserSettings> {
+  return Object.fromEntries(defs.flatMap(settingKeys).map((key) => [key, DEFAULT_SETTINGS[key]]));
+}
+
+export function choiceControl(def: ChoiceSetting, optionCount: number): "segmented" | "select" {
+  return def.control ?? (optionCount <= 4 ? "segmented" : "select");
+}
+
+export function findSetting(id: string): SettingDef | undefined {
+  return SETTINGS.find((def) => def.id === id);
+}
+
+export function normalizeSearch(text: string): string {
+  return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+/**
+ * Cada palavra buscada precisa começar alguma palavra do rótulo, da descrição, das opções ou do nome da
+ * seção. Por início de palavra, e não por trecho: "tema" não acha "Sistema".
+ */
+export function searchSettings(query: string, t: TFunction): SettingDef[] {
+  const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  return SETTINGS.filter((def) => {
+    const text = normalizeSearch([
+      t(def.label),
+      def.description ? t(def.description) : "",
+      t(`settings.tab.${def.section}`),
+      def.kind === "choice" ? def.options(t).map(([, label]) => label).join(" ") : "",
+    ].join(" "));
+    const vocabulary = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    return words.every((word) => vocabulary.some((term) => term.startsWith(word)));
+  });
+}

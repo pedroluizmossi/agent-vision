@@ -118,7 +118,7 @@ export function CloseGuard() {
       }
     }}>
       <AlertDialogBackdrop />
-      <AlertDialogContent className="flex w-[min(32rem,calc(100vw-2rem))] flex-col gap-4">
+      <AlertDialogContent className="modal-sm">
         <AlertDialogTitle className="text-lg font-semibold">{t("closeGuard.title")}</AlertDialogTitle>
         <AlertDialogDescription className="text-muted-fg flex flex-col gap-2 text-sm">
           {!!pending?.running && <span>{t("closeGuard.running", { count: pending.running })}</span>}

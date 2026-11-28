@@ -26,6 +26,7 @@ import {
   HashIcon,
   PlayIcon,
   SearchIcon,
+  SlidersHorizontalIcon,
 } from "lucide-react";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, api, isTerminal, type Task } from "@/api";
@@ -46,6 +47,7 @@ import {
 import { GLOBAL_SCOPE, keysOf } from "@/lib/keymap";
 import { ActionKeys, BindingList } from "@/components/ActionKeys";
 import { shortId } from "@/lib/format";
+import { SETTINGS } from "@/lib/settings-registry";
 
 const RECENT_TASKS = 30;
 
@@ -108,7 +110,8 @@ export function CommandPalette() {
     else if (kind === "template") {
       const template = templates.find((tpl) => tpl.id === id);
       if (template) void launch(template);
-    } else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
+    } else if (kind === "setting") setTimeout(() => runCommand("settings", { field: id }), 0);
+    else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
     else if (kind === "open-id") {
       void findTaskById(id, tasks).then((task) => {
         if (task) void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } });
@@ -142,16 +145,16 @@ export function CommandPalette() {
           <ActionKeys id="palette.open" first className="hidden opacity-70 2xl:flex" />
         </DialogTrigger>
         <DialogBackdrop />
-        <DialogContent className="flex max-h-[min(36rem,calc(100dvh-4rem))] w-[min(40rem,calc(100vw-2rem))] flex-col gap-3 self-start mt-[10vh]">
+        <DialogContent className="modal-md mt-[10vh] max-h-[min(36rem,calc(100dvh-4rem))] gap-0 self-start overflow-hidden p-0">
           <DialogTitle className="sr-only">{t("palette.title")}</DialogTitle>
-          <Command onAction={run} query={query} onQueryChange={setQuery} className="flex min-h-0 flex-col gap-2">
-            <div className="border-line flex items-center gap-2 border-b pb-2">
-              <SearchIcon aria-hidden className="text-muted-fg size-4" />
-              <CommandInput aria-label={t("palette.input")} placeholder={t("palette.placeholder")}
-                className="min-w-0 flex-1 border-0 bg-transparent shadow-none outline-none" />
+          <Command onAction={run} query={query} onQueryChange={setQuery}>
+            <div className="px-4">
+              <SearchIcon aria-hidden />
+              <CommandInput aria-label={t("palette.input")} placeholder={t("palette.placeholder")} className="h-12" />
             </div>
-            <CommandEmpty className="text-muted-fg p-4 text-center text-sm">{t("palette.empty")}</CommandEmpty>
-            <CommandList className="min-h-0 overflow-y-auto">
+            {/* O CommandEmpty fica no DOM (região aria-live) mesmo vazio: o espaço só entra com o texto. */}
+            <CommandEmpty className="text-center not-empty:py-6">{t("palette.empty")}</CommandEmpty>
+            <CommandList className="p-2">
               {idQuery && (
                 <CommandGroup>
                   <CommandItem value={`open-id:${idQuery}`} label={query} keywords={[query]}>
@@ -217,6 +220,25 @@ export function CommandPalette() {
                   ))}
                 </CommandGroup>
               )}
+              {/* Só com texto digitado: são dezenas de linhas, que encheriam a paleta vazia. */}
+              {query.trim() && <CommandSeparator />}
+              {query.trim() && (
+                <CommandGroup>
+                  <CommandGroupLabel>{t("palette.group.settings")}</CommandGroupLabel>
+                  {SETTINGS.map((def) => {
+                    const label = t(def.label);
+                    const section = t(`settings.tab.${def.section}`);
+                    return (
+                      <CommandItem key={def.id} value={`setting:${def.id}`} label={label}
+                        keywords={[section, def.description ? t(def.description) : ""].filter(Boolean)}>
+                        <CommandItemIcon><SlidersHorizontalIcon aria-hidden /></CommandItemIcon>
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                        <span className="text-muted-fg truncate text-xs">{section}</span>
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              )}
             </CommandList>
           </Command>
         </DialogContent>
@@ -248,7 +270,7 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto">
+      <DialogContent className="modal-sm">
         <div className="space-y-1">
           <DialogTitle className="text-lg font-semibold">{t("palette.shortcuts")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">

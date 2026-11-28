@@ -262,7 +262,7 @@ function MergeButton({ task, name }: { task: Task; name: string }) {
         <GitMergeIcon aria-hidden /> {t("compare.merge")}
       </AlertDialogTrigger>
       <AlertDialogBackdrop />
-      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+      <AlertDialogContent className="modal-confirm">
         <div className="space-y-1">
           <AlertDialogTitle className="text-lg font-semibold">{t("compare.mergeTitle", { name })}</AlertDialogTitle>
           <AlertDialogDescription className="text-muted-fg text-sm">{t("compare.mergeDescription")}</AlertDialogDescription>
@@ -294,7 +294,7 @@ function DiscardOthers({ tasks }: { tasks: Task[] }) {
         <Trash2Icon aria-hidden /> {t("compare.discardOthers")}
       </AlertDialogTrigger>
       <AlertDialogBackdrop />
-      <AlertDialogContent className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4">
+      <AlertDialogContent className="modal-confirm">
         <div className="space-y-1">
           <AlertDialogTitle className="text-lg font-semibold">{t("compare.discardOthersTitle")}</AlertDialogTitle>
           <AlertDialogDescription className="text-muted-fg text-sm">{t("compare.discardOthersDescription", { count: tasks.length })}</AlertDialogDescription>

@@ -1,0 +1,85 @@
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@ui-sdk/react/button";
+import type { IntegrationSettings } from "@/api";
+import { ClaudeAccountsSettings } from "@/components/ClaudeAccountsSettings";
+import { CodeIndexSettings } from "@/components/CodeIndexSettings";
+import { IntegrationsSettings } from "@/components/IntegrationsSettings";
+import { LabelRulesSettings } from "@/components/LabelRulesSettings";
+import { MaintenancePanel } from "@/components/MaintenancePanel";
+import { WebhookSettings } from "@/components/WebhookSettings";
+import { SystemPanel } from "@/components/settings/SystemPanel";
+import { cx } from "@/lib/cx";
+import { useIntegrationSettings, useSaveIntegrationSettings } from "@/lib/daemon";
+
+// As integrações ficam no daemon e podem ser recusadas por ele: rascunho com Salvar próprio, ao contrário
+// das preferências do app, que valem na hora.
+function IntegrationsPanel() {
+  const { t } = useTranslation();
+  const integrations = useIntegrationSettings(true);
+  const save = useSaveIntegrationSettings();
+  const [draft, setDraft] = useState<IntegrationSettings | null>(null);
+  const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const saved = integrations.data?.settings;
+  const value = draft ?? saved;
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+
+  if (!value) {
+    return (
+      <p role="status" className={cx("text-sm", integrations.isError ? "text-failed" : "text-muted-fg")}>
+        {integrations.isError ? integrations.error.message : t("integrations.loading")}
+      </p>
+    );
+  }
+
+  const submit = async () => {
+    if (!draft) return;
+    setStatus(null);
+    try {
+      await save.mutateAsync(draft);
+      setDraft(null);
+      setStatus({ kind: "ok", text: t("integrations.saved") });
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : "";
+      setStatus({
+        kind: "error",
+        text: detail
+          ? t("projects.errorWithDetail", { message: t("integrations.saveError"), detail })
+          : t("integrations.saveError"),
+      });
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <IntegrationsSettings
+        value={value}
+        clis={integrations.data?.clis ?? []}
+        onChange={(next) => {
+          setDraft(next);
+          setStatus(null);
+        }}
+      />
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {status && (
+          <p role={status.kind === "error" ? "alert" : "status"} className={cx("text-sm", status.kind === "error" ? "text-failed" : "text-muted-fg")}>
+            {status.text}
+          </p>
+        )}
+        <Button disabled={!dirty || save.isPending} onClick={() => void submit()} className="bg-primary text-primary-fg border-primary">
+          {t("integrations.save")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
+  webhook: () => <WebhookSettings />,
+  labelRules: () => <LabelRulesSettings />,
+  claudeAccounts: () => <ClaudeAccountsSettings />,
+  integrations: () => <IntegrationsPanel />,
+  codeIndex: () => <CodeIndexSettings />,
+  maintenance: () => <MaintenancePanel />,
+  system: () => <SystemPanel active />,
+};
