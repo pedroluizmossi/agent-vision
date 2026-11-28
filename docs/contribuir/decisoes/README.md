@@ -50,3 +50,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0008](0008-sessoes-locais-somente-leitura.md) | Sessões locais das CLIs somente leitura | 2026-11-24 |
 | [0009](0009-websocket-so-atualiza-o-cache.md) | No app, o WebSocket só atualiza o cache do TanStack Query | 2026-11-24 |
 | [0010](0010-telas-secundarias-sob-demanda.md) | Telas secundárias carregadas sob demanda | 2026-11-24 |
+| [0011](0011-plugins-fora-do-processo-e-identidades.md) | Plugins fora do processo, com sandbox obrigatório, e identidades na API do daemon | 2026-11-28 |
