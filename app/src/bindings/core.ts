@@ -171,6 +171,11 @@ export type BuiltinProvider = "github" | "azure_devops";
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" };
 
 /**
+ * Uma candidata comparada com a biblioteca.
+ */
+export type CandidateStatus = "new" | "same" | "updated" | "different";
+
+/**
  * Estado do CI no último commit da branch padrão.
  */
 export type CiState = "success" | "failure" | "pending" | "none";
@@ -1023,29 +1028,95 @@ everywhere: boolean,
 /**
  * Vale nas sessões do terminal.
  */
-terminal: boolean, };
+terminal: boolean, 
+/**
+ * De onde a skill foi importada; vazio para a criada no agent-vision.
+ */
+source?: SkillSource | null, 
+/**
+ * O conteúdo mudou na biblioteca depois da importação.
+ */
+edited?: boolean, 
+/**
+ * Como está a pasta da CLI de onde ela veio.
+ */
+upstream?: Upstream | null, 
+/**
+ * Presets que citam a skill (nomes).
+ */
+presets?: Array<string>, 
+/**
+ * Projetos que citam a skill (nomes).
+ */
+projects?: Array<string>, };
 
 /**
  * Uma skill achada na pasta de uma CLI, que pode ser importada.
  */
 export type SkillCandidate = { 
 /**
- * De onde veio: `claude`, `codex` ou `omp`.
+ * De onde veio: `claude`, `codex`, `omp` ou `agents`.
  */
-origin: string, name: string, description: string, 
+origin: string, place: SkillPlace, 
+/**
+ * O plugin ou o projeto, quando a pasta é de um deles.
+ */
+place_name?: string | null, name: string, description: string, 
 /**
  * Pasta da skill na CLI.
  */
 path: string, 
 /**
- * Já existe uma skill com o mesmo nome na biblioteca.
+ * Arquivos além do `SKILL.md`.
  */
-exists: boolean, };
+files: number, 
+/**
+ * [`tree_hash`] da pasta; duas candidatas com o mesmo hash são a mesma skill.
+ */
+hash: string, status: CandidateStatus, 
+/**
+ * De onde veio a skill de mesmo nome que já está na biblioteca (vazio: criada no agent-vision).
+ */
+library_source?: SkillSource | null, 
+/**
+ * A skill de mesmo nome na biblioteca foi editada depois de importada.
+ */
+library_edited?: boolean, 
+/**
+ * Por que a pasta não pode ser importada (passa dos tetos, não dá para ler).
+ */
+error?: string | null, };
 
 /**
- * Onde uma skill vale (`settings`, chave `skills`).
+ * Onde cada skill vale (`settings`, chave `skills`).
  */
 export type SkillFlags = { everywhere: boolean, terminal: boolean, };
+
+/**
+ * Em que pasta da CLI a skill está: a do usuário, a de um plugin ou a de um projeto cadastrado.
+ */
+export type SkillPlace = "user" | "plugin" | "project";
+
+/**
+ * De onde uma skill da biblioteca foi importada (`settings`, chave `skill_sources`).
+ */
+export type SkillSource = { 
+/**
+ * `claude`, `codex`, `omp` ou `agents` (a pasta `~/.agents/skills`, lida pelo Codex e pelo Oh My Pi).
+ */
+origin: string, place: SkillPlace, 
+/**
+ * O plugin ou o projeto, quando a pasta é de um deles.
+ */
+place_name?: string | null, 
+/**
+ * A pasta da skill na CLI.
+ */
+path: string, 
+/**
+ * [`tree_hash`] da cópia logo depois de importar.
+ */
+hash: string, imported_at: string, };
 
 /**
  * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com
@@ -1556,6 +1627,11 @@ tasks: number, };
  * Um tipo desconhecido e quantas linhas dele apareceram.
  */
 export type UnknownType = { name: string, count: number, };
+
+/**
+ * A pasta da CLI de onde a skill veio, comparada com a cópia da biblioteca.
+ */
+export type Upstream = "same" | "changed" | "missing";
 
 /**
  * Uma janela de limite de um plano por assinatura (ex.: 5 horas, semanal).

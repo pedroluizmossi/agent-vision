@@ -810,5 +810,5 @@ av skills import [opções] [NAMES]...
 
 | Opção | Padrão | Descrição |
 |---|---|---|
-| `--all` | - | Importa todas as que ainda não existem. |
+| `--all` | - | Importa todas as que ainda não existem e atualiza as que mudaram na CLI (sem edição na biblioteca). |
 

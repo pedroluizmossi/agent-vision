@@ -7,6 +7,12 @@
 //! - **Camadas** (`resolve_layers`, chamado pelo `prepare_spec`): sem lista no envio, a tarefa recebe as
 //!   ligadas em toda tarefa, as do projeto mais específico da pasta e as do preset; com lista, ela vale
 //!   como veio, desde que cada nome exista.
+//! - **Skill importada guarda a origem** (`settings`, chave `skill_sources`): a pasta da CLI e o hash da
+//!   cópia. Com isso a tela diz de onde veio cada uma, se foi editada e se a CLI tem versão nova, e a
+//!   importação marca a candidata que já está na biblioteca vinda de outro provider. Renomear leva a origem
+//!   junto; apagar ou criar por cima (bundle, editor) não importa: a origem só some com a skill.
+//! - **As pastas de skills** são só lidas (decisão 0008): as das CLIs, `~/.agents/skills` (Codex e Oh My
+//!   Pi), as dos plugins instalados no Claude Code e as dos projetos cadastrados.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -15,12 +21,14 @@ use chrono::Utc;
 
 use crate::connections::{self, Connection, ConnectionInput, ConnectionToolUsage, ToolCallRecord};
 use crate::model::{McpServerRef, Project, TaskSpec};
-use crate::skills::{Skill, SkillCandidate, SkillFlags, SkillLibrary};
+use crate::skills::{Skill, SkillCandidate, SkillFlags, SkillLibrary, SkillPlace, SkillRoot, SkillSource, Upstream};
 
 use super::{Manager, ManagerError, Result};
 
 /// Chave da tabela `settings` com onde cada skill vale.
 const SKILL_FLAGS_KEY: &str = "skills";
+/// Chave da tabela `settings` com de onde veio cada skill importada.
+const SKILL_SOURCES_KEY: &str = "skill_sources";
 /// Dias que as chamadas de ferramenta ficam na tabela de uso.
 pub const TOOL_CALLS_DAYS: i64 = 30;
 
@@ -253,20 +261,52 @@ impl Manager {
         self.load_setting(SKILL_FLAGS_KEY)
     }
 
-    /// As skills da biblioteca, com onde cada uma vale.
+    fn skill_sources(&self) -> Result<BTreeMap<String, SkillSource>> {
+        self.load_setting(SKILL_SOURCES_KEY)
+    }
+
+    /// As skills da biblioteca, com onde cada uma vale e de onde veio. Barato: é o que as tarefas e o
+    /// terminal usam; o resto da tela de configurações está em [`Manager::skills_detailed`].
     pub fn skills(&self) -> Result<Vec<Skill>> {
         let flags = self.skill_flags()?;
+        let sources = self.skill_sources()?;
         let mut list = self.skill_library().list()?;
         for skill in &mut list {
             let f = flags.get(&skill.name).copied().unwrap_or_default();
             skill.everywhere = f.everywhere;
             skill.terminal = f.terminal;
+            skill.source = sources.get(&skill.name).cloned();
+        }
+        Ok(list)
+    }
+
+    /// As skills com o que a tela de configurações mostra: se a cópia foi editada depois de importada, como
+    /// está a pasta da CLI de onde veio e quais presets e projetos a citam. Lê as pastas e calcula hashes.
+    pub fn skills_detailed(&self) -> Result<Vec<Skill>> {
+        let mut list = self.skills()?;
+        let presets = self.inner.store.list_presets()?;
+        let projects = self.inner.store.list_projects()?;
+        let library = self.skill_library();
+        for skill in &mut list {
+            skill.presets = presets.iter().filter(|p| p.skills.contains(&skill.name)).map(|p| p.name.clone()).collect();
+            skill.projects = projects.iter().filter(|p| p.skills.contains(&skill.name)).map(|p| p.name.clone()).collect();
+            let Some(source) = &skill.source else { continue };
+            skill.edited = library.hash(&skill.name).is_ok_and(|h| h != source.hash);
+            let upstream = std::path::Path::new(&source.path);
+            skill.upstream = Some(match upstream.join("SKILL.md").is_file().then(|| crate::skills::tree_hash(upstream).ok()).flatten() {
+                None => Upstream::Missing,
+                Some(hash) if hash == source.hash => Upstream::Same,
+                Some(_) => Upstream::Changed,
+            });
         }
         Ok(list)
     }
 
     pub fn skill(&self, name: &str) -> Result<Skill> {
-        self.skills()?.into_iter().find(|s| s.name == name).ok_or_else(|| ManagerError::SkillNotFound(name.to_owned()))
+        self.skills_detailed()?
+            .into_iter()
+            .find(|s| s.name == name)
+            .ok_or_else(|| ManagerError::SkillNotFound(name.to_owned()))
     }
 
     /// O `SKILL.md` de uma skill.
@@ -277,14 +317,26 @@ impl Manager {
         self.skill_library().read(name).map_err(|e| ManagerError::Invalid(e.to_string()))
     }
 
+    /// Um arquivo da skill (texto, confinado à pasta dela).
+    pub fn skill_file(&self, name: &str, path: &str) -> Result<String> {
+        if !self.skill_library().exists(name) {
+            return Err(ManagerError::SkillNotFound(name.to_owned()));
+        }
+        self.skill_library().read_file(name, path).map_err(|e| ManagerError::Invalid(e.to_string()))
+    }
+
+    /// Grava um arquivo da skill (texto, confinado à pasta dela; o `SKILL.md` vai por [`Manager::save_skill`]).
+    pub fn save_skill_file(&self, name: &str, path: &str, content: &str) -> Result<()> {
+        if !self.skill_library().exists(name) {
+            return Err(ManagerError::SkillNotFound(name.to_owned()));
+        }
+        self.skill_library().write_file(name, path, content).map_err(|e| ManagerError::Invalid(e.to_string()))
+    }
+
     /// Cria ou troca o conteúdo de uma skill e, se vier, onde ela vale.
     pub fn save_skill(&self, name: &str, content: Option<&str>, flags: Option<SkillFlags>) -> Result<Skill> {
         let name = name.trim();
-        if !crate::skills::valid_name(name) {
-            return Err(ManagerError::Invalid(format!(
-                "nome de skill inválido: {name:?} (letras minúsculas, números, ., - ou _, começando por letra ou número)"
-            )));
-        }
+        check_skill_name(name)?;
         match content {
             Some(text) => self.skill_library().write(name, text).map_err(|e| ManagerError::Invalid(e.to_string()))?,
             None if !self.skill_library().exists(name) => return Err(ManagerError::SkillNotFound(name.to_owned())),
@@ -298,6 +350,35 @@ impl Manager {
         self.skill(name)
     }
 
+    /// Troca o nome de uma skill: a pasta, onde ela vale, a origem e os presets e projetos que a citam.
+    pub fn rename_skill(&self, from: &str, to: &str) -> Result<Skill> {
+        let to = to.trim();
+        check_skill_name(to)?;
+        if from == to {
+            return self.skill(from);
+        }
+        let library = self.skill_library();
+        if !library.exists(from) {
+            return Err(ManagerError::SkillNotFound(from.to_owned()));
+        }
+        if library.exists(to) {
+            return Err(ManagerError::Conflict(format!("já existe uma skill chamada {to}")));
+        }
+        library.rename(from, to).map_err(|e| ManagerError::Invalid(e.to_string()))?;
+        let mut flags = self.skill_flags()?;
+        if let Some(f) = flags.remove(from) {
+            flags.insert(to.to_owned(), f);
+            self.save_setting(SKILL_FLAGS_KEY, &flags)?;
+        }
+        let mut sources = self.skill_sources()?;
+        if let Some(source) = sources.remove(from) {
+            sources.insert(to.to_owned(), source);
+            self.save_setting(SKILL_SOURCES_KEY, &sources)?;
+        }
+        self.rename_references(from, Some(to), Kind::Skill)?;
+        self.skill(to)
+    }
+
     pub fn delete_skill(&self, name: &str) -> Result<()> {
         if !self.skill_library().delete(name).map_err(|e| ManagerError::Invalid(e.to_string()))? {
             return Err(ManagerError::SkillNotFound(name.to_owned()));
@@ -306,34 +387,72 @@ impl Manager {
         if all.remove(name).is_some() {
             self.save_setting(SKILL_FLAGS_KEY, &all)?;
         }
+        let mut sources = self.skill_sources()?;
+        if sources.remove(name).is_some() {
+            self.save_setting(SKILL_SOURCES_KEY, &sources)?;
+        }
         self.rename_references(name, None, Kind::Skill)
     }
 
-    /// As pastas de skills das CLIs (só leitura).
-    fn skill_roots(&self) -> Vec<(&'static str, PathBuf)> {
-        let Some(homes) = self.homes() else { return Vec::new() };
-        let mut roots: Vec<(&'static str, PathBuf)> = homes.claude.iter().map(|dir| ("claude", dir.join("skills"))).collect();
-        roots.push(("codex", homes.codex.join("skills")));
-        roots.push(("omp", homes.omp.join("skills")));
-        roots
+    /// As pastas de skills das CLIs (só leitura), sem repetir pasta.
+    fn skill_roots(&self) -> Result<Vec<SkillRoot>> {
+        let Some(homes) = self.homes() else { return Ok(Vec::new()) };
+        let mut roots = Vec::new();
+        for dir in &homes.claude {
+            roots.push(SkillRoot::user("claude", dir.join("skills")));
+            roots.extend(crate::skills::claude_plugin_roots(dir));
+        }
+        roots.push(SkillRoot::user("codex", homes.codex.join("skills")));
+        if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+            roots.push(SkillRoot::user("agents", PathBuf::from(home).join(".agents").join("skills")));
+        }
+        roots.push(SkillRoot::user("omp", homes.omp.join("skills")));
+        for project in self.projects()? {
+            let base = PathBuf::from(&project.path);
+            for (origin, rel) in [("claude", ".claude/skills"), ("agents", ".agents/skills")] {
+                roots.push(SkillRoot { origin, place: SkillPlace::Project, place_name: Some(project.name.clone()), dir: base.join(rel) });
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        roots.retain(|r| seen.insert(r.dir.canonicalize().unwrap_or_else(|_| r.dir.clone())));
+        Ok(roots)
     }
 
-    /// Skills das CLIs que podem ser importadas.
-    pub fn skill_candidates(&self) -> Vec<SkillCandidate> {
-        self.skill_library().candidates(&self.skill_roots())
+    /// Skills das CLIs que podem ser importadas, comparadas com a biblioteca.
+    pub fn skill_candidates(&self) -> Result<Vec<SkillCandidate>> {
+        let sources = self.skill_sources()?;
+        Ok(self.skill_library().candidates(&self.skill_roots()?, &sources))
     }
 
-    /// Copia a skill `name` da CLI `origin` para a biblioteca.
-    pub fn import_skill(&self, origin: &str, name: &str) -> Result<Skill> {
+    /// Copia a skill `name` da CLI `origin` para a biblioteca, como `target` (ou com o mesmo nome),
+    /// trocando a que existir. `path` escolhe a pasta quando o nome aparece em mais de uma da mesma CLI.
+    pub fn import_skill(&self, origin: &str, name: &str, path: Option<&str>, target: Option<&str>) -> Result<Skill> {
         let candidate = self
-            .skill_candidates()
+            .skill_candidates()?
             .into_iter()
-            .find(|c| c.origin == origin && c.name == name)
+            .find(|c| c.origin == origin && c.name == name && path.is_none_or(|p| c.path == p))
             .ok_or_else(|| ManagerError::SkillNotFound(format!("{origin}:{name}")))?;
-        self.skill_library()
-            .import_dir(std::path::Path::new(&candidate.path), name)
+        let target = target.map(str::trim).filter(|t| !t.is_empty()).unwrap_or(name);
+        check_skill_name(target)?;
+        let library = self.skill_library();
+        library
+            .import_dir(std::path::Path::new(&candidate.path), target)
             .map_err(|e| ManagerError::Invalid(e.to_string()))?;
-        self.skill(name)
+        let hash = library.hash(target).map_err(|e| ManagerError::Invalid(e.to_string()))?;
+        let mut sources = self.skill_sources()?;
+        sources.insert(
+            target.to_owned(),
+            SkillSource {
+                origin: candidate.origin,
+                place: candidate.place,
+                place_name: candidate.place_name,
+                path: candidate.path,
+                hash,
+                imported_at: Utc::now(),
+            },
+        );
+        self.save_setting(SKILL_SOURCES_KEY, &sources)?;
+        self.skill(target)
     }
 
     // ------------------------------------------------------------ camadas
@@ -434,6 +553,15 @@ impl Manager {
         .collect();
         Ok((connections, skill_names, project))
     }
+}
+
+fn check_skill_name(name: &str) -> Result<()> {
+    if crate::skills::valid_name(name) {
+        return Ok(());
+    }
+    Err(ManagerError::Invalid(format!(
+        "nome de skill inválido: {name:?} (letras minúsculas, números, ., - ou _, começando por letra ou número)"
+    )))
 }
 
 #[derive(Clone, Copy)]
@@ -571,5 +699,37 @@ mod tests {
         m.delete_skill("revisar").unwrap();
         assert!(m.presets().unwrap().iter().find(|p| p.id == preset.id).unwrap().skills.is_empty());
         assert!(m.skills().unwrap().is_empty());
+    }
+
+    #[test]
+    fn importa_guarda_a_origem_e_renomeia() {
+        let m = manager();
+        let dir = tempfile::tempdir().unwrap();
+        m.set_skills_dir(dir.path().join("skills"));
+        let claude = dir.path().join("claude");
+        std::fs::create_dir_all(claude.join("skills/deploy")).unwrap();
+        std::fs::write(claude.join("skills/deploy/SKILL.md"), "---\ndescription: Faz o deploy.\n---\n").unwrap();
+        m.set_session_homes(crate::sessions::Homes { claude: vec![claude.clone()], codex: dir.path().join("codex"), omp: dir.path().join("omp") });
+
+        let skill = m.import_skill("claude", "deploy", None, None).unwrap();
+        let source = skill.source.clone().unwrap();
+        assert_eq!((source.origin.as_str(), skill.edited, skill.upstream), ("claude", false, Some(Upstream::Same)));
+        let candidate = |m: &Manager| m.skill_candidates().unwrap().into_iter().find(|c| c.origin == "claude" && c.name == "deploy").unwrap();
+        assert_eq!(candidate(&m).status, crate::skills::CandidateStatus::Same);
+
+        // A CLI ganhou versão nova: a skill e a candidata mostram.
+        std::fs::write(claude.join("skills/deploy/SKILL.md"), "---\ndescription: Faz o deploy v2.\n---\n").unwrap();
+        assert_eq!(m.skill("deploy").unwrap().upstream, Some(Upstream::Changed));
+        assert_eq!(candidate(&m).status, crate::skills::CandidateStatus::Updated);
+
+        // Importar com outro nome deixa as duas; renomear leva a origem e as referências.
+        m.import_skill("claude", "deploy", None, Some("deploy-v2")).unwrap();
+        let preset = m.create_preset(PresetInput { skills: vec!["deploy".into()], ..preset_input("R") }).unwrap();
+        assert_eq!(m.skill("deploy").unwrap().presets, ["R"]);
+        assert!(matches!(m.rename_skill("deploy", "deploy-v2"), Err(ManagerError::Conflict(_))));
+        let renamed = m.rename_skill("deploy", "publicar").unwrap();
+        assert_eq!(renamed.source.map(|s| s.path), Some(source.path));
+        assert_eq!(m.presets().unwrap().iter().find(|p| p.id == preset.id).unwrap().skills, ["publicar"]);
+        assert!(matches!(m.import_skill("claude", "deploy", None, Some("Nome Ruim")), Err(ManagerError::Invalid(_))));
     }
 }

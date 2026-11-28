@@ -103,6 +103,7 @@ Chaves conhecidas de `settings`:
 | `favorite_prompts` | Os prompts favoritos. |
 | `label_rules` | As regras de etiqueta automática. |
 | `skills` | Onde cada skill da biblioteca vale: `{<nome>: {everywhere, terminal}}`. O conteúdo das skills fica fora do banco ([abaixo](#fora-do-banco)). |
+| `skill_sources` | De onde veio cada skill importada: `{<nome>: {origin, place, place_name?, path, hash, imported_at}}`. O `hash` é o do conteúdo logo depois de importar, para saber se ela foi editada e se a pasta de origem mudou. |
 | `presets_seeded`, `comms_index_version` | Marcas internas: os presets de exemplo já foram criados uma vez; versão do extrator do índice de comunicação. |
 
 Nenhuma delas guarda token: as integrações usam o login das CLIs `gh` e `az` e do `code-index`. Os

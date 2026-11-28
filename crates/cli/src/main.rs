@@ -415,7 +415,7 @@ enum SkillsAction {
     /// Lista as skills das pastas das CLIs; com nomes (ou `--all`), copia para a biblioteca.
     Import {
         names: Vec<String>,
-        /// Importa todas as que ainda não existem.
+        /// Importa todas as que ainda não existem e atualiza as que mudaram na CLI (sem edição na biblioteca).
         #[arg(long)]
         all: bool,
     },
@@ -1311,15 +1311,18 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     println!("nenhuma skill achada nas pastas das CLIs");
                 } else {
                     for c in &candidates {
-                        let exists = if c.exists { "  (já na biblioteca)" } else { "" };
-                        println!("{}  [{}]{exists}  {}", c.name, c.origin, c.description.chars().take(80).collect::<String>());
+                        println!("{}", render::skill_candidate_line(c));
                     }
                     eprintln!("importe com: av skills import <nome>... (ou --all)");
                 }
                 return Ok(ExitCode::SUCCESS);
             }
             let mut done = std::collections::HashSet::new();
-            for c in candidates.iter().filter(|c| !c.exists) {
+            // Nova, ou importada daqui e sem edição desde então: importar não perde nada.
+            let safe = |c: &&av_core::skills::SkillCandidate| {
+                c.error.is_none() && matches!(c.status, av_core::skills::CandidateStatus::New | av_core::skills::CandidateStatus::Updated)
+            };
+            for c in candidates.iter().filter(safe) {
                 if (!all && !names.contains(&c.name)) || !done.insert(c.name.clone()) {
                     continue;
                 }

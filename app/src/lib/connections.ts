@@ -61,11 +61,28 @@ export function useSkill(name: string | null) {
 export function useSaveSkill() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; content?: string; everywhere?: boolean; terminal?: boolean; create?: boolean }) =>
+    mutationFn: (body: { name: string; rename?: string; content?: string; everywhere?: boolean; terminal?: boolean; create?: boolean }) =>
       body.create
         ? api.createSkill({ name: body.name, content: body.content ?? "", everywhere: !!body.everywhere, terminal: !!body.terminal })
-        : api.updateSkill(body.name, { content: body.content, everywhere: body.everywhere, terminal: body.terminal }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: SKILLS }),
+        : api.updateSkill(body.name, { rename: body.rename, content: body.content, everywhere: body.everywhere, terminal: body.terminal }),
+    onSuccess: (_, body) => {
+      void qc.invalidateQueries({ queryKey: SKILLS });
+      // Renomear troca o nome nos presets e projetos que citam a skill.
+      if (body.rename) {
+        void qc.invalidateQueries({ queryKey: ["presets"] });
+        void qc.invalidateQueries({ queryKey: ["projects"] });
+      }
+    },
+  });
+}
+
+/** Um arquivo da skill (além do SKILL.md). */
+export function useSkillFile(name: string | null, path: string | null) {
+  return useQuery({
+    queryKey: [...SKILLS, name, "file", path],
+    queryFn: () => api.skillFile(name ?? "", path ?? ""),
+    enabled: name != null && path != null,
+    retry: false,
   });
 }
 
@@ -88,7 +105,8 @@ export function useSkillCandidates(enabled: boolean) {
 export function useImportSkill() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ origin, name }: { origin: string; name: string }) => api.importSkill(origin, name),
+    mutationFn: ({ origin, name, path, target }: { origin: string; name: string; path?: string; target?: string }) =>
+      api.importSkill(origin, name, { path, target }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: SKILLS }),
   });
 }

@@ -284,6 +284,33 @@ pub fn connection_line(c: &av_core::connections::Connection) -> String {
     format!("{}  {transport}{flags}{note}", c.name)
 }
 
+/// Uma skill das pastas das CLIs numa linha: de onde vem e como está em relação à biblioteca.
+pub fn skill_candidate_line(c: &av_core::skills::SkillCandidate) -> String {
+    use av_core::skills::{CandidateStatus, SkillPlace};
+    let place = match (c.place, c.place_name.as_deref()) {
+        (SkillPlace::Plugin, Some(name)) => format!(", plugin {name}"),
+        (SkillPlace::Project, Some(name)) => format!(", projeto {name}"),
+        _ => String::new(),
+    };
+    let from = match &c.library_source {
+        Some(s) if s.origin != c.origin || s.path != c.path => format!(", importada de {}", s.origin),
+        Some(_) => String::new(),
+        None => ", criada no agent-vision".to_owned(),
+    };
+    let status = match c.status {
+        CandidateStatus::New => String::new(),
+        CandidateStatus::Same => format!("  (já na biblioteca{from})"),
+        CandidateStatus::Updated => "  (versão nova: importe de novo para atualizar)".to_owned(),
+        CandidateStatus::Different => format!("  (já na biblioteca com outro conteúdo{from})"),
+    };
+    let status = match &c.error {
+        Some(e) => format!("  (não dá para importar: {e})"),
+        None => status,
+    };
+    let description: String = c.description.chars().take(80).collect();
+    format!("{}  [{}{place}]{status}  {description}", c.name, c.origin)
+}
+
 /// Uma skill numa linha.
 pub fn skill_line(s: &av_core::skills::Skill) -> String {
     let mut flags = Vec::new();

@@ -29,6 +29,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/skills", get(list_skills).post(create_skill))
         .route("/api/skills/import", get(skill_candidates).post(import_skill))
         .route("/api/skills/{name}", get(get_skill).put(update_skill).delete(delete_skill))
+        .route("/api/skills/{name}/file", get(get_skill_file).put(put_skill_file))
         .route("/api/hub/mcp", post(crate::mcp::hub))
         .route("/api/hub/status", get(crate::mcp::hub_status))
         .route("/api/hub/clis", get(cli_links))
@@ -94,7 +95,7 @@ async fn usage(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Respon
 // ------------------------------------------------------------------- skills
 
 async fn list_skills(State(s): State<AppState>) -> Response {
-    respond(blocking(&s.manager, |m| m.skills()).await)
+    respond(blocking(&s.manager, |m| m.skills_detailed()).await)
 }
 
 #[derive(Deserialize)]
@@ -130,6 +131,8 @@ async fn get_skill(State(s): State<AppState>, Path(name): Path<String>) -> Respo
 
 #[derive(Deserialize)]
 struct SkillUpdate {
+    /// Nome novo: renomeia antes do resto.
+    rename: Option<String>,
     content: Option<String>,
     everywhere: Option<bool>,
     terminal: Option<bool>,
@@ -138,6 +141,10 @@ struct SkillUpdate {
 async fn update_skill(State(s): State<AppState>, Path(name): Path<String>, Json(body): Json<SkillUpdate>) -> Response {
     respond(
         blocking(&s.manager, move |m| {
+            let name = match body.rename.as_deref().map(str::trim).filter(|n| *n != name) {
+                Some(to) => m.rename_skill(&name, to)?.name,
+                None => name,
+            };
             let current = m.skill(&name)?;
             let flags = (body.everywhere.is_some() || body.terminal.is_some()).then(|| SkillFlags {
                 everywhere: body.everywhere.unwrap_or(current.everywhere),
@@ -156,18 +163,47 @@ async fn delete_skill(State(s): State<AppState>, Path(name): Path<String>) -> Re
     }
 }
 
+#[derive(Deserialize)]
+struct FilePath {
+    path: String,
+}
+
+async fn get_skill_file(State(s): State<AppState>, Path(name): Path<String>, Query(q): Query<FilePath>) -> Response {
+    match blocking(&s.manager, move |m| m.skill_file(&name, &q.path).map(|content| (q.path, content))).await {
+        Ok((path, content)) => Json(json!({ "path": path, "content": content })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct SkillFile {
+    path: String,
+    content: String,
+}
+
+async fn put_skill_file(State(s): State<AppState>, Path(name): Path<String>, Json(body): Json<SkillFile>) -> Response {
+    match blocking(&s.manager, move |m| m.save_skill_file(&name, &body.path, &body.content)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
 async fn skill_candidates(State(s): State<AppState>) -> Response {
-    respond(blocking(&s.manager, |m| Ok(m.skill_candidates())).await)
+    respond(blocking(&s.manager, |m| m.skill_candidates()).await)
 }
 
 #[derive(Deserialize)]
 struct ImportSkill {
     origin: String,
     name: String,
+    /// A pasta, quando o nome aparece em mais de uma pasta da mesma CLI.
+    path: Option<String>,
+    /// Nome na biblioteca, para importar sem trocar a que já existe.
+    target: Option<String>,
 }
 
 async fn import_skill(State(s): State<AppState>, Json(body): Json<ImportSkill>) -> Response {
-    match blocking(&s.manager, move |m| m.import_skill(&body.origin, &body.name)).await {
+    match blocking(&s.manager, move |m| m.import_skill(&body.origin, &body.name, body.path.as_deref(), body.target.as_deref())).await {
         Ok(skill) => (StatusCode::CREATED, Json(skill)).into_response(),
         Err(e) => manager_error(e),
     }
@@ -210,4 +246,53 @@ async fn link_cli(State(s): State<AppState>, Path(agent): Path<String>) -> Respo
 
 async fn unlink_cli(State(s): State<AppState>, Path(agent): Path<String>) -> Response {
     set_link(s, agent, false).await
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::Router;
+    use axum::http::{Method, Request, header};
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    use crate::{Config, TEST_TOKEN, router};
+
+    async fn call(app: &Router, method: Method, uri: &str, body: Option<Value>) -> (u16, Value) {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::HOST, "127.0.0.1:7317")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
+            .body(axum::body::Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        let status = resp.status().as_u16();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn skill_renomeia_e_le_e_grava_arquivos() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = av_core::Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        manager.set_skills_dir(dir.path().join("skills"));
+        let app = router(manager, &Config::for_tests());
+        let (status, _) = call(&app, Method::POST, "/api/skills", Some(json!({ "name": "revisar", "content": "---\ndescription: R.\n---\n" }))).await;
+        assert_eq!(status, 201);
+
+        let (status, _) = call(&app, Method::PUT, "/api/skills/revisar/file", Some(json!({ "path": "refs/guia.md", "content": "guia" }))).await;
+        assert_eq!(status, 204);
+        let (status, file) = call(&app, Method::GET, "/api/skills/revisar/file?path=refs/guia.md", None).await;
+        assert_eq!((status, file["content"].as_str()), (200, Some("guia")));
+        let (status, _) = call(&app, Method::GET, "/api/skills/revisar/file?path=../../fora", None).await;
+        assert_eq!(status, 400);
+
+        let (status, skill) = call(&app, Method::PUT, "/api/skills/revisar", Some(json!({ "rename": "revisar-pr", "terminal": true }))).await;
+        assert_eq!(status, 200, "{skill}");
+        assert_eq!((skill["name"].as_str(), skill["terminal"].as_bool()), (Some("revisar-pr"), Some(true)));
+        assert_eq!(skill["files"], json!(["refs/guia.md"]));
+        let (status, _) = call(&app, Method::GET, "/api/skills/revisar", None).await;
+        assert_eq!(status, 404);
+    }
 }

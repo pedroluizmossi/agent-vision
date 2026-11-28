@@ -32,9 +32,13 @@ import type {
   Credential,
   CredentialSource,
   CredentialTarget,
+  CandidateStatus,
   Skill,
   SkillCandidate,
   SkillFlags,
+  SkillPlace,
+  SkillSource,
+  Upstream,
   CommsConfidence,
   CommsContent,
   CommsTree,
@@ -154,9 +158,13 @@ export type {
   Credential,
   CredentialSource,
   CredentialTarget,
+  CandidateStatus,
   Skill,
   SkillCandidate,
   SkillFlags,
+  SkillPlace,
+  SkillSource,
+  Upstream,
   CommsConfidence,
   CommsContent,
   CommsTree,
@@ -974,12 +982,17 @@ export const api = {
   skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
   createSkill: (body: { name: string; content: string; everywhere: boolean; terminal: boolean }) =>
     request<Skill>("/skills", { method: "POST", body: JSON.stringify(body) }),
-  updateSkill: (name: string, body: { content?: string; everywhere?: boolean; terminal?: boolean }) =>
+  updateSkill: (name: string, body: { rename?: string; content?: string; everywhere?: boolean; terminal?: boolean }) =>
     request<Skill>(`/skills/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(body) }),
+  skillFile: (name: string, path: string) =>
+    request<{ path: string; content: string }>(`/skills/${encodeURIComponent(name)}/file?path=${encodeURIComponent(path)}`),
+  saveSkillFile: (name: string, path: string, content: string) =>
+    request<void>(`/skills/${encodeURIComponent(name)}/file`, { method: "PUT", body: JSON.stringify({ path, content }) }),
   deleteSkill: (name: string) => request<void>(`/skills/${encodeURIComponent(name)}`, { method: "DELETE" }),
   skillCandidates: () => request<SkillCandidate[]>("/skills/import"),
-  importSkill: (origin: string, name: string) =>
-    request<Skill>("/skills/import", { method: "POST", body: JSON.stringify({ origin, name }) }),
+  /** `path` escolhe a pasta quando o nome aparece em mais de uma; `target` importa com outro nome. */
+  importSkill: (origin: string, name: string, opts: { path?: string; target?: string } = {}) =>
+    request<Skill>("/skills/import", { method: "POST", body: JSON.stringify({ origin, name, ...opts }) }),
   cliLinks: () => request<CliLinks>("/hub/clis"),
   setCliLink: (agent: AgentKind, on: boolean) =>
     request<CliLinks>(`/hub/clis/${agent}`, { method: on ? "POST" : "DELETE" }),

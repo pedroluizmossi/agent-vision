@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type CliLinks, type Connection, type ConnectionCandidate, type Preset, type Skill } from "@/api";
+import { api, type CliLinks, type Connection, type ConnectionCandidate, type Preset, type Skill, type SkillCandidate } from "@/api";
 import { createAppRouter } from "@/router";
 
 const agent = createAgent();
@@ -153,26 +153,107 @@ test("conexão nova: testa, escolhe a ferramenta de leitura e salva com credenci
 });
 
 const revisar: Skill = { name: "revisar", description: "Revisa o diff.", everywhere: false, terminal: false };
+const fromClaude = { origin: "claude", place: "user" as const, path: "/home/u/.claude/skills/deploy", hash: "h1", imported_at: now };
+const candidate = (over: Partial<SkillCandidate>): SkillCandidate => ({
+  origin: "claude", place: "user", name: "deploy", description: "Faz o deploy.", path: "/home/u/.claude/skills/deploy", files: 0,
+  hash: "h1", status: "new", ...over,
+});
 
-test("skills: liga no terminal e importa das CLIs", async () => {
+test("skills: separadas por provider, liga no terminal e importa sem repetir", async () => {
   setupDaemon();
-  vi.spyOn(api, "skills").mockResolvedValue([revisar]);
+  vi.spyOn(api, "skills").mockResolvedValue([revisar, { ...revisar, name: "humanizer", source: { ...fromClaude, path: "/home/u/.claude/skills/humanizer" } }]);
   const update = vi.spyOn(api, "updateSkill").mockResolvedValue({ ...revisar, terminal: true });
   vi.spyOn(api, "skillCandidates").mockResolvedValue([
-    { origin: "claude", name: "deploy", description: "Faz o deploy.", path: "/home/u/.claude/skills/deploy", exists: false },
+    candidate({}),
+    candidate({ origin: "agents", path: "/home/u/.agents/skills/deploy" }),
+    candidate({
+      origin: "agents", name: "humanizer", path: "/home/u/.agents/skills/humanizer", hash: "h9", status: "same",
+      library_source: { ...fromClaude, path: "/home/u/.claude/skills/humanizer", hash: "h9" },
+    }),
   ]);
   const imported = vi.spyOn(api, "importSkill").mockResolvedValue({ name: "deploy", description: "Faz o deploy.", everywhere: false, terminal: false });
   const dialog = await openSection("Skills");
 
-  const card = await within(dialog).findByRole("listitem", { name: "revisar" });
+  // A lista é separada pela origem: a importada do Claude Code e a criada aqui ficam em grupos diferentes.
+  const claude = await within(dialog).findByRole("region", { name: /Claude Code/ });
+  expect(within(claude).getByRole("listitem", { name: "humanizer" })).toBeTruthy();
+  const local = within(dialog).getByRole("region", { name: /Criadas no agent-vision/ });
+  const card = within(local).getByRole("listitem", { name: "revisar" });
   fireEvent.click(within(card).getByRole("switch", { name: "revisar no terminal" }));
-  await waitFor(() => expect(update).toHaveBeenCalledWith("revisar", { content: undefined, everywhere: undefined, terminal: true }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith("revisar", { rename: undefined, content: undefined, everywhere: undefined, terminal: true }));
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Importar das CLIs" }));
   const importing = await screen.findByRole("dialog", { name: "Importar skills das CLIs" });
-  fireEvent.click(await within(importing).findByRole("checkbox", { name: "deploy (claude)" }));
+  const shared = await within(importing).findByRole("region", { name: /Pasta compartilhada/ });
+  // A que já veio de outro provider aparece marcada, e não dá para importar de novo.
+  expect(within(shared).getByText("Já importada de Claude Code, idêntica")).toBeTruthy();
+  expect(within(shared).getByRole("checkbox", { name: "humanizer (Pasta compartilhada (~/.agents))" }).getAttribute("aria-disabled")).toBe("true");
+  expect(within(shared).getByText("Também em: Claude Code (idêntica)")).toBeTruthy();
+
+  // A mesma skill em dois providers: escolher as duas é recusado.
+  fireEvent.click(within(importing).getByRole("checkbox", { name: "deploy (Claude Code)" }));
+  fireEvent.click(within(shared).getByRole("checkbox", { name: "deploy (Pasta compartilhada (~/.agents))" }));
+  expect(await within(importing).findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("mesmo nome: deploy"));
+  expect(within(importing).getByRole("button", { name: "Importar 2" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(within(shared).getByRole("checkbox", { name: "deploy (Pasta compartilhada (~/.agents))" }));
   fireEvent.click(within(importing).getByRole("button", { name: "Importar 1" }));
-  await waitFor(() => expect(imported).toHaveBeenCalledWith("claude", "deploy"));
+  await waitFor(() => expect(imported).toHaveBeenCalledWith("claude", "deploy", { path: "/home/u/.claude/skills/deploy", target: undefined }));
+});
+
+test("skill importada: atualiza da CLI, mostra onde é usada e confirma a exclusão", async () => {
+  setupDaemon();
+  const deploy: Skill = { ...revisar, name: "deploy", source: fromClaude, edited: true, upstream: "changed", presets: ["Revisor"], projects: ["site"] };
+  vi.spyOn(api, "skills").mockResolvedValue([deploy]);
+  const imported = vi.spyOn(api, "importSkill").mockResolvedValue(deploy);
+  const remove = vi.spyOn(api, "deleteSkill").mockResolvedValue();
+  const dialog = await openSection("Skills");
+
+  const card = await within(dialog).findByRole("listitem", { name: "deploy" });
+  expect(within(card).getByText("editada")).toBeTruthy();
+  expect(within(card).getByText("Presets: Revisor · Projetos: site")).toBeTruthy();
+  expect(within(card).getByText("Versão nova em Claude Code")).toBeTruthy();
+  // Editada na biblioteca: atualizar pede confirmação antes de trocar.
+  fireEvent.click(within(card).getByRole("button", { name: "Atualizar" }));
+  expect(imported).not.toHaveBeenCalled();
+  fireEvent.click(within(card).getByRole("button", { name: "Atualizar e perder suas edições" }));
+  await waitFor(() => expect(imported).toHaveBeenCalledWith("claude", "deploy", { path: fromClaude.path, target: "deploy" }));
+
+  fireEvent.click(within(card).getByRole("button", { name: "Apagar deploy" }));
+  expect(within(card).getByText("Apagar também a tira de: Revisor, site.")).toBeTruthy();
+  fireEvent.click(within(card).getByRole("button", { name: "Cancelar" }));
+  expect(within(card).queryByRole("button", { name: "Confirmar exclusão" })).toBeNull();
+  expect(remove).not.toHaveBeenCalled();
+});
+
+test("editor da skill: avisa do cabeçalho, renomeia e grava outro arquivo", async () => {
+  setupDaemon();
+  const skill: Skill = { ...revisar, files: ["refs/guia.md"] };
+  vi.spyOn(api, "skills").mockResolvedValue([skill]);
+  vi.spyOn(api, "skill").mockResolvedValue({ skill, content: "---\nname: outra\n---\ncorpo" });
+  vi.spyOn(api, "skillFile").mockResolvedValue({ path: "refs/guia.md", content: "guia" });
+  const saveFile = vi.spyOn(api, "saveSkillFile").mockResolvedValue();
+  const update = vi.spyOn(api, "updateSkill").mockResolvedValue({ ...skill, name: "revisar-pr" });
+  const dialog = await openSection("Skills");
+
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Editar revisar" }));
+  const editor = await screen.findByRole("dialog", { name: "Skill revisar" });
+  const warnings = await within(editor).findByRole("list", { name: "Avisos do cabeçalho" });
+  expect(within(warnings).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "Sem description: é por ela que o agent decide quando usar a skill.",
+    "O name do cabeçalho (outra) é diferente do nome da pasta (revisar); o agent-vision usa o da pasta.",
+  ]);
+
+  fireEvent.click(within(editor).getByRole("combobox", { name: "Arquivo" }));
+  fireEvent.click(await screen.findByRole("option", { name: "refs/guia.md" }));
+  const text = await within(editor).findByRole("textbox", { name: "refs/guia.md" });
+  await waitFor(() => expect((text as HTMLTextAreaElement).value).toBe("guia"));
+  fireEvent.input(text, { target: { value: "guia nova" } });
+  fireEvent.input(within(editor).getByRole("textbox", { name: "Nome" }), { target: { value: "revisar-pr" } });
+  fireEvent.click(within(editor).getByRole("button", { name: "Salvar" }));
+
+  await waitFor(() => expect(update).toHaveBeenCalledWith("revisar", { rename: "revisar-pr", content: undefined, everywhere: undefined, terminal: undefined }));
+  expect(saveFile).toHaveBeenCalledWith("revisar", "refs/guia.md", "guia nova");
+  expect(saveFile.mock.invocationCallOrder[0]).toBeLessThan(update.mock.invocationCallOrder[0]);
 });
 
 const reviewer: Preset = {

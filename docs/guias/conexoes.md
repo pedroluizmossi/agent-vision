@@ -104,6 +104,19 @@ Uma tarefa com skills recebe, sem prefixo:
 Só as skills da tarefa são alcançáveis, nos três agents e também em tarefa só leitura. No terminal, as
 skills também saem como **prompts** MCP (no Claude Code, comandos de barra).
 
+Em **Configurações → Skills**, a biblioteca aparece separada pelo provider de onde cada skill foi
+importada (Claude Code, Codex, Oh My Pi, pasta compartilhada `~/.agents`), com as criadas no agent-vision
+no fim. Cada cartão mostra:
+
+- **editada**, quando o conteúdo mudou na biblioteca depois da importação;
+- **Versão nova em ...**, quando a pasta de onde ela veio mudou: **Atualizar** copia de novo (e, se ela
+  foi editada, pede confirmação, porque a edição se perde);
+- os presets e projetos que usam a skill, que também aparecem ao apagar: apagar a tira deles.
+
+O editor muda o nome da skill (os presets e projetos que a citam passam a usar o nome novo), abre os outros
+arquivos de texto dela e avisa quando o cabeçalho do `SKILL.md` não tem `description:` ou traz um `name:`
+diferente do nome da pasta (vale o da pasta).
+
 Pela CLI: `av skills` lista e `av skills import` traz as das CLIs.
 
 ## Importar das CLIs
@@ -128,9 +141,31 @@ O que vira o quê:
 
 Sem argumentos, `av connections import` só lista; com nomes, ou `--all`, importa.
 
-As skills (**Configurações → Skills → Importar das CLIs**, ou `av skills import`) vêm de
-`~/.claude/skills` (de cada conta), `$CODEX_HOME/skills` e `~/.omp/agent/skills`. Importar copia a pasta
-para a biblioteca, sem links simbólicos, até 200 arquivos e 5 MiB.
+As skills (**Configurações → Skills → Importar das CLIs**, ou `av skills import`) vêm de:
+
+| Provider | Pastas |
+| --- | --- |
+| Claude Code | `~/.claude/skills` (de cada conta), as pastas `skills` dos plugins instalados (`plugins/installed_plugins.json`) e `.claude/skills` dos projetos cadastrados |
+| Codex | `$CODEX_HOME/skills` |
+| Oh My Pi | `~/.omp/agent/skills` |
+| Pasta compartilhada | `~/.agents/skills` (lida pelo Codex e pelo Oh My Pi) e `.agents/skills` dos projetos cadastrados |
+
+Importar copia a pasta para a biblioteca, sem links simbólicos, até 200 arquivos e 5 MiB, e guarda de onde
+ela veio. O diálogo separa as skills por provider e compara cada uma com a biblioteca pelo conteúdo (o
+mesmo hash para os mesmos arquivos):
+
+- **Já importada de ..., idêntica**: a biblioteca já tem essa skill, igual, vinda deste ou de outro
+  provider. Não dá para marcar.
+- **Versão nova**: a skill da biblioteca veio desta pasta, não foi editada, e a pasta mudou. Importar
+  atualiza.
+- **Na biblioteca com outro conteúdo**: o nome existe com outro conteúdo (de outro provider, criada ou
+  editada no agent-vision). Ao marcar, o diálogo propõe outro nome (`<nome>-<provider>`); mantenha o nome
+  para substituir a da biblioteca.
+- **Também em ...**: a mesma skill está em outra pasta, idêntica ou diferente. Marcar duas que iriam para
+  o mesmo nome é recusado.
+
+Pela CLI, `av skills import` lista com o mesmo estado; `--all` importa as novas e atualiza as que têm
+versão nova.
 
 ## Terminal
 
