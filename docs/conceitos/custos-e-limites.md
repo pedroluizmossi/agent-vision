@@ -1,0 +1,154 @@
+# Custos e limites
+
+Como o agent-vision calcula o custo de cada tarefa e de cada sessão local, de onde vêm os preços, como
+funciona a estimativa antes de delegar, e os limites que seguram o gasto e a quantidade de agents
+rodando: teto da tarefa, teto diário, teto da árvore, vagas por projeto e os limites dos planos por
+assinatura. As variáveis citadas estão em [Ambiente](../referencia/ambiente.md).
+
+## De onde vem o custo
+
+Cada CLI informa uma coisa diferente:
+
+| CLI | Tokens | Custo |
+| --- | ------ | ----- |
+| Claude Code | no `result` de cada turno (entrada, cache lido, cache gravado, saída) | informado no `result` (`total_cost_usd`) |
+| Oh My Pi | no fim de cada mensagem | informado por mensagem, sempre a **preço de lista** (ele calcula mesmo com login por assinatura) |
+| Codex | no `turn.completed` (entrada, entrada em cache, saída) | não informa: o daemon estima pelos tokens e pelo preço do modelo |
+
+## A regra de custo
+
+Há uma regra só, uma função pura em `crates/core/src/cost.rs` (`usage_cost`), usada pelas tarefas e
+pelas sessões locais. Ela decide:
+
+1. **O custo que a CLI informa vale** quando existe.
+2. Sem ele, o custo é **estimado** pelos tokens com o preço do modelo e marcado como estimado (aparece
+   como `~US$`). Sem preço conhecido, ou sem modelo, não há custo.
+3. **Num plano por assinatura** não há gasto por token: o valor vira **Equivalente em API** (quanto
+   custaria pela API), que não conta como gasto. O custo do Oh My Pi, por ser preço de lista, também
+   vira equivalente em API.
+
+O plano por assinatura é reconhecido assim: no Codex, a sessão grava o plano (`plus`, `pro`); no Claude
+Code, basta o daemon ter recebido limites de plano dessa CLI ([abaixo](#limites-do-plano)).
+
+### O cálculo pelos tokens
+
+O preço de um modelo é dado em dólares por milhão de tokens, com valores separados para entrada,
+saída, entrada lida do cache e entrada gravada no cache (sem os dois últimos, vale o da entrada):
+
+```text
+custo = ( entrada_nova × entrada
+        + cache_lido   × cache
+        + cache_gravado × cache_gravado
+        + saída        × saída ) / 1.000.000
+```
+
+A "entrada" que as CLIs informam inclui o cache; o daemon separa o que foi lido e gravado no cache e
+cobra o resto como entrada nova.
+
+### De onde vem o preço
+
+`Manager::model_price` procura, nesta ordem:
+
+1. a chave `model_prices` da tabela `settings` (preços por modelo definidos à mão; hoje não há tela nem
+   rota para editá-la);
+2. o catálogo de modelos do Oh My Pi, se ele estiver instalado (provedores `openai-codex` e `openai`
+   para o Codex, `anthropic` para o Claude Code);
+3. só para o Codex, a tabela embutida `OPENAI_PRICES` em `crates/core/src/catalog.rs`, com os preços
+   Standard da página de preços da OpenAI (entrada, entrada em cache e saída). Quem mexe no código
+   atualiza essa tabela junto com a página.
+
+O Oh My Pi não precisa de preço: ele grava o custo.
+
+### Gravado no fim do turno
+
+Nas tarefas, o custo é calculado no fim de cada turno (`Runner::finish_turn`) e **fica gravado** na
+tarefa:
+
+- `cost_usd`: o gasto, somando os turnos; `cost_estimated` diz se parte dele veio da estimativa;
+- `api_equivalent_usd`: o equivalente em API dos turnos por assinatura;
+- `usage_by_model`: tokens, custo informado e número de turnos por modelo.
+
+O modelo do turno é o que a CLI disse ter usado; no Codex, o escolhido no envio ou, no padrão, o da
+sessão. Como o valor fica gravado, mudar o preço de um modelo depois não muda o custo de tarefas
+antigas, e os tetos, a tela **Uso** e as tarefas mais caras somam o valor gravado.
+
+As **sessões locais** não guardam custo: ele é calculado na consulta, com o preço atual, pela mesma
+regra. Os subagentes também são indexados: os do Claude Code (`<sessão>/subagents/agent-*.jsonl`), os
+do Codex (rollouts com `thread_source: "subagent"`) e os do Oh My Pi (ferramenta `task` e workers do
+`vibe_spawn`, em `<sessão>/<nome>.jsonl`). O uso deles soma na sessão que os criou, sem contar como
+outra sessão nem aparecer na lista de sessões; os de tarefas do av ficam de fora, como a tarefa.
+
+### Consumo
+
+Para os tetos, o que conta é o **consumo**: gasto mais equivalente em API (`Task::consumed_usd`). Assim
+um teto continua limitando quem usa plano por assinatura.
+
+## Estimativa antes de delegar
+
+O **Delegar tarefa** mostra, abaixo do formulário, o custo e a duração típicos das tarefas parecidas
+(`GET /api/stats/estimate`, `crates/core/src/estimate.rs`):
+
+- entram as tarefas concluídas ou com falha dos últimos 90 dias, no máximo as 200 mais recentes, no
+  projeto escolhido;
+- o critério vai do mais específico ao mais amplo: mesmo preset, depois mesmo agent e modelo, depois
+  mesmo agent; fica com o primeiro que tiver pelo menos 3 tarefas;
+- mostra a mediana (p50) e o p90 do custo gravado (`cost_usd`) e da duração, e a taxa de sucesso;
+- com menos de 3 tarefas, o app não mostra nada.
+
+## Tetos de gasto
+
+| Teto | Onde se define | Vale para | O que faz |
+| ---- | -------------- | --------- | --------- |
+| Da tarefa | **Teto de custo (US$)** do preset | cada tarefa do preset, somando os turnos | O Claude Code (`--max-budget-usd`) e o Oh My Pi (`--max-cost`) recebem o que ainda resta; o Codex não tem opção equivalente. Atingido o teto, a tarefa não aceita mensagens novas. |
+| Diário global | `AV_MAX_DAILY_COST` | envios do usuário | Recusa novos envios quando as tarefas criadas nas últimas 24 h já consumiram o valor. |
+| Diário do projeto | **Teto de gasto diário (US$)** do projeto | envios do usuário dentro da pasta do projeto | O mesmo, contando só as tarefas do projeto (o mais específico que contém a pasta). |
+| Da árvore | `AV_MAX_TREE_COST` | delegação entre agents | Um agent não delega mais quando a árvore (a tarefa do usuário e todas as subtarefas) já consumiu o valor. |
+
+### Teto diário
+
+O teto diário olha uma janela móvel de 24 horas (não o dia do calendário), pela data de criação das
+tarefas, e soma o consumo delas. É conferido no envio, só para tarefas do usuário (sem pai): subtarefas
+seguem o teto da árvore. A mensagem de recusa diz o teto e quanto já foi consumido. O valor global
+aparece em **Sistema** e numa barra na tela **Uso**; o do projeto vai junto na exportação de
+configuração.
+
+## Limites de execução
+
+| Limite | Variável | Padrão | O que faz |
+| ------ | -------- | ------ | --------- |
+| Tarefas rodando por projeto | `AV_MAX_RUNNING` | sem limite | Tarefas do usuário rodando ao mesmo tempo em cada projeto (ou pasta fora de projetos); as outras esperam na fila por ordem de envio. Subtarefas não entram na fila. Ver [Ciclo da tarefa](ciclo-da-tarefa.md#esperas-antes-de-abrir-a-cli). |
+| Tempo máximo | **Tempo máximo** da tarefa | sem limite | Cada turno, entre 1 segundo e 24 horas; passado, a CLI é encerrada e a tarefa falha. |
+
+Os limites da delegação (níveis de subtarefa, `AV_MAX_DEPTH`, e subtarefas na fila ou rodando,
+`AV_MAX_SUBTASKS`) estão em [Orquestração](../guias/orquestracao.md#limites-por-árvore) e aparecem na
+aba **Sistema**.
+
+## Limites do plano
+
+Quem usa Claude Code ou Codex por assinatura tem janelas de uso (5 horas, semanal). O daemon guarda o
+último estado de cada agent e conta (chave `usage_limits` em `settings`), avisa os clientes pelo
+WebSocket (`limits_updated`) e expõe em `GET /api/limits`. Cada janela tem o uso em porcentagem (quando
+a CLI informa), a hora do reset e um estado: liberado, perto do limite ou atingido.
+
+As leituras vêm de três lugares (`crates/core/src/manager/limits.rs`):
+
+- **Claude Code, no stream:** a CLI manda `rate_limit_event` durante a tarefa. O evento não entra no log
+  da tarefa; vira o estado de limites da conta.
+- **Claude Code, pelo statusline:** o comando de statusline do Claude Code recebe os limites a cada
+  atualização, em qualquer conta, e pode gravá-los em `<AV_LIMITS_DIR>/claude_code/<conta>.json`. O
+  daemon lê esses arquivos a cada passada do indexador de sessões. Assim uma conta usada só no terminal
+  também tem limites, sem rede e sem token. Ver [Statusline](../guias/statusline.md).
+- **Codex:** não manda limites no stream. No fim de cada turno o daemon lê o fim da sessão da tarefa,
+  que traz limites, plano e modelo. O indexador também lê limites nas sessões locais.
+
+Uma leitura só substitui a guardada se for mais nova, e troca só as janelas que traz. Os limites
+aparecem na tela **Uso** (**Limites do plano**) e num aviso do **Delegar tarefa**, que olha a conta
+principal do agent.
+
+## Onde ver
+
+- **Uso** (`#/usage`, `av usage`): custo, tarefas, tokens e equivalente em API por dia, projeto, agent e
+  modelo; a parte estimada aparece separada. Ver os [guias do app](../guias/app/README.md).
+- Tela da tarefa e `av tree`: custo da tarefa e da árvore.
+- **Configurações → Notificações**: aviso quando o custo de uma tarefa passa de um valor
+  ([Configurações do app](../referencia/configuracoes-do-app.md)).

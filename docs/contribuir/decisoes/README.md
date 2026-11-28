@@ -1,0 +1,52 @@
+# Decisões de arquitetura
+
+Registro das decisões que moldam o código do agent-vision: o que foi decidido, por quê e o que isso
+obriga quem mexe no código a respeitar. Antes de propor algo que contrarie uma delas, leia o registro e
+escreva um novo que a substitua.
+
+## O que é um ADR aqui
+
+Um ADR (Architecture Decision Record) é uma página curta sobre **uma** decisão. Ele não descreve o
+código (isso fica no `//!` de cada módulo e nos [conceitos](../../conceitos/arquitetura.md)): explica o
+problema, a escolha e as consequências, para que ninguém desfaça a decisão sem saber o que ela protege.
+
+Os registros aqui foram escritos depois das decisões, a partir do código, do `AGENTS.md` e do histórico
+do git. A data é a do commit que introduziu a decisão, quando dá para achar.
+
+## Formato
+
+Arquivo `NNNN-titulo-curto.md`, numerado em sequência, com:
+
+```markdown
+# NNNN. Título
+
+- **Estado:** aceita | substituída por [NNNN](NNNN-....md)
+- **Data:** AAAA-MM-DD (commit `abc1234`)
+
+## Contexto
+O problema e as forças em jogo.
+
+## Decisão
+O que foi escolhido, numa ou duas frases afirmativas.
+
+## Consequências
+O que fica mais fácil, o que fica mais difícil e as regras que o código passa a seguir.
+```
+
+Uma decisão aceita não é editada para mudar de ideia: escreva um ADR novo e marque o antigo como
+substituído. Correções de texto e links podem ser feitas a qualquer momento.
+
+## Índice
+
+| Nº | Decisão | Data |
+| -- | ------- | ---- |
+| [0001](0001-daemon-dono-dos-processos.md) | O daemon é o dono dos processos | 2026-11-23 |
+| [0002](0002-sqlite-com-json-na-coluna-data.md) | SQLite com o objeto inteiro em JSON na coluna `data` | 2026-11-23 |
+| [0003](0003-tipos-typescript-gerados-com-ts-rs.md) | Tipos do TypeScript gerados dos tipos Rust com ts-rs | 2026-11-25 |
+| [0004](0004-libgit2-em-vez-do-binario-git.md) | libgit2 vendorizada em vez do binário `git` | 2026-11-24 |
+| [0005](0005-core-sem-rede.md) | O core não tem rede; integrações pelas CLIs `gh`/`az`, sem guardar tokens | 2026-11-24 |
+| [0006](0006-tarefa-copia-preset-no-envio.md) | A tarefa copia o preset e as instruções do projeto no envio | 2026-11-24 |
+| [0007](0007-orquestracao-por-mcp-e-nao-acp.md) | Orquestração entre agents pelo MCP do próprio daemon, não ACP | 2026-11-24 |
+| [0008](0008-sessoes-locais-somente-leitura.md) | Sessões locais das CLIs somente leitura | 2026-11-24 |
+| [0009](0009-websocket-so-atualiza-o-cache.md) | No app, o WebSocket só atualiza o cache do TanStack Query | 2026-11-24 |
+| [0010](0010-telas-secundarias-sob-demanda.md) | Telas secundárias carregadas sob demanda | 2026-11-24 |

@@ -1,0 +1,98 @@
+# Ferramentas MCP de orquestração
+
+<!-- Arquivo gerado: não edite à mão. -->
+
+> **Página gerada** a partir da tabela `TOOLS` de `crates/core/src/orchestration.rs` pelo teste `orchestration::tests::referencia_mcp_em_dia` do crate `av-core`. Para mudar um texto, mude a tabela e regenere com `cargo test -p av-core referencia_mcp`; o CI falha se o arquivo commitado ficar diferente.
+
+Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma tarefa as vê quando pode delegar (`Manager::can_delegate`): a autonomia não é `read-only`, o preset não fechou a lista de para quem delegar e a tarefa não está no último nível de subtarefas (`AV_MAX_DEPTH`, ver [variáveis de ambiente](ambiente.md)). Como usar e os limites: [orquestração](../guias/orquestracao.md).
+
+- Claude Code e Codex recebem as ferramentas pelo servidor MCP do daemon em `/mcp/{id da tarefa}`.
+- O Oh My Pi recebe as mesmas ferramentas por uma extensão, com o prefixo `av_` (`av_delegate`, `av_wait`...), que repassa cada chamada ao mesmo endpoint (variável `AV_MCP_URL`).
+- O mesmo servidor MCP também pode expor as ferramentas do code-index, quando o preset liga o acesso e a integração está configurada. Elas vêm do servidor do code-index e não são listadas aqui; veja [code-index](../guias/integracoes/code-index.md).
+
+Orientação que o servidor entrega à CLI junto com as ferramentas:
+
+> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent ou com paralelismo; cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
+
+## Ferramentas
+
+- [`list_agents`](#list_agents)
+- [`delegate`](#delegate)
+- [`wait`](#wait)
+- [`result`](#result)
+- [`send`](#send)
+- [`cancel`](#cancel)
+- [`merge`](#merge)
+- [`discard`](#discard)
+
+### `list_agents`
+
+Lista para quem dá para delegar: os presets (agents já configurados para um papel, com a descrição de quando usar) e os agents instalados, com modelos e níveis de esforço.
+
+Sem parâmetros.
+
+### `delegate`
+
+Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo. A subtarefa trabalha na mesma pasta que você, não recebe o seu contexto e nunca tem mais autonomia que a sua. As que podem escrever rodam numa worktree git própria (isolada) para não atrapalhar umas às outras: use `merge` para trazer o resultado.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `preset` | string | não | Nome de um preset de `list_agents`. Prefira um preset quando houver um para o papel: ele já traz agent, modelo, autonomia e instruções. |
+| `agent` | string | não | claude, codex ou omp. Obrigatório sem `preset`. |
+| `prompt` | string | sim | Instruções completas para a subtarefa. |
+| `role` | string | não | Função do agent, quando não há preset (revisor, implementador...). |
+| `model` | string | não | Modelo. Vazio usa o padrão da CLI. |
+| `effort` | string | não | Esforço de raciocínio (low, medium, high...). |
+| `autonomy` | string | não | read-only, edit ou full. Padrão: a do preset ou a sua. |
+| `isolated` | boolean | não | Rodar numa worktree própria. Padrão: sim quando a subtarefa pode escrever e a pasta é um repositório git. |
+
+### `wait`
+
+Espera subtarefas terminarem e devolve o estado de cada uma. Se o tempo acabar antes, devolve o estado do momento: chame de novo para continuar esperando.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `ids` | array de string | não | Subtarefas a esperar. Vazio: todas as suas. |
+| `timeout_seconds` | number | não | Tempo máximo de espera (padrão 120, máximo 300). |
+
+### `result`
+
+Resposta final de uma subtarefa e, se ela rodou isolada, o diff do que mudou.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | string | sim | Id da subtarefa (ou o começo dele). |
+
+### `send`
+
+Manda uma nova instrução para uma subtarefa parada, que continua a mesma conversa.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | string | sim | Id da subtarefa (ou o começo dele). |
+| `message` | string | sim | A instrução. |
+
+### `cancel`
+
+Cancela uma subtarefa em execução (e as que ela delegou).
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | string | sim | Id da subtarefa (ou o começo dele). |
+
+### `merge`
+
+Leva o trabalho de uma subtarefa isolada e parada para a sua pasta e encerra a worktree dela. Recusa se houver conflito com mudanças locais.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | string | sim | Id da subtarefa (ou o começo dele). |
+
+### `discard`
+
+Joga fora a worktree e a branch de uma subtarefa isolada e parada.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | string | sim | Id da subtarefa (ou o começo dele). |
+

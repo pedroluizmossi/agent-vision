@@ -1,0 +1,108 @@
+# Instalação
+
+O agent-vision é um orquestrador local de agents de IA: delega tarefas para as CLIs que você já usa
+(**Claude Code**, **Codex** e **Oh My Pi**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app
+desktop. Esta página lista o que precisa estar instalado e como compilar e instalar a CLI e o app.
+
+## Requisitos
+
+| O quê | Para quê |
+| ----- | -------- |
+| Rust (stable) | compilar o daemon, a CLI e o shell do app |
+| Node + pnpm | compilar o frontend do app |
+| `claude`, `codex` e/ou `omp` no `PATH`, com login feito | os agents que recebem as tarefas; basta uma das três |
+| `webkit2gtk-4.1` (só Linux) | o app desktop (Arch/Manjaro: `sudo pacman -S webkit2gtk-4.1`) |
+| `gh` logado (opcional) | integração com o GitHub |
+| `az` com a extensão `azure-devops`, logado (opcional) | integração com o Azure DevOps |
+
+Se uma CLI não estiver no `PATH`, aponte o binário com `AV_CLAUDE_BIN`, `AV_CODEX_BIN` ou `AV_OMP_BIN`
+(veja [Ambiente](../referencia/ambiente.md)). `av agents` mostra quais CLIs o daemon encontrou.
+
+As integrações estão em [GitHub](../guias/integracoes/github.md) e
+[Azure DevOps](../guias/integracoes/azure-devops.md).
+
+O daemon usa APIs de Unix: Linux e macOS funcionam, Windows não.
+
+## CLI `av`
+
+Da raiz do repositório:
+
+```sh
+cargo install --path crates/cli     # instala o binário `av` em ~/.cargo/bin
+```
+
+O binário `av` traz o daemon junto: `av daemon` sobe o servidor, e não há outro executável para
+instalar. Para só compilar, sem instalar:
+
+```sh
+cargo build --release -p av         # gera target/release/av
+```
+
+`cargo build` na raiz compila só `av-core`, `av-daemon` e `av` (`default-members` do `Cargo.toml`) e
+ignora o crate do app, que precisa do webkit2gtk.
+
+Próximo passo: [a primeira tarefa](primeira-tarefa.md). A lista de comandos está no
+[guia da CLI](../guias/cli.md).
+
+## App desktop
+
+O app é um shell Tauri em `app/src-tauri` com o frontend React em `app/`.
+
+Em desenvolvimento, com recarga do frontend:
+
+```sh
+cd app
+pnpm install
+pnpm tauri dev
+```
+
+Para gerar os instaladores:
+
+```sh
+cd app
+pnpm install
+pnpm tauri build                    # roda `pnpm build` antes e gera os pacotes
+```
+
+Para compilar só o binário do app pelo Cargo:
+
+```sh
+cargo build -p agent-vision-app
+```
+
+O app usa um daemon que já esteja rodando ou sobe um embutido, que termina quando o app fecha. A
+diferença está em [Daemon e app](daemon-e-app.md).
+
+## Binários prontos (GitHub Release)
+
+Cada tag `vX.Y.Z` gera um GitHub Release com:
+
+| Plataforma | App desktop | CLI `av` |
+| ---------- | ----------- | -------- |
+| Linux x86_64 (`x86_64-unknown-linux-gnu`) | `.deb`, `.rpm` e AppImage | `av-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
+| macOS arm64 (`aarch64-apple-darwin`) | `.app` e `.dmg` | `av-vX.Y.Z-aarch64-apple-darwin.tar.gz` |
+| macOS x86_64 (`x86_64-apple-darwin`) | `.app` e `.dmg` | `av-vX.Y.Z-x86_64-apple-darwin.tar.gz` |
+
+- O `.tar.gz` da CLI tem o binário `av` e o `README.md`, e vem com um `.tar.gz.sha256` ao lado para
+  conferir o download (`shasum -a 256 -c av-...tar.gz.sha256`).
+- Os pacotes de Linux são compilados no Ubuntu 22.04, com uma glibc mais antiga, para rodar em mais
+  distribuições.
+- O workflow não assina nem notariza o app de macOS.
+- Windows fica de fora.
+
+Como publicar uma versão: [Release](../contribuir/release.md).
+
+## Onde ficam os dados
+
+O daemon guarda tarefas, eventos, projetos e configurações num SQLite em
+`<pasta de dados>/agent-vision/agent-vision.db`:
+
+| Sistema | Caminho padrão |
+| ------- | -------------- |
+| Linux | `~/.local/share/agent-vision/agent-vision.db` (ou `$XDG_DATA_HOME/agent-vision/...`) |
+| macOS | `~/Library/Application Support/agent-vision/agent-vision.db` |
+
+`AV_DB` troca o caminho (veja [Ambiente](../referencia/ambiente.md)). Quando a CLI sobe o daemon
+sozinha, o log vai para `<pasta de dados>/agent-vision/daemon.log`, mesmo com `AV_DB` apontando para
+outro lugar. O que cada tabela guarda está em
+[Armazenamento](../conceitos/armazenamento.md).
