@@ -46,7 +46,14 @@ async fn scopes() -> Response {
 
 /// SHA-256 do token, em hexadecimal: o que o banco guarda.
 pub(crate) fn hash(token: &str) -> String {
-    format!("{:x}", sha2::Sha256::digest(token.as_bytes()))
+    use std::fmt::Write;
+    // Desde o sha2 0.11 o digest não formata com `{:x}`: cada byte vira dois dígitos.
+    let digest = sha2::Sha256::digest(token.as_bytes());
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest.iter() {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
 }
 
 /// Quando cada token foi marcado como usado pela última vez (só em memória).
