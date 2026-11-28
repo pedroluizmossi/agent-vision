@@ -61,6 +61,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `settings` | `key`, `data` | Configurações do daemon em JSON, uma por chave (ver abaixo). |
 | `session_files`, `session_usage`, `session_tools` | | O índice das sessões locais das CLIs ([abaixo](#índice-das-sessões-locais)). |
 | `comms_events` | `agent`, `session`, `seq`, `kind`, `key`, `aux`, `at`, `data` | O que cada sessão local viu da comunicação entre agents. |
+| `task_changes` | `seq`, `task_id`, `kind`, `from_status`, `to_status`, `at` | O feed durável de mudanças das tarefas ([abaixo](#feed-de-mudanças)). |
 | `task_notices` | `child`, `parent` | Subtarefas de que o pai pediu aviso quando terminarem ([Orquestração](../guias/orquestracao.md#aviso-em-vez-de-espera)). Apagar a tarefa apaga os pedidos dela. |
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 
@@ -74,6 +75,11 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `tasks_parent` | `$.parent_id` | subtarefas |
 | `tasks_cwd` | `$.cwd` | filtro por pasta ou projeto |
 | `tasks_source` | `$.source.id` | tarefas de uma issue ou work item |
+| `tasks_client_ref` | `$.client_ref`, **único**, só onde existe | envio idempotente: um `client_ref` só aparece numa tarefa |
+
+`meta` (o mapa de metadados de quem automatiza) não tem índice: o filtro por pares `chave = valor` usa
+`json_extract(data, '$.meta."<chave>"')`, com a chave conferida antes (só `[a-z0-9._-]`, com namespace) e o
+valor como parâmetro. As regras dos dois campos estão no [Ciclo da tarefa](ciclo-da-tarefa.md#campos-do-usuário).
 
 O filtro por pasta não usa `LIKE` (caminhos podem ter `%` e `_`): pede `cwd = pasta` ou `cwd` no
 intervalo [`pasta/`, `pasta0`), que é tudo o que começa com `pasta/` (`0` vem logo depois de `/`). Assim
@@ -94,6 +100,29 @@ Chaves conhecidas de `settings`:
 | `presets_seeded`, `comms_index_version` | Marcas internas: os presets de exemplo já foram criados uma vez; versão do extrator do índice de comunicação. |
 
 Nenhuma delas guarda token: as integrações usam o login das CLIs `gh` e `az` e do `code-index`.
+
+### Feed de mudanças
+
+`task_changes` guarda, em ordem, cada vez que uma tarefa nasce (`created`), muda de estado (`status`,
+com `from_status` e `to_status`) ou é apagada (`deleted`, com o último estado). É a fonte de eventos para
+quem automatiza: diferente do barramento do WebSocket, sobrevive a um cliente desconectado e a um
+reinício do daemon.
+
+- **Um ponto de gravação.** Toda gravação de tarefa passa por `upsert_task` (em `store.rs`), dentro de
+  uma transação: ela lê o estado anterior e grava a linha junto com a tarefa. `delete_task` grava o
+  `deleted` na mesma transação que apaga. Uma mudança que não troca o estado (anotação, custo, eventos)
+  não gera linha.
+- **Ordem.** `seq` é `AUTOINCREMENT` e só a conexão de escrita grava, então `seq` segue a ordem em que as
+  transações terminaram, sem buracos (fora os que a retenção abre no começo).
+- **Fim de turno.** Não tem linha própria: continuar uma tarefa parada sempre a leva por `queued` e
+  `running`, e a volta a `completed` aparece como mudança de estado. O número do turno está em `turns`.
+- **Leitura** por cursor (`Store::changes_after`, `Manager::changes`): as mudanças depois de `after`
+  (0 é o começo do que existe), o próximo cursor e `reset` quando o cursor ficou para trás do que a
+  retenção guardou ou não é deste banco. Com `reset`, o cliente relê as listas e segue pelo novo cursor.
+- **Retenção:** 7 dias e no máximo 100 000 linhas (`CHANGES_KEEP_DAYS`, `CHANGES_MAX_ROWS`). A poda roda
+  junto da limpeza de tarefas e em `Manager::trim_changes`, que não depende de `AV_PRUNE_DAYS`.
+
+Num banco de antes do feed, a tabela nasce vazia no `open`: o histórico começa a partir dali.
 
 ### Busca (FTS5)
 

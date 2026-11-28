@@ -73,6 +73,13 @@ Com **Isolar numa worktree**, a worktree é criada já no envio ([Worktrees](wor
 etiqueta automática acrescentam etiquetas só às tarefas do usuário (não às subtarefas); num reenvio, as
 etiquetas da tarefa original vão junto.
 
+Quem automatiza pode mandar no envio (`Manager::submit_with`) um `meta` inicial ([abaixo](#campos-do-usuário))
+e um `client_ref`: um texto de 1 a 128 bytes (`[A-Za-z0-9._:-]`) que torna o envio **idempotente**. Enviar de
+novo com um `client_ref` que já existe devolve a tarefa que o usou, sem criar outra, mesmo com vários
+envios ao mesmo tempo (a checagem e a gravação ficam sob a trava do `Manager`, e o índice único
+`tasks_client_ref` garante o mesmo no banco). O `client_ref` fica só na tarefa enviada: reenvio,
+repetição diária, revisão automática e subtarefas nascem sem ele.
+
 ## Esperas antes de abrir a CLI
 
 Depois de criada, a tarefa passa por quatro esperas, nesta ordem. Cada uma grava o motivo em `waiting`.
@@ -219,8 +226,18 @@ a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não
 
 ## Campos do usuário
 
-`pinned` (fixada), `notes` (anotações, que não vão para o agent) e `labels` (etiquetas) são do usuário e
-podem mudar enquanto a tarefa roda. Cada lado grava só o que é seu, numa transação:
+`pinned` (fixada), `notes` (anotações, que não vão para o agent), `labels` (etiquetas) e `meta` são do
+usuário e podem mudar enquanto a tarefa roda.
+
+`meta` é um mapa pequeno de textos para quem automatiza (um cliente da API, um plugin): até 20 chaves, cada
+chave com 1 a 64 bytes de `[a-z0-9._-]` e um ponto que separa o namespace do resto (`workflow.step`), cada
+valor com até 1024 bytes. `Manager::set_meta` grava (`Some`) e apaga (`None`) chaves; com um namespace
+(`Some("workflow")`) só mexe nas chaves `workflow.*`, e sem namespace (o usuário) mexe em todas. O reenvio
+copia o `meta`; subtarefas, revisão e repetição diária nascem sem. A lista filtra por pares `chave = valor`
+(todos precisam bater; `Manager::list_tasks_with_meta`).
+
+As mudanças de estado de toda tarefa também ficam no [feed de mudanças](armazenamento.md#feed-de-mudanças).
+ Cada lado grava só o que é seu, numa transação:
 
 - o usuário (`annotate`, promover um chat) lê a tarefa do banco, muda esses campos e grava
   (`Store::update_task`), então o estado e o custo nunca voltam para uma cópia antiga;
