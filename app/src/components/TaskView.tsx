@@ -83,6 +83,7 @@ import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { TaskTimeline } from "./TaskTimeline";
 import { CommsPanel } from "./CommsPanel";
+import { pluginOrigin } from "@/lib/task-origin";
 
 type TaskViewMode = "conversation" | "timeline" | "comms";
 const VIEW_MODES: readonly TaskViewMode[] = ["conversation", "timeline", "comms"];
@@ -116,6 +117,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const modelName = useModelName(task.agent, task.model);
   const running = !isTerminal(task.status);
   const worktree = task.worktree ?? null;
+  const plugin = pluginOrigin(task.meta);
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
   const chatErrorKey = taskChatErrorKey(chat.error);
@@ -356,6 +358,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           <div className="flex flex-col gap-5 px-4 py-4">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               <Meta label={t("task.directory")} value={task.cwd} mono wide />
+              {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}
               {task.source && (
                 <div className="col-span-2 min-w-0">
                   <dt className="text-muted-fg text-xs">{sourceItemLabel(t, task.source.provider)}</dt>

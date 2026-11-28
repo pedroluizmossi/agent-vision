@@ -145,6 +145,15 @@ test("os detalhes da tarefa recolhem e a escolha vale para as próximas", async 
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Mostrar detalhes" }));
 });
 
+test("a tarefa criada por um plugin mostra a origem nos detalhes", async () => {
+  vi.spyOn(api, "task").mockResolvedValue({ ...task, meta: { "workflow.by": "plugin", "workflow.etapa": "2" } });
+  renderApp(`/tasks/${task.id}`);
+  await screen.findByRole("heading", { name: "faça algo" });
+  const details = screen.getByRole("complementary", { name: "Detalhes" });
+  expect(within(details).getByText("Criada por")).toBeTruthy();
+  expect(within(details).getByText("Plugin workflow")).toBeTruthy();
+});
+
 test("personalizar a visão geral esconde, move pelo teclado e restaura os blocos", async () => {
   renderApp();
   await screen.findByRole("heading", { name: "Visão geral" });
