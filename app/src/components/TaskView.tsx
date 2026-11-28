@@ -55,6 +55,7 @@ import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
+import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
 import { modelBrand, type Brand } from "@/lib/brands";
@@ -273,7 +274,11 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         open={filesOpen}
         main={<EditorSplit files={files}>
           <ScrollArea stickToEnd aria-label={t(`task.view.${view}`)} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
-            <ScrollAreaViewport className="h-full overscroll-y-contain">
+            {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
+            <ScrollAreaViewport
+              className="h-full overscroll-y-contain"
+              {...pointerFocusProps}
+            >
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="sr-only">{t(`task.view.${view}`)}</h2>

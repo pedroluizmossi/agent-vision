@@ -648,6 +648,13 @@
   align-items: stretch;
 }
 
+/* Viewport de área de rolagem (ui-sdk): o anel de foco do web.css é só do teclado. Um clique marca o
+   viewport com data-av-pointer (ChatView e TaskView, no pointerdown); a marca sai na próxima tecla ou
+   quando o foco sai, e enquanto existir o anel não aparece. */
+[data-slot="scroll-area-viewport"][data-av-pointer]:focus-visible {
+  outline: none;
+}
+
 pre {
   font-size: var(--av-code-font-size);
 }

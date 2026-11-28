@@ -12,6 +12,7 @@ import {
 } from "@ui-sdk/react/scroll-area";
 import { isTerminal, type Task } from "@/api";
 import { cx } from "@/lib/cx";
+import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useCancelTask, useTaskEvents } from "@/lib/daemon";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
@@ -69,7 +70,11 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
         </div>
       </div>
       <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
-        <ScrollAreaViewport className="h-full overscroll-y-contain">
+        {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
+        <ScrollAreaViewport
+          className="h-full overscroll-y-contain"
+          {...pointerFocusProps}
+        >
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
             <Transcript messages={chat.messages} running={running} showTechnical={false} taskId={task.id} />
           </ScrollAreaContent>
