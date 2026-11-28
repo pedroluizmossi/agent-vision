@@ -125,12 +125,22 @@ não pode ser quebrado.
   (`Manager::task_token_matches`; o mestre é recusado ali). O token nasce em `orchestration_for` a cada
   turno, só em memória, e some no fim do turno e no desligamento; chega à CLI por `AV_MCP_TOKEN`, nunca
   no argv (`${AV_MCP_TOKEN}` no cabeçalho do `--mcp-config` do Claude, `bearer_token_env_var` no Codex,
-  a extensão lê a variável no Oh My Pi). Cada tarefa vê as ferramentas de orquestração se
-  `Manager::can_delegate` e as do code-index se `Manager::uses_code_index` (preset com `code_index`,
-  menos Oh My Pi); a checagem vale também no `tools/call`. `serve` liga a orquestração com
+  a extensão lê a variável no Oh My Pi). As ferramentas vêm das fontes da tarefa (`tool_sources.rs`): as de
+  orquestração se `Manager::can_delegate`, as do code-index se `Manager::uses_code_index` (preset com
+  `code_index`, menos Oh My Pi) e as dos servidores MCP HTTP do preset se `Manager::uses_mcp_servers`
+  (`TaskSpec.mcp_servers`, menos Oh My Pi); o `tools/call` só atende nome do catálogo da tarefa. `serve` liga a orquestração com
   `Manager::enable_orchestration`, e `adapters.rs` injeta o endpoint em cada CLI
   (`Turn.orchestration`): `--mcp-config` no Claude, `-c mcp_servers.agent_vision.*` no Codex e
   `--extension` + `AV_MCP_URL` no Oh My Pi, que não aceita servidor MCP por execução.
+- `tool_sources.rs`: trait `ToolSource` (`id`, `prefix`, `trusted`, `catalog`, `call`) com as fontes
+  `Orchestration` (tabela `TOOLS`, sem prefixo, a única confiável), `CodeIndexSource` (sem prefixo) e
+  `HttpServer` (servidor do preset, `<nome>__<ferramenta>`), e o `Toolbox`, que junta as fontes da tarefa,
+  trata o que vem de fora como não confiável (nome, tamanho de descrição, schema e resultado, colisão: perde
+  quem vem depois) e roteia o `tools/call`. Fonte nova (ferramentas de plugin) é mais uma implementação,
+  posta na lista em `mcp::sources`. `CatalogCache` guarda catálogo e sessão por servidor (5 min; falha, 30 s).
+- `mcp_client.rs`: cliente MCP Streamable HTTP genérico (JSON e SSE, `Mcp-Session-Id`, token de uma
+  variável de ambiente lido a cada pedido, tempo e tamanho limitados, redirecionamento só no mesmo host,
+  sem proxy em loopback), usado pelos servidores dos presets e pelo code-index.
 - `editor.rs`: "Abrir no editor" (`AV_EDITOR` em `Config.editor`); só abre pastas de tarefas e projetos
   que o daemon conhece, nunca um caminho vindo do cliente.
 - `webhook.rs`: webhook de fim de tarefa. `serve` chama `webhook::spawn`, que segue o feed de mudanças
@@ -142,8 +152,8 @@ não pode ser quebrado.
   `code-index login` (env ou `credentials.toml`), sem guardar token; configuração na tabela `settings`
   (chave `code_index`). `GET /api/projects/{id}/code-index` junta cartão, arquivos centrais, docs,
   dependências e vulnerabilidades (cache de 5 min; projeto local dos dependentes e distância do HEAD
-  calculados a cada pedido), e o `CodeIndex` repassa as ferramentas do MCP do code-index para o
-  `mcp.rs`. O conteúdo do índice não é confiável: só campos conhecidos, com tamanho limitado.
+  calculados a cada pedido), e o `CodeIndex` repassa as ferramentas do MCP do code-index (pelo
+  `mcp_client.rs`) para o `mcp.rs`. O conteúdo do índice não é confiável: só campos conhecidos, com tamanho limitado.
 - `plugins/` + `routes/plugins.rs`: plugins (decisão 0011, fase D1: **só lê manifestos e guarda estado; nada
   executa um plugin**). `manifest.rs` lê o `plugin.toml` como conteúdo não confiável (`deny_unknown_fields`,
   tetos, `command` resolvido dentro da pasta, escopos conferidos por uma função recebida, esquema de

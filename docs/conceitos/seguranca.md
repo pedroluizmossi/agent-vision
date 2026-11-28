@@ -25,7 +25,8 @@ conteúdo que o daemon lê mas não controla.
 - **Sites abertos no navegador**: uma página qualquer pode tentar mandar requisições para
   `127.0.0.1` (CSRF) ou apontar um domínio dela para `127.0.0.1` (DNS rebinding).
 - **Conteúdo não confiável**: arquivos dos projetos (que agents e terceiros editam), a configuração
-  dos repositórios git, a resposta do servidor do code-index e caminhos vindos do cliente.
+  dos repositórios git, a resposta do servidor do code-index e dos servidores MCP dos presets, e caminhos
+  vindos do cliente.
 
 O usuário local e os agents que ele mesmo delegou são confiáveis dentro da autonomia escolhida (ver
 [Autonomia](../referencia/autonomia.md)); o agent-vision não é uma sandbox contra eles.
@@ -137,6 +138,13 @@ continuam confiáveis dentro da autonomia escolhida.
   editam essas pastas.
 - **code-index**: a resposta do índice não é confiável. O daemon só aceita campos conhecidos, com
   tamanho limitado.
+- **Ferramentas MCP de fora** (code-index e servidores MCP dos presets, `crates/daemon/src/tool_sources.rs`):
+  descrição, instruções e resultado vão para um agent e não são confiáveis. Só passam `name`, `title`,
+  `description` e `inputSchema`; o nome final só `[A-Za-z0-9_-]{1,64}`; descrição até 4.000 caracteres,
+  instruções até 8.000 (marcadas como texto do servidor), `inputSchema` até 32 KiB (acima, a ferramenta
+  sai), até 64 ferramentas por servidor. Nome que colide com o de outra fonte perde (a orquestração vem
+  primeiro). O `tools/call` só atende nome do catálogo daquela tarefa, e o resultado passa de 512 KiB vira
+  erro de ferramenta. Cada resposta HTTP tem teto de 4 MiB, inclusive no SSE.
 - **URL de saúde dos serviços**: só host local, conferido de novo antes de cada consulta, sem
   redirecionamento nem proxy.
 - **Links no app desktop**: o comando `open_url` (`app/src-tauri/src/links.rs`) só abre `https://` e,
@@ -144,12 +152,18 @@ continuam confiáveis dentro da autonomia escolhida.
 
 ### Saídas de rede
 
-O `av-core` não faz rede. O daemon faz requisições HTTP em só três lugares:
+O `av-core` não faz rede. O daemon faz requisições HTTP em só quatro lugares:
 
 - **Webhook** (`crates/daemon/src/webhook.rs`): o POST de fim de tarefa, para a URL que o usuário
   configurou ([Webhook](../guias/integracoes/webhook.md)).
 - **code-index** (`crates/daemon/src/code_index.rs`): o servidor configurado, com o login do
   `code-index login`, que o daemon lê e não guarda.
+- **Servidores MCP dos presets** (`crates/daemon/src/mcp_client.rs`): só quando uma tarefa do preset abre
+  o MCP do daemon. URL `https://`, ou `http://` só em loopback (o token não trafega sem TLS fora da
+  máquina); redirecionamento só para o mesmo esquema, host e porta; servidor em loopback não passa pelo
+  proxy do ambiente. O token sai de uma variável de ambiente do daemon, lida a cada pedido. Uma tarefa
+  enviada sem preset não escolhe variável: senão, quem pode criar tarefas mandaria qualquer variável do
+  daemon para um servidor dele.
 - **Saúde dos serviços** (`crates/daemon/src/service.rs`): só host local, como descrito acima.
 
 GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o login; o daemon roda essas CLIs e
@@ -164,7 +178,7 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
   mestre (arquivo `0600`, acima). GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
   login. O token do code-index vem do ambiente ou do arquivo do `code-index login`, nunca é salvo no
   banco, não sai nas respostas da API e não chega à CLI do agent: o daemon repassa as chamadas MCP com
-  o token.
+  o token. Os servidores MCP dos presets guardam só o **nome** da variável de ambiente com o token.
 
 ### Sandbox dos plugins
 
