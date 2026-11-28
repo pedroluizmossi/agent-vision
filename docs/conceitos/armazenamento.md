@@ -42,7 +42,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | Tabela | Colunas | O que guarda |
 | ------ | ------- | ------------ |
 | `tasks` | `id`, `status`, `created_at`, `data` | As tarefas (`Task` em JSON). Lista paginada por cursor (`before` = id da última tarefa da página). |
-| `events` | `task_id`, `seq`, `data` | O log de eventos de cada tarefa (`TaskEvent` em JSON), **só de inserção**, lido de forma incremental (`events?after=<seq>`). |
+| `events` | `task_id`, `seq`, `data` | O log de eventos de cada tarefa (`TaskEvent` em JSON), **só de inserção**. A rota aceita leitura incremental (`events?after=<seq>`), que o app usa no `resync`. |
 | `projects` | `id`, `path` (único), `data` | As pastas que você cadastrou como projetos. |
 | `presets` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os presets de agent. |
 | `templates` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os modelos de tarefa. |

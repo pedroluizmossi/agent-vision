@@ -7,6 +7,9 @@ assinatura. As variáveis citadas estão em [Ambiente](../referencia/ambiente.md
 
 ## De onde vem o custo
 
+> Do arquivo da sessão até a tela Uso, com links para o código: [diagrama de uso e custo](../diagramas/uso-e-custo.html)
+> (abra no navegador a partir de um clone).
+
 Cada CLI informa uma coisa diferente:
 
 | CLI | Tokens | Custo |

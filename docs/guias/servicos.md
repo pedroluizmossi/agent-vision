@@ -31,6 +31,9 @@ Uma configuração é `{name, command, cwd, env, env_file?, health_url?, prepare
 
 ### Estados
 
+> Versão interativa, com links para o código: [ciclo de um serviço](../diagramas/ciclo-de-um-servico.html)
+> (abra no navegador a partir de um clone).
+
 ```mermaid
 stateDiagram-v2
     [*] --> stopped
@@ -50,11 +53,13 @@ stateDiagram-v2
     running --> stopping: parar
     ready --> stopping: parar
     stopping --> stopped
+    exited --> preparing: start com preparação
+    exited --> starting: start
 ```
 
 | Estado      | Significado                                                                         |
 | ----------- | ----------------------------------------------------------------------------------- |
-| `stopped`   | nunca rodou neste daemon, ou o usuário parou                                        |
+| `stopped`   | nunca rodou neste daemon, ou o usuário parou (guarda o `exit_code` dessa execução)  |
 | `preparing` | rodando a preparação                                                                |
 | `starting`  | vira `running` quando o processo segue vivo 1 s depois do fim da preparação (ou do start) |
 | `running`   | processo vivo                                                                       |

@@ -77,7 +77,7 @@ inválido responde 400.
 | GET | `/api/tasks/{id}/tree` | A tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`). |
 | GET | `/api/tasks/{id}/events?after=&tail=` | Eventos normalizados (ver [`EventKind`](websocket.md#task_event)); `after` traz só os depois deste `seq`; `tail=N` traz só os últimos N (até 1000). |
 | GET | `/api/tasks/{id}/export?tools=&thinking=` | A conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não). |
-| POST | `/api/tasks/{id}/messages` | Continua a conversa `{text}` (409 se rodando). |
+| POST | `/api/tasks/{id}/messages` | Continua a conversa `{text}`: 202 com a tarefa, de volta na fila; 409 se ela ainda não terminou (rodando ou na fila). |
 | POST | `/api/tasks/{id}/cancel` | Cancela a tarefa e as subtarefas (`SIGTERM` no grupo, `SIGKILL` após 5 s). |
 | POST | `/api/tasks/{id}/start-now` | Tarefa na fila começa já, sem esperar horário, tarefa anterior, pausa ou vaga (204). |
 | POST | `/api/tasks/{id}/retry` | Reenvia como nova tarefa. |
@@ -240,7 +240,7 @@ valor responde 400.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source}]`. `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. Com `source=sessions`, `tasks` conta sessões. |
-| GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). |
+| GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
 | GET | `/api/stats/hours?days=&tz_offset=&source=` | Atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela. |
 | GET | `/api/stats/top-tasks?days=&tz_offset=&limit=` | As tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50. |
 | GET | `/api/stats/presets?days=30` | `[{preset_id, tasks, failed, cost_usd}]` das tarefas enviadas com cada preset (aparece na lista de presets). |
