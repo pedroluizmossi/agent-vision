@@ -243,7 +243,7 @@ test("a aba Integrações grava na hora o filtro e o intervalo de repositórios"
   expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: false, repoStatusRefreshMinutes: 15 });
 });
 
-test("autonomia total legada não vira padrão e restaurar volta só a linha ou a seção", async () => {
+test("autonomia total como padrão mostra o aviso e restaurar volta só a linha ou a seção", async () => {
   setupDaemon();
   localStorage.setItem("av.agent", '"codex"');
   localStorage.setItem("av.cwd", '"/projeto"');
@@ -255,13 +255,18 @@ test("autonomia total legada não vira padrão e restaurar volta só a linha ou 
   expect(dialog.getByRole("tab", { name: "General" }).getAttribute("aria-selected")).toBe("true");
   fireEvent.click(dialog.getByRole("tab", { name: "Tasks" }));
   expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
-  expect(dialog.queryByRole("radio", { name: "Full" })).toBeNull();
+  // A chave antiga (`av.autonomy`) não vale com as preferências salvas; Total é escolha com aviso.
+  expect(dialog.getByRole("radio", { name: "Read only" }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.queryByText("No sandbox or approvals. Use with caution.")).toBeNull();
+  fireEvent.click(dialog.getByRole("radio", { name: "Full" }));
+  expect(await dialog.findByText("No sandbox or approvals. Use with caution.")).toBeTruthy();
+  expect(loadUserSettings().autonomy).toBe("full");
   expect(dialog.queryByRole("textbox", { name: "Default directory" })).toBeNull();
   // Só a linha alterada mostra o restaurar.
   expect(dialog.queryByRole("button", { name: "Restore default: Warn about repeated requests in Delegate" })).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Restore default: Default agent" }));
   expect(dialog.getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked")).toBe("true");
-  expect(loadUserSettings()).toMatchObject({ agent: "claude_code", autonomy: "read_only", taskTimeout: "60" });
+  expect(loadUserSettings()).toMatchObject({ agent: "claude_code", autonomy: "full", taskTimeout: "60" });
   // A seção volta inteira, e as outras seções ficam como estavam.
   fireEvent.click(dialog.getByRole("button", { name: "Restore section defaults" }));
   expect(dialog.getByRole("radio", { name: "Can edit" }).getAttribute("aria-checked")).toBe("true");

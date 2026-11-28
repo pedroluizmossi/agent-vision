@@ -1,15 +1,22 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ListPlusIcon, RotateCcwIcon, SendIcon, XIcon } from "lucide-react";
+import { ListPlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { api, isTerminal, type Attachment, type Task } from "@/api";
 import { useProjects, useUnqueueMessage } from "@/lib/daemon";
 import { projectOf } from "@/lib/usage";
 import { changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
-import { cx } from "@/lib/cx";
-import { AttachButton, AttachmentStrip, MESSAGE_FIELD, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import {
+  AttachButton,
+  MESSAGE_FIELD,
+  MessageBox,
+  SendButton,
+  TurnOptionsButton,
+  useAttachmentDraft,
+  useFileMention,
+  useHistoryKeys,
+} from "./ComposerParts";
 
 /**
  * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
@@ -94,7 +101,7 @@ export function Composer({
 
   return (
     <form
-      className="border-line min-h-0 overflow-y-auto overscroll-y-contain border-t px-4 py-3 md:px-8"
+      className="min-h-0 overflow-y-auto overscroll-y-contain px-4 pt-2 pb-3 md:px-8"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -115,43 +122,48 @@ export function Composer({
             </Button>
           </div>
         )}
-        <AttachmentStrip draft={draft} />
-        <div className="flex items-end gap-2">
-          <Field className="flex-1" invalid={shownError != null}>
-            <FieldLabel className="sr-only">{t("task.composer.label")}</FieldLabel>
-            <Textarea
-              ref={mention.ref}
-              autoResize
-              submitShortcut="enter"
-              value={text}
-              onValueChange={(value) => {
-                mention.detect(value);
-                keys.onChange(value);
-              }}
-              onBlur={mention.onBlur}
-              onKeyDown={keys.onKeyDown}
-              onPaste={draft.onPaste}
-              disabled={blocked}
-              placeholder={placeholder}
-              className={cx("max-h-48 min-h-10 w-full", MESSAGE_FIELD)}
-            />
-            {shownError && <FieldError match>{shownError}</FieldError>}
-          </Field>
-          {!blocked && mention.picker}
-          <AttachButton draft={draft} />
-          {!running && !blocked && (
-            <TurnOptionsButton agent={task.agent} base={task} options={options} setOptions={setOptions} />
-          )}
-          <Button
-            type="submit"
-            disabled={!canSubmit}
-            aria-label={t(running ? "task.composer.queue" : "task.composer.send")}
-            title={t(running ? "task.composer.queue" : "task.composer.send")}
-            data-agent-confirm={t("task.composer.sendConfirm")}
-          >
-            {running ? <ListPlusIcon aria-hidden /> : <SendIcon aria-hidden />}
-          </Button>
-        </div>
+        <MessageBox
+          draft={draft}
+          label={t("task.composer.label")}
+          error={shownError}
+          start={
+            <>
+              <AttachButton draft={draft} />
+              {!blocked && mention.picker}
+            </>
+          }
+          end={
+            <>
+              {!running && !blocked && (
+                <TurnOptionsButton agent={task.agent} base={task} options={options} setOptions={setOptions} />
+              )}
+              <SendButton
+                disabled={!canSubmit}
+                label={t(running ? "task.composer.queue" : "task.composer.send")}
+                title={t(running ? "task.composer.queue" : "task.composer.sendHint")}
+                confirm={t("task.composer.sendConfirm")}
+                icon={running ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
+              />
+            </>
+          }
+        >
+          <Textarea
+            ref={mention.ref}
+            autoResize
+            submitShortcut="enter"
+            value={text}
+            onValueChange={(value) => {
+              mention.detect(value);
+              keys.onChange(value);
+            }}
+            onBlur={mention.onBlur}
+            onKeyDown={keys.onKeyDown}
+            onPaste={draft.onPaste}
+            disabled={blocked}
+            placeholder={placeholder}
+            className={MESSAGE_FIELD}
+          />
+        </MessageBox>
       </div>
     </form>
   );

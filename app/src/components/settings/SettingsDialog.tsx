@@ -16,6 +16,7 @@ import {
   ServerIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
+  TriangleAlertIcon,
   UsersIcon,
   WrenchIcon,
   XIcon,
@@ -358,7 +359,9 @@ function SettingControl({ def, settings, update, label, description, disabled }:
       const patch = typeof value === "string" ? def.set(value) : null;
       if (patch) update(patch);
     };
+    const warning = def.warning?.(settings);
     return (
+      <>
       <InlineField label={label} description={description} disabled={disabled}>
         {choiceControl(def, options.length) === "segmented" ? (
           <SegmentedControl value={def.get(settings)} onValueChange={apply}>
@@ -378,6 +381,13 @@ function SettingControl({ def, settings, update, label, description, disabled }:
           </Select>
         )}
       </InlineField>
+      {warning && (
+        <p role="note" className="text-cancelled flex items-center gap-1.5 text-xs">
+          <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+          {t(warning)}
+        </p>
+      )}
+      </>
     );
   }
   if (def.kind === "custom") {

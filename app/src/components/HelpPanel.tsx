@@ -3,10 +3,9 @@ import { useTranslation } from "react-i18next";
 import { useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { BotMessageSquareIcon, PlusIcon, SendIcon, SettingsIcon, XIcon } from "lucide-react";
+import { BotMessageSquareIcon, PlusIcon, SettingsIcon, XIcon } from "lucide-react";
 import { api, type Project } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { runCommand } from "@/lib/commands";
@@ -14,7 +13,7 @@ import { keys as queryKeys, useChats, useProjects, useSubmitTask, useTask } from
 import { changedOptions, type TurnOptions } from "@/lib/task-chat";
 import { projectOf } from "@/lib/usage";
 import { ChatView } from "./ChatView";
-import { AttachButton, AttachmentStrip, MESSAGE_FIELD, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -243,9 +242,30 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
         ))}
       </ul>
       <div className="mt-auto flex flex-col gap-2">
-        <AttachmentStrip draft={draft} />
-        <Field invalid={(error ?? draft.error) != null}>
-          <FieldLabel className="sr-only">{t("help.question")}</FieldLabel>
+        <MessageBox
+          draft={draft}
+          label={t("help.question")}
+          error={error ?? draft.error}
+          start={
+            <>
+              <AttachButton draft={draft} />
+              {mention.picker}
+            </>
+          }
+          end={
+            <>
+              <TurnOptionsButton
+                agent={assistant?.preset.agent ?? null}
+                base={assistant?.preset ?? { autonomy: "read_only", model: null, effort: null }}
+                options={options}
+                setOptions={setOptions}
+                showAutonomy={false}
+                onOpen={() => setWantAssistant(true)}
+              />
+              <SendButton disabled={!canSend} label={submit.isPending ? t("help.sending") : t("help.send")} />
+            </>
+          }
+        >
           <Textarea
             autoResize
             submitShortcut="enter"
@@ -259,38 +279,22 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
             onKeyDown={historyKeys.onKeyDown}
             onPaste={draft.onPaste}
             placeholder={t("help.placeholder")}
-            className={`max-h-40 min-h-16 w-full ${MESSAGE_FIELD}`}
+            className={MESSAGE_FIELD}
           />
-          {(error ?? draft.error) && <FieldError match>{error ?? draft.error}</FieldError>}
-        </Field>
-        <div className="flex items-center gap-2">
-          <Select
-            value={choice}
-            onValueChange={(value) => typeof value === "string" && setStored(value)}
-            items={[{ value: NONE, label: t("help.noProject") }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
-          >
-            <SelectTrigger aria-label={t("help.context")} title={t("help.contextHint")} className="h-8 min-w-0 flex-1 justify-between text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE}>{t("help.noProject")}</SelectItem>
-              {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          {mention.picker}
-          <AttachButton draft={draft} className="h-8" />
-          <TurnOptionsButton
-            agent={assistant?.preset.agent ?? null}
-            base={assistant?.preset ?? { autonomy: "read_only", model: null, effort: null }}
-            options={options}
-            setOptions={setOptions}
-            showAutonomy={false}
-            onOpen={() => setWantAssistant(true)}
-          />
-          <Button type="submit" disabled={!canSend} className="bg-primary text-primary-fg border-primary h-8">
-            <SendIcon aria-hidden /> {submit.isPending ? t("help.sending") : t("help.send")}
-          </Button>
-        </div>
+        </MessageBox>
+        <Select
+          value={choice}
+          onValueChange={(value) => typeof value === "string" && setStored(value)}
+          items={[{ value: NONE, label: t("help.noProject") }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+        >
+          <SelectTrigger aria-label={t("help.context")} title={t("help.contextHint")} className="h-8 min-w-0 justify-between text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE}>{t("help.noProject")}</SelectItem>
+            {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
       </div>
     </form>
   );

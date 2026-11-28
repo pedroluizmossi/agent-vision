@@ -63,7 +63,8 @@ export type CodeFontSize = (typeof CODE_FONT_SIZES)[number];
 export type EditorSplit = (typeof EDITOR_SPLITS)[number];
 export type NotifyChannel = (typeof NOTIFY_CHANNELS)[number];
 export type LanguagePreference = "en" | "pt-BR" | "system";
-export type DefaultAutonomy = Exclude<Autonomy, "full">;
+/** Autonomia que o Delegar e o Novo chat escolhem sozinhos; `full` é opção consciente, com aviso. */
+export type DefaultAutonomy = Autonomy;
 
 export type UserSettings = {
   theme: Theme;
@@ -303,7 +304,7 @@ export function loadUserSettings(): UserSettings {
     showTaskSessions: bool(values.showTaskSessions, d.showTaskSessions),
     warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
-    autonomy: values.autonomy === "read_only" ? values.autonomy : d.autonomy,
+    autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),
   };
 }

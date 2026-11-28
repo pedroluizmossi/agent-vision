@@ -9,12 +9,11 @@ import {
   Minimize2Icon,
   PlusIcon,
   RotateCcwIcon,
-  SendIcon,
   SquareTerminalIcon,
+  TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
@@ -29,7 +28,7 @@ import { basename } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import { terminalsQuery } from "@/lib/terminals";
 import { ChatView } from "./ChatView";
-import { AttachButton, AttachmentStrip, MESSAGE_FIELD, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { projectOf } from "@/lib/usage";
 import type { TurnOptions } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
@@ -314,7 +313,8 @@ function NewChat({ tabId }: { tabId: string }) {
   const submit = useSubmitTask();
   const [agent, setAgent] = usePersistentState<AgentKind>("av.chatAgent", settings.agent);
   const [chosen, setChosen] = usePersistentState<string | null>("av.chatFolder", null);
-  const [autonomy, setAutonomy] = useState<Autonomy>("read_only");
+  // `null`: segue o padrão do projeto da pasta, senão a preferência do app (como o Delegar).
+  const [chosenAutonomy, setAutonomy] = useState<Autonomy | null>(null);
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [options, setOptions] = useState<TurnOptions>({});
@@ -325,7 +325,9 @@ function NewChat({ tabId }: { tabId: string }) {
   const keys = useHistoryKeys(history, prompt, setPrompt);
   const folder = folders.find((f) => f.path === chosen) ?? folders[0];
   const projects = useProjects().data ?? [];
-  const mention = useFileMention(folder ? projectOf(folder.path, projects)?.id : undefined, prompt, setPrompt);
+  const project = folder ? projectOf(folder.path, projects) : null;
+  const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
+  const mention = useFileMention(project?.id, prompt, setPrompt);
   const agentOk = agents.some((a) => a.kind === agent);
   const canSend = !!folder && agentOk && prompt.trim() !== "" && !submit.isPending && !draft.uploading;
 
@@ -361,9 +363,29 @@ function NewChat({ tabId }: { tabId: string }) {
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}
     >
-      <AttachmentStrip draft={draft} />
-      <Field invalid={shownError != null}>
-        <FieldLabel className="sr-only">{t("panel.chatPrompt")}</FieldLabel>
+      <MessageBox
+        draft={draft}
+        label={t("panel.chatPrompt")}
+        error={shownError}
+        start={
+          <>
+            <AttachButton draft={draft} />
+            {mention.picker}
+          </>
+        }
+        end={
+          <>
+            <TurnOptionsButton
+              agent={agentOk ? agent : null}
+              base={{ autonomy, model: null, effort: null }}
+              options={options}
+              setOptions={setOptions}
+              showAutonomy={false}
+            />
+            <SendButton disabled={!canSend} label={t("panel.chatSend")} title={t("task.composer.sendHint")} />
+          </>
+        }
+      >
         <Textarea
           autoResize
           submitShortcut="enter"
@@ -377,11 +399,9 @@ function NewChat({ tabId }: { tabId: string }) {
           onKeyDown={keys.onKeyDown}
           onPaste={draft.onPaste}
           placeholder={t("panel.chatPlaceholder")}
-          className={`max-h-48 min-h-16 w-full ${MESSAGE_FIELD}`}
+          className={MESSAGE_FIELD}
         />
-        <FieldDescription>{t("panel.chatHint")}</FieldDescription>
-        {shownError && <FieldError match>{shownError}</FieldError>}
-      </Field>
+      </MessageBox>
       <div className="flex flex-wrap items-center gap-2">
         <Select
           value={agentOk ? agent : null}
@@ -394,7 +414,7 @@ function NewChat({ tabId }: { tabId: string }) {
           items={agents.map((a) => ({ value: a.kind, label: AGENT_LABEL[a.kind] }))}
           placeholder={t("delegate.agent")}
         >
-          <SelectTrigger aria-label={t("delegate.agent")} className="min-w-0 justify-between">
+          <SelectTrigger aria-label={t("delegate.agent")} className="h-8 min-w-0 justify-between text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -409,7 +429,7 @@ function NewChat({ tabId }: { tabId: string }) {
           items={folders.map((f) => ({ value: f.path, label: f.label }))}
           placeholder={t("delegate.chooseProject")}
         >
-          <SelectTrigger aria-label={t("panel.folder")} className="max-w-64 min-w-0 justify-between">
+          <SelectTrigger aria-label={t("panel.folder")} className="h-8 max-w-64 min-w-0 justify-between text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -423,7 +443,7 @@ function NewChat({ tabId }: { tabId: string }) {
           onValueChange={(value) => typeof value === "string" && setAutonomy(value as Autonomy)}
           items={AUTONOMIES.map((a) => ({ value: a, label: t(`delegate.autonomy.${a}`) }))}
         >
-          <SelectTrigger aria-label={t("delegate.autonomy")} className="min-w-0 justify-between">
+          <SelectTrigger aria-label={t("delegate.autonomy")} className="h-8 min-w-0 justify-between text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -432,19 +452,14 @@ function NewChat({ tabId }: { tabId: string }) {
             ))}
           </SelectContent>
         </Select>
-        <span className="ms-auto">{mention.picker}</span>
-        <AttachButton draft={draft} />
-        <TurnOptionsButton
-          agent={agentOk ? agent : null}
-          base={{ autonomy, model: null, effort: null }}
-          options={options}
-          setOptions={setOptions}
-          showAutonomy={false}
-        />
-        <Button type="submit" disabled={!canSend} className="bg-primary text-primary-fg border-primary">
-          <SendIcon aria-hidden /> {t("panel.chatSend")}
-        </Button>
       </div>
+      {autonomy === "full" && (
+        <p role="note" className="text-cancelled flex items-center gap-1.5 text-xs">
+          <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+          {t("delegate.autonomyHint.full")}
+        </p>
+      )}
+      <p className="text-muted-fg text-xs">{t("panel.chatHint")}</p>
     </form>
   );
 }

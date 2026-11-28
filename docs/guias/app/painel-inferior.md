@@ -15,7 +15,8 @@ em abas, abaixo de qualquer tela.
 
 ## O botão +
 
-- **Novo chat**: uma conversa com o agent escolhido, numa pasta de projeto, começando só leitura. Por
+- **Novo chat**: uma conversa com o agent escolhido, numa pasta de projeto, com a autonomia padrão do
+  projeto ou, sem ela, a das Configurações (com aviso quando é **Total**). Por
   baixo é uma tarefa com `chat: true`: tem custo, busca e continuação como as outras, mas fica **fora do
   quadro, das listas e das contagens** (`GET /api/tasks` só traz os chats com `?chat=true`, ou tudo com
   `?chat=all`). **Virar tarefa** (`POST /api/tasks/{id}/promote`) a põe no quadro; **Chats recentes**

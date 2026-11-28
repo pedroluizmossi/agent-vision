@@ -75,7 +75,7 @@ const openPanel = async () => {
   return screen.findByRole("region", { name: "Painel" });
 };
 
-test("um chat solto começa só leitura, fica fora da lateral e pode virar tarefa", async () => {
+test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode virar tarefa", async () => {
   setup();
   const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
   const promote = vi.spyOn(api, "promoteChat").mockResolvedValue({ ...chat, chat: false });
@@ -93,7 +93,7 @@ test("um chat solto começa só leitura, fica fora da lateral e pode virar taref
       agent: "claude_code",
       prompt: chat.prompt,
       cwd: project.path,
-      autonomy: "read_only",
+      autonomy: "edit",
       chat: true,
     }),
   );
@@ -141,6 +141,20 @@ test("a primeira mensagem do chat leva imagem e o histórico traz os pedidos dos
     chat: true,
     attachments: ["abc.png"],
   })));
+});
+
+test("com autonomia total na preferência o chat novo avisa e envia com ela", async () => {
+  setup();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", autonomy: "full" }));
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  const region = await openPanel();
+  fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
+  const form = await within(region).findByRole("form", { name: "Novo chat" });
+  expect(await within(form).findByText("Sem sandbox nem aprovações. Use com cuidado.")).toBeTruthy();
+  fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: chat.prompt } });
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Pasta" }).textContent).toContain("meu app"));
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ autonomy: "full", chat: true })));
 });
 
 test("o terminal solto abre um shell na pasta do projeto e fechar a aba encerra o processo", async () => {

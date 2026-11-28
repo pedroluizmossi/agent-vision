@@ -65,6 +65,8 @@ type Base = {
   label: string;
   description?: string;
   disabledWhen?: (s: UserSettings) => boolean;
+  /** Aviso (chave do i18n) mostrado abaixo da linha quando o valor escolhido pede cuidado. */
+  warning?: (s: UserSettings) => string | undefined;
   /** Fora do "restaurar padrão" (o idioma, que voltaria para o inglês). */
   keepOnReset?: boolean;
 };
@@ -203,8 +205,9 @@ export const SETTINGS: readonly SettingDef[] = [
     get: (s) => s.agent,
     set: (v) => (isAgentKind(v) ? { agent: v as AgentKind } : null),
   },
-  choice("autonomy", ["read_only", "edit"], (v, t) => t(v === "read_only" ? "settings.readOnly" : "settings.edit"), {
+  choice("autonomy", ["read_only", "edit", "full"], (v, t) => t(v === "read_only" ? "settings.readOnly" : v === "edit" ? "settings.edit" : "settings.fullAutonomy"), {
     section: "tasks", block: "delegate", label: "settings.defaultAutonomy", description: "settings.autonomyDescription",
+    warning: (s) => (s.autonomy === "full" ? "delegate.autonomyHint.full" : undefined),
   }),
   {
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",

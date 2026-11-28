@@ -1,6 +1,7 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type Ref } from "react";
+import { useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Button } from "@ui-sdk/react/button";
 import {
   Menu,
@@ -165,10 +166,10 @@ export function AttachButton({ draft, className }: { draft: AttachmentDraft; cla
         aria-label={t("task.composer.attach")}
         title={t("task.composer.attach")}
         disabled={draft.disabled}
-        className={className}
+        className={cx(TOOL_BUTTON, className)}
         onClick={() => input.current?.click()}
       >
-        <PaperclipIcon aria-hidden />
+        <PaperclipIcon aria-hidden className="size-4" />
       </Button>
     </>
   );
@@ -206,11 +207,71 @@ export function useHistoryKeys(history: string[], text: string, setText: (text: 
 }
 
 /**
- * Classe dos campos de mensagem: sem o contorno grosso de foco do tema (`outline` de 4px em
- * `:focus-visible`, que num campo de texto aparece até no clique). A borda fina continua e muda de cor
- * com o foco, junto com o cursor.
+ * O texto dentro da caixa de mensagem: sem borda nem fundo próprios (a borda é da caixa) e sem o
+ * contorno grosso de foco do tema (`outline` de 4px em `:focus-visible`, que num campo de texto aparece
+ * até no clique).
  */
-export const MESSAGE_FIELD = "focus-visible:outline-none";
+export const MESSAGE_FIELD =
+  "max-h-48 min-h-10 w-full resize-none border-0 bg-transparent px-3 pt-2.5 pb-1 shadow-none focus-visible:outline-none";
+
+/** Botão de ícone da faixa de ferramentas da caixa (anexar, `@`). */
+export const TOOL_BUTTON = "text-muted-fg hover:text-fg size-8 shrink-0 border-transparent bg-transparent p-0 shadow-none";
+
+/**
+ * Caixa de mensagem dos apps de chat: uma borda só, com os arquivos anexados no alto, o texto no meio e,
+ * embaixo, a faixa de ferramentas (`start`: anexar, `@`) e de ações (`end`: modelo, enviar). A borda
+ * escurece quando algo dentro dela tem foco.
+ */
+export function MessageBox({ draft, label, error, start, end, children }: {
+  draft: AttachmentDraft;
+  label: string;
+  error: string | null;
+  start?: ReactNode;
+  end?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Field invalid={error != null} className="flex flex-col gap-1">
+      <FieldLabel className="sr-only">{label}</FieldLabel>
+      <div className="border-line bg-bg focus-within:border-muted-fg flex flex-col rounded-lg border transition-colors">
+        {draft.pending.length > 0 && (
+          <div className="px-3 pt-2.5">
+            <AttachmentStrip draft={draft} />
+          </div>
+        )}
+        {children}
+        <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
+          {start}
+          <div className="ms-auto flex min-w-0 items-center gap-1">{end}</div>
+        </div>
+      </div>
+      {error && <FieldError match>{error}</FieldError>}
+    </Field>
+  );
+}
+
+/** Enviar: botão redondo na cor de destaque, que só acende quando há o que mandar. */
+export function SendButton({ label, title, disabled, icon, confirm }: {
+  label: string;
+  title?: string;
+  disabled: boolean;
+  icon?: ReactNode;
+  /** Pedido de confirmação para agents que usam a tela (`data-agent-confirm`). */
+  confirm?: string;
+}) {
+  return (
+    <Button
+      type="submit"
+      disabled={disabled}
+      aria-label={label}
+      title={title ?? label}
+      data-agent-confirm={confirm}
+      className="bg-primary text-primary-fg border-primary rounded-pill size-8 shrink-0 p-0 disabled:opacity-40"
+    >
+      {icon ?? <ArrowUpIcon aria-hidden className="size-4" />}
+    </Button>
+  );
+}
 
 /** Valores em vigor: os da tarefa, ou os do envio (preset, padrão) numa conversa nova. */
 export interface TurnBase {
@@ -275,10 +336,14 @@ export function TurnOptionsButton({ agent, base, options, setOptions, showAutono
     >
       <MenuTrigger
         render={<Button />}
-        disabled={agent == null}
+        // Sem agent e sem `onOpen` não há o que mostrar; com `onOpen`, abrir é o que carrega o agent.
+        disabled={agent == null && !onOpen}
         aria-label={t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
         title={t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
-        className={cx("max-w-56 gap-1 text-xs", changed && "border-primary text-primary")}
+        className={cx(
+          "h-8 max-w-56 gap-1 border-transparent bg-transparent px-2 text-xs shadow-none",
+          changed ? "text-primary" : "text-muted-fg hover:text-fg",
+        )}
       >
         <span className="min-w-0 truncate">{summary}</span>
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
@@ -292,7 +357,7 @@ export function TurnOptionsButton({ agent, base, options, setOptions, showAutono
               {item.label}
             </MenuRadioItem>
           ))}
-          {models.isFetching && !known.length && (
+          {(agent == null || models.isFetching) && !known.length && (
             <MenuItem disabled value="loading">{t("delegate.loadingModels")}</MenuItem>
           )}
         </MenuRadioGroup>
@@ -371,6 +436,8 @@ export function useFileMention(projectId: string | undefined, text: string, setT
     picker: (
       <FileReferencePicker
         projectId={projectId}
+        iconOnly
+        className={TOOL_BUTTON}
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
