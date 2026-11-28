@@ -1337,11 +1337,12 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
 async fn desligar_encerra_as_clis_e_deixa_a_tarefa_para_a_proxima_subida() {
     let dir = tempfile::tempdir().unwrap();
     let mark = dir.path().join("vivo");
-    // A CLI deixa um filho no mesmo grupo; os dois precisam sair.
+    // A CLI deixa um filho no mesmo grupo; os dois precisam sair. O filho nasce antes do `init`:
+    // um SIGTERM que chegasse durante o `fork` não passaria para ele, que só sairia no SIGKILL.
     let bin = fake_claude(&format!(
         r#"read prompt
-echo '{{"type":"system","subtype":"init","session_id":"s","model":"fake"}}'
 (sleep 30; touch {mark}) &
+echo '{{"type":"system","subtype":"init","session_id":"s","model":"fake"}}'
 sleep 30"#,
         mark = mark.display()
     ));
