@@ -16,7 +16,8 @@ av token create ci --scope tasks:read --scope tasks:write --scope events:read
 
 O comando imprime o token (`avt_...`) uma única vez: o daemon guarda só o hash. Guarde-o no cofre de
 segredos do sistema externo. `av token list` mostra os tokens (sem o valor), com o último uso, e
-`av token revoke <id>` (aceita o começo do id) o invalida na hora. Os escopos e as rotas de cada um
+`av token revoke <id>` (aceita o começo do id) o invalida na hora. No app, o mesmo fica em
+[Configurações → Tokens da API](../referencia/configuracoes-do-app.md#tokens-da-api). Os escopos e as rotas de cada um
 estão na [tabela de escopos](../referencia/api-rest.md#escopos-dos-tokens). Uma rota fora dos escopos
 do token responde `403` com `code: "forbidden"`; terminais, arquivos, serviços e configurações são só
 do token mestre.

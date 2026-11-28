@@ -7,7 +7,8 @@ cliente.
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
 - As seções ficam na barra lateral, em três grupos: **App** (Geral, Aparência, Lateral, Atalhos,
-  Notificações), **Trabalho** (Tarefas, Contas) e **Daemon** (Integrações, Plugins, Manutenção, Sistema).
+  Notificações), **Trabalho** (Tarefas, Contas) e **Daemon** (Integrações, Tokens da API, Plugins, Manutenção,
+  Sistema).
 - Uma opção diferente do padrão mostra o botão de restaurar (↺) na própria linha;
   **Restaurar padrões da seção** volta todas as da seção aberta aos valores desta página. O idioma fica
   de fora, e nenhum dos dois mexe nas opções do daemon.
@@ -128,6 +129,17 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 | **Intervalo de atualização do GitHub** | 1, 5, 10, 15, 30 min | 5 min | frequência de atualização na visão geral e na tela do projeto |
 | GitHub e Azure DevOps **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
 | code-index **(daemon)** | | | ver [code-index](../guias/integracoes/code-index.md) |
+
+## Tokens da API
+
+Sem preferências do app: os tokens com escopo **(daemon)** para sistemas externos, com nome, permissões
+(escopos), data de criação e último uso ("nunca usado" se ainda não foi usado). **Novo token** pede o nome
+(até 64 caracteres) e ao menos um escopo, cada um com a descrição; `tasks:write` avisa que executa agents.
+Ao criar, o valor (`avt_...`) aparece uma única vez, com **Copiar**: fechar o diálogo o descarta, e o daemon
+guarda só o hash. **Revogar** pede confirmação, e o token para de valer no pedido seguinte. O daemon recusa
+o 51º token, e a mensagem dele aparece no diálogo. O token mestre (arquivo `token` ao lado do banco), usado
+pelo app e pela CLI, alcança tudo e não aparece aqui. Ver [Automação pela API](../guias/automacao.md) e a
+[tabela de escopos](api-rest.md#escopos-dos-tokens).
 
 ## Plugins
 
