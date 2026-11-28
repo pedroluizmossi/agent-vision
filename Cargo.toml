@@ -13,6 +13,6 @@ license = "MIT"
 av-core = { path = "crates/core" }
 av-daemon = { path = "crates/daemon" }
 # Hash dos tokens com escopo da API (o daemon guarda só o SHA-256).
-sha2 = "0.10"
+sha2 = "0.11"
 # Manifesto dos plugins (`plugin.toml`, `crates/daemon/src/plugins/manifest.rs`).
 toml = "1"
