@@ -50,6 +50,8 @@ fn spec() -> TaskSpec {
         timeout_secs: None,
         chat: false,
         code_index: false,
+        mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
         account: None,
     }
 }
@@ -637,6 +639,51 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
 }
 
 #[tokio::test]
+async fn token_do_mcp_vale_so_para_a_tarefa_e_so_enquanto_o_turno_esta_aberto() {
+    // A CLI falsa grava o token que recebeu no ambiente e espera o teste liberar.
+    let dir = std::env::temp_dir().join(format!("av-token-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (seen, release) = (dir.join("token"), dir.join("pode-terminar"));
+    let bin = fake_claude(&format!(
+        r#"read prompt
+printf '%s' "$AV_MCP_TOKEN" > '{seen}.tmp' && mv '{seen}.tmp' '{seen}'
+while [ ! -f '{release}' ]; do sleep 0.05; done
+echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok"}}'"#,
+        seen = seen.display(),
+        release = release.display(),
+    ));
+    let mgr = manager(bin);
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
+
+    let task = mgr.submit(TaskSpec { autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let token = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(token) = std::fs::read_to_string(&seen) {
+                return token;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a CLI falsa não recebeu o token");
+    assert_eq!(token.len(), 64, "{token}");
+    assert!(mgr.task_token_matches(task.id, &token));
+    assert!(!mgr.task_token_matches(task.id, "outro"));
+    assert!(!mgr.task_token_matches(Uuid::new_v4(), &token), "token de uma tarefa não vale em outra");
+
+    std::fs::write(&release, "").unwrap();
+    wait_terminal(&mgr, task.id).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.task_token_matches(task.id, &token) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("o token continuou valendo depois do fim do turno");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn o_assistente_do_code_index_le_pelo_mcp_mas_nao_delega() {
     let bin = fake_claude(
         r#"read prompt
@@ -688,7 +735,95 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         delegates_to: Vec::new(),
         max_cost_usd: None,
         code_index: false,
+        mcp_servers: Vec::new(),
+        plugin_tools: Vec::new(),
     }
+}
+
+fn mcp_server(name: &str, token_env: Option<&str>) -> av_core::McpServerRef {
+    av_core::McpServerRef {
+        name: name.into(),
+        url: format!("https://{name}.exemplo.com/mcp"),
+        token_env: token_env.map(str::to_owned),
+    }
+}
+
+#[tokio::test]
+async fn servidores_mcp_do_preset_sao_validados_e_copiados_no_envio() {
+    let mgr = manager(fake_claude("true"));
+    let bad = |servers: Vec<av_core::McpServerRef>| {
+        mgr.create_preset(av_core::PresetInput { mcp_servers: servers, ..preset_input("Ruim") }).unwrap_err().to_string()
+    };
+    assert!(bad(vec![mcp_server("agent_vision", None)]).contains("reservado"));
+    assert!(bad(vec![mcp_server("a", None), mcp_server("a", None)]).contains("dois servidores"));
+    let http = av_core::McpServerRef { url: "http://exemplo.com".into(), ..mcp_server("x", None) };
+    assert!(bad(vec![http]).contains("http://"));
+    assert!(bad(vec![mcp_server("x", Some("token"))]).contains("variável"));
+
+    let preset = mgr
+        .create_preset(av_core::PresetInput {
+            mcp_servers: vec![av_core::McpServerRef { name: " jira ".into(), ..mcp_server("jira", Some("JIRA_TOKEN")) }],
+            ..preset_input("Com MCP")
+        })
+        .unwrap();
+    assert_eq!(preset.mcp_servers, vec![mcp_server("jira", Some("JIRA_TOKEN"))]);
+
+    // O envio copia a lista do preset, por cima do que vier no pedido.
+    let task = mgr
+        .submit(TaskSpec { preset_id: Some(preset.id), mcp_servers: vec![mcp_server("outro", None)], ..spec() })
+        .unwrap();
+    assert_eq!(task.spec.mcp_servers, preset.mcp_servers);
+    assert!(Manager::uses_mcp_servers(&task));
+    wait_terminal(&mgr, task.id).await;
+    // Editar o preset depois não muda a tarefa.
+    mgr.update_preset(preset.id, av_core::PresetInput { mcp_servers: Vec::new(), ..preset_input("Com MCP") }).unwrap();
+    assert_eq!(mgr.get_task(task.id).unwrap().spec.mcp_servers, vec![mcp_server("jira", Some("JIRA_TOKEN"))]);
+
+    // Sem preset: a lista é validada e não pode escolher variável de ambiente do daemon.
+    let err = mgr.submit(TaskSpec { mcp_servers: vec![mcp_server("x", Some("HOME"))], ..spec() }).unwrap_err();
+    assert!(err.to_string().contains("só vale num preset"), "{err}");
+    let err = mgr.submit(TaskSpec { mcp_servers: vec![mcp_server("Ruim", None)], ..spec() }).unwrap_err();
+    assert!(err.to_string().contains("inválido"), "{err}");
+    let loose = mgr.submit(TaskSpec { mcp_servers: vec![mcp_server("livre", None)], ..spec() }).unwrap();
+    assert_eq!(loose.spec.mcp_servers, vec![mcp_server("livre", None)]);
+    wait_terminal(&mgr, loose.id).await;
+}
+
+#[tokio::test]
+async fn plugins_com_ferramentas_vem_so_do_preset_e_sao_copiados_no_envio() {
+    let mgr = manager(fake_claude("true"));
+    let bad = |ids: &[&str]| {
+        let plugin_tools = ids.iter().map(|s| s.to_string()).collect();
+        mgr.create_preset(av_core::PresetInput { plugin_tools, ..preset_input("Ruim") }).unwrap_err().to_string()
+    };
+    assert!(bad(&["Maiusculo"]).contains("inválido"));
+    assert!(bad(&["a"]).contains("inválido"));
+    assert!(bad(&["um_dois"]).contains("inválido"));
+    let many: Vec<String> = (0..=av_core::MAX_PLUGIN_TOOLS).map(|i| format!("p{i}")).collect();
+    assert!(bad(&many.iter().map(String::as_str).collect::<Vec<_>>()).contains("até"));
+
+    let preset = mgr
+        .create_preset(av_core::PresetInput {
+            plugin_tools: vec![" fluxo ".into(), "fluxo".into(), "docs".into()],
+            ..preset_input("Com plugin")
+        })
+        .unwrap();
+    assert_eq!(preset.plugin_tools, ["fluxo", "docs"]);
+
+    let task = mgr.submit(TaskSpec { preset_id: Some(preset.id), ..spec() }).unwrap();
+    assert_eq!(task.spec.plugin_tools, ["fluxo", "docs"]);
+    assert!(Manager::uses_plugin_tools(&task));
+    wait_terminal(&mgr, task.id).await;
+    // Editar o preset depois não muda a tarefa.
+    mgr.update_preset(preset.id, av_core::PresetInput { plugin_tools: Vec::new(), ..preset_input("Com plugin") }).unwrap();
+    assert_eq!(mgr.get_task(task.id).unwrap().spec.plugin_tools, ["fluxo", "docs"]);
+
+    // Sem preset, o envio não escolhe plugins.
+    let err = mgr.submit(TaskSpec { plugin_tools: vec!["fluxo".into()], ..spec() }).unwrap_err();
+    assert!(err.to_string().contains("só valem num preset"), "{err}");
+    // O Oh My Pi não recebe (a extensão dele só conhece a orquestração).
+    let omp = av_core::Task { spec: TaskSpec { agent: AgentKind::Omp, ..task.spec.clone() }, ..task };
+    assert!(!Manager::uses_plugin_tools(&omp));
 }
 
 #[tokio::test]
@@ -1024,6 +1159,263 @@ async fn indice_de_arquivos_respeita_o_gitignore_e_inclui_novos() {
     std::fs::remove_dir_all(plain).ok();
 }
 
+/// CLI falsa para os avisos: o pai e as subtarefas demoram tempos diferentes, e o turno aberto pelo
+/// aviso responde na hora.
+const NOTIFIED: &str = r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"sess-n","model":"fake"}'
+answer="feito: $prompt"
+case "$prompt" in
+  *Aviso*) answer="acordado" ;;
+  *filho-lento*) sleep 1.2 ;;
+  *filho*) sleep 0.5 ;;
+  *pai-longo*) sleep 1.5 ;;
+  *pai*) sleep 0.3 ;;
+esac
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"$answer\"}""#;
+
+async fn tool(mgr: &Manager, caller: Uuid, name: &str, args: serde_json::Value) -> serde_json::Value {
+    let text = av_core::orchestration::call(mgr, caller, name, &args).await.unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+async fn wait_turns(mgr: &Manager, id: Uuid, turns: u32) -> av_core::Task {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let task = mgr.get_task(id).unwrap();
+            if task.turns >= turns && task.status.is_terminal() {
+                return task;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("o turno não terminou a tempo")
+}
+
+#[tokio::test]
+async fn pai_que_pediu_aviso_e_acordado_quando_todas_as_subtarefas_terminam() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(NOTIFIED));
+    let parent = mgr
+        .submit(TaskSpec { prompt: "pai".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    let delegate = |prompt: &'static str| {
+        tool(&mgr, parent.id, "delegate", serde_json::json!({ "agent": "claude", "prompt": prompt, "notify": true }))
+    };
+    let fast = delegate("filho").await;
+    let slow = delegate("filho-lento").await;
+    assert!(fast["notify"].as_str().unwrap().contains("acordado"));
+    let id = |v: &serde_json::Value| v["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let (fast, slow) = (id(&fast), id(&slow));
+
+    // O pai encerra o turno sem esperar; a primeira subtarefa termina e ele continua parado.
+    assert_eq!(wait_turns(&mgr, parent.id, 1).await.status, TaskStatus::Completed);
+    wait_terminal(&mgr, fast).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(mgr.get_task(parent.id).unwrap().turns, 1);
+
+    // Quando a última termina, o daemon abre um turno no pai com o resultado das duas.
+    wait_terminal(&mgr, slow).await;
+    let woken = wait_turns(&mgr, parent.id, 2).await;
+    assert_eq!(woken.status, TaskStatus::Completed);
+    assert_eq!(woken.summary.as_deref(), Some("acordado"));
+    let notices: Vec<String> = mgr
+        .events(parent.id, None)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            EventKind::UserMessage { text } if text.contains("Aviso do agent-vision") => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices.len(), 1);
+    for (child, answer) in [(fast, "feito: filho"), (slow, "feito: filho-lento")] {
+        assert!(notices[0].contains(&child.simple().to_string()[..8]), "{}", notices[0]);
+        assert!(notices[0].contains(answer), "{}", notices[0]);
+    }
+    // Um aviso só: o turno aberto por ele não gera outro.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(mgr.get_task(parent.id).unwrap().turns, 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn pai_que_ja_leu_o_fim_ou_foi_cancelado_nao_e_acordado() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(NOTIFIED));
+    let submit = |prompt: &str| {
+        mgr.submit(TaskSpec { prompt: prompt.into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+            .unwrap()
+    };
+    let notify = serde_json::json!({ "agent": "claude", "prompt": "filho", "notify": true });
+
+    // Pediu aviso, mas esperou com `wait` e viu o fim: não precisa de outro turno.
+    let waited = submit("pai-longo");
+    let child = tool(&mgr, waited.id, "delegate", notify.clone()).await;
+    let done = tool(&mgr, waited.id, "wait", serde_json::json!({ "ids": [child["id"]] })).await;
+    assert_eq!(done["done"], true);
+
+    // Cancelado pelo usuário: as subtarefas caem junto e ninguém o reabre.
+    let cancelled = submit("pai-longo");
+    let orphan = tool(&mgr, cancelled.id, "delegate", notify).await;
+    mgr.cancel(cancelled.id).unwrap();
+    wait_terminal(&mgr, orphan["id"].as_str().unwrap().parse().unwrap()).await;
+
+    assert_eq!(wait_turns(&mgr, waited.id, 1).await.status, TaskStatus::Completed);
+    assert_eq!(wait_terminal(&mgr, cancelled.id).await.status, TaskStatus::Cancelled);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(mgr.get_task(waited.id).unwrap().turns, 1);
+    assert_eq!(mgr.get_task(cancelled.id).unwrap().turns, 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn delegacoes_em_paralelo_respeitam_o_limite_da_arvore() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    let limit = mgr.limits().max_active;
+    // O agent chama a ferramenta várias vezes de uma vez: só `limit` passam.
+    let calls: Vec<_> = (0..limit * 4)
+        .map(|_| {
+            let mgr = mgr.clone();
+            tokio::task::spawn_blocking(move || mgr.delegate(parent.id, delegation("espera")))
+        })
+        .collect();
+    let mut created = 0;
+    for call in calls {
+        if call.await.unwrap().is_ok() {
+            created += 1;
+        }
+    }
+    assert_eq!(created, limit);
+    assert_eq!(mgr.children(parent.id).unwrap().len(), limit);
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn duas_mensagens_ao_mesmo_tempo_abrem_um_turno_so() {
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+sleep 0.3
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    // Oito envios juntos (duplo clique, app e CLI): um continua a conversa, os outros acham ocupada.
+    let sends: Vec<_> = (0..8)
+        .map(|n| {
+            let mgr = mgr.clone();
+            tokio::task::spawn_blocking(move || mgr.send_message(task.id, format!("mensagem {n}")))
+        })
+        .collect();
+    let mut started = 0;
+    for send in sends {
+        match send.await.unwrap() {
+            Ok(_) => started += 1,
+            Err(av_core::ManagerError::Busy(_)) => {}
+            Err(e) => panic!("erro inesperado: {e}"),
+        }
+    }
+    assert_eq!(started, 1);
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.turns, 2);
+    let events = mgr.events(task.id, None).unwrap();
+    assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
+    let asked = events.iter().filter(|e| matches!(e.kind, EventKind::UserMessage { .. })).count();
+    assert_eq!(asked, 2);
+}
+
+#[tokio::test]
+async fn desligar_encerra_as_clis_e_deixa_a_tarefa_para_a_proxima_subida() {
+    let dir = tempfile::tempdir().unwrap();
+    let mark = dir.path().join("vivo");
+    // A CLI deixa um filho no mesmo grupo; os dois precisam sair. O filho nasce antes do `init`:
+    // um SIGTERM que chegasse durante o `fork` não passaria para ele, que só sairia no SIGKILL.
+    let bin = fake_claude(&format!(
+        r#"read prompt
+(sleep 30; touch {mark}) &
+echo '{{"type":"system","subtype":"init","session_id":"s","model":"fake"}}'
+sleep 30"#,
+        mark = mark.display()
+    ));
+    let db = dir.path().join("av.db");
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
+    let mgr = Manager::with_binaries(Store::open(&db).unwrap(), bins.clone()).unwrap();
+    let task = mgr.submit(spec()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(task.id).unwrap().session_id.is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a CLI não abriu");
+
+    let before = std::time::Instant::now();
+    mgr.shutdown().await;
+    assert!(before.elapsed() < Duration::from_secs(4), "o SIGTERM bastava: {:?}", before.elapsed());
+    // O `Runner` viu a CLI sair, mas não gravou falha: a tarefa segue `running` no banco.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(mgr.get_task(task.id).unwrap().status, TaskStatus::Running);
+    drop(mgr);
+    // O `Runner` ainda segura o banco por um instante depois do `drop`.
+    let reopened = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match Store::open(&db) {
+                Ok(store) => break store,
+                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+    })
+    .await
+    .expect("o banco não foi solto");
+    let mgr = Manager::with_binaries(reopened, bins).unwrap();
+    let after = mgr.get_task(task.id).unwrap();
+    assert_eq!(after.status, TaskStatus::Failed);
+    assert!(after.interrupted);
+}
+
+/// No daemon o runtime tem várias threads e o `Runner` grava com `block_in_place`; os outros
+/// testes rodam no runtime de uma thread só, que grava direto.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn varias_tarefas_gravam_e_aceitam_anotacao_no_runtime_de_varias_threads() {
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+i=0
+while [ $i -lt 150 ]; do
+  echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"linha $i\"}]}}"
+  i=$((i+1))
+done
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
+    let mgr = Manager::with_binaries(Store::open(&dir.path().join("av.db")).unwrap(), bins).unwrap();
+    let ids: Vec<Uuid> = (0..6).map(|_| mgr.submit(spec()).unwrap().id).collect();
+    // Anota todas enquanto os seis `Runner` gravam eventos e o andamento.
+    for (n, id) in ids.iter().enumerate() {
+        mgr.annotate(*id, Some(true), Some(format!("nota {n}")), Some(vec!["carga".into()])).unwrap();
+    }
+    for (n, id) in ids.iter().enumerate() {
+        let done = wait_terminal(&mgr, *id).await;
+        assert_eq!(done.status, TaskStatus::Completed);
+        assert!(done.pinned);
+        assert_eq!(done.notes, format!("nota {n}"));
+        assert_eq!(done.labels, vec!["carga".to_owned()]);
+        let events = mgr.events(*id, None).unwrap();
+        assert!(events.len() > 150, "{} eventos", events.len());
+        assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
+    }
+}
+
 #[tokio::test]
 async fn fixar_e_anotar_sobrevive_ao_runner_gravando_a_tarefa() {
     let bin = fake_claude(
@@ -1204,7 +1596,12 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     let dir = std::env::temp_dir().join(format!("av-bundle-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let project = source.add_project(&dir.display().to_string(), None).unwrap();
-    let worker = source.create_preset(preset_input("Operário")).unwrap();
+    let worker = source
+        .create_preset(av_core::PresetInput {
+            mcp_servers: vec![mcp_server("jira", Some("JIRA_TOKEN"))],
+            ..preset_input("Operário")
+        })
+        .unwrap();
     source
         .create_preset(av_core::PresetInput { delegates_to: vec![worker.id], ..preset_input("Gerente") })
         .unwrap();
@@ -1238,6 +1635,10 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     let gerente = presets.iter().find(|p| p.name == "Gerente").unwrap();
     let operario = presets.iter().find(|p| p.name == "Operário").unwrap();
     assert_eq!(gerente.delegates_to, vec![operario.id]);
+    // Os servidores MCP vão no arquivo com o nome da variável do token, não com o valor.
+    assert!(json.contains("\"token_env\":\"JIRA_TOKEN\""));
+    assert_eq!(operario.mcp_servers, vec![mcp_server("jira", Some("JIRA_TOKEN"))]);
+    assert!(gerente.mcp_servers.is_empty());
     let template = &target.templates().unwrap()[0];
     assert_eq!(template.input.preset_id, Some(operario.id));
     assert_eq!(template.input.project_id, None);
@@ -1822,6 +2223,7 @@ async fn duplicar_preset_copia_tudo_com_nome_livre() {
             delegates_to: vec![target.id],
             max_cost_usd: Some(2.5),
             code_index: false,
+            mcp_servers: vec![mcp_server("jira", Some("JIRA_TOKEN"))],
             ..preset_input("Poeta")
         })
         .unwrap();
@@ -1833,6 +2235,7 @@ async fn duplicar_preset_copia_tudo_com_nome_livre() {
     assert_eq!(first.model, original.model);
     assert_eq!(first.delegates_to, vec![target.id]);
     assert_eq!(first.max_cost_usd, Some(2.5));
+    assert_eq!(first.mcp_servers, original.mcp_servers);
 
     // O nome é único sem diferenciar maiúsculas: as próximas cópias ganham um número.
     mgr.create_preset(preset_input("POETA (CÓPIA 2)")).unwrap();
@@ -2705,4 +3108,198 @@ async fn sugestoes_de_servico_omitem_o_que_ja_esta_cadastrado() {
     assert!(mgr.service_suggestions(project.id).unwrap().is_empty());
     assert!(matches!(mgr.service_suggestions(Uuid::new_v4()), Err(av_core::ManagerError::ProjectNotFound(_))));
     std::fs::remove_dir_all(dir).ok();
+}
+
+fn meta(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+}
+
+fn with_ref(client_ref: &str) -> av_core::SubmitOptions {
+    av_core::SubmitOptions { client_ref: Some(client_ref.into()), ..Default::default() }
+}
+
+#[tokio::test]
+async fn meta_gravado_com_a_tarefa_rodando_sobrevive_ao_fim_e_vai_no_reenvio() {
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+sleep 0.4
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = manager(bin);
+    let options = av_core::SubmitOptions { meta: meta(&[("workflow.step", "plano")]), client_ref: Some("ci:meta".into()) };
+    let (task, created) = mgr.submit_with(spec(), options).unwrap();
+    assert!(created);
+    assert_eq!(task.meta, meta(&[("workflow.step", "plano")]));
+    // Enquanto o `Runner` segura a cópia dele, o plugin e o usuário mexem em `meta`.
+    let mut rx = mgr.subscribe();
+    while mgr.get_task(task.id).unwrap().status != TaskStatus::Running {
+        let _ = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await;
+    }
+    let changes = [("workflow.step".to_owned(), Some("codigo".to_owned()))].into();
+    mgr.set_meta(task.id, changes, Some("workflow")).unwrap();
+    mgr.set_meta(task.id, [("ci.run".to_owned(), Some("7".to_owned()))].into(), None).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.meta, meta(&[("ci.run", "7"), ("workflow.step", "codigo")]));
+
+    // O reenvio copia `meta` e não o `client_ref`.
+    let again = mgr.retry(task.id).unwrap();
+    assert_eq!(again.meta, done.meta);
+    assert_eq!(again.client_ref, None);
+    assert_eq!(done.client_ref.as_deref(), Some("ci:meta"));
+    wait_terminal(&mgr, again.id).await;
+}
+
+#[tokio::test]
+async fn meta_com_namespace_so_mexe_nas_proprias_chaves() {
+    let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
+    let options = av_core::SubmitOptions { meta: meta(&[("ci.run", "1"), ("workflow.step", "a")]), client_ref: None };
+    let (task, _) = mgr.submit_with(spec(), options).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let set = |key: &str, value: Option<&str>| -> std::collections::BTreeMap<String, Option<String>> {
+        [(key.to_owned(), value.map(str::to_owned))].into()
+    };
+    // Chave de outro namespace: recusada, nada muda.
+    let err = mgr.set_meta(task.id, set("ci.run", Some("2")), Some("workflow")).unwrap_err();
+    assert!(matches!(err, av_core::ManagerError::Invalid(_)), "{err}");
+    let err = mgr.set_meta(task.id, set("workflowx.step", None), Some("workflow")).unwrap_err();
+    assert!(matches!(err, av_core::ManagerError::Invalid(_)));
+    assert_eq!(mgr.get_task(task.id).unwrap().meta, meta(&[("ci.run", "1"), ("workflow.step", "a")]));
+    // No próprio namespace grava e apaga; o usuário (sem namespace) mexe em todas.
+    let t = mgr.set_meta(task.id, set("workflow.step", None), Some("workflow")).unwrap();
+    assert_eq!(t.meta, meta(&[("ci.run", "1")]));
+    let t = mgr.set_meta(task.id, set("ci.run", None), None).unwrap();
+    assert!(t.meta.is_empty());
+    // Chave fora do formato, valor grande demais e passar de 20 chaves são recusados.
+    assert!(mgr.set_meta(task.id, set("semponto", Some("x")), None).is_err());
+    assert!(mgr.set_meta(task.id, set("w.x", Some(&"v".repeat(1025))), None).is_err());
+    let many: std::collections::BTreeMap<String, Option<String>> =
+        (0..21).map(|i| (format!("w.k{i}"), Some("v".to_owned()))).collect();
+    assert!(mgr.set_meta(task.id, many, None).is_err());
+    assert!(mgr.get_task(task.id).unwrap().meta.is_empty());
+    let too_many = av_core::SubmitOptions {
+        meta: (0..21).map(|i| (format!("w.k{i}"), "v".to_owned())).collect(),
+        client_ref: None,
+    };
+    assert!(mgr.submit_with(spec(), too_many).is_err());
+    assert!(mgr.set_meta(Uuid::new_v4(), set("w.x", Some("1")), None).is_err());
+}
+
+#[tokio::test]
+async fn lista_filtra_por_um_e_por_dois_pares_de_meta() {
+    let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
+    let mut ids = Vec::new();
+    for pairs in [[("workflow.step", "a"), ("ci.run", "1")], [("workflow.step", "a"), ("ci.run", "2")], [("workflow.step", "b"), ("ci.run", "1")]] {
+        let (t, _) = mgr.submit_with(spec(), av_core::SubmitOptions { meta: meta(&pairs), client_ref: None }).unwrap();
+        ids.push(t.id);
+    }
+    let plain = mgr.submit(spec()).unwrap();
+    for id in ids.iter().chain([&plain.id]) {
+        wait_terminal(&mgr, *id).await;
+    }
+    let found = |pairs: &[(&str, &str)]| {
+        let pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let mut got: Vec<Uuid> = mgr.list_tasks_with_meta(50, None, &all(), &pairs, None).unwrap().into_iter().map(|t| t.id).collect();
+        got.sort();
+        got
+    };
+    let mut first_two = vec![ids[0], ids[1]];
+    first_two.sort();
+    assert_eq!(found(&[("workflow.step", "a")]), first_two);
+    assert_eq!(found(&[("workflow.step", "a"), ("ci.run", "2")]), vec![ids[1]]);
+    assert_eq!(found(&[]).len(), 4);
+    // A chave vem do cliente: fora do formato é erro, não SQL.
+    let bad = vec![("w.\"x') OR 1=1 --".to_owned(), "a".to_owned())];
+    assert!(matches!(mgr.list_tasks_with_meta(50, None, &all(), &bad, None), Err(av_core::ManagerError::Invalid(_))));
+}
+
+#[tokio::test]
+async fn client_ref_repetido_devolve_a_mesma_tarefa() {
+    let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
+    let (first, created) = mgr.submit_with(spec(), with_ref("pedido-1")).unwrap();
+    assert!(created);
+    assert_eq!(first.client_ref.as_deref(), Some("pedido-1"));
+    let (again, created) = mgr.submit_with(spec(), with_ref("pedido-1")).unwrap();
+    assert!(!created);
+    assert_eq!(again.id, first.id);
+    wait_terminal(&mgr, first.id).await;
+    // Depois de terminar, continua sendo a mesma.
+    assert_eq!(mgr.submit_with(spec(), with_ref("pedido-1")).unwrap().0.id, first.id);
+    // Reenvio não copia: um envio novo com o mesmo `client_ref` ainda acha a original.
+    let retried = mgr.retry(first.id).unwrap();
+    assert_eq!(retried.client_ref, None);
+    wait_terminal(&mgr, retried.id).await;
+    assert_eq!(mgr.submit_with(spec(), with_ref("pedido-1")).unwrap().0.id, first.id);
+    // Outro `client_ref`, outra tarefa; formato inválido é recusado.
+    let (other, created) = mgr.submit_with(spec(), with_ref("pedido-2")).unwrap();
+    assert!(created && other.id != first.id);
+    assert!(matches!(mgr.submit_with(spec(), with_ref("com espaço")), Err(av_core::ManagerError::Invalid(_))));
+    wait_terminal(&mgr, other.id).await;
+    assert_eq!(mgr.list_tasks(50, None, &all()).unwrap().len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn oito_envios_simultaneos_com_o_mesmo_client_ref_criam_uma_tarefa_so() {
+    let mgr = manager(fake_claude("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"x\"}'"));
+    let sends: Vec<_> = (0..8)
+        .map(|_| {
+            let mgr = mgr.clone();
+            tokio::task::spawn_blocking(move || mgr.submit_with(spec(), with_ref("duplo-clique")))
+        })
+        .collect();
+    let mut ids = Vec::new();
+    let mut created = 0;
+    for send in sends {
+        let (task, new) = send.await.unwrap().unwrap();
+        created += usize::from(new);
+        ids.push(task.id);
+    }
+    assert_eq!(created, 1);
+    ids.dedup();
+    assert_eq!(ids.len(), 1);
+    wait_terminal(&mgr, ids[0]).await;
+    assert_eq!(mgr.list_tasks(50, None, &all()).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn feed_acompanha_a_tarefa_do_envio_a_exclusao() {
+    use av_core::TaskChangeKind::*;
+    use TaskStatus::*;
+    let bin = fake_claude(
+        r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = manager(bin);
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    // Anotar não é mudança de estado: não entra no feed.
+    let before = mgr.changes(0, 100).unwrap().next;
+    mgr.annotate(task.id, Some(true), Some("ver depois".into()), None).unwrap();
+    assert_eq!(mgr.changes(before, 100).unwrap().changes.len(), 0);
+    // Segundo turno: a volta a um estado final aparece como mudança de estado.
+    mgr.send_message(task.id, "de novo".into()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.turns, 2);
+    mgr.delete_task(task.id).unwrap();
+
+    let page = mgr.changes(0, 100).unwrap();
+    assert!(!page.reset);
+    assert!(page.changes.windows(2).all(|w| w[1].seq == w[0].seq + 1));
+    assert!(page.changes.iter().all(|c| c.task_id == task.id));
+    assert_eq!(page.next, page.changes.last().unwrap().seq);
+    let seen: Vec<_> = page.changes.iter().map(|c| (c.kind, c.from_status, c.to_status)).collect();
+    assert_eq!(
+        seen,
+        vec![
+            (Created, None, Some(Queued)),
+            (Status, Some(Queued), Some(Running)),
+            (Status, Some(Running), Some(Completed)),
+            (Status, Some(Completed), Some(Queued)),
+            (Status, Some(Queued), Some(Running)),
+            (Status, Some(Running), Some(Completed)),
+            (Deleted, Some(Completed), None),
+        ]
+    );
 }

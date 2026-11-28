@@ -1,9 +1,9 @@
 # GitHub
 
-Como o agent-vision lê as issues do GitHub para delegar tarefas a partir delas e comenta o resultado de
-volta. Esta página também descreve o que vale para as duas integrações (GitHub e
-[Azure DevOps](azure-devops.md)): o Delegar a partir de um item, a janela **Work items** e o comentário
-do resultado.
+Como o agent-vision lê as issues do GitHub para delegar tarefas a partir delas, comenta o resultado de
+volta e muda o estado da issue. Esta página também descreve o que vale para todas as fontes (GitHub,
+[Azure DevOps](azure-devops.md) e as [fontes de plugins](fonte-por-plugin.md)): o Delegar a partir de um
+item, a janela **Work items**, o comentário do resultado e a mudança de estado.
 
 ## Configuração
 
@@ -63,6 +63,29 @@ seu login:
 - GitHub: `gh issue comment`.
 - Azure DevOps: `az boards work-item update --discussion`.
 
+## Mudar o estado do item
+
+No detalhe de um item da janela **Work items**, o botão do estado lista os estados para os quais o item
+pode ir (o atual vem marcado). Escolher um muda o item na origem, com o seu login; levar o item a um estado
+que o fecha (`closed` no GitHub; Closed, Done, Removed, Resolved e afins nas outras fontes) pede
+confirmação antes. Um erro da origem aparece na hora, e a lista é relida depois.
+
+- **GitHub:** `open` e `closed`, por `gh issue reopen` e `gh issue close`. A fonte lista só issues; se o
+  número for de um pull request (o `gh issue view` também os acha), só o estado atual aparece e mudar é
+  recusado.
+- **Azure DevOps:** os estados do tipo do item no processo do projeto (lidos pela API REST com
+  `az devops invoke --resource workItemTypeStates`, já que o `az boards` não lista), e a mudança por
+  `az boards work-item update --state`. Se a lista falhar, só o estado atual aparece; um estado que o
+  processo não aceita volta com a mensagem do `az`.
+- **Fonte de plugin:** os estados e a mudança são os que o plugin oferece
+  ([Fonte por plugin](fonte-por-plugin.md)).
+
+Pela CLI, `av source-state <tarefa>` lista os estados do item de onde a tarefa saiu (o atual com `*`) e
+`av source-state <tarefa> <estado>` muda ([CLI](../../referencia/cli.md)). As rotas são
+`GET /api/projects/{id}/work-items/{item}/states` e `POST .../state`, com os escopos `work_items:read` e
+`work_items:write` ([API REST](../../referencia/api-rest.md)). Mudar o estado descarta as listas que o
+daemon guardava da fonte.
+
 ## Estado dos repositórios
 
 Além das issues, o daemon consulta o estado dos repositórios GitHub dos projetos cadastrados (CI, PRs,
@@ -73,7 +96,9 @@ adicionar ou remover um projeto invalida o cache. Rota: `GET /api/github/status`
 
 ## Por dentro
 
-As integrações ficam em `crates/core/src/integrations.rs`, atrás da trait `Integration` (listar, ler e
-comentar). Um serviço novo é uma variante em `Provider`/`Source` e uma implementação dela. Abrir PRs ainda
+As integrações ficam em `crates/core/src/integrations.rs`, atrás da trait `Integration` (listar, ler,
+comentar, estados e mudar o estado). O provedor de um item é um id de texto (`github`, `azure_devops` ou o
+id de um plugin); as duas embutidas são variantes em `Provider`/`Source`, e as fontes de fora do core
+chegam pelo ponto de extensão `ExternalSources`, que o daemon preenche com as dos plugins. Abrir PRs ainda
 não existe. As rotas (`/api/integrations*`, `/api/projects/{id}/integrations`, `/work-items`) estão na
 [API REST](../../referencia/api-rest.md).

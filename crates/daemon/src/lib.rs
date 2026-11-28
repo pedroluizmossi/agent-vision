@@ -8,10 +8,16 @@ mod code_index;
 mod editor;
 mod files;
 mod mcp;
+mod mcp_client;
 mod integrations;
+pub mod plugins;
 mod routes;
+pub mod sandbox;
+pub mod scopes;
 mod service;
 mod terminal;
+pub mod token;
+mod tool_sources;
 mod usage;
 mod webhook;
 
@@ -61,6 +67,9 @@ pub struct Config {
     /// padrão 5; mínimo 1).
     pub service_health_secs: u64,
     pub limits: av_core::Limits,
+    /// Token mestre da API (ver [`token`]). Vazio: o `serve` lê ou cria o arquivo `token` ao lado do
+    /// banco. Nunca aparece em `GET /api/system`.
+    pub token: String,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -111,9 +120,40 @@ impl Config {
                 .filter(|secs| *secs > 0)
                 .unwrap_or(service::DEFAULT_HEALTH_SECS),
             limits: av_core::Limits::from_env(),
+            token: String::new(),
         })
     }
+
+    /// Configuração dos testes: banco em memória, sem laços de fundo e com um token fixo
+    /// ([`TEST_TOKEN`]). Cada teste muda só o que importa com `..Config::for_tests()`.
+    #[doc(hidden)]
+    pub fn for_tests() -> Self {
+        Self {
+            addr: DEFAULT_ADDR.parse().expect("endereço padrão"),
+            db_path: PathBuf::new(),
+            allowed_origins: Vec::new(),
+            editor: vec!["code".into()],
+            session_scan_secs: 0,
+            session_watch_secs: 0,
+            service_stop_secs: service::DEFAULT_STOP_SECS,
+            service_health_secs: service::DEFAULT_HEALTH_SECS,
+            limits: av_core::Limits::default(),
+            token: TEST_TOKEN.into(),
+        }
+    }
 }
+
+/// Token mestre de [`Config::for_tests`].
+#[doc(hidden)]
+pub const TEST_TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// Subprotocolo dos WebSockets do daemon. O navegador não manda cabeçalho num WebSocket: o app pede
+/// `av.v1` e `av.token.<token>` no `Sec-WebSocket-Protocol`, e o daemon responde com `av.v1` (sem
+/// resposta o navegador derruba a conexão).
+pub(crate) const WS_PROTOCOL: &str = "av.v1";
+
+/// Prefixo do subprotocolo que leva o token mestre num pedido de WebSocket.
+const WS_TOKEN_PREFIX: &str = "av.token.";
 
 pub fn default_db_path() -> PathBuf {
     dirs::data_dir()
@@ -122,14 +162,26 @@ pub fn default_db_path() -> PathBuf {
         .join("agent-vision.db")
 }
 
+/// Depois de parar serviços e tarefas, quanto o `serve` ainda espera as conexões abertas fecharem.
+const SHUTDOWN_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Sobe o daemon e atende até `shutdown` completar.
-pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
+pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
+    // A porta antes do banco: abrir o banco marca como interrompido o que estava rodando, e isso só
+    // pode acontecer num daemon que vai mesmo atender. Com a porta ocupada, nada é tocado; o banco
+    // tem ainda a própria trava (`Store::open`), para dois daemons em portas diferentes.
+    let listener = tokio::net::TcpListener::bind(config.addr)
+        .await
+        .map_err(|e| anyhow::anyhow!("não deu para ouvir em {}: {e}", config.addr))?;
     let manager = Manager::open_with_limits(&config.db_path, config.limits)?;
-    let listener = tokio::net::TcpListener::bind(config.addr).await?;
+    if config.token.is_empty() {
+        config.token = token::load_or_create(&config.db_path)?;
+    }
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
     spawn_auto_prune(manager.clone());
+    spawn_trim_changes(manager.clone());
     spawn_session_scan(manager.clone(), config.session_scan_secs);
     spawn_session_watch(manager.clone(), config.session_watch_secs);
     match manager.resume_scheduled() {
@@ -147,13 +199,25 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
         "agent-vision daemon ouvindo"
     );
     let services = services_for(&manager, &config);
-    let app = router_with(manager, &config, services.clone());
-    // Ao receber o sinal, para os serviços pelo grupo de processos antes de fechar as conexões.
+    let (app, plugin_hosts) = router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
+    // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
+    plugin_hosts.start();
+    // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
+    // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
+    let (cleaned, mut clean) = tokio::sync::oneshot::channel::<()>();
     let shutdown = async move {
         shutdown.await;
-        services.stop_all().await;
+        tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown());
+        let _ = cleaned.send(());
     };
-    axum::serve(listener, app).with_graceful_shutdown(shutdown).await?;
+    tokio::select! {
+        served = axum::serve(listener, app).with_graceful_shutdown(shutdown) => served?,
+        // O axum espera as conexões fecharem, e um WebSocket aberto (o app) não fecha sozinho.
+        _ = async {
+            let _ = (&mut clean).await;
+            tokio::time::sleep(SHUTDOWN_DRAIN).await;
+        } => {}
+    }
     Ok(())
 }
 
@@ -202,7 +266,9 @@ fn spawn_auto_prune(manager: Manager) {
     let Some(days) = manager.limits().prune_days else { return };
     tokio::spawn(async move {
         loop {
-            match manager.prune(days, false, false) {
+            let pruning = manager.clone();
+            let pruned = tokio::task::spawn_blocking(move || pruning.prune(days, false, false)).await;
+            match pruned.unwrap_or_else(|e| Err(av_core::ManagerError::Internal(anyhow::anyhow!("limpeza interrompida: {e}")))) {
                 Ok(report) if report.tasks > 0 => {
                     tracing::info!("limpeza automática: {} tarefa(s) com mais de {days} dia(s) apagada(s)", report.tasks)
                 }
@@ -214,6 +280,23 @@ fn spawn_auto_prune(manager: Manager) {
     });
 }
 
+/// Retenção do feed de mudanças (`Manager::trim_changes`) ao subir e depois a cada hora. Não depende
+/// de `AV_PRUNE_DAYS`: o feed tem o próprio prazo.
+fn spawn_trim_changes(manager: Manager) {
+    tokio::spawn(async move {
+        loop {
+            let trimming = manager.clone();
+            match tokio::task::spawn_blocking(move || trimming.trim_changes()).await {
+                Ok(Ok(0)) => {}
+                Ok(Ok(n)) => tracing::debug!("feed de mudanças: {n} linha(s) antiga(s) apagada(s)"),
+                Ok(Err(e)) => tracing::warn!("retenção do feed de mudanças falhou: {e}"),
+                Err(e) => tracing::warn!("retenção do feed de mudanças interrompida: {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60 * 60)).await;
+        }
+    });
+}
+
 #[derive(Clone)]
 struct AppState {
     manager: Manager,
@@ -221,13 +304,23 @@ struct AppState {
     services: Services,
     integrations: std::sync::Arc<av_core::integrations::Integrations>,
     code_index: std::sync::Arc<code_index::CodeIndex>,
+    /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
+    mcp_servers: std::sync::Arc<tool_sources::McpServers>,
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
+    /// Token mestre: o `guard` exige em toda rota, menos `/api/health` e o MCP (que tem token por tarefa).
+    token: std::sync::Arc<str>,
+    /// Último uso de cada token com escopo, para gravar `last_used_at` no máximo uma vez por minuto.
+    api_token_uses: std::sync::Arc<routes::tokens::Uses>,
     /// O que `GET /api/system` mostra e não muda enquanto o daemon roda.
     system: std::sync::Arc<SystemStatic>,
     sessions: std::sync::Arc<av_core::sessions::SessionReader>,
     /// Medição de memória e CPU sob demanda (`GET /api/usage`).
     usage: std::sync::Arc<usage::Usage>,
+    /// Plugins: manifestos e estado (`routes/plugins.rs`).
+    plugins: std::sync::Arc<plugins::Registry>,
+    /// Hospedeiro dos plugins: processos, estado de execução, logs e ferramentas (`plugins/host.rs`).
+    plugin_hosts: std::sync::Arc<plugins::host::Hosts>,
 }
 
 struct SystemStatic {
@@ -243,7 +336,7 @@ struct SystemStatic {
 
 pub fn router(manager: Manager, config: &Config) -> Router {
     let services = services_for(&manager, config);
-    router_with(manager, config, services)
+    router_parts(manager, config, services, plugins::host::HostOptions::default()).0
 }
 
 fn services_for(manager: &Manager, config: &Config) -> Services {
@@ -254,17 +347,40 @@ fn services_for(manager: &Manager, config: &Config) -> Services {
     )
 }
 
-fn router_with(manager: Manager, config: &Config, services: Services) -> Router {
+/// O roteador e o hospedeiro dos plugins, que precisa do roteador pronto (a ponte repassa os pedidos do
+/// plugin a ele): o `serve` sobe os plugins com [`plugins::host::Hosts::start`] e os encerra no fim; o
+/// [`router`] dos testes não sobe nenhum.
+pub(crate) fn router_parts(
+    manager: Manager,
+    config: &Config,
+    services: Services,
+    plugin_options: plugins::host::HostOptions,
+) -> (Router, std::sync::Arc<plugins::host::Hosts>) {
     // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
     let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
+    let registry = std::sync::Arc::new(plugins::Registry::new(plugins::registry::default_dir(&config.db_path)));
+    // Log dos plugins ao lado do banco, fora da pasta de cada plugin (ele não apaga o próprio log).
+    let plugin_logs = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|d| d.join("plugin-logs"));
+    let plugin_hosts = plugins::host::Hosts::new(registry.clone(), manager.clone(), plugin_logs, plugin_options);
+    // As fontes de work items dos plugins entram nas integrações do core pelo ponto de extensão dele.
+    manager.integrations().set_external(std::sync::Arc::new(plugins::work_items::PluginSources::new(&plugin_hosts)));
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
+        mcp_servers: std::sync::Arc::default(),
         manager,
         terminals: Terminals::default(),
         services,
         allowed_origins: std::sync::Arc::new(config.allowed_origins.clone()),
         check_host: config.addr.ip().is_loopback(),
+        // Sem token (quem monta o router à mão), um aleatório que ninguém conhece: falha fechado.
+        token: if config.token.is_empty() {
+            tracing::warn!("router sem token mestre: a API vai recusar todo pedido");
+            av_core::secret::random_token().into()
+        } else {
+            config.token.as_str().into()
+        },
+        api_token_uses: std::sync::Arc::default(),
         system: std::sync::Arc::new(SystemStatic {
             editor: config.editor.clone(),
             session_scan_secs: config.session_scan_secs,
@@ -277,6 +393,8 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
         }),
         sessions,
         usage: std::sync::Arc::default(),
+        plugins: registry,
+        plugin_hosts: plugin_hosts.clone(),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -286,7 +404,7 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
     let cors = CorsLayer::new()
         .allow_origin(origins)
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-        .allow_headers([header::CONTENT_TYPE]);
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
 
     let app = Router::new();
     #[cfg(unix)]
@@ -296,7 +414,7 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
         .route("/api/projects/{id}/files", get(files::project_list))
         .route("/api/projects/{id}/file", get(files::project_read).put(files::project_save));
 
-    app
+    let app = app
         .merge(routes::system::routes())
         .merge(routes::tasks::routes())
         .merge(routes::stats::routes())
@@ -307,6 +425,9 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
         .merge(routes::terminals::routes())
         .merge(routes::services::routes())
         .merge(routes::ws::routes())
+        .merge(routes::changes::routes())
+        .merge(routes::tokens::routes())
+        .merge(routes::plugins::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))
@@ -323,17 +444,37 @@ fn router_with(manager: Manager, config: &Config, services: Services) -> Router 
         .route("/api/projects/{id}/code-index", get(code_index::project))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
+        .route("/api/projects/{id}/work-items/{item}/states", get(integrations::work_item_states))
+        .route("/api/projects/{id}/work-items/{item}/state", post(integrations::set_work_item_state))
         .route("/mcp/{task}", post(mcp::post))
-        // As camadas vêm depois de todos os `merge`, para valerem em todas as rotas.
+        // As camadas vêm depois de todos os `merge`, para valerem em todas as rotas. No axum a camada
+        // aplicada por último roda primeiro, e as duas rodam depois do roteamento (por rota): o pedido
+        // passa por CORS → `guard` (resolve o `Caller`) → `scopes::enforce` (confere o escopo pelo
+        // `MatchedPath`) → handler. O `route_layer` não vale para o 404 nem para o 405, que não
+        // alcançam handler nenhum.
+        .route_layer(middleware::from_fn(scopes::enforce))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .layer(cors)
-        .with_state(state)
+        .with_state(state);
+    plugin_hosts.set_router(app.clone());
+    (app, plugin_hosts)
 }
 
 /// O daemon dispara processos com acesso ao disco, então só aceita:
 /// - `Host` local (bloqueia DNS rebinding) quando ouvindo em loopback;
-/// - `Origin` ausente (CLI) ou numa lista conhecida (bloqueia sites quaisquer no navegador).
-async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Response {
+/// - `Origin` ausente (CLI) ou numa lista conhecida (bloqueia sites quaisquer no navegador);
+/// - credencial (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` num pedido de
+///   WebSocket) em toda rota, menos `GET /api/health`: o token mestre ([`scopes::Caller::Master`]) ou
+///   um token com escopo ([`scopes::Caller::External`]), que vira a extensão [`scopes::Caller`] do
+///   pedido para [`scopes::enforce`] conferir a rota; em `/mcp/{task}`, só o token daquela tarefa, e
+///   os outros são recusados ali.
+///
+/// **Identidade posta por dentro do processo:** um pedido que já chega com a extensão
+/// [`scopes::Caller::Plugin`] é aceito com ela. Extensões não vêm da rede: o hyper monta cada pedido
+/// recebido com as extensões vazias, e nenhum cabeçalho vira extensão. Só o código do daemon que chama
+/// o roteador direto (o hospedeiro de plugins, que repassa o pedido do plugin pelo canal stdio) pode
+/// pô-la. Qualquer outra variante já presente é descartada e a credencial é conferida como sempre.
+async fn guard(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
     let headers = req.headers();
     if state.check_host && !host_is_local(headers) {
         return error(StatusCode::FORBIDDEN, "host não permitido");
@@ -346,7 +487,75 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
             return error(StatusCode::FORBIDDEN, "origem não permitida");
         }
     }
+    // O preflight do CORS não leva credencial (a camada do CORS responde antes; isto é só reforço).
+    if req.method() == Method::OPTIONS {
+        return next.run(req).await;
+    }
+    let path = req.uri().path();
+    if let Some(task) = path.strip_prefix("/mcp/") {
+        let ok = task.parse::<uuid::Uuid>().is_ok_and(|id| {
+            bearer(req.headers()).is_some_and(|token| state.manager.task_token_matches(id, token))
+        });
+        if !ok {
+            return unauthorized();
+        }
+        req.extensions_mut().remove::<scopes::Caller>();
+        return next.run(req).await;
+    }
+    if matches!(req.extensions().get::<scopes::Caller>(), Some(scopes::Caller::Plugin { .. })) {
+        return next.run(req).await;
+    }
+    let health = path == "/api/health" && req.method() == Method::GET;
+    req.extensions_mut().remove::<scopes::Caller>();
+    match caller_from(&state, req.headers()) {
+        Some(caller) => {
+            req.extensions_mut().insert(caller);
+        }
+        None if health => {}
+        None => return unauthorized(),
+    }
     next.run(req).await
+}
+
+/// A identidade da primeira credencial válida do pedido: o token mestre ou um token com escopo.
+fn caller_from(state: &AppState, headers: &HeaderMap) -> Option<scopes::Caller> {
+    credentials(headers).find_map(|token| {
+        if av_core::secret::constant_time_eq(token, &state.token) {
+            Some(scopes::Caller::Master)
+        } else {
+            routes::tokens::resolve(state, token)
+        }
+    })
+}
+
+pub(crate) fn unauthorized() -> Response {
+    use axum::response::IntoResponse;
+    let body = serde_json::json!({ "error": "credencial ausente ou inválida", "code": "unauthorized" });
+    (StatusCode::UNAUTHORIZED, axum::Json(body)).into_response()
+}
+
+/// O token de `Authorization: Bearer <token>`.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.trim().split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
+}
+
+/// Os tokens que o pedido apresenta: o `Bearer` e, num pedido de WebSocket, os subprotocolos
+/// `av.token.<token>`.
+fn credentials(headers: &HeaderMap) -> impl Iterator<Item = &str> {
+    let upgrade = headers
+        .get(header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    let protocols = headers
+        .get_all(header::SEC_WEBSOCKET_PROTOCOL)
+        .iter()
+        .filter(move |_| upgrade)
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .filter_map(|p| p.trim().strip_prefix(WS_TOKEN_PREFIX));
+    bearer(headers).into_iter().chain(protocols)
 }
 
 fn host_is_local(headers: &HeaderMap) -> bool {
@@ -383,14 +592,27 @@ mod tests {
     }
 
     async fn call(app: &Router, method: Method, uri: &str, body: Option<serde_json::Value>) -> (StatusCode, serde_json::Value) {
+        call_with(app, method, uri, body, Some(TEST_TOKEN)).await
+    }
+
+    /// Como [`call`], com outro token (ou nenhum).
+    async fn call_with(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        body: Option<serde_json::Value>,
+        token: Option<&str>,
+    ) -> (StatusCode, serde_json::Value) {
         use tower::ServiceExt;
-        let req = axum::http::Request::builder()
+        let mut req = axum::http::Request::builder()
             .method(method)
             .uri(uri)
             .header(header::HOST, "127.0.0.1:7317")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(axum::body::Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
-            .unwrap();
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let req = req.body(axum::body::Body::from(body.map(|b| b.to_string()).unwrap_or_default())).unwrap();
         let resp = app.clone().oneshot(req).await.unwrap();
         let status = resp.status();
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
@@ -407,13 +629,8 @@ mod tests {
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
         let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
         let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
             limits: av_core::Limits { github_status_secs: 42, ..av_core::Limits::default() },
+            ..Config::for_tests()
         };
         let manager = Manager::with_integrations(av_core::Store::in_memory().unwrap(), config.limits, integrations).unwrap();
         (router(manager.clone(), &config), manager)
@@ -553,15 +770,7 @@ JSON
         std::fs::write(&script, format!("#!/bin/sh\nprintf '%s ' \"$@\" > {}\n", log.display())).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec![script.display().to_string(), "-n".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config { editor: vec![script.display().to_string(), "-n".into()], ..Config::for_tests() };
         let app = router(manager, &config);
         let project_dir = dir.canonicalize().unwrap().display().to_string();
         let (_, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project_dir }))).await;
@@ -609,15 +818,7 @@ JSON
     #[tokio::test]
     async fn rotas_de_busca_uso_modelos_limpeza_e_exportacao() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config::for_tests();
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/search?q=login", None).await, (StatusCode::OK, json!([])));
         // Sem projetos cadastrados, a busca nas sessões locais nem lê o histórico.
@@ -685,15 +886,7 @@ JSON
     #[tokio::test]
     async fn duplicar_preset_e_modelo_pela_api() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config::for_tests();
         let app = router(manager, &config);
         let body = json!({ "name": "Poeta", "agent": "codex", "instructions": "Em versos." });
         let (_, preset) = call(&app, Method::POST, "/api/presets", Some(body)).await;
@@ -719,15 +912,7 @@ JSON
     #[tokio::test]
     async fn projects_and_task_routes() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config::for_tests();
         let app = router(manager, &config);
         let dir = std::env::temp_dir().canonicalize().unwrap().display().to_string();
 
@@ -819,15 +1004,7 @@ JSON
         store.save_task(&root).unwrap();
         store.save_task(&task(Some(root.id))).unwrap();
         store.save_task(&task(Some(root.id))).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config::for_tests();
         let app = router(Manager::new(store).unwrap(), &config);
         let completed = |uri: &'static str| {
             let app = app.clone();
@@ -856,15 +1033,7 @@ JSON
         store.save_task(&chat).unwrap();
         let manager = Manager::new(store).unwrap();
         manager.add_project(project.to_str().unwrap(), None).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config::for_tests();
         let app = router(manager, &config);
         let ids = |body: &serde_json::Value| body.as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
         let (_, list) = call(&app, Method::GET, "/api/tasks", None).await;
@@ -896,15 +1065,7 @@ JSON
     #[tokio::test]
     async fn health_traz_tarefas_ouvintes_e_tamanho_do_banco() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config::for_tests();
         let app = router(manager.clone(), &config);
         let _listening = manager.subscribe();
         manager.note_bus_lag(3);
@@ -940,15 +1101,7 @@ JSON
             [(av_core::AgentKind::ClaudeCode, bin)].into(),
         )
         .unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config::for_tests();
         let app = router(manager.clone(), &config);
         // O code-index desligado: a tarefa existe, mas sem ferramentas de leitura nem de delegação.
         let (status, _) = call(&app, Method::POST, "/api/code-index", Some(json!({ "enabled": false, "url": "" }))).await;
@@ -969,17 +1122,18 @@ JSON
             })
             .unwrap();
         let uri = format!("/mcp/{}", task.id);
+        let token = manager.issue_task_token_for_tests(task.id);
         let rpc = |id: u32, method: &str, params: serde_json::Value| {
             Some(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
         };
-        let (_, body) = call(&app, Method::POST, &uri, rpc(1, "tools/list", json!({}))).await;
+        let (_, body) = call_with(&app, Method::POST, &uri, rpc(1, "tools/list", json!({})), Some(&token)).await;
         assert_eq!(body["result"]["tools"], json!([]));
         let delegate = rpc(2, "tools/call", json!({ "name": "delegate", "arguments": { "agent": "claude", "prompt": "x" } }));
-        let (_, body) = call(&app, Method::POST, &uri, delegate).await;
+        let (_, body) = call_with(&app, Method::POST, &uri, delegate, Some(&token)).await;
         assert_eq!(body["result"]["isError"], true);
         assert_eq!(body["result"]["content"][0]["text"], "esta tarefa não pode delegar");
         let other = rpc(3, "tools/call", json!({ "name": "search_code", "arguments": {} }));
-        let (_, body) = call(&app, Method::POST, &uri, other).await;
+        let (_, body) = call_with(&app, Method::POST, &uri, other, Some(&token)).await;
         assert_eq!(body["result"]["content"][0]["text"], "ferramenta desconhecida: search_code");
         let _ = manager.cancel(task.id);
     }
@@ -987,23 +1141,17 @@ JSON
     #[tokio::test]
     async fn mcp_responde_o_handshake_e_lista_as_ferramentas() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
-        let app = router(manager, &config);
-        let uri = format!("/mcp/{}", Uuid::new_v4());
+        let config = Config::for_tests();
+        let app = router(manager.clone(), &config);
+        let mcp_task = Uuid::new_v4();
+        let uri = format!("/mcp/{mcp_task}");
+        let token = manager.issue_task_token_for_tests(mcp_task);
         let rpc = |id: u32, method: &str, params: serde_json::Value| {
             Some(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
         };
 
         let init = rpc(1, "initialize", json!({ "protocolVersion": "2025-03-26", "capabilities": {} }));
-        let (status, body) = call(&app, Method::POST, &uri, init).await;
+        let (status, body) = call_with(&app, Method::POST, &uri, init, Some(&token)).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["id"], 1);
         assert_eq!(body["result"]["protocolVersion"], "2025-03-26");
@@ -1011,9 +1159,9 @@ JSON
 
         // Notificação não tem resposta.
         let note = Some(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
-        assert_eq!(call(&app, Method::POST, &uri, note).await.0, StatusCode::ACCEPTED);
+        assert_eq!(call_with(&app, Method::POST, &uri, note, Some(&token)).await.0, StatusCode::ACCEPTED);
 
-        let (_, body) = call(&app, Method::POST, &uri, rpc(2, "tools/list", json!({}))).await;
+        let (_, body) = call_with(&app, Method::POST, &uri, rpc(2, "tools/list", json!({})), Some(&token)).await;
         let names: Vec<&str> =
             body["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert!(names.contains(&"delegate") && names.contains(&"wait") && names.contains(&"merge"));
@@ -1021,11 +1169,11 @@ JSON
 
         // Erro de ferramenta volta como resultado, para o agent ler; método estranho é erro RPC.
         let delegate = rpc(3, "tools/call", json!({ "name": "delegate", "arguments": { "agent": "claude", "prompt": "x" } }));
-        let (status, body) = call(&app, Method::POST, &uri, delegate).await;
+        let (status, body) = call_with(&app, Method::POST, &uri, delegate, Some(&token)).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["result"]["isError"], true);
         assert!(body["result"]["content"][0]["text"].as_str().unwrap().contains("tarefa não encontrada"));
-        let (_, body) = call(&app, Method::POST, &uri, rpc(4, "resources/list", json!({}))).await;
+        let (_, body) = call_with(&app, Method::POST, &uri, rpc(4, "resources/list", json!({})), Some(&token)).await;
         assert_eq!(body["error"]["code"], -32601);
 
         let (status, system) = call(&app, Method::GET, "/api/system", None).await;
@@ -1074,7 +1222,7 @@ JSON
             store.save_task(&task).unwrap();
         }
         let manager = Manager::new(store).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS, limits: av_core::Limits::default() };
+        let config = Config::for_tests();
         let app = router(manager, &config);
         let (status, labels) = call(&app, Method::GET, "/api/labels", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -1117,7 +1265,7 @@ JSON
         // Chegou e ainda não foi lida: também é pendente.
         let unread = CommsEvent::Received { key: Some("m3".into()), from: Some("c".into()), from_session: None, handback: false, body: Some("ei".into()), delivered_at: at, read_at: None, delivery: Some("d3".into()), encrypted: false };
         store.save_session_chunk(claude, "b", None, None, &file, false, &Default::default(), &[got, unread]).unwrap();
-        let config = Config { addr: DEFAULT_ADDR.parse().unwrap(), db_path: PathBuf::new(), allowed_origins: Vec::new(), editor: vec!["code".into()], session_scan_secs: 0, session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS, limits: av_core::Limits::default() };
+        let config = Config::for_tests();
         let manager = Manager::new(store).unwrap();
         manager.add_project(project, None).unwrap();
         let app = router(manager, &config);
@@ -1155,15 +1303,7 @@ JSON
     #[tokio::test]
     async fn rotas_das_regras_de_etiqueta() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0, service_stop_secs: service::DEFAULT_STOP_SECS, service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config::for_tests();
         let app = router(manager, &config);
         assert_eq!(call(&app, Method::GET, "/api/label-rules", None).await, (StatusCode::OK, json!([])));
         let rules = json!([{ "label": "Testes", "prompt_contains": " teste ", "agent": "codex" }]);
@@ -1215,19 +1355,9 @@ JSON
         std::os::unix::fs::symlink(dir.path(), project.join("fora")).unwrap();
         let project = project.canonicalize().unwrap();
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let config = Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0,
-            service_stop_secs: 1,
-            service_health_secs: service::DEFAULT_HEALTH_SECS,
-            limits: av_core::Limits::default(),
-        };
+        let config = Config { service_stop_secs: 1, ..Config::for_tests() };
         let services = services_for(&manager, &config);
-        let app = router_with(manager.clone(), &config, services.clone());
+        let app = router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default()).0;
         let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
         let project_id = created["id"].as_str().unwrap().to_owned();
         let list_uri = format!("/api/projects/{project_id}/services");
@@ -1389,17 +1519,35 @@ JSON
     }
 
     fn service_config() -> Config {
-        Config {
-            addr: DEFAULT_ADDR.parse().unwrap(),
-            db_path: PathBuf::new(),
-            allowed_origins: Vec::new(),
-            editor: vec!["code".into()],
-            session_scan_secs: 0,
-            session_watch_secs: 0,
-            service_stop_secs: 1,
-            service_health_secs: 1,
-            limits: av_core::Limits::default(),
-        }
+        Config { service_stop_secs: 1, service_health_secs: 1, ..Config::for_tests() }
+    }
+
+    #[tokio::test]
+    async fn segundo_daemon_nao_toca_nas_tarefas_do_primeiro() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("agent-vision.db");
+        // O primeiro daemon: banco aberto, porta ocupada e uma tarefa rodando.
+        let first = av_core::Store::open(&db_path).unwrap();
+        let running: av_core::Task = serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/proj",
+            "status": "running", "created_at": "2026-11-24T10:00:00Z", "session_id": "s",
+        }))
+        .unwrap();
+        first.save_task(&running).unwrap();
+        let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let status = || first.get_task(running.id).unwrap().unwrap().status;
+
+        // Mesma porta: falha no bind, antes de abrir o banco.
+        let same_port = Config { addr: taken.local_addr().unwrap(), db_path: db_path.clone(), ..service_config() };
+        let err = serve(same_port, std::future::pending()).await.unwrap_err().to_string();
+        assert!(err.contains("não deu para ouvir"), "{err}");
+        assert_eq!(status(), av_core::TaskStatus::Running);
+
+        // Outra porta, mesmo banco: a trava do banco recusa.
+        let other_port = Config { addr: "127.0.0.1:0".parse().unwrap(), db_path, ..service_config() };
+        let err = serve(other_port, std::future::pending()).await.unwrap_err().to_string();
+        assert!(err.contains("já está em uso"), "{err}");
+        assert_eq!(status(), av_core::TaskStatus::Running);
     }
 
     /// Servidor HTTP local de teste: `/health` responde 200 ou 503 conforme `healthy`; `/redir`
@@ -1437,7 +1585,7 @@ JSON
         let config = service_config();
         // Intervalo curto só no teste; pela variável de ambiente o mínimo é 1 s.
         let services = Services::new(manager.clone(), std::time::Duration::from_secs(1), std::time::Duration::from_millis(100));
-        let app = router_with(manager.clone(), &config, services.clone());
+        let app = router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default()).0;
         let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
         let project_id = created["id"].as_str().unwrap().to_owned();
         let healthy = std::sync::Arc::new(AtomicBool::new(false));
@@ -1587,7 +1735,7 @@ JSON
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = service_config();
         let services = services_for(&manager, &config);
-        let app = router_with(manager.clone(), &config, services.clone());
+        let app = router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default()).0;
         let (_, created) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project }))).await;
         let project_id = created["id"].as_str().unwrap().to_owned();
         let list_uri = format!("/api/projects/{project_id}/services");
@@ -1677,5 +1825,601 @@ JSON
         let running = wait_service(&app, &sobe, "running").await;
         assert!(running["pid"].is_number());
         services.stop_all().await;
+    }
+
+    #[tokio::test]
+    async fn toda_rota_exige_o_token_mestre_menos_a_saude() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config { allowed_origins: vec!["http://localhost:1420".into()], ..Config::for_tests() };
+        let app = router(manager, &config);
+        let unauthorized = (StatusCode::UNAUTHORIZED, json!({ "error": "credencial ausente ou inválida", "code": "unauthorized" }));
+        assert_eq!(call_with(&app, Method::GET, "/api/tasks", None, None).await, unauthorized);
+        assert_eq!(call_with(&app, Method::GET, "/api/tasks", None, Some("errado")).await, unauthorized);
+        let quase = &TEST_TOKEN[..TEST_TOKEN.len() - 1];
+        assert_eq!(call_with(&app, Method::GET, "/api/tasks", None, Some(quase)).await.0, StatusCode::UNAUTHORIZED);
+        let terminal = json!({ "cwd": "/tmp", "agent": "" });
+        assert_eq!(call_with(&app, Method::POST, "/api/terminals", Some(terminal), None).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(call(&app, Method::GET, "/api/tasks", None).await.0, StatusCode::OK);
+
+        // A saúde é livre, mas sem o token só diz que está no ar.
+        let (status, health) = call_with(&app, Method::GET, "/api/health", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(health, json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }));
+        let (_, health) = call(&app, Method::GET, "/api/health", None).await;
+        assert!(health["uptime_secs"].is_number() && health["tasks"].is_object(), "{health}");
+
+        // Origem permitida não dispensa o token, e o token não dispensa a origem.
+        use tower::ServiceExt;
+        let request = |origin: &str, token: Option<&str>| {
+            let mut req = Request::builder().uri("/api/tasks").header(header::HOST, "127.0.0.1:7317").header(header::ORIGIN, origin);
+            if let Some(token) = token {
+                req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+            }
+            req.body(axum::body::Body::empty()).unwrap()
+        };
+        let status = |req: Request| async { app.clone().oneshot(req).await.unwrap().status() };
+        assert_eq!(status(request("http://localhost:1420", None)).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(status(request("http://localhost:1420", Some(TEST_TOKEN))).await, StatusCode::OK);
+        assert_eq!(status(request("https://example.com", Some(TEST_TOKEN))).await, StatusCode::FORBIDDEN);
+
+        // O preflight do navegador passa sem credencial e libera o cabeçalho `Authorization`.
+        let preflight = Request::builder()
+            .method(Method::OPTIONS)
+            .uri("/api/tasks")
+            .header(header::HOST, "127.0.0.1:7317")
+            .header(header::ORIGIN, "http://localhost:1420")
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+            .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "authorization")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(preflight).await.unwrap();
+        assert!(resp.status().is_success(), "{}", resp.status());
+        let allowed = resp.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS].to_str().unwrap().to_ascii_lowercase();
+        assert!(allowed.contains("authorization"), "{allowed}");
+
+        // O token não aparece em `GET /api/system`.
+        let (_, system) = call(&app, Method::GET, "/api/system", None).await;
+        assert!(!system.to_string().contains(TEST_TOKEN));
+    }
+
+    #[tokio::test]
+    async fn mcp_so_aceita_o_token_da_propria_tarefa() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let (token_a, token_b) = (manager.issue_task_token_for_tests(a), manager.issue_task_token_for_tests(b));
+        let ping = || Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }));
+        let mcp = |id: Uuid| format!("/mcp/{id}");
+        assert_eq!(call_with(&app, Method::POST, &mcp(a), ping(), Some(&token_a)).await.0, StatusCode::OK);
+        assert_eq!(call_with(&app, Method::POST, &mcp(b), ping(), Some(&token_b)).await.0, StatusCode::OK);
+        // O mestre não vale no MCP, nem o token de outra tarefa, nem nenhum.
+        let recusado = |r: (StatusCode, serde_json::Value)| r.0 == StatusCode::UNAUTHORIZED && r.1["code"] == "unauthorized";
+        assert!(recusado(call(&app, Method::POST, &mcp(a), ping()).await));
+        assert!(recusado(call_with(&app, Method::POST, &mcp(b), ping(), Some(&token_a)).await));
+        assert!(recusado(call_with(&app, Method::POST, &mcp(a), ping(), None).await));
+        assert!(recusado(call_with(&app, Method::POST, "/mcp/nao-e-uuid", ping(), Some(&token_a)).await));
+        // E o token da tarefa não abre o resto da API.
+        assert!(recusado(call_with(&app, Method::GET, "/api/tasks", None, Some(&token_a)).await));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn token_de_tarefa_terminada_e_recusado_no_mcp() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let seen = dir.path().join("token");
+        let bin = dir.path().join("claude");
+        std::fs::write(
+            &bin,
+            format!(
+                "#!/bin/sh\nread prompt\nprintf '%s' \"$AV_MCP_TOKEN\" > '{}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
+                seen.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+        manager.enable_orchestration("http://127.0.0.1:7317/mcp");
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec: av_core::TaskSpec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit"
+        }))
+        .unwrap();
+        let task = manager.submit(spec).unwrap();
+        let mut bus = manager.subscribe();
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !manager.get_task(task.id).unwrap().status.is_terminal() {
+                let _ = bus.recv().await;
+            }
+        })
+        .await
+        .expect("a tarefa não terminou");
+        let token = std::fs::read_to_string(&seen).unwrap();
+        assert_eq!(token.len(), 64);
+        let ping = Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }));
+        let uri = format!("/mcp/{}", task.id);
+        // O token some logo depois do fim do turno.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let (status, _) = call_with(&app, Method::POST, &uri, ping.clone(), Some(&token)).await;
+            if status == StatusCode::UNAUTHORIZED {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "token da tarefa terminada ainda vale");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Manda um pedido de upgrade cru e devolve o cabeçalho da resposta.
+    async fn ws_handshake(addr: SocketAddr, protocols: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut request = format!(
+            "GET /api/ws HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n",
+            addr.port()
+        );
+        if !protocols.is_empty() {
+            request.push_str(&format!("Sec-WebSocket-Protocol: {protocols}\r\n"));
+        }
+        request.push_str("\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut buf = vec![0u8; 4096];
+        let mut read = 0;
+        while !buf[..read].windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut buf[read..]).await.unwrap();
+            assert!(n > 0, "conexão fechada: {}", String::from_utf8_lossy(&buf[..read]));
+            read += n;
+        }
+        String::from_utf8_lossy(&buf[..read]).to_ascii_lowercase()
+    }
+
+    #[tokio::test]
+    async fn websocket_aceita_o_token_no_subprotocolo_e_responde_av_v1() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let ok = ws_handshake(addr, &format!("av.v1, av.token.{TEST_TOKEN}")).await;
+        assert!(ok.starts_with("http/1.1 101"), "{ok}");
+        assert!(ok.contains("sec-websocket-protocol: av.v1\r\n"), "{ok}");
+        let sem = ws_handshake(addr, "av.v1").await;
+        assert!(sem.starts_with("http/1.1 401"), "{sem}");
+        let errado = ws_handshake(addr, "av.v1, av.token.errado").await;
+        assert!(errado.starts_with("http/1.1 401"), "{errado}");
+    }
+
+    /// Cria um token com escopo pelo token mestre e devolve `(id, valor)`.
+    async fn scoped_token(app: &Router, scopes: &[&str]) -> (String, String) {
+        let (status, body) = call(app, Method::POST, "/api/tokens", Some(json!({ "name": "ci", "scopes": scopes }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        (body["id"].as_str().unwrap().to_owned(), body["token"].as_str().unwrap().to_owned())
+    }
+
+    #[tokio::test]
+    async fn token_com_escopo_alcanca_so_as_rotas_do_escopo_e_revogado_da_401() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let (id, token) = scoped_token(&app, &["tasks:read"]).await;
+        assert!(token.starts_with("avt_") && token.len() == 68, "{token}");
+        let with = |method: Method, uri: &'static str, body: Option<serde_json::Value>| {
+            let (app, token) = (app.clone(), token.clone());
+            async move { call_with(&app, method, uri, body, Some(&token)).await }
+        };
+        assert_eq!(with(Method::GET, "/api/tasks", None).await, (StatusCode::OK, json!([])));
+        assert_eq!(with(Method::GET, "/api/tasks/counts", None).await.0, StatusCode::OK);
+        let spec = json!({ "agent": "codex", "prompt": "oi", "cwd": "/tmp" });
+        let (status, body) = with(Method::POST, "/api/tasks", Some(spec)).await;
+        assert_eq!((status, &body["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")), "{body}");
+        assert!(body["error"].as_str().unwrap().contains("tasks:write"), "{body}");
+        // Sem escopo para terminais, tokens nem sistema: só o mestre.
+        for uri in ["/api/terminals", "/api/tokens", "/api/system", "/api/changes"] {
+            let (status, body) = with(Method::GET, uri, None).await;
+            assert_eq!((status, &body["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")), "{uri}: {body}");
+        }
+        // A saúde responde, mas só o mínimo: o detalhe é do mestre.
+        let (status, health) = with(Method::GET, "/api/health", None).await;
+        assert_eq!((status, health), (StatusCode::OK, json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })));
+
+        // A lista mostra o token sem o valor nem o hash.
+        let (status, list) = call(&app, Method::GET, "/api/tokens", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(list.as_array().unwrap().len(), 1);
+        assert_eq!((&list[0]["id"], &list[0]["name"], &list[0]["scopes"]), (&json!(id), &json!("ci"), &json!(["tasks:read"])));
+        assert!(list[0].get("hash").is_none() && list[0].get("token").is_none(), "{list}");
+        assert!(!list.to_string().contains(&token[4..]));
+        // O uso ficou marcado (gravado fora do pedido).
+        for _ in 0..50 {
+            if !call(&app, Method::GET, "/api/tokens", None).await.1[0]["last_used_at"].is_null() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(call(&app, Method::GET, "/api/tokens", None).await.1[0]["last_used_at"].is_string());
+
+        // Validação na criação.
+        let bad = |body: serde_json::Value| {
+            let app = app.clone();
+            async move { call(&app, Method::POST, "/api/tokens", Some(body)).await.0 }
+        };
+        assert_eq!(bad(json!({ "name": "x", "scopes": ["admin"] })).await, StatusCode::BAD_REQUEST);
+        assert_eq!(bad(json!({ "name": " ", "scopes": ["tasks:read"] })).await, StatusCode::BAD_REQUEST);
+        assert_eq!(bad(json!({ "name": "x".repeat(65), "scopes": ["tasks:read"] })).await, StatusCode::BAD_REQUEST);
+        assert_eq!(bad(json!({ "name": "x", "scopes": [] })).await, StatusCode::BAD_REQUEST);
+
+        // Revogado, o token deixa de valer; revogar de novo dá 404.
+        let uri = format!("/api/tokens/{id}");
+        assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
+        let (status, body) = with(Method::GET, "/api/tasks", None).await;
+        assert_eq!((status, &body["code"]), (StatusCode::UNAUTHORIZED, &json!("unauthorized")));
+        assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NOT_FOUND);
+        // Um `avt_` qualquer também não vale.
+        let fake = format!("avt_{}", "0".repeat(64));
+        assert_eq!(call_with(&app, Method::GET, "/api/tasks", None, Some(&fake)).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn so_o_hash_do_token_fica_no_banco() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("agent-vision.db");
+        let manager = Manager::open_with_limits(&db, av_core::Limits::default()).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let (_, token) = scoped_token(&app, &["tasks:read", "events:read"]).await;
+        assert_eq!(call_with(&app, Method::GET, "/api/tasks", None, Some(&token)).await.0, StatusCode::OK);
+        drop(app);
+        drop(manager);
+        // Banco, WAL e o que mais houver na pasta: o valor não aparece em lugar nenhum; o hash, sim.
+        let mut bytes = Vec::new();
+        for entry in std::fs::read_dir(dir.path()).unwrap() {
+            bytes.extend(std::fs::read(entry.unwrap().path()).unwrap_or_default());
+        }
+        let contains = |needle: &str| bytes.windows(needle.len()).any(|w| w == needle.as_bytes());
+        assert!(!contains(&token), "o valor do token foi gravado");
+        assert!(!contains(&token[4..]), "o valor do token (sem o prefixo) foi gravado");
+        assert!(contains(&routes::tokens::hash(&token)), "o hash do token não está no banco");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn estado_do_work_item_pelas_rotas_com_escopo() {
+        use av_core::integrations::{Integrations, Provider};
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("gh.log");
+        let gh = dir.path().join("gh");
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$2\" in\n  view) echo '{{\"state\":\"OPEN\",\"url\":\"https://github.com/org/app/issues/7\"}}' ;;\n  close|reopen) ;;\n  *) exit 1 ;;\nesac\n",
+            log.display()
+        );
+        std::fs::write(&gh, script).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
+        let manager =
+            Manager::with_integrations(av_core::Store::in_memory().unwrap(), av_core::Limits::default(), integrations).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let path = repo_com_remote(dir.path().join("app"), "https://github.com/org/app.git");
+        let project = manager.add_project(path.to_str().unwrap(), None).unwrap();
+        let states = format!("/api/projects/{}/work-items/7/states?provider=github", project.id);
+        let state = format!("/api/projects/{}/work-items/7/state", project.id);
+        let close = json!({ "provider": "github", "state": "closed" });
+
+        let (_, reader) = scoped_token(&app, &["work_items:read"]).await;
+        let (status, body) = call_with(&app, Method::GET, &states, None, Some(&reader)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body, json!([{ "id": "open", "label": "Open", "current": true }, { "id": "closed", "label": "Closed", "current": false }]));
+        let (status, body) = call_with(&app, Method::POST, &state, Some(close.clone()), Some(&reader)).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{body}");
+        assert!(!std::fs::read_to_string(&log).unwrap().contains("issue close"));
+
+        let (_, writer) = scoped_token(&app, &["work_items:write"]).await;
+        assert_eq!(call_with(&app, Method::GET, &states, None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
+        let (status, body) = call_with(&app, Method::POST, &state, Some(close), Some(&writer)).await;
+        assert_eq!((status, body), (StatusCode::OK, json!({ "ok": true })));
+        assert!(std::fs::read_to_string(&log).unwrap().contains("issue close 7 --repo org/app"));
+        // Estado fora da lista, fonte sem configuração e item fora do formato.
+        let bad = json!({ "provider": "github", "state": "merged" });
+        assert_eq!(call(&app, Method::POST, &state, Some(bad)).await.0, StatusCode::BAD_REQUEST);
+        let jira = json!({ "provider": "jira", "state": "Done" });
+        assert_eq!(call(&app, Method::POST, &state, Some(jira)).await.0, StatusCode::BAD_REQUEST);
+        let uri = format!("/api/projects/{}/work-items/PROJ-1/states?provider=github", project.id);
+        assert_eq!(call(&app, Method::GET, &uri, None).await.0, StatusCode::NOT_FOUND);
+        let uri = format!("/api/projects/{}/work-items/7/states?provider=Jira!", project.id);
+        assert_eq!(call(&app, Method::GET, &uri, None).await.0, StatusCode::BAD_REQUEST);
+
+        // A lista dos escopos vem do daemon, só para o mestre.
+        let (status, scopes) = call(&app, Method::GET, "/api/scopes", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(scopes.as_array().unwrap().len(), scopes::ALL.len());
+        assert_eq!(scopes[0]["name"], scopes::ALL[0].0);
+        assert!(scopes[0]["description"].is_string());
+        assert_eq!(call_with(&app, Method::GET, "/api/scopes", None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[cfg(unix)]
+    fn manager_with_fake_claude(dir: &std::path::Path) -> Manager {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = dir.join("claude");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\nread prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn token_externo_nao_grava_meta_no_namespace_de_um_plugin_instalado() {
+        let dir = tempfile::tempdir().unwrap();
+        // Um plugin instalado (ligado ou não) reserva o próprio id como namespace.
+        let plugin = dir.path().join("plugins/fluxo");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(plugin.join("plugin.toml"), "id = \"fluxo\"\n").unwrap();
+        let manager = manager_with_fake_claude(dir.path());
+        let config = Config { db_path: dir.path().join("agent-vision.db"), ..Config::for_tests() };
+        let app = router(manager, &config);
+        let cwd = dir.path().canonicalize().unwrap().display().to_string();
+        let (_, writer) = scoped_token(&app, &["tasks:read", "tasks:write"]).await;
+        let body = |key: &str| {
+            json!({ "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "read_only", "meta": { key: "1" } })
+        };
+        let (status, refused) = call_with(&app, Method::POST, "/api/tasks", Some(body("fluxo.etapa")), Some(&writer)).await;
+        assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{refused}");
+        // Outro namespace passa, e o usuário (token mestre) grava em qualquer um.
+        let (status, task) = call_with(&app, Method::POST, "/api/tasks", Some(body("ci.run")), Some(&writer)).await;
+        assert_eq!(status, StatusCode::CREATED, "{task}");
+        let uri = format!("/api/tasks/{}/meta", task["id"].as_str().unwrap());
+        let change = json!({ "set": { "fluxo.etapa": "2" } });
+        assert_eq!(call_with(&app, Method::PUT, &uri, Some(change.clone()), Some(&writer)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&app, Method::PUT, &uri, Some(change)).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn envio_com_client_ref_meta_filtros_e_put_meta() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager_with_fake_claude(dir.path());
+        let app = router(manager.clone(), &Config::for_tests());
+        let cwd = dir.path().canonicalize().unwrap().display().to_string();
+        let (_, writer) = scoped_token(&app, &["tasks:read", "tasks:write"]).await;
+        let body = |client_ref: &str| {
+            json!({
+                "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "read_only",
+                "meta": { "ci.run": "42", "workflow.step": "revisar" }, "client_ref": client_ref
+            })
+        };
+        let (status, first) = call_with(&app, Method::POST, "/api/tasks", Some(body("ci:42")), Some(&writer)).await;
+        assert_eq!(status, StatusCode::CREATED, "{first}");
+        assert_eq!(first["meta"], json!({ "ci.run": "42", "workflow.step": "revisar" }));
+        assert_eq!(first["client_ref"], "ci:42");
+        let (status, again) = call_with(&app, Method::POST, "/api/tasks", Some(body("ci:42")), Some(&writer)).await;
+        assert_eq!((status, &again["id"]), (StatusCode::OK, &first["id"]));
+        // Sem `meta` nem `client_ref`, o corpo de sempre continua valendo (201).
+        let plain = json!({ "agent": "claude_code", "prompt": "outra", "cwd": cwd, "autonomy": "read_only" });
+        let (status, other) = call(&app, Method::POST, "/api/tasks", Some(plain)).await;
+        assert_eq!(status, StatusCode::CREATED, "{other}");
+        // Erros de formato: meta fora da regra (400) e corpo que não é tarefa (422).
+        let bad = json!({ "agent": "claude_code", "prompt": "x", "cwd": cwd, "meta": { "SemPonto": "1" } });
+        assert_eq!(call(&app, Method::POST, "/api/tasks", Some(bad)).await.0, StatusCode::BAD_REQUEST);
+        let bad = json!({ "agent": "claude_code", "prompt": "x", "cwd": cwd, "client_ref": "com espaço" });
+        assert_eq!(call(&app, Method::POST, "/api/tasks", Some(bad)).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::POST, "/api/tasks", Some(json!({ "prompt": "x" }))).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Filtros `meta.*` e `client_ref` na lista, junto com os de sempre.
+        let ids = |uri: String| {
+            let (app, writer) = (app.clone(), writer.clone());
+            async move {
+                let (status, list) = call_with(&app, Method::GET, &uri, None, Some(&writer)).await;
+                assert_eq!(status, StatusCode::OK, "{uri}: {list}");
+                list.as_array().unwrap().iter().map(|t| t["id"].clone()).collect::<Vec<_>>()
+            }
+        };
+        let id = first["id"].clone();
+        assert_eq!(ids("/api/tasks?meta.workflow.step=revisar".into()).await, vec![id.clone()]);
+        assert_eq!(ids("/api/tasks?meta.workflow.step=revisar&meta.ci.run=42&agent=claude_code".into()).await, vec![id.clone()]);
+        assert!(ids("/api/tasks?meta.workflow.step=revisar&meta.ci.run=43".into()).await.is_empty());
+        assert!(ids("/api/tasks?meta.workflow.step=revisar&agent=codex".into()).await.is_empty());
+        assert_eq!(ids("/api/tasks?client_ref=ci:42".into()).await, vec![id.clone()]);
+        assert!(ids("/api/tasks?client_ref=ci:43".into()).await.is_empty());
+        assert_eq!(ids("/api/tasks".into()).await.len(), 2);
+        assert_eq!(call(&app, Method::GET, "/api/tasks?meta.Ruim=1", None).await.0, StatusCode::BAD_REQUEST);
+
+        // PUT meta: grava e apaga numa operação; chave em set e unset é erro; tarefa desconhecida 404.
+        let uri = format!("/api/tasks/{}/meta", id.as_str().unwrap());
+        let change = json!({ "set": { "workflow.step": "mesclar", "ci.status": "ok" }, "unset": ["ci.run"] });
+        let (status, task) = call_with(&app, Method::PUT, &uri, Some(change), Some(&writer)).await;
+        assert_eq!(status, StatusCode::OK, "{task}");
+        assert_eq!(task["meta"], json!({ "ci.status": "ok", "workflow.step": "mesclar" }));
+        let both = json!({ "set": { "ci.status": "x" }, "unset": ["ci.status"] });
+        assert_eq!(call(&app, Method::PUT, &uri, Some(both)).await.0, StatusCode::BAD_REQUEST);
+        let missing = format!("/api/tasks/{}/meta", Uuid::new_v4());
+        assert_eq!(call(&app, Method::PUT, &missing, Some(json!({ "set": { "a.b": "c" } }))).await.0, StatusCode::NOT_FOUND);
+        assert!(ids("/api/tasks?meta.ci.run=42".into()).await.is_empty());
+        let (_, reader) = scoped_token(&app, &["tasks:read"]).await;
+        let only_read = call_with(&app, Method::PUT, &uri, Some(json!({ "unset": ["ci.status"] })), Some(&reader)).await;
+        assert_eq!(only_read.0, StatusCode::FORBIDDEN);
+
+        // Um plugin (identidade posta dentro do processo) só grava no próprio namespace.
+        use tower::ServiceExt;
+        let plugin_put = |body: serde_json::Value| {
+            let mut req = Request::builder()
+                .method(Method::PUT)
+                .uri(&uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap();
+            req.extensions_mut().insert(scopes::Caller::Plugin {
+                id: "workflow".into(),
+                scopes: vec!["tasks:write".into()],
+                max_autonomy: av_core::Autonomy::ReadOnly,
+            });
+            app.clone().oneshot(req)
+        };
+        let own = plugin_put(json!({ "set": { "workflow.step": "feito" } })).await.unwrap();
+        assert_eq!(own.status(), StatusCode::OK);
+        let other = plugin_put(json!({ "set": { "ci.status": "x" } })).await.unwrap();
+        assert_eq!(other.status(), StatusCode::FORBIDDEN);
+        assert_eq!(manager.get_task(id.as_str().unwrap().parse().unwrap()).unwrap().meta["workflow.step"], "feito");
+    }
+
+    #[tokio::test]
+    async fn feed_de_mudancas_com_cursor_next_e_reset() {
+        let store = av_core::Store::in_memory().unwrap();
+        let task = |prompt: &str| -> av_core::Task {
+            serde_json::from_value(json!({
+                "id": Uuid::new_v4(), "agent": "codex", "prompt": prompt, "cwd": "/tmp", "status": "completed",
+                "created_at": "2026-11-28T00:00:00Z", "started_at": null, "finished_at": "2026-11-28T00:00:00Z",
+                "exit_code": 0, "session_id": null, "cost_usd": null, "summary": null, "retry_of": null
+            }))
+            .unwrap()
+        };
+        let (a, b) = (task("a"), task("b"));
+        store.save_task(&a).unwrap();
+        store.save_task(&b).unwrap();
+        let manager = Manager::new(store).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let (_, feed) = scoped_token(&app, &["events:read"]).await;
+        let get = |uri: String| {
+            let (app, feed) = (app.clone(), feed.clone());
+            async move {
+                let (status, body) = call_with(&app, Method::GET, &uri, None, Some(&feed)).await;
+                assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+                body
+            }
+        };
+        let page = get("/api/changes?limit=1".into()).await;
+        assert_eq!(page["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(page["changes"][0]["task_id"], json!(a.id));
+        assert_eq!(page["changes"][0]["kind"], "created");
+        assert_eq!(page["reset"], false);
+        let next = page["next"].as_u64().unwrap();
+        let page = get(format!("/api/changes?after={next}")).await;
+        assert_eq!(page["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(page["changes"][0]["task_id"], json!(b.id));
+        let last = page["next"].as_u64().unwrap();
+        // Nada novo: a mesma posição, sem reset.
+        let page = get(format!("/api/changes?after={last}")).await;
+        assert_eq!((page["changes"].as_array().unwrap().len(), &page["next"], &page["reset"]), (0, &json!(last), &json!(false)));
+        // Mudança nova aparece depois do cursor.
+        manager.delete_task(a.id).unwrap();
+        let page = get(format!("/api/changes?after={last}")).await;
+        assert_eq!(page["changes"][0]["kind"], "deleted");
+        // Cursor que não é deste banco: reset e recomeça do que existe.
+        let page = get("/api/changes?after=999999".into()).await;
+        assert_eq!(page["reset"], true);
+        assert_eq!(page["changes"].as_array().unwrap().len(), 3);
+        // Sem `events:read`, nada.
+        let (_, reader) = scoped_token(&app, &["tasks:read"]).await;
+        assert_eq!(call_with(&app, Method::GET, "/api/changes", None, Some(&reader)).await.0, StatusCode::FORBIDDEN);
+    }
+
+    /// Os padrões de rota do código (o texto de cada `.route(...)` fora dos testes), como o teste de
+    /// `tests/docs.rs` os acha.
+    fn route_patterns() -> Vec<String> {
+        fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut out = Vec::new();
+        for file in files {
+            let code = std::fs::read_to_string(&file).unwrap();
+            let code = match code.find("\n#[cfg(test)]\nmod ") {
+                Some(end) => &code[..end],
+                None => &code[..],
+            };
+            for (i, _) in code.match_indices(".route(") {
+                let rest = code[i + ".route(".len()..].trim_start();
+                if let Some(text) = rest.strip_prefix('"')
+                    && let Some(end) = text.find('"')
+                {
+                    out.push(text[..end].to_owned());
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    #[tokio::test]
+    async fn toda_rota_da_tabela_existe_e_o_resto_e_so_do_mestre() {
+        use tower::ServiceExt;
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let patterns = route_patterns();
+        assert!(patterns.len() > 50, "achei só {} rotas", patterns.len());
+        let concrete = |pattern: &str| {
+            pattern
+                .split('/')
+                .map(|seg| if seg.starts_with('{') { "00000000-0000-0000-0000-000000000001" } else { seg })
+                .collect::<Vec<_>>()
+                .join("/")
+        };
+        // Um plugin sem escopo nenhum descobre o que existe sem alcançar handler: rota que existe
+        // responde 403 (a tabela nega), método que não existe 405.
+        let mut registered = Vec::new();
+        for pattern in patterns.iter().filter(|p| !p.starts_with("/mcp/")) {
+            for method in [Method::GET, Method::POST, Method::PUT, Method::DELETE] {
+                let mut req = Request::builder().method(method.clone()).uri(concrete(pattern)).body(axum::body::Body::empty()).unwrap();
+                req.extensions_mut().insert(scopes::Caller::Plugin {
+                    id: "sonda".into(),
+                    scopes: Vec::new(),
+                    max_autonomy: av_core::Autonomy::ReadOnly,
+                });
+                let status = app.clone().oneshot(req).await.unwrap().status();
+                match status {
+                    StatusCode::FORBIDDEN => registered.push((method.as_str().to_owned(), pattern.clone())),
+                    StatusCode::METHOD_NOT_ALLOWED => {}
+                    StatusCode::OK if scopes::is_public(&method, pattern) => {}
+                    other => panic!("{method} {pattern}: {other} inesperado para um plugin sem escopo"),
+                }
+            }
+        }
+        for (method, pattern, scope) in scopes::ROUTES {
+            assert!(
+                registered.iter().any(|(m, p)| m == method && p == pattern),
+                "{method} {pattern} ({scope}) está na tabela de escopos, mas não é uma rota do daemon"
+            );
+        }
+        // Um token com todos os escopos recebe 403 em toda rota fora da tabela.
+        let all: Vec<&str> = scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, token) = scoped_token(&app, &all).await;
+        let mut outside = 0;
+        for (method, pattern) in &registered {
+            let method: Method = method.parse().unwrap();
+            if scopes::required(&method, pattern).is_some() {
+                continue;
+            }
+            outside += 1;
+            let (status, body) = call_with(&app, method.clone(), &concrete(pattern), None, Some(&token)).await;
+            assert_eq!((status, &body["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")), "{method} {pattern}: {body}");
+        }
+        assert!(outside > 30, "só {outside} rotas fora da tabela?");
+    }
+
+    #[tokio::test]
+    async fn websocket_do_barramento_pede_events_read() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let (_, feed) = scoped_token(&app, &["events:read"]).await;
+        let (_, reader) = scoped_token(&app, &["tasks:read"]).await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let ok = ws_handshake(addr, &format!("av.v1, av.token.{feed}")).await;
+        assert!(ok.starts_with("http/1.1 101"), "{ok}");
+        let sem = ws_handshake(addr, &format!("av.v1, av.token.{reader}")).await;
+        assert!(sem.starts_with("http/1.1 403"), "{sem}");
     }
 }

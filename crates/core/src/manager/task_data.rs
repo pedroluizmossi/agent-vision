@@ -1,6 +1,6 @@
 //! Consulta e manutenção das tarefas gravadas: leitura, anotações, exclusão e esperas.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::git;
-use crate::model::{BusMessage, ProjectScope, PruneReport, Task, TaskEvent, TaskFilter, WorktreeState};
+use crate::model::{BusMessage, ProjectScope, PruneReport, Task, TaskChanges, TaskEvent, TaskFilter, WorktreeState};
 use crate::store::StoreFilter;
 
 use super::{Manager, ManagerError, Result};
@@ -18,6 +18,37 @@ impl Manager {
     /// Mais recentes primeiro. `before` é o id da última tarefa da página anterior.
     pub fn list_tasks(&self, limit: usize, before: Option<Uuid>, filter: &TaskFilter) -> Result<Vec<Task>> {
         let filter = self.store_filter(filter)?;
+        let cursor = before.map(|id| self.get_task(id)).transpose()?;
+        Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
+    }
+
+    /// Como [`Manager::list_tasks`], só com as tarefas que têm todos estes pares em `meta`
+    /// (chaves conferidas por [`crate::model::validate_meta_key`]; até [`crate::model::MAX_META_KEYS`] pares)
+    /// e, com `client_ref`, só a tarefa enviada com ele.
+    pub fn list_tasks_with_meta(
+        &self,
+        limit: usize,
+        before: Option<Uuid>,
+        filter: &TaskFilter,
+        meta: &[(String, String)],
+        client_ref: Option<&str>,
+    ) -> Result<Vec<Task>> {
+        if meta.len() > crate::model::MAX_META_KEYS {
+            return Err(ManagerError::Invalid(format!(
+                "no máximo {} pares de meta no filtro",
+                crate::model::MAX_META_KEYS
+            )));
+        }
+        for (key, value) in meta {
+            crate::model::validate_meta_key(key).map_err(ManagerError::Invalid)?;
+            crate::model::validate_meta_value(key, value).map_err(ManagerError::Invalid)?;
+        }
+        if let Some(client_ref) = client_ref {
+            crate::model::valid_client_ref(client_ref).map_err(ManagerError::Invalid)?;
+        }
+        let mut filter = self.store_filter(filter)?;
+        filter.meta = meta.to_vec();
+        filter.client_ref = client_ref.map(str::to_owned);
         let cursor = before.map(|id| self.get_task(id)).transpose()?;
         Ok(self.inner.store.list_tasks(limit, cursor.as_ref(), &filter)?)
     }
@@ -72,6 +103,8 @@ impl Manager {
             chat: filter.chat,
             roots: filter.roots,
             source: filter.source.as_ref().map(|s| (s.provider.as_str().to_owned(), s.ids.clone())),
+            meta: Vec::new(),
+            client_ref: None,
         })
     }
 
@@ -123,6 +156,16 @@ impl Manager {
                 Err(e) => return Err(e),
             }
         }
+        if !dry_run && let Err(e) = self.trim_changes() {
+            tracing::warn!("a limpeza não conseguiu podar o feed de mudanças: {e}");
+        }
+        // Sem isto o arquivo do banco nunca encolhe: o SQLite só reaproveita o espaço.
+        if report.tasks > 0 {
+            match self.inner.store.compact() {
+                Ok(freed) => tracing::info!("limpeza: o banco devolveu {freed} bytes ao disco"),
+                Err(e) => tracing::warn!("a limpeza apagou as tarefas, mas não deu para compactar o banco: {e:#}"),
+            }
+        }
         Ok(report)
     }
 
@@ -135,6 +178,11 @@ impl Manager {
             .collect()
     }
 
+    /// Último `seq` gravado de cada uma destas tarefas (as que não existem ficam em 0).
+    pub fn last_seqs(&self, ids: &[Uuid]) -> HashMap<Uuid, u64> {
+        ids.iter().filter_map(|id| Some((*id, self.inner.store.last_seq(*id).ok()?))).collect()
+    }
+
     /// Fixa/desafixa, anota e etiqueta a tarefa. Vale com ela rodando ou parada. `labels`
     /// substitui a lista inteira, normalizada por [`crate::model::normalize_labels`].
     pub fn annotate(
@@ -144,32 +192,128 @@ impl Manager {
         notes: Option<String>,
         labels: Option<Vec<String>>,
     ) -> Result<Task> {
-        let mut task = self.get_task(id)?;
         if let Some(notes) = &notes
             && notes.chars().count() > 20_000
         {
             return Err(ManagerError::Invalid("as anotações passam de 20 000 caracteres".into()));
         }
-        if let Some(labels) = labels {
-            task.labels = crate::model::normalize_labels(&labels).map_err(ManagerError::Invalid)?;
-        }
-        if let Some(pinned) = pinned {
-            task.pinned = pinned;
-        }
-        if let Some(notes) = notes {
-            task.notes = notes.trim_end().to_owned();
-        }
-        self.inner.store.save_task(&task)?;
+        let labels = labels
+            .map(|labels| crate::model::normalize_labels(&labels).map_err(ManagerError::Invalid))
+            .transpose()?;
+        // Lê e grava na mesma transação: o `Runner` pode estar gravando o andamento desta tarefa.
+        let (task, _) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                if let Some(labels) = labels {
+                    task.labels = labels;
+                }
+                if let Some(pinned) = pinned {
+                    task.pinned = pinned;
+                }
+                if let Some(notes) = notes {
+                    task.notes = notes.trim_end().to_owned();
+                }
+                true
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
         Ok(task)
     }
 
+    /// Muda `meta` da tarefa: `Some(valor)` grava a chave, `None` apaga. Com `namespace`
+    /// (`Some("workflow")`, um plugin ou cliente), só as chaves `workflow.*` podem mudar; `None` (o
+    /// usuário) mexe em todas. Vale com a tarefa rodando: lê e grava na mesma transação, e o
+    /// `Runner` mantém o que está gravado.
+    pub fn set_meta(
+        &self,
+        id: Uuid,
+        changes: BTreeMap<String, Option<String>>,
+        namespace: Option<&str>,
+    ) -> Result<Task> {
+        for (key, value) in &changes {
+            crate::model::validate_meta_key(key).map_err(ManagerError::Invalid)?;
+            if let Some(namespace) = namespace
+                && crate::model::meta_namespace(key) != namespace
+            {
+                return Err(ManagerError::Invalid(format!(
+                    "a chave de meta \"{key}\" está fora do namespace {namespace}"
+                )));
+            }
+            if let Some(value) = value {
+                crate::model::validate_meta_value(key, value).map_err(ManagerError::Invalid)?;
+            }
+        }
+        let mut invalid = None;
+        let (task, changed) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                let mut meta = task.meta.clone();
+                for (key, value) in changes {
+                    match value {
+                        Some(value) => meta.insert(key, value),
+                        None => meta.remove(&key),
+                    };
+                }
+                if meta == task.meta {
+                    return false;
+                }
+                if let Err(e) = crate::model::validate_meta(&meta) {
+                    invalid = Some(e);
+                    return false;
+                }
+                task.meta = meta;
+                true
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
+        if let Some(e) = invalid {
+            return Err(ManagerError::Invalid(e));
+        }
+        if changed {
+            self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
+        Ok(task)
+    }
+
+    /// Mudanças das tarefas depois do cursor `after` (0: do começo do que está guardado), até
+    /// `limit`. `reset` avisa que o cursor ficou para trás da retenção, ou não é deste banco: o
+    /// cliente perdeu mudanças e precisa reler as listas, seguindo depois por `next`.
+    pub fn changes(&self, after: u64, limit: usize) -> Result<TaskChanges> {
+        let limit = limit.clamp(1, 1000);
+        let (changes, oldest, last) = self.inner.store.changes_after(after, limit)?;
+        let reset = after > last || (after > 0 && after + 1 < oldest);
+        // Cursor de outro banco (maior que tudo que já foi gravado): recomeça do que existe.
+        let (changes, after) = if after > last {
+            (self.inner.store.changes_after(0, limit)?.0, 0)
+        } else {
+            (changes, after)
+        };
+        let next = changes.last().map_or(after.max(oldest.saturating_sub(1)).min(last), |c| c.seq);
+        Ok(TaskChanges { changes, next, reset })
+    }
+
+    /// O último `seq` do feed (0 sem nenhuma mudança): o cursor de quem só quer o que vier depois.
+    pub fn last_change_seq(&self) -> Result<u64> {
+        Ok(self.inner.store.last_change_seq()?)
+    }
+
+    /// Retenção do feed de mudanças: [`crate::store::CHANGES_KEEP_DAYS`] dias e no máximo
+    /// [`crate::store::CHANGES_MAX_ROWS`] linhas. Roda junto do `prune` e pode ser chamada sozinha
+    /// (não depende de `AV_PRUNE_DAYS`). Devolve quantas linhas apagou.
+    pub fn trim_changes(&self) -> Result<usize> {
+        let before = Utc::now() - chrono::Duration::days(crate::store::CHANGES_KEEP_DAYS);
+        Ok(self.inner.store.trim_changes(before, crate::store::CHANGES_MAX_ROWS)?)
+    }
+
     /// Tira a conversa do painel e a põe no quadro e nas listas como uma tarefa comum.
     pub fn promote_chat(&self, id: Uuid) -> Result<Task> {
-        let mut task = self.get_task(id)?;
-        if task.spec.chat {
-            task.spec.chat = false;
-            self.inner.store.save_task(&task)?;
+        let (task, changed) = self
+            .inner
+            .store
+            .update_task(id, |task| std::mem::take(&mut task.spec.chat))?
+            .ok_or(ManagerError::NotFound(id))?;
+        if changed {
             self.publish(BusMessage::TaskUpdated(task.clone()));
         }
         Ok(task)
@@ -222,5 +366,75 @@ impl Manager {
             .collect();
         list.sort_by_key(|a| a.last_event_at);
         list
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{TaskChangeKind, TaskStatus};
+    use crate::store::Store;
+
+    fn task() -> Task {
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/p", "status": "queued",
+            "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn feed_pagina_pelo_cursor_e_avisa_quando_o_cursor_ficou_para_tras() {
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let store = &mgr.inner.store;
+        for _ in 0..6 {
+            store.save_task(&task()).unwrap();
+        }
+        // Do começo, em páginas: sem reset, `next` é o último `seq` devolvido.
+        let first = mgr.changes(0, 4).unwrap();
+        assert_eq!((first.changes.len(), first.next, first.reset), (4, 4, false));
+        let rest = mgr.changes(first.next, 4).unwrap();
+        assert_eq!((rest.changes.len(), rest.next, rest.reset), (2, 6, false));
+        assert!(rest.changes.iter().all(|c| c.kind == TaskChangeKind::Created));
+        // Nada novo: o mesmo cursor volta.
+        let idle = mgr.changes(6, 4).unwrap();
+        assert_eq!((idle.changes.len(), idle.next, idle.reset), (0, 6, false));
+
+        // A retenção levou 1..=4: quem parou no 2 perdeu o 3 e o 4.
+        store.trim_changes(Utc::now() - chrono::Duration::days(1), 2).unwrap();
+        let behind = mgr.changes(2, 10).unwrap();
+        assert!(behind.reset);
+        assert_eq!(behind.changes.iter().map(|c| c.seq).collect::<Vec<_>>(), vec![5, 6]);
+        assert_eq!(behind.next, 6);
+        // Quem parou no 4 não perdeu nada; cursor 0 é "do começo do que existe".
+        assert!(!mgr.changes(4, 10).unwrap().reset);
+        assert!(!mgr.changes(0, 10).unwrap().reset);
+
+        // Feed todo podado: quem estava atrás recebe reset e o cursor do fim.
+        store.trim_changes(Utc::now() + chrono::Duration::minutes(1), 100).unwrap();
+        let empty = mgr.changes(3, 10).unwrap();
+        assert_eq!((empty.changes.len(), empty.next, empty.reset), (0, 6, true));
+        assert!(!mgr.changes(6, 10).unwrap().reset);
+
+        // Cursor maior que tudo já gravado (outro banco): reset, recomeçando do que existe.
+        let mut t = task();
+        store.save_task(&t).unwrap();
+        t.status = TaskStatus::Running;
+        store.save_task_state(&mut t).unwrap();
+        let foreign = mgr.changes(500, 10).unwrap();
+        assert!(foreign.reset);
+        assert_eq!(foreign.changes.iter().map(|c| c.seq).collect::<Vec<_>>(), vec![7, 8]);
+        assert_eq!(foreign.next, 8);
+    }
+
+    #[test]
+    fn podar_o_feed_nao_depende_da_limpeza_de_tarefas() {
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        assert_eq!(mgr.limits().prune_days, None);
+        mgr.inner.store.save_task(&task()).unwrap();
+        // Tudo é de agora: dentro dos 7 dias e bem abaixo do teto de linhas.
+        assert_eq!(mgr.trim_changes().unwrap(), 0);
+        assert_eq!(mgr.changes(0, 10).unwrap().changes.len(), 1);
     }
 }

@@ -16,13 +16,13 @@ import {
   UserIcon,
   XIcon,
 } from "lucide-react";
-import type { IntegrationProvider, WorkItem } from "@/api";
+import type { WorkItem } from "@/api";
 import { useProjectWorkItems } from "@/hooks/use-project-work-items";
-import { INTEGRATION_BRAND } from "@/lib/brands";
 import { runCommand } from "@/lib/commands";
 import { cx } from "@/lib/cx";
 import { useProjects, useRefreshWorkItems, workItemQuery } from "@/lib/daemon";
 import { toolWindows } from "@/lib/tool-windows";
+import { sourceBoardTitle, sourceBrand, sourceName } from "@/lib/work-item-sources";
 import {
   groupWorkItems,
   orderColumns,
@@ -91,11 +91,11 @@ export function WorkItemsBoard({
     toolWindows.show("workItems", { focus: true });
   };
 
-  const title = t(`itemsBoard.title.${provider}`);
+  const title = sourceBoardTitle(t, provider, source);
   return (
     <section
       aria-label={title}
-      data-brand={source && INTEGRATION_BRAND[source.provider]}
+      data-brand={source && sourceBrand(source.provider)}
       className="flex h-full min-h-0 min-w-0 flex-col"
     >
       <header className="border-line flex min-w-0 flex-wrap items-center gap-1 border-b px-3 py-1.5">
@@ -122,17 +122,15 @@ export function WorkItemsBoard({
           {(sources.data?.length ?? 0) > 1 && (
             <Select
               value={provider}
-              onValueChange={(value) =>
-                (value === "github" || value === "azure_devops") && update({ provider: value as IntegrationProvider })
-              }
-              items={sources.data!.map((s) => ({ value: s.provider, label: t(`workItems.provider.${s.provider}`) }))}
+              onValueChange={(value) => typeof value === "string" && update({ provider: value })}
+              items={sources.data!.map((s) => ({ value: s.provider, label: sourceName(t, s.provider, s) }))}
             >
               <SelectTrigger aria-label={t("workItems.source")} className="h-auto min-w-28 justify-between py-1 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {sources.data!.map((s) => (
-                  <SelectItem key={s.provider} value={s.provider}>{t(`workItems.provider.${s.provider}`)}</SelectItem>
+                  <SelectItem key={s.provider} value={s.provider}>{sourceName(t, s.provider, s)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

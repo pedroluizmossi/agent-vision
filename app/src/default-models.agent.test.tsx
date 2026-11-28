@@ -17,7 +17,7 @@ test("modelos padrão por agent são validados ao ler", () => {
   expect(loadUserSettings().defaultModels).toEqual({ codex: "gpt-6.2-sol" });
 });
 
-test("modelo padrão do agent é salvo e preenchido no Delegar", async () => {
+test("modelo padrão do agent é gravado na hora e preenchido no Delegar", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
@@ -45,7 +45,6 @@ test("modelo padrão do agent é salvo e preenchido no Delegar", async () => {
   const settings = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(settings.getByRole("tab", { name: "Tarefas" }));
   fireEvent.change(settings.getByRole("textbox", { name: "Codex" }), { target: { value: "gpt-6.2-sol" } });
-  fireEvent.click(settings.getByRole("button", { name: "Salvar configurações" }));
   await waitFor(() => expect(JSON.parse(localStorage.getItem("av.settings")!).defaultModels).toEqual({ codex: "gpt-6.2-sol" }));
 
   const trigger = await screen.findByRole("button", { name: /Delegar tarefa/ });

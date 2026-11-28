@@ -24,8 +24,17 @@ import {
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, isAgentKind, type Autonomy, type Preset, type PresetInput, type PresetUsage } from "@/api";
+import {
+  AGENT_LABEL,
+  isAgentKind,
+  type Autonomy,
+  type McpServerRef,
+  type Preset,
+  type PresetInput,
+  type PresetUsage,
+} from "@/api";
 import { useDeletePreset, useDuplicatePreset, usePresetUsage, usePresets, useSavePreset } from "@/lib/daemon";
+import { usePlugins } from "@/lib/plugins";
 import { count, money } from "@/lib/format";
 import type { UserSettings } from "@/lib/user-settings";
 import { AGENT_BRAND } from "@/lib/brands";
@@ -35,6 +44,32 @@ import { AgentChip, BrandDot } from "./StatusBadge";
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
 /** Valor do Listbox para o preset que ainda não foi salvo. */
 const NEW = "new";
+/** Mesmas regras de `validate_mcp_servers` no core. */
+const MAX_MCP_SERVERS = 8;
+const RESERVED_MCP_NAMES = ["agent_vision", "agent-vision", "av", "code_index", "code-index", "orchestration"];
+
+function isLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase();
+  if (h === "localhost" || h === "[::1]") return true;
+  const parts = h.split(".");
+  return parts.length === 4 && parts[0] === "127" && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+}
+
+/** Chave do erro de um servidor MCP (`presets.mcpError.*`), ou `null` se está certo. */
+export function mcpServerProblem(server: McpServerRef, all: McpServerRef[], index: number): string | null {
+  const name = server.name.trim();
+  if (!/^[a-z0-9_-]{1,32}$/.test(name) || name.includes("__")) return "name";
+  if (RESERVED_MCP_NAMES.includes(name)) return "reserved";
+  if (all.some((other, i) => i < index && other.name.trim() === name)) return "duplicate";
+  const url = server.url.trim().replace(/\/+$/, "");
+  const match = /^(https?):\/\/([^/?#@\\\s]+)([^?#@\\\s]*)$/i.exec(url);
+  if (!match) return "url";
+  const host = match[2].startsWith("[") ? match[2].slice(0, match[2].indexOf("]") + 1) : match[2].split(":")[0];
+  if (match[1].toLowerCase() === "http" && !isLoopbackHost(host)) return "url";
+  const token = server.token_env?.trim() ?? "";
+  if (token !== "" && !/^[A-Z][A-Z0-9_]{0,63}$/.test(token)) return "token";
+  return null;
+}
 
 function blank(defaults: UserSettings): PresetInput {
   return {
@@ -49,6 +84,8 @@ function blank(defaults: UserSettings): PresetInput {
     delegates_to: [],
     max_cost_usd: null,
     code_index: false,
+    mcp_servers: [],
+    plugin_tools: [],
   };
 }
 
@@ -91,7 +128,9 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
   const others = presets.filter((p) => p.id !== selected);
   const maxCost = cost.trim() === "" ? null : Number(cost.replace(",", "."));
   const costInvalid = maxCost != null && !(Number.isFinite(maxCost) && maxCost > 0);
-  const canSave = draft.name.trim() !== "" && !costInvalid && !save.isPending;
+  const servers = draft.mcp_servers ?? [];
+  const serversInvalid = servers.some((server, i) => mcpServerProblem(server, servers, i) != null);
+  const canSave = draft.name.trim() !== "" && !costInvalid && !serversInvalid && !save.isPending;
 
   const submit = async () => {
     if (!canSave) return;
@@ -104,6 +143,11 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
           model: draft.model?.trim() || null,
           effort: draft.effort?.trim() || null,
           max_cost_usd: maxCost,
+          mcp_servers: servers.map((s) => ({
+            name: s.name.trim(),
+            url: s.url.trim(),
+            token_env: s.token_env?.trim() || null,
+          })),
         },
       });
       edit(saved);
@@ -125,7 +169,7 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
         <BotIcon aria-hidden="true" />
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="flex h-[min(53rem,calc(100dvh-2rem))] w-[min(54rem,calc(100vw-2rem))] flex-col gap-5 overflow-hidden">
+      <DialogContent className="modal-lg h-[min(53rem,calc(100dvh-2rem))] gap-5 overflow-hidden">
         <div className="flex shrink-0 flex-col gap-1">
           <DialogTitle>{t("presets.title")}</DialogTitle>
           <DialogDescription>{t("presets.description")}</DialogDescription>
@@ -267,6 +311,19 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
               </div>
             </Field>
 
+            <McpServersFields
+              servers={servers}
+              omp={draft.agent === "omp"}
+              onChange={(next) => set("mcp_servers", next)}
+            />
+
+            <PluginToolsFields
+              selected={draft.plugin_tools ?? []}
+              omp={draft.agent === "omp"}
+              open={open}
+              onChange={(next) => set("plugin_tools", next)}
+            />
+
             <Field>
               <FieldLabel>{t("presets.instructions")}</FieldLabel>
               <Textarea
@@ -379,6 +436,156 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Lista de servidores MCP HTTP do preset: nome, URL e o nome da variável do token. */
+function McpServersFields({
+  servers,
+  omp,
+  onChange,
+}: {
+  servers: McpServerRef[];
+  omp: boolean;
+  onChange: (servers: McpServerRef[]) => void;
+}) {
+  const { t } = useTranslation();
+  const update = (index: number, patch: Partial<McpServerRef>) =>
+    onChange(servers.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+  return (
+    <FieldSet>
+      <FieldLegend>{t("presets.mcp")}</FieldLegend>
+      <FieldDescription>{omp ? t("presets.mcpOmp") : t("presets.mcpHint")}</FieldDescription>
+      {servers.length === 0 && <p className="text-muted-fg text-sm">{t("presets.mcpNone")}</p>}
+      {servers.map((server, index) => {
+        const problem = mcpServerProblem(server, servers, index);
+        const row = t("presets.mcpRow", { n: index + 1 });
+        return (
+          <div
+            key={index}
+            role="group"
+            aria-label={row}
+            className="border-line flex flex-col gap-2 rounded-lg border p-3"
+          >
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+              <Field invalid={problem && ["name", "reserved", "duplicate"].includes(problem) ? true : undefined}>
+                <FieldLabel>{t("presets.mcpName")}</FieldLabel>
+                <Input
+                  value={server.name}
+                  onValueChange={(value) => update(index, { name: value })}
+                  maxLength={32}
+                  placeholder="jira"
+                  spellCheck={false}
+                />
+              </Field>
+              <Field invalid={problem === "url" ? true : undefined}>
+                <FieldLabel>{t("presets.mcpUrl")}</FieldLabel>
+                <Input
+                  value={server.url}
+                  onValueChange={(value) => update(index, { url: value })}
+                  inputMode="url"
+                  placeholder="https://mcp.exemplo.com/mcp"
+                  spellCheck={false}
+                />
+              </Field>
+            </div>
+            <div className="flex items-end gap-2">
+              <Field invalid={problem === "token" ? true : undefined} className="min-w-0 flex-1">
+                <FieldLabel>{t("presets.mcpToken")}</FieldLabel>
+                <Input
+                  value={server.token_env ?? ""}
+                  onValueChange={(value) => update(index, { token_env: value })}
+                  maxLength={64}
+                  placeholder={t("presets.mcpTokenPlaceholder")}
+                  spellCheck={false}
+                  className="font-mono"
+                />
+              </Field>
+              <Button
+                aria-label={t("presets.mcpRemove", { name: server.name.trim() || row })}
+                title={t("presets.mcpRemove", { name: server.name.trim() || row })}
+                onClick={() => onChange(servers.filter((_, i) => i !== index))}
+              >
+                <Trash2Icon aria-hidden="true" />
+              </Button>
+            </div>
+            {problem && (
+              <p role="alert" className="text-failed text-sm">
+                {t(`presets.mcpError.${problem}`)}
+              </p>
+            )}
+          </div>
+        );
+      })}
+      <Button
+        className="self-start"
+        disabled={servers.length >= MAX_MCP_SERVERS}
+        onClick={() => onChange([...servers, { name: "", url: "", token_env: null }])}
+      >
+        <PlusIcon aria-hidden="true" /> {t("presets.mcpAdd")}
+      </Button>
+    </FieldSet>
+  );
+}
+
+/** Teto de plugins por preset (o mesmo do core). */
+const MAX_PLUGIN_TOOLS = 8;
+
+/**
+ * Plugins cujas ferramentas as tarefas do preset recebem: os ligados que oferecem ferramentas. Um id já
+ * escolhido cujo plugin saiu da lista (desligado, removido, sem ferramentas) continua marcado, com aviso,
+ * para o usuário tirar.
+ */
+function PluginToolsFields({
+  selected,
+  omp,
+  open,
+  onChange,
+}: {
+  selected: string[];
+  omp: boolean;
+  open: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const plugins = usePlugins(open);
+  const available = (plugins.data ?? []).filter((p) => p.status === "enabled" && p.manifest?.contributes.tools);
+  const missing = selected.filter((id) => !available.some((p) => p.id === id));
+  const rows = [
+    ...available.map((p) => ({ id: p.id, name: p.manifest?.name ?? p.id, gone: false })),
+    ...missing.map((id) => ({ id, name: id, gone: true })),
+  ];
+  const toggle = (id: string, on: boolean) =>
+    onChange(on ? [...selected.filter((s) => s !== id), id] : selected.filter((s) => s !== id));
+  return (
+    <FieldSet>
+      <FieldLegend>{t("presets.plugins")}</FieldLegend>
+      <FieldDescription>{omp ? t("presets.pluginsOmp") : t("presets.pluginsHint")}</FieldDescription>
+      {plugins.isError && <p role="alert" className="text-failed text-sm">{plugins.error.message}</p>}
+      {plugins.isSuccess && rows.length === 0 && <p className="text-muted-fg text-sm">{t("presets.pluginsNone")}</p>}
+      {rows.map((row) => {
+        const checked = selected.includes(row.id);
+        return (
+          <label key={row.id} className="flex items-start gap-2 text-sm">
+            <Checkbox
+              checked={checked}
+              disabled={!checked && selected.length >= MAX_PLUGIN_TOOLS}
+              onCheckedChange={(value) => toggle(row.id, value === true)}
+              className="mt-0.5"
+            >
+              <CheckboxIndicator>
+                <CheckIcon aria-hidden="true" />
+              </CheckboxIndicator>
+            </Checkbox>
+            <span className="flex min-w-0 flex-col">
+              <span>{row.name}</span>
+              <code className="text-muted-fg font-mono text-xs">{row.id}</code>
+              {row.gone && <span className="text-failed text-xs">{t("presets.pluginsGone")}</span>}
+            </span>
+          </label>
+        );
+      })}
+    </FieldSet>
   );
 }
 

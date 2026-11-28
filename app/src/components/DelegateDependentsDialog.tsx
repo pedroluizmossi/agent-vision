@@ -75,7 +75,7 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
         <GitForkIcon aria-hidden className="size-3.5" /> <span>{t("codeIndex.delegateDependents", { count: local.length })}</span>
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="w-[min(36rem,calc(100vw-2rem))]">
+      <DialogContent className="modal-sm">
         <form className="flex flex-col gap-5" onSubmit={(e) => {
           e.preventDefault();
           void send();

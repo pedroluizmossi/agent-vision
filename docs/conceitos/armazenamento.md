@@ -27,8 +27,19 @@ O banco roda em modo WAL (`journal_mode = WAL`, `synchronous = NORMAL`). O `Stor
 Cada conexão espera até 5 s por um lock antes de desistir. O banco em memória dos testes
 (`Store::in_memory()`) usa só a conexão de escrita.
 
-As rotas do daemon que consultam o banco chamam o `Manager` por `spawn_blocking`, para não segurar as
-threads do runtime assíncrono.
+O SQLite é síncrono e o daemon é assíncrono, então o banco não pode segurar as threads do runtime:
+
+- as rotas que consultam o banco chamam o `Manager` por `spawn_blocking`;
+- o `Runner` de cada tarefa grava eventos e andamento por `off_runtime` (`block_in_place`: a thread
+  entrega as outras tasks antes de bloquear);
+- quem encontra a conexão ocupada espera por ela também fora do runtime, em qualquer chamada.
+
+### Um daemon por banco
+
+O `Store::open` pega uma trava exclusiva no arquivo `<banco>.lock`, ao lado do banco, e a segura enquanto
+o daemon vive. Um segundo daemon no mesmo banco (por exemplo com outro `AV_ADDR`) falha ao subir com "o
+banco já está em uso", sem ler nem migrar nada. O `serve` também só abre o banco depois de conseguir a
+porta: um daemon que não vai atender não marca como interrompidas as tarefas do que está rodando.
 
 ### O objeto inteiro em JSON
 
@@ -48,8 +59,11 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `templates` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os modelos de tarefa. |
 | `services` | `id`, `project_id`, `name`, `data` | As configurações da janela Serviços, com nome único por projeto. Remover o projeto apaga os serviços dele. O estado de execução fica só na memória do daemon. |
 | `settings` | `key`, `data` | Configurações do daemon em JSON, uma por chave (ver abaixo). |
+| `api_tokens` | `id`, `name`, `hash` (único), `scopes`, `created_at`, `last_used_at` | Os tokens com escopo da API, para sistemas externos. Só o SHA-256 do valor (`hash`), nunca o valor; `scopes` é uma lista JSON; `last_used_at` é gravado no máximo uma vez por minuto por token. Ver [Segurança](seguranca.md#token-da-api). |
 | `session_files`, `session_usage`, `session_tools` | | O índice das sessões locais das CLIs ([abaixo](#índice-das-sessões-locais)). |
 | `comms_events` | `agent`, `session`, `seq`, `kind`, `key`, `aux`, `at`, `data` | O que cada sessão local viu da comunicação entre agents. |
+| `task_changes` | `seq`, `task_id`, `kind`, `from_status`, `to_status`, `at` | O feed durável de mudanças das tarefas ([abaixo](#feed-de-mudanças)). |
+| `task_notices` | `child`, `parent` | Subtarefas de que o pai pediu aviso quando terminarem ([Orquestração](../guias/orquestracao.md#aviso-em-vez-de-espera)). Apagar a tarefa apaga os pedidos dela. |
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 
 Índices de `tasks`:
@@ -62,6 +76,11 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `tasks_parent` | `$.parent_id` | subtarefas |
 | `tasks_cwd` | `$.cwd` | filtro por pasta ou projeto |
 | `tasks_source` | `$.source.id` | tarefas de uma issue ou work item |
+| `tasks_client_ref` | `$.client_ref`, **único**, só onde existe | envio idempotente: um `client_ref` só aparece numa tarefa |
+
+`meta` (o mapa de metadados de quem automatiza) não tem índice: o filtro por pares `chave = valor` usa
+`json_extract(data, '$.meta."<chave>"')`, com a chave conferida antes (só `[a-z0-9._-]`, com namespace) e o
+valor como parâmetro. As regras dos dois campos estão no [Ciclo da tarefa](ciclo-da-tarefa.md#campos-do-usuário).
 
 O filtro por pasta não usa `LIKE` (caminhos podem ter `%` e `_`): pede `cwd = pasta` ou `cwd` no
 intervalo [`pasta/`, `pasta0`), que é tudo o que começa com `pasta/` (`0` vem logo depois de `/`). Assim
@@ -73,7 +92,10 @@ Chaves conhecidas de `settings`:
 | ----- | -------- |
 | `integrations` | Configuração do GitHub e do Azure DevOps. |
 | `webhook` | O webhook de fim de tarefa. |
+| `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
 | `code_index` | A integração com o code-index. |
+| `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version}, approved_at, config}`. Ver [Plugins](../guias/plugins.md). |
+| `plugin-cursor:<id>` | Até onde o plugin com `contributes.events` confirmou o feed de mudanças (um número). Ver [Plugins: manifesto e protocolo](../referencia/plugins.md#changes). |
 | `claude_accounts` | As contas do Claude Code e os apelidos. |
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |
 | `model_prices` | Preços de modelo definidos por você. |
@@ -81,7 +103,35 @@ Chaves conhecidas de `settings`:
 | `label_rules` | As regras de etiqueta automática. |
 | `presets_seeded`, `comms_index_version` | Marcas internas: os presets de exemplo já foram criados uma vez; versão do extrator do índice de comunicação. |
 
-Nenhuma delas guarda token: as integrações usam o login das CLIs `gh` e `az` e do `code-index`.
+Nenhuma delas guarda token: as integrações usam o login das CLIs `gh` e `az` e do `code-index`. Os
+tokens com escopo que o próprio daemon emite ficam em `api_tokens`, só o hash.
+
+### Feed de mudanças
+
+`task_changes` guarda, em ordem, cada vez que uma tarefa nasce (`created`), muda de estado (`status`,
+com `from_status` e `to_status`) ou é apagada (`deleted`, com o último estado). É a fonte de eventos para
+quem automatiza: diferente do barramento do WebSocket, sobrevive a um cliente desconectado e a um
+reinício do daemon.
+
+- **Um ponto de gravação.** Toda gravação de tarefa passa por `upsert_task` (em `store.rs`), dentro de
+  uma transação: ela lê o estado anterior e grava a linha junto com a tarefa. `delete_task` grava o
+  `deleted` na mesma transação que apaga. Uma mudança que não troca o estado (anotação, custo, eventos)
+  não gera linha.
+- **Ordem.** `seq` é `AUTOINCREMENT` e só a conexão de escrita grava, então `seq` segue a ordem em que as
+  transações terminaram, sem buracos (fora os que a retenção abre no começo).
+- **Fim de turno.** Não tem linha própria: continuar uma tarefa parada sempre a leva por `queued` e
+  `running`, e a volta a `completed` aparece como mudança de estado. O número do turno está em `turns`.
+- **Leitura** por cursor (`Store::changes_after`, `Manager::changes`): as mudanças depois de `after`
+  (0 é o começo do que existe), o próximo cursor e `reset` quando o cursor ficou para trás do que a
+  retenção guardou ou não é deste banco. Com `reset`, o cliente relê as listas e segue pelo novo cursor.
+- **Retenção:** 7 dias e no máximo 100 000 linhas (`CHANGES_KEEP_DAYS`, `CHANGES_MAX_ROWS`). A poda roda
+  junto da limpeza de tarefas e em `Manager::trim_changes`, que não depende de `AV_PRUNE_DAYS`: o daemon a
+  chama ao subir e depois a cada hora.
+- **Na API:** `GET /api/changes?after=&limit=` ([API REST](../referencia/api-rest.md#feed-de-mudanças)),
+  com o escopo `events:read` para tokens externos. O webhook também segue o feed (ver
+  [Webhook](../guias/integracoes/webhook.md)).
+
+Num banco de antes do feed, a tabela nasce vazia no `open`: o histórico começa a partir dali.
 
 ### Busca (FTS5)
 
@@ -116,6 +166,21 @@ gravado: é calculado na consulta ([Custos e limites](custos-e-limites.md)).
 Essas tabelas podem ser apagadas a qualquer momento: o indexador refaz tudo a partir das pastas das
 CLIs. O próprio `open` apaga o índice quando precisa reler as sessões (ao criar `session_tools` ou
 `comms_events`, ou quando a versão do extrator de comunicação muda).
+
+### Espaço em disco
+
+Nada é apagado sozinho: sem `AV_PRUNE_DAYS` ([Ambiente](../referencia/ambiente.md)), tarefas e eventos
+ficam para sempre, e o índice de busca guarda uma segunda cópia do texto. A aba **Sistema** mostra o
+tamanho do banco.
+
+Apagar linhas não encolhe o arquivo: o SQLite só reaproveita as páginas. Por isso toda limpeza por idade
+que apaga alguma tarefa termina com `Store::compact`:
+
+- o banco usa `auto_vacuum = INCREMENTAL`, e a limpeza solta as páginas livres e trunca o WAL;
+- um banco criado antes dessa opção é reescrito uma vez (`VACUUM`) na primeira limpeza, o que demora em
+  bancos grandes, precisa de espaço livre do tamanho do banco e segura as gravações enquanto roda.
+
+Apagar tarefas uma a uma não compacta; o espaço volta na limpeza seguinte.
 
 ### Mudanças de esquema
 
@@ -152,5 +217,9 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   ([Worktrees](worktrees.md)).
 - **Limites do statusline** do Claude Code: `limits` ao lado do banco, ou `AV_LIMITS_DIR`
   ([Statusline](../guias/statusline.md)).
+- **Plugins:** pasta `plugins` ao lado do banco, ou `AV_PLUGINS_DIR`, uma subpasta por plugin. O daemon só
+  lê o que há ali, menos `<plugin>/data`, que ele cria com modo `0700` ao ligar o plugin (a única pasta em
+  que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
+  pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees
   quando o daemon sobe.

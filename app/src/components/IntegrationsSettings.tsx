@@ -10,7 +10,7 @@ import {
   api,
   type BacklogLevel,
   type CliStatus,
-  type IntegrationProvider,
+  type BuiltinProvider,
   type IntegrationSettings,
 } from "@/api";
 import { INTEGRATION_BRAND } from "@/lib/brands";
@@ -21,10 +21,7 @@ const BACKLOG_LEVELS: BacklogLevel[] = ["all", "requirements", "features", "epic
 
 type TestState = { status: "testing" } | { status: "ok"; message: string } | { status: "error"; message: string };
 
-/**
- * Configuração das integrações na tela de configurações. Edita um rascunho; quem salva é o
- * botão Salvar do diálogo, que grava no daemon.
- */
+// Edita um rascunho; quem grava no daemon é o Salvar do painel (`components/settings/panels.tsx`).
 export function IntegrationsSettings({
   value,
   clis,
@@ -36,16 +33,16 @@ export function IntegrationsSettings({
 }) {
   const { t } = useTranslation();
   const [boardUrl, setBoardUrl] = useState("");
-  const [tests, setTests] = useState<Partial<Record<IntegrationProvider, TestState>>>({});
+  const [tests, setTests] = useState<Partial<Record<BuiltinProvider, TestState>>>({});
   const github = value.github;
   const azure = value.azure_devops;
   const setGithub = (patch: Partial<IntegrationSettings["github"]>) =>
     onChange({ ...value, github: { ...github, ...patch } });
   const setAzure = (patch: Partial<IntegrationSettings["azure_devops"]>) =>
     onChange({ ...value, azure_devops: { ...azure, ...patch } });
-  const cli = (provider: IntegrationProvider) => clis.find((c) => c.provider === provider);
+  const cli = (provider: BuiltinProvider) => clis.find((c) => c.provider === provider);
 
-  const test = async (provider: IntegrationProvider) => {
+  const test = async (provider: BuiltinProvider) => {
     setTests((current) => ({ ...current, [provider]: { status: "testing" } }));
     try {
       const result = await api.testIntegration(provider, value);
@@ -176,6 +173,7 @@ export function IntegrationsSettings({
           onChange={(current_sprint) => setAzure({ current_sprint })}
         />
       </Section>
+      <p className="text-muted-fg text-sm">{t("integrations.pluginSources")}</p>
     </>
   );
 }
@@ -190,7 +188,7 @@ function Section({
   testDisabled,
   children,
 }: {
-  provider: IntegrationProvider;
+  provider: BuiltinProvider;
   title: string;
   icon: React.ReactNode;
   cli: CliStatus | undefined;
@@ -221,7 +219,7 @@ function Section({
           className="ms-auto text-xs"
         >
           <PlugZapIcon aria-hidden className="size-3.5" />
-          {t(test?.status === "testing" ? "integrations.testing" : "integrations.test")}
+          <span>{t(test?.status === "testing" ? "integrations.testing" : "integrations.test")}</span>
         </Button>
         {test && test.status !== "testing" && (
           <p

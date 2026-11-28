@@ -18,6 +18,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { MessageSquareReplyIcon, SendIcon } from "lucide-react";
 import { AGENT_LABEL, api, type Task } from "@/api";
 import { money } from "@/lib/format";
+import { sourceCommentLabel } from "@/lib/work-item-sources";
 
 /** Texto inicial do comentário: o resultado da tarefa, para o usuário revisar antes de enviar. */
 export function defaultComment(task: Task, t: TFunction): string {
@@ -68,17 +69,17 @@ export function SourceCommentDialog({ task, controller }: { task: Task; controll
     }}>
       {!controller && (
         <DialogTrigger>
-          <MessageSquareReplyIcon aria-hidden /> {t(`sourceComment.open.${source.provider}`)}
+          <MessageSquareReplyIcon aria-hidden /> {sourceCommentLabel(t, source.provider)}
         </DialogTrigger>
       )}
       <DialogBackdrop />
-      <DialogContent className="flex w-[min(36rem,calc(100vw-2rem))] flex-col gap-4">
+      <DialogContent className="modal-sm">
         <form className="flex flex-col gap-4" onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}>
           <div className="space-y-1">
-            <DialogTitle className="text-lg font-semibold">{t(`sourceComment.open.${source.provider}`)}</DialogTitle>
+            <DialogTitle className="text-lg font-semibold">{sourceCommentLabel(t, source.provider)}</DialogTitle>
             <DialogDescription className="text-muted-fg text-sm">
               {t("sourceComment.description", { title: source.title })}
             </DialogDescription>

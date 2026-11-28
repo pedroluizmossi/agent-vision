@@ -23,7 +23,7 @@ struct Cli {
     addr: String,
 
     /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage,
-    /// templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, config
+    /// templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
     /// import, favorites).
     #[arg(long, global = true)]
     json: bool,
@@ -318,6 +318,14 @@ enum Command {
         /// Texto do comentário.
         text: Vec<String>,
     },
+    /// Mostra os estados da issue ou work item de onde a tarefa saiu (o atual com `*`); com um
+    /// estado, muda o item para ele na origem.
+    SourceState {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+        /// Estado novo (um dos listados: `open`/`closed` no GitHub, o nome no Azure DevOps).
+        state: Option<String>,
+    },
     /// Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
     Config {
         #[command(subcommand)]
@@ -327,6 +335,39 @@ enum Command {
     Favorites {
         #[command(subcommand)]
         action: Option<FavoritesAction>,
+    },
+    /// Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo,
+    /// para sistemas externos.
+    Token {
+        #[command(subcommand)]
+        action: TokenAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum TokenAction {
+    /// Imprime o token (cria o arquivo se ainda não existe), para scripts que chamam a API.
+    Show,
+    /// Troca o token por um novo. O daemon só lê o arquivo ao subir: pare o daemon (e o app) antes;
+    /// com o daemon no ar, o comando recusa.
+    Rotate,
+    /// Cria um token com escopo para um sistema externo. O valor aparece uma única vez: o daemon guarda
+    /// só o hash. Escopos: tasks:read, tasks:write, tasks:delete, worktrees:write, projects:read,
+    /// projects:write, presets:read, presets:write, events:read, work_items:read, work_items:write,
+    /// stats:read.
+    Create {
+        /// Nome do token (de 1 a 64 caracteres), para reconhecer quem usa.
+        name: String,
+        /// Escopo do token; repita para dar mais de um (`--scope tasks:read --scope events:read`).
+        #[arg(long = "scope", value_name = "ESCOPO", required = true)]
+        scopes: Vec<String>,
+    },
+    /// Lista os tokens com escopo (sem o valor): id, nome, escopos, criação e último uso.
+    List,
+    /// Revoga um token com escopo pelo id (ou o começo dele); ele para de valer na hora.
+    Revoke {
+        /// Id do token, ou um prefixo único.
+        id: String,
     },
 }
 
@@ -426,10 +467,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 .init();
             let mut config = av_daemon::Config::from_env()?;
             config.addr = cli.addr.parse().context("endereço inválido")?;
-            av_daemon::serve(config, async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await?;
+            av_daemon::serve(config, shutdown_signal()).await?;
         }
         Command::Agents => {
             for a in client.agents().await? {
@@ -499,6 +537,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 timeout_secs: timeout,
                 chat: false,
                 code_index: false,
+                mcp_servers: Vec::new(),
+                plugin_tools: Vec::new(),
                 account: None,
             };
             let task = client.submit(&spec).await?;
@@ -897,6 +937,45 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 println!("comentário enviado: {}", reply["url"].as_str().unwrap_or("-"));
             }
         }
+        Command::SourceState { id, state } => {
+            let id = client.resolve(&id).await?;
+            let task = client.task(id).await?;
+            let Some(source) = task.spec.source.clone() else {
+                bail!("a tarefa {} não saiu de uma issue nem de um work item", render::short(id));
+            };
+            // As rotas são por projeto: o cadastrado que contém a pasta da tarefa (o mais específico).
+            let cwd = std::path::Path::new(&task.spec.cwd);
+            let project = client
+                .projects()
+                .await?
+                .into_iter()
+                .filter(|p| cwd.starts_with(&p.path))
+                .max_by_key(|p| p.path.len())
+                .ok_or_else(|| anyhow::anyhow!("a pasta da tarefa ({}) não está num projeto cadastrado", task.spec.cwd))?;
+            let provider = source.provider.as_str();
+            match state {
+                Some(state) => {
+                    let reply = client.set_work_item_state(project.id, provider, &source.id, &state).await?;
+                    if cli.json {
+                        print_json(&reply)?;
+                    } else {
+                        println!("estado de {} mudado para {state}", source.url);
+                    }
+                }
+                None => {
+                    let states = client.work_item_states(project.id, provider, &source.id).await?;
+                    if cli.json {
+                        print_json(&states)?;
+                    } else {
+                        for s in states {
+                            let mark = if s.current { "*" } else { " " };
+                            let label = if s.label == s.id { String::new() } else { format!("  ({})", s.label) };
+                            println!("{mark} {}{label}", s.id);
+                        }
+                    }
+                }
+            }
+        }
         Command::Config { action: ConfigAction::Export { output } } => {
             let bundle = serde_json::to_string_pretty(&client.config_export().await?)?;
             match output {
@@ -907,6 +986,57 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 }
                 None => println!("{bundle}"),
             }
+        }
+        Command::Token { action: TokenAction::Show } => {
+            let db = av_daemon::token::client_db_path();
+            println!("{}", av_daemon::token::load_or_create(&db)?);
+        }
+        Command::Token { action: TokenAction::Rotate } => {
+            if client.health().await {
+                bail!(
+                    "o daemon em {} está no ar e só lê o token ao subir; pare o daemon (e o app) e rode de novo",
+                    cli.addr
+                );
+            }
+            let db = av_daemon::token::client_db_path();
+            av_daemon::token::rotate(&db)?;
+            let path = av_daemon::token::path_for(&db).expect("banco em arquivo");
+            eprintln!("token trocado em {}; vale na próxima subida do daemon", path.display());
+        }
+        Command::Token { action: TokenAction::Create { name, scopes } } => {
+            client.ensure_daemon().await?;
+            let created = client.create_token(&name, &scopes).await?;
+            if cli.json {
+                print_json(&created)?;
+            } else {
+                println!("{}", created.token);
+                eprintln!(
+                    "token {} ({}) criado com {}; guarde o valor acima: ele não aparece de novo",
+                    created.id,
+                    created.name,
+                    created.scopes.join(", ")
+                );
+            }
+        }
+        Command::Token { action: TokenAction::List } => {
+            client.ensure_daemon().await?;
+            let tokens = client.tokens().await?;
+            if cli.json {
+                print_json(&tokens)?;
+            } else if tokens.is_empty() {
+                println!("nenhum token com escopo");
+            } else {
+                for token in &tokens {
+                    println!("{}", render::api_token_line(token, color()));
+                }
+            }
+        }
+        Command::Token { action: TokenAction::Revoke { id } } => {
+            client.ensure_daemon().await?;
+            let tokens = client.tokens().await?;
+            let token = args::find_api_token(&tokens, &id)?;
+            client.revoke_token(token.id).await?;
+            eprintln!("token {} ({}) revogado", token.id, token.name);
         }
         Command::Favorites { action } => {
             let current = client.favorite_prompts().await?;
@@ -1047,6 +1177,28 @@ fn without_favorite(mut list: Vec<String>, number: usize) -> anyhow::Result<Vec<
     }
     list.remove(number - 1);
     Ok(list)
+}
+
+/// Pedido para o daemon parar: `Ctrl+C` e, no Unix, `SIGTERM` (systemd, `kill`) e `SIGHUP` (o terminal
+/// fechou). Nos três o `serve` para os serviços e as CLIs das tarefas antes de sair.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let (Ok(mut term), Ok(mut hup)) = (signal(SignalKind::terminate()), signal(SignalKind::hangup())) else {
+            let _ = tokio::signal::ctrl_c().await;
+            return;
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+            _ = hup.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 #[cfg(test)]
@@ -1263,6 +1415,11 @@ mod tests {
         let cli = parse(&["comment", "ab", "pronto", "para", "revisão"]).unwrap();
         assert!(matches!(cli.command, Command::Comment { ref text, .. } if text.len() == 3));
         assert!(matches!(parse(&["comment", "ab"]).unwrap().command, Command::Comment { ref text, .. } if text.is_empty()));
+        assert!(matches!(parse(&["source-state", "ab"]).unwrap().command, Command::SourceState { state: None, .. }));
+        assert!(matches!(
+            parse(&["source-state", "ab", "closed"]).unwrap().command,
+            Command::SourceState { state: Some(ref s), .. } if s == "closed"
+        ));
         assert!(matches!(
             parse(&["config", "export"]).unwrap().command,
             Command::Config { action: ConfigAction::Export { output: None } }
@@ -1272,6 +1429,27 @@ mod tests {
         assert!(matches!(cli.command, Command::Config { action: ConfigAction::Import { ref file } } if file.as_os_str() == "av.json"));
         assert!(parse(&["config", "import"]).is_err());
         assert!(parse(&["config"]).is_err());
+    }
+
+    #[test]
+    fn token_show_e_rotate() {
+        assert!(matches!(parse(&["token", "show"]).unwrap().command, Command::Token { action: TokenAction::Show }));
+        assert!(matches!(parse(&["token", "rotate"]).unwrap().command, Command::Token { action: TokenAction::Rotate }));
+        assert!(parse(&["token"]).is_err());
+    }
+
+    #[test]
+    fn token_create_list_e_revoke() {
+        let cli = parse(&["token", "create", "ci", "--scope", "tasks:read", "--scope", "events:read"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Token { action: TokenAction::Create { ref name, ref scopes } }
+                if name == "ci" && scopes == &["tasks:read", "events:read"]
+        ));
+        assert!(parse(&["token", "create", "ci"]).is_err(), "sem escopo");
+        assert!(matches!(parse(&["token", "list"]).unwrap().command, Command::Token { action: TokenAction::List }));
+        let cli = parse(&["token", "revoke", "1f8"]).unwrap();
+        assert!(matches!(cli.command, Command::Token { action: TokenAction::Revoke { ref id } } if id == "1f8"));
     }
 
     #[test]

@@ -33,7 +33,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::mcp_client::{Auth, Endpoint, McpClient, McpError};
 use crate::routes::{error, manager_error};
+use crate::tool_sources::CatalogCache;
 
 pub(crate) const KEY: &str = "code_index";
 /// Quanto tempo a visão de um projeto fica guardada.
@@ -73,26 +75,13 @@ impl CodeIndexSettings {
     }
 }
 
+/// A regra é a do core ([`av_core::normalize_http_url`]), a mesma dos servidores MCP dos presets.
 fn normalize_url(raw: &str) -> Result<String, String> {
-    let url = raw.trim().trim_end_matches('/');
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .ok_or_else(|| "a URL do code-index precisa começar com http:// ou https://".to_owned())?;
-    if rest.is_empty() || rest.contains(['?', '#', '@']) || rest.chars().any(char::is_whitespace) {
-        return Err("a URL do code-index não pode levar usuário, token, ?parâmetros nem #fragmento".into());
-    }
-    Ok(url.to_owned())
+    av_core::normalize_http_url(raw, "do code-index")
 }
 
 fn is_loopback(url: &str) -> bool {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let authority = rest.split('/').next().unwrap_or_default();
-    let host = match authority.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or_default(),
-        None => authority.split(':').next().unwrap_or_default(),
-    };
-    host.eq_ignore_ascii_case("localhost") || host.starts_with("127.") || host == "::1"
+    av_core::is_loopback_url(url)
 }
 
 // ----------------------------------------------------------------- credenciais
@@ -699,19 +688,26 @@ type CacheKey = (Uuid, String);
 pub(crate) struct CodeIndex {
     client: reqwest::Client,
     cache: Mutex<HashMap<CacheKey, (Instant, ProjectIndex)>>,
-    tools: Mutex<Option<(Instant, String, McpCatalog)>>,
+    /// Cliente e cache (sessão + catálogo) do MCP do code-index.
+    mcp: McpClient,
+    tools: CatalogCache,
 }
 
 impl Default for CodeIndex {
     fn default() -> Self {
-        Self { client: reqwest::Client::new(), cache: Mutex::new(HashMap::new()), tools: Mutex::new(None) }
+        Self {
+            client: reqwest::Client::new(),
+            cache: Mutex::new(HashMap::new()),
+            mcp: McpClient::default(),
+            tools: CatalogCache::default(),
+        }
     }
 }
 
 impl CodeIndex {
     fn clear(&self) {
         self.cache.lock().unwrap().clear();
-        *self.tools.lock().unwrap() = None;
+        self.tools.clear();
     }
 
     /// Busca no servidor tudo o que a visão do projeto mostra. Erro só quando nem o repo deu para achar;
@@ -774,53 +770,31 @@ impl CodeIndex {
 
 // ------------------------------------------------------- MCP do code-index
 
-/// Por quanto tempo a lista de ferramentas do code-index fica guardada.
-const TOOLS_TTL: Duration = Duration::from_secs(10 * 60);
-
-/// Ferramentas e instruções do MCP do code-index, guardadas por servidor.
+/// Ferramentas e instruções do MCP do code-index.
 #[derive(Clone)]
 pub(crate) struct McpCatalog {
     pub tools: Vec<Value>,
     pub instructions: Option<String>,
 }
 
-/// Uma chamada JSON-RPC ao MCP do code-index (`/mcp`, sem sessão, resposta em JSON).
-async fn rpc(client: &reqwest::Client, target: &Target, method: &str, params: Value) -> Result<Value, FetchError> {
-    let resp = client
-        .post(format!("{}/mcp", target.url))
-        .bearer_auth(&target.token)
-        .header(reqwest::header::ACCEPT, "application/json, text/event-stream")
-        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
-        // `impact` e a busca com rerank podem demorar mais que as rotas de leitura.
-        .timeout(Duration::from_secs(120))
-        .send()
-        .await
-        .map_err(|e| FetchError {
-            status: None,
-            message: if e.is_timeout() {
-                format!("o code-index ({}) não respondeu a tempo", target.url)
-            } else {
-                format!("não foi possível falar com o code-index ({})", target.url)
-            },
-        })?;
-    let status = resp.status();
-    if !status.is_success() {
-        let message = match status.as_u16() {
-            401 => "o code-index recusou o token (HTTP 401): rode `code-index login` de novo".to_owned(),
-            403 => "o token do code-index não tem permissão de leitura (search:read)".to_owned(),
-            code => format!("o code-index respondeu HTTP {code}"),
-        };
-        return Err(FetchError { status: Some(status.as_u16()), message });
+/// O endpoint MCP do code-index (`/mcp`), pelo cliente genérico ([`crate::mcp_client`]); o token vai
+/// só no cabeçalho.
+fn mcp_endpoint(target: &Target) -> Endpoint {
+    Endpoint {
+        url: format!("{}/mcp", target.url),
+        auth: Auth::Bearer(target.token.clone()),
+        label: format!("o code-index ({})", target.url),
     }
-    let body: Value = resp.json().await.map_err(|_| FetchError {
-        status: Some(status.as_u16()),
-        message: "o MCP do code-index devolveu uma resposta que não é JSON".into(),
-    })?;
-    if let Some(error) = body.get("error") {
-        let message = error["message"].as_str().map_or_else(|| "erro sem mensagem".to_owned(), |m| text(m, MAX_TEXT));
-        return Err(FetchError { status: None, message: format!("o code-index recusou a chamada: {message}") });
-    }
-    Ok(body["result"].clone())
+}
+
+/// Erro do cliente MCP com as dicas do code-index (login, permissão de leitura).
+fn mcp_error(e: McpError) -> FetchError {
+    let message = match e.status {
+        Some(401) => "o code-index recusou o token (HTTP 401): rode `code-index login` de novo".to_owned(),
+        Some(403) => "o token do code-index não tem permissão de leitura (search:read)".to_owned(),
+        _ => e.message,
+    };
+    FetchError { status: e.status, message }
 }
 
 impl CodeIndex {
@@ -833,35 +807,23 @@ impl CodeIndex {
         resolve(&settings, &env_var).1
     }
 
-    /// Ferramentas do code-index (cache de [`TOOLS_TTL`]). As que têm o nome de uma ferramenta de
-    /// orquestração ficam de fora: o daemon não saberia para quem mandar a chamada.
+    /// Ferramentas do code-index (cache por servidor, com a sessão MCP; ver
+    /// [`crate::tool_sources::CATALOG_TTL`]). As que têm o nome de uma ferramenta de orquestração ficam
+    /// de fora: o daemon não saberia para quem mandar a chamada.
     pub(crate) async fn catalog(&self, target: &Target) -> Result<McpCatalog, FetchError> {
-        if let Some((at, url, catalog)) = self.tools.lock().unwrap().clone()
-            && url == target.url
-            && at.elapsed() < TOOLS_TTL
-        {
-            return Ok(catalog);
-        }
-        let init = rpc(&self.client, target, "initialize", json!({
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": { "name": "agent-vision", "version": env!("CARGO_PKG_VERSION") },
-        }))
-        .await?;
-        let listed = rpc(&self.client, target, "tools/list", json!({})).await?;
+        let (_, catalog) = self.tools.catalog(&self.mcp, &target.url, &mcp_endpoint(target)).await.map_err(mcp_error)?;
         let reserved = |name: &str| av_core::orchestration::TOOLS.iter().any(|t| t.name == name);
-        let tools = listed["tools"]
-            .as_array()
-            .map(|tools| tools.iter().filter(|t| t["name"].as_str().is_some_and(|n| !reserved(n))).cloned().collect())
-            .unwrap_or_default();
-        let catalog = McpCatalog { tools, instructions: init["instructions"].as_str().map(str::to_owned) };
-        *self.tools.lock().unwrap() = Some((Instant::now(), target.url.clone(), catalog.clone()));
-        Ok(catalog)
+        let tools = catalog.tools.into_iter().filter(|t| t["name"].as_str().is_some_and(|n| !reserved(n))).collect();
+        Ok(McpCatalog { tools, instructions: catalog.instructions })
     }
 
-    /// Repassa `tools/call` ao code-index e devolve o `result` dele como veio.
+    /// Repassa `tools/call` ao code-index e devolve o `result` dele como veio. Só para ferramenta que
+    /// está no catálogo: o resto é recusado sem chamar o servidor.
     pub(crate) async fn call_tool(&self, target: &Target, name: &str, arguments: &Value) -> Result<Value, FetchError> {
-        rpc(&self.client, target, "tools/call", json!({ "name": name, "arguments": arguments })).await
+        if !self.catalog(target).await?.tools.iter().any(|t| t["name"].as_str() == Some(name)) {
+            return Err(FetchError { status: None, message: format!("ferramenta desconhecida: {name}") });
+        }
+        self.tools.call(&self.mcp, &target.url, &mcp_endpoint(target), name, arguments).await.map_err(mcp_error)
     }
 }
 
@@ -1270,8 +1232,11 @@ mod tests {
         assert_eq!(names, ["search_code"]);
         let result = service.call_tool(&target, "search_code", &json!({ "query": "login" })).await.unwrap();
         assert_eq!(result["content"][0]["text"], "achei \"login\"");
-        let err = service.call_tool(&target, "outra", &json!({})).await.unwrap_err();
-        assert!(err.message.contains("ferramenta desconhecida"), "{}", err.message);
+        // Fora do catálogo (inclusive `delegate`, que o servidor listou): recusada sem chamar o servidor.
+        for name in ["outra", "delegate"] {
+            let err = service.call_tool(&target, name, &json!({})).await.unwrap_err();
+            assert_eq!(err.message, format!("ferramenta desconhecida: {name}"));
+        }
     }
 
     #[tokio::test]

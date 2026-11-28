@@ -1,4 +1,5 @@
 import i18next from "i18next";
+import { tauri } from "@/lib/tauri";
 
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
 // rode `cargo test -p av-core export_bindings`; o CI confere se o arquivo gerado está em dia.
@@ -42,6 +43,7 @@ import type {
   GithubSettings,
   HourActivity,
   ImportReport,
+  BuiltinProvider,
   IntegrationInfo,
   IntegrationProvider,
   IntegrationSettings,
@@ -50,6 +52,7 @@ import type {
   LimitStatus,
   LinkKind,
   LocalSession,
+  McpServerRef,
   MessageStatus,
   ModelInfo,
   ModelPrice,
@@ -80,6 +83,9 @@ import type {
   SessionStats,
   StatuslineState,
   Task,
+  TaskChange,
+  TaskChangeKind,
+  TaskChanges,
   TaskActivity,
   TaskCounts,
   TaskEstimate,
@@ -103,6 +109,7 @@ import type {
   WorkItemComment,
   WorkItemRef,
   WorkItemRelative,
+  WorkItemState,
   WorktreeReport,
   WorktreeState,
 } from "@/bindings/core";
@@ -146,6 +153,7 @@ export type {
   GithubSettings,
   HourActivity,
   ImportReport,
+  BuiltinProvider,
   IntegrationInfo,
   IntegrationProvider,
   IntegrationSettings,
@@ -154,6 +162,7 @@ export type {
   LimitStatus,
   LinkKind,
   LocalSession,
+  McpServerRef,
   MessageStatus,
   ModelInfo,
   ModelPrice,
@@ -184,6 +193,9 @@ export type {
   SessionStats,
   StatuslineState,
   Task,
+  TaskChange,
+  TaskChangeKind,
+  TaskChanges,
   TaskActivity,
   TaskCounts,
   TaskEstimate,
@@ -207,6 +219,7 @@ export type {
   WorkItemComment,
   WorkItemRef,
   WorkItemRelative,
+  WorkItemState,
   WorktreeReport,
   WorktreeState,
 };
@@ -237,7 +250,9 @@ export interface AnnotateBody {
 export type BusMessage =
   | CoreBusMessage
   /** O cliente perdeu mensagens; `seqs` traz o último evento gravado de cada tarefa ativa. */
-  | { kind: "resync"; data?: { seqs: Record<string, number> } };
+  | { kind: "resync"; data?: { seqs: Record<string, number> } }
+  /** Resposta ao `watch`: o último evento gravado das tarefas que o cliente passou a acompanhar. */
+  | { kind: "watching"; data: { seqs: Record<string, number> } };
 
 /** Recorte de `GET /tasks` e `GET /tasks/counts` (`status` e `review` só valem na lista). */
 export interface TaskFilter {
@@ -310,8 +325,93 @@ export interface SystemInfo {
   claude_homes?: string[];
   /** Pasta onde o statusline do Claude Code deixa os limites de cada conta (`AV_LIMITS_DIR`). */
   limits_dir?: string | null;
+  /** Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco). */
+  plugins_dir?: string | null;
+  /** Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados). */
+  plugin_sandbox?: PluginSandbox;
+  /** O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); `null` usa o do PATH. */
+  bwrap_bin?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
+}
+
+/** Estado de um plugin (`GET /plugins`). */
+export type PluginStatus = "invalid" | "disabled" | "needs_approval" | "enabled";
+
+/** Estado de execução de um plugin; `blocked` e `crashed` vêm com `runtime_reason`. */
+export type PluginRuntime = "not_started" | "starting" | "running" | "blocked" | "crashed" | "stopped";
+
+/** O sandbox dos plugins nesta máquina (`plugin_sandbox` de `GET /system`). */
+export type PluginSandbox =
+  | { available: true; tool: string; version: string }
+  | { available: false; reason: string };
+
+/** O que um plugin pede ou o que foi aprovado. `max_autonomy` só existe com `tasks:write`. */
+export interface PluginPermissions {
+  network: boolean;
+  scopes: string[];
+  max_autonomy: Autonomy | null;
+}
+
+/** Manifesto validado (`plugin.toml`). Conteúdo de terceiros: textos já limitados pelo daemon. */
+export interface PluginManifest {
+  id: string;
+  name: string;
+  version: string;
+  api: number;
+  description?: string;
+  command: string[];
+  contributes: { events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
+  permissions: PluginPermissions;
+}
+
+export interface PluginApproval extends PluginPermissions {
+  command: string[];
+  version: string;
+}
+
+/** Campo que muda e pede nova aprovação. */
+export type PluginChange = "command" | "network" | "scopes" | "max_autonomy";
+
+export interface PluginInfo {
+  id: string;
+  status: PluginStatus;
+  error?: string;
+  dir: string;
+  manifest?: PluginManifest;
+  has_settings: boolean;
+  enabled: boolean;
+  approved?: PluginApproval;
+  approved_at?: string;
+  changes: PluginChange[];
+  /** Estado de execução (o hospedeiro do daemon). */
+  runtime: PluginRuntime;
+  /** Motivo, em `blocked` e `crashed`. Texto do daemon (pode citar o que o plugin escreveu). */
+  runtime_reason?: string;
+}
+
+/** Campo do esquema de configurações de um plugin (formato fechado; sem campo secreto). */
+export interface PluginSettingField {
+  key: string;
+  label: string;
+  type: "text" | "number" | "boolean" | "select";
+  options?: { value: string; label: string }[];
+  default?: unknown;
+  description?: string;
+}
+
+export interface PluginConfig {
+  schema: { fields: PluginSettingField[] } | null;
+  values: Record<string, unknown>;
+}
+
+export interface PluginLogLine {
+  at: string;
+  /** `stderr` (saída de erro do processo), `plugin` (método `log`) ou `host` (avisos do daemon). */
+  stream: string;
+  /** Nível do método `log`: `debug`, `info`, `warn` ou `error`. */
+  level?: string;
+  line: string;
 }
 
 /** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
@@ -389,6 +489,37 @@ export interface TerminalInfo extends TerminalTarget {
 
 /** De onde vêm as linhas de uso (`?source=`). */
 export type UsageSource = "tasks" | "sessions" | "all";
+
+/** Token com escopo da API, para um sistema externo (`GET /tokens`; nunca traz o valor nem o hash).
+ * Escrito à mão: o tipo do Rust (`av_core::store::ApiToken`) não é exportado pelo ts-rs. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  scopes: string[];
+  created_at: string;
+  last_used_at: string | null;
+}
+
+/** Um escopo da API (`GET /scopes`), com a descrição do daemon. */
+export interface ApiScope {
+  name: string;
+  description: string;
+}
+
+/** Resposta de `POST /tokens`: o único momento em que o valor (`token`) aparece. */
+export interface CreatedApiToken {
+  id: string;
+  name: string;
+  scopes: string[];
+  created_at: string;
+  token: string;
+}
+
+/** Mudanças de `meta` em `PUT /tasks/{id}/meta`: `set` grava, `unset` apaga. */
+export interface TaskMetaChange {
+  set?: Record<string, string>;
+  unset?: string[];
+}
 
 /** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */
 export interface WebhookSettings {
@@ -520,29 +651,100 @@ export interface EstimateQuery {
 }
 
 export const DAEMON_ADDR: string = import.meta.env.VITE_AV_ADDR ?? "127.0.0.1:7317";
-const BASE = `http://${DAEMON_ADDR}/api`;
+
+/**
+ * Credencial da API do daemon (token mestre). No app desktop o shell entrega o token pelo comando
+ * `daemon_token` e o app fala direto com o daemon. No navegador (`pnpm dev`), o proxy do Vite
+ * (`vite.config.ts`) lê o arquivo `token` e põe o cabeçalho em cada pedido: o app usa caminhos
+ * relativos e o token nunca chega ao JavaScript.
+ */
+const direct = (): boolean => tauri() !== undefined;
+const base = (): string => (direct() ? `http://${DAEMON_ADDR}/api` : "/api");
+const wsBase = (): string => (direct() ? `ws://${DAEMON_ADDR}/api` : `ws://${window.location.host}/api`);
+
+let token: string | null = null;
+let tokenLoad: Promise<void> | null = null;
+
+/** Busca o token no shell do desktop (uma vez). No navegador não há o que buscar. */
+function loadToken(): Promise<void> {
+  tokenLoad ??= (async () => {
+    const desktop = tauri();
+    if (!desktop) return;
+    try {
+      token = await desktop.core.invoke<string>("daemon_token");
+    } catch {
+      // Shell sem o comando: os pedidos saem sem credencial e o daemon responde 401 com o motivo.
+      token = null;
+    }
+  })();
+  return tokenLoad;
+}
+
+/** Cabeçalho `Authorization` dos pedidos HTTP, quando o app tem o token. */
+async function authHeaders(): Promise<Record<string, string>> {
+  await loadToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/** Subprotocolos de um WebSocket do daemon: `av.v1` e, com o token, `av.token.<token>` (o navegador
+ *  não manda cabeçalho num WebSocket). O daemon responde com `av.v1`. */
+function wsProtocols(): string[] {
+  return token ? ["av.v1", `av.token.${token}`] : ["av.v1"];
+}
+
+/** Para os testes: esquece o token buscado. */
+export function resetDaemonAuth(): void {
+  token = null;
+  tokenLoad = null;
+}
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** `code`: o nome estável do erro que o daemon manda junto do texto. */
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
 }
 
+/**
+ * Erros do daemon cujo texto é sempre o mesmo, traduzidos pelo `code`. Os outros (`invalid`,
+ * `conflict`, `internal`) dizem o que houve no próprio texto, que o daemon escreve em português.
+ */
+const ERROR_CODES = new Set([
+  "task_not_found",
+  "task_not_running",
+  "task_busy",
+  "project_not_found",
+  "preset_not_found",
+  "template_not_found",
+  "service_not_found",
+  "unauthorized",
+  "plugin_not_found",
+  "approval_mismatch",
+]);
+
+/** Monta o erro de uma resposta recusada: JSON do daemon (`error` e `code`) ou texto puro do axum. */
+function apiError(raw: string, status: number): ApiError {
+  let message: string | undefined;
+  let code: string | undefined;
+  try {
+    const body = JSON.parse(raw) as { error?: string; code?: string };
+    message = body.error;
+    code = body.code;
+  } catch {
+    message = raw.trim().slice(0, 300) || undefined;
+  }
+  if (code && ERROR_CODES.has(code)) message = i18next.t(`error.code.${code}`);
+  return new ApiError(message ?? i18next.t("error.daemonResponse", { status }), status, code);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(`${BASE}${path}`, {
+  const resp = await fetch(`${base()}${path}`, {
     ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(await authHeaders()) },
   });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
-    const raw = await resp.text().catch(() => "");
-    let message: string | undefined;
-    try {
-      message = (JSON.parse(raw) as { error?: string }).error;
-    } catch {
-      message = raw.trim().slice(0, 300) || undefined;
-    }
-    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    throw apiError(await resp.text().catch(() => ""), resp.status);
   }
   const text = await resp.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -550,34 +752,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** A conversa da tarefa em Markdown (`GET /tasks/{id}/export`). */
 async function exportTask(id: string, tools: boolean): Promise<string> {
-  const resp = await fetch(`${BASE}/tasks/${id}/export?tools=${tools}`);
+  const resp = await fetch(`${base()}/tasks/${id}/export?tools=${tools}`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
-    const raw = await resp.text().catch(() => "");
-    let message: string | undefined;
-    try {
-      message = (JSON.parse(raw) as { error?: string }).error;
-    } catch {
-      message = raw.trim().slice(0, 300) || undefined;
-    }
-    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    throw apiError(await resp.text().catch(() => ""), resp.status);
   }
   return resp.text();
 }
 
 /** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`). */
 async function taskPatch(id: string): Promise<string> {
-  const resp = await fetch(`${BASE}/tasks/${id}/patch`);
+  const resp = await fetch(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
-    const raw = await resp.text().catch(() => "");
-    let message: string | undefined;
-    try {
-      message = (JSON.parse(raw) as { error?: string }).error;
-    } catch {
-      message = raw.trim().slice(0, 300) || undefined;
-    }
-    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    throw apiError(await resp.text().catch(() => ""), resp.status);
   }
   return resp.text();
 }
@@ -585,22 +773,18 @@ async function taskPatch(id: string): Promise<string> {
 /** As tarefas do filtro em CSV (`GET /tasks/export.csv`), com BOM para o Excel. */
 async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<string> {
   const params = filterParams(filter, new URLSearchParams({ sep }));
-  const resp = await fetch(`${BASE}/tasks/export.csv?${params}`);
+  const resp = await fetch(`${base()}/tasks/export.csv?${params}`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
-    const raw = await resp.text().catch(() => "");
-    let message: string | undefined;
-    try {
-      message = (JSON.parse(raw) as { error?: string }).error;
-    } catch {
-      message = raw.trim().slice(0, 300) || undefined;
-    }
-    throw new ApiError(message ?? i18next.t("error.daemonResponse", { status: resp.status }), resp.status);
+    throw apiError(await resp.text().catch(() => ""), resp.status);
   }
   return resp.text();
 }
 
 export const api = {
+  /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
+  ready: loadToken,
+  wsProtocols,
   exportTask,
   taskPatch,
   exportTasksCsv,
@@ -674,7 +858,29 @@ export const api = {
   labels: () => request<LabelCount[]>("/labels"),
   /** Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon. */
   worktrees: () => request<WorktreeReport>("/worktrees"),
+  /** Tokens com escopo da API (só o token mestre lista, cria e revoga). */
+  tokens: () => request<ApiToken[]>("/tokens"),
+  /** Os escopos que o daemon conhece, na ordem dele (`scopes::ALL`). */
+  scopes: () => request<ApiScope[]>("/scopes"),
+  createToken: (name: string, scopes: string[]) =>
+    request<CreatedApiToken>("/tokens", { method: "POST", body: JSON.stringify({ name, scopes }) }),
+  revokeToken: (id: string) => request<void>(`/tokens/${id}`, { method: "DELETE" }),
+  /** Feed durável de mudanças das tarefas depois do cursor `after` (o `next` da página anterior). */
+  changes: (after = 0, limit?: number) =>
+    request<TaskChanges>(`/changes?after=${after}${limit != null ? `&limit=${limit}` : ""}`),
+  /** Grava e apaga chaves de `meta` da tarefa numa operação só. */
+  setTaskMeta: (id: string, change: TaskMetaChange) =>
+    request<Task>(`/tasks/${id}/meta`, { method: "PUT", body: JSON.stringify(change) }),
   webhook: () => request<WebhookSettings>("/webhook"),
+  plugins: () => request<PluginInfo[]>("/plugins"),
+  /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
+  enablePlugin: (id: string, approval: PluginPermissions & { command: string[] }) =>
+    request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify(approval) }),
+  disablePlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  pluginConfig: (id: string) => request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`),
+  savePluginConfig: (id: string, values: Record<string, unknown>) =>
+    request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`, { method: "PUT", body: JSON.stringify(values) }),
+  pluginLogs: (id: string) => request<PluginLogLine[]>(`/plugins/${encodeURIComponent(id)}/logs`),
   saveWebhook: (settings: WebhookSettings) =>
     request<WebhookSettings>("/webhook", { method: "POST", body: JSON.stringify(settings) }),
   /** Manda um aviso de exemplo com a configuração da tela, sem salvar. */
@@ -741,11 +947,22 @@ export const api = {
     return request<WorkItem[]>(`/projects/${projectId}/work-items?${params}`, { signal });
   },
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
-    request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${provider}`),
+    request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
+  /** Estados para os quais o item pode ir, com o atual marcado. */
+  workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
+    request<WorkItemState[]>(
+      `/projects/${projectId}/work-items/${encodeURIComponent(id)}/states?provider=${encodeURIComponent(provider)}`,
+    ),
+  /** Muda o estado do item na origem. */
+  setWorkItemState: (projectId: string, provider: IntegrationProvider, id: string, state: string) =>
+    request<{ ok: boolean }>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}/state`, {
+      method: "POST",
+      body: JSON.stringify({ provider, state }),
+    }),
   integrationSettings: () => request<{ settings: IntegrationSettings; clis: CliStatus[] }>("/integrations"),
   saveIntegrationSettings: (settings: IntegrationSettings) =>
     request<IntegrationSettings>("/integrations", { method: "POST", body: JSON.stringify(settings) }),
-  testIntegration: (provider: IntegrationProvider, settings: IntegrationSettings) =>
+  testIntegration: (provider: BuiltinProvider, settings: IntegrationSettings) =>
     request<ConnectionTest>("/integrations/test", { method: "POST", body: JSON.stringify({ provider, settings }) }),
   events: (id: string, after?: number) =>
     request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),
@@ -761,7 +978,7 @@ export const api = {
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
   sendMessage: (id: string, text: string) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
-  wsUrl: () => `ws://${DAEMON_ADDR}/api/ws`,
+  wsUrl: () => `${wsBase()}/ws`,
   taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),
   taskFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
@@ -822,7 +1039,7 @@ export const api = {
   openTerminal: (target: TerminalTarget & { cols: number; rows: number }) =>
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
-  terminalWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/terminals/${id}/ws`,
+  terminalWsUrl: (id: string) => `${wsBase()}/terminals/${id}/ws`,
   services: () => request<Service[]>("/services"),
   resourceUsage: () => request<ResourceUsage>("/usage"),
   createService: (projectId: string, input: ServiceInput) =>
@@ -837,7 +1054,7 @@ export const api = {
   /** Roda só a preparação; termina em `exited` com o código dela. */
   prepareService: (id: string) => request<Service>(`/services/${id}/prepare`, { method: "POST" }),
   /** Log do serviço, no protocolo dos terminais; 409 se ainda não rodou desde que o daemon subiu. */
-  serviceWsUrl: (id: string) => `ws://${DAEMON_ADDR}/api/services/${id}/ws`,
+  serviceWsUrl: (id: string) => `${wsBase()}/services/${id}/ws`,
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
   serviceSuggestions: (projectId: string) => request<ServiceSuggestion[]>(`/projects/${projectId}/services/suggestions`),
   /** Perfis de linguagem: os padrões de stack trace que o log transforma em link. */

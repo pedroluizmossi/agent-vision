@@ -106,6 +106,12 @@ impl Manager {
         self.publish(BusMessage::ServicesChanged);
     }
 
+    /// Avisa pelo barramento que o estado dos plugins mudou (o hospedeiro de plugins, no daemon, chama
+    /// quando um plugin sobe, cai ou para).
+    pub fn notify_plugins_changed(&self) {
+        self.publish(BusMessage::PluginsChanged);
+    }
+
     fn store_service(&self, service: ServiceConfig) -> Result<ServiceConfig> {
         if !self.inner.store.save_service(&service)? {
             return Err(ManagerError::Conflict(format!(

@@ -37,6 +37,11 @@ pub struct StoreFilter {
     pub roots: Option<bool>,
     /// Só as tarefas que saíram destes itens: provedor (`github`, `azure_devops`) e ids.
     pub source: Option<(String, Vec<String>)>,
+    /// Só tarefas com todos estes pares em `meta`. As chaves já passaram por
+    /// [`crate::model::validate_meta_key`]: entram no caminho JSON, e o valor vai como parâmetro.
+    pub meta: Vec<(String, String)>,
+    /// Só a tarefa enviada com este `client_ref` (a mesma expressão do índice `tasks_client_ref`).
+    pub client_ref: Option<String>,
 }
 
 impl StoreFilter {
@@ -100,6 +105,20 @@ impl StoreFilter {
             ));
             args.extend(ids.iter().map(|id| Value::from(id.clone())));
             args.push(provider.clone().into());
+        }
+        for (key, value) in &self.meta {
+            // A chave entra no caminho JSON: só passa a que segue a regra (`[a-z0-9._-]`, sem aspas);
+            // o valor vai como parâmetro.
+            if crate::model::validate_meta_key(key).is_err() {
+                sql.push_str(" AND 0");
+                continue;
+            }
+            sql.push_str(&format!(" AND json_extract(data, '$.meta.\"{key}\"') = ?"));
+            args.push(value.clone().into());
+        }
+        if let Some(client_ref) = &self.client_ref {
+            sql.push_str(" AND json_extract(data, '$.client_ref') = ?");
+            args.push(client_ref.clone().into());
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
@@ -208,6 +227,192 @@ pub struct Store {
     /// longo segura a gravação dos eventos. Vazio no banco em memória, que não é compartilhado.
     readers: Vec<Mutex<Connection>>,
     next_reader: AtomicUsize,
+    /// Trava do arquivo `<banco>.lock`, solta quando o `Store` some: um processo por banco.
+    _lock: Option<DbLock>,
+}
+
+/// Roda `f` sem segurar uma thread do runtime assíncrono: no runtime de várias threads, a thread
+/// entrega as outras tasks antes de bloquear (`block_in_place`). Fora de um runtime, ou no de uma
+/// thread só (testes), roda direto.
+pub(crate) fn off_runtime<T>(f: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
+        _ => f(),
+    }
+}
+
+/// Campos da tarefa que só o usuário muda ([`Store::update_task`]); quem grava o andamento
+/// ([`Store::save_task_state`]) mantém os que estão no banco.
+#[derive(Default, serde::Deserialize)]
+struct UserFields {
+    #[serde(default)]
+    pinned: bool,
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    labels: Vec<String>,
+    #[serde(default)]
+    chat: bool,
+    #[serde(default)]
+    meta: std::collections::BTreeMap<String, String>,
+}
+
+/// Quanto o feed `task_changes` guarda: linhas de até 7 dias...
+pub const CHANGES_KEEP_DAYS: i64 = 7;
+/// ...e no máximo esta quantidade (as mais novas).
+pub const CHANGES_MAX_ROWS: u64 = 100_000;
+
+/// Hora de uma linha do feed, num formato que ordena como texto (o corte por idade compara texto).
+fn change_time(at: DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+}
+
+fn record_change(
+    conn: &Connection,
+    task_id: Uuid,
+    kind: crate::model::TaskChangeKind,
+    from: Option<TaskStatus>,
+    to: Option<TaskStatus>,
+) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO task_changes (task_id, kind, from_status, to_status, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            task_id.to_string(),
+            kind.as_str(),
+            from.map(TaskStatus::as_str),
+            to.map(TaskStatus::as_str),
+            change_time(Utc::now())
+        ],
+    )?;
+    Ok(())
+}
+
+/// O único lugar que grava uma tarefa. Sempre dentro de uma transação de quem chama: lê o estado
+/// anterior e, se a tarefa nasceu ou mudou de estado, grava a linha do feed `task_changes` junto,
+/// então o feed nunca perde nem inventa uma mudança.
+///
+/// Não há linha própria para o fim de um turno: continuar uma tarefa parada sempre a leva por
+/// `queued`/`running` (`send_message` → `start`), e a volta a um estado final já aparece como
+/// mudança de estado. O cliente que precisar do número do turno lê `turns` na tarefa.
+fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> {
+    use crate::model::TaskChangeKind;
+    let previous: Option<String> = conn
+        .query_row("SELECT status FROM tasks WHERE id = ?1", [task.id.to_string()], |r| r.get(0))
+        .optional()?;
+    conn.execute(
+        "INSERT INTO tasks (id, status, created_at, data) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data",
+        params![
+            task.id.to_string(),
+            task.status.as_str(),
+            task.created_at.to_rfc3339(),
+            serde_json::to_string(task)?
+        ],
+    )?;
+    match previous {
+        None => record_change(conn, task.id, TaskChangeKind::Created, None, Some(task.status))?,
+        Some(before) if before != task.status.as_str() => {
+            record_change(conn, task.id, TaskChangeKind::Status, before.parse().ok(), Some(task.status))?
+        }
+        Some(_) => {}
+    }
+    Ok(())
+}
+
+/// Token com escopo da API, para um sistema externo (tabela `api_tokens`). O banco guarda só o hash
+/// do valor, que aparece uma vez, na criação; quem calcula o hash e sabe o que cada escopo alcança é o
+/// daemon.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ApiToken {
+    pub id: Uuid,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+const API_TOKEN_COLUMNS: &str = "id, name, scopes, created_at, last_used_at";
+
+fn api_token_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<anyhow::Result<ApiToken>> {
+    let (id, name, scopes, created_at, last_used_at): (String, String, String, String, Option<String>) =
+        (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+    Ok((|| {
+        Ok(ApiToken {
+            id: id.parse()?,
+            name,
+            scopes: serde_json::from_str(&scopes)?,
+            created_at: DateTime::parse_from_rfc3339(&created_at)?.to_utc(),
+            last_used_at: last_used_at.map(|t| DateTime::parse_from_rfc3339(&t).map(|t| t.to_utc())).transpose()?,
+        })
+    })())
+}
+
+/// Arquivos `<banco>.lock` (dispositivo, inode) travados por este processo.
+static HELD_LOCKS: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+
+/// Trava exclusiva de [`lock_db`]; sai quando o valor some.
+struct DbLock {
+    file: Option<std::fs::File>,
+    key: (u64, u64),
+}
+
+impl Drop for DbLock {
+    fn drop(&mut self) {
+        // Fecha e tira do registro sob o mesmo mutex: ninguém do processo abre o arquivo no meio.
+        let mut held = HELD_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
+        drop(self.file.take());
+        held.retain(|k| *k != self.key);
+    }
+}
+
+/// Trava exclusiva ao lado do banco. Dois daemons no mesmo banco se atrapalham: o segundo marcaria
+/// como interrompidas as tarefas que o primeiro está rodando.
+///
+/// É uma trava POSIX (`fcntl` com `F_SETLK`), não `flock`. A `flock` pertence à descrição do arquivo,
+/// que um filho criado naquele instante (do `fork` ao `exec`) também segura: fechar o arquivo não a
+/// soltava enquanto o daemon criava processos, e no macOS, onde criar processo é mais lento, a próxima
+/// abertura falhava. A POSIX é do processo: o filho não a herda e fechar o arquivo a solta na hora. Ela
+/// não conflita dentro do mesmo processo, e fechar qualquer descritor do arquivo a solta; por isso o
+/// registro [`HELD_LOCKS`] recusa a segunda abertura do processo antes de abrir o arquivo.
+fn lock_db(path: &Path) -> anyhow::Result<DbLock> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let busy = || anyhow::anyhow!("o banco {} já está em uso por outro daemon do agent-vision", path.display());
+    let mut held = HELD_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
+    if let Ok(meta) = std::fs::metadata(&name)
+        && held.contains(&(meta.dev(), meta.ino()))
+    {
+        return Err(busy());
+    }
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(&name)?;
+    let meta = file.metadata()?;
+    let key = (meta.dev(), meta.ino());
+    if held.contains(&key) {
+        // Outro processo pôs o arquivo travado daqui no lugar entre as duas consultas: fechar este
+        // descritor soltaria a trava de quem a tem, então ele fica aberto.
+        std::mem::forget(file);
+        return Err(busy());
+    }
+    // SAFETY: `flock` é uma struct C simples; zerada, com o tipo e a origem preenchidos, pede o
+    // arquivo inteiro (`l_start` e `l_len` zero).
+    let mut request: libc::flock = unsafe { std::mem::zeroed() };
+    request.l_type = libc::F_WRLCK as _;
+    request.l_whence = libc::SEEK_SET as _;
+    // SAFETY: descritor aberto por `file` e ponteiro para uma struct válida durante a chamada.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &request) } == -1 {
+        let err = std::io::Error::last_os_error();
+        // A trava de outro processo: `EAGAIN` no Linux e no macOS, `EACCES` em outros Unix.
+        return match err.raw_os_error() {
+            Some(libc::EAGAIN | libc::EACCES) => Err(busy()),
+            _ => Err(err.into()),
+        };
+    }
+    held.push(key);
+    Ok(DbLock { file: Some(file), key })
 }
 
 impl Store {
@@ -215,7 +420,10 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        // Antes de abrir o banco: nada é lido nem migrado se outro processo já o usa.
+        let lock = lock_db(path)?;
         let mut store = Self::init(Connection::open(path)?)?;
+        store._lock = Some(lock);
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI;
         for _ in 0..READERS {
             let reader = Connection::open_with_flags(path, flags)?;
@@ -232,7 +440,9 @@ impl Store {
     fn init(conn: Connection) -> anyhow::Result<Self> {
         conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
+            // Só vale num banco ainda vazio; os que já existem trocam no primeiro `compact`.
+            "PRAGMA auto_vacuum = INCREMENTAL;
+             PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
              CREATE TABLE IF NOT EXISTS tasks (
                  id         TEXT PRIMARY KEY,
@@ -246,12 +456,29 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_cwd ON tasks(json_extract(data, '$.cwd'));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
+             -- Envio idempotente: um `client_ref` só aparece numa tarefa, também sob concorrência.
+             CREATE UNIQUE INDEX IF NOT EXISTS tasks_client_ref ON tasks(json_extract(data, '$.client_ref'))
+                 WHERE json_extract(data, '$.client_ref') IS NOT NULL;
+             -- Feed durável de mudanças das tarefas, gravado por `upsert_task`/`delete_task`.
+             CREATE TABLE IF NOT EXISTS task_changes (
+                 seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+                 task_id     TEXT NOT NULL,
+                 kind        TEXT NOT NULL,
+                 from_status TEXT,
+                 to_status   TEXT,
+                 at          TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS events (
                  task_id TEXT NOT NULL,
                  seq     INTEGER NOT NULL,
                  data    TEXT NOT NULL,
                  PRIMARY KEY (task_id, seq)
              );
+             CREATE TABLE IF NOT EXISTS task_notices (
+                 child  TEXT PRIMARY KEY,
+                 parent TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS task_notices_parent ON task_notices(parent);
              CREATE TABLE IF NOT EXISTS projects (
                  id   TEXT PRIMARY KEY,
                  path TEXT NOT NULL UNIQUE,
@@ -277,6 +504,15 @@ impl Store {
              CREATE TABLE IF NOT EXISTS settings (
                  key  TEXT PRIMARY KEY,
                  data TEXT NOT NULL
+             );
+             -- Tokens com escopo da API (sistemas externos): só o hash, nunca o valor.
+             CREATE TABLE IF NOT EXISTS api_tokens (
+                 id           TEXT PRIMARY KEY,
+                 name         TEXT NOT NULL,
+                 hash         TEXT NOT NULL UNIQUE,
+                 scopes       TEXT NOT NULL,
+                 created_at   TEXT NOT NULL,
+                 last_used_at TEXT
              );
              CREATE TABLE IF NOT EXISTS session_files (
                  agent   TEXT NOT NULL,
@@ -414,11 +650,20 @@ impl Store {
             conn: Mutex::new(conn),
             readers: Vec::new(),
             next_reader: AtomicUsize::new(0),
+            _lock: None,
         })
     }
 
+    /// A conexão que grava. Se outra gravação a estiver usando, espera fora do runtime assíncrono
+    /// ([`off_runtime`]): a fila de escrita não pode parar o WebSocket nem as outras tarefas.
     fn conn(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|p| p.into_inner())
+        match self.conn.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                off_runtime(|| self.conn.lock().unwrap_or_else(|p| p.into_inner()))
+            }
+        }
     }
 
     /// Só para os testes: muda a data de um arquivo de sessão no índice.
@@ -441,21 +686,101 @@ impl Store {
                 Err(std::sync::TryLockError::WouldBlock) => {}
             }
         }
-        self.readers[start % n].lock().unwrap_or_else(|p| p.into_inner())
+        off_runtime(|| self.readers[start % n].lock().unwrap_or_else(|p| p.into_inner()))
     }
 
+    /// Grava a tarefa como veio, por cima do que houver. Só para tarefa nova ou sem ninguém mais
+    /// mexendo nela (subida do daemon, testes); com a tarefa viva, use [`Store::save_task_state`].
     pub fn save_task(&self, task: &Task) -> anyhow::Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        upsert_task(&tx, task)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Grava o andamento da tarefa (o que o daemon sabe: estado, custo, sessão, worktree) e mantém
+    /// o que é do usuário (`pinned`, `notes`, `labels`, `meta` e a marca `chat`) como está no banco,
+    /// devolvendo esses campos em `task`. Ler e gravar acontecem na mesma transação, então uma
+    /// anotação feita enquanto a tarefa roda nunca se perde.
+    pub fn save_task_state(&self, task: &mut Task) -> anyhow::Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let stored: Option<String> = tx
+            .query_row("SELECT data FROM tasks WHERE id = ?1", [task.id.to_string()], |r| r.get(0))
+            .optional()?;
+        if let Some(user) = stored.and_then(|data| serde_json::from_str::<UserFields>(&data).ok()) {
+            task.pinned = user.pinned;
+            task.notes = user.notes;
+            task.labels = user.labels;
+            task.spec.chat = user.chat;
+            task.meta = user.meta;
+        }
+        upsert_task(&tx, task)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// O pai pediu para ser avisado quando a subtarefa `child` terminar.
+    pub fn add_notice(&self, parent: Uuid, child: Uuid) -> anyhow::Result<()> {
         self.conn().execute(
-            "INSERT INTO tasks (id, status, created_at, data) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data",
-            params![
-                task.id.to_string(),
-                task.status.as_str(),
-                task.created_at.to_rfc3339(),
-                serde_json::to_string(task)?
-            ],
+            "INSERT INTO task_notices (child, parent) VALUES (?1, ?2)
+             ON CONFLICT(child) DO UPDATE SET parent = excluded.parent",
+            params![child.to_string(), parent.to_string()],
         )?;
         Ok(())
+    }
+
+    /// O pai já viu o fim destas subtarefas (por `wait` ou `result`): o aviso não é mais preciso.
+    pub fn drop_notices(&self, children: &[Uuid]) -> anyhow::Result<()> {
+        let conn = self.conn();
+        for child in children {
+            conn.execute("DELETE FROM task_notices WHERE child = ?1", [child.to_string()])?;
+        }
+        Ok(())
+    }
+
+    /// Se todas as subtarefas de que `parent` pediu aviso já terminaram, tira os pedidos e devolve
+    /// as subtarefas, na ordem em que foram criadas; com alguma ainda viva (ou sem pedido), devolve
+    /// vazio e nada muda. Ler e apagar acontecem na mesma transação: dois fins de subtarefa ao mesmo
+    /// tempo não entregam o mesmo aviso duas vezes.
+    pub fn take_ready_notices(&self, parent: Uuid) -> anyhow::Result<Vec<Task>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let tasks: Vec<Task> = {
+            // Pedido de uma subtarefa que já foi apagada não segura os outros (o `JOIN` a deixa de fora).
+            let mut stmt = tx.prepare(
+                "SELECT t.data FROM task_notices n JOIN tasks t ON t.id = n.child
+                 WHERE n.parent = ?1 ORDER BY t.created_at, t.id",
+            )?;
+            let rows = stmt.query_map([parent.to_string()], |r| r.get::<_, String>(0))?;
+            rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<anyhow::Result<_>>()?
+        };
+        if tasks.is_empty() || tasks.iter().any(|t| !t.status.is_terminal()) {
+            return Ok(Vec::new());
+        }
+        tx.execute("DELETE FROM task_notices WHERE parent = ?1", [parent.to_string()])?;
+        tx.commit()?;
+        Ok(tasks)
+    }
+
+    /// Lê a tarefa, aplica `change` e grava, tudo na mesma transação: o resto da tarefa (estado,
+    /// custo...) é sempre o que está no banco, nunca uma cópia lida antes. `change` devolve `false`
+    /// para não gravar. `None` se a tarefa não existe; o `bool` diz se gravou.
+    pub fn update_task(&self, id: Uuid, change: impl FnOnce(&mut Task) -> bool) -> anyhow::Result<Option<(Task, bool)>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let stored: Option<String> = tx
+            .query_row("SELECT data FROM tasks WHERE id = ?1", [id.to_string()], |r| r.get(0))
+            .optional()?;
+        let Some(data) = stored else { return Ok(None) };
+        let mut task: Task = serde_json::from_str(&data)?;
+        let changed = change(&mut task);
+        if changed {
+            upsert_task(&tx, &task)?;
+            tx.commit()?;
+        }
+        Ok(Some((task, changed)))
     }
 
     pub fn get_task(&self, id: Uuid) -> anyhow::Result<Option<Task>> {
@@ -827,9 +1152,157 @@ impl Store {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM events WHERE task_id = ?1", [id.to_string()])?;
-        let removed = tx.execute("DELETE FROM tasks WHERE id = ?1", [id.to_string()])?;
+        tx.execute("DELETE FROM task_notices WHERE child = ?1 OR parent = ?1", [id.to_string()])?;
+        let previous: Option<String> = tx
+            .query_row("DELETE FROM tasks WHERE id = ?1 RETURNING status", [id.to_string()], |r| r.get(0))
+            .optional()?;
+        if let Some(status) = &previous {
+            record_change(&tx, id, crate::model::TaskChangeKind::Deleted, status.parse().ok(), None)?;
+        }
         tx.commit()?;
-        Ok(removed > 0)
+        Ok(previous.is_some())
+    }
+
+    /// A tarefa enviada com este `client_ref`, se houver.
+    pub fn task_by_client_ref(&self, client_ref: &str) -> anyhow::Result<Option<Task>> {
+        // A mesma expressão do índice `tasks_client_ref`.
+        let data: Option<String> = self
+            .read()
+            .query_row(
+                "SELECT data FROM tasks WHERE json_extract(data, '$.client_ref') = ?1",
+                [client_ref],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
+    }
+
+    /// Até `limit` mudanças do feed com `seq` maior que `after`, em ordem, e o menor `seq` que
+    /// ainda existe (ou o próximo que será gravado, com o feed vazio). `after` abaixo disso menos 1
+    /// quer dizer que linhas se perderam na retenção. O terceiro valor é o último `seq` já gravado
+    /// (0 num banco sem nenhum), para reconhecer um cursor que não é deste banco.
+    pub fn changes_after(&self, after: u64, limit: usize) -> anyhow::Result<(Vec<crate::model::TaskChange>, u64, u64)> {
+        let conn = self.read();
+        // Uma transação de leitura: as três consultas veem o mesmo retrato do banco.
+        conn.execute_batch("BEGIN")?;
+        let result = (|| -> anyhow::Result<_> {
+            let last: u64 = conn
+                .query_row("SELECT seq FROM sqlite_sequence WHERE name = 'task_changes'", [], |r| r.get::<_, i64>(0))
+                .optional()?
+                .unwrap_or(0) as u64;
+            let oldest: u64 = conn
+                .query_row("SELECT MIN(seq) FROM task_changes", [], |r| r.get::<_, Option<i64>>(0))?
+                .map_or(last + 1, |s| s as u64);
+            let mut stmt = conn.prepare(
+                "SELECT seq, task_id, kind, from_status, to_status, at FROM task_changes
+                 WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![after as i64, limit as i64], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })?;
+            let mut changes = Vec::new();
+            for row in rows {
+                let (seq, task_id, kind, from, to, at) = row?;
+                changes.push(crate::model::TaskChange {
+                    seq: seq as u64,
+                    task_id: task_id.parse()?,
+                    kind: kind.parse().map_err(anyhow::Error::msg)?,
+                    from_status: from.and_then(|s| s.parse().ok()),
+                    to_status: to.and_then(|s| s.parse().ok()),
+                    at: DateTime::parse_from_rfc3339(&at)?.to_utc(),
+                });
+            }
+            Ok((changes, oldest, last))
+        })();
+        conn.execute_batch("COMMIT")?;
+        result
+    }
+
+    /// Retenção do feed: apaga as linhas gravadas antes de `before` e as que passam das `max_rows`
+    /// mais novas. Devolve quantas apagou.
+    pub fn trim_changes(&self, before: DateTime<Utc>, max_rows: u64) -> anyhow::Result<usize> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let old = tx.execute("DELETE FROM task_changes WHERE at < ?1", [change_time(before)])?;
+        let extra = tx.execute(
+            "DELETE FROM task_changes WHERE seq <= (SELECT MAX(seq) FROM task_changes) - ?1",
+            [max_rows as i64],
+        )?;
+        tx.commit()?;
+        Ok(old + extra)
+    }
+
+    /// O último `seq` gravado no feed (0 num banco sem nenhum): onde começa quem só quer o que vier
+    /// daqui em diante.
+    pub fn last_change_seq(&self) -> anyhow::Result<u64> {
+        Ok(self
+            .read()
+            .query_row("SELECT seq FROM sqlite_sequence WHERE name = 'task_changes'", [], |r| r.get::<_, i64>(0))
+            .optional()?
+            .unwrap_or(0) as u64)
+    }
+
+    /// Grava um token com escopo (só o `hash`). `false` se já há `max` tokens: a contagem e a
+    /// inserção acontecem na mesma transação.
+    pub fn insert_api_token(&self, token: &ApiToken, hash: &str, max: usize) -> anyhow::Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM api_tokens", [], |r| r.get(0))?;
+        if count as usize >= max {
+            return Ok(false);
+        }
+        tx.execute(
+            "INSERT INTO api_tokens (id, name, hash, scopes, created_at, last_used_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+            params![
+                token.id.to_string(),
+                token.name,
+                hash,
+                serde_json::to_string(&token.scopes)?,
+                token.created_at.to_rfc3339()
+            ],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Os tokens com escopo, mais antigos primeiro (sem o hash).
+    pub fn list_api_tokens(&self) -> anyhow::Result<Vec<ApiToken>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(&format!("SELECT {API_TOKEN_COLUMNS} FROM api_tokens ORDER BY created_at, id"))?;
+        let rows = stmt.query_map([], api_token_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row??);
+        }
+        Ok(out)
+    }
+
+    /// O token cujo hash é `hash`, se existir.
+    pub fn api_token_by_hash(&self, hash: &str) -> anyhow::Result<Option<ApiToken>> {
+        let conn = self.read();
+        let row = conn
+            .query_row(&format!("SELECT {API_TOKEN_COLUMNS} FROM api_tokens WHERE hash = ?1"), [hash], api_token_row)
+            .optional()?;
+        row.transpose()
+    }
+
+    /// Revoga (apaga) o token. `false` se ele não existia.
+    pub fn delete_api_token(&self, id: Uuid) -> anyhow::Result<bool> {
+        Ok(self.conn().execute("DELETE FROM api_tokens WHERE id = ?1", [id.to_string()])? > 0)
+    }
+
+    /// Marca o último uso do token.
+    pub fn touch_api_token(&self, id: Uuid, at: DateTime<Utc>) -> anyhow::Result<()> {
+        self.conn()
+            .execute("UPDATE api_tokens SET last_used_at = ?2 WHERE id = ?1", params![id.to_string(), at.to_rfc3339()])?;
+        Ok(())
     }
 
     /// Retorna `false` se já havia um projeto com o mesmo caminho.
@@ -1082,6 +1555,38 @@ impl Store {
     }
 
     /// Tamanho do arquivo do banco (páginas × tamanho), sem o WAL.
+    /// Devolve ao sistema o espaço das linhas apagadas (o SQLite, sozinho, só reaproveita as páginas
+    /// e o arquivo nunca encolhe). Retorna quantos bytes o banco perdeu.
+    ///
+    /// Com `auto_vacuum = INCREMENTAL` solta as páginas livres, o que é rápido. Um banco criado antes
+    /// dessa opção é reescrito uma vez (`VACUUM`) para passar a tê-la: demora e segura a gravação
+    /// enquanto roda, por isso só é chamado depois de uma limpeza que apagou tarefas.
+    pub fn compact(&self) -> anyhow::Result<u64> {
+        let conn = self.conn();
+        let size = |conn: &Connection| -> anyhow::Result<u64> {
+            let pages: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+            let page: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+            Ok((pages * page) as u64)
+        };
+        // Os PRAGMAs daqui devolvem linhas; é preciso ler todas para eles terminarem.
+        let drain = |sql: &str| -> anyhow::Result<()> {
+            let mut stmt = conn.prepare(sql)?;
+            let mut rows = stmt.query([])?;
+            while rows.next()?.is_some() {}
+            Ok(())
+        };
+        let before = size(&conn)?;
+        let incremental: i64 = conn.query_row("PRAGMA auto_vacuum", [], |r| r.get(0))?;
+        if incremental == 2 {
+            drain("PRAGMA incremental_vacuum")?;
+        } else {
+            conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
+        }
+        // O que foi solto só sai do disco quando o WAL é aplicado e truncado.
+        drain("PRAGMA wal_checkpoint(TRUNCATE)")?;
+        Ok(before.saturating_sub(size(&conn)?))
+    }
+
     pub fn size_bytes(&self) -> anyhow::Result<u64> {
         let conn = self.read();
         let pages: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
@@ -1750,6 +2255,173 @@ mod tests {
     }
 
     #[test]
+    fn gravar_o_andamento_mantem_o_que_o_usuario_marcou() {
+        let store = Store::in_memory().unwrap();
+        let mut running = task("2026-11-24T10:00:00Z", "codex", None, "running", 0.0);
+        store.save_task(&running).unwrap();
+        // O usuário anota enquanto o `Runner` segura uma cópia antiga da tarefa.
+        let (annotated, changed) = store
+            .update_task(running.id, |t| {
+                t.pinned = true;
+                t.notes = "decidir o nome".into();
+                t.labels = vec!["bug".into()];
+                t.spec.chat = true;
+                t.meta.insert("workflow.step".into(), "revisar".into());
+                true
+            })
+            .unwrap()
+            .unwrap();
+        assert!(changed && annotated.pinned);
+        running.status = TaskStatus::Completed;
+        running.cost_usd = Some(2.0);
+        store.save_task_state(&mut running).unwrap();
+        // A cópia de quem gravou volta com os campos do usuário, e o banco tem os dois lados.
+        assert!(running.pinned && running.spec.chat);
+        let stored = store.get_task(running.id).unwrap().unwrap();
+        assert_eq!(stored.status, TaskStatus::Completed);
+        assert_eq!(stored.cost_usd, Some(2.0));
+        assert_eq!(stored.notes, "decidir o nome");
+        assert_eq!(stored.labels, vec!["bug".to_owned()]);
+        assert_eq!(stored.meta.get("workflow.step").map(String::as_str), Some("revisar"));
+        assert_eq!(running.meta, stored.meta);
+    }
+
+    #[test]
+    fn anotar_nao_volta_o_estado_da_tarefa_para_tras() {
+        let store = Store::in_memory().unwrap();
+        let mut t = task("2026-11-24T10:00:00Z", "codex", None, "running", 0.0);
+        store.save_task(&t).unwrap();
+        // A tarefa termina depois de alguém ter lido a cópia "running"; a anotação parte do banco.
+        t.status = TaskStatus::Completed;
+        store.save_task_state(&mut t).unwrap();
+        let (after, _) = store.update_task(t.id, |t| !std::mem::replace(&mut t.pinned, true)).unwrap().unwrap();
+        assert_eq!(after.status, TaskStatus::Completed);
+        assert_eq!(store.task_counts(&StoreFilter::default()).unwrap().running, 0);
+        // `false` não grava; tarefa que não existe devolve `None`.
+        let (same, changed) = store.update_task(t.id, |t| { t.notes = "x".into(); false }).unwrap().unwrap();
+        assert!(!changed && same.notes == "x");
+        assert_eq!(store.get_task(t.id).unwrap().unwrap().notes, "");
+        assert!(store.update_task(Uuid::new_v4(), |_| true).unwrap().is_none());
+    }
+
+    #[test]
+    fn compactar_devolve_o_espaco_das_tarefas_apagadas() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-vision.db");
+        // Um banco de antes do `auto_vacuum`: o primeiro `compact` o reescreve.
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("PRAGMA auto_vacuum = NONE; CREATE TABLE antiga (x); DROP TABLE antiga;").unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let fill = || {
+            let t = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+            store.save_task(&t).unwrap();
+            let events: Vec<TaskEvent> = (1..=400)
+                .map(|seq| TaskEvent {
+                    task_id: t.id,
+                    seq,
+                    ts: Utc::now(),
+                    kind: crate::model::EventKind::Message { text: "texto ".repeat(200) },
+                })
+                .collect();
+            store.append_events(&events).unwrap();
+            t.id
+        };
+        for round in 0..2 {
+            let id = fill();
+            // O tamanho em páginas: até o checkpoint, o que foi gravado ainda está no WAL.
+            let full = store.size_bytes().unwrap();
+            store.delete_task(id).unwrap();
+            let freed = store.compact().unwrap();
+            let after = std::fs::metadata(&path).unwrap().len();
+            assert_eq!(after, store.size_bytes().unwrap());
+            assert!(freed > 0 && after < full / 2, "rodada {round}: {full} -> {after} ({freed} liberados)");
+        }
+        let mode: i64 = store.conn().query_row("PRAGMA auto_vacuum", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, 2);
+    }
+
+    #[test]
+    fn avisos_so_saem_quando_todas_as_subtarefas_pedidas_terminaram() {
+        let store = Store::in_memory().unwrap();
+        let parent = Uuid::new_v4();
+        let child = |status: &str, created: &str| {
+            let t = task(created, "codex", None, status, 0.0);
+            store.save_task(&t).unwrap();
+            store.add_notice(parent, t.id).unwrap();
+            t
+        };
+        assert!(store.take_ready_notices(parent).unwrap().is_empty());
+        let done = child("completed", "2026-11-24T10:00:00Z");
+        let mut slow = child("running", "2026-11-24T11:00:00Z");
+        // Uma ainda roda: nada sai e os pedidos ficam.
+        assert!(store.take_ready_notices(parent).unwrap().is_empty());
+        slow.status = TaskStatus::Failed;
+        store.save_task(&slow).unwrap();
+        let ready: Vec<Uuid> = store.take_ready_notices(parent).unwrap().iter().map(|t| t.id).collect();
+        assert_eq!(ready, vec![done.id, slow.id]);
+        // Entregue uma vez só.
+        assert!(store.take_ready_notices(parent).unwrap().is_empty());
+
+        // O pai viu o fim por `wait`, ou a subtarefa foi apagada: o pedido some.
+        let seen = child("completed", "2026-11-24T12:00:00Z");
+        let gone = child("completed", "2026-11-24T13:00:00Z");
+        let kept = child("completed", "2026-11-24T14:00:00Z");
+        store.drop_notices(&[seen.id]).unwrap();
+        store.delete_task(gone.id).unwrap();
+        let ready: Vec<Uuid> = store.take_ready_notices(parent).unwrap().iter().map(|t| t.id).collect();
+        assert_eq!(ready, vec![kept.id]);
+    }
+
+    #[test]
+    fn um_banco_so_abre_em_um_processo_por_vez() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-vision.db");
+        let first = Store::open(&path).unwrap();
+        let t = task("2026-11-24T10:00:00Z", "codex", None, "running", 0.0);
+        first.save_task(&t).unwrap();
+        let err = Store::open(&path).err().expect("o segundo não pode abrir").to_string();
+        assert!(err.contains("já está em uso"), "{err}");
+        // Quem ficou de fora não mexeu em nada, e a trava sai junto com o primeiro.
+        assert_eq!(first.get_task(t.id).unwrap().unwrap().status, TaskStatus::Running);
+        drop(first);
+        Store::open(&path).unwrap();
+    }
+
+    #[test]
+    fn trava_sai_com_o_store_mesmo_com_um_filho_criado_enquanto_ele_estava_aberto() {
+        use std::io::Read;
+        use std::os::fd::AsRawFd;
+        use std::os::unix::process::CommandExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-vision.db");
+        let first = Store::open(&path).unwrap();
+        // O `pre_exec` obriga o `fork`: o filho fica com cópias dos descritores do processo, o da
+        // trava inclusive, até o `exec`. Ele avisa pelo cano que já existe e segura as cópias um tempo.
+        let (mut forked, signal) = std::io::pipe().unwrap();
+        let fd = signal.as_raw_fd();
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", "exit 0"]);
+        // SAFETY: entre o `fork` e o `exec` o filho só chama `write` e `nanosleep`.
+        unsafe {
+            cmd.pre_exec(move || {
+                libc::write(fd, b"x".as_ptr().cast(), 1);
+                std::thread::sleep(Duration::from_millis(1500));
+                Ok(())
+            });
+        }
+        let child = std::thread::spawn(move || cmd.status().unwrap());
+        forked.read_exact(&mut [0u8]).unwrap();
+        drop(first);
+        // Com o filho ainda antes do `exec`, o próximo já abre.
+        Store::open(&path).expect("a trava saiu junto com o primeiro");
+        assert!(child.join().unwrap().success());
+        drop(signal);
+    }
+
+    #[test]
     fn sessao_da_tarefa_e_as_descendentes_dela_apontam_para_a_tarefa() {
         let store = Store::in_memory().unwrap();
         let with_session = |created: &str, session: &str| {
@@ -2050,7 +2722,7 @@ mod tests {
         let from = |created: &str, provider: Provider, id: &str| {
             let mut t = task(created, "codex", None, "completed", 0.0);
             t.spec.source = Some(crate::model::WorkItemRef {
-                provider,
+                provider: provider.id(),
                 id: id.into(),
                 title: "t".into(),
                 url: format!("https://x/{id}"),
@@ -2191,5 +2863,180 @@ mod tests {
         drop(reading);
         assert_eq!(store.task_counts(&StoreFilter::default()).unwrap().queued, 1);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn feed(store: &Store) -> Vec<crate::model::TaskChange> {
+        store.changes_after(0, 1_000_000).unwrap().0
+    }
+
+    fn sem_buracos(changes: &[crate::model::TaskChange]) -> bool {
+        changes.windows(2).all(|w| w[1].seq == w[0].seq + 1)
+    }
+
+    #[test]
+    fn feed_grava_nascimento_mudanca_de_estado_e_exclusao_e_ignora_o_resto() {
+        use crate::model::TaskChangeKind::*;
+        let store = Store::in_memory().unwrap();
+        let mut t = task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0);
+        store.save_task(&t).unwrap();
+        // Gravar de novo sem mudar o estado não gera linha.
+        store.save_task_state(&mut t).unwrap();
+        t.status = TaskStatus::Running;
+        store.save_task_state(&mut t).unwrap();
+        // Anotação (só `notes`) não muda o estado: nenhuma linha.
+        store.update_task(t.id, |t| { t.notes = "x".into(); true }).unwrap();
+        t.status = TaskStatus::Completed;
+        store.save_task_state(&mut t).unwrap();
+        assert!(store.delete_task(t.id).unwrap());
+        assert!(!store.delete_task(t.id).unwrap());
+        let changes = feed(&store);
+        let seen: Vec<_> = changes.iter().map(|c| (c.kind, c.from_status, c.to_status)).collect();
+        assert_eq!(
+            seen,
+            vec![
+                (Created, None, Some(TaskStatus::Queued)),
+                (Status, Some(TaskStatus::Queued), Some(TaskStatus::Running)),
+                (Status, Some(TaskStatus::Running), Some(TaskStatus::Completed)),
+                (Deleted, Some(TaskStatus::Completed), None),
+            ]
+        );
+        assert!(changes.iter().all(|c| c.task_id == t.id));
+        assert!(sem_buracos(&changes) && changes[0].seq == 1);
+        // `after` pula o que o cliente já viu; o menor e o último `seq` acompanham.
+        let (after, oldest, last) = store.changes_after(2, 10).unwrap();
+        assert_eq!(after.iter().map(|c| c.seq).collect::<Vec<_>>(), vec![3, 4]);
+        assert_eq!((oldest, last), (1, 4));
+    }
+
+    #[test]
+    fn feed_nao_perde_linha_com_gravacoes_concorrentes() {
+        let store = std::sync::Arc::new(Store::in_memory().unwrap());
+        let threads: Vec<_> = (0..8)
+            .map(|n| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    let mut t = task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0);
+                    store.save_task(&t).unwrap();
+                    for round in 0..10 {
+                        t.status = if round % 2 == 0 { TaskStatus::Running } else { TaskStatus::Queued };
+                        store.save_task_state(&mut t).unwrap();
+                        // O usuário anota no meio (não muda o estado: sem linha).
+                        store.update_task(t.id, |t| { t.notes = format!("{n}-{round}"); true }).unwrap();
+                    }
+                    t.id
+                })
+            })
+            .collect();
+        let ids: Vec<Uuid> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        let changes = feed(&store);
+        // Por tarefa: o nascimento e as 10 mudanças de estado.
+        assert_eq!(changes.len(), 8 * 11);
+        assert!(sem_buracos(&changes));
+        for id in ids {
+            let mine: Vec<_> = changes.iter().filter(|c| c.task_id == id).collect();
+            assert_eq!(mine.len(), 11);
+            // Em ordem: cada mudança parte do estado em que a anterior deixou a tarefa.
+            assert!(mine.windows(2).all(|w| w[1].from_status == w[0].to_status));
+        }
+    }
+
+    #[test]
+    fn feed_corta_por_idade_e_por_quantidade() {
+        let store = Store::in_memory().unwrap();
+        for _ in 0..10 {
+            store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+        }
+        // Por quantidade: ficam as 4 mais novas.
+        assert_eq!(store.trim_changes(Utc::now() - chrono::Duration::days(7), 4).unwrap(), 6);
+        assert_eq!(feed(&store).iter().map(|c| c.seq).collect::<Vec<_>>(), vec![7, 8, 9, 10]);
+        let (_, oldest, last) = store.changes_after(0, 10).unwrap();
+        assert_eq!((oldest, last), (7, 10));
+        // Por idade: tudo foi gravado antes de agora + 1 min.
+        assert_eq!(store.trim_changes(Utc::now() + chrono::Duration::minutes(1), 100).unwrap(), 4);
+        let (rest, oldest, last) = store.changes_after(0, 10).unwrap();
+        assert!(rest.is_empty());
+        // Vazio, o `seq` continua de onde parou (AUTOINCREMENT): o próximo será o 11.
+        assert_eq!((oldest, last), (11, 10));
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+        assert_eq!(feed(&store)[0].seq, 11);
+    }
+
+    #[test]
+    fn client_ref_e_unico_no_banco() {
+        let store = Store::in_memory().unwrap();
+        let mut a = task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0);
+        a.client_ref = Some("ci:1".into());
+        store.save_task(&a).unwrap();
+        let mut b = task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0);
+        b.client_ref = Some("ci:1".into());
+        assert!(store.save_task(&b).is_err());
+        // A gravação recusada não deixa linha no feed nem tarefa.
+        assert_eq!(feed(&store).len(), 1);
+        assert!(store.get_task(b.id).unwrap().is_none());
+        assert_eq!(store.task_by_client_ref("ci:1").unwrap().map(|t| t.id), Some(a.id));
+        assert!(store.task_by_client_ref("ci:2").unwrap().is_none());
+        // Sem `client_ref`, nada a conferir.
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+    }
+
+    #[test]
+    fn banco_sem_o_feed_nem_o_indice_do_client_ref_continua_abrindo() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("av.db");
+        let old = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL);",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO tasks VALUES (?1, 'completed', ?2, ?3)",
+                params![old.id.to_string(), old.created_at.to_rfc3339(), serde_json::to_string(&old).unwrap()],
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.get_task(old.id).unwrap().map(|t| t.id), Some(old.id));
+        // O feed começa vazio (o que já existia não tem histórico) e passa a gravar.
+        assert!(feed(&store).is_empty());
+        store.update_task(old.id, |t| { t.status = TaskStatus::Failed; true }).unwrap();
+        assert_eq!(feed(&store).len(), 1);
+        let has_index: bool = store
+            .read()
+            .query_row("SELECT COUNT(*) > 0 FROM sqlite_master WHERE name = 'tasks_client_ref'", [], |r| r.get(0))
+            .unwrap();
+        assert!(has_index);
+    }
+
+    #[test]
+    fn filtra_por_pares_de_meta() {
+        let store = Store::in_memory().unwrap();
+        let mut ids = Vec::new();
+        for (step, run) in [("a", "1"), ("a", "2"), ("b", "1")] {
+            let mut t = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+            t.meta = [("workflow.step".to_owned(), step.to_owned()), ("ci.run".to_owned(), run.to_owned())].into();
+            store.save_task(&t).unwrap();
+            ids.push(t.id);
+        }
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0)).unwrap();
+        let found = |pairs: &[(&str, &str)]| {
+            let filter = StoreFilter {
+                meta: pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+                ..StoreFilter::default()
+            };
+            let mut got: Vec<Uuid> = store.list_tasks(10, None, &filter).unwrap().into_iter().map(|t| t.id).collect();
+            got.sort();
+            got
+        };
+        let sorted = |mut v: Vec<Uuid>| { v.sort(); v };
+        assert_eq!(found(&[("workflow.step", "a")]), sorted(vec![ids[0], ids[1]]));
+        assert_eq!(found(&[("workflow.step", "a"), ("ci.run", "1")]), vec![ids[0]]);
+        assert!(found(&[("workflow.step", "c")]).is_empty());
+        // O valor vai como parâmetro: aspas e `%` não mudam a consulta.
+        assert!(found(&[("workflow.step", "a' OR 1=1 --")]).is_empty());
+        // Chave fora da regra não filtra por nada (o `Manager` já a recusa antes).
+        assert!(found(&[("workflow.\"step", "a")]).is_empty());
     }
 }

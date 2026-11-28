@@ -1,4 +1,7 @@
-//! WebSocket do barramento (`/api/ws`): repassa as `BusMessage` do `Manager` ao cliente.
+//! WebSocket do barramento (`/api/ws`): repassa as `BusMessage` do `Manager` ao cliente. O cliente
+//! pode dizer de quais tarefas quer os eventos (`watch`), para não receber o log de todas.
+
+use std::collections::{HashMap, HashSet};
 
 use av_core::{BusMessage, Manager};
 use axum::extract::State;
@@ -8,6 +11,7 @@ use axum::Router;
 use axum::routing::get;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
+use uuid::Uuid;
 
 use crate::AppState;
 
@@ -17,7 +21,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn ws_upgrade(State(s): State<AppState>, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |socket| stream_bus(socket, s.manager))
+    ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| stream_bus(socket, s.manager))
 }
 
 /// Aviso de mensagens perdidas: o cliente relê listas e contagens e, das tarefas ativas, busca
@@ -29,14 +33,47 @@ async fn resync_message(manager: &Manager, missed: u64) -> String {
     json!({ "kind": "resync", "data": { "seqs": seqs } }).to_string()
 }
 
-/// Repassa todo o barramento ao cliente. Se o cliente ficar para trás, avisa com
-/// `{"kind":"resync"}` (ver [`resync_message`]).
+/// O que o cliente pediu com `{"kind":"watch","tasks":[...]}`: os ids das tarefas cujos eventos ele
+/// quer. `None` se a mensagem não é um `watch` válido.
+fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
+    #[derive(serde::Deserialize)]
+    struct Watch {
+        kind: String,
+        tasks: Vec<Uuid>,
+    }
+    let watch: Watch = serde_json::from_str(text).ok()?;
+    (watch.kind == "watch").then(|| watch.tasks.into_iter().collect())
+}
+
+/// Se a mensagem vai para este cliente. Só os `task_event` são filtrados, e só depois do primeiro
+/// `watch`: o resto do barramento é pequeno e todo cliente precisa dele.
+fn wanted(watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -> bool {
+    match (watching, msg) {
+        (Some(tasks), BusMessage::TaskEvent(event)) => tasks.contains(&event.task_id),
+        _ => true,
+    }
+}
+
+/// Resposta a um `watch`: até onde vai o log das tarefas que entraram agora na lista, para o cliente
+/// buscar o que foi gravado enquanto ele ainda não as acompanhava.
+async fn watching_message(manager: &Manager, added: Vec<Uuid>) -> String {
+    let mgr = manager.clone();
+    let seqs: HashMap<Uuid, u64> =
+        tokio::task::spawn_blocking(move || mgr.last_seqs(&added)).await.unwrap_or_default();
+    json!({ "kind": "watching", "data": { "seqs": seqs } }).to_string()
+}
+
+/// Repassa o barramento ao cliente. Sem pedido nenhum vai tudo; depois de um `watch`, só os eventos
+/// das tarefas pedidas ([`wanted`]). Se o cliente ficar para trás, avisa com `{"kind":"resync"}`
+/// (ver [`resync_message`]).
 async fn stream_bus(mut socket: WebSocket, manager: Manager) {
     let mut rx = manager.subscribe();
+    let mut watching: Option<HashSet<Uuid>> = None;
     loop {
         tokio::select! {
             msg = rx.recv() => {
                 let text = match msg {
+                    Ok(m) if !wanted(watching.as_ref(), &m) => continue,
                     Ok(m) => serde_json::to_string::<BusMessage>(&m).unwrap_or_default(),
                     Err(RecvError::Lagged(missed)) => resync_message(&manager, missed).await,
                     Err(RecvError::Closed) => break,
@@ -47,8 +84,54 @@ async fn stream_bus(mut socket: WebSocket, manager: Manager) {
             }
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(Message::Text(text))) => {
+                    let Some(tasks) = parse_watch(&text) else { continue };
+                    let added: Vec<Uuid> = match &watching {
+                        Some(old) => tasks.difference(old).copied().collect(),
+                        None => tasks.iter().copied().collect(),
+                    };
+                    // A lista vale a partir daqui; a resposta sai depois, então o que for gravado
+                    // entre as duas coisas chega pelo barramento ou está no `seq` informado.
+                    watching = Some(tasks);
+                    if !added.is_empty()
+                        && socket.send(Message::Text(watching_message(&manager, added).await.into())).await.is_err()
+                    {
+                        break;
+                    }
+                }
                 _ => {} // pings são respondidos pelo axum; o resto é ignorado.
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watch_filtra_so_os_eventos_das_tarefas_que_o_cliente_nao_pediu() {
+        let (mine, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let event = |task_id| {
+            BusMessage::TaskEvent(av_core::TaskEvent {
+                task_id,
+                seq: 1,
+                ts: chrono::Utc::now(),
+                kind: av_core::EventKind::Message { text: "oi".into() },
+            })
+        };
+        // Sem `watch` (a CLI, clientes antigos) vai tudo.
+        assert!(wanted(None, &event(other)));
+        let watching = parse_watch(&format!(r#"{{"kind":"watch","tasks":["{mine}"]}}"#)).unwrap();
+        assert!(wanted(Some(&watching), &event(mine)));
+        assert!(!wanted(Some(&watching), &event(other)));
+        // O resto do barramento não é filtrado.
+        assert!(wanted(Some(&watching), &BusMessage::TaskDeleted(other)));
+        assert!(wanted(Some(&watching), &BusMessage::ProjectsChanged));
+        // Lista vazia é válida (nenhum evento); o que não é `watch` é ignorado.
+        assert!(parse_watch(r#"{"kind":"watch","tasks":[]}"#).unwrap().is_empty());
+        assert!(parse_watch(r#"{"kind":"outra","tasks":[]}"#).is_none());
+        assert!(parse_watch(r#"{"kind":"watch","tasks":["nao-e-id"]}"#).is_none());
+        assert!(parse_watch("ping").is_none());
     }
 }

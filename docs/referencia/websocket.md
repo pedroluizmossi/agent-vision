@@ -5,13 +5,48 @@ projetos, presets, sessões e serviços, e os de cada terminal e serviço, que t
 PTY. As rotas HTTP estão em [API REST](api-rest.md).
 
 Os três passam pelas mesmas checagens de `Host` e `Origin` das rotas HTTP (ver
-[Segurança](../conceitos/seguranca.md)).
+[Segurança](../conceitos/seguranca.md)) e exigem o token mestre, de um destes jeitos:
+
+- `Authorization: Bearer <token>` no pedido de upgrade (a CLI `av`);
+- os subprotocolos `av.v1` e `av.token.<token>` no `Sec-WebSocket-Protocol`, para o navegador, que não
+  deixa pôr cabeçalho num WebSocket: `new WebSocket(url, ["av.v1", "av.token." + token])`. O daemon
+  responde com `av.v1` (sem isso o navegador derruba a conexão); peça sempre `av.v1`.
+
+Sem credencial, o upgrade responde `401`.
+
+Um [token com escopo](api-rest.md#escopos-dos-tokens) (`avt_...`) também abre o barramento, pelos mesmos
+dois jeitos, se tiver o escopo `events:read`; sem ele, o upgrade responde `403`. Os WebSockets dos
+terminais e dos serviços são só do token mestre. O barramento é ao vivo e perde o que acontece com o
+cliente desconectado (ver `resync` abaixo); para acompanhar tarefas sem perder nada, um sistema externo
+segue o feed durável `GET /api/changes` (ver [Automação](../guias/automacao.md)).
 
 ## Barramento: `/api/ws`
 
 `GET /api/ws` (em `crates/daemon/src/routes/ws.rs`) repassa ao cliente cada `BusMessage` do
 `Manager` (`crates/core/src/model.rs`) como uma mensagem de texto JSON. O cliente não precisa mandar
-nada; pings são respondidos pelo axum e o resto é ignorado.
+nada: sem pedido, recebe tudo (é o que a CLI `av` faz). Pings são respondidos pelo axum.
+
+### `watch`: eventos só das tarefas que interessam
+
+Os `task_event` são quase todo o tráfego do barramento. Um cliente que não mostra todas as conversas
+manda a lista das tarefas que acompanha:
+
+```json
+{ "kind": "watch", "tasks": ["<id>", "<id>"] }
+```
+
+A partir daí o daemon só manda os `task_event` dessas tarefas (lista vazia: nenhum). As outras
+mensagens continuam chegando todas. Cada `watch` substitui a lista inteira. O daemon responde com o
+último `seq` gravado das tarefas que entraram na lista:
+
+```json
+{ "kind": "watching", "data": { "seqs": { "<id>": 42 } } }
+```
+
+Com isso o cliente busca o que foi gravado antes de passar a recebê-las
+(`GET /api/tasks/{id}/events?after=`). O app manda a lista das tarefas com a conversa ou a atividade
+recente no cache do Query e a refaz quando uma entra ou sai (`useDaemonSync` em `app/src/lib/daemon.ts`).
+Uma mensagem de texto que não seja um `watch` válido é ignorada.
 
 Cada mensagem tem `kind` e, quando há dados, `data`:
 
@@ -30,6 +65,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
 | `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |
 | `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. |
+| `plugins_changed` | (nenhum) | Um plugin subiu, caiu, parou ou foi bloqueado (estado de execução). O cliente relê `GET /api/plugins`. Ver [Plugins](../guias/plugins.md#estados-de-execução). |
 | `resync` | `{seqs}` | O cliente ficou para trás e perdeu mensagens (ver [abaixo](#resync)). |
 
 O app não guarda estado paralelo: as mensagens só atualizam o cache do TanStack Query

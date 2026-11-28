@@ -19,7 +19,8 @@ static CLOSE_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
 /// Sem resposta da UI nesse tempo (webview travado), o segundo pedido fecha direto.
 const CLOSE_GRACE: Duration = Duration::from_secs(3);
 /// Folga, além de `AV_SERVICE_STOP_SECS`, para o daemon embutido terminar ao fechar o app.
-const SHUTDOWN_EXTRA: Duration = Duration::from_secs(5);
+/// Cobre o prazo das CLIs das tarefas (5 s) e o das conexões abertas (2 s) no `serve`.
+const SHUTDOWN_EXTRA: Duration = Duration::from_secs(8);
 
 /// O daemon embutido: o sinal de desligar o `serve` e o aviso de que ele terminou.
 struct EmbeddedDaemon {
@@ -29,6 +30,16 @@ struct EmbeddedDaemon {
 }
 
 static EMBEDDED_DAEMON: Mutex<Option<EmbeddedDaemon>> = Mutex::new(None);
+
+/// Token mestre da API do daemon, lido (ou criado) no `setup` antes de o daemon embutido subir.
+struct DaemonToken(String);
+
+/// A UI pede o token para falar com o daemon (cabeçalho `Authorization` e subprotocolo dos
+/// WebSockets). Só a janela do app chama comandos do Tauri.
+#[tauri::command]
+fn daemon_token(token: tauri::State<'_, DaemonToken>) -> String {
+    token.0.clone()
+}
 
 /// Ao sair do app, desliga o daemon embutido pelo caminho normal do `serve`, que para os serviços
 /// pelo grupo de processos (`SIGTERM`, `SIGKILL` depois do prazo). Sem isso, os processos dos
@@ -93,7 +104,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![links::open_url, close_ack, confirm_close])
+        .invoke_handler(tauri::generate_handler![links::open_url, close_ack, confirm_close, daemon_token])
         .on_window_event(|window, event| {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;
@@ -110,8 +121,13 @@ fn main() {
                 tracing::warn!("não deu para avisar a UI do fechamento: {e}");
             }
         })
-        .setup(|_app| {
-            let config = av_daemon::Config::from_env()?;
+        .setup(|app| {
+            use tauri::Manager;
+            let mut config = av_daemon::Config::from_env()?;
+            // Síncrono, antes do daemon embutido: ele e a UI usam o mesmo token, sem corrida com o
+            // `serve` criando o arquivo. Com um daemon já rodando, é o arquivo que ele criou.
+            config.token = av_daemon::token::load_or_create(&config.db_path)?;
+            app.manage(DaemonToken(config.token.clone()));
             // Se já há um daemon (ex.: `av daemon`), a UI só se conecta a ele.
             // Caso contrário sobe um embutido, que vive enquanto o app estiver aberto.
             if TcpStream::connect_timeout(&config.addr, Duration::from_millis(300)).is_ok() {

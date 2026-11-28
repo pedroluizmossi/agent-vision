@@ -1,0 +1,265 @@
+//! Identidades e escopos da API (decisão 0011).
+//!
+//! O `guard` de [`crate::router`] resolve quem chama num [`Caller`] e o põe nas extensões do pedido; a
+//! camada [`enforce`] (um `route_layer`, que roda depois do roteamento, com o `MatchedPath` já
+//! conhecido) confere se essa identidade alcança a rota:
+//!
+//! - [`Caller::Master`] (token mestre: o app e a CLI) alcança tudo.
+//! - [`Caller::External`] (token com escopo, de um sistema externo) e [`Caller::Plugin`] só alcançam as
+//!   rotas de [`ROUTES`] cujo escopo têm, mais as de [`PUBLIC`]. **Negar por padrão:** rota fora da
+//!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava arquivos, mexe
+//!   em serviços, terminais, configurações do daemon, tokens, plugins ou no sistema fica de fora de
+//!   propósito: só o mestre alcança.
+//!
+//! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
+//! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
+//! os escopos.
+
+use av_core::Autonomy;
+use axum::extract::{MatchedPath, Request};
+use axum::http::{Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use serde_json::json;
+use uuid::Uuid;
+
+/// Os escopos que existem, com a descrição que a CLI e o app mostram. A lista é fechada: um token
+/// com escopo desconhecido é recusado na criação.
+pub const ALL: &[(&str, &str)] = &[
+    ("tasks:read", "Ler tarefas: lista, contagens, detalhes, eventos, árvore, exportação, busca, etiquetas e espera"),
+    ("tasks:write", "Criar tarefas (executa código: o agent roda com a autonomia pedida), mandar mensagem, cancelar, reenviar, começar já, anotar e gravar meta"),
+    ("tasks:delete", "Apagar tarefas e limpar as antigas"),
+    ("worktrees:write", "Mesclar e descartar a worktree de uma tarefa"),
+    ("projects:read", "Ler os projetos cadastrados, o estado do git e os commits"),
+    ("projects:write", "Cadastrar, mudar, pausar e remover projetos"),
+    ("presets:read", "Ler presets e modelos de tarefa"),
+    ("presets:write", "Criar, mudar, duplicar e apagar presets e modelos de tarefa"),
+    ("events:read", "Seguir o feed de mudanças (/api/changes) e o WebSocket do barramento"),
+    ("work_items:read", "Ler as fontes, a lista e o detalhe dos work items de um projeto"),
+    ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa e mudar o estado de um item"),
+    ("stats:read", "Ler uso, estatísticas, limites das contas e as sessões locais das CLIs"),
+];
+
+/// Se `scope` está em [`ALL`].
+pub fn is_known(scope: &str) -> bool {
+    ALL.iter().any(|(name, _)| *name == scope)
+}
+
+/// Rotas que qualquer identidade alcança, sem escopo.
+pub const PUBLIC: &[(&str, &str)] = &[("GET", "/api/health")];
+
+/// `(método, padrão da rota exatamente como no .route(...), escopo)`. O que não está aqui é só do
+/// token mestre.
+pub const ROUTES: &[(&str, &str, &str)] = &[
+    // tasks:read
+    ("GET", "/api/tasks", "tasks:read"),
+    ("GET", "/api/tasks/counts", "tasks:read"),
+    ("GET", "/api/tasks/export.csv", "tasks:read"),
+    ("GET", "/api/tasks/activity", "tasks:read"),
+    ("POST", "/api/tasks/wait", "tasks:read"),
+    ("GET", "/api/search", "tasks:read"),
+    ("GET", "/api/labels", "tasks:read"),
+    ("GET", "/api/worktrees", "tasks:read"),
+    ("GET", "/api/tasks/{id}", "tasks:read"),
+    ("GET", "/api/tasks/{id}/events", "tasks:read"),
+    ("GET", "/api/tasks/{id}/export", "tasks:read"),
+    ("GET", "/api/tasks/{id}/tree", "tasks:read"),
+    ("GET", "/api/tasks/{id}/comms", "tasks:read"),
+    // tasks:write
+    ("POST", "/api/tasks", "tasks:write"),
+    ("POST", "/api/tasks/preview", "tasks:write"),
+    ("POST", "/api/tasks/cancel-all", "tasks:write"),
+    ("POST", "/api/tasks/{id}/messages", "tasks:write"),
+    ("POST", "/api/tasks/{id}/cancel", "tasks:write"),
+    ("POST", "/api/tasks/{id}/retry", "tasks:write"),
+    ("POST", "/api/tasks/{id}/start-now", "tasks:write"),
+    ("POST", "/api/tasks/{id}/annotate", "tasks:write"),
+    ("POST", "/api/tasks/{id}/promote", "tasks:write"),
+    ("PUT", "/api/tasks/{id}/meta", "tasks:write"),
+    ("POST", "/api/templates/{id}/run", "tasks:write"),
+    ("POST", "/api/sessions/{agent}/{id}/continue", "tasks:write"),
+    // tasks:delete
+    ("DELETE", "/api/tasks/{id}", "tasks:delete"),
+    ("POST", "/api/tasks/prune", "tasks:delete"),
+    // worktrees:write
+    ("POST", "/api/tasks/{id}/worktree/merge", "worktrees:write"),
+    ("POST", "/api/tasks/{id}/worktree/discard", "worktrees:write"),
+    // projects:read
+    ("GET", "/api/projects", "projects:read"),
+    ("GET", "/api/projects/{id}/git", "projects:read"),
+    ("GET", "/api/projects/{id}/commits", "projects:read"),
+    ("GET", "/api/github/status", "projects:read"),
+    // projects:write
+    ("POST", "/api/projects", "projects:write"),
+    ("PUT", "/api/projects/{id}", "projects:write"),
+    ("DELETE", "/api/projects/{id}", "projects:write"),
+    ("POST", "/api/projects/{id}/pause", "projects:write"),
+    // presets:read
+    ("GET", "/api/presets", "presets:read"),
+    ("GET", "/api/templates", "presets:read"),
+    // presets:write
+    ("POST", "/api/presets", "presets:write"),
+    ("PUT", "/api/presets/{id}", "presets:write"),
+    ("DELETE", "/api/presets/{id}", "presets:write"),
+    ("POST", "/api/presets/{id}/duplicate", "presets:write"),
+    ("POST", "/api/templates", "presets:write"),
+    ("PUT", "/api/templates/{id}", "presets:write"),
+    ("DELETE", "/api/templates/{id}", "presets:write"),
+    ("POST", "/api/templates/{id}/duplicate", "presets:write"),
+    // events:read
+    ("GET", "/api/changes", "events:read"),
+    ("GET", "/api/ws", "events:read"),
+    // work_items:read
+    ("GET", "/api/projects/{id}/integrations", "work_items:read"),
+    ("GET", "/api/projects/{id}/work-items", "work_items:read"),
+    ("GET", "/api/projects/{id}/work-items/{item}", "work_items:read"),
+    ("GET", "/api/projects/{id}/work-items/{item}/states", "work_items:read"),
+    // work_items:write
+    ("POST", "/api/tasks/{id}/source/comment", "work_items:write"),
+    ("POST", "/api/projects/{id}/work-items/{item}/state", "work_items:write"),
+    // stats:read
+    ("GET", "/api/stats/usage", "stats:read"),
+    ("GET", "/api/stats/tools", "stats:read"),
+    ("GET", "/api/stats/hours", "stats:read"),
+    ("GET", "/api/stats/top-tasks", "stats:read"),
+    ("GET", "/api/stats/presets", "stats:read"),
+    ("GET", "/api/stats/estimate", "stats:read"),
+    ("GET", "/api/limits", "stats:read"),
+    ("GET", "/api/sessions", "stats:read"),
+    ("GET", "/api/sessions/search", "stats:read"),
+    ("GET", "/api/sessions/stats", "stats:read"),
+    ("GET", "/api/sessions/active", "stats:read"),
+    ("GET", "/api/sessions/{agent}/{id}", "stats:read"),
+    ("GET", "/api/sessions/{agent}/{id}/stats", "stats:read"),
+    ("GET", "/api/sessions/{agent}/{id}/comms", "stats:read"),
+    ("GET", "/api/sessions/{agent}/{id}/info", "stats:read"),
+    ("GET", "/api/comms/tree", "stats:read"),
+    ("GET", "/api/comms/pending", "stats:read"),
+];
+
+/// O escopo que a rota pede (`HEAD` vale como `GET`). `None`: rota só do mestre (ou pública, ver
+/// [`is_public`]).
+pub fn required(method: &Method, pattern: &str) -> Option<&'static str> {
+    let method = if method == Method::HEAD { "GET" } else { method.as_str() };
+    ROUTES.iter().find(|(m, p, _)| *m == method && *p == pattern).map(|(_, _, scope)| *scope)
+}
+
+/// Se a rota é de [`PUBLIC`].
+pub fn is_public(method: &Method, pattern: &str) -> bool {
+    let method = if method == Method::HEAD { "GET" } else { method.as_str() };
+    PUBLIC.iter().any(|(m, p)| *m == method && *p == pattern)
+}
+
+/// Quem chama a API. O `guard` resolve a partir da credencial e põe nas extensões do pedido; os
+/// handlers leem com `Extension<Caller>` quando a regra depende de quem chama (namespace do `meta`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Caller {
+    /// Token mestre (app, CLI `av`): tudo.
+    Master,
+    /// Token com escopo criado pelo usuário (`/api/tokens`): só as rotas dos escopos.
+    External { id: Uuid, name: String, scopes: Vec<String> },
+    /// Plugin, com os escopos aprovados ao ligar. Não tem credencial: o hospedeiro de plugins, dentro
+    /// do processo, repassa o pedido ao roteador com esta extensão já posta (ver o `guard`). As
+    /// tarefas que ele cria não passam de `max_autonomy` (aplicado pelo hospedeiro, em outra fase).
+    Plugin { id: String, scopes: Vec<String>, max_autonomy: Autonomy },
+}
+
+impl Caller {
+    /// Os escopos; `None` para o mestre, que alcança tudo.
+    pub fn scopes(&self) -> Option<&[String]> {
+        match self {
+            Caller::Master => None,
+            Caller::External { scopes, .. } | Caller::Plugin { scopes, .. } => Some(scopes),
+        }
+    }
+
+    pub fn is_master(&self) -> bool {
+        matches!(self, Caller::Master)
+    }
+
+    /// Se tem o escopo (o mestre tem todos).
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.scopes().is_none_or(|scopes| scopes.iter().any(|s| s == scope))
+    }
+
+    /// Se alcança a rota `pattern` (como no `.route(...)`) com `method`.
+    pub fn allows(&self, method: &Method, pattern: &str) -> bool {
+        self.is_master() || is_public(method, pattern) || required(method, pattern).is_some_and(|scope| self.has_scope(scope))
+    }
+
+    /// O único namespace de `meta` em que esta identidade grava, se for restrita a um: o plugin grava
+    /// só em `<id>.*`. `None`: o mestre e os tokens externos (que ainda não gravam no namespace de
+    /// um plugin instalado; ver `routes::tasks::reserved_namespace`).
+    pub fn meta_namespace(&self) -> Option<&str> {
+        match self {
+            Caller::Plugin { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// `route_layer` que aplica a tabela: roda depois do roteamento (com o `MatchedPath`) e depois do
+/// `guard` (com o [`Caller`]). Sem `Caller` só chegam aqui o `GET /api/health` sem credencial e o MCP
+/// de cada tarefa (o `guard` já conferiu o token da tarefa); qualquer outra rota sem identidade é
+/// recusada, por garantia.
+pub(crate) async fn enforce(req: Request, next: Next) -> Response {
+    let pattern = req.extensions().get::<MatchedPath>().map(|p| p.as_str().to_owned());
+    let Some(pattern) = pattern else {
+        return forbidden("rota sem padrão conhecido");
+    };
+    match req.extensions().get::<Caller>() {
+        Some(caller) if caller.allows(req.method(), &pattern) => next.run(req).await,
+        Some(caller) => match required(req.method(), &pattern) {
+            Some(scope) => {
+                let who = match caller {
+                    Caller::Plugin { .. } => "o plugin",
+                    _ => "o token",
+                };
+                forbidden(&format!("{who} não tem o escopo {scope}, que esta rota pede"))
+            }
+            None => forbidden("esta rota é só do token mestre"),
+        },
+        None if pattern.starts_with("/mcp/") || is_public(req.method(), &pattern) => next.run(req).await,
+        None => crate::unauthorized(),
+    }
+}
+
+fn forbidden(message: &str) -> Response {
+    (StatusCode::FORBIDDEN, axum::Json(json!({ "error": message, "code": "forbidden" }))).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tabela_so_usa_escopos_conhecidos_e_nao_repete_rota() {
+        for (method, pattern, scope) in ROUTES {
+            assert!(is_known(scope), "{method} {pattern}: escopo desconhecido {scope}");
+            assert!(["GET", "POST", "PUT", "DELETE"].contains(method), "{method} {pattern}");
+            let n = ROUTES.iter().filter(|(m, p, _)| m == method && p == pattern).count();
+            assert_eq!(n, 1, "{method} {pattern} aparece {n} vezes");
+        }
+        for (scope, _) in ALL {
+            assert!(ROUTES.iter().any(|(_, _, s)| s == scope), "escopo {scope} sem nenhuma rota");
+        }
+        assert!(!is_known("admin"));
+    }
+
+    #[test]
+    fn identidades_alcancam_so_o_que_devem() {
+        let get = Method::GET;
+        let leitor = Caller::External { id: Uuid::nil(), name: "ci".into(), scopes: vec!["tasks:read".into()] };
+        assert!(leitor.allows(&get, "/api/tasks"));
+        assert!(leitor.allows(&Method::HEAD, "/api/tasks"));
+        assert!(!leitor.allows(&Method::POST, "/api/tasks"));
+        assert!(!leitor.allows(&get, "/api/terminals"));
+        assert!(leitor.allows(&get, "/api/health"));
+        assert!(Caller::Master.allows(&get, "/api/terminals"));
+        let plugin = Caller::Plugin { id: "workflow".into(), scopes: vec!["events:read".into()], max_autonomy: Autonomy::Edit };
+        assert!(plugin.allows(&get, "/api/changes"));
+        assert!(!plugin.allows(&get, "/api/tasks"));
+        assert_eq!(plugin.meta_namespace(), Some("workflow"));
+        assert_eq!(leitor.meta_namespace(), None);
+    }
+}

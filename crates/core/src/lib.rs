@@ -15,8 +15,10 @@ pub mod integrations;
 pub mod manager;
 pub mod model;
 pub mod orchestration;
+pub mod process;
 pub mod service_profiles;
 pub mod session_stats;
+pub mod secret;
 pub mod sessions;
 pub mod statusline;
 mod presets;
@@ -24,6 +26,6 @@ pub mod store;
 pub mod template_vars;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
-pub use manager::{Delegation, Health, Limits, Manager, ManagerError, ProjectRepoStatus, RESUME_MESSAGE};
+pub use manager::{Delegation, Health, Limits, Manager, ManagerError, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions};
 pub use model::*;
 pub use store::Store;

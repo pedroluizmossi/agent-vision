@@ -155,6 +155,14 @@ pub struct TaskSpec {
     /// Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub code_index: bool,
+    /// Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
+    /// Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<McpServerRef>,
+    /// Plugins (ids) cujas ferramentas o daemon repassa à tarefa (`<plugin>__<ferramenta>`). Vem só do
+    /// preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_tools: Vec<String>,
     /// Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
     /// `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -196,6 +204,12 @@ pub struct Preset {
     /// As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
     #[serde(default)]
     pub code_index: bool,
+    /// Servidores MCP HTTP das tarefas do preset (ver [`TaskSpec::mcp_servers`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<McpServerRef>,
+    /// Plugins (ids) que oferecem ferramentas às tarefas do preset (ver [`TaskSpec::plugin_tools`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_tools: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -224,6 +238,152 @@ pub struct PresetInput {
     pub max_cost_usd: Option<f64>,
     #[serde(default)]
     pub code_index: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<McpServerRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_tools: Vec<String>,
+}
+
+/// Quantos plugins um preset pode listar em `plugin_tools`.
+pub const MAX_PLUGIN_TOOLS: usize = 8;
+
+/// `id` de plugin: `^[a-z][a-z0-9-]{1,31}$` (o mesmo do manifesto, no daemon).
+pub fn valid_plugin_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && (2..=32).contains(&id.len())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Confere e normaliza a lista `plugin_tools` de um preset: ids válidos, sem repetir, até
+/// [`MAX_PLUGIN_TOOLS`]. Não confere se o plugin está instalado: o daemon ignora o que não estiver
+/// ligado na hora de montar as ferramentas.
+pub fn validate_plugin_tools(ids: &[String]) -> Result<Vec<String>, String> {
+    if ids.len() > MAX_PLUGIN_TOOLS {
+        return Err(format!("um preset aceita até {MAX_PLUGIN_TOOLS} plugins com ferramentas"));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(ids.len());
+    for id in ids {
+        let id = id.trim().to_owned();
+        if !valid_plugin_id(&id) {
+            return Err(format!("id de plugin inválido: {id:?} (use de 2 a 32 letras minúsculas, números ou -, começando por letra)"));
+        }
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
+
+/// Um servidor MCP HTTP (Streamable HTTP) que o daemon consulta em nome das tarefas do preset. As
+/// ferramentas dele chegam ao agent pelo MCP do daemon, com o nome `<name>__<ferramenta>`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct McpServerRef {
+    /// Prefixo das ferramentas: `[a-z0-9_-]`, até 32 caracteres, sem `__`.
+    pub name: String,
+    /// `https://`, ou `http://` só em localhost, 127.0.0.1 ou [::1].
+    pub url: String,
+    /// NOME da variável de ambiente do daemon com o token (vai como `Authorization: Bearer`), lida a
+    /// cada pedido. O valor nunca é guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_env: Option<String>,
+}
+
+/// Quantos servidores MCP um preset pode listar.
+pub const MAX_MCP_SERVERS: usize = 8;
+
+/// Nomes que não podem virar prefixo: o servidor do daemon nas CLIs e as fontes embutidas.
+const RESERVED_MCP_NAMES: &[&str] = &["agent_vision", "agent-vision", "av", "code_index", "code-index", "orchestration"];
+
+/// Confere e normaliza a lista de servidores MCP de um preset ou tarefa.
+pub fn validate_mcp_servers(servers: &[McpServerRef]) -> Result<Vec<McpServerRef>, String> {
+    if servers.len() > MAX_MCP_SERVERS {
+        return Err(format!("um preset aceita até {MAX_MCP_SERVERS} servidores MCP"));
+    }
+    let mut out: Vec<McpServerRef> = Vec::with_capacity(servers.len());
+    for server in servers {
+        let name = server.name.trim().to_owned();
+        if !valid_mcp_server_name(&name) {
+            return Err(format!(
+                "nome de servidor MCP inválido: {name:?} (use de 1 a 32 letras minúsculas, números, - ou _, sem __)"
+            ));
+        }
+        if RESERVED_MCP_NAMES.contains(&name.as_str()) {
+            return Err(format!("o nome {name} é reservado"));
+        }
+        if out.iter().any(|s| s.name == name) {
+            return Err(format!("dois servidores MCP com o nome {name}"));
+        }
+        let url = mcp_server_url(&server.url).map_err(|e| format!("servidor {name}: {e}"))?;
+        let token_env = server.token_env.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+        if let Some(var) = &token_env
+            && !valid_env_name(var)
+        {
+            return Err(format!(
+                "servidor {name}: {var:?} não é nome de variável de ambiente (use A-Z, 0-9 e _, começando por letra)"
+            ));
+        }
+        out.push(McpServerRef { name, url, token_env });
+    }
+    Ok(out)
+}
+
+/// `^[a-z0-9_-]{1,32}$`, sem `__` (o separador entre servidor e ferramenta).
+pub fn valid_mcp_server_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 32
+        && !name.contains("__")
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+/// `^[A-Z][A-Z0-9_]{0,63}$`.
+pub fn valid_env_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes[0].is_ascii_uppercase()
+        && bytes.iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_')
+}
+
+/// URL `http(s)` sem usuário, `?` nem `#`, sem a barra do fim. `what` entra na mensagem de erro.
+pub fn normalize_http_url(raw: &str, what: &str) -> Result<String, String> {
+    let url = raw.trim().trim_end_matches('/');
+    let lower = url.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .ok_or_else(|| format!("a URL {what} precisa começar com http:// ou https://"))?;
+    if rest.is_empty()
+        || url.len() > 2048
+        || rest.contains(['?', '#', '@', '\\'])
+        || rest.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(format!("a URL {what} não pode levar usuário, token, ?parâmetros nem #fragmento"));
+    }
+    Ok(url.to_owned())
+}
+
+/// O host da URL é desta máquina: `localhost` ou um IP de loopback (`127.0.0.0/8`, `::1`).
+pub fn is_loopback_url(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// URL de um servidor MCP: `https://`, ou `http://` só em loopback (o token não trafega sem TLS).
+pub fn mcp_server_url(raw: &str) -> Result<String, String> {
+    let url = normalize_http_url(raw, "do servidor MCP")?;
+    if url[..5].eq_ignore_ascii_case("http:") && !is_loopback_url(&url) {
+        return Err("http:// só vale para localhost, 127.0.0.1 ou [::1]; use https://".into());
+    }
+    Ok(url)
 }
 
 /// Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo
@@ -331,7 +491,7 @@ fn default_true() -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct WorkItemRef {
-    pub provider: crate::integrations::Provider,
+    pub provider: crate::integrations::ProviderId,
     pub id: String,
     pub title: String,
     pub url: String,
@@ -478,6 +638,16 @@ pub struct Task {
     /// Etiquetas livres do usuário ("bug", "sprint-12"), já normalizadas por [`normalize_labels`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
+    /// Metadados de quem automatiza (cliente da API, plugin), com namespace na chave
+    /// (`workflow.step`); limites em [`validate_meta`]. Campo do usuário: o andamento não o apaga, o
+    /// reenvio copia e as subtarefas não herdam.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub meta: std::collections::BTreeMap<String, String>,
+    /// Referência do cliente no envio ([`valid_client_ref`]): enviar de novo com a mesma devolve esta
+    /// tarefa em vez de criar outra. Única entre as tarefas; reenvio, repetição, revisão e subtarefas
+    /// não copiam.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_ref: Option<String>,
 }
 
 impl Task {
@@ -538,6 +708,128 @@ pub fn normalize_labels(labels: &[String]) -> Result<Vec<String>, String> {
         return Err(format!("no máximo {MAX_LABELS} etiquetas por tarefa"));
     }
     Ok(out)
+}
+
+/// Máximo de chaves em [`Task::meta`].
+pub const MAX_META_KEYS: usize = 20;
+/// Máximo de bytes de uma chave de [`Task::meta`].
+pub const MAX_META_KEY_LEN: usize = 64;
+/// Máximo de bytes de um valor de [`Task::meta`].
+pub const MAX_META_VALUE_LEN: usize = 1024;
+/// Máximo de bytes de [`Task::client_ref`].
+pub const MAX_CLIENT_REF_LEN: usize = 128;
+
+/// Chave de [`Task::meta`]: de 1 a [`MAX_META_KEY_LEN`] bytes, só `[a-z0-9._-]`, com um ponto que
+/// separa o namespace do resto (`workflow.step`), nenhum dos dois vazio. A chave entra no caminho
+/// JSON do filtro (`$.meta."<chave>"`), então esta regra também impede aspas ali.
+pub fn validate_meta_key(key: &str) -> Result<(), String> {
+    if key.is_empty() || key.len() > MAX_META_KEY_LEN {
+        return Err(format!("a chave de meta precisa ter de 1 a {MAX_META_KEY_LEN} bytes"));
+    }
+    if !key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')) {
+        return Err(format!("a chave de meta \"{key}\" só pode ter a-z, 0-9, `.`, `_` e `-`"));
+    }
+    match key.split_once('.') {
+        Some((namespace, rest)) if !namespace.is_empty() && !rest.is_empty() => Ok(()),
+        _ => Err(format!("a chave de meta \"{key}\" precisa de um namespace separado por ponto (ex.: workflow.step)")),
+    }
+}
+
+/// Namespace de uma chave de meta válida: o que vem antes do primeiro ponto.
+pub fn meta_namespace(key: &str) -> &str {
+    key.split_once('.').map_or(key, |(namespace, _)| namespace)
+}
+
+/// Valor de [`Task::meta`]: até [`MAX_META_VALUE_LEN`] bytes.
+pub fn validate_meta_value(key: &str, value: &str) -> Result<(), String> {
+    if value.len() > MAX_META_VALUE_LEN {
+        return Err(format!("o valor de meta \"{key}\" passa de {MAX_META_VALUE_LEN} bytes"));
+    }
+    Ok(())
+}
+
+/// O mapa inteiro: até [`MAX_META_KEYS`] chaves, cada chave e valor dentro das regras.
+pub fn validate_meta(meta: &std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    if meta.len() > MAX_META_KEYS {
+        return Err(format!("no máximo {MAX_META_KEYS} chaves de meta por tarefa"));
+    }
+    for (key, value) in meta {
+        validate_meta_key(key)?;
+        validate_meta_value(key, value)?;
+    }
+    Ok(())
+}
+
+/// [`Task::client_ref`]: de 1 a [`MAX_CLIENT_REF_LEN`] bytes, só `[A-Za-z0-9._:-]`.
+pub fn valid_client_ref(client_ref: &str) -> Result<(), String> {
+    if client_ref.is_empty() || client_ref.len() > MAX_CLIENT_REF_LEN {
+        return Err(format!("client_ref precisa ter de 1 a {MAX_CLIENT_REF_LEN} bytes"));
+    }
+    if !client_ref.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-')) {
+        return Err("client_ref só pode ter letras sem acento, números, `.`, `_`, `:` e `-`".into());
+    }
+    Ok(())
+}
+
+/// O que mudou numa linha do feed durável ([`TaskChange`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum TaskChangeKind {
+    /// A tarefa nasceu (`to_status` é o estado inicial).
+    Created,
+    /// Mudou de estado (`from_status` → `to_status`).
+    Status,
+    /// Foi apagada (`from_status` é o último estado).
+    Deleted,
+}
+
+impl TaskChangeKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TaskChangeKind::Created => "created",
+            TaskChangeKind::Status => "status",
+            TaskChangeKind::Deleted => "deleted",
+        }
+    }
+}
+
+impl std::str::FromStr for TaskChangeKind {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "created" => TaskChangeKind::Created,
+            "status" => TaskChangeKind::Status,
+            "deleted" => TaskChangeKind::Deleted,
+            other => return Err(format!("tipo de mudança desconhecido: {other}")),
+        })
+    }
+}
+
+/// Uma linha do feed durável de mudanças das tarefas (tabela `task_changes`), gravada na mesma
+/// transação que a tarefa. `seq` cresce sempre, na ordem em que as gravações aconteceram.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TaskChange {
+    pub seq: u64,
+    pub task_id: Uuid,
+    pub kind: TaskChangeKind,
+    pub from_status: Option<TaskStatus>,
+    pub to_status: Option<TaskStatus>,
+    pub at: DateTime<Utc>,
+}
+
+/// Uma página do feed ([`crate::Manager::changes`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TaskChanges {
+    pub changes: Vec<TaskChange>,
+    /// Cursor para o próximo pedido (`after`): o `seq` da última mudança devolvida, ou o mesmo
+    /// cursor se não veio nada.
+    pub next: u64,
+    /// O cursor pedido ficou para trás da retenção (ou não é deste banco): mudanças se perderam, e o
+    /// cliente precisa reler as listas antes de seguir pelo feed a partir de `next`.
+    pub reset: bool,
 }
 
 /// Regra de etiqueta automática: a tarefa enviada pelo usuário ganha `label` quando todas as
@@ -652,6 +944,9 @@ pub enum BusMessage {
     /// Os serviços mudaram: configuração (criar, editar, apagar, projeto removido) ou estado de
     /// execução (o daemon avisa por [`crate::Manager::notify_services_changed`]). O cliente relê a lista.
     ServicesChanged,
+    /// Os plugins mudaram: estado de execução (subiu, caiu, parou) ou ligar e desligar. O cliente relê
+    /// a lista (`GET /api/plugins`). O daemon avisa por [`crate::Manager::notify_plugins_changed`].
+    PluginsChanged,
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.
@@ -1084,7 +1379,7 @@ pub struct TaskFilter {
 /// Itens de origem de um provedor (`TaskFilter.source`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceFilter {
-    pub provider: crate::integrations::Provider,
+    pub provider: crate::integrations::ProviderId,
     pub ids: Vec<String>,
 }
 
@@ -1218,6 +1513,89 @@ mod tests {
         let many: Vec<String> = (0..=MAX_LABELS).map(|i| format!("e{i}")).collect();
         assert!(normalize_labels(&many).is_err());
         assert_eq!(normalize_label("Ação").unwrap().as_deref(), Some("ação"));
+    }
+
+    #[test]
+    fn meta_confere_chave_valor_e_quantidade() {
+        for ok in ["workflow.step", "a.b", "ci.run-1_x.y", &format!("w.{}", "x".repeat(MAX_META_KEY_LEN - 2))] {
+            assert!(validate_meta_key(ok).is_ok(), "{ok}");
+        }
+        let long = format!("w.{}", "x".repeat(MAX_META_KEY_LEN - 1));
+        for bad in ["", "semponto", ".step", "workflow.", "Workflow.step", "work flow.x", "w.\"x", "ação.x", &long] {
+            assert!(validate_meta_key(bad).is_err(), "{bad}");
+        }
+        assert_eq!(meta_namespace("workflow.step.sub"), "workflow");
+        assert!(validate_meta_value("w.x", &"v".repeat(MAX_META_VALUE_LEN)).is_ok());
+        assert!(validate_meta_value("w.x", &"v".repeat(MAX_META_VALUE_LEN + 1)).is_err());
+        let full: std::collections::BTreeMap<String, String> =
+            (0..MAX_META_KEYS).map(|i| (format!("w.k{i}"), "v".into())).collect();
+        assert!(validate_meta(&full).is_ok());
+        let mut over = full.clone();
+        over.insert("w.extra".into(), "v".into());
+        assert!(validate_meta(&over).is_err());
+    }
+
+    #[test]
+    fn client_ref_aceita_so_o_formato_combinado() {
+        assert!(valid_client_ref("ci:run-42.7_a").is_ok());
+        assert!(valid_client_ref(&"a".repeat(MAX_CLIENT_REF_LEN)).is_ok());
+        for bad in ["", "com espaço", "a/b", "ação", &"a".repeat(MAX_CLIENT_REF_LEN + 1)] {
+            assert!(valid_client_ref(bad).is_err(), "{bad}");
+        }
+    }
+
+    fn server(name: &str, url: &str, token_env: Option<&str>) -> McpServerRef {
+        McpServerRef { name: name.into(), url: url.into(), token_env: token_env.map(str::to_owned) }
+    }
+
+    #[test]
+    fn servidores_mcp_sao_validados_e_normalizados() {
+        let ok = validate_mcp_servers(&[
+            server(" jira ", "https://mcp.exemplo.com/mcp/", Some(" JIRA_TOKEN ")),
+            server("local-1", "http://127.0.0.1:9000/mcp", None),
+            server("v6", "http://[::1]:8080", Some("")),
+            server("casa", "HTTP://LocalHost:3000", None),
+        ])
+        .unwrap();
+        assert_eq!(ok[0], server("jira", "https://mcp.exemplo.com/mcp", Some("JIRA_TOKEN")));
+        assert_eq!(ok[2].token_env, None);
+        assert!(validate_mcp_servers(&[]).unwrap().is_empty());
+
+        let bad = |s: McpServerRef| validate_mcp_servers(&[s]).unwrap_err();
+        for name in ["", "Jira", "a b", "a__b", "ação", &"x".repeat(33), "agent_vision", "code_index"] {
+            bad(server(name, "https://x.com", None));
+        }
+        // http:// só em loopback; nada de usuário, query ou fragmento.
+        for url in [
+            "ftp://x.com",
+            "http://x.com",
+            "http://127.0.0.1.nip.io",
+            "http://localhost.exemplo.com",
+            "https://u:p@x.com",
+            "https://x.com/?token=1",
+            "https://x.com/#a",
+            "https://",
+        ] {
+            assert!(bad(server("s", url, None)).contains("servidor s"), "{url}");
+        }
+        for var in ["jira_token", "1TOKEN", "TOKEN-X", "TOKEN X", &format!("A{}", "B".repeat(64))] {
+            bad(server("s", "https://x.com", Some(var)));
+        }
+        assert!(validate_mcp_servers(&[server("a", "https://x.com", None), server("a", "https://y.com", None)]).is_err());
+        let many: Vec<McpServerRef> =
+            (0..=MAX_MCP_SERVERS).map(|i| server(&format!("s{i}"), "https://x.com", None)).collect();
+        assert!(validate_mcp_servers(&many).is_err());
+        assert!(validate_mcp_servers(&many[..MAX_MCP_SERVERS]).is_ok());
+    }
+
+    #[test]
+    fn loopback_confere_o_host_inteiro() {
+        for url in ["http://localhost", "http://127.0.0.1:80/x", "http://127.9.9.9", "http://[::1]:8080/mcp"] {
+            assert!(is_loopback_url(url), "{url}");
+        }
+        for url in ["http://127.evil.com", "http://localhost.evil.com", "http://10.0.0.1", "https://exemplo.com"] {
+            assert!(!is_loopback_url(url), "{url}");
+        }
     }
 }
 

@@ -5,10 +5,18 @@ padrão. As preferências do app ficam no navegador, em `av.settings` (`app/src/
 `DEFAULT_SETTINGS`); as opções marcadas **(daemon)** ficam no banco do daemon e valem para qualquer
 cliente.
 
-- As mudanças só são gravadas com **Salvar configurações**; **Cancelar** descarta.
-- Na aba **Aparência**, a prévia aparece na hora, antes de salvar.
-- **Restaurar padrões** volta o rascunho de todas as preferências do app aos valores desta página
-  (não mexe nas opções do daemon).
+- As preferências do app valem e são gravadas na hora, sem botão de salvar.
+- As seções ficam na barra lateral, em três grupos: **App** (Geral, Aparência, Lateral, Atalhos,
+  Notificações), **Trabalho** (Tarefas, Contas) e **Daemon** (Integrações, Tokens da API, Plugins, Manutenção,
+  Sistema).
+- Uma opção diferente do padrão mostra o botão de restaurar (↺) na própria linha;
+  **Restaurar padrões da seção** volta todas as da seção aberta aos valores desta página. O idioma fica
+  de fora, e nenhum dos dois mexe nas opções do daemon.
+- **Buscar nas configurações**, no alto da barra lateral, acha opções de todas as seções pelo nome, pela
+  descrição ou pelos valores, sem diferenciar acentos, e deixa mudar ali mesmo. Com texto digitado, a
+  [paleta de comandos](../guias/app/atalhos-e-paleta.md) também lista as opções e abre a seção com a opção marcada.
+- As opções **(daemon)** são gravadas no banco do daemon pelo botão de salvar do próprio bloco
+  (**Salvar integrações**, **Salvar regras**...), porque o daemon pode recusar.
 - O comportamento do daemon (caminhos, limites, binários) não se configura aqui: são as variáveis
   `AV_*` de [Ambiente](ambiente.md), mostradas na aba **Sistema**.
 
@@ -122,6 +130,24 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 | GitHub e Azure DevOps **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
 | code-index **(daemon)** | | | ver [code-index](../guias/integracoes/code-index.md) |
 
+## Tokens da API
+
+Sem preferências do app: os tokens com escopo **(daemon)** para sistemas externos, com nome, permissões
+(escopos), data de criação e último uso ("nunca usado" se ainda não foi usado). **Novo token** pede o nome
+(até 64 caracteres) e ao menos um escopo, cada um com a descrição; `tasks:write` avisa que executa agents.
+Ao criar, o valor (`avt_...`) aparece uma única vez, com **Copiar**: fechar o diálogo o descarta, e o daemon
+guarda só o hash. **Revogar** pede confirmação, e o token para de valer no pedido seguinte. O daemon recusa
+o 51º token, e a mensagem dele aparece no diálogo. O token mestre (arquivo `token` ao lado do banco), usado
+pelo app e pela CLI, alcança tudo e não aparece aqui. Ver [Automação pela API](../guias/automacao.md) e a
+[tabela de escopos](api-rest.md#escopos-dos-tokens).
+
+## Plugins
+
+Sem preferências do app: o estado do sandbox dos plugins, a lista dos plugins da pasta do daemon, com o
+estado de cada um e o de execução (rodando, bloqueado ou caiu, com o motivo), a aprovação das permissões ao
+ligar, o formulário de configurações de cada plugin e os logs (relidos enquanto abertos). Ver
+[Plugins](../guias/plugins.md).
+
 ## Manutenção
 
 Sem preferências: ações sobre o banco do daemon (apagar tarefas antigas, exportar e importar presets,
@@ -133,7 +159,9 @@ Só leitura (`GET /api/system`): como está rodando o daemon. Os valores vêm do
 subiu (ver [Ambiente](ambiente.md)).
 
 - **Daemon**: estado, endereço, versão, processo (executável e PID), início, tarefas ativas, memória e
-  CPU, tamanho do banco, clientes conectados, atualizações perdidas, caminho do banco e das worktrees.
+  CPU, tamanho do banco, clientes conectados, atualizações perdidas, caminho do banco, das worktrees e
+  dos plugins, o sandbox dos plugins (ferramenta e versão, ou o motivo de estar indisponível) e o
+  bubblewrap pedido em `AV_BWRAP_BIN`.
 - **Orquestração entre agents**: servidor MCP, níveis de subtarefas, subtarefas simultâneas, teto de
   custo por árvore, teto de gasto diário (com o gasto das últimas 24 h), editor do **Abrir no editor**,
   limpeza automática (`AV_PRUNE_DAYS`), espera antes de uma tentativa automática, tarefas ao mesmo tempo

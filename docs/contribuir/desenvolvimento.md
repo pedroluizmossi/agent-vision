@@ -14,6 +14,11 @@ Você precisa de:
   [Instalação](../comecar/instalacao.md));
 - pelo menos uma das CLIs `claude`, `codex` ou `omp` para rodar tarefas de verdade. Os testes não
   precisam delas: usam uma CLI falsa.
+- no Linux, o bubblewrap (`bwrap`) para os testes do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins):
+  `sudo pacman -S bubblewrap` (Arch/Manjaro), `sudo apt install bubblewrap` (Debian/Ubuntu) ou
+  `sudo dnf install bubblewrap` (Fedora). No Ubuntu 24.04+, o AppArmor bloqueia user namespaces sem
+  privilégio; libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. No macOS o
+  `sandbox-exec` já vem no sistema.
 
 ```sh
 git clone https://github.com/pedroluizmossi/agent-vision.git
@@ -24,6 +29,15 @@ cd app && pnpm install
 
 `cargo build` na raiz ignora o crate Tauri (`default-members` do `Cargo.toml`), que precisa de
 webkit2gtk. Para o app, use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
+
+Sem o sandbox, os testes dele e os do hospedeiro de plugins (que rodam o plugin de exemplo,
+`crates/daemon/examples/plugin_exemplo.rs`, compilado pelo próprio `cargo test`) pulam com um aviso no
+stderr. Para conferir que eles rodaram de verdade, como o CI faz:
+
+```sh
+AV_REQUIRE_SANDBOX=1 cargo test -p av-daemon sandbox
+AV_REQUIRE_SANDBOX=1 cargo test -p av-daemon plugins
+```
 
 ## Rodar em desenvolvimento
 
@@ -123,8 +137,8 @@ uma resposta certa.
 
 - **Preferência do app** (aparência, padrões de delegação, o que a barra lateral mostra): campo em
   `UserSettings` e `DEFAULT_SETTINGS` (`app/src/lib/user-settings.ts`, com validação na leitura),
-  controle na aba certa do `SettingsDialog`, textos em `en` e `pt` e teste em
-  `app/src/settings.agent.test.tsx`. Se nenhuma aba servir, crie uma. Documente em
+  uma entrada em `SETTINGS` (`app/src/lib/settings-registry.ts`), textos em `en` e `pt` e teste em
+  `app/src/settings.agent.test.tsx`. Se nenhuma seção servir, crie uma. Documente em
   [Configurações do app](../referencia/configuracoes-do-app.md).
 - **Comportamento do daemon** (caminhos, limites, binários): variável `AV_*` lida na subida, com um
   padrão que funcione sem configurar nada, documentada em [Ambiente](../referencia/ambiente.md).

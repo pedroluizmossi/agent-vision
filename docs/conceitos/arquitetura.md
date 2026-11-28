@@ -61,6 +61,7 @@ flowchart LR
         ws["WebSocket /api/ws"]
         mcp["MCP /mcp/{id da tarefa}"]
         pty["PTY<br/>terminais e serviços"]
+        host["hospedeiro de plugins"]
         mgr["Manager (av-core)"]
         bus(("barramento"))
     end
@@ -70,6 +71,7 @@ flowchart LR
     tui["TUI do agent ou shell"]
     svc["serviços do projeto"]
     hist["histórico local das CLIs<br/>(somente leitura)"]
+    plugin["plugins<br/>(no sandbox)"]
     ext["gh / az / code-index / webhook"]
 
     cli -- HTTP --> api
@@ -87,6 +89,10 @@ flowchart LR
     pty --> svc
     app -- "WebSocket do terminal" --> pty
     mgr -. lê .-> hist
+    host -- "JSON-RPC no stdin/stdout" --> plugin
+    host -- "api (Caller::Plugin)" --> api
+    host -- "feed de mudanças" --> mgr
+    mcp -- "ferramentas do plugin" --> host
     daemon -.-> ext
 ```
 
@@ -102,10 +108,18 @@ flowchart LR
   da janela Serviços rodam num pseudo-terminal do daemon. O cliente se conecta por WebSocket, recebe o
   scrollback e depois a saída ao vivo; desconectar não encerra o processo.
 - **MCP (`/mcp/{id da tarefa}`):** o daemon é um servidor MCP (Streamable HTTP, sem sessão, só POST com
-  JSON-RPC). Cada tarefa recebe a própria URL, e é o id no caminho que diz quem chama. Por ele os agents
+  JSON-RPC). Cada tarefa recebe a própria URL e um token só dela, válido enquanto o turno está aberto
+  (variável `AV_MCP_TOKEN` na CLI); o id no caminho diz quem chama e o token confirma. Por ele os agents
   delegam subtarefas, esperam e leem o resultado; ver [Orquestração](../guias/orquestracao.md) e a
   [referência MCP](../referencia/mcp.md). O Oh My Pi, que não aceita servidor MCP por execução, recebe
   as mesmas ferramentas por uma extensão.
+- **Plugins:** o hospedeiro (`crates/daemon/src/plugins/host.rs`) abre cada plugin ligado e aprovado,
+  sempre dentro do sandbox, e conversa com ele por JSON-RPC na entrada e na saída padrão. O plugin chama a
+  API pelo mesmo canal (`api`): o hospedeiro repassa o pedido ao roteador do daemon, dentro do processo, com
+  a identidade do plugin, e a mesma tabela de escopos dos tokens decide o que ele alcança. Na outra
+  direção, o hospedeiro entrega o feed de mudanças (`changes`, com cursor por plugin) e repassa as
+  ferramentas do plugin às tarefas cujo preset o lista. Ver [Plugins](../guias/plugins.md) e
+  [Plugins: manifesto e protocolo](../referencia/plugins.md).
 - **Histórico das CLIs:** o daemon lê as sessões locais do Claude Code, do Codex e do Oh My Pi,
   somente leitura e só dentro dos projetos cadastrados.
 - **Saída para fora:** só o daemon sai da máquina, e só pelo que você configurou: as CLIs `gh` e `az`
@@ -114,7 +128,7 @@ flowchart LR
 
 ## O daemon é o dono dos processos
 
-Tarefas, terminais e serviços rodam no daemon. A CLI `av` e o app são só clientes: fechar a CLI ou a
+Tarefas, terminais, serviços e plugins rodam no daemon. A CLI `av` e o app são só clientes: fechar a CLI ou a
 janela não encerra os agents. A exceção é o daemon embutido do app desktop, que termina junto com
 ele (o app pergunta antes de fechar se ainda houver tarefas ou serviços nele). As formas de subir o
 daemon estão em [Daemon e app](../comecar/daemon-e-app.md); a decisão está no
@@ -216,9 +230,10 @@ vivo pelo barramento. Ver o [ADR 0009](../contribuir/decisoes/0009-websocket-so-
 
 ## Segurança da superfície local
 
-O daemon só escuta em `127.0.0.1`, recusa `Host` que não seja local (contra DNS rebinding) e só aceita
-`Origin` de uma lista (Vite dev em `:1420` e o Tauri, mais `AV_ALLOWED_ORIGINS`). Os detalhes estão em
-[Segurança](seguranca.md).
+O daemon só escuta em `127.0.0.1`, recusa `Host` que não seja local (contra DNS rebinding), só aceita
+`Origin` de uma lista (Vite dev em `:1420` e o Tauri, mais `AV_ALLOWED_ORIGINS`) e exige o token mestre
+(arquivo `token` ao lado do banco, modo `0600`) em toda rota menos `GET /api/health`; o MCP aceita só o
+token da tarefa. Os detalhes estão em [Segurança](seguranca.md#token-da-api).
 
 ## Veja também
 

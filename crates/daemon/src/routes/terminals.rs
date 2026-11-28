@@ -102,7 +102,7 @@ async fn close_terminal(State(s): State<AppState>, Path(id): Path<Uuid>) -> Resp
 
 async fn terminal_ws(State(s): State<AppState>, Path(id): Path<Uuid>, ws: WebSocketUpgrade) -> Response {
     match s.terminals.get(id) {
-        Some(term) => ws.on_upgrade(move |socket| pipe_pty(socket, term.pty())),
+        Some(term) => ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| pipe_pty(socket, term.pty())),
         None => error(StatusCode::NOT_FOUND, "terminal não encontrado"),
     }
 }
