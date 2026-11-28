@@ -221,7 +221,8 @@ struct PruneBody {
 }
 
 async fn prune_tasks(State(s): State<AppState>, Json(body): Json<PruneBody>) -> Response {
-    match s.manager.prune(body.days, body.include_review, body.dry_run) {
+    // Apaga muita coisa e compacta o banco: fora das threads do runtime.
+    match blocking(&s.manager, move |m| m.prune(body.days, body.include_review, body.dry_run)).await {
         Ok(report) => Json(report).into_response(),
         Err(e) => manager_error(e),
     }

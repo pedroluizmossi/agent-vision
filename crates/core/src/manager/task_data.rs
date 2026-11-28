@@ -123,6 +123,13 @@ impl Manager {
                 Err(e) => return Err(e),
             }
         }
+        // Sem isto o arquivo do banco nunca encolhe: o SQLite só reaproveita o espaço.
+        if report.tasks > 0 {
+            match self.inner.store.compact() {
+                Ok(freed) => tracing::info!("limpeza: o banco devolveu {freed} bytes ao disco"),
+                Err(e) => tracing::warn!("a limpeza apagou as tarefas, mas não deu para compactar o banco: {e:#}"),
+            }
+        }
         Ok(report)
     }
 
@@ -135,6 +142,11 @@ impl Manager {
             .collect()
     }
 
+    /// Último `seq` gravado de cada uma destas tarefas (as que não existem ficam em 0).
+    pub fn last_seqs(&self, ids: &[Uuid]) -> HashMap<Uuid, u64> {
+        ids.iter().filter_map(|id| Some((*id, self.inner.store.last_seq(*id).ok()?))).collect()
+    }
+
     /// Fixa/desafixa, anota e etiqueta a tarefa. Vale com ela rodando ou parada. `labels`
     /// substitui a lista inteira, normalizada por [`crate::model::normalize_labels`].
     pub fn annotate(
@@ -144,32 +156,43 @@ impl Manager {
         notes: Option<String>,
         labels: Option<Vec<String>>,
     ) -> Result<Task> {
-        let mut task = self.get_task(id)?;
         if let Some(notes) = &notes
             && notes.chars().count() > 20_000
         {
             return Err(ManagerError::Invalid("as anotações passam de 20 000 caracteres".into()));
         }
-        if let Some(labels) = labels {
-            task.labels = crate::model::normalize_labels(&labels).map_err(ManagerError::Invalid)?;
-        }
-        if let Some(pinned) = pinned {
-            task.pinned = pinned;
-        }
-        if let Some(notes) = notes {
-            task.notes = notes.trim_end().to_owned();
-        }
-        self.inner.store.save_task(&task)?;
+        let labels = labels
+            .map(|labels| crate::model::normalize_labels(&labels).map_err(ManagerError::Invalid))
+            .transpose()?;
+        // Lê e grava na mesma transação: o `Runner` pode estar gravando o andamento desta tarefa.
+        let (task, _) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                if let Some(labels) = labels {
+                    task.labels = labels;
+                }
+                if let Some(pinned) = pinned {
+                    task.pinned = pinned;
+                }
+                if let Some(notes) = notes {
+                    task.notes = notes.trim_end().to_owned();
+                }
+                true
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
         Ok(task)
     }
 
     /// Tira a conversa do painel e a põe no quadro e nas listas como uma tarefa comum.
     pub fn promote_chat(&self, id: Uuid) -> Result<Task> {
-        let mut task = self.get_task(id)?;
-        if task.spec.chat {
-            task.spec.chat = false;
-            self.inner.store.save_task(&task)?;
+        let (task, changed) = self
+            .inner
+            .store
+            .update_task(id, |task| std::mem::take(&mut task.spec.chat))?
+            .ok_or(ManagerError::NotFound(id))?;
+        if changed {
             self.publish(BusMessage::TaskUpdated(task.clone()));
         }
         Ok(task)

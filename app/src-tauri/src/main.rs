@@ -19,7 +19,8 @@ static CLOSE_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
 /// Sem resposta da UI nesse tempo (webview travado), o segundo pedido fecha direto.
 const CLOSE_GRACE: Duration = Duration::from_secs(3);
 /// Folga, além de `AV_SERVICE_STOP_SECS`, para o daemon embutido terminar ao fechar o app.
-const SHUTDOWN_EXTRA: Duration = Duration::from_secs(5);
+/// Cobre o prazo das CLIs das tarefas (5 s) e o das conexões abertas (2 s) no `serve`.
+const SHUTDOWN_EXTRA: Duration = Duration::from_secs(8);
 
 /// O daemon embutido: o sinal de desligar o `serve` e o aviso de que ele terminou.
 struct EmbeddedDaemon {

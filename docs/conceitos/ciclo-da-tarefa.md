@@ -127,6 +127,17 @@ Para encerrar a CLI (cancelamento ou tempo máximo), o daemon manda `SIGTERM` ao
 se ela não sair em 5 s, `SIGKILL`. Cancelar uma tarefa cancela junto todas as subtarefas que ainda rodam
 abaixo dela.
 
+Quando o daemon desliga (`Ctrl+C`, `SIGTERM`, `SIGHUP` ou o app fechando o embutido), ele encerra do
+mesmo jeito as CLIs de todas as tarefas em andamento, mas não muda o estado delas: ficam `running` no
+banco e a próxima subida as trata como [interrompidas](#interrompidas-na-subida-do-daemon).
+
+Continuar uma tarefa e delegar conferem o estado e agem sob uma trava (por tarefa e por árvore): dois
+envios de mensagem ao mesmo tempo abrem um turno só (o outro recebe `409`), e chamadas de delegação em
+paralelo não passam do limite de subtarefas.
+
+A saída da CLI é lida linha a linha com teto de 32 MiB por linha; o que passa disso é descartado e vira
+um evento `raw` com o tamanho.
+
 Numa falha, o daemon procura a causa provável nos erros do turno (stderr, erros e resultado com erro) e
 grava em `failure` (`FailureKind`), que o app usa para sugerir o que fazer:
 
@@ -194,7 +205,8 @@ Duas variações:
 
 ## Interrompidas na subida do daemon
 
-Os processos das CLIs morrem com o daemon. Na subida seguinte:
+Os processos das CLIs morrem com o daemon. Na subida seguinte (só de um daemon que conseguiu a porta e
+a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não mexe em nada):
 
 - Tudo o que estava `running` ou `queued` vira `failed` com o resumo "interrompida: o daemon foi
   reiniciado". As que já tinham sessão ficam marcadas como `interrupted`: dá para continuar a conversa
@@ -208,8 +220,13 @@ Os processos das CLIs morrem com o daemon. Na subida seguinte:
 ## Campos do usuário
 
 `pinned` (fixada), `notes` (anotações, que não vão para o agent) e `labels` (etiquetas) são do usuário e
-podem mudar enquanto a tarefa roda. Antes de gravar, o `Runner` relê esses campos (e a marca de chat)
-do banco, para o fim da tarefa não apagar o que foi marcado durante a execução.
+podem mudar enquanto a tarefa roda. Cada lado grava só o que é seu, numa transação:
+
+- o usuário (`annotate`, promover um chat) lê a tarefa do banco, muda esses campos e grava
+  (`Store::update_task`), então o estado e o custo nunca voltam para uma cópia antiga;
+- o `Runner` e as ações de worktree gravam o andamento e mantêm esses campos (e a marca de chat) como
+  estão no banco (`Store::save_task_state`), para o fim da tarefa não apagar o que foi marcado durante a
+  execução.
 
 ## Chats do painel
 
@@ -223,7 +240,8 @@ Apagar uma tarefa parada apaga junto as subtarefas, o histórico e a worktree qu
 (o que não foi mesclado se perde). Tarefas rodando nunca são apagadas. A limpeza por idade
 (**Configurações → Manutenção**, `av prune`, ou sozinha com `AV_PRUNE_DAYS`) apaga as tarefas do usuário
 encerradas há mais de N dias; as que aguardam revisão só entram se você pedir (a automática nunca as
-apaga). Ver [Worktrees](worktrees.md#limpeza).
+apaga). Depois de apagar, a limpeza [devolve o espaço ao disco](armazenamento.md#espaço-em-disco). Ver
+[Worktrees](worktrees.md#limpeza).
 
 ## Eventos
 

@@ -27,8 +27,19 @@ O banco roda em modo WAL (`journal_mode = WAL`, `synchronous = NORMAL`). O `Stor
 Cada conexão espera até 5 s por um lock antes de desistir. O banco em memória dos testes
 (`Store::in_memory()`) usa só a conexão de escrita.
 
-As rotas do daemon que consultam o banco chamam o `Manager` por `spawn_blocking`, para não segurar as
-threads do runtime assíncrono.
+O SQLite é síncrono e o daemon é assíncrono, então o banco não pode segurar as threads do runtime:
+
+- as rotas que consultam o banco chamam o `Manager` por `spawn_blocking`;
+- o `Runner` de cada tarefa grava eventos e andamento por `off_runtime` (`block_in_place`: a thread
+  entrega as outras tasks antes de bloquear);
+- quem encontra a conexão ocupada espera por ela também fora do runtime, em qualquer chamada.
+
+### Um daemon por banco
+
+O `Store::open` pega uma trava exclusiva no arquivo `<banco>.lock`, ao lado do banco, e a segura enquanto
+o daemon vive. Um segundo daemon no mesmo banco (por exemplo com outro `AV_ADDR`) falha ao subir com "o
+banco já está em uso", sem ler nem migrar nada. O `serve` também só abre o banco depois de conseguir a
+porta: um daemon que não vai atender não marca como interrompidas as tarefas do que está rodando.
 
 ### O objeto inteiro em JSON
 
@@ -50,6 +61,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `settings` | `key`, `data` | Configurações do daemon em JSON, uma por chave (ver abaixo). |
 | `session_files`, `session_usage`, `session_tools` | | O índice das sessões locais das CLIs ([abaixo](#índice-das-sessões-locais)). |
 | `comms_events` | `agent`, `session`, `seq`, `kind`, `key`, `aux`, `at`, `data` | O que cada sessão local viu da comunicação entre agents. |
+| `task_notices` | `child`, `parent` | Subtarefas de que o pai pediu aviso quando terminarem ([Orquestração](../guias/orquestracao.md#aviso-em-vez-de-espera)). Apagar a tarefa apaga os pedidos dela. |
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 
 Índices de `tasks`:
@@ -116,6 +128,21 @@ gravado: é calculado na consulta ([Custos e limites](custos-e-limites.md)).
 Essas tabelas podem ser apagadas a qualquer momento: o indexador refaz tudo a partir das pastas das
 CLIs. O próprio `open` apaga o índice quando precisa reler as sessões (ao criar `session_tools` ou
 `comms_events`, ou quando a versão do extrator de comunicação muda).
+
+### Espaço em disco
+
+Nada é apagado sozinho: sem `AV_PRUNE_DAYS` ([Ambiente](../referencia/ambiente.md)), tarefas e eventos
+ficam para sempre, e o índice de busca guarda uma segunda cópia do texto. A aba **Sistema** mostra o
+tamanho do banco.
+
+Apagar linhas não encolhe o arquivo: o SQLite só reaproveita as páginas. Por isso toda limpeza por idade
+que apaga alguma tarefa termina com `Store::compact`:
+
+- o banco usa `auto_vacuum = INCREMENTAL`, e a limpeza solta as páginas livres e trunca o WAL;
+- um banco criado antes dessa opção é reescrito uma vez (`VACUUM`) na primeira limpeza, o que demora em
+  bancos grandes, precisa de espaço livre do tamanho do banco e segura as gravações enquanto roda.
+
+Apagar tarefas uma a uma não compacta; o espaço volta na limpeza seguinte.
 
 ### Mudanças de esquema
 

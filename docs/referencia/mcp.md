@@ -12,7 +12,7 @@ Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma
 
 Orientação que o servidor entrega à CLI junto com as ferramentas:
 
-> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent ou com paralelismo; cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
+> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `delegate` com `notify` para encerrar o seu turno e ser acordado com o resultado em vez de esperar, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent ou com paralelismo; cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
 
 ## Ferramentas
 
@@ -45,6 +45,7 @@ Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo
 | `effort` | string | não | Esforço de raciocínio (low, medium, high...). |
 | `autonomy` | string | não | read-only, edit ou full. Padrão: a do preset ou a sua. |
 | `isolated` | boolean | não | Rodar numa worktree própria. Padrão: sim quando a subtarefa pode escrever e a pasta é um repositório git. |
+| `notify` | boolean | não | Avisar você quando a subtarefa terminar, em vez de você esperar com `wait`: encerre o seu turno e o agent-vision abre um turno novo em você com o resultado. Com várias subtarefas com `notify`, o aviso vem uma vez só, quando todas terminarem. Se você ler o fim dela antes com `wait` ou `result`, o aviso não vem. |
 
 ### `wait`
 
@@ -71,6 +72,7 @@ Manda uma nova instrução para uma subtarefa parada, que continua a mesma conve
 |---|---|---|---|
 | `id` | string | sim | Id da subtarefa (ou o começo dele). |
 | `message` | string | sim | A instrução. |
+| `notify` | boolean | não | Avisar você quando a subtarefa terminar, em vez de você esperar com `wait`: encerre o seu turno e o agent-vision abre um turno novo em você com o resultado. Com várias subtarefas com `notify`, o aviso vem uma vez só, quando todas terminarem. Se você ler o fim dela antes com `wait` ou `result`, o aviso não vem. |
 
 ### `cancel`
 

@@ -42,7 +42,7 @@ impl Manager {
             .map_err(anyhow::Error::from)??;
         let Some(commits) = commits else { return Ok(None) };
         let ids: Vec<String> = commits.iter().map(|c| c.id.clone()).collect();
-        let tasks = self.inner.store.tasks_by_merge_commit(&ids)?;
+        let tasks = crate::store::off_runtime(|| self.inner.store.tasks_by_merge_commit(&ids))?;
         Ok(Some(
             commits
                 .into_iter()
@@ -68,7 +68,7 @@ impl Manager {
 
     /// Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon.
     pub async fn worktree_report(&self) -> Result<WorktreeReport> {
-        let tasks = self.inner.store.tasks_with_open_worktree()?;
+        let tasks = crate::store::off_runtime(|| self.inner.store.tasks_with_open_worktree())?;
         let root = self.inner.worktrees.clone();
         let report = tokio::task::spawn_blocking(move || {
             let used: std::collections::HashSet<PathBuf> =
@@ -174,8 +174,10 @@ impl Manager {
         Ok((task, wt))
     }
 
-    fn save_and_publish(&self, task: Task) -> Result<Task> {
-        self.inner.store.save_task(&task)?;
+    fn save_and_publish(&self, mut task: Task) -> Result<Task> {
+        // A tarefa foi lida antes de uma operação de git demorada: o que o usuário anotou nesse meio
+        // tempo fica.
+        self.inner.store.save_task_state(&mut task)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
         Ok(task)
     }

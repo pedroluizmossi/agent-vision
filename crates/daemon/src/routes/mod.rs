@@ -72,7 +72,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
             StatusCode::INTERNAL_SERVER_ERROR
         }
     };
-    error(status, &e.to_string())
+    (status, Json(json!({ "error": e.to_string(), "code": e.code() }))).into_response()
 }
 
 pub(crate) fn error(status: StatusCode, message: &str) -> Response {
