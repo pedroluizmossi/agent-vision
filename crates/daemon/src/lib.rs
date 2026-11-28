@@ -10,6 +10,7 @@ mod files;
 mod mcp;
 mod integrations;
 mod routes;
+pub mod sandbox;
 mod service;
 mod terminal;
 pub mod token;
