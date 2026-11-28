@@ -12,3 +12,5 @@ license = "MIT"
 [workspace.dependencies]
 av-core = { path = "crates/core" }
 av-daemon = { path = "crates/daemon" }
+# Manifesto dos plugins (`plugin.toml`, `crates/daemon/src/plugins/manifest.rs`).
+toml = "1"
