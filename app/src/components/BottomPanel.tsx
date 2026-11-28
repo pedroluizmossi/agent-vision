@@ -97,7 +97,7 @@ export function BottomPanel() {
       >
         <div className="border-line flex min-w-0 items-center gap-1 border-b px-2 py-1">
           {state.tabs.length > 0 && (
-            <TabsList aria-label={t("panel.tabs")} className="flex min-w-0 flex-1 overflow-x-auto">
+            <TabsList aria-label={t("panel.tabs")} className="flex min-w-0 flex-1 overflow-x-auto border-0">
               {state.tabs.map((tab) => (
                 <TabsTab key={tab.id} value={tab.id} className="max-w-56 shrink-0 gap-1.5 px-2 py-1 text-xs">
                   <TabLabel tab={tab} />
