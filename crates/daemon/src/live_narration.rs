@@ -84,6 +84,10 @@ pub(crate) struct NarrationSettings {
     /// Tamanho do contexto (tokens) a partir do qual a conversa recomeça.
     #[serde(default = "default_context_tokens")]
     context_tokens: u32,
+    /// Esforço de raciocínio (`reasoning_effort` da API: `none`, `low`, `medium`, `high`...). `None` não manda
+    /// o campo e, no llama-swap, desliga o raciocínio.
+    #[serde(default)]
+    effort: Option<String>,
 }
 
 /// De onde vem a chave. O JSON de `env` e `command` é o mesmo de [`CredentialSource`].
@@ -206,6 +210,7 @@ impl NarrationSettings {
             credential: None,
             context_minutes: DEFAULT_CONTEXT_MINUTES,
             context_tokens: DEFAULT_CONTEXT_TOKENS,
+            effort: None,
         }
     }
 
@@ -237,6 +242,10 @@ impl NarrationSettings {
             return Err(invalid("O limite da conversa deve estar entre 1000 e 200000 tokens"));
         }
         self.credential = self.credential.map(NarrationCredential::validate).transpose().map_err(ManagerError::Invalid)?;
+        self.effort = self.effort.map(|e| e.trim().to_owned()).filter(|e| !e.is_empty());
+        if self.effort.as_deref().is_some_and(|e| !av_core::model::valid_effort(e)) {
+            return Err(invalid("O esforço é uma palavra curta, como low, medium ou high"));
+        }
         Ok(self)
     }
 }
@@ -269,7 +278,7 @@ impl Conversation {
 
     /// Recomeça se a conversa passou do tempo, vai passar dos tokens com o lote novo ou mudou de modelo.
     fn prepare(&mut self, settings: &NarrationSettings, language: Language, incoming_tokens: u64) {
-        let fingerprint = format!("{}\n{}\n{}\n{}", settings.base_url, settings.model, settings.prompt, language.instruction());
+        let fingerprint = format!("{}\n{}\n{}\n{}\n{:?}", settings.base_url, settings.model, settings.prompt, language.instruction(), settings.effort);
         let expired = settings.context_minutes == 0
             || self.started.elapsed() >= Duration::from_secs(u64::from(settings.context_minutes) * 60);
         let full = self.tokens + incoming_tokens > u64::from(settings.context_tokens);
@@ -437,8 +446,11 @@ impl Narrator {
         messages.extend(conversation.messages.iter().cloned());
         messages.push(json!({ "role": "user", "content": batch }));
         body["messages"] = serde_json::Value::Array(messages);
-        if local {
-            // Só o llama.cpp conhece este campo; uma API externa poderia recusar o pedido.
+        if let Some(effort) = &settings.effort {
+            body["reasoning_effort"] = json!(effort);
+        } else if local {
+            // Sem esforço escolhido, o llama.cpp responde sem raciocinar. Só ele conhece este campo; uma API
+            // externa poderia recusar o pedido.
             body["chat_template_kwargs"] = json!({ "enable_thinking": false });
         }
         let response = self.request(&settings, reqwest::Method::POST, "chat/completions", conversation.session).await?
@@ -1072,6 +1084,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn esforco_vai_em_reasoning_effort_e_liga_o_raciocinio_no_llama_swap() {
+        let seen = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let record = seen.clone();
+        let app = axum::Router::new().route("/v1/chat/completions", axum::routing::post(move |Json(body): Json<serde_json::Value>| {
+            let record = record.clone();
+            async move {
+                record.lock().unwrap().push(body);
+                Json(json!({ "choices": [{ "message": { "content": r#"{"event":null,"text":""}"# } }] }))
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let narrator = Narrator::from_env(Duration::from_secs(60), Path::new(""));
+        let mut settings = NarrationSettings::from_env();
+        settings.base_url = format!("http://{addr}/v1");
+        let event = || vec![Evidence::from_event(event(EventKind::Message { text: "pronto".into() }, 1)).unwrap()];
+        narrator.narrate(settings.clone(), event(), Language::Portuguese, &mut Conversation::new()).await.unwrap();
+        settings.effort = Some("low".into());
+        narrator.narrate(settings, event(), Language::Portuguese, &mut Conversation::new()).await.unwrap();
+        let bodies = seen.lock().unwrap().clone();
+        // Sem esforço: o llama.cpp responde sem raciocinar, e nada de reasoning_effort.
+        assert_eq!(bodies[0]["chat_template_kwargs"], json!({ "enable_thinking": false }));
+        assert!(bodies[0].get("reasoning_effort").is_none());
+        // Com esforço: vai o campo e o raciocínio fica com o modelo.
+        assert_eq!(bodies[1]["reasoning_effort"], "low");
+        assert!(bodies[1].get("chat_template_kwargs").is_none());
+    }
+
+    #[tokio::test]
     async fn fala_vai_para_o_diario_com_modelo_e_provedor() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let task_id = Uuid::new_v4();
@@ -1152,7 +1194,10 @@ mod tests {
             credential: None,
             context_minutes: 10,
             context_tokens: 16_000,
+            effort: Some(" low ".into()),
         }.validate().unwrap();
+        assert_eq!(settings.effort.as_deref(), Some("low"));
+        assert!((NarrationSettings { effort: Some("muito alto".into()), ..settings.clone() }).validate().is_err());
         assert_eq!(settings.base_url, DEFAULT_BASE_URL);
         assert_eq!(settings.model, DEFAULT_MODEL);
         assert_eq!(settings.prompt, "Foque nos bloqueios.");

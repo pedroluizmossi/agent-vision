@@ -674,6 +674,8 @@ export interface LiveNarrationSettings {
   context_minutes: number;
   /** Tamanho do contexto (tokens) a partir do qual a conversa recomeça. */
   context_tokens: number;
+  /** Esforço de raciocínio (`reasoning_effort`); `null` não manda o campo e, no llama-swap, desliga o raciocínio. */
+  effort?: string | null;
   /** De onde vem a chave da API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
   credential?: CredentialSource | { from: "stored" } | null;
 }
@@ -701,6 +703,8 @@ export interface SummarySettings {
   timeout_secs: number;
   /** Tamanho máximo da evidência por chamada, em tokens; acima disso, trechos. */
   budget_tokens: number;
+  /** Esforço de raciocínio; `null` usa o padrão do modelo. */
+  effort?: string | null;
 }
 
 /** De onde a chamada do resumo sai. */

@@ -80,6 +80,10 @@ host em que foi salva. Sem chave própria para o host, vale a chave salva do nar
 com o narrador já no OpenCode Go, basta escolher **Chave salva** no resumo, sem colar a chave de novo. O
 valor nunca vai para o banco, o log, o argv ou uma resposta da API.
 
+**Esforço** é o esforço de raciocínio do modelo: na API compatível com OpenAI vai em `reasoning_effort`
+(`none` a `high`; em **Padrão**, o llama-swap responde sem raciocinar), na API da Anthropic em
+`output_config.effort` (`low` a `max`) e na CLI como o esforço de uma tarefa. **Padrão** deixa com o modelo.
+
 Os outros campos: **Limite da resposta** (tokens por chamada), **Tempo limite** (segundos por chamada) e
 **Evidência por chamada** (tokens; acima disso, trechos). O modelo em uso aparece na aba **Sistema**.
 

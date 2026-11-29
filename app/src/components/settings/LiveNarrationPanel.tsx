@@ -8,6 +8,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { api, type LiveNarrationModel, type LiveNarrationSettings } from "@/api";
+import { EffortSelect, OPENAI_EFFORTS } from "@/components/settings/EffortSelect";
 import { PanelBlock } from "@/components/settings/PanelBlock";
 import { joinCommand, splitCommand } from "@/lib/connections";
 
@@ -228,6 +229,8 @@ export function LiveNarrationPanel() {
             <FieldDescription>{t("modelsHint")}</FieldDescription>
           </Field>
         )}
+        <EffortSelect value={value.effort} options={OPENAI_EFFORTS} hint={t("effortHint")}
+          onChange={(effort) => { setDraft({ ...value, effort }); setFeedback(null); }} />
         <FieldSet className="flex flex-col gap-3">
           <FieldLegend>{t("credential")}</FieldLegend>
           <FieldDescription>{t("credentialHint")}</FieldDescription>

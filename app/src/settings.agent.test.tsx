@@ -66,9 +66,13 @@ test("a configuração do narrador permite testar um rascunho, salvar e carregar
   expect(preview).toHaveBeenCalledWith(next, "pt-BR");
   expect(save).not.toHaveBeenCalled();
 
+  // Esforço do narrador: Padrão não manda o campo; escolhido, vai em reasoning_effort.
+  const narratorPanel = within(screen.getByRole("heading", { name: "Modelo e prompt da narração" }).closest("section")!);
+  fireEvent.click(narratorPanel.getByRole("combobox", { name: "Esforço" }));
+  fireEvent.click(await screen.findByRole("option", { name: "low" }));
   fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da narração" }));
   expect(await screen.findByText("Configuração da narração salva.")).toBeTruthy();
-  expect(save).toHaveBeenCalledWith(next);
+  expect(save).toHaveBeenCalledWith({ ...next, effort: "low" });
   fireEvent.click(screen.getByRole("button", { name: "Carregar padrões" }));
   expect(prompt.value).toBe(narrationDefaults.prompt);
   expect(save).toHaveBeenCalledTimes(1);
@@ -769,10 +773,15 @@ test("o modelo de resumo do diário troca da CLI para o OpenCode Go com a chave 
   expect(saveKey).toHaveBeenCalledWith("sk-resumo", "https://opencode.ai/inference/go/openai/v1");
   const submit = panel.getByRole("button", { name: "Salvar modelo de resumo" }) as HTMLButtonElement;
   await waitFor(() => expect(submit.disabled).toBe(false));
+  // Esforço da API compatível com OpenAI: vai em reasoning_effort.
+  const effort = panel.getByRole("combobox", { name: "Esforço" });
+  expect(effort.textContent).toContain("Padrão");
+  fireEvent.click(effort);
+  fireEvent.click(await screen.findByRole("option", { name: "high" }));
   fireEvent.click(submit);
   await waitFor(() => expect(save).toHaveBeenCalledWith({
     provider: { kind: "openai", base_url: "https://opencode.ai/inference/go/openai/v1", model: "glm-5.3", credential: { from: "stored" } },
-    max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000,
+    max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000, effort: "high",
   }));
   expect(JSON.stringify(save.mock.calls)).not.toContain("sk-resumo");
 });

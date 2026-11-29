@@ -46,6 +46,10 @@ O endereço é o de uma API compatível com OpenAI (`/chat/completions` com `res
 com os de chat; os que a API marca como capazes de saída JSON aparecem com **saída JSON**, que a
 narração exige.
 
+**Esforço** vai para a API em `reasoning_effort` (`none`, `minimal`, `low`, `medium` ou `high`). Em
+**Padrão** o campo não vai, e no llama-swap o raciocínio fica desligado (`enable_thinking: false`), que dá
+falas mais rápidas; escolhido um esforço, o modelo raciocina conforme ele.
+
 A **Chave da API** tem três formas:
 
 - **Chave salva**: cole a chave e clique em **Salvar chave**. O daemon a grava em

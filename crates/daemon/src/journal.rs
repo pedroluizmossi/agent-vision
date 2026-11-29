@@ -84,6 +84,10 @@ pub(crate) struct SummarySettings {
     /// Tamanho máximo da evidência por chamada (tokens); acima disso, trechos.
     #[serde(default = "default_budget")]
     budget_tokens: u32,
+    /// Esforço de raciocínio. Na API compatível com OpenAI vai em `reasoning_effort`; na Anthropic, em
+    /// `output_config.effort`; na CLI, como o esforço da tarefa. `None`: o padrão do modelo.
+    #[serde(default)]
+    effort: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -117,6 +121,7 @@ impl Default for SummarySettings {
             max_tokens: default_max_tokens(),
             timeout_secs: default_timeout(),
             budget_tokens: default_budget(),
+            effort: None,
         }
     }
 }
@@ -178,6 +183,10 @@ impl SummarySettings {
         }
         if !(2_000..=400_000).contains(&self.budget_tokens) {
             return Err(invalid("O orçamento por chamada deve estar entre 2000 e 400000 tokens"));
+        }
+        self.effort = self.effort.map(|e| e.trim().to_owned()).filter(|e| !e.is_empty());
+        if self.effort.as_deref().is_some_and(|e| !av_core::model::valid_effort(e)) {
+            return Err(invalid("O esforço é uma palavra curta, como low, medium ou high"));
         }
         Ok(self)
     }
@@ -371,7 +380,9 @@ impl Summarizer {
                 if let Some(schema) = schema {
                     body["response_format"] = json!({ "type": "json_schema", "json_schema": { "name": "summary", "strict": true, "schema": schema } });
                 }
-                if local {
+                if let Some(effort) = &settings.effort {
+                    body["reasoning_effort"] = json!(effort);
+                } else if local {
                     body["chat_template_kwargs"] = json!({ "enable_thinking": false });
                 }
                 let target = format!("{base_url}/chat/completions");
@@ -396,12 +407,15 @@ impl Summarizer {
             SummaryProvider::Anthropic { model, credential } => {
                 let url = Url::parse(ANTHROPIC_URL)?;
                 let key = self.key(credential.as_ref(), &url).await?.ok_or_else(|| anyhow::anyhow!("a API da Anthropic precisa de uma chave"))?;
-                let body = json!({
+                let mut body = json!({
                     "model": model,
                     "max_tokens": settings.max_tokens,
                     "system": system,
                     "messages": [{ "role": "user", "content": user }],
                 });
+                if let Some(effort) = &settings.effort {
+                    body["output_config"] = json!({ "effort": effort });
+                }
                 let response = self.remote.post(format!("{ANTHROPIC_URL}/messages"))
                     .header("x-api-key", key)
                     .header("anthropic-version", ANTHROPIC_VERSION)
@@ -421,18 +435,20 @@ impl Summarizer {
                 let price = manager.model_price(AgentKind::ClaudeCode, model).await;
                 Ok(Reply { text, tokens: sum(input, output), cost_usd: cost(price, input, output) })
             }
-            SummaryProvider::Cli { agent, model } => self.run_cli(manager, *agent, model.as_deref(), system, user, timeout).await,
+            SummaryProvider::Cli { agent, model } => self.run_cli(manager, *agent, model.as_deref(), settings.effort.as_deref(), system, user, timeout).await,
         }
     }
 
     /// Roda a CLI pelo adapter dela: só leitura, sem orquestração, numa pasta de dados vazia.
-    async fn run_cli(&self, manager: &Manager, agent: AgentKind, model: Option<&str>, system: &str, user: &str, timeout: Duration) -> anyhow::Result<Reply> {
+    #[allow(clippy::too_many_arguments)]
+    async fn run_cli(&self, manager: &Manager, agent: AgentKind, model: Option<&str>, effort: Option<&str>, system: &str, user: &str, timeout: Duration) -> anyhow::Result<Reply> {
         let program = manager.resolve_binary(agent).ok_or_else(|| anyhow::anyhow!("`{}` não foi encontrado no PATH do daemon", agent.binary()))?;
         let dir = manager.journal_cli_dir();
         std::fs::create_dir_all(&dir)?;
         let prompt = format!("{system}\n\n{user}");
         let spec: av_core::TaskSpec = serde_json::from_value(json!({
             "agent": agent, "prompt": prompt, "cwd": dir.display().to_string(), "autonomy": "read_only", "model": model,
+            "effort": effort,
         }))?;
         let invocation = av_core::adapters::build_invocation(&spec, program, &av_core::adapters::Turn::first(&spec));
         let mut command = tokio::process::Command::new(&invocation.program);
@@ -1235,6 +1251,14 @@ mod tests {
         // Com chave própria do mesmo host, ela vale primeiro.
         summarizer.keys.save(StoredKey { host: "opencode.ai".into(), key: "sk-resumo".into() }).unwrap();
         assert_eq!(summarizer.key(stored, &opencode).await.unwrap().as_deref(), Some("sk-resumo"));
+    }
+
+    #[test]
+    fn esforco_e_uma_palavra_curta_ou_nada() {
+        let with = |effort: &str| SummarySettings { effort: Some(effort.into()), ..SummarySettings::default() }.validate();
+        assert_eq!(with(" high ").unwrap().effort.as_deref(), Some("high"));
+        assert_eq!(with("").unwrap().effort, None);
+        assert!(with("muito alto").is_err());
     }
 
     #[test]

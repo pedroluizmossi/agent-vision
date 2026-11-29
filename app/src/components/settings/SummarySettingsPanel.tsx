@@ -6,6 +6,7 @@ import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { AGENT_LABEL, api, isAgentKind, type AgentKind, type ApiCredential, type LiveNarrationModel, type SummarySettings } from "@/api";
+import { CLAUDE_EFFORTS, EffortSelect, OPENAI_EFFORTS } from "@/components/settings/EffortSelect";
 import { PanelBlock } from "@/components/settings/PanelBlock";
 import { joinCommand, splitCommand } from "@/lib/connections";
 import { useSaveSummarySettings, useSummaryKey, useSummarySettings } from "@/lib/journal";
@@ -35,6 +36,7 @@ type Draft = {
   cred: CredKind;
   credVar: string;
   credCommand: string;
+  effort: string;
 } & Record<NumericKey, string>;
 
 function toDraft(settings: SummarySettings): Draft {
@@ -51,6 +53,7 @@ function toDraft(settings: SummarySettings): Draft {
     max_tokens: String(settings.max_tokens),
     timeout_secs: String(settings.timeout_secs),
     budget_tokens: String(settings.budget_tokens),
+    effort: settings.effort ?? "",
   };
 }
 
@@ -62,7 +65,7 @@ function credentialOf(draft: Draft): ApiCredential | null {
 }
 
 function settingsOf(draft: Draft): SummarySettings {
-  const numbers = { max_tokens: Number(draft.max_tokens), timeout_secs: Number(draft.timeout_secs), budget_tokens: Number(draft.budget_tokens) };
+  const numbers = { max_tokens: Number(draft.max_tokens), timeout_secs: Number(draft.timeout_secs), budget_tokens: Number(draft.budget_tokens), effort: draft.effort || null };
   const model = draft.model.trim();
   if (draft.kind === "cli") return { provider: { kind: "cli", agent: draft.agent, model: model || null }, ...numbers };
   if (draft.kind === "anthropic") return { provider: { kind: "anthropic", model, credential: credentialOf(draft) }, ...numbers };
@@ -203,6 +206,8 @@ export function SummarySettingsPanel() {
             </Select>
           </Field>
         )}
+        <EffortSelect value={value.effort} options={value.kind === "openai" ? OPENAI_EFFORTS : CLAUDE_EFFORTS}
+          hint={t(`effortHint.${value.kind}`)} onChange={(effort) => change({ effort: effort ?? "" })} />
         {value.kind !== "cli" && (
           <FieldSet className="flex flex-col gap-3">
             <FieldLegend>{t("credential")}</FieldLegend>
