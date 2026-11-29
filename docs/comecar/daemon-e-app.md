@@ -140,5 +140,6 @@ curl -H "Authorization: Bearer $(av token show)" http://127.0.0.1:7317/api/tasks
 Para trocar o token, pare o daemon (e o app) e rode `av token rotate`; o daemon só lê o arquivo ao
 subir. Detalhes em [Segurança](../conceitos/seguranca.md#token-da-api).
 
-No navegador não há o seletor de pastas do Tauri: em **Adicionar projeto**, digite o caminho do
-diretório.
+No navegador não há o seletor de pastas do Tauri: em **Adicionar projeto**, **Escolher pasta…** abre
+um navegador das pastas da máquina do daemon. Se uma pasta não abrir, use **Voltar à pasta anterior**
+para retomar a navegação. O caminho também pode ser digitado; espaços fazem parte do nome da pasta.

@@ -240,6 +240,7 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | ------ | ---- | --------- |
 | GET | `/api/projects` | Projetos cadastrados. |
 | POST | `/api/projects` | Cadastra `{path, name?}` (409 se já existe). |
+| GET | `/api/projects/browse` | Subpastas de uma pasta do host, para escolher o caminho de um projeto novo no navegador: `?path=` (vazio ou ausente é a pasta pessoal; `~` é expandido). Devolve `{path, parent, dirs: [{name, path}]}`, só com nomes de pastas (sem as ocultas, sem ler arquivos). Só o token mestre. |
 | PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?, connections?, skills?, local_summaries?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?, max_daily_cost?}` (`max_daily_cost`: teto de gasto das tarefas do projeto nas últimas 24 h, em dólares). As instruções vão para toda tarefa nova do projeto. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele. `local_summaries: true` recusa provedor externo no [diário](../guias/app/diario.md#recusar-provedor-externo). `connections`, `skills` e `local_summaries` só com o token mestre. |
 | DELETE | `/api/projects/{id}` | Remove o projeto da lista (e apaga os serviços dele). |
 | POST | `/api/projects/{id}/pause` | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila; as que rodam seguem. |

@@ -74,6 +74,7 @@ export const keys = {
   chats: ["chats"] as const,
   review: (id: string) => ["review", id] as const,
   git: (projectId: string) => ["git", projectId] as const,
+  directories: (path: string) => ["directories", path] as const,
   changes: (projectId: string) => ["project-changes", projectId] as const,
   board: (filter: BoardFilter, column: Column, pageSize: number) => ["board", filter, column, pageSize] as const,
   boardCounts: (filter: BoardFilter) => ["board-counts", filter] as const,
@@ -1018,6 +1019,17 @@ export function useDeleteTask() {
 function invalidateProjects(qc: QueryClient) {
   void qc.cancelQueries({ queryKey: keys.githubStatus }).then(() => qc.invalidateQueries({ queryKey: keys.githubStatus }));
   return qc.invalidateQueries({ queryKey: keys.projects });
+}
+
+/** Subpastas de uma pasta do host para o navegador de **Adicionar projeto**; só lê enquanto o seletor está aberto. */
+export function useDirectoryListing(path: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.directories(path),
+    queryFn: () => api.browseDirectories(path || undefined),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
 }
 
 export function useAddProject() {
