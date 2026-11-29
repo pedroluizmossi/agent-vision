@@ -53,12 +53,31 @@ mod tests {
 
     #[test]
     fn http_so_em_host_local() {
+        assert!(super::valid("http://localhost"));
         assert!(super::valid("http://localhost:8080"));
         assert!(super::valid("http://127.0.0.1:8080/actuator"));
+        assert!(super::valid("http://[::1]"));
         assert!(super::valid("http://[::1]:9000/"));
         assert!(!super::valid("http://localhost.exemplo.com:8080"));
         assert!(!super::valid("http://localhost@exemplo.com"));
+        assert!(!super::valid("http://localhost:"));
         assert!(!super::valid("http://localhost:80x"));
+        assert!(!super::valid("http://[::1]:"));
+        assert!(!super::valid("http://[::1]:999999"));
         assert!(!super::valid("http://127.0.0.2/"));
+    }
+
+    #[test]
+    fn rejeita_comprimento_controle_e_esquemas_invalidos() {
+        assert!(!super::valid("javascript:alert(1)"));
+        assert!(!super::valid("https://a.com/\nfoo"));
+        assert!(!super::valid("https://a.com/\rfoo"));
+        assert!(!super::valid("https://a.com/\0foo"));
+
+        let prefix = "https://exemplo.com/";
+        let limite = format!("{prefix}{}", "a".repeat(2048 - prefix.len()));
+        assert_eq!(limite.len(), 2048);
+        assert!(super::valid(&limite));
+        assert!(!super::valid(&format!("{limite}a")));
     }
 }

@@ -4,12 +4,15 @@ on:
   push:
     branches: [master]
   pull_request:
+  # Fila de merge: testa o PR sobre a master que vai existir depois do merge, com os da frente juntos.
+  merge_group:
   workflow_dispatch:
 
-# Um push novo na mesma branch cancela a execução anterior.
+# Num PR, um push novo cancela a execução anterior. Na master não: com vários merges seguidos, cancelar
+# deixaria commits da master sem CI completo (e o release confere o CI do commit da tag).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -114,6 +117,7 @@ jobs:
           name: app-dist
           path: app/dist
       - run: cargo clippy --locked -p agent-vision-app --all-targets
+      - run: cargo test --locked -p agent-vision-app
 
   # No Windows o app não embute o daemon (ele usa APIs de Unix): fala com o daemon dentro do WSL2
   # (`app/src-tauri/src/wsl.rs`, ADR 0012). Este job confere o código só de Windows do shell.
