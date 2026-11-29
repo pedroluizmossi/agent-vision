@@ -66,6 +66,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
 | `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |
 | `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. |
+| `journal_changed` | `{target, level}` | O [diário](../guias/app/diario.md) de uma origem (`task:<id>`, `session:<agent>:<id>`, `project:<id>`) ganhou ou perdeu uma entrada do nível `level`. O cliente relê o diário dela. |
 | `plugins_changed` | (nenhum) | Um plugin subiu, caiu, parou ou foi bloqueado (estado de execução). O cliente relê `GET /api/plugins`. Ver [Plugins](../guias/plugins.md#estados-de-execução). |
 | `resync` | `{seqs}` | O cliente ficou para trás e perdeu mensagens (ver [abaixo](#resync)). |
 

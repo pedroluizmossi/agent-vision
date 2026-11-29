@@ -10,6 +10,7 @@ mod credentials;
 #[cfg(unix)]
 mod editor;
 mod files;
+mod journal;
 mod live_narration;
 mod mcp;
 mod mcp_client;
@@ -84,6 +85,9 @@ pub struct Config {
     pub credential_ttl_secs: u64,
     /// Ociosidade até encerrar o processo de uma conexão stdio (`AV_STDIO_IDLE_SECS`, padrão 600).
     pub stdio_idle_secs: u64,
+    /// Dias que as falas do narrador ficam no diário (`AV_JOURNAL_SPEECH_DAYS`, padrão 30; 0 guarda para
+    /// sempre).
+    pub journal_speech_days: u32,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -145,6 +149,10 @@ impl Config {
                 .and_then(|v| v.trim().parse().ok())
                 .filter(|secs| *secs > 0)
                 .unwrap_or(stdio_mcp::DEFAULT_IDLE_SECS),
+            journal_speech_days: std::env::var("AV_JOURNAL_SPEECH_DAYS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(journal::DEFAULT_SPEECH_DAYS),
         })
     }
 
@@ -166,6 +174,7 @@ impl Config {
             api_shutdown: true,
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
+            journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
         }
     }
 }
@@ -213,6 +222,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     webhook::spawn(manager.clone());
     spawn_auto_prune(manager.clone());
     spawn_trim_changes(manager.clone());
+    journal::spawn_prune(manager.clone(), config.journal_speech_days);
     spawn_session_scan(manager.clone(), config.session_scan_secs);
     spawn_session_watch(manager.clone(), config.session_watch_secs);
     match manager.resume_scheduled() {
@@ -342,6 +352,8 @@ fn spawn_trim_changes(manager: Manager) {
 #[derive(Clone)]
 struct AppState {
     narrator: std::sync::Arc<live_narration::Narrator>,
+    /// Modelo de resumo do diário (`journal.rs`).
+    summarizer: std::sync::Arc<journal::Summarizer>,
     manager: Manager,
     terminals: Terminals,
     services: Services,
@@ -426,6 +438,10 @@ pub(crate) fn router_parts(
         std::time::Duration::from_secs(config.credential_ttl_secs),
         std::time::Duration::from_secs(config.stdio_idle_secs),
     ));
+    let narrator = std::sync::Arc::new(live_narration::Narrator::from_env(
+        std::time::Duration::from_secs(config.credential_ttl_secs),
+        &config.db_path,
+    ));
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
@@ -458,10 +474,13 @@ pub(crate) fn router_parts(
             started_at: chrono::Utc::now(),
         }),
         sessions,
-        narrator: std::sync::Arc::new(live_narration::Narrator::from_env(
+        summarizer: std::sync::Arc::new(journal::Summarizer::new(
             std::time::Duration::from_secs(config.credential_ttl_secs),
             &config.db_path,
+            config.journal_speech_days,
+            narrator.keys(),
         )),
+        narrator,
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),
@@ -501,6 +520,7 @@ pub(crate) fn router_parts(
         .route("/api/live/narration/test", post(live_narration::test_settings))
         .route("/api/live/narration/key", axum::routing::put(live_narration::save_key).delete(live_narration::delete_key))
         .route("/api/live/narration/models", post(live_narration::list_models))
+        .merge(journal::routes())
         .merge(routes::changes::routes())
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())
@@ -2064,6 +2084,100 @@ JSON
             assert!(std::time::Instant::now() < deadline, "token da tarefa terminada ainda vale");
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn resumo_da_tarefa_pela_cli_estima_grava_versao_e_recusa_atualizar_sem_novidade() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("claude");
+        // A mesma CLI falsa roda a tarefa e o resumo: responde sempre o JSON do resumo.
+        let summary = r#"{\"requested\":[{\"text\":\"Pedido de teste\",\"sources\":[1,999]}],\"done\":[{\"text\":\"Respondeu\",\"sources\":[]}],\"decisions\":[],\"pending\":[],\"files\":[],\"tests\":[],\"risks\":[]}"#;
+        std::fs::write(
+            &bin,
+            format!("#!/bin/sh\ncat > /dev/null\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"{summary}\",\"total_cost_usd\":0.01}}'\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec: av_core::TaskSpec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "Pedido de teste", "cwd": dir.path(), "autonomy": "read_only"
+        }))
+        .unwrap();
+        let task = manager.submit(spec).unwrap();
+        let mut bus = manager.subscribe();
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !manager.get_task(task.id).unwrap().status.is_terminal() {
+                let _ = bus.recv().await;
+            }
+        })
+        .await
+        .expect("a tarefa não terminou");
+        let target = json!({ "target": { "kind": "task", "task_id": task.id } });
+
+        let (status, estimate) = call(&app, Method::POST, "/api/journal/summaries/estimate", Some(target.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{estimate}");
+        assert_eq!(estimate["provider"]["name"], "cli:claude_code");
+        assert_eq!(estimate["provider"]["external"], false);
+        assert_eq!(estimate["calls"], 1);
+        assert!(estimate["blocked"].is_null(), "{estimate}");
+
+        let (status, entry) = call(&app, Method::POST, "/api/journal/summaries", Some(target.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{entry}");
+        assert_eq!(entry["level"], "summary");
+        assert_eq!(entry["version"], 1);
+        assert_eq!(entry["cost_usd"], 0.01);
+        assert_eq!(entry["data"]["requested"][0]["text"], "Pedido de teste");
+        // A fonte que não estava na evidência sai.
+        assert_eq!(entry["data"]["requested"][0]["sources"], json!([1]));
+
+        let uri = format!("/api/journal?task={}&level=summary", task.id);
+        let (_, list) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(list.as_array().unwrap().len(), 1);
+
+        // Atualizar sem nada novo é recusado; gerar de novo cria a versão 2.
+        let update = json!({ "target": { "kind": "task", "task_id": task.id }, "update": true });
+        let (status, body) = call(&app, Method::POST, "/api/journal/summaries", Some(update)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (_, again) = call(&app, Method::POST, "/api/journal/summaries", Some(target)).await;
+        assert_eq!(again["version"], 2);
+
+        // O gasto dos resumos aparece na tela de Uso, na origem do diário, como da CLI do Claude Code.
+        let (status, usage) = call(&app, Method::GET, "/api/stats/usage?source=journal", None).await;
+        assert_eq!(status, StatusCode::OK, "{usage}");
+        let rows = usage.as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{usage}");
+        assert_eq!((rows[0]["source"].as_str(), rows[0]["agent"].as_str(), rows[0]["provider"].as_str()), (Some("journal"), Some("claude_code"), Some("cli:claude_code")));
+        assert_eq!((rows[0]["tasks"].as_u64(), rows[0]["cost_usd"].as_f64()), (Some(2), Some(0.02)));
+        let (_, tasks_only) = call(&app, Method::GET, "/api/stats/usage?source=tasks", None).await;
+        assert!(tasks_only.as_array().unwrap().iter().all(|row| row["source"] == "task"));
+
+        let (status, _) = call(&app, Method::DELETE, &format!("/api/journal/{}", entry["id"].as_str().unwrap()), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, list) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(list.as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn projeto_que_recusa_provedor_externo_bloqueia_o_resumo_pela_api() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
+        manager.set_project_local_summaries(project.id, true).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let settings = json!({ "provider": { "kind": "openai", "base_url": "https://opencode.ai/inference/go/openai/v1", "model": "beam-free" } });
+        let (status, saved) = call(&app, Method::PUT, "/api/journal/settings", Some(settings)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["provider"]["external"], true);
+        let now = chrono::Utc::now();
+        let request = json!({ "project_id": project.id, "from": now - chrono::Duration::days(1), "to": now });
+        let (status, estimate) = call(&app, Method::POST, "/api/journal/overviews/estimate", Some(request.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{estimate}");
+        assert!(estimate["blocked"].as_str().unwrap().contains("recusa provedor externo"), "{estimate}");
+        let (status, _) = call(&app, Method::POST, "/api/journal/overviews", Some(request)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     /// Manda um pedido de upgrade cru e devolve o cabeçalho da resposta.

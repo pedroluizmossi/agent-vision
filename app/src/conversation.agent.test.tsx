@@ -152,14 +152,23 @@ test("mostra a resposta enquanto o agent escreve e troca pela completa", async (
   setup(running);
   renderTask(running);
   await screen.findByText("Há um arquivo.", { selector: "p" });
+  // A animação põe cada palavra num span: compara o texto do parágrafo inteiro.
+  const paragraph = (text: string) => (_: string, el: Element | null) => el?.tagName === "P" && el.textContent === text;
   await bus("task_partial", { task_id: running.id, seq: 4, thinking: false, text: "Estou lendo o" });
-  expect(await screen.findByText("Estou lendo o")).toBeTruthy();
+  const live = await screen.findByText(paragraph("Estou lendo o"));
+  // Só a resposta ao vivo anima; o histórico aberto aparece parado.
+  expect(live.querySelector("[data-sd-animate]")).toBeTruthy();
+  expect(screen.getByText("Há um arquivo.", { selector: "p" }).querySelector("[data-sd-animate]")).toBeNull();
+  const writing = live.closest("[aria-busy='true']")!;
   // Um pedaço velho (antes do último evento) não aparece.
   await bus("task_event", { task_id: running.id, seq: 5, ts: "2026-11-24T00:00:02Z", type: "message", text: "Estou lendo o README." });
-  expect(await screen.findByText("Estou lendo o README.")).toBeTruthy();
-  expect(screen.queryByText("Estou lendo o")).toBeNull();
+  const done = await screen.findByText(paragraph("Estou lendo o README."));
+  // O texto gravado ocupa o mesmo lugar da resposta ao vivo: nada remonta nem anima de novo.
+  expect(writing.isConnected && writing.contains(done)).toBe(true);
+  expect(writing.getAttribute("aria-busy")).toBeNull();
+  expect(screen.queryByText(paragraph("Estou lendo o"))).toBeNull();
   await bus("task_partial", { task_id: running.id, seq: 4, thinking: false, text: "atrasado" });
-  expect(screen.queryByText("atrasado")).toBeNull();
+  expect(screen.queryByText(paragraph("atrasado"))).toBeNull();
 });
 
 test("anexa uma imagem e manda o nome que o daemon devolveu", async () => {
@@ -264,4 +273,35 @@ test("@ no campo abre os arquivos do projeto e cita o escolhido", async () => {
   await waitFor(() => expect(index).toHaveBeenCalledWith(project.id));
   fireEvent.click(await screen.findByRole("option", { name: "src/main.rs" }));
   await waitFor(() => expect(field().value).toBe("@src/main.rs "));
+});
+
+test("chamadas de ferramenta seguidas viram um bloco fechado e o texto do agent fica à vista", async () => {
+  const work = [
+    { type: "user_message", text: "ajuste o tema" },
+    { type: "message", text: "Vou olhar os arquivos." },
+    { type: "tool_call", id: "c1", name: "shell", input: { command: `/usr/bin/zsh -lc "rg -n tema app"` } },
+    { type: "tool_result", id: "c1", output: "", is_error: true },
+    { type: "tool_call", id: "c2", name: "shell", input: { command: "/usr/bin/zsh -lc 'pnpm build'" } },
+    { type: "tool_result", id: "c2", output: "ok", is_error: false },
+    { type: "tool_call", id: null, name: "file_change", input: [{ path: "/repo/README.md", kind: "update" }] },
+    { type: "message", text: "O tema Anime já aparece no seletor." },
+    { type: "result", text: "O tema Anime já aparece no seletor.", is_error: false, cost_usd: 0.1, duration_ms: 900 },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent);
+  setup(base);
+  vi.spyOn(api, "events").mockResolvedValue(work);
+  renderTask(base);
+
+  expect(await screen.findByText("Vou olhar os arquivos.")).toBeTruthy();
+  // As três chamadas viram uma linha: quantas, quais e quantas falharam, sem o embrulho do shell.
+  const group = await screen.findByRole("button", { name: /3 ações/ });
+  expect(group.textContent).toContain("shell ×2 · file_change");
+  expect(group.textContent).toContain("1 com erro");
+  expect(group.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText("rg -n tema app")).toBeNull();
+  fireEvent.click(group);
+  expect(await screen.findByText("rg -n tema app")).toBeTruthy();
+  expect(screen.getByText("pnpm build")).toBeTruthy();
+  expect(screen.getByText("README.md")).toBeTruthy();
+  // O erro fica discreto: uma marca na linha da chamada.
+  expect(screen.getByText("rg -n tema app").closest("button")!.textContent).toContain("erro");
 });

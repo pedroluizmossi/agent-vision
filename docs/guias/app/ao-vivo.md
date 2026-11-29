@@ -9,7 +9,8 @@ O narrador usa um modelo pequeno (por padrão o Spark do llama-swap) para destac
 locais do Claude Code, Codex e Oh My Pi enquanto o mural está aberto. Nas sessões locais, ele
 acompanha o que as CLIs acrescentam ao histórico após a abertura do mural. As sessões novas
 são descobertas na próxima varredura do indexador. As falas são frases resumidas; o resultado
-original da ferramenta continua na conversa.
+original da ferramenta continua na conversa. Cada fala fica gravada no [diário](diario.md#falas-gravadas)
+e o mural carrega as recentes ao abrir.
 
 No mural, o narrador é um ícone no cabeçalho. O desenho mostra o modo (desligado, texto, texto e
 voz) e o ponto, a conexão: verde quando está pronto, piscando ao conectar e vermelho quando o Spark
@@ -45,6 +46,10 @@ O endereço é o de uma API compatível com OpenAI (`/chat/completions` com `res
 com os de chat; os que a API marca como capazes de saída JSON aparecem com **saída JSON**, que a
 narração exige.
 
+**Esforço** vai para a API em `reasoning_effort` (`none`, `minimal`, `low`, `medium` ou `high`). Em
+**Padrão** o campo não vai, e no llama-swap o raciocínio fica desligado (`enable_thinking: false`), que dá
+falas mais rápidas; escolhido um esforço, o modelo raciocina conforme ele.
+
 A **Chave da API** tem três formas:
 
 - **Chave salva**: cole a chave e clique em **Salvar chave**. O daemon a grava em
@@ -78,9 +83,14 @@ cada) saem da máquina e cada chamada conta no limite ou no custo do provedor.
 ## Cartões
 
 - **Tarefas**: um cartão por tarefa rodando ou na fila, com as últimas mensagens, ferramentas e erros do
-  agent, mais tempo e custo. Uma tarefa na fila diz por que ainda não começou, e uma tarefa sem eventos
+  agent, mais tempo e custo. A fala do agent vem em destaque, com uma barra na lateral; seus pedidos, num
+  balão; as chamadas de ferramenta seguidas, num bloco apagado, uma por linha com o nome e o resumo
+  cortado (o texto inteiro fica na dica). Linhas novas entram com o efeito de **Entrada do texto**.
+  **Atividade por cartão no Ao vivo** (Configurações → Tarefas: 12, 24 ou 40 linhas; padrão 24) diz
+  quantas linhas o cartão mostra; em foco, ele mostra até 80. Uma tarefa na fila diz por que ainda não começou, e uma tarefa sem eventos
   há mais que o limite ganha o aviso de tarefa parada (ver [Quadro](quadro.md#cartões)).
-- **Sessões locais**: na mesma grade entram as sessões das CLIs mexidas há pouco, com as últimas linhas,
+- **Sessões locais**: na mesma grade entram as sessões das CLIs mexidas há pouco, com as últimas linhas
+  (até 40, lidas do fim do histórico, no mesmo formato dos cartões de tarefa),
   o projeto, o modelo e há quanto tempo estão abertas. "Há pouco" é a **Janela de sessão ativa no Ao
   vivo** (Configurações → Tarefas: 1, 2, 5, 10, 15, 30 ou 60 min; padrão 5 min). A sessão de uma tarefa
   do av fica de fora, porque a tarefa já está no mural.

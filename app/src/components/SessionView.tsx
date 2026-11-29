@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { FolderOpenIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { Separator } from "@ui-sdk/react/separator";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useStickToBottom } from "@/hooks/use-stick-to-bottom";
 import { CommsPanel } from "@/components/CommsPanel";
@@ -13,6 +12,7 @@ import { OpenTerminalButton } from "@/components/OpenTerminalButton";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { SessionExport } from "@/components/SessionExport";
 import { SessionStatsPanel } from "@/components/SessionStats";
+import { SummaryPanel } from "@/components/SummaryPanel";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
 import { agentLinks, useCommsView } from "@/lib/comms";
@@ -26,7 +26,7 @@ export function projectOfDir(projects: Project[] | undefined, cwd: string | null
   return projects.filter((p) => inside(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
 }
 
-type SessionViewMode = "conversation" | "comms";
+type SessionViewMode = "conversation" | "comms" | "summary";
 
 export function SessionView({ agent, sessionId }: { agent: string; sessionId: string }) {
   const { t, i18n } = useTranslation();
@@ -40,7 +40,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const { workspace: { filesOpen }, update } = files;
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const [storedView, setView] = usePersistentState<SessionViewMode>("av.sessionView", "conversation");
-  const view: SessionViewMode = storedView === "comms" ? "comms" : "conversation";
+  const view: SessionViewMode = storedView === "comms" || storedView === "summary" ? storedView : "conversation";
   // Os nomes de agents na conversa (`delta`, `team-lead`) viram link pela comunicação da sessão.
   const comms = useCommsView({ kind: "session", agent: (session?.agent ?? agent) as AgentKind, id: sessionId });
   const agentLink = useMemo(() => agentLinks(comms.data), [comms.data]);
@@ -62,18 +62,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
     <div ref={setScroller} className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
         <h2 className="sr-only">{t(`session.view.${view}`)}</h2>
-        <SegmentedControl
-          aria-label={t("session.view")}
-          value={view}
-          onValueChange={(value) => value && setView(value as SessionViewMode)}
-          className="text-xs"
-        >
-          <SegmentedControlIndicator />
-          <SegmentedControlItem value="conversation">{t("session.view.conversation")}</SegmentedControlItem>
-          <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
-        </SegmentedControl>
-        <Separator decorative />
-        {view === "comms" ? (
+        {view === "summary" ? (
+          <SummaryPanel target={{ kind: "session", agent: session.agent, session_id: session.id }} title={session.title || t("session.untitled")} />
+        ) : view === "comms" ? (
           <CommsPanel node={{ kind: "session", agent: session.agent, id: session.id }} />
         ) : <>
         {conversation.isPending && <p role="status" className="text-muted-fg text-sm">{t("session.conversationLoading")}</p>}
@@ -86,7 +77,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           </div>
         )}
         {conversation.data && (conversation.data.length > 0
-          ? <Transcript messages={conversation.data} running={false} showTechnical={false} agentLink={agentLink} />
+          ? <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} showTechnical={false} agentLink={agentLink} />
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
         </>}
       </div>
@@ -98,6 +89,18 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <AgentChip agent={session.agent} />
           <span className="text-muted-fg">{t(session.archived ? "session.archived" : "session.local")}</span>
+          {/* No cabeçalho, fora da rolagem: a troca de vista não some quando a conversa rola nem tira altura do chat. */}
+          <SegmentedControl
+            aria-label={t("session.view")}
+            value={view}
+            onValueChange={(value) => value && setView(value as SessionViewMode)}
+            className="text-xs"
+          >
+            <SegmentedControlIndicator />
+            <SegmentedControlItem value="conversation">{t("session.view.conversation")}</SegmentedControlItem>
+            <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
+            <SegmentedControlItem value="summary">{t("session.view.summary")}</SegmentedControlItem>
+          </SegmentedControl>
           <span className="ml-auto flex items-center gap-2">
             {project && (
               <Button

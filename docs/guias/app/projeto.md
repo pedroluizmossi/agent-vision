@@ -14,6 +14,8 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
   [GitHub](../integracoes/github.md)), e a seção do code-index, quando configurado (ver
   [code-index](../integracoes/code-index.md)).
 - O editor de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
+- **Panorama**: o trabalho do projeto num período, em standup, changelog ou relatório, e a chave que
+  recusa provedor externo nos resumos (ver [Diário](diario.md#panorama-do-projeto)).
 
 ## Saúde do projeto
 
@@ -45,7 +47,8 @@ do app), e ainda dá para mudar antes de enviar.
 ### Teto de gasto diário
 
 O mesmo formulário tem o **Teto de gasto diário (US$)** do projeto: quando as tarefas dentro da pasta
-dele gastarem isso nas últimas 24 h, os envios novos do usuário para o projeto são recusados.
+dele, mais o [diário](diario.md#gasto-do-diário) do projeto (falas, resumos e panoramas), gastarem isso
+nas últimas 24 h, os envios novos do usuário para o projeto são recusados.
 
 - Vale junto com o teto global `AV_MAX_DAILY_COST` (ver [Ambiente](../../referencia/ambiente.md)).
 - Subtarefas seguem o teto da árvore (ver [Orquestração](../orquestracao.md)).

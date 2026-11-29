@@ -185,7 +185,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } };
 
 /**
  * Uma candidata comparada com a biblioteca.
@@ -590,6 +590,63 @@ export type IntegrationProvider = string;
 export type IntegrationSettings = { github: GithubSettings, azure_devops: AzureSettings, };
 
 /**
+ * Uma entrada do diário.
+ */
+export type JournalEntry = { id: string, level: JournalLevel, target: JournalTarget, 
+/**
+ * Caminho do projeto cadastrado da origem, quando há.
+ */
+project: string | null, 
+/**
+ * O texto (a fala, o panorama em Markdown, ou o resumo em texto corrido para a busca).
+ */
+text: string, 
+/**
+ * O resumo estruturado ([`Summary`]) ou os dados do panorama ([`OverviewData`]).
+ */
+data: unknown, 
+/**
+ * Até onde a evidência foi lida (o maior `at`): **Atualizar** lê só o que veio depois.
+ */
+until: number | null, 
+/**
+ * Versão do resumo ou panorama da mesma origem (1, 2...); 0 nas falas e trechos.
+ */
+version: number, model: string | null, 
+/**
+ * Quem gerou: o host da API ou `cli:<agent>`.
+ */
+provider: string | null, 
+/**
+ * O conteúdo saiu da máquina (API fora do loopback).
+ */
+external: boolean, 
+/**
+ * O que a entrada custou. No resumo, soma os trechos dele (que por isso ficam fora da tela de Uso e do
+ * teto diário); no panorama, só a chamada dele (os resumos que ele gerou antes são entradas próprias).
+ * Numa fala, inclui as chamadas sem fala desde a anterior.
+ */
+cost_usd: number | null, 
+/**
+ * `cost_usd` foi calculado pelo preço do modelo, e não informado pela API ou pela CLI.
+ */
+cost_estimated: boolean, 
+/**
+ * Tokens de entrada e de saída, quando a API ou a CLI informa.
+ */
+tokens_in: number | null, tokens_out: number | null, created_at: string, };
+
+/**
+ * Nível de uma entrada do diário.
+ */
+export type JournalLevel = "speech" | "chunk" | "summary" | "overview";
+
+/**
+ * De que trata uma entrada.
+ */
+export type JournalTarget = { "kind": "task", task_id: string, } | { "kind": "session", agent: AgentKind, session_id: string, } | { "kind": "project", project_id: string, from: string, to: string, };
+
+/**
  * Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).
  */
 export type LabelCount = { label: string, count: number, };
@@ -723,6 +780,24 @@ size_bytes: number | null,
 size_partial: boolean, };
 
 /**
+ * O que o panorama guarda em `data`: o formato e as origens que entraram.
+ */
+export type OverviewData = { format: OverviewFormat, 
+/**
+ * As origens com resumo usadas.
+ */
+summarized: Array<JournalTarget>, 
+/**
+ * As origens sem resumo que entraram pela evidência encurtada.
+ */
+from_evidence: Array<JournalTarget>, };
+
+/**
+ * Formato do panorama de um projeto.
+ */
+export type OverviewFormat = "standup" | "changelog" | "report";
+
+/**
  * Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
  * pelo app, pela CLI ou por outro agent.
  */
@@ -820,7 +895,12 @@ connections?: Array<string>,
 /**
  * Skills que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele.
  */
-skills?: Array<string>, };
+skills?: Array<string>, 
+/**
+ * Recusa provedor externo no diário (decisão 0014): só modelo local ou CLI resumem as tarefas e
+ * sessões do projeto e geram o panorama dele.
+ */
+local_summaries?: boolean, };
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -1168,6 +1248,16 @@ export type StatuslineState = "none" | "other" | "installed";
  * Aviso de uma sugestão; o app traduz pelo `kind`.
  */
 export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
+
+/**
+ * O resumo de uma tarefa ou sessão (o `data` da entrada do diário).
+ */
+export type Summary = { requested: Array<SummaryItem>, done: Array<SummaryItem>, decisions: Array<SummaryItem>, pending: Array<SummaryItem>, files: Array<SummaryItem>, tests: Array<SummaryItem>, risks: Array<SummaryItem>, };
+
+/**
+ * Um item do resumo, com as posições da evidência de onde saiu.
+ */
+export type SummaryItem = { text: string, sources: Array<number>, };
 
 export type Task = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, exit_code: number | null, 
 /**
@@ -1709,13 +1799,18 @@ used_percent: number | null, resets_at: string | null, status: LimitStatus, };
 
 /**
  * Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
- * e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local.
+ * e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local. As linhas do diário
+ * (`source: journal`) somam as entradas com custo: falas, resumos e panoramas.
  */
 export type UsageRow = { 
 /**
  * Dia no fuso pedido, `AAAA-MM-DD`.
  */
-day: string, agent: AgentKind, model: string | null, cwd: string, tasks: number, failed: number, cost_usd: number, 
+day: string, 
+/**
+ * `None` numa linha do diário feita por API (sem CLI); aí quem gerou está em `provider`.
+ */
+agent: AgentKind | null, model: string | null, cwd: string, tasks: number, failed: number, cost_usd: number, 
 /**
  * Soma do tempo de execução das tarefas que já terminaram.
  */
@@ -1740,12 +1835,16 @@ source: UsageRowSource,
  * Tokens (entrada + saída) sem custo nem equivalente em API, porque o preço do modelo é
  * desconhecido. Só as sessões locais, cujo custo é calculado na consulta, preenchem.
  */
-unpriced_tokens: number, };
+unpriced_tokens: number, 
+/**
+ * Linhas do diário: o host da API ou `cli:<agent>` que gerou as entradas.
+ */
+provider?: string, };
 
 /**
  * Origem de uma linha de uso (`GET /api/stats/usage?source=`).
  */
-export type UsageRowSource = "task" | "session";
+export type UsageRowSource = "task" | "session" | "journal";
 
 /**
  * Motivo da espera de uma tarefa na fila.

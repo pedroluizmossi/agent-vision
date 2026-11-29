@@ -41,7 +41,6 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
-import { Separator } from "@ui-sdk/react/separator";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
@@ -85,11 +84,13 @@ import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { TaskTimeline } from "./TaskTimeline";
+import { SummaryPanel } from "./SummaryPanel";
+import { taskTitle } from "@/lib/task-actions";
 import { CommsPanel } from "./CommsPanel";
 import { pluginOrigin } from "@/lib/task-origin";
 
-type TaskViewMode = "conversation" | "timeline" | "comms";
-const VIEW_MODES: readonly TaskViewMode[] = ["conversation", "timeline", "comms"];
+type TaskViewMode = "conversation" | "timeline" | "comms" | "summary";
+const VIEW_MODES: readonly TaskViewMode[] = ["conversation", "timeline", "comms", "summary"];
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
@@ -220,6 +221,27 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <PanelRightIcon aria-hidden />
                 {t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
               </Button>
+              {/* No cabeçalho, fora da rolagem: a troca de vista não some quando a conversa rola nem tira altura do chat. */}
+              <SegmentedControl
+                aria-label={t("task.view")}
+                value={view}
+                onValueChange={(value) => value && setView(value as TaskViewMode)}
+                className="text-xs"
+              >
+                <SegmentedControlIndicator />
+                <SegmentedControlItem value="conversation">{t("task.view.conversation")}</SegmentedControlItem>
+                <SegmentedControlItem value="timeline">{t("task.view.timeline")}</SegmentedControlItem>
+                <SegmentedControlItem value="comms">{t("task.view.comms")}</SegmentedControlItem>
+                <SegmentedControlItem value="summary">{t("task.view.summary")}</SegmentedControlItem>
+              </SegmentedControl>
+              {view === "conversation" && (
+                <label className="flex items-center gap-2 text-xs">
+                  <Switch checked={technical} onCheckedChange={setTechnical}>
+                    <SwitchThumb />
+                  </Switch>
+                  {t("task.technicalDetails")}
+                </label>
+              )}
             </div>
           </div>
           {running ? (
@@ -280,30 +302,10 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {...pointerFocusProps}
             >
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="sr-only">{t(`task.view.${view}`)}</h2>
-                  <SegmentedControl
-                    aria-label={t("task.view")}
-                    value={view}
-                    onValueChange={(value) => value && setView(value as TaskViewMode)}
-                    className="text-xs"
-                  >
-                    <SegmentedControlIndicator />
-                    <SegmentedControlItem value="conversation">{t("task.view.conversation")}</SegmentedControlItem>
-                    <SegmentedControlItem value="timeline">{t("task.view.timeline")}</SegmentedControlItem>
-                    <SegmentedControlItem value="comms">{t("task.view.comms")}</SegmentedControlItem>
-                  </SegmentedControl>
-                  {view === "conversation" && (
-                    <label className="text-muted-fg flex items-center gap-2 text-xs">
-                      <Switch checked={technical} onCheckedChange={setTechnical}>
-                        <SwitchThumb />
-                      </Switch>
-                      {t("task.technicalDetails")}
-                    </label>
-                  )}
-                </div>
-                <Separator decorative />
-                {view === "comms" ? (
+                <h2 className="sr-only">{t(`task.view.${view}`)}</h2>
+                {view === "summary" ? (
+                  <SummaryPanel target={{ kind: "task", task_id: task.id }} title={taskTitle(task)} />
+                ) : view === "comms" ? (
                   <CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} />
                 ) : view === "timeline" ? (
                   <TaskTimeline task={task} events={events} />

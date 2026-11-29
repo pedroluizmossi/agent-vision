@@ -7,12 +7,23 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 
 ## Conversa, Linha do tempo e Comunicação
 
-**Conversa | Linha do tempo | Comunicação** alterna entre o chat, a linha do tempo e a comunicação com
-outros agents. A escolha fica em `av.taskView`.
+**Conversa | Linha do tempo | Comunicação | Resumo** alterna entre o chat, a linha do tempo, a
+comunicação com outros agents e o resumo. A escolha fica em `av.taskView`. O **Resumo** só roda quando você
+pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sessão).
 
 - **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
   Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada
   resposta tem o horário e **Copiar resposta**; os arquivos anexados aparecem no pedido.
+  O texto que chega com a conversa aberta entra palavra a palavra, sem nunca ficar mais de ~0,3 s atrás
+  do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
+  **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
+  desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
+  Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco só, com quantas foram, quais e
+  quantas falharam ("21 ações · shell ×18 · file_change ×3 · 8 com erro"), para o texto do agent se
+  destacar. O bloco começa fechado (**Ferramentas na conversa**, em Configurações → Tarefas, abre todos),
+  e o do trabalho atual abre sozinho enquanto a tarefa roda. Dentro dele, cada chamada é uma linha
+  baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) ou os arquivos mudados, e abre a entrada
+  e a saída; uma chamada que falhou leva só uma marca de erro.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
   com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa

@@ -6,8 +6,10 @@ No fim, um resumo de como o custo é contado.
 
 ## Origem dos dados
 
-O seletor de origem escolhe o que a tela conta: as tarefas do daemon, as sessões locais das CLIs ou as
-duas. Com sessões, um botão reindexa as sessões locais na hora, sem esperar a varredura periódica. De
+O seletor de origem escolhe o que a tela conta: as tarefas do daemon, as sessões locais das CLIs, o
+[diário](diario.md#gasto-do-diário) (falas, resumos e panoramas) ou tudo. No diário, a contagem é de
+entradas e, agrupado por agent, um resumo feito por API aparece pelo host do provedor (`opencode.ai`), e
+um feito pela CLI, pelo agent dela. Com sessões, um botão reindexa as sessões locais na hora, sem esperar a varredura periódica. De
 onde vem cada número, passo a passo: [diagrama de uso e custo](../../diagramas/uso-e-custo.html) (abra no
 navegador a partir de um clone).
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   QueryClient,
   infiniteQueryOptions,
+  notifyManager,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -33,6 +34,7 @@ import {
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
+import { JOURNAL_KEY } from "@/lib/journal";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { SERVICES_KEY } from "@/lib/services";
 import { useUserSettings } from "@/lib/settings-context";
@@ -52,7 +54,8 @@ export const TASK_PAGE = 50;
 /** Cartões por página em cada coluna do quadro. */
 export const BOARD_PAGE = 30;
 /** Eventos recentes lidos para mostrar a atividade de uma tarefa rodando. */
-const ACTIVITY_TAIL = 20;
+/** Eventos recentes por tarefa no mural: cabe o cartão em foco, que mostra até 80 linhas. */
+const ACTIVITY_TAIL = 200;
 
 export const keys = {
   agents: ["agents"] as const,
@@ -581,6 +584,12 @@ export function useTaskPartial(id: string) {
 }
 
 function appendEvent(qc: QueryClient, event: TaskEvent) {
+  // A parcial sai e o evento entra numa notificação só: a resposta ao vivo vira o texto gravado no mesmo
+  // render, sem um quadro vazio no meio (que recriaria o texto e o animaria de novo).
+  notifyManager.batch(() => appendEventNow(qc, event));
+}
+
+function appendEventNow(qc: QueryClient, event: TaskEvent) {
   clearPartial(qc, event.task_id, event.seq);
   const recent = qc.getQueryData<TaskEvent[]>(keys.activity(event.task_id));
   if (recent && event.seq > (recent.at(-1)?.seq ?? 0)) {
@@ -710,6 +719,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
         else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
+        else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
         // Resposta ao `watch`: o que foi gravado antes de o daemon passar a mandar estas tarefas.
         else if (bus.kind === "watching") {
@@ -1021,7 +1031,7 @@ export function useAddProject() {
 export function useUpdateProject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[] }) =>
+    mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[]; local_summaries?: boolean }) =>
       api.updateProject(id, body),
     onSuccess: () => invalidateProjects(qc),
   });

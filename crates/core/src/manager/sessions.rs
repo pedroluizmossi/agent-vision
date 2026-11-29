@@ -239,7 +239,7 @@ impl Manager {
             let (spent, estimated, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
             out.push(UsageRow {
                 day: row.day,
-                agent: row.agent,
+                agent: Some(row.agent),
                 model: Some(row.model).filter(|m| !m.is_empty()),
                 cwd: row.cwd,
                 tasks: row.sessions,
@@ -252,6 +252,7 @@ impl Manager {
                 estimated_usd: if estimated { spent.unwrap_or(0.0) } else { 0.0 },
                 source: crate::model::UsageSource::Session,
                 unpriced_tokens: if spent.is_none() && api.is_none() { row.tokens.input + row.tokens.output } else { 0 },
+                provider: None,
             });
         }
         Ok(out)

@@ -19,6 +19,7 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Comunicação entre agents](comunicacao.md) | a aba **Comunicação** e as mensagens entre agents na conversa |
 | [Todas as tarefas, Busca e Comparar](tarefas.md) | `#/tasks`, `#/search` e `#/compare` |
 | [Mural ao vivo](ao-vivo.md) | `#/live`: tarefas, sessões, ajudantes e serviços rodando |
+| [Diário](diario.md) | falas gravadas, resumo de tarefa e sessão, panorama do projeto, modelo de resumo |
 | [Visão do projeto](projeto.md) | `#/projects/<id>`: saúde, commits, padrões, instruções, teto, pausa |
 | [Sessões locais](sessoes.md) | as conversas das CLIs fora do app: ler, buscar, continuar, exportar |
 | [Uso](uso.md) | `#/usage`: custo, tokens, gráficos, CSV e a regra de custo |

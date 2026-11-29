@@ -66,6 +66,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 | `connections` | `name`, `data` | As [conexões](../guias/conexoes.md) (servidores MCP do usuário). A credencial é só a referência (nome de variável ou comando), nunca o valor. |
 | `tool_calls` | `id`, `at`, `origin`, `task_id`, `source`, `tool`, `ms`, `ok` | Uma linha por chamada de ferramenta de fora (conexões, skills, code-index, ai-memory, plugins), da tarefa (`origin = task`) ou do terminal (`terminal`). Retenção de 30 dias, podada de vez em quando na própria gravação. Índice `tool_calls_at`. |
+| `journal` | `id`, `level`, `target`, `project`, `created_at`, `data` | O [diário](../guias/app/diario.md): falas do narrador, trechos, resumos e panoramas (`JournalEntry` em JSON). `target` é a chave da origem (`task:<id>`, `session:<agent>:<id>`, `project:<id>`). As falas são apagadas depois de `AV_JOURNAL_SPEECH_DAYS`; o resto fica até o usuário apagar. Índices `journal_target`, `journal_project` e `journal_level`; o texto vai para a busca `journal_search` (FTS5, por triggers). |
 
 Índices de `tasks`:
 
@@ -102,6 +103,7 @@ Chaves conhecidas de `settings`:
 | `model_prices` | Preços de modelo definidos por você. |
 | `favorite_prompts` | Os prompts favoritos. |
 | `label_rules` | As regras de etiqueta automática. |
+| `journal_summary` | O modelo de resumo do diário (provedor, limites e a referência da chave, nunca o valor). |
 | `skills` | Onde cada skill da biblioteca vale: `{<nome>: {everywhere, terminal}}`. O conteúdo das skills fica fora do banco ([abaixo](#fora-do-banco)). |
 | `skill_sources` | De onde veio cada skill importada: `{<nome>: {origin, place, place_name?, path, hash, imported_at}}`. O `hash` é o do conteúdo logo depois de importar, para saber se ela foi editada e se a pasta de origem mudou. |
 | `presets_seeded`, `comms_index_version` | Marcas internas: os presets de exemplo já foram criados uma vez; versão do extrator do índice de comunicação. |

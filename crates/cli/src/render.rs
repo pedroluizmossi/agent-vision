@@ -1448,10 +1448,10 @@ pub fn usage_groups(rows: &[av_core::UsageRow], by: UsageBy, projects: &[av_core
             UsageBy::Project => {
                 project_for(&row.cwd, projects).map_or_else(|| "(fora de projetos)".to_string(), |p| p.name.clone())
             }
-            UsageBy::Agent => row.agent.label().to_string(),
+            UsageBy::Agent => usage_agent_label(row),
             UsageBy::Model => match &row.model {
                 Some(m) => m.clone(),
-                None => format!("(padrão do {})", row.agent.label()),
+                None => format!("(padrão do {})", usage_agent_label(row)),
             },
         };
         let idx = match groups.iter().position(|g| g.name == name) {
@@ -1553,6 +1553,15 @@ fn csv_number(value: f64, sep: char) -> String {
 }
 
 /// `av usage --csv`: as linhas do daemon como vieram, com o nome do projeto ao lado da pasta.
+/// O agent de uma linha de uso; numa linha do diário feita por API, quem a gerou.
+fn usage_agent_label(row: &av_core::UsageRow) -> String {
+    match (row.agent, &row.provider) {
+        (Some(agent), _) => agent.label().to_string(),
+        (None, Some(provider)) => provider.clone(),
+        (None, None) => "(diário)".to_string(),
+    }
+}
+
 pub fn usage_csv(rows: &[av_core::UsageRow], projects: &[av_core::Project], sep: char) -> String {
     let header = ["day", "agent", "model", "project", "cwd", "tasks", "failed", "cost_usd", "duration_s"];
     let mut out = header.join(&sep.to_string());
@@ -1561,7 +1570,7 @@ pub fn usage_csv(rows: &[av_core::UsageRow], projects: &[av_core::Project], sep:
         let project = project_for(&row.cwd, projects).map_or("", |p| p.name.as_str());
         let cells = [
             row.day.clone(),
-            row.agent.as_str().to_string(),
+            row.agent.map(|a| a.as_str().to_string()).or_else(|| row.provider.clone()).unwrap_or_default(),
             row.model.clone().unwrap_or_default(),
             project.to_string(),
             row.cwd.clone(),
@@ -1635,13 +1644,13 @@ mod cli_tests {
     }
 
     fn project(n: u128, name: &str, path: &str) -> Project {
-        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new() }
+        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new(), local_summaries: false }
     }
 
     fn row(agent: AgentKind, model: Option<&str>, cwd: &str, tasks: u64, failed: u64, cost: f64, secs: f64) -> UsageRow {
         UsageRow {
             day: "2026-11-24".into(),
-            agent,
+            agent: Some(agent),
             model: model.map(Into::into),
             cwd: cwd.into(),
             tasks,
@@ -1654,6 +1663,7 @@ mod cli_tests {
             estimated_usd: 0.0,
             source: Default::default(),
             unpriced_tokens: 0,
+            provider: None,
         }
     }
 

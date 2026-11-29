@@ -230,7 +230,9 @@ export function withPartial(messages: TranscriptMessage[], partial: TaskPartial 
   if (last?.role === "assistant") {
     return [...messages.slice(0, -1), { ...last, metadata: { ...last.metadata, streaming } }];
   }
-  return [...messages, { id: `a-partial-${partial.seq}`, role: "assistant", parts: [], metadata: { streaming } }];
+  // O id é o que a resposta terá quando o primeiro evento dela for gravado (`a-<seq>`, ver `ensureAssistant`):
+  // a mensagem continua a mesma na tela e o texto não anima de novo.
+  return [...messages, { id: `a-${partial.seq + 1}`, role: "assistant", parts: [], metadata: { streaming } }];
 }
 
 export function turnOf(message: UIMessage): TurnMetadata | undefined {

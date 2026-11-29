@@ -50,7 +50,9 @@ cliente.
 | **Colorir os logs dos serviços** | Ligado, Desligado | Ligado | nível, logger e stack trace em cores na janela Serviços ([Serviços](../guias/servicos.md)) |
 | **Logs dos serviços compactos** | Ligado, Desligado | Desligado | esconde a thread e o contexto vazio e encurta os UUIDs do contexto; o botão da barra do log muda esta mesma opção |
 | **Mostrar o consumo dos serviços** | Ligado, Desligado | Ligado | memória e CPU de cada serviço na janela Serviços e no mural ao vivo, pedidos ao daemon a cada 5 s enquanto estão abertos; desligado, o app nem pede |
-| **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | também para os efeitos do terminal que usam `iTime` |
+| **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | também para os efeitos do terminal que usam `iTime`, a entrada do texto e o cursor |
+| **Entrada do texto** | Suave, Desfoque, Subindo, Desligada | Suave | como o texto novo entra na conversa ao vivo, no mural e nas falas do narrador ([conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação)) |
+| **Cursor ao escrever** | Ligado, Desligado | Ligado | cursor no fim da resposta enquanto o agent escreve |
 | **Barras das janelas de ferramentas** | Ligado, Desligado | Ligado | faixas com os botões das [janelas de ferramentas](../guias/app/README.md#janelas-de-ferramentas) nas bordas; os botões do cabeçalho e os atalhos valem de qualquer jeito |
 
 O tema **Anime** combina rosa e índigo com retícula de mangá no cabeçalho e sombras marcadas nos
@@ -77,10 +79,13 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | **Modelo padrão por agent** | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo que o Delegar escolhe ao selecionar o agent |
 | **Autonomia padrão** | Somente leitura, Pode editar, Total | Pode editar | com o que o Delegar e os chats novos do painel começam (o padrão do projeto vale mais); **Total** mostra o aviso de que o agent roda sem sandbox nem aprovações ([Autonomia](autonomia.md)) |
 | **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
+| **Ferramentas na conversa** | Fechadas, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam; o do trabalho atual abre sozinho |
+| **Atividade por cartão no Ao vivo** | 12, 24, 40 linhas | 24 | quantas linhas recentes cada cartão do [mural](../guias/app/ao-vivo.md#cartões) mostra; em foco, mais |
 | **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo |
 | **Narrador Spark** | Desligado, Texto, Texto e voz | Texto | mostra no mural falas do modelo local sobre eventos novos de tarefas, chats e sessões locais |
 | **Intervalo da narração** | 5, 15, 30 s | 15 s | intervalo entre lotes de eventos novos do [narrador](../guias/app/ao-vivo.md#narração) |
-| **Modelo e prompt da narração** | Provedor, endereço da API (HTTP local ou HTTPS), modelo, chave, temperatura, tokens, tempo limite, duração e limite da conversa, prompt | Spark no llama-swap, sem chave, 0,1, 380 tokens, 15 s, conversa de 10 min ou 16 000 tokens | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões ([provedor](../guias/app/ao-vivo.md#provedor-do-modelo)) |
+| **Modelo de resumo** (bloco **Diário**) | CLI (Claude Code, Codex, Oh My Pi), API compatível com OpenAI (atalhos Local e OpenCode Go) ou API da Anthropic; modelo, esforço, chave, limite da resposta, tempo limite, evidência por chamada | CLI do Claude Code, modelo padrão da CLI, 4000 tokens, 300 s, 24 000 tokens | o modelo que escreve os resumos e panoramas do [diário](../guias/app/diario.md#modelo-de-resumo), separado do narrador. Guardado no daemon |
+| **Modelo e prompt da narração** | Provedor, endereço da API (HTTP local ou HTTPS), modelo, esforço, chave, temperatura, tokens, tempo limite, duração e limite da conversa, prompt | Spark no llama-swap, sem chave, 0,1, 380 tokens, 15 s, conversa de 10 min ou 16 000 tokens | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões ([provedor](../guias/app/ao-vivo.md#provedor-do-modelo)) |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
 | **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Aberto | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |

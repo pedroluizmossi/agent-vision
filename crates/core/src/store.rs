@@ -212,6 +212,38 @@ pub fn fts_query(text: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" "))
 }
 
+/// Entradas do diário que contam como gasto (tela de Uso e tetos diários): todas menos os trechos, cujo
+/// custo já está no resumo que os junta.
+const JOURNAL_SPEND: &str = "level != 'chunk'";
+
+/// Diário (decisão 0014): falas, trechos, resumos e panoramas, com o texto no índice `journal_search`.
+fn init_journal(conn: &Connection) -> anyhow::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS journal (
+             id         TEXT PRIMARY KEY,
+             level      TEXT NOT NULL,
+             target     TEXT NOT NULL,
+             project    TEXT,
+             created_at TEXT NOT NULL,
+             data       TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS journal_target ON journal(target, level, created_at);
+         CREATE INDEX IF NOT EXISTS journal_project ON journal(project, level, created_at);
+         CREATE INDEX IF NOT EXISTS journal_level ON journal(level, created_at);
+         CREATE VIRTUAL TABLE IF NOT EXISTS journal_search USING fts5(
+             id UNINDEXED, text,
+             tokenize = 'unicode61 remove_diacritics 2'
+         );
+         CREATE TRIGGER IF NOT EXISTS journal_search_insert AFTER INSERT ON journal BEGIN
+             INSERT INTO journal_search (id, text) VALUES (NEW.id, json_extract(NEW.data, '$.text'));
+         END;
+         CREATE TRIGGER IF NOT EXISTS journal_search_delete AFTER DELETE ON journal BEGIN
+             DELETE FROM journal_search WHERE id = OLD.id;
+         END;",
+    )?;
+    Ok(())
+}
+
 /// Marcadores do trecho encontrado em [`SearchHit::snippet`]: o app destaca o que fica entre eles.
 pub const MARK_START: char = '\u{2}';
 pub const MARK_END: char = '\u{3}';
@@ -665,6 +697,7 @@ impl Store {
             )?;
         }
         init_search(&conn)?;
+        init_journal(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
@@ -933,20 +966,33 @@ impl Store {
     }
 
     /// Consumo (gasto mais equivalente em API) das tarefas criadas a partir de `since`, para os tetos diários.
+    /// Soma também o diário (resumos, panoramas e falas com custo).
     pub fn cost_since(&self, since: DateTime<Utc>) -> anyhow::Result<f64> {
         Ok(self.read().query_row(
-            "SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)",
+            &format!(
+                "SELECT (SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd'))
+                         FROM tasks WHERE julianday(created_at) >= julianday(?1))
+                      + (SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM journal
+                         WHERE {JOURNAL_SPEND} AND julianday(created_at) >= julianday(?1))"
+            ),
             [since.to_rfc3339()],
             |r| r.get(0),
         )?)
     }
 
-    /// Consumo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas).
+    /// Consumo das tarefas criadas a partir de `since` dentro da pasta `root` (ela ou subpastas), mais o
+    /// do diário do projeto dessa pasta ou de projetos abaixo dela.
     pub fn cost_since_in(&self, since: DateTime<Utc>, root: &str) -> anyhow::Result<f64> {
         let root = root.trim_end_matches('/');
         Ok(self.read().query_row(
-            "SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks WHERE julianday(created_at) >= julianday(?1)
-             AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?2) + 1) = ?2 || '/')",
+            &format!(
+                "SELECT (SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks
+                         WHERE julianday(created_at) >= julianday(?1)
+                           AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?2) + 1) = ?2 || '/'))
+                      + (SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM journal
+                         WHERE {JOURNAL_SPEND} AND julianday(created_at) >= julianday(?1)
+                           AND (project = ?2 OR substr(project, 1, length(?2) + 1) = ?2 || '/'))"
+            ),
             rusqlite::params![since.to_rfc3339(), root],
             |r| r.get(0),
         )?)
@@ -1062,7 +1108,7 @@ impl Store {
             };
             out.push(UsageRow {
                 day,
-                agent,
+                agent: Some(agent),
                 model: model.filter(|m| !m.is_empty()),
                 cwd,
                 tasks: tasks as u64,
@@ -1075,6 +1121,70 @@ impl Store {
                 estimated_usd,
                 source: crate::model::UsageSource::Task,
                 unpriced_tokens: 0,
+                provider: None,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Uso do diário por dia (no fuso pedido), provedor, modelo e projeto, das entradas criadas a partir de
+    /// `since`. Os trechos ficam de fora: o custo deles já está no resumo.
+    pub fn journal_usage(&self, since: DateTime<Utc>, tz_offset_minutes: i32) -> anyhow::Result<Vec<UsageRow>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT date(created_at, ?1) AS day,
+                    json_extract(data, '$.provider') AS provider,
+                    json_extract(data, '$.model') AS model,
+                    COALESCE(project, '') AS cwd,
+                    COUNT(*),
+                    TOTAL(json_extract(data, '$.cost_usd')),
+                    TOTAL(json_extract(data, '$.tokens_in')),
+                    TOTAL(json_extract(data, '$.tokens_out')),
+                    TOTAL(CASE WHEN json_extract(data, '$.cost_estimated') THEN json_extract(data, '$.cost_usd') END),
+                    TOTAL(CASE WHEN json_extract(data, '$.cost_usd') IS NULL
+                               THEN COALESCE(json_extract(data, '$.tokens_in'), 0) + COALESCE(json_extract(data, '$.tokens_out'), 0) END)
+             FROM journal
+             WHERE {JOURNAL_SPEND} AND julianday(created_at) >= julianday(?2)
+             GROUP BY day, provider, model, cwd
+             ORDER BY day, provider, model, cwd"
+        ))?;
+        let modifier = format!("{tz_offset_minutes:+} minutes");
+        let rows = stmt.query_map(params![modifier, since.to_rfc3339()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, f64>(5)?,
+                r.get::<_, f64>(6)?,
+                r.get::<_, f64>(7)?,
+                r.get::<_, f64>(8)?,
+                r.get::<_, f64>(9)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (day, provider, model, cwd, entries, cost_usd, tokens_in, tokens_out, estimated_usd, unpriced) = row?;
+            // `cli:<agent>`: a linha é do agent daquela CLI.
+            let agent = provider.as_deref().and_then(|p| p.strip_prefix("cli:"))
+                .and_then(|a| serde_json::from_value::<AgentKind>(serde_json::Value::String(a.into())).ok());
+            out.push(UsageRow {
+                day,
+                agent,
+                model: model.filter(|m| !m.is_empty()),
+                cwd,
+                tasks: entries as u64,
+                failed: 0,
+                cost_usd,
+                duration_s: 0.0,
+                tokens_in: tokens_in as u64,
+                tokens_out: tokens_out as u64,
+                api_equivalent_usd: 0.0,
+                estimated_usd,
+                source: crate::model::UsageSource::Journal,
+                unpriced_tokens: unpriced as u64,
+                provider,
             });
         }
         Ok(out)
@@ -1403,6 +1513,94 @@ impl Store {
 
     pub fn delete_connection(&self, name: &str) -> anyhow::Result<bool> {
         Ok(self.conn().execute("DELETE FROM connections WHERE name = ?1", [name])? > 0)
+    }
+
+    // ---- Diário (decisão 0014) ----
+
+    pub fn insert_journal(&self, entry: &crate::journal::JournalEntry) -> anyhow::Result<()> {
+        self.conn().execute(
+            "INSERT INTO journal (id, level, target, project, created_at, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                entry.id.to_string(),
+                entry.level.as_str(),
+                entry.target.key(),
+                entry.project,
+                entry.created_at.to_rfc3339(),
+                serde_json::to_string(entry)?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Entradas do diário, das mais novas para as mais antigas.
+    pub fn journal(&self, filter: &crate::journal::JournalFilter) -> anyhow::Result<Vec<crate::journal::JournalEntry>> {
+        let mut sql = String::from("SELECT j.data FROM journal j WHERE 1 = 1");
+        let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+        let mut arg = |sql: &mut String, clause: &str, value: Box<dyn rusqlite::ToSql>| {
+            args.push(value);
+            sql.push_str(&clause.replace('?', &format!("?{}", args.len())));
+        };
+        if let Some(level) = filter.level {
+            arg(&mut sql, " AND j.level = ?", Box::new(level.as_str()));
+        }
+        if let Some(target) = &filter.target {
+            arg(&mut sql, " AND j.target = ?", Box::new(target.clone()));
+        }
+        if let Some(project) = &filter.project {
+            arg(&mut sql, " AND j.project = ?", Box::new(project.clone()));
+        }
+        if let Some(since) = filter.since {
+            arg(&mut sql, " AND j.created_at >= ?", Box::new(since.to_rfc3339()));
+        }
+        if let Some(until) = filter.until {
+            arg(&mut sql, " AND j.created_at < ?", Box::new(until.to_rfc3339()));
+        }
+        if let Some(query) = filter.query.as_deref().and_then(fts_query) {
+            arg(&mut sql, " AND j.id IN (SELECT id FROM journal_search WHERE journal_search MATCH ?)", Box::new(query));
+        }
+        let limit = filter.limit.clamp(1, 1000);
+        sql.push_str(&format!(" ORDER BY j.created_at DESC, j.rowid DESC LIMIT {limit}"));
+        let conn = self.read();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter().map(|a| a.as_ref())), |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            match serde_json::from_str(&row?) {
+                Ok(entry) => out.push(entry),
+                Err(e) => tracing::warn!("entrada do diário ilegível: {e}"),
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn journal_entry(&self, id: Uuid) -> anyhow::Result<Option<crate::journal::JournalEntry>> {
+        let data: Option<String> = self
+            .read()
+            .query_row("SELECT data FROM journal WHERE id = ?1", [id.to_string()], |r| r.get(0))
+            .optional()?;
+        Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
+    }
+
+    pub fn delete_journal(&self, id: Uuid) -> anyhow::Result<bool> {
+        Ok(self.conn().execute("DELETE FROM journal WHERE id = ?1", [id.to_string()])? > 0)
+    }
+
+    /// Apaga as falas mais antigas que `before`. Resumos e panoramas ficam até o usuário apagar.
+    pub fn prune_journal_speeches(&self, before: DateTime<Utc>) -> anyhow::Result<usize> {
+        Ok(self.conn().execute(
+            "DELETE FROM journal WHERE level = 'speech' AND created_at < ?1",
+            [before.to_rfc3339()],
+        )?)
+    }
+
+    /// A maior versão de um nível numa origem (0 se não há nenhuma).
+    pub fn journal_version(&self, target: &str, level: crate::journal::JournalLevel) -> anyhow::Result<u32> {
+        let version: Option<i64> = self.read().query_row(
+            "SELECT MAX(json_extract(data, '$.version')) FROM journal WHERE target = ?1 AND level = ?2",
+            params![target, level.as_str()],
+            |r| r.get(0),
+        )?;
+        Ok(version.unwrap_or(0) as u32)
     }
 
     /// Guarda uma chamada de ferramenta e, de vez em quando, apaga as mais antigas que `keep_days`.
@@ -2580,7 +2778,7 @@ mod tests {
         let rows = store.usage(since, -180).unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].day, "2026-11-23");
-        assert_eq!(rows[0].agent, AgentKind::ClaudeCode);
+        assert_eq!(rows[0].agent, Some(AgentKind::ClaudeCode));
         assert_eq!(rows[0].model.as_deref(), Some("opus"));
         assert_eq!((rows[0].tasks, rows[0].failed), (2, 1));
         assert!((rows[0].cost_usd - 1.5).abs() < 1e-9);

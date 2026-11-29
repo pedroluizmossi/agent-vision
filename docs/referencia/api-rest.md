@@ -240,7 +240,7 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | ------ | ---- | --------- |
 | GET | `/api/projects` | Projetos cadastrados. |
 | POST | `/api/projects` | Cadastra `{path, name?}` (409 se já existe). |
-| PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?, connections?, skills?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?, max_daily_cost?}` (`max_daily_cost`: teto de gasto das tarefas do projeto nas últimas 24 h, em dólares). As instruções vão para toda tarefa nova do projeto. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele. |
+| PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?, connections?, skills?, local_summaries?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?, max_daily_cost?}` (`max_daily_cost`: teto de gasto das tarefas do projeto nas últimas 24 h, em dólares). As instruções vão para toda tarefa nova do projeto. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele. `local_summaries: true` recusa provedor externo no [diário](../guias/app/diario.md#recusar-provedor-externo). `connections`, `skills` e `local_summaries` só com o token mestre. |
 | DELETE | `/api/projects/{id}` | Remove o projeto da lista (e apaga os serviços dele). |
 | POST | `/api/projects/{id}/pause` | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila; as que rodam seguem. |
 | GET | `/api/projects/{id}/git` | Branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório). |
@@ -315,7 +315,7 @@ valor responde 400.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source}]`. `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. Com `source=sessions`, `tasks` conta sessões. |
+| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions`, `journal` ou `all`. Com `sessions`, `tasks` conta sessões; com `journal`, entradas do [diário](../guias/app/diario.md#gasto-do-diário) (sem os trechos), com `cwd` = pasta do projeto, `provider` = host da API ou `cli:<agent>` e `agent` nulo quando foi por API. |
 | GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
 | GET | `/api/stats/hours?days=&tz_offset=&source=` | Atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela. |
 | GET | `/api/stats/top-tasks?days=&tz_offset=&limit=` | As tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50. |
@@ -504,13 +504,38 @@ ou recebe `config_changed` antes da resposta.
 
 Plugin que não existe responde `404` com `code` `plugin_not_found`.
 
+## Diário
+
+Falas do narrador, resumos de tarefas e sessões e panoramas de projetos
+([Diário](../guias/app/diario.md), decisão 0014). Uma entrada é `{id, level, target, project, text, data,
+until, version, model, provider, external, cost_usd, tokens, created_at}`: `level` é `speech`, `chunk`
+(resumo parcial de um trecho), `summary` ou `overview`; `target` é `{kind: "task", task_id}`,
+`{kind: "session", agent, session_id}` ou `{kind: "project", project_id, from, to}`; `data` é o resumo
+(`{requested, done, decisions, pending, files, tests, risks}`, cada um `[{text, sources}]`) ou, no panorama,
+`{format, summarized, from_evidence}`. Tudo aqui só com o token mestre: o conteúdo pode sair da máquina e
+cada chamada custa.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/journal` | Entradas, das mais novas para as mais antigas. Filtros: `level`, `task`, `agent` com `session`, `project` (id; com `level=overview`, os panoramas dele; sem, o que é do projeto), `q` (busca FTS5), `since`, `until`, `limit` (padrão 100, até 1000). |
+| DELETE | `/api/journal/{id}` | Apaga uma entrada (uma versão de resumo ou panorama, ou uma fala). `204`. |
+| GET, PUT | `/api/journal/settings` | Modelo de resumo: `{settings, defaults, key, narrator_key, provider}` (`narrator_key`: o host da chave salva do narrador, que o resumo usa quando não tem a dele para o mesmo host). O PUT recebe `{provider, max_tokens?, timeout_secs?, budget_tokens?, effort?}` (`effort`: `reasoning_effort` na API compatível com OpenAI, `output_config.effort` na Anthropic, o esforço da tarefa na CLI); `provider` é `{kind: "cli", agent, model?}`, `{kind: "openai", base_url, model, credential?}` ou `{kind: "anthropic", model, credential}`, com `credential` como no narrador (`{from: "stored"}`, `{from: "env", var}` ou `{from: "command", command}`). `provider` na resposta é `{kind, name, model, external}`. |
+| PUT, DELETE | `/api/journal/key` | Salva `{key, base_url?}` (sem `base_url`, a chave é da API da Anthropic), presa ao host, num arquivo separado da chave do narrador; ou apaga. Sem ela, `credential: {from: "stored"}` usa a chave do narrador, se for do mesmo host. Responde só `{host}`. |
+| POST | `/api/journal/models` | Lista os modelos da API compatível com OpenAI de `{settings}` (sem salvar). |
+| POST | `/api/journal/summaries/estimate` | Estimativa de `{target, update?}`: `{provider, items, chars, chunks, calls, input_tokens, output_tokens, cost_usd, update, since, blocked}`. `blocked` diz por que não dá para rodar (projeto que recusa provedor externo, nada novo...). |
+| POST | `/api/journal/summaries` | Resume `{target, update?, language?}` (`language`: `pt-BR` ou `en`) e devolve a entrada `summary` nova. Com `update: true`, lê só o que veio depois do último resumo. `409` se já há um resumo rodando para a mesma origem; `400` com o motivo se não há o que resumir, o projeto recusa o provedor ou o modelo falhou. |
+| POST | `/api/journal/overviews/estimate` | Estimativa do panorama de `{project_id, from, to, format?, missing?}`: `{provider, sources, missing, summaries, input_tokens, output_tokens, cost_usd, blocked}`. `format`: `standup` (padrão), `changelog` ou `report`; `missing`: `evidence` (padrão, usa a evidência encurtada das origens sem resumo) ou `summarize` (resume antes, até 30). Período de até um ano. |
+| POST | `/api/journal/overviews` | Gera o panorama (Markdown em `text`) e devolve a entrada `overview` nova. |
+
+O barramento avisa `journal_changed` (`{target, level}`) quando uma origem ganha ou perde uma entrada.
+
 ## WebSocket e MCP
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed` e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `journal_changed` e `resync`. Ver [WebSocket](websocket.md). |
 | GET | `/api/live/narration` | WebSocket do narrador do mural. Só o token mestre. Ver [Narração ao vivo](websocket.md#narração-ao-vivo). |
-| GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt, context_minutes?, context_tokens?, credential?}`; `base_url` é `http://` em loopback ou `https://`, e `credential` é `{from: "stored"}` (a chave salva), `{from: "env", var}` ou `{from: "command", command}`, nunca o valor. A resposta traz `key: {host} | null`, a chave salva sem o valor. Só o token mestre. |
+| GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt, context_minutes?, context_tokens?, credential?, effort?}` (`effort` vai em `reasoning_effort`; sem ele, o llama-swap responde sem raciocinar); `base_url` é `http://` em loopback ou `https://`, e `credential` é `{from: "stored"}` (a chave salva), `{from: "env", var}` ou `{from: "command", command}`, nunca o valor. A resposta traz `key: {host} | null`, a chave salva sem o valor. Só o token mestre. |
 | PUT, DELETE | `/api/live/narration/key` | Salva `{key, base_url}` (a chave da API do narrador, presa ao host de `base_url`) ou apaga a chave salva. Responde só `{host}`. Só o token mestre. |
 | POST | `/api/live/narration/models` | Lista os modelos de chat da API de `{settings}` (sem salvar), em `{models: [{id, name?, structured_output?}]}`. Só o token mestre. |
 | POST | `/api/live/narration/test` | Testa `{settings, language?}` com uma mensagem de exemplo e retorna `{text, elapsed_ms}`. Só o token mestre. |

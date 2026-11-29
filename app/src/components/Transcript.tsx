@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from "react";
+import { memo, useRef, useState, type CSSProperties } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -6,6 +6,7 @@ import {
   AlertTriangleIcon,
   BotIcon,
   BrainIcon,
+  ChevronRightIcon,
   FileCheckIcon,
   FileTextIcon,
   LockIcon,
@@ -15,6 +16,7 @@ import {
   FilePenIcon,
   GlobeIcon,
   InfoIcon,
+  LoaderCircleIcon,
   TerminalIcon,
   WrenchIcon,
   XCircleIcon,
@@ -25,6 +27,7 @@ import type { NodeRef } from "@/api";
 import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@/lib/agent-messages";
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
+import { useUserSettings } from "@/lib/settings-context";
 import { cost, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { messageText, metadataOf, turnOf, type TechnicalLine } from "@/lib/transcript";
@@ -61,6 +64,11 @@ interface Props {
   agentLink?: AgentLink;
   /** Tarefa dona da conversa, para mostrar os anexos dos pedidos. */
   taskId?: string;
+  /**
+   * Anima o texto que chega com a conversa aberta (`lib/text-motion.ts`). O que já estava na tela ao abrir
+   * aparece parado. Padrão: ligado.
+   */
+  animateNew?: boolean;
 }
 
 type AgentLink = (name: string) => NodeRef | null;
@@ -70,8 +78,12 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, showTechnical, result, agentLink, taskId }: Props) {
+export function Transcript({ messages, running, showTechnical, result, agentLink, taskId, animateNew = true }: Props) {
   const { t } = useTranslation();
+  // As mensagens que já existiam quando a animação passou a valer (a conversa carregada): não animam.
+  const opened = useRef<ReadonlySet<string> | null>(null);
+  if (animateNew && opened.current === null) opened.current = new Set(messages.map((m) => m.id));
+  const openedIds = opened.current;
   const last = messages.findLast((m) => m.role === "assistant");
   // O resumo costuma ser a última resposta do agent: ela vira o cartão, sem repetir o texto.
   const resultPart = result && last
@@ -87,6 +99,8 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
             <AssistantMessage
               message={m}
               running={running && m.id === last?.id}
+              arrived={openedIds !== null && !openedIds.has(m.id)}
+              animateNew={openedIds !== null}
               showTechnical={showTechnical}
               agentLink={agentLink}
               result={m.id === last?.id && resultPart >= 0 ? { part: resultPart, value: result! } : null}
@@ -326,12 +340,17 @@ function SpawnActivity({ call, spawn, result, running, agentLink }: {
 const AssistantMessage = memo(function AssistantMessage({
   message,
   running,
+  arrived,
+  animateNew,
   showTechnical,
   result,
   agentLink,
 }: {
   message: UIMessage;
   running: boolean;
+  /** A mensagem chegou com a conversa aberta: todas as partes são novas. */
+  arrived: boolean;
+  animateNew: boolean;
   showTechnical: boolean;
   result: { part: number; value: TaskResult } | null;
   agentLink?: AgentLink;
@@ -345,43 +364,65 @@ const AssistantMessage = memo(function AssistantMessage({
   const turn = turnOf(message);
   const streaming = metadataOf(message)?.streaming;
   const copyText = messageText(message);
+  // Partes a partir desta posição chegaram depois de a mensagem aparecer na tela.
+  const firstNew = useRef(arrived ? 0 : message.parts.length);
+  const isNew = (index: number) => animateNew && index >= firstNew.current;
+  // A resposta sendo escrita ocupa o lugar e a key do texto que vai substituí-la, para o mesmo componente
+  // continuar: sem piscar nem animar de novo o que já apareceu.
+  const liveText = streaming && !streaming.thinking
+    ? <TextPart key={`text-${message.parts.length}`} text={streaming.text} live caret={running} busy />
+    : null;
+
+  // Cada parte vira um nó; as de trabalho (ferramentas e raciocínio) levam o que o bloco precisa contar.
+  const items: PartItem[] = message.parts.map((part, i) => {
+    // Partes não têm id próprio; texto e raciocínio só existem pela posição.
+    const key = part.type === "tool-call" ? part.id : `${part.type}-${i}`;
+    switch (part.type) {
+      case "text":
+        return {
+          key,
+          node: i === result?.part
+            ? <ResultCard key={key} result={result.value} />
+            : <TextPart key={key} text={part.content} live={isNew(i)} caret={false} busy={false} />,
+        };
+      case "thinking":
+        return {
+          key,
+          work: { name: t("transcript.thinking"), failed: false, pending: false },
+          node: (
+            <Activity key={key} icon={<BrainIcon />} title={t("transcript.thinking")} compact>
+              <Markdown text={part.content} className="text-muted-fg" />
+            </Activity>
+          ),
+        };
+      case "tool-call": {
+        const comms = agentToolCall(part.name, part.input);
+        if (comms?.kind === "send") {
+          return { key, node: <SentMessage key={key} send={comms} result={results.get(part.id)} agentLink={agentLink} /> };
+        }
+        if (comms?.kind === "spawn") {
+          return { key, node: <SpawnActivity key={key} call={part} spawn={comms} result={results.get(part.id)} running={running} agentLink={agentLink} /> };
+        }
+        const done = results.get(part.id);
+        return {
+          key,
+          work: { name: part.name, failed: done?.state === "error", pending: running && !done },
+          node: <ToolActivity key={key} call={part} result={done} running={running} />,
+        };
+      }
+      case "tool-result":
+        // A saída de uma chamada aparece dentro dela; só a saída sem chamada vira linha.
+        return calls.has(part.toolCallId)
+          ? { key, work: "skip" }
+          : { key, work: { name: t("transcript.toolResult"), failed: part.state === "error", pending: false }, node: <ToolActivity key={key} result={part} running={false} /> };
+      default:
+        return { key };
+    }
+  });
 
   return (
     <div className="group flex flex-col gap-2.5">
-      {message.parts.map((part, i) => {
-        // Partes não têm id próprio; texto e raciocínio só existem pela posição.
-        const key = part.type === "tool-call" ? part.id : `${part.type}-${i}`;
-        switch (part.type) {
-          case "text":
-            return i === result?.part
-              ? <ResultCard key={key} result={result.value} />
-              : <Markdown key={key} text={part.content} />;
-          case "thinking":
-            return (
-              <Activity key={key} icon={<BrainIcon />} title={t("transcript.thinking")}>
-                <Markdown text={part.content} className="text-muted-fg" />
-              </Activity>
-            );
-          case "tool-call": {
-            const comms = agentToolCall(part.name, part.input);
-            if (comms?.kind === "send") {
-              return <SentMessage key={key} send={comms} result={results.get(part.id)} agentLink={agentLink} />;
-            }
-            if (comms?.kind === "spawn") {
-              return <SpawnActivity key={key} call={part} spawn={comms} result={results.get(part.id)} running={running} agentLink={agentLink} />;
-            }
-            return (
-              <ToolActivity key={key} call={part} result={results.get(part.id)} running={running} />
-            );
-          }
-          case "tool-result":
-            return calls.has(part.toolCallId) ? null : (
-              <ToolActivity key={key} result={part} running={false} />
-            );
-          default:
-            return null;
-        }
-      })}
+      {[...groupWork(items, running && !liveText), liveText]}
 
       {showTechnical &&
         turn?.technical.map((line) => <TechnicalRow key={line.seq} line={line} />)}
@@ -413,20 +454,14 @@ const AssistantMessage = memo(function AssistantMessage({
         </p>
       )}
 
-      {streaming && (
-        streaming.thinking ? (
-          <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
-            <span className="flex items-center gap-2 text-sm [&_svg]:size-4">
-              <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
-              {t("transcript.thinking")}
-            </span>
-            <Markdown text={streaming.text} className="text-muted-fg" />
-          </div>
-        ) : (
-          <div aria-live="polite" aria-busy="true" className="after:bg-fg/60 after:ms-0.5 after:inline-block after:h-4 after:w-1.5 after:animate-pulse after:align-middle motion-reduce:after:animate-none">
-            <Markdown text={streaming.text} />
-          </div>
-        )
+      {streaming?.thinking && (
+        <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
+          <span className="flex items-center gap-2 text-sm [&_svg]:size-4">
+            <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
+            {t("transcript.thinking")}
+          </span>
+          <Markdown text={streaming.text} className="text-muted-fg" live />
+        </div>
       )}
 
       {(copyText || message.createdAt) && !streaming && (
@@ -439,31 +474,116 @@ const AssistantMessage = memo(function AssistantMessage({
   );
 });
 
+type WorkInfo = { name: string; failed: boolean; pending: boolean };
+/** Uma parte da mensagem já desenhada; `work` marca ferramentas e raciocínio ("skip": saída já mostrada). */
+type PartItem = { key: string; node?: React.ReactNode; work?: WorkInfo | "skip" };
+
+/**
+ * Junta as partes de trabalho seguidas (duas ou mais) num [`WorkGroup`], para o texto do agent não se perder
+ * entre as chamadas. `liveEnd`: a mensagem está rodando e o último bloco é o trabalho atual.
+ */
+function groupWork(items: PartItem[], liveEnd: boolean): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let run: (PartItem & { work: WorkInfo })[] = [];
+  const flush = (live: boolean) => {
+    if (run.length >= 2) {
+      out.push(
+        <WorkGroup key={`work-${run[0]!.key}`} calls={run.map((item) => item.work)} live={live}>
+          {run.map((item) => item.node)}
+        </WorkGroup>,
+      );
+    } else {
+      for (const item of run) out.push(item.node);
+    }
+    run = [];
+  };
+  for (const item of items) {
+    if (item.work === "skip") continue;
+    if (item.work) {
+      run.push(item as PartItem & { work: WorkInfo });
+      continue;
+    }
+    flush(false);
+    if (item.node) out.push(item.node);
+  }
+  flush(liveEnd);
+  return out;
+}
+
+/**
+ * Bloco de chamadas de ferramenta seguidas: uma linha com quantas foram, quais e quantas falharam. Fica
+ * fechado (ou aberto, pela preferência "Ferramentas na conversa"); o bloco do trabalho atual abre sozinho
+ * enquanto a tarefa roda. Abrir ou fechar à mão vale até sair da tela.
+ */
+function WorkGroup({ calls, live, children }: { calls: WorkInfo[]; live: boolean; children: React.ReactNode }) {
+  const { t } = useTranslation();
+  const { toolGroups } = useUserSettings();
+  const [manual, setManual] = useState<boolean | null>(null);
+  const open = manual ?? (live || toolGroups === "expanded");
+  const counts = new Map<string, number>();
+  for (const call of calls) counts.set(call.name, (counts.get(call.name) ?? 0) + 1);
+  const names = [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(" · ");
+  const failed = calls.filter((call) => call.failed).length;
+  const pending = calls.some((call) => call.pending);
+  return (
+    <Collapsible open={open} onOpenChange={(next) => setManual(next)}>
+      <CollapsibleTrigger
+        className="text-muted-fg hover:text-fg flex h-auto min-h-6 max-w-full min-w-0 items-center gap-2 rounded-md border-0 bg-transparent px-0 py-0.5 text-left text-xs [&_svg]:size-3.5 [&_svg]:shrink-0"
+      >
+        <ChevronRightIcon aria-hidden className={cx("transition-transform", open && "rotate-90")} />
+        <WrenchIcon aria-hidden />
+        <span className="text-fg/80 shrink-0 font-medium">{t("transcript.workGroup", { count: calls.length })}</span>
+        <span className="min-w-0 truncate font-mono">{names}</span>
+        {failed > 0 && <span className="text-failed shrink-0">{t("transcript.workGroupFailed", { count: failed })}</span>}
+        {pending && <LoaderCircleIcon aria-hidden className="text-running shrink-0 animate-spin motion-reduce:animate-none" />}
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="border-line mt-1 ml-1.5 flex flex-col gap-0.5 border-l pl-3">
+        {children}
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+/** Um texto do agent; o mesmo componente serve à resposta ao vivo e ao texto gravado que a substitui. */
+function TextPart({ text, live, caret, busy }: { text: string; live: boolean; caret: boolean; busy: boolean }) {
+  return (
+    <div aria-live={busy ? "polite" : undefined} aria-busy={busy || undefined}>
+      <Markdown text={text} live={live} caret={caret} />
+    </div>
+  );
+}
+
 function Activity({
   icon,
   title,
   detail,
   tone,
+  compact = false,
   children,
 }: {
   icon: React.ReactNode;
   title: string;
   detail?: string;
   tone?: "running" | "error";
+  /** Linha baixa e miúda: chamadas e raciocínio não competem com o texto do agent. */
+  compact?: boolean;
   children: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   return (
     <Collapsible>
       <CollapsibleTrigger
         className={cx(
-          "flex h-auto max-w-full min-w-0 items-center gap-2 rounded-md border-0 bg-transparent px-0 py-0.5 text-left text-sm [&_svg]:size-4 [&_svg]:shrink-0",
-          tone === "error" ? "text-failed" : "text-muted-fg hover:text-fg",
+          "text-muted-fg hover:text-fg flex h-auto max-w-full min-w-0 items-center gap-2 rounded-md border-0 bg-transparent px-0 text-left [&_svg]:shrink-0",
+          compact ? "min-h-6 py-0 text-xs [&_svg]:size-3.5" : "py-0.5 text-sm [&_svg]:size-4",
           tone === "running" && "animate-pulse motion-reduce:animate-none",
         )}
       >
-        {icon}
-        <span className="text-fg font-medium">{title}</span>
+        {/* Erro discreto: o ícone e uma marca em vermelho; a saída do erro fica a um clique. */}
+        <span className={cx("flex", tone === "error" && "text-failed")}>{icon}</span>
+        <span className={cx("shrink-0", compact ? "text-fg/80" : "text-fg font-medium")}>{title}</span>
         {detail && <span className="min-w-0 truncate font-mono text-xs"> {detail}</span>}
+        {tone === "error" && <span className="text-failed shrink-0 text-xs">{t("transcript.callFailed")}</span>}
       </CollapsibleTrigger>
       <CollapsiblePanel className="border-line mt-2 ml-2 flex flex-col gap-2 border-l pl-4">
         {children}
@@ -495,6 +615,7 @@ function ToolActivity({
       title={name ?? t("transcript.toolResult")}
       detail={summary}
       tone={failed ? "error" : running && call && !result ? "running" : undefined}
+      compact
     >
       {call && call.input != null && (
         <CodeBlock

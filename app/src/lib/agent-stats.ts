@@ -62,7 +62,8 @@ export function agentStats(rows: UsageRow[], limit = TOP_MODELS, mode: CostDispl
     into.duration += row.duration_s;
   };
   for (const row of rows) {
-    if (row.tasks <= 0) continue;
+    // Linha do diário feita por API: não é de nenhum agent.
+    if (row.tasks <= 0 || !row.agent) continue;
     let agent = agents.get(row.agent);
     if (!agent) agents.set(row.agent, (agent = { tasks: 0, failed: 0, cost: 0, duration: 0 }));
     add(agent, row);

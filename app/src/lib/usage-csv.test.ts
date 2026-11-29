@@ -54,9 +54,18 @@ test("por dia soma dia × grupo dentro do período e traduz grupos especiais", (
 test("detalhado traz as linhas cruas com o projeto ao lado da pasta", () => {
   const csv = detailedCsv([row("2026-11-24", "/p/app/src", 1.25, { tokens_in: 900, tokens_out: 40 }), row("2026-11-24", "/tmp/x", 0, { model: null })], projects, "comma");
   expect(csv.split("\r\n")).toEqual([
-    `${CSV_BOM}day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s,tokens_in,tokens_out`,
-    "2026-11-24,claude_code,opus,app,/p/app/src,1,0,1.25,1800,900,40",
-    "2026-11-24,claude_code,,,/tmp/x,1,0,0,1800,0,0",
+    `${CSV_BOM}day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s,tokens_in,tokens_out,source,provider`,
+    "2026-11-24,claude_code,opus,app,/p/app/src,1,0,1.25,1800,900,40,task,",
+    "2026-11-24,claude_code,,,/tmp/x,1,0,0,1800,0,0,task,",
+    "",
+  ]);
+});
+
+test("detalhado traz a linha do diário com o provedor no lugar do agent", () => {
+  const journal = row("2026-11-24", "/p/app", 0.02, { agent: null, model: "beam-free", source: "journal", provider: "opencode.ai" });
+  expect(detailedCsv([journal], projects, "comma").split("\r\n")).toEqual([
+    `${CSV_BOM}day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s,tokens_in,tokens_out,source,provider`,
+    "2026-11-24,,beam-free,app,/p/app,1,0,0.02,1800,0,0,journal,opencode.ai",
     "",
   ]);
 });

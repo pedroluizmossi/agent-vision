@@ -23,6 +23,7 @@ import { ProjectTools } from "./ProjectTools";
 import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectCommits } from "./ProjectCommits";
+import { ProjectOverview } from "./ProjectOverview";
 import { ProjectHealth } from "./ProjectHealth";
 import { ProjectCodeIndex } from "./ProjectCodeIndex";
 import { RepoStatusSummary } from "./RepoStatusSummary";
@@ -128,6 +129,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <ProjectDefaultsForm project={project} />
 
       <ProjectCommits projectId={projectId} />
+
+      <ProjectOverview project={project} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <TaskList title={t("projectView.activeTasks")} empty={t("projectView.noActive")} tasks={active} now={now} />

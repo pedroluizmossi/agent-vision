@@ -3,6 +3,7 @@
 @import "@ui-sdk/core/web.css" layer(components);
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
+@import "streamdown/styles.css";
 
 @source "../node_modules/streamdown/dist/*.js";
 
@@ -557,6 +558,20 @@
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Texto novo no mural e nas falas do narrador (`lib/text-motion.ts`); a conversa usa a animação do Streamdown. */
+@keyframes av-text-fade {
+  from { opacity: 0; }
+}
+@keyframes av-text-blur {
+  from { opacity: 0; filter: blur(4px); }
+}
+@keyframes av-text-slide {
+  from { opacity: 0; transform: translateY(4px); }
+}
+:root[data-av-text-motion="fade"] .av-text-enter { animation: av-text-fade 220ms ease-out both; }
+:root[data-av-text-motion="blur"] .av-text-enter { animation: av-text-blur 260ms ease-out both; }
+:root[data-av-text-motion="slide"] .av-text-enter { animation: av-text-slide 220ms ease-out both; }
 
 @media (prefers-reduced-motion: reduce) {
   :root[data-av-motion="system"] *,

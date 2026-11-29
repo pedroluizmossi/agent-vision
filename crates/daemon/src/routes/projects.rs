@@ -44,6 +44,9 @@ struct ProjectUpdate {
     /// Conexões e skills que o projeto entrega às tarefas e ao terminal (decisão 0013).
     connections: Option<Vec<String>>,
     skills: Option<Vec<String>>,
+    /// Recusa provedor externo no diário (decisão 0014). Só o token mestre muda: afrouxar deixa o
+    /// conteúdo do projeto sair da máquina.
+    local_summaries: Option<bool>,
 }
 
 async fn update_project(
@@ -54,10 +57,13 @@ async fn update_project(
 ) -> Response {
     let caller = caller.map_or(Caller::Master, |Extension(c)| c);
     let tools = body.connections.is_some() || body.skills.is_some();
-    if let Some(denied) = super::tools_need_master(&caller, tools) {
+    if let Some(denied) = super::tools_need_master(&caller, tools || body.local_summaries.is_some()) {
         return denied;
     }
-    let updated = s.manager.update_project(id, body.name, body.instructions, body.defaults);
+    let mut updated = s.manager.update_project(id, body.name, body.instructions, body.defaults);
+    if let (Ok(_), Some(local)) = (&updated, body.local_summaries) {
+        updated = s.manager.set_project_local_summaries(id, local);
+    }
     match updated {
         Ok(_) if tools => respond(s.manager.set_project_tools(id, body.connections, body.skills)),
         other => respond(other),

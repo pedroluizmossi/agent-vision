@@ -45,16 +45,16 @@ export function RepoStatusSummary({ repo: { project, git, github } }: { repo: Pr
   const visibleMetrics = github.error ? metrics.filter(({ value }) => value > 0) : metrics;
   const showCi = !github.error || github.ci !== "none";
   const hasRepoData = Boolean(github.default_branch || github.pushed_at || showCi || visibleMetrics.length);
-  const ciClass = cx("inline-flex shrink-0 items-center gap-1.5 rounded-pill px-2 py-0.5 font-medium", CI_COLOR[github.ci]);
+  const ciClass = cx("inline-flex shrink-0 items-center gap-1.5 rounded-pill px-2 py-0.5 text-xs font-medium", CI_COLOR[github.ci]);
   const ciLabel = t(`home.repoStatus.ci.${github.ci}`);
-  const ciContent = <><span aria-hidden className="size-1.5 shrink-0 rounded-pill bg-current" />{ciLabel}</>;
+  const ciContent = <><span aria-hidden className="size-2 shrink-0 rounded-pill bg-current" />{ciLabel}</>;
   const ciUrl = externalHttpsUrl(github.ci_url);
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {github.error && <GithubStatusError error={github.error} partial={hasRepoData} />}
       {(showCi || visibleMetrics.length > 0) && (
-        <div className="text-muted-fg flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <div className="text-muted-fg flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
           {showCi && (ciUrl ? <RepoLink url={ciUrl} label={ciLabel} className={ciClass}>{ciContent}</RepoLink>
             : <span className={ciClass}>{ciContent}</span>)}
           {visibleMetrics.map(({ key, value, Icon, page, query }) => {
@@ -65,8 +65,8 @@ export function RepoStatusSummary({ repo: { project, git, github } }: { repo: Pr
               url.search = new URLSearchParams({ q: query }).toString();
               url.hash = "";
             }
-            const style = cx("inline-flex items-center gap-0.5 tabular-nums", key === "failing" && value > 0 && "text-failed");
-            const metric = <><Icon aria-hidden className="size-3.5" /><span aria-hidden>{count(value)}</span></>;
+            const style = cx("inline-flex items-center gap-1 tabular-nums", key === "failing" && value > 0 && "text-failed");
+            const metric = <><Icon aria-hidden className="size-4" /><span aria-hidden>{count(value)}</span></>;
             return url ? (
               <RepoLink key={key} url={url} label={label} className={style}>{metric}</RepoLink>
             ) : (
@@ -75,7 +75,7 @@ export function RepoStatusSummary({ repo: { project, git, github } }: { repo: Pr
           })}
         </div>
       )}
-      {git && <LocalGitSummary project={project} git={git} />}
+      {git && <LocalGitSummary project={project} git={git} large />}
     </div>
   );
 }

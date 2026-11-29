@@ -50,6 +50,34 @@ pub struct Session {
     parent: Option<String>,
 }
 
+impl Session {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn agent(&self) -> Agent {
+        self.agent
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    pub fn cwd(&self) -> Option<&str> {
+        self.cwd.as_deref()
+    }
+
+    /// Última mudança no arquivo da sessão.
+    pub fn updated_at(&self) -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp_millis(self.updated_at_ms as i64).unwrap_or_default()
+    }
+
+    /// A sessão é de uma tarefa do av (a evidência dela já está na tarefa).
+    pub fn task_id(&self) -> Option<&str> {
+        self.task_id.as_deref()
+    }
+}
+
 #[derive(Default, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct SessionList {
@@ -60,6 +88,12 @@ pub struct SessionList {
     children: Vec<Session>,
 }
 
+impl SessionList {
+    pub fn sessions(&self) -> &[Session] {
+        &self.sessions
+    }
+}
+
 type SessionPaths = HashMap<(Agent, String), PathBuf>;
 
 #[derive(Serialize, ts_rs::TS)]
@@ -68,6 +102,17 @@ pub struct ConversationEvent {
     ts: Option<String>,
     #[serde(flatten)]
     kind: ConversationKind,
+}
+
+impl ConversationEvent {
+    pub fn kind(&self) -> &ConversationKind {
+        &self.kind
+    }
+
+    /// Horário do evento, quando a CLI grava.
+    pub fn at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.ts.as_deref()?.parse().ok()
+    }
 }
 
 #[derive(Clone, Serialize, ts_rs::TS)]
@@ -452,11 +497,11 @@ pub fn indexed_conversation(path: &Path, agent: Agent, id: &str) -> io::Result<V
 }
 
 /// Quantas linhas recentes cada sessão ativa leva ([`recent_lines`]).
-pub const ACTIVE_LINES: usize = 5;
+pub const ACTIVE_LINES: usize = 40;
 /// Quanto do fim do arquivo é lido para achar as linhas recentes.
-const ACTIVE_TAIL_BYTES: u64 = 64 * 1024;
+const ACTIVE_TAIL_BYTES: u64 = 256 * 1024;
 /// Tamanho máximo do texto de cada linha recente, em caracteres.
-const ACTIVE_TEXT_CHARS: usize = 200;
+const ACTIVE_TEXT_CHARS: usize = 400;
 
 /// Últimas [`ACTIVE_LINES`] linhas da conversa (mensagens, ferramentas e erros), lidas só do fim do
 /// arquivo (a primeira linha, cortada no meio, é descartada). Sessão fora dos projetos cadastrados ou
@@ -1343,9 +1388,9 @@ mod tests {
         let projects = vec!["/projeto".to_owned()];
         let kinds = |lines: &[crate::session_stats::ActiveLine]| lines.iter().map(|l| (l.kind, l.text.clone())).collect::<Vec<_>>();
 
-        // Claude: um começo enorme (fora dos 64 KiB lidos), avisos internos e ferramenta com erro.
+        // Claude: um começo enorme (fora do fim lido, ACTIVE_TAIL_BYTES), avisos internos e ferramenta com erro.
         let filler = r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T09:00:00Z","message":{"role":"user","content":"antigo"}}"#;
-        let mut claude = std::iter::repeat_n(filler, 1000).collect::<Vec<_>>().join("\n");
+        let mut claude = std::iter::repeat_n(filler, 4000).collect::<Vec<_>>().join("\n");
         claude.push('\n');
         claude.push_str(&[
             r#"{"type":"user","sessionId":"c1","timestamp":"2026-11-25T10:00:00Z","message":{"role":"user","content":"Corrija o\nteste   do mural"}}"#,
@@ -1359,8 +1404,11 @@ mod tests {
         let path = root.join("c1.jsonl");
         fs::write(&path, &claude).unwrap();
         assert!(claude.len() as u64 > ACTIVE_TAIL_BYTES);
-        let lines = recent_lines(&path, Agent::ClaudeCode, "c1", Some("/projeto/sub"), &projects);
-        assert_eq!(kinds(&lines), [
+        let all = recent_lines(&path, Agent::ClaudeCode, "c1", Some("/projeto/sub"), &projects);
+        // Até ACTIVE_LINES linhas, as mais novas por último.
+        assert_eq!(all.len(), ACTIVE_LINES);
+        let lines = &all[ACTIVE_LINES - 5..];
+        assert_eq!(kinds(lines), [
             (Kind::User, "Corrija o teste do mural".to_owned()),
             (Kind::Agent, "Vou rodar os testes.".to_owned()),
             (Kind::Tool, "Bash cargo test -p av-core".to_owned()),
@@ -1376,7 +1424,7 @@ mod tests {
         assert_eq!(first_timestamp(&path, Some("/outro"), &projects), None);
 
         // Codex: `shell` com argv, `exec_command`, `apply_patch` (texto) e mensagem de outro agent.
-        let long = "x".repeat(400);
+        let long = "x".repeat(ACTIVE_TEXT_CHARS + 200);
         let codex = [
             r#"{"timestamp":"2026-11-25T11:00:00Z","type":"session_meta","payload":{"id":"x1","cwd":"/projeto"}}"#,
             r#"{"timestamp":"2026-11-25T11:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>cwd</environment_context>"},{"type":"input_text","text":"Ajuste o README"}]}}"#,
@@ -1391,16 +1439,18 @@ mod tests {
         let path = root.join("x1.jsonl");
         fs::write(&path, &codex).unwrap();
         let lines = recent_lines(&path, Agent::Codex, "x1", Some("/projeto"), &projects);
-        assert_eq!(kinds(&lines[..4]), [
+        assert_eq!(kinds(&lines[..5]), [
+            (Kind::User, "Ajuste o README".to_owned()),
             (Kind::Tool, "shell rg -n mural README.md".to_owned()),
             (Kind::Tool, "apply_patch *** Begin Patch *** Update File: README.md @@ -a +b *** End Patch".to_owned()),
             (Kind::Tool, "exec_command cargo fmt".to_owned()),
             (Kind::User, "/root/eco: PRONTO".to_owned()),
         ]);
-        assert_eq!(lines[4].kind, Kind::Agent);
-        assert_eq!(lines[4].text.chars().count(), ACTIVE_TEXT_CHARS);
-        assert!(lines[4].text.ends_with('…'));
-        assert_eq!(lines.len(), ACTIVE_LINES);
+        assert_eq!(lines[5].kind, Kind::Agent);
+        assert_eq!(lines[5].text.chars().count(), ACTIVE_TEXT_CHARS);
+        assert!(lines[5].text.ends_with('…'));
+        // Sessão curta: vem tudo.
+        assert_eq!(lines.len(), 6);
         fs::remove_dir_all(root).unwrap();
     }
 

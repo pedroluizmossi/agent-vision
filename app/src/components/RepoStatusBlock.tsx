@@ -3,14 +3,18 @@ import { Button } from "@ui-sdk/react/button";
 import { RefreshCwIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { needsAttention, useGithubStatus } from "@/lib/github-status";
-import { useUserSettings } from "@/lib/settings-context";
+import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { GithubStatusError, RepoStatusSummary } from "./RepoStatusSummary";
 
 export function RepoStatusBlock() {
   const { t } = useTranslation();
   const { repoStatusOnlyAttention } = useUserSettings();
+  const update = useUpdateUserSettings();
   const { data, error, isPending, isFetching, refresh } = useGithubStatus();
   const repos = data?.filter((repo) => !repoStatusOnlyAttention || repo.github.error || needsAttention(repo)) ?? [];
+  // Os que o filtro "só o que pede atenção" escondeu: o bloco diz quantos, para não parecer que sumiram.
+  const hidden = (data?.length ?? 0) - repos.length;
+  const calm = data?.filter((repo) => !repo.github.error && !needsAttention(repo)).length ?? 0;
   const title = t("home.repoStatus");
   const refreshLabel = t("home.repoStatus.refresh");
 
@@ -46,6 +50,17 @@ export function RepoStatusBlock() {
             </li>
           ))}
         </ul>
+      )}
+      {!error && (hidden > 0 || (!repoStatusOnlyAttention && calm > 0)) && (
+        <div className="text-muted-fg mt-1.5 flex flex-wrap items-center justify-between gap-x-2 text-xs">
+          <span>{hidden > 0 ? t("home.repoStatus.hidden", { count: hidden }) : null}</span>
+          <Button
+            onClick={() => update({ repoStatusOnlyAttention: hidden === 0 })}
+            className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0.5 text-xs shadow-none"
+          >
+            {t(hidden > 0 ? "home.repoStatus.showAll" : "home.repoStatus.onlyAttention")}
+          </Button>
+        </div>
       )}
     </section>
   );

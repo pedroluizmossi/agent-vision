@@ -139,9 +139,11 @@ export function summarizeHealth(
       usage.current.tasks += row.tasks;
       usage.current.cost += rowCost(row, mode);
       costByDay.set(row.day, (costByDay.get(row.day) ?? 0) + rowCost(row, mode));
-      const entry = group(row.agent, row.model ?? null);
-      entry.tasks += row.tasks;
-      entry.cost += rowCost(row, mode);
+      if (row.agent) {
+        const entry = group(row.agent, row.model ?? null);
+        entry.tasks += row.tasks;
+        entry.cost += rowCost(row, mode);
+      }
     } else if (previousDays.has(row.day)) {
       usage.previous.tasks += row.tasks;
       usage.previous.cost += rowCost(row, mode);

@@ -112,14 +112,16 @@ O **Delegar tarefa** mostra, abaixo do formulário, o custo e a duração típic
 | Teto | Onde se define | Vale para | O que faz |
 | ---- | -------------- | --------- | --------- |
 | Da tarefa | **Teto de custo (US$)** do preset | cada tarefa do preset, somando os turnos | O Claude Code (`--max-budget-usd`) e o Oh My Pi (`--max-cost`) recebem o que ainda resta; o Codex não tem opção equivalente. Atingido o teto, a tarefa não aceita mensagens novas. |
-| Diário global | `AV_MAX_DAILY_COST` | envios do usuário | Recusa novos envios quando as tarefas criadas nas últimas 24 h já consumiram o valor. |
-| Diário do projeto | **Teto de gasto diário (US$)** do projeto | envios do usuário dentro da pasta do projeto | O mesmo, contando só as tarefas do projeto (o mais específico que contém a pasta). |
+| Diário global | `AV_MAX_DAILY_COST` | envios do usuário | Recusa novos envios quando as tarefas criadas nas últimas 24 h, mais o [diário](../guias/app/diario.md#gasto-do-diário), já consumiram o valor. |
+| Diário do projeto | **Teto de gasto diário (US$)** do projeto | envios do usuário dentro da pasta do projeto | O mesmo, contando só as tarefas do projeto (o mais específico que contém a pasta) e o diário dele. |
 | Da árvore | `AV_MAX_TREE_COST` | delegação entre agents | Um agent não delega mais quando a árvore (a tarefa do usuário e todas as subtarefas) já consumiu o valor. |
 
 ### Teto diário
 
 O teto diário olha uma janela móvel de 24 horas (não o dia do calendário), pela data de criação das
-tarefas, e soma o consumo delas. É conferido no envio, só para tarefas do usuário (sem pai): subtarefas
+tarefas, e soma o consumo delas mais o gasto do diário no mesmo período (falas, resumos e panoramas,
+sem contar os trechos, que já estão no resumo). O diário não é recusado pelo teto: o resumo só roda por
+pedido, depois da estimativa. É conferido no envio, só para tarefas do usuário (sem pai): subtarefas
 seguem o teto da árvore. A mensagem de recusa diz o teto e quanto já foi consumido. O valor global
 aparece em **Sistema** e numa barra na tela **Uso**; o do projeto vai junto na exportação de
 configuração.

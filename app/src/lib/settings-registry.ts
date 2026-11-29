@@ -15,7 +15,8 @@ import {
   FONT_SIZES,
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
-  MOTIONS,
+  LIVE_CARD_LINES,
+  MOTIONS, TEXT_ANIMATIONS, TOOL_GROUPS,
   NARRATION_INTERVALS,
   NARRATION_MODES,
   NOTIFY_CHANNELS,
@@ -149,6 +150,13 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("reduceMotion", MOTIONS, (v, t) => t(v === "system" ? "settings.followSystem" : v === "always" ? "settings.always" : "settings.never"), {
     section: "appearance", block: "text", label: "settings.reduceMotion",
   }),
+  choice("textAnimation", TEXT_ANIMATIONS, (v, t) => t(`settings.textAnimation.${v}`), {
+    section: "appearance", block: "text", label: "settings.textAnimation", description: "settings.textAnimationDescription",
+  }),
+  onOff("textCaret", {
+    section: "appearance", block: "text", label: "settings.textCaret", description: "settings.textCaretDescription",
+    disabledWhen: (s) => s.reduceMotion === "always",
+  }),
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
   choice("codeFontSize", CODE_FONT_SIZES, (v) => v, {
     section: "appearance", block: "terminal", label: "settings.codeFontSize", description: "settings.pixels",
@@ -220,6 +228,9 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("stallMinutes", STALL_MINUTES, (v, t) => (v === "0" ? t("settings.stallOff") : minutes(v, t)), {
     section: "tasks", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
   }, "select"),
+  choice("liveCardLines", LIVE_CARD_LINES, (v, t) => t("settings.liveCardLinesValue", { count: Number(v) }), {
+    section: "tasks", block: "monitoring", label: "settings.liveCardLines", description: "settings.liveCardLinesDescription",
+  }),
   choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
     section: "tasks", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
   }, "select"),
@@ -230,9 +241,13 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "tasks", block: "monitoring", label: "live.narrator.interval", disabledWhen: (s) => s.liveNarrationMode === "off",
   }),
   { id: "liveNarration", kind: "panel", section: "tasks", block: "monitoring", label: "live.narrator.config.title", description: "live.narrator.config.description" },
+  { id: "journalSummary", kind: "panel", section: "tasks", block: "journal", label: "journal.config.title", description: "journal.config.description" },
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "tasks", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
   }, "select"),
+  choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
+    section: "tasks", block: "editor", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
+  }),
   {
     id: "openFiles", kind: "choice", keys: ["openFiles"], section: "tasks", block: "editor",
     label: "settings.openFiles", description: "settings.openFilesDescription",

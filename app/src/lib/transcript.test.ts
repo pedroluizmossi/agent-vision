@@ -143,6 +143,13 @@ describe("withPartial", () => {
     expect(withPartial(messages, null)).toBe(messages);
     const fresh = withPartial(messages.slice(0, 1), partial);
     expect(fresh.map((m) => m.role)).toEqual(["user", "assistant"]);
+    // O id é o da resposta quando o primeiro evento dela for gravado: a mensagem continua a mesma na tela.
+    seq = 0;
+    const asked = eventsToMessages(task, [ev({ type: "user_message", text: "oi" })]);
+    const writing = withPartial(asked, { task_id: "t1", seq: 1, thinking: false, text: "e m" });
+    seq = 0;
+    const answered = eventsToMessages(task, [ev({ type: "user_message", text: "oi" }), ev({ type: "message", text: "e mais" })]);
+    expect(writing[1]!.id).toBe(answered[1]!.id);
   });
 });
 

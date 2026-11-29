@@ -67,6 +67,9 @@ test("a tela da sessão mostra a mensagem nova quando o daemon avisa que a sess�
   await act(async () => FakeSocket.last!.emit({ kind: "sessions_changed", data: [{ agent: "codex", id: "s1" }] }));
   // Enquanto relê, a conversa anterior continua na tela (sem voltar para "carregando").
   expect(screen.getByText("Primeira resposta.")).toBeTruthy();
-  expect(await screen.findByText("Segunda resposta, ao vivo.")).toBeTruthy();
+  // A mensagem que chegou com a tela aberta entra animada (cada palavra num span); a que já estava, não.
+  const fresh = await screen.findByText((_, el) => el?.tagName === "P" && el.textContent === "Segunda resposta, ao vivo.");
+  expect(fresh.querySelector("[data-sd-animate]")).toBeTruthy();
+  expect(screen.getByText("Primeira resposta.").querySelector("[data-sd-animate]")).toBeNull();
   expect(conversation).toHaveBeenLastCalledWith("codex", "s1");
 });
