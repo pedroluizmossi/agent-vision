@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { TaskEvent } from "@/api";
-import { activityItems, lineKeys, liveLines } from "@/lib/live";
+import { activityItems, byStart, lineKeys, liveLines } from "@/lib/live";
 
 const ev = (seq: number, e: object) => ({ task_id: "t", seq, ts: "2026-11-24T00:00:00Z", ...e }) as TaskEvent;
 
@@ -52,5 +52,25 @@ describe("activityItems", () => {
     expect(tools.key).toBe("tools:s2");
     const lone = items[3]!;
     expect(lone.kind === "tools" && lone.tools[0]!.detail).toBe("");
+  });
+});
+
+describe("byStart", () => {
+  const item = (id: string, started_at: string | null) => ({ id, started_at });
+
+  test("ordena por início, sem início no fim e empate pelo id", () => {
+    const list = [
+      item("c", null),
+      item("b", "2026-11-28T10:05:00Z"),
+      item("a", "2026-11-28T10:05:00Z"),
+      item("d", "2026-11-28T09:00:00Z"),
+    ];
+    expect([...list].sort(byStart).map((i) => i.id)).toEqual(["d", "a", "b", "c"]);
+  });
+
+  test("a ordem não depende da atividade recente", () => {
+    const quiet = { ...item("x", "2026-11-28T09:00:00Z"), last_event_at: "2026-11-28T09:01:00Z" };
+    const busy = { ...item("y", "2026-11-28T10:00:00Z"), last_event_at: "2026-11-28T11:00:00Z" };
+    expect([busy, quiet].sort(byStart).map((i) => i.id)).toEqual(["x", "y"]);
   });
 });

@@ -3,6 +3,10 @@
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, o que está rodando agora:
 tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebSocket.
 
+Os cartões não trocam de lugar com a atividade: tarefas vêm da mais nova para a mais antiga, e sessões,
+serviços e os subagentes dentro de uma sessão, na ordem em que começaram. Um cartão novo entra sem
+mexer nos outros; quem está ativo agora se vê pelo ponto de atividade e pela hora no rodapé.
+
 ## Narração
 
 O narrador usa um modelo pequeno (por padrão o Spark do llama-swap) para destacar novidades de tarefas, chats e sessões

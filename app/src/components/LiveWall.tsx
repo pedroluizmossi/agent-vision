@@ -7,7 +7,7 @@ import { AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, Chevro
 import { AGENT_LABEL, isTerminal, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
-import { activityItems, liveLines, minutesSince, type LiveLine } from "@/lib/live";
+import { activityItems, byStart, liveLines, minutesSince, type LiveLine } from "@/lib/live";
 import { logPatterns } from "@/lib/log-format";
 import { useServiceTail, type TailEntry } from "@/lib/service-live";
 import {
@@ -80,8 +80,9 @@ export function LiveWall() {
   const tasks = useTasks().data ?? [];
   const minutes = Number(useUserSettings().liveSessionMinutes);
   const sessionsQuery = useActiveSessions(minutes);
-  // A sessão de uma tarefa do av já está no mural como a própria tarefa.
-  const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id);
+  // A sessão de uma tarefa do av já está no mural como a própria tarefa. O daemon manda da mais ativa para
+  // a menos; aqui a ordem é a do início, para o cartão não trocar de lugar a cada linha de log.
+  const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id).sort(byStart);
   // As subtarefas aparecem na faixa da tarefa mãe; ligado, ganham também um cartão próprio.
   const [subtaskCards, setSubtaskCards] = usePersistentState("av.live.subtaskCards", false);
   const running = tasks.filter((task) => !isTerminal(task.status));
@@ -616,7 +617,8 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
   const lines = focused ? recent : recent.slice(-Number(liveCardLines));
   const started = session.started_at ? Date.parse(session.started_at) : NaN;
   const list = useStickToEnd<HTMLOListElement>(`${lines.length}:${focused}`);
-  const children = (session.children ?? []).map((child) => {
+  // Subagentes também na ordem do início, e não da última atividade.
+  const children = [...(session.children ?? [])].sort(byStart).map((child) => {
     const childIdle = minutesSince(child.last_event_at, now);
     return {
       key: child.id,
