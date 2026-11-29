@@ -65,9 +65,13 @@ trocado no próprio menu.
 
 Período, agrupamento, métrica e separador ficam no navegador (`av.usage`).
 
+Para tarefas e sessões locais, **Exportar histórico de uso** baixa as observações persistentes do
+período. **Limpar histórico de uso** pede confirmação da origem e do período e apaga só as métricas,
+sem apagar as tarefas, as conversas ou o diário.
+
 ## Como o custo é calculado
 
-Os números da tela somam o custo gravado em cada tarefa e o calculado na hora para as sessões locais,
-pela mesma regra; o que aparece com `~` foi estimado pelos tokens e o **Equivalente em API** (planos
-por assinatura) não conta como gasto. A regra, de onde vêm os preços e os tetos de gasto estão em
+O histórico no SQLite preserva o uso já coletado mesmo depois de apagar a tarefa ou o arquivo da CLI.
+O valor estimado (`~`) é guardado com a tarifa usada. **Equivalente em API** não é dinheiro gasto, e
+ausência de preço não é gasto zero. A regra, de onde vêm os preços e os tetos de gasto estão em
 [Custos e limites](../../conceitos/custos-e-limites.md).

@@ -78,7 +78,25 @@ impl Manager {
     /// Uso dos últimos `days` dias (contando hoje) no fuso do cliente.
     pub fn usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
         let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
-        Ok(self.inner.store.usage(usage_since(days, tz), tz)?)
+        self.durable_usage(&crate::store::HistoryFilter {
+            source: crate::store::HistorySource::Tasks, from: Some(usage_since(days, tz)), tz_offset: Some(tz), ..Default::default()
+        })
+    }
+
+    pub fn durable_usage(&self, filter: &crate::store::HistoryFilter) -> Result<Vec<UsageRow>> {
+        Ok(self.inner.store.durable_usage(filter)?)
+    }
+
+    pub fn usage_history(&self, filter: &crate::store::HistoryFilter) -> Result<crate::store::UsageHistory> {
+        Ok(self.inner.store.usage_history(filter)?)
+    }
+
+    pub fn usage_export(&self, filter: &crate::store::HistoryFilter, sep: char) -> Result<String> {
+        Ok(self.inner.store.usage_export(filter, sep)?)
+    }
+
+    pub fn purge_usage(&self, purge: &crate::store::UsagePurge) -> Result<crate::store::UsagePurged> {
+        Ok(self.inner.store.purge_usage(purge)?)
     }
 
     /// Gasto do diário (resumos, panoramas e falas) dos últimos `days` dias no fuso do cliente.

@@ -1162,6 +1162,10 @@ pub struct UsageRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub provider: Option<String>,
+    /// Projeto atribuído ao medir o uso. Ausente em fontes que não capturam atribuição histórica.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project: Option<crate::store::UsageProject>,
 }
 
 /// Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora

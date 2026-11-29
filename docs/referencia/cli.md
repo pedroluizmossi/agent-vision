@@ -216,8 +216,9 @@ av usage [opções]
 |---|---|---|
 | `-d, --days <DAYS>` | `30` | Quantos dias, contando hoje. |
 | `--by <BY>` | `project` | Como agrupar as linhas. Valores: `project`, `agent`, `model`. |
-| `--csv` | - | Imprime as linhas detalhadas (dia, agent, modelo, projeto, pasta) em CSV, para planilhas. |
+| `--csv` | - | Exporta observações e tentativas do histórico em CSV, para planilhas. |
 | `--sep <SEP>` | `,` | Separador do CSV: `,` (decimal com ponto) ou `;` (decimal com vírgula, Excel em pt-BR). |
+| `--source <SOURCE>` | `tasks` | Origem do uso (o CSV cobre o histórico de tarefas e sessões, não o diário). Valores: `tasks`, `sessions`, `all`. |
 
 ### `av templates`
 

@@ -51,6 +51,7 @@ import { HourHeatmap } from "./HourHeatmap";
 import { ToolUsagePanel } from "./ToolUsagePanel";
 import { UsageCalendar } from "./UsageCalendar";
 import { UsageChart } from "./UsageChart";
+import { UsageHistoryActions } from "./UsageHistoryActions";
 import { UsageLimitsPanel } from "./UsageLimits";
 import { UsageTable } from "./UsageTable";
 import i18n from "@/lib/i18n";
@@ -153,6 +154,7 @@ export function UsageView() {
             onSeparatorChange={(csvSeparator) => set({ csvSeparator })} />
         </div>
       </header>
+      {prefs.source !== "journal" && <UsageHistoryActions source={prefs.source} days={prefs.period} />}
 
       {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
       {scan.isError && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}

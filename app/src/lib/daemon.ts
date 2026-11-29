@@ -29,7 +29,7 @@ import {
   type TaskEvent,
   type TaskPartial,
   type MessageOptions,
-  type TaskSpecInput,
+  type TaskSubmission,
   type UsageSource,
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
@@ -910,8 +910,11 @@ export function useLabels() {
 export function useSubmitTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (spec: TaskSpecInput & { attachments?: string[] }) => api.submit(spec),
-    onSuccess: (task) => addTask(qc, task),
+    mutationFn: (spec: TaskSubmission) => api.submit(spec),
+    onSuccess: (task, spec) => {
+      addTask(qc, task);
+      if (spec.work_id) void qc.invalidateQueries({ queryKey: ["planned-work"] });
+    },
   });
 }
 

@@ -82,17 +82,26 @@ fn skills_source(s: &AppState, names: &[String], out: &mut Assembled) {
 
 /// As fontes de ferramentas da tarefa do caminho, na ordem de prioridade dos nomes. Tarefa que não
 /// existe fica com as ferramentas de orquestração, que respondem "tarefa não encontrada" na chamada.
-pub(crate) async fn sources(s: &AppState, id: Uuid) -> Assembled {
+pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> Assembled {
     let manager = s.manager.clone();
-    let task = tokio::task::spawn_blocking(move || manager.get_task(id).ok()).await.ok().flatten();
+    let found = tokio::task::spawn_blocking(move || {
+        let task = manager.get_task(id).ok()?;
+        let work_scope = manager.work_tools_scope(&task).ok().flatten();
+        Some((task, work_scope))
+    }).await.ok().flatten();
     let orchestration = || Box::new(Orchestration { manager: s.manager.clone(), task: id }) as Box<dyn ToolSource>;
-    let Some(task) = task else {
+    let Some((task, work_scope)) = found else {
         return Assembled { sources: vec![orchestration()], delegate: true, skipped: Vec::new() };
     };
     let delegate = s.manager.can_delegate(&task);
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
         out.sources.push(orchestration());
+    }
+    if let Some((project, assigned)) = work_scope {
+        out.sources.push(Box::new(crate::routes::work::WorkTools {
+            manager: s.manager.clone(), task: id, project, assigned, token,
+        }));
     }
     if Manager::uses_code_index(&task) {
         match s.code_index.tools_target(&s.manager) {
@@ -172,6 +181,7 @@ fn record(s: &AppState, toolbox: &Toolbox, name: &str, task: Option<Uuid>, start
 pub(crate) async fn post(
     State(s): State<AppState>,
     Path(task): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     Json(message): Json<Value>,
 ) -> Response {
     // Notificações e respostas do cliente não têm o que responder.
@@ -185,7 +195,8 @@ pub(crate) async fn post(
     let result = match method {
         "ping" => Ok(json!({})),
         "initialize" | "tools/list" | "tools/call" => {
-            let (toolbox, delegate) = sources(&s, task).await.toolbox().await;
+            let token = crate::bearer(&headers).map(str::to_owned);
+            let (toolbox, delegate) = sources(&s, task, token).await.toolbox().await;
             let started = std::time::Instant::now();
             let result = handle(method, params, &toolbox, delegate).await;
             if method == "tools/call"
@@ -342,7 +353,7 @@ pub(crate) async fn task_tools(State(s): State<AppState>, Path(task): Path<Uuid>
     if let Err(e) = tokio::task::spawn_blocking(move || manager.get_task(task)).await.unwrap_or_else(|e| Err(av_core::ManagerError::Internal(e.into()))) {
         return crate::routes::manager_error(e);
     }
-    let (toolbox, _) = sources(&s, task).await.toolbox().await;
+    let (toolbox, _) = sources(&s, task, None).await.toolbox().await;
     Json(describe(&toolbox)).into_response()
 }
 
@@ -375,6 +386,36 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn planejado_mcp_le_backlog_do_projeto_sem_autorizar_escrita_avulsa() {
+        use av_core::work::{WorkFields, WorkKind};
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, std::env::current_exe().unwrap())].into()).unwrap();
+        let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let one = manager.add_project(roots[0].path().to_str().unwrap(), None).unwrap();
+        let two = manager.add_project(roots[1].path().to_str().unwrap(), None).unwrap();
+        let new = |project, title: &str| manager.create_work_item(project, WorkKind::Task,
+            WorkFields { title: title.into(), ..Default::default() }).unwrap();
+        let visible = new(one.id, "Tarefa visível");
+        let hidden = new(two.id, "Tarefa privada");
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "consulta avulsa", "cwd": one.path, "autonomy": "read_only",
+            "start_at": chrono::Utc::now() + chrono::Duration::days(1)
+        })).unwrap();
+        let run = manager.submit(spec).unwrap();
+        let uri = format!("/mcp/{}", run.id);
+        let token = manager.issue_task_token_for_tests(run.id);
+        let listed = rpc(&app, &uri, &token, "tools/call", json!({"name":"list_work_items","arguments":{}})).await;
+        let result: Value = serde_json::from_str(listed["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(result["items"].as_array().unwrap().len(), 1);
+        assert_eq!(result["items"][0]["id"], visible.id.to_string());
+        let hidden = rpc(&app, &uri, &token, "tools/call", json!({"name":"get_work_item","arguments":{"id":hidden.id}})).await;
+        assert_eq!(hidden["result"]["isError"], true);
+        let finish = rpc(&app, &uri, &token, "tools/call", json!({"name":"finish_work_item","arguments":{"evidence":["x"]}})).await;
+        assert_eq!(finish["result"]["isError"], true);
     }
 
     #[tokio::test]

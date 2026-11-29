@@ -439,6 +439,24 @@ impl Manager {
         resume: Option<String>,
         options: SubmitOptions,
     ) -> Result<Task> {
+        let mut spec = spec;
+        let work_id = match (options.work_id, retry_of) {
+            (Some(work), _) => Some(work),
+            (None, Some(execution)) => self.work_for_execution(execution)?,
+            (None, None) => None,
+        };
+        let work = if let Some(id) = work_id {
+            let cwd = expand_home(&spec.cwd);
+            let path = cwd.canonicalize().map_err(anyhow::Error::from)?;
+            let project = self.project_for(&path.to_string_lossy())?
+                .ok_or_else(|| ManagerError::Invalid("o item exige uma pasta de projeto cadastrada".into()))?;
+            let work = self.work_item(project.id, id)?;
+            if spec.repeat_daily || parent.is_some() || spec.after.is_some() {
+                return Err(ManagerError::Invalid("execuções planejadas usam as dependências do item e não podem ser auxiliares ou recorrentes".into()));
+            }
+            spec.criteria.clone_from(&work.fields.criteria);
+            Some((project.id, work))
+        } else { None };
         let spec = self.prepare_spec(spec)?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
         if parent.is_none()
@@ -550,6 +568,9 @@ impl Manager {
             queue: Vec::new(),
         };
         turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;
+        if let Some((project, work)) = &work {
+            self.bind_work_execution(*project, work.id, work.revision, &task)?;
+        }
         Ok(self.start(task, program, turn, 0)?)
     }
 

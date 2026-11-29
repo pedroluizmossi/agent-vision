@@ -539,7 +539,12 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     }
     let approval = match spec.autonomy {
         Autonomy::ReadOnly => {
-            args.extend(["--no-extensions".into(), "--tools=read,grep,glob".into()]);
+            args.push("--no-extensions".into());
+            args.push(if turn.orchestration.as_ref().is_some_and(|o| o.omp_extension.is_some()) {
+                "--tools=read,grep,glob,av_tools,av_call"
+            } else {
+                "--tools=read,grep,glob"
+            }.into());
             "always-ask"
         }
         Autonomy::Edit => "write",

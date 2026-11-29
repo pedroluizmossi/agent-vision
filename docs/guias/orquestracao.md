@@ -3,6 +3,16 @@
 Uma tarefa pode delegar subtarefas a outros agents pelas ferramentas que o daemon publica por MCP. Esta
 página explica quem recebe as ferramentas, como elas chegam a cada CLI e quais são as regras e os limites.
 A referência completa das ferramentas, com os parâmetros, está em [MCP](../referencia/mcp.md).
+
+## Itens de trabalho do projeto
+
+O MCP de um turno pode consultar o backlog do seu projeto com `list_work_items` (páginas de até 25)
+e `get_work_item` (`id`). A execução atribuída a uma tarefa planejada também pode usar
+`update_work_item` (`note`, `waiting?`) para informar progresso ou pedir informação e
+`finish_work_item` (`evidence`, uma entrada por critério) para declarar a entrega pronta. A declaração
+só produz uma transição se o turno acabar com sucesso e a atribuição continuar válida. Ela não concede
+permissão para administrar outros itens ou alterar o provedor remoto. No Oh My Pi, consulte `av_tools`
+e invoque essas ferramentas por `av_call`. Ver [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md).
 A sequência inteira, com links para o código, está no
 [diagrama de delegação](../diagramas/delegacao-entre-agents.html) (abra no navegador a partir de um clone).
 

@@ -144,12 +144,15 @@ enum Command {
         /// Como agrupar as linhas.
         #[arg(long, value_enum, default_value_t = render::UsageBy::Project)]
         by: render::UsageBy,
-        /// Imprime as linhas detalhadas (dia, agent, modelo, projeto, pasta) em CSV, para planilhas.
+        /// Exporta observações e tentativas do histórico em CSV, para planilhas.
         #[arg(long, conflicts_with = "by")]
         csv: bool,
         /// Separador do CSV: `,` (decimal com ponto) ou `;` (decimal com vírgula, Excel em pt-BR).
         #[arg(long, requires = "csv", default_value_t = ',', value_parser = csv_separator)]
         sep: char,
+        /// Origem do uso (o CSV cobre o histórico de tarefas e sessões, não o diário).
+        #[arg(long, default_value = "tasks", value_parser = ["tasks", "sessions", "all"])]
+        source: String,
     },
     /// Lista os modelos de tarefa salvos (criados no app) ou roda um deles.
     Templates {
@@ -744,14 +747,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
         }
         Command::Watch { all, limit } => watch::run(&client, all, limit, cli.json).await?,
-        Command::Usage { days, csv: true, sep, .. } => {
+        Command::Usage { days, csv: true, sep, source, .. } => {
             let tz_offset = chrono::Local::now().offset().local_minus_utc() / 60;
-            let rows = client.usage(days, tz_offset).await?;
-            print!("{}", render::usage_csv(&rows, &client.projects().await?, sep));
+            print!("{}", client.usage_csv(days, tz_offset, &source, sep).await?);
         }
-        Command::Usage { days, by, .. } => {
+        Command::Usage { days, by, source, .. } => {
             let tz_offset = chrono::Local::now().offset().local_minus_utc() / 60;
-            let rows = client.usage(days, tz_offset).await?;
+            let rows = client.usage(days, tz_offset, &source).await?;
             let projects = match by {
                 render::UsageBy::Project => client.projects().await?,
                 _ => Vec::new(),
@@ -1596,6 +1598,8 @@ mod tests {
         assert!(parse(&["usage", "-d", "0"]).is_err());
         assert!(parse(&["usage", "-d", "400"]).is_err());
         assert!(parse(&["usage", "--by", "dia"]).is_err());
+        assert!(matches!(parse(&["usage", "--source", "sessions"]).unwrap().command, Command::Usage { source, .. } if source == "sessions"));
+        assert!(parse(&["usage", "--source", "nada"]).is_err());
     }
 
     #[test]

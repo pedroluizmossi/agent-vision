@@ -15,6 +15,13 @@ use crate::connections::{Connection as McpConnection, ToolCallRecord, Connection
 use crate::estimate::EstimateSample;
 use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, ServiceConfig, TaskTemplate, ToolUsage};
 
+mod usage;
+pub(crate) mod work;
+
+pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged};
+pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
+pub(crate) use usage::record_usage_acceptance;
+
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
 
@@ -354,6 +361,7 @@ fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> {
         }
         Some(_) => {}
     }
+    usage::task_saved(conn, task)?;
     Ok(())
 }
 
@@ -601,6 +609,7 @@ impl Store {
              );
              CREATE INDEX IF NOT EXISTS session_usage_hour ON session_usage(hour);",
         )?;
+        usage::init(&conn)?;
         // Ferramentas por nome nas sessões. Num banco que já tinha o índice sem elas, apaga o índice
         // para o indexador reler as sessões (só leitura nas pastas das CLIs; nada se perde).
         let had_tools: bool = conn.query_row(
@@ -698,6 +707,7 @@ impl Store {
         }
         init_search(&conn)?;
         init_journal(&conn)?;
+        work::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
@@ -758,6 +768,20 @@ impl Store {
     /// devolvendo esses campos em `task`. Ler e gravar acontecem na mesma transação, então uma
     /// anotação feita enquanto a tarefa roda nunca se perde.
     pub fn save_task_state(&self, task: &mut Task) -> anyhow::Result<()> {
+        self.save_task_with_turn(task, 0, &[])
+    }
+
+    /// Grava a conta do turno com o andamento correspondente, ou não grava nenhum dos dois.
+    /// A posição identifica as parcelas mesmo quando já foram gravadas como parciais.
+    pub(crate) fn save_task_with_turn(&self, task: &mut Task, first_part: usize, usage: &[TurnUsage]) -> anyhow::Result<()> {
+        self.save_task_usage_state(task, first_part, usage, false)
+    }
+
+    pub(crate) fn save_new_task_session(&self, task: &mut Task) -> anyhow::Result<()> {
+        self.save_task_usage_state(task, 0, &[], true)
+    }
+
+    fn save_task_usage_state(&self, task: &mut Task, first_part: usize, usage: &[TurnUsage], new_session: bool) -> anyhow::Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let stored: Option<String> = tx
@@ -773,6 +797,12 @@ impl Store {
             task.queue = user.queue;
         }
         upsert_task(&tx, task)?;
+        if new_session {
+            usage::claim_session(&tx, task, true)?;
+        }
+        if !usage.is_empty() {
+            usage::record_turn(&tx, task, first_part, usage)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1122,6 +1152,7 @@ impl Store {
                 source: crate::model::UsageSource::Task,
                 unpriced_tokens: 0,
                 provider: None,
+                project: None,
             });
         }
         Ok(out)
@@ -1185,6 +1216,7 @@ impl Store {
                 source: crate::model::UsageSource::Journal,
                 unpriced_tokens: unpriced as u64,
                 provider,
+                project: None,
             });
         }
         Ok(out)
@@ -2060,8 +2092,28 @@ impl Store {
         buckets: &std::collections::HashMap<(String, String), crate::session_stats::UsageBucket>,
         comms: &[crate::comms::CommsEvent],
     ) -> anyhow::Result<()> {
+        self.save_indexed_session_chunk(agent, id, cwd, title, file, reset, buckets, comms, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn save_indexed_session_chunk(
+        &self,
+        agent: AgentKind,
+        id: &str,
+        cwd: Option<&str>,
+        title: Option<&str>,
+        file: &SessionFile,
+        reset: bool,
+        buckets: &std::collections::HashMap<(String, String), crate::session_stats::UsageBucket>,
+        comms: &[crate::comms::CommsEvent],
+        history: Option<(&SessionPricing, SessionUpdate<'_>)>,
+    ) -> anyhow::Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        if let Some((pricing, update)) = history {
+            usage::record_session_chunk(&tx, agent, id, cwd, file, pricing, update)?;
+        }
+        usage::refresh_session_relation(&tx, agent, id, file)?;
         if reset || file.skipped {
             tx.execute("DELETE FROM session_usage WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;
             tx.execute("DELETE FROM session_tools WHERE agent = ?1 AND id = ?2", params![agent.as_str(), id])?;

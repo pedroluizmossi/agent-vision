@@ -85,6 +85,35 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ period: 7, group: "agent" });
 });
 
+test("limpar histórico exige confirmação e usa a origem e o intervalo selecionados", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.usage", JSON.stringify({ source: "sessions", period: 7 }));
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue([]);
+  const purge = vi.spyOn(api, "purgeUsageHistory").mockResolvedValue({ observations: 3, attempts: 0 });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+
+  const trigger = await screen.findByRole("button", { name: "Limpar histórico de uso" });
+  fireEvent.click(trigger);
+  let dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.getByText(/sessões locais dos últimos 7 dias/)).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  expect(purge).not.toHaveBeenCalled();
+  fireEvent.click(trigger);
+  dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Apagar registros de uso" }));
+  await screen.findByText("Histórico de uso limpo no período selecionado.");
+  expect(purge).toHaveBeenCalledOnce();
+  const [scope] = purge.mock.calls[0]!;
+  expect(scope.source).toBe("sessions");
+  expect(scope.from).toBe(new Date(`${today(6)}T00:00`).toISOString());
+  expect(Date.parse(scope.to)).toBeGreaterThan(Date.parse(scope.from));
+});
+
 test("com teto diário, a tela de uso mostra quanto já foi gasto nas últimas 24 h", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });

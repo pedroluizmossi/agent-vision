@@ -1,6 +1,6 @@
 import type { Project, UsageRow } from "@/api";
 import { rowCost, type CostDisplay } from "@/lib/cost";
-import { groupKey, periodDays, projectOf, type UsageGroup } from "@/lib/usage";
+import { groupKey, periodDays, type UsageGroup } from "@/lib/usage";
 
 /** Vírgula com ponto decimal (padrão em inglês) ou ponto e vírgula com vírgula decimal (Excel em pt-BR). */
 export const CSV_SEPARATORS = ["comma", "semicolon"] as const;
@@ -74,7 +74,7 @@ export function dailyCsv(rows: UsageRow[], options: DailyCsvOptions): string {
 export function detailedCsv(rows: UsageRow[], projects: Project[], separator: CsvSeparator): string {
   const header = ["day", "agent", "model", "project", "cwd", "tasks", "failed", "cost_usd", "duration_s", "tokens_in", "tokens_out", "source", "provider"];
   const lines = rows.map((r) => [
-    r.day, r.agent ?? "", r.model ?? "", projectOf(r.cwd, projects)?.name ?? "", r.cwd, r.tasks, r.failed, r.cost_usd, r.duration_s,
+    r.day, r.agent ?? "", r.model ?? "", groupKey(r, "project", projects)[1], r.cwd, r.tasks, r.failed, r.cost_usd, r.duration_s,
     r.tokens_in ?? 0, r.tokens_out ?? 0, r.source ?? "task", r.provider ?? "",
   ]);
   return toCsv([header, ...lines], separator);

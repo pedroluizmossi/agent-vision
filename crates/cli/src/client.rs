@@ -455,8 +455,19 @@ impl Client {
 
     /// Uso agregado por dia, agent, modelo e pasta. `tz_offset`: minutos do fuso local em relação
     /// ao UTC, para os dias baterem com o relógio do usuário.
-    pub async fn usage(&self, days: u32, tz_offset: i32) -> anyhow::Result<Vec<UsageRow>> {
-        self.get(&format!("/stats/usage?days={days}&tz_offset={tz_offset}")).await
+    pub async fn usage(&self, days: u32, tz_offset: i32, source: &str) -> anyhow::Result<Vec<UsageRow>> {
+        self.get(&format!("/stats/usage?days={days}&tz_offset={tz_offset}&source={source}")).await
+    }
+
+    pub async fn usage_csv(&self, days: u32, tz_offset: i32, source: &str, sep: char) -> anyhow::Result<String> {
+        let tz = chrono::Duration::minutes(i64::from(tz_offset));
+        let start = (chrono::Utc::now() + tz).date_naive() - chrono::Days::new(u64::from(days - 1));
+        let from = start.and_hms_opt(0, 0, 0).expect("meia-noite existe").and_utc() - tz;
+        let mut url = reqwest::Url::parse(&format!("{}/stats/usage/export", self.base))?;
+        url.query_pairs_mut().append_pair("from", &from.to_rfc3339())
+            .append_pair("tz_offset", &tz_offset.to_string()).append_pair("source", source).append_pair("sep", &sep.to_string());
+        let resp = self.http().get(url).send().await.map_err(|e| self.connect_error(e))?;
+        Ok(check(resp).await?.text().await?)
     }
 
     pub async fn templates(&self) -> anyhow::Result<Vec<TaskTemplate>> {

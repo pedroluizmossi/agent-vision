@@ -16,6 +16,7 @@ import {
 } from "@ui-sdk/react/dialog";
 import { isPrefill } from "@/lib/ask-agent";
 import { isTask } from "@/lib/delegate-form";
+import { isDelegatePlannedWork } from "@/lib/planned-work";
 import { isDelegateWorkItem, itemLabelFromUrl } from "@/lib/work-items";
 import type { UserSettings } from "@/lib/user-settings";
 import { SpecPreview } from "./SpecPreview";
@@ -53,6 +54,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     else if (isPrefill(payload)) form.applyPrefill(payload);
     // "Delegar" na janela Work Items: o projeto e o item já escolhidos.
     else if (isDelegateWorkItem(payload)) form.applyWorkItem(payload);
+    else if (isDelegatePlannedWork(payload)) form.applyPlanned(payload);
   });
 
   return (
@@ -77,20 +79,21 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 {t("delegate.description")}
               </DialogDescription>
             </div>
-            <TemplateMenu onPick={form.applyTemplate} />
+            {!form.planned && <TemplateMenu onPick={form.applyTemplate} />}
           </header>
 
           <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)] lg:overflow-hidden">
             <div className="flex min-h-0 flex-col gap-5 px-6 py-5 lg:overflow-y-auto">
               <div className="grid gap-4 md:grid-cols-2">
                 <RoleField role={fields.role} preset={form.preset} presets={form.presets} onChange={form.changeRole} />
-                <ProjectField projects={projects} projectId={fields.projectId} cwd={cwd} onChange={form.changeProject} />
+                <ProjectField projects={projects} projectId={fields.projectId} cwd={cwd} onChange={form.changeProject} disabled={!!form.planned} />
               </div>
 
-              {project && (
+              {form.planned && <p className="text-muted-fg text-sm">{t("plannedWork.delegating", { title: form.planned.title })}</p>}
+              {project && !form.planned && (
                 <MemoWorkItemPicker key={project.id} projectId={project.id} value={fields.source} onChange={form.pickWorkItem} />
               )}
-              {form.otherItems.length > 0 && (
+              {!form.planned && form.otherItems.length > 0 && (
                 <p role="status" className="text-failed -mt-3 text-xs">
                   {t(fields.source ? "workItems.otherItems" : "workItems.unlinkedItems", {
                     count: form.otherItems.length,
@@ -104,7 +107,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 prompt={prompt}
                 onPromptChange={form.setPrompt}
                 promptRef={form.promptRef}
-                history={form.history}
+                history={form.planned ? [] : form.history}
                 historyIndex={form.historyIndex}
                 onHistoryIndexChange={form.setHistoryIndex}
                 error={form.error}
@@ -112,7 +115,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
 
               {form.duplicate && <DuplicateNotice duplicate={form.duplicate} onOpen={() => form.setOpen(false)} />}
 
-              <CriteriaField value={fields.criteria} onChange={set.criteria} />
+              {!form.planned && <CriteriaField value={fields.criteria} onChange={set.criteria} />}
 
               <SpecPreview spec={form.currentSpec} disabled={!prompt.trim() || !project} />
             </div>
@@ -132,6 +135,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 onAccountChange={set.account}
               />
               <RunSection
+                planned={!!form.planned}
                 schedule={fields.schedule}
                 scheduleInvalid={form.scheduleInvalid}
                 onScheduleChange={set.schedule}
@@ -161,7 +165,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           </div>
 
           <footer className="border-line flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t px-6 py-3">
-            <SaveTemplatePopover prompt={prompt} template={form.templateFor} />
+            {!form.planned && <SaveTemplatePopover prompt={prompt} template={form.templateFor} />}
             <div className="ms-auto flex min-w-0 flex-col items-end">
               <MemoEstimateHint enabled={open} timeoutSecs={fields.timeout * 60} query={form.estimateQuery} />
               <LimitWarning agent={fields.agent} />

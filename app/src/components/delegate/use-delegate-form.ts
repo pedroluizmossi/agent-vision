@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type SetStateAction } from "react";
 import type { ToolsChoice } from "@/components/delegate/ToolsSection";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -10,6 +10,7 @@ import { recentPrompts } from "@/lib/prompt-history";
 import { findDuplicate } from "@/lib/duplicate-prompt";
 import { projectOf } from "@/lib/projects";
 import type { DelegatePrefill } from "@/lib/ask-agent";
+import type { DelegatePlannedWork } from "@/lib/planned-work";
 import type { UserSettings } from "@/lib/user-settings";
 import {
   SUBMITTED_PATCH,
@@ -72,7 +73,14 @@ export function useDelegateForm(defaults: UserSettings) {
   const [fields, dispatch] = useReducer(delegateReducer, defaults, initialFields);
   const [lastProject, setLastProject] = usePersistentState<string | null>("av.lastProject", null);
   // O rascunho sobrevive a fechar o diálogo e a recarregar o app; some ao enviar.
-  const [prompt, setPrompt] = usePersistentState("av.delegateDraft", "", 400);
+  const [draftPrompt, setDraftPrompt] = usePersistentState("av.delegateDraft", "", 400);
+  const [planned, setPlanned] = useState<DelegatePlannedWork | null>(null);
+  const [plannedPrompt, setPlannedPrompt] = useState("");
+  const prompt = planned ? plannedPrompt : draftPrompt;
+  const setPrompt = useStableCallback((value: SetStateAction<string>) => {
+    if (planned) setPlannedPrompt(value);
+    else setDraftPrompt(value);
+  });
   // O item cujo texto está no rascunho: escolher outro troca o bloco em vez de somar, e reabrir o
   // diálogo com o bloco ainda lá devolve o vínculo.
   const [draftItem, setDraftItem] = usePersistentState<DraftWorkItem | null>("av.delegateDraftItem", null);
@@ -129,7 +137,7 @@ export function useDelegateForm(defaults: UserSettings) {
 
   const changeRole = useStableCallback((value: string) => dispatch({ type: "role", value, presets }));
   const changeProject = useStableCallback((next: string | null) => {
-    if (next === fields.projectId) return;
+    if (planned || next === fields.projectId) return;
     setDraftItem(null);
     dispatch({
       type: "patch",
@@ -159,7 +167,7 @@ export function useDelegateForm(defaults: UserSettings) {
       date: dateTime,
     });
     const previous = draftItem?.block ?? null;
-    setPrompt((current) => replaceWorkItemBlock(current, previous, block));
+    setDraftPrompt((current) => replaceWorkItemBlock(current, previous, block));
     setDraftItem({ projectId, source: toWorkItemRef(item), block });
   };
   const pickWorkItem = useStableCallback((item: WorkItem | null) => {
@@ -202,15 +210,21 @@ export function useDelegateForm(defaults: UserSettings) {
     if (!canSubmit) return;
     setError(null);
     try {
-      const task = await submitTask.mutateAsync(currentSpec());
+      const task = await submitTask.mutateAsync({
+        ...currentSpec(),
+        ...(planned && { work_id: planned.id }),
+      });
       const others = comparing
         ? await Promise.all(compareSpecs(fields, prompt, cwd).map((spec) => submitTask.mutateAsync(withTools(spec))))
         : [];
       dispatch({ type: "patch", patch: SUBMITTED_PATCH });
       setTools({ connections: null, skills: null });
       setLastProject(project!.id);
-      setPrompt("");
-      setDraftItem(null);
+      if (!planned) {
+        setDraftPrompt("");
+        setDraftItem(null);
+      }
+      setPlanned(null);
       setOpen(false);
       toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
       if (others.length > 0) void navigate({ to: "/compare", search: { ids: [task, ...others].map((x) => x.id).join(",") } });
@@ -230,9 +244,11 @@ export function useDelegateForm(defaults: UserSettings) {
     templateInput(name, fields, { prompt, projectId: project?.id ?? null, preset, isolated });
 
   const onOpenChange = (next: boolean) => {
+    setPlanned(null);
+    setError(null);
     if (next) {
       // O rascunho ainda tem o texto do item: o vínculo e o projeto dele voltam junto.
-      const restored = draftItem && prompt.includes(draftItem.block) ? draftItem : null;
+      const restored = draftItem && draftPrompt.includes(draftItem.block) ? draftItem : null;
       const initialProject =
         restored?.projectId && projects.some((p) => p.id === restored.projectId)
           ? restored.projectId
@@ -252,8 +268,8 @@ export function useDelegateForm(defaults: UserSettings) {
   const applyPrefill = ({ prompt: given, cwd: dir, role: givenRole }: DelegatePrefill) => {
     if (givenRole) changeRole(givenRole);
     // Sem texto (ex.: "Delegar neste projeto"), só escolhe o projeto e mantém o rascunho.
-    const text = given || prompt;
-    if (given) setPrompt(given);
+    const text = given || draftPrompt;
+    if (given) setDraftPrompt(given);
     setHistoryIndex(-1);
     const origin = projectOf(dir, projects);
     if (origin) dispatch({ type: "patch", patch: { projectId: origin.id } });
@@ -269,8 +285,21 @@ export function useDelegateForm(defaults: UserSettings) {
   // Editar e reenviar: o formulário começa com a tarefa de origem.
   const applyTask = (task: Task) => {
     dispatch({ type: "patch", patch: taskPatch(task, presets, projects) });
-    setPrompt(task.prompt);
+    setDraftPrompt(task.prompt);
     setDraftItem(null);
+  };
+
+  const applyPlanned = (target: DelegatePlannedWork) => {
+    setPlanned(target);
+    setPlannedPrompt(target.prompt);
+    setHistoryIndex(-1);
+    dispatch({
+      type: "patch",
+      patch: {
+        ...openFields(defaults, target.projectId),
+        ...projectDefaultsPatch(projects.find((p) => p.id === target.projectId), presets, defaults.defaultModels),
+      },
+    });
   };
 
   // Trocar o projeto ou o preset muda as camadas: a escolha avulsa recomeça delas.
@@ -278,6 +307,7 @@ export function useDelegateForm(defaults: UserSettings) {
 
   return {
     open,
+    planned,
     setOpen,
     tools,
     setTools,
@@ -321,6 +351,7 @@ export function useDelegateForm(defaults: UserSettings) {
     applyPrefill,
     applyTask,
     applyWorkItem,
+    applyPlanned,
   };
 }
 

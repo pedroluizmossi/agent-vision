@@ -29,9 +29,9 @@ struct Runner {
     /// Eventos ainda não gravados; com `batching`, `emit` junta em vez de gravar um por um.
     pending: Vec<TaskEvent>,
     batching: bool,
-    /// Tokens e custo que a CLI informou neste turno (para estimar o custo de quem não informa).
-    turn_tokens: Option<crate::model::TokenUsage>,
-    turn_cost: Option<f64>,
+    /// Parcelas observadas no turno, na ordem em que a CLI informou o consumo.
+    turn_usage: Vec<crate::store::TurnUsage>,
+    turn_attribution: Option<crate::store::UsageAttribution>,
     /// Resposta parcial ainda não publicada: num lote só sai a última (os pedaços se acumulam).
     partial: Option<crate::model::TaskPartial>,
 }
@@ -103,8 +103,8 @@ impl Manager {
             turn,
             pending: Vec::new(),
             batching: false,
-            turn_tokens: None,
-            turn_cost: None,
+            turn_usage: Vec::new(),
+            turn_attribution: None,
             partial: None,
         };
         tokio::spawn(runner.run(program, cancel_rx));
@@ -175,6 +175,28 @@ impl Runner {
             self.set_status(TaskStatus::Cancelled);
             return;
         }
+        loop {
+            match off_runtime(|| self.mgr.work_dependencies_ready(id)) {
+                Ok(true) => break,
+                Ok(false) => self.set_waiting(Some(WaitReason::Dependency)),
+                Err(error) => {
+                    self.mgr.inner.running.lock().unwrap().remove(&id);
+                    self.task.finished_at = Some(Utc::now());
+                    self.task.summary = Some(error.to_string());
+                    self.set_status(TaskStatus::Failed);
+                    return;
+                }
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                _ = &mut cancel => {
+                    self.mgr.inner.running.lock().unwrap().remove(&id);
+                    self.task.finished_at = Some(Utc::now());
+                    self.set_status(TaskStatus::Cancelled);
+                    return;
+                }
+            }
+        }
         // Projeto pausado: espera retomar (ou o cancelamento) antes de disputar a vaga.
         if self.mgr.paused_for(&self.task) && !self.forced() {
             self.set_waiting(Some(WaitReason::Paused));
@@ -233,12 +255,22 @@ impl Runner {
         };
         self.mgr.inner.forced.lock().unwrap().remove(&id);
         self.task.failure = None;
+        if let Err(error) = self.mgr.begin_work(id) {
+            tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho");
+        }
         self.mgr.inner.activity.lock().unwrap().insert(id, Utc::now());
         let outcome = self.execute(program, &mut cancel).await;
         self.mgr.inner.children.lock().unwrap().remove(&id);
+        if let Some(o) = &self.turn.orchestration {
+            self.mgr.drop_task_token(id, &o.token);
+        }
         // O daemon está desligando e matou a CLI: a tarefa fica `running` no banco, e a próxima
         // subida a marca como interrompida (em vez de falha comum, revisão ou nova tentativa).
         if self.mgr.stopping() {
+            self.finish_turn().await;
+            if let Err(error) = self.mgr.finish_work(&self.task, TaskStatus::Failed) {
+                tracing::error!(task = %id, %error, "não foi possível descartar a declaração de trabalho");
+            }
             self.flush_events();
             return;
         }
@@ -265,9 +297,14 @@ impl Runner {
         }
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
         self.mgr.inner.git.clear();
+        let ready_for_review = self.mgr.finish_work(&self.task, status).unwrap_or_else(|error| {
+            tracing::error!(task = %id, %error, "não foi possível finalizar o item de trabalho");
+            false
+        });
         self.set_status(status);
         // Revisão automática: concluída numa worktree, chama o preset revisor sobre o diff.
         if status == TaskStatus::Completed
+            && ready_for_review
             && self.task.spec.review_with.is_some()
             && self.task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active)
         {
@@ -279,17 +316,14 @@ impl Runner {
         }
     }
 
-    /// Fecha a conta do turno: soma os tokens no modelo usado (`usage_by_model`) e calcula o custo com
-    /// a mesma regra das sessões ([`crate::cost::usage_cost`]). O valor fica gravado na tarefa (ver o
-    /// README, "Custo"). O Codex não manda limites nem custo no stream: os limites, o plano e o modelo
-    /// vêm da sessão que ele grava, e o custo é estimado pelos tokens do turno.
+    /// Consolida o que foi observado no turno. A gravação parcial cria as mesmas chaves: completar
+    /// os dados (modelo, plano e preço) no fechamento não cria uma segunda cobrança.
     async fn finish_turn(&mut self) {
         let agent = self.task.spec.agent;
-        let tokens = self.turn_tokens.take();
-        let reported_usd = self.turn_cost.take();
+        let mut measurements = std::mem::take(&mut self.turn_usage);
         let mut plan = None;
         let mut session_model = None;
-        if agent == AgentKind::Codex {
+        if agent == AgentKind::Codex && !self.mgr.stopping() {
             let info = match self.task.session_id.clone() {
                 Some(thread) => {
                     let mgr = self.mgr.clone();
@@ -300,7 +334,7 @@ impl Runner {
             }
             .unwrap_or_default();
             if let Some(limits) = info.limits {
-                self.mgr.record_limits(AgentKind::Codex, None, limits, info.plan.clone());
+                self.mgr.record_limits(agent, None, limits, info.plan.clone());
             }
             if let Some(model) = info.model.as_ref().filter(|m| !m.trim().is_empty()) {
                 self.task.model_used = Some(model.clone());
@@ -309,50 +343,61 @@ impl Runner {
             plan = info.plan;
             session_model = info.model;
         }
-        if tokens.is_none() && reported_usd.is_none() {
-            return;
-        }
-        let tokens = tokens.unwrap_or_default();
-        let configured = self.task.spec.model.clone().filter(|m| !m.trim().is_empty());
-        // O Codex usa o modelo pedido (o da sessão quando vale o padrão); as outras CLIs dizem o modelo.
-        let model = match agent {
-            AgentKind::Codex => configured.or(session_model),
-            _ => self.task.model_used.clone().or(configured),
-        }
-        .unwrap_or_default();
-        let price = match reported_usd {
-            None if !model.is_empty() => self.mgr.model_price(agent, &model).await,
-            _ => None,
-        };
+        if measurements.is_empty() { return; }
+        let finished = Utc::now();
+        let configured = self.task.spec.model.as_ref().filter(|m| !m.trim().is_empty());
+        let configured_model = session_model.as_ref().or(configured);
         let subscription = self.mgr.subscription(agent, plan.as_deref());
-        let cost = crate::cost::usage_cost(&crate::cost::UsageInput {
-            agent,
-            model: &model,
-            tokens: &tokens,
-            reported_usd,
-            subscription,
-            price,
-        });
-        if let Some(usd) = cost.spent {
-            self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + usd);
-            self.task.cost_estimated |= cost.estimated;
-        }
-        if let Some(usd) = cost.api_equivalent {
-            self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + usd);
-        }
-        let usage = match self.task.usage_by_model.iter_mut().find(|u| u.model == model) {
-            Some(usage) => usage,
-            None => {
-                self.task.usage_by_model.push(crate::model::ModelUsage { model, ..Default::default() });
-                self.task.usage_by_model.last_mut().expect("acabou de entrar")
+        let mut prices = std::collections::HashMap::new();
+        let mut models = std::collections::HashSet::new();
+        for measurement in &mut measurements {
+            if measurement.model.is_none() { measurement.model = configured_model.cloned(); }
+            let model = measurement.model.as_deref().unwrap_or_default();
+            let tokens = measurement.tokens.unwrap_or_default();
+            let reported_usd = measurement.money.reported_usd;
+            let price = if measurement.tokens.is_some() && reported_usd.is_none() && !model.is_empty() && !self.mgr.stopping() {
+                if let Some(price) = prices.get(model) {
+                    *price
+                } else {
+                    let price = self.mgr.model_price(agent, model).await;
+                    prices.insert(model.to_owned(), price);
+                    price
+                }
+            } else { None };
+            measurement.plan.clone_from(&plan);
+            measurement.money = crate::store::UsageMoney::observed(crate::cost::UsageInput {
+                agent, model, tokens: &tokens, reported_usd, subscription, price,
+            });
+            measurement.last_at = finished;
+            measurement.partial = self.mgr.stopping() || measurement.tokens.is_none();
+            let money = &measurement.money;
+            for usd in [money.spent_reported_usd, money.spent_estimated_usd].into_iter().flatten() {
+                self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + usd);
             }
-        };
-        usage.tokens = usage.tokens + tokens;
-        if let Some(usd) = reported_usd {
-            usage.reported_usd = Some(usage.reported_usd.unwrap_or(0.0) + usd);
+            self.task.cost_estimated |= money.spent_estimated_usd.is_some();
+            if let Some(usd) = money.api_equivalent_usd {
+                self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + usd);
+            }
+            let usage = match self.task.usage_by_model.iter_mut().find(|u| u.model == model) {
+                Some(usage) => usage,
+                None => {
+                    self.task.usage_by_model.push(crate::model::ModelUsage { model: model.to_owned(), ..Default::default() });
+                    self.task.usage_by_model.last_mut().expect("acabou de entrar")
+                }
+            };
+            usage.tokens = usage.tokens + tokens;
+            if let Some(usd) = reported_usd { usage.reported_usd = Some(usage.reported_usd.unwrap_or_default() + usd); }
+            usage.turns += u32::from(models.insert(model));
         }
-        usage.turns += 1;
-        self.save();
+        self.save_usage(0, &measurements);
+    }
+
+    fn save_usage(&mut self, first_part: usize, usage: &[crate::store::TurnUsage]) {
+        self.flush_events();
+        if let Err(e) = off_runtime(|| self.mgr.inner.store.save_task_with_turn(&mut self.task, first_part, usage)) {
+            tracing::error!(task = %self.task.id, "falha ao gravar uso do turno: {e:#}");
+        }
+        self.mgr.publish(BusMessage::TaskUpdated(self.task.clone()));
     }
 
     /// Espera `dep` concluir. `Err` com o motivo se ela falhar, sumir ou esta for cancelada.
@@ -569,8 +614,12 @@ impl Runner {
             *at = Utc::now();
         }
         let mut changed = false;
+        let at = Utc::now();
+        let mut measurement = None;
+        let mut new_session = false;
         match &kind {
             EventKind::SessionStarted { session_id, model } => {
+                new_session = self.turn.resume.is_none() && self.task.session_id.as_ref() != Some(session_id);
                 self.task.session_id = Some(session_id.clone());
                 if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
                     self.task.model_used = Some(model.clone());
@@ -581,11 +630,22 @@ impl Runner {
                 if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
                     self.task.model_used = Some(model.clone());
                 }
-                if let Some(turn) = tokens {
-                    self.turn_tokens = Some(self.turn_tokens.unwrap_or_default() + *turn);
-                }
-                if let Some(c) = cost_usd {
-                    self.turn_cost = Some(self.turn_cost.unwrap_or(0.0) + c);
+                if tokens.is_some() || cost_usd.is_some() {
+                    let agent = self.task.spec.agent;
+                    let model = model.clone().filter(|m| !m.trim().is_empty())
+                        .or_else(|| (agent != AgentKind::Codex).then(|| self.task.model_used.clone()).flatten());
+                    let attribution = *self.turn_attribution.get_or_insert_with(|| {
+                        off_runtime(|| self.mgr.inner.store.work_attribution(self.task.id, self.task.root_id)).unwrap_or_else(|e| {
+                            tracing::error!(task = %self.task.id, "falha ao ler atribuição do trabalho: {e:#}");
+                            Default::default()
+                        })
+                    });
+                    let money = crate::store::UsageMoney::observed(crate::cost::UsageInput {
+                        agent, model: model.as_deref().unwrap_or_default(), tokens: &tokens.unwrap_or_default(),
+                        reported_usd: *cost_usd, subscription: self.mgr.subscription(agent, None), price: None,
+                    });
+                    measurement = Some(crate::store::TurnUsage { at, first_at: self.task.started_at, last_at: at, active_seconds: None,
+                        model, provider: None, plan: None, tokens: *tokens, money, attribution, partial: true });
                 }
                 if let Some(t) = text {
                     self.task.summary = Some(t.clone());
@@ -604,10 +664,19 @@ impl Runner {
         self.pending.push(TaskEvent {
             task_id: self.task.id,
             seq: self.seq,
-            ts: Utc::now(),
+            ts: at,
             kind,
         });
-        if changed {
+        if let Some(usage) = measurement {
+            self.save_usage(self.turn_usage.len(), std::slice::from_ref(&usage));
+            self.turn_usage.push(usage);
+        } else if new_session {
+            self.flush_events();
+            if let Err(e) = off_runtime(|| self.mgr.inner.store.save_new_task_session(&mut self.task)) {
+                tracing::error!(task = %self.task.id, "falha ao gravar sessão da execução: {e:#}");
+            }
+            self.mgr.publish(BusMessage::TaskUpdated(self.task.clone()));
+        } else if changed {
             self.save();
         } else if !self.batching {
             self.flush_events();

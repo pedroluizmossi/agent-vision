@@ -1,0 +1,103 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@ui-sdk/react/button";
+import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
+import { DownloadIcon, Trash2Icon } from "lucide-react";
+import { api, type UsageHistoryScope } from "@/api";
+import { count, money } from "@/lib/format";
+
+export function UsageHistoryActions({ source, days }: { source: UsageHistoryScope["source"]; days: number }) {
+  const { t } = useTranslation();
+  const query = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<"cleared" | "error" | null>(null);
+  const [scope, setScope] = useState<UsageHistoryScope | null>(null);
+  const now = new Date();
+  const start = new Date(now);
+  start.setDate(start.getDate() - (days - 1));
+  start.setHours(0, 0, 0, 0);
+  const from = start.toISOString();
+  const range = (): UsageHistoryScope => ({ source, from, to: new Date().toISOString() });
+  const history = useQuery({
+    queryKey: ["usage-history", source, from],
+    queryFn: () => api.usageHistorySummary(range()),
+  });
+  const deliveries = history.data?.deliveries;
+  const partial = history.data?.coverage.some((coverage) => coverage.partial > 0 || coverage.undated > 0);
+  const covered = history.data?.coverage.some((coverage) => coverage.measured > 0);
+  const perform = async (action: () => Promise<void>) => {
+    setStatus(null);
+    setBusy(true);
+    try {
+      await action();
+    } catch {
+      setStatus("error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-label={t("usage.history.title")} className="border-line flex flex-wrap items-center gap-2 border-t pt-4">
+      {history.data && (
+        <div className="basis-full space-y-1 text-sm">
+          {!covered && <p className="text-muted-fg">{t("usage.history.noCoverage")}</p>}
+          {partial && <p className="text-muted-fg">{t("usage.history.partial")}</p>}
+          {source !== "sessions" && deliveries && (
+            <dl className="flex flex-wrap gap-x-6 gap-y-2">
+              <div><dt className="text-muted-fg">{t("usage.history.accepted")}</dt><dd>{count(deliveries.accepted_work_items)}</dd></div>
+              <div>
+                <dt className="text-muted-fg">{t("usage.history.perDelivery")}</dt>
+                <dd>{deliveries.accepted_work_items === 0 || deliveries.accepted_spent_usd === null
+                  || deliveries.accepted_without_usage > 0 || deliveries.accepted_unpriced_observations > 0
+                  ? "—" : money(deliveries.accepted_spent_usd / deliveries.accepted_work_items)}</dd>
+              </div>
+              <div><dt className="text-muted-fg">{t("usage.history.failed")}</dt><dd>{deliveries.failed_spent_usd === null ? "—" : money(deliveries.failed_spent_usd)}</dd></div>
+              <div><dt className="text-muted-fg">{t("usage.history.retries")}</dt><dd>{deliveries.retry_spent_usd === null ? "—" : money(deliveries.retry_spent_usd)}</dd></div>
+            </dl>
+          )}
+        </div>
+      )}
+      <Button disabled={busy} onClick={() => perform(async () => {
+        const csv = await api.exportUsageHistory(range());
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "agent-vision-usage-history.csv";
+        link.click();
+        URL.revokeObjectURL(url);
+      })}>
+        <DownloadIcon aria-hidden /> {t("usage.history.export")}
+      </Button>
+      <AlertDialog open={scope !== null} onOpenChange={(open, details) => {
+        if (open) setScope(range());
+        else {
+          setScope(null);
+          if (details.returnValue === "confirm" && scope) void perform(async () => {
+            await api.purgeUsageHistory(scope);
+            await query.invalidateQueries();
+            setStatus("cleared");
+          });
+        }
+      }}>
+        <AlertDialogTrigger disabled={busy}><Trash2Icon aria-hidden /> {t("usage.history.clear")}</AlertDialogTrigger>
+        <AlertDialogBackdrop />
+        <AlertDialogContent className="modal-confirm">
+          <AlertDialogTitle>{t("usage.history.clear")}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("usage.history.confirm", { source: t(`usage.history.source.${scope?.source ?? source}`), count: days })}
+          </AlertDialogDescription>
+          <div className="flex justify-end gap-2">
+            <AlertDialogClose>{t("usage.history.cancel")}</AlertDialogClose>
+            <AlertDialogClose value="confirm" className="text-failed" data-agent-confirm={t("usage.history.clear")}>
+              {t("usage.history.delete")}
+            </AlertDialogClose>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+      {status === "cleared" && <p role="status" className="text-muted-fg text-sm">{t("usage.history.cleared")}</p>}
+      {status === "error" && <p role="alert" className="text-failed text-sm">{t("usage.history.error")}</p>}
+    </section>
+  );
+}

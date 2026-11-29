@@ -23,6 +23,8 @@ pub(super) mod system;
 pub(super) mod tasks;
 pub(super) mod terminals;
 pub(super) mod tokens;
+pub(super) mod work;
+pub(super) mod work_sync;
 pub(super) mod ws;
 
 // ------------------------------------------------------------ compartilhados

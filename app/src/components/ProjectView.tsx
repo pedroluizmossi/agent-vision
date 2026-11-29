@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { FolderIcon, FolderOpenIcon, GitBranchIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
+import { FolderIcon, FolderOpenIcon, GitBranchIcon, ListTreeIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { isTerminal } from "@/api";
 import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
 import { useGithubStatus } from "@/lib/github-status";
@@ -87,6 +87,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <StopAllButton project={{ id: projectId, name: project.name }} active={active.filter((t) => !t.parent_id).length} />
           <OpenInEditor target={{ project: projectId }} />
           <ExportTasksButton filter={{ project: projectId }} name={project.name} />
+          <Button render={<Link to="/projects/$projectId/backlog" params={{ projectId }} />}>
+            <ListTreeIcon aria-hidden /> {t("plannedWork.title")}
+          </Button>
           <Button render={<Link to="/board/$projectId" params={{ projectId }} />}>
             <SquareKanbanIcon aria-hidden /> {t("projectView.board")}
           </Button>

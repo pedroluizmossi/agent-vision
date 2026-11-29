@@ -240,10 +240,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         "agent-vision daemon ouvindo"
     );
     let services = services_for(&manager, &config);
-    let (app, plugin_hosts, api_stop, connections) =
+    let (app, plugin_hosts, api_stop, connections, state) =
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
+    let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
     let (cleaned, mut clean) = tokio::sync::oneshot::channel::<()>();
@@ -259,6 +260,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
             _ = shutdown => {}
             _ = api => tracing::info!("desligamento pedido pela API"),
         }
+        work_sync.abort();
+        let _ = work_sync.await;
         tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
         let _ = cleaned.send(());
     };
@@ -382,6 +385,7 @@ struct AppState {
     plugin_hosts: std::sync::Arc<plugins::host::Hosts>,
     /// Aviso que `POST /api/shutdown` dá ao `serve`. `None` quando [`Config::api_shutdown`] é falso.
     api_stop: Option<std::sync::Arc<tokio::sync::Notify>>,
+    work_sync: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 struct SystemStatic {
@@ -424,6 +428,7 @@ pub(crate) fn router_parts(
     std::sync::Arc<plugins::host::Hosts>,
     Option<std::sync::Arc<tokio::sync::Notify>>,
     std::sync::Arc<connections::Connections>,
+    AppState,
 ) {
     // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
     let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
@@ -485,6 +490,7 @@ pub(crate) fn router_parts(
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),
         api_stop: api_stop.clone(),
+        work_sync: std::sync::Arc::default(),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -515,6 +521,7 @@ pub(crate) fn router_parts(
         .merge(routes::terminals::routes())
         .merge(routes::services::routes())
         .merge(routes::ws::routes())
+        .merge(routes::work::routes())
         .route("/api/live/narration", get(live_narration::upgrade))
         .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
         .route("/api/live/narration/test", post(live_narration::test_settings))
@@ -554,9 +561,9 @@ pub(crate) fn router_parts(
         .layer(cors)
         // Por fora de tudo: vale também para o `401` do `guard` e para o `404`.
         .layer(middleware::map_response(version_header))
-        .with_state(state);
+        .with_state(state.clone());
     plugin_hosts.set_router(app.clone());
-    (app, plugin_hosts, api_stop, connections)
+    (app, plugin_hosts, api_stop, connections, state)
 }
 
 async fn version_header(mut resp: Response) -> Response {
@@ -1169,7 +1176,7 @@ JSON
     #[tokio::test]
     async fn shutdown_pela_api_so_com_o_token_mestre_e_nunca_no_daemon_do_app() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let (app, _, stop, _) = router_parts(manager.clone(), &Config::for_tests(), services_for(&manager, &Config::for_tests()), Default::default());
+        let (app, _, stop, ..) = router_parts(manager.clone(), &Config::for_tests(), services_for(&manager, &Config::for_tests()), Default::default());
         let stop = stop.expect("aviso de parada");
         let (status, _) = call_with(&app, Method::POST, "/api/shutdown", None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -1179,7 +1186,7 @@ JSON
         tokio::time::timeout(std::time::Duration::from_secs(1), stop.notified()).await.expect("o serve seria avisado");
 
         let owned = Config { api_shutdown: false, ..Config::for_tests() };
-        let (app, _, stop, _) = router_parts(manager.clone(), &owned, services_for(&manager, &owned), Default::default());
+        let (app, _, stop, ..) = router_parts(manager.clone(), &owned, services_for(&manager, &owned), Default::default());
         assert!(stop.is_none());
         let (status, body) = call(&app, Method::POST, "/api/shutdown", None).await;
         assert_eq!(status, StatusCode::CONFLICT);

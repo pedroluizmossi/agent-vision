@@ -462,9 +462,9 @@ async fn create_task(
     Json(mut body): Json<serde_json::Value>,
 ) -> Response {
     let caller = caller.map_or(Caller::Master, |Extension(c)| c);
-    let (meta, client_ref, attachments) = match body.as_object_mut() {
-        Some(object) => (object.remove("meta"), object.remove("client_ref"), object.remove("attachments")),
-        None => (None, None, None),
+    let (meta, client_ref, attachments, work_id) = match body.as_object_mut() {
+        Some(object) => (object.remove("meta"), object.remove("client_ref"), object.remove("attachments"), object.remove("work_id")),
+        None => (None, None, None, None),
     };
     let attachments: Vec<String> =
         match attachments.filter(|a| !a.is_null()).map(serde_json::from_value).transpose() {
@@ -484,6 +484,13 @@ async fn create_task(
             Ok(client_ref) => client_ref,
             Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("client_ref inválido: {e}")),
         };
+    let work_id: Option<Uuid> = match work_id.filter(|id| !id.is_null()).map(serde_json::from_value).transpose() {
+        Ok(id) => id,
+        Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("work_id inválido: {e}")),
+    };
+    if work_id.is_some() && !caller.is_master() {
+        return forbidden("só o token mestre atribui uma execução a um item");
+    }
     let spec: TaskSpec = match serde_json::from_value(body) {
         Ok(spec) => spec,
         Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("corpo inválido: {e}")),
@@ -502,7 +509,7 @@ async fn create_task(
     if let Some((key, value)) = origin_meta(&caller) {
         meta.insert(key, value);
     }
-    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref, attachments }) {
+    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref, attachments, work_id }) {
         Ok((task, true)) => (StatusCode::CREATED, Json(task)).into_response(),
         Ok((task, false)) => (StatusCode::OK, Json(task)).into_response(),
         Err(e) => manager_error(e),
