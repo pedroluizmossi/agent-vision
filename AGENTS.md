@@ -68,6 +68,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   no arquivo nunca é copiado.
 - `cli_link.rs`: registra `av mcp` como servidor `agent-vision` nas CLIs, só a pedido do usuário: pelo
   `mcp add` da própria CLI, e no Oh My Pi pelo `mcp.json` com backup.
+- `journal.rs` + `manager/journal.rs` (ADR 0014): o diário. Monta a evidência compacta do log por código, com
+  o filtro de segredos (`redact`), e confere o resumo do modelo (`Summary::sanitize`); **não chama modelo**.
+  Mudou o formato de log de uma CLI? Ajuste o `Builder` com teste.
 - `comms/`: quem criou quem e quem falou com quem. Mudou o que um extrator grava? Suba `comms::INDEX_VERSION`.
 - `git.rs`: git com `git2` (libgit2 vendorizada). **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório e os agents editam essas pastas.
@@ -117,6 +120,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `ai_memory.rs`: ferramentas do ai-memory por preset (`ai_memory`). **O daemon chama a CLI (`ai-memory call`)
   na pasta da tarefa, nunca na worktree, e não guarda credencial do ai-memory**; escopo e lista de ferramentas
   fixos, regras no `//!`.
+- `journal.rs` (ADR 0014): modelo de resumo e rotas `/api/journal*`, só do token mestre. **Resumo e panorama
+  só rodam por pedido, depois da estimativa**; a chave salva fica em arquivo próprio, e projeto com
+  `local_summaries` recusa API fora do loopback. As falas são gravadas pelo `live_narration.rs`.
 - `webhook.rs`, `code_index.rs`, `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
   O core continua sem rede: HTTP de saída fica no daemon.
 

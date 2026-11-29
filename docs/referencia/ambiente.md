@@ -56,6 +56,7 @@ custo em [Custos e limites](../conceitos/custos-e-limites.md).
 | `AV_SESSION_WATCH_SECS` | `3` | Intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga. | sim |
 | `AV_LIVE_NARRATION_URL` | `http://127.0.0.1:8090/v1` | Endereço padrão da API compatível com OpenAI para a narração. O daemon aceita `http://` em loopback ou `https://`. A configuração salva no app tem precedência. | sim |
 | `AV_LIVE_NARRATION_MODEL` | `spark-x2.6-4b` | ID padrão do modelo de narração. A configuração salva no app tem precedência. | sim |
+| `AV_JOURNAL_SPEECH_DAYS` | `30` | Dias que as falas do narrador ficam no [diário](../guias/app/diario.md#falas-gravadas); `0` guarda para sempre. Resumos e panoramas ficam até o usuário apagar (`journal.speech_days` de `GET /api/system`). | sim |
 
 ### Conexões
 

@@ -187,6 +187,12 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em só cinco lugares:
   é uma referência, como nas conexões, ou a chave colada no app: esta é a exceção à regra de só guardar
   referência, gravada como o arquivo `token` (0600, em `secrets/` 0700 ao lado do banco, fora do banco e
   dos bundles), presa ao host em que foi salva e nunca devolvida pela API.
+- **Modelo de resumo do diário** (`crates/daemon/src/journal.rs`, decisão 0014): só por pedido do
+  usuário, depois da estimativa. Usa as mesmas regras de endereço do narrador; a chave salva fica num
+  arquivo próprio (`secrets/summary.key`). A evidência passa por um filtro de segredos antes de ir a
+  qualquer modelo, e um projeto pode recusar provedor externo (`local_summaries`), que só o token mestre
+  muda. O provedor CLI roda a CLI pelo adapter dela, só leitura e sem as ferramentas de orquestração, numa
+  pasta de dados fora dos projetos. Todas as rotas `/api/journal*` são só do token mestre.
 
 GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o login; o daemon roda essas CLIs e
 não guarda tokens. As CLIs dos agents falam com os provedores por conta própria.

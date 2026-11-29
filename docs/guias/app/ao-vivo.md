@@ -9,7 +9,8 @@ O narrador usa um modelo pequeno (por padrão o Spark do llama-swap) para destac
 locais do Claude Code, Codex e Oh My Pi enquanto o mural está aberto. Nas sessões locais, ele
 acompanha o que as CLIs acrescentam ao histórico após a abertura do mural. As sessões novas
 são descobertas na próxima varredura do indexador. As falas são frases resumidas; o resultado
-original da ferramenta continua na conversa.
+original da ferramenta continua na conversa. Cada fala fica gravada no [diário](diario.md#falas-gravadas)
+e o mural carrega as recentes ao abrir.
 
 No mural, o narrador é um ícone no cabeçalho. O desenho mostra o modo (desligado, texto, texto e
 voz) e o ponto, a conexão: verde quando está pronto, piscando ao conectar e vermelho quando o Spark

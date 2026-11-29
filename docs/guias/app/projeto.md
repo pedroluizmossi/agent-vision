@@ -14,6 +14,8 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
   [GitHub](../integracoes/github.md)), e a seção do code-index, quando configurado (ver
   [code-index](../integracoes/code-index.md)).
 - O editor de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
+- **Panorama**: o trabalho do projeto num período, em standup, changelog ou relatório, e a chave que
+  recusa provedor externo nos resumos (ver [Diário](diario.md#panorama-do-projeto)).
 
 ## Saúde do projeto
 

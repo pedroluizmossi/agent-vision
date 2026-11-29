@@ -24,7 +24,8 @@ A seção **Sessões** da lateral lista as sessões dos projetos cadastrados (ve
 
 Selecione uma sessão para ler a conversa e expandir as chamadas de ferramenta. As mensagens trocadas
 com outros agents aparecem como mensagens do agent, e a aba **Comunicação** mostra a árvore e o fio de
-mensagens (ver [Comunicação entre agents](comunicacao.md)).
+mensagens (ver [Comunicação entre agents](comunicacao.md)). A aba **Resumo** resume a sessão sob demanda,
+como na tarefa (ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sessão)).
 
 O botão **Arquivos** da sessão abre a pasta do projeto: a aba **Alterados** mostra o que mudou desde o
 último commit (com arquivos novos) e **Todos** navega pela pasta. Os arquivos abrem no mesmo editor da

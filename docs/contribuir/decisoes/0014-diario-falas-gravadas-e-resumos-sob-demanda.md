@@ -1,6 +1,7 @@
 # 0014. Diário: falas gravadas e resumos sob demanda
 
-- **Estado:** aceita
+- **Estado:** aceita e implementada (branch `diario`: `crates/core/src/journal.rs`, `crates/daemon/src/journal.rs`;
+  uso em [Diário](../../guias/app/diario.md))
 - **Data:** 2026-11-28 (branch `conexoes`, antes da implementação); revista no mesmo dia, antes da
   implementação, com o suporte do narrador ao OpenCode Go
 
@@ -107,7 +108,8 @@ Formatos: standup, changelog, relatório.
 
 ### Onde fica
 
-Uma tabela `journal` no banco do daemon, com o nível (`fala`, `trecho`, `resumo`, `panorama`), a origem
+Uma tabela `journal` no banco do daemon, com o nível (`fala`, `trecho`, `resumo`, `panorama`; no código e na API,
+`speech`, `chunk`, `summary` e `overview`), a origem
 (tarefa, sessão ou projeto e período), o projeto, o texto (ou o JSON do resumo), a evidência, o modelo e o
 host do provedor (para saber depois se aquele texto saiu da máquina), o custo e a data. O texto entra no índice de busca (FTS5). As falas têm retenção configurável; resumos e
 panoramas ficam até o usuário apagar.

@@ -7,8 +7,9 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 
 ## Conversa, Linha do tempo e Comunicação
 
-**Conversa | Linha do tempo | Comunicação** alterna entre o chat, a linha do tempo e a comunicação com
-outros agents. A escolha fica em `av.taskView`.
+**Conversa | Linha do tempo | Comunicação | Resumo** alterna entre o chat, a linha do tempo, a
+comunicação com outros agents e o resumo. A escolha fica em `av.taskView`. O **Resumo** só roda quando você
+pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sessão).
 
 - **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
   Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada
