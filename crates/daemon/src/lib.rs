@@ -240,10 +240,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         "agent-vision daemon ouvindo"
     );
     let services = services_for(&manager, &config);
-    let (app, plugin_hosts, api_stop, connections) =
+    let (app, plugin_hosts, api_stop, connections, state) =
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
+    let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
     let (cleaned, mut clean) = tokio::sync::oneshot::channel::<()>();
@@ -259,6 +260,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
             _ = shutdown => {}
             _ = api => tracing::info!("desligamento pedido pela API"),
         }
+        work_sync.abort();
+        let _ = work_sync.await;
         tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
         let _ = cleaned.send(());
     };
@@ -382,6 +385,7 @@ struct AppState {
     plugin_hosts: std::sync::Arc<plugins::host::Hosts>,
     /// Aviso que `POST /api/shutdown` dá ao `serve`. `None` quando [`Config::api_shutdown`] é falso.
     api_stop: Option<std::sync::Arc<tokio::sync::Notify>>,
+    work_sync: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 struct SystemStatic {
@@ -424,6 +428,7 @@ pub(crate) fn router_parts(
     std::sync::Arc<plugins::host::Hosts>,
     Option<std::sync::Arc<tokio::sync::Notify>>,
     std::sync::Arc<connections::Connections>,
+    AppState,
 ) {
     // O leitor de sessões segue as pastas do Manager (que mudam nas Configurações → Contas).
     let sessions = std::sync::Arc::new(av_core::sessions::SessionReader::shared(manager.session_homes_handle()));
@@ -485,6 +490,7 @@ pub(crate) fn router_parts(
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),
         api_stop: api_stop.clone(),
+        work_sync: std::sync::Arc::default(),
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -515,6 +521,7 @@ pub(crate) fn router_parts(
         .merge(routes::terminals::routes())
         .merge(routes::services::routes())
         .merge(routes::ws::routes())
+        .merge(routes::work::routes())
         .route("/api/live/narration", get(live_narration::upgrade))
         .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
         .route("/api/live/narration/test", post(live_narration::test_settings))
@@ -554,9 +561,9 @@ pub(crate) fn router_parts(
         .layer(cors)
         // Por fora de tudo: vale também para o `401` do `guard` e para o `404`.
         .layer(middleware::map_response(version_header))
-        .with_state(state);
+        .with_state(state.clone());
     plugin_hosts.set_router(app.clone());
-    (app, plugin_hosts, api_stop, connections)
+    (app, plugin_hosts, api_stop, connections, state)
 }
 
 async fn version_header(mut resp: Response) -> Response {
@@ -932,6 +939,12 @@ JSON
         assert_eq!(call(&app, Method::GET, "/api/limits", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?source=all", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?source=x", None).await.0, StatusCode::BAD_REQUEST);
+        // Sem histórico, a projeção vem sem total, com o realizado zerado.
+        let (status, forecast) = call(&app, Method::GET, "/api/stats/usage/forecast?metric=spent&period=next30&budget=10&tz_offset=-180", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((forecast["method"].as_str(), forecast["total"].is_null(), forecast["realized"].as_f64()), (Some("insufficient"), true, Some(0.0)));
+        assert_eq!(call(&app, Method::GET, "/api/stats/usage/forecast?budget=-1", None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::GET, "/api/stats/usage/forecast?period=ano", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::GET, "/api/sessions/stats", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/sessions/active?minutes=5", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::POST, "/api/sessions/scan", None).await, (StatusCode::OK, json!({ "files": 0, "updated": 0 })));
@@ -1011,6 +1024,97 @@ JSON
         assert_eq!((&copy["name"], &copy["prompt"]), (&json!("Rodar testes (cópia)"), &json!("rode os testes")));
         let missing = format!("/api/templates/{}/duplicate", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &missing, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn trabalho_planejado_salva_arvore_e_anexa_descendentes_atomicamente() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let collection = format!("/api/projects/{}/work", project.id);
+
+        let (status, body) = call(&app, Method::POST, &collection, Some(json!({
+            "kind": "epic", "title": "Épico", "children": [
+                {"kind": "feature", "title": "Válida"},
+                {"kind": "feature", "title": "Inválida", "children": [{"kind": "task", "title": " "}]}
+            ]
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(call(&app, Method::GET, &collection, None).await, (StatusCode::OK, json!([])));
+
+        let (status, root) = call(&app, Method::POST, &collection, Some(json!({
+            "kind": "epic", "title": "Épico", "children": [
+                {"kind": "feature", "title": "Funcionalidade", "description": "Detalhes",
+                 "criteria": ["Conferir"], "children": [{"kind": "task", "title": "Tarefa"}]}
+            ]
+        }))).await;
+        assert_eq!(status, StatusCode::OK, "{root}");
+        assert_eq!(root["kind"], "epic");
+        assert_eq!(root["title"], "Épico");
+        assert!(root.get("children").is_none());
+        let detail = format!("{collection}/{}", root["id"].as_str().unwrap());
+        let (status, before) = call(&app, Method::GET, &collection, None).await;
+        assert_eq!(status, StatusCode::OK, "{before}");
+        let items = before.as_array().unwrap();
+        assert_eq!(items.len(), 3, "{before}");
+        let feature = items.iter().find(|item| item["kind"] == "feature").unwrap();
+        let task = items.iter().find(|item| item["kind"] == "task").unwrap();
+        assert_eq!(feature["parent_id"], root["id"]);
+        assert_eq!(feature["description"], "Detalhes");
+        assert_eq!(feature["criteria"], json!(["Conferir"]));
+        assert_eq!(task["parent_id"], feature["id"]);
+        assert_eq!(task["description"], "");
+        assert_eq!(task["criteria"], json!([]));
+        assert!(items.iter().all(|item| item["status"] == "open" && item["execution_id"].is_null()));
+
+        let (status, body) = call(&app, Method::PUT, &detail, Some(json!({
+            "title": "Edição recusada", "children": [
+                {"kind": "feature", "title": "Válida"},
+                {"kind": "task", "title": "Tarefa não é filha de épico"}
+            ]
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(call(&app, Method::GET, &collection, None).await, (StatusCode::OK, before.clone()));
+
+        let (status, updated) = call(&app, Method::PUT, &detail, Some(json!({
+            "title": "Épico revisado", "children": [{"kind": "feature", "title": "Nova funcionalidade"}]
+        }))).await;
+        assert_eq!(status, StatusCode::OK, "{updated}");
+        assert_eq!(updated["id"], root["id"]);
+        assert_eq!(updated["title"], "Épico revisado");
+        assert_eq!(updated["revision"], 2);
+        let (status, after) = call(&app, Method::GET, &collection, None).await;
+        assert_eq!(status, StatusCode::OK, "{after}");
+        let items = after.as_array().unwrap();
+        assert_eq!(items.len(), 4, "{after}");
+        assert!(items.contains(feature) && items.contains(task));
+        let child = items.iter().find(|item| item["title"] == "Nova funcionalidade").unwrap();
+        assert_eq!(child["parent_id"], root["id"]);
+    }
+
+    #[tokio::test]
+    async fn trabalho_planejado_limita_descendentes_na_arvore_inteira() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let collection = format!("/api/projects/{}/work", project.id);
+        let plan = |tasks| json!({
+            "kind": "epic", "title": "Épico", "children": [
+                {"kind": "feature", "title": "Primeira", "children": vec![json!({"kind": "task", "title": "Tarefa"}); tasks]},
+                {"kind": "feature", "title": "Segunda"}
+            ]
+        });
+        let (status, body) = call(&app, Method::POST, &collection, Some(plan(99))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(call(&app, Method::GET, &collection, None).await, (StatusCode::OK, json!([])));
+
+        let (status, root) = call(&app, Method::POST, &collection, Some(plan(98))).await;
+        assert_eq!(status, StatusCode::OK, "{root}");
+        let (status, items) = call(&app, Method::GET, &collection, None).await;
+        assert_eq!(status, StatusCode::OK, "{items}");
+        assert_eq!(items.as_array().unwrap().len(), 101);
     }
 
     #[tokio::test]
@@ -1193,7 +1297,7 @@ JSON
     #[tokio::test]
     async fn shutdown_pela_api_so_com_o_token_mestre_e_nunca_no_daemon_do_app() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let (app, _, stop, _) = router_parts(manager.clone(), &Config::for_tests(), services_for(&manager, &Config::for_tests()), Default::default());
+        let (app, _, stop, ..) = router_parts(manager.clone(), &Config::for_tests(), services_for(&manager, &Config::for_tests()), Default::default());
         let stop = stop.expect("aviso de parada");
         let (status, _) = call_with(&app, Method::POST, "/api/shutdown", None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -1203,7 +1307,7 @@ JSON
         tokio::time::timeout(std::time::Duration::from_secs(1), stop.notified()).await.expect("o serve seria avisado");
 
         let owned = Config { api_shutdown: false, ..Config::for_tests() };
-        let (app, _, stop, _) = router_parts(manager.clone(), &owned, services_for(&manager, &owned), Default::default());
+        let (app, _, stop, ..) = router_parts(manager.clone(), &owned, services_for(&manager, &owned), Default::default());
         assert!(stop.is_none());
         let (status, body) = call(&app, Method::POST, "/api/shutdown", None).await;
         assert_eq!(status, StatusCode::CONFLICT);

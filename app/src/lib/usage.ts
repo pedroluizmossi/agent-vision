@@ -72,6 +72,7 @@ export function groupKey(row: UsageRow, group: UsageGroup, projects: Project[]):
   // Linha do diário feita por API: o provedor (host) no lugar do agent.
   if (group === "agent") return row.agent ? [row.agent, AGENT_LABEL[row.agent]] : [`provider:${row.provider ?? ""}`, row.provider ?? ""];
   if (group === "model") return row.model ? [row.model, row.model] : [DEFAULT_MODEL, ""];
+  if (row.project) return row.project.id ? [row.project.id, row.project.label ?? row.project.id] : [NO_PROJECT, ""];
   const project = projectOf(row.cwd, projects);
   return project ? [project.id, project.name] : [NO_PROJECT, ""];
 }

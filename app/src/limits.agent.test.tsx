@@ -116,10 +116,11 @@ test("limites do plano mostram o uso de cada janela e o horário do reset", asyn
   const five = claude.getByRole("meter", { name: "5 horas" });
   expect(five.getAttribute("aria-valuenow")).toBe("85");
   expect(claude.getByRole("meter", { name: "Semanal" }).getAttribute("aria-valuenow")).toBe("30");
-  expect(claude.getAllByText(/^Renova às/)).toHaveLength(2);
+  expect(claude.getAllByText(/^Renova (hoje|em \d+\/\d+) às \d{2}:\d{2}\.$/)).toHaveLength(2);
   const codex = within(panel.getByRole("listitem", { name: "Codex" }));
-  expect(codex.getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("0");
-  expect(codex.getByText("Janela renovada desde a última leitura.")).toBeTruthy();
+  // Todas as janelas renovadas desde a última leitura: uma linha só, sem barra zerada.
+  expect(codex.queryByRole("meter")).toBeNull();
+  expect(codex.getByText("Sem uso registrado desde a renovação (5 horas).")).toBeTruthy();
 
   // O daemon avisa um limite novo pelo WebSocket: só a linha daquele agent muda.
   act(() => {
@@ -132,7 +133,7 @@ test("limites do plano mostram o uso de cada janela e o horário do reset", asyn
   });
   const updated = within(await panel.findByRole("listitem", { name: "Codex" }));
   expect(await updated.findByText("Limite atingido")).toBeTruthy();
-  expect(updated.getByText(/^Limite atingido\. Renova às/)).toBeTruthy();
+  expect(updated.getByText(/^Limite atingido\. Renova (hoje|em)/)).toBeTruthy();
   expect(panel.getByRole("listitem", { name: "Claude Code" })).toBeTruthy();
 });
 
@@ -183,7 +184,7 @@ test("o delegar avisa quando o agent escolhido está perto do limite do plano", 
   ]);
   renderApp();
   const dialog = await openDelegate();
-  expect(await dialog.findByText(/^Codex já usou 92% do limite de 5 horas\. Renova às/)).toBeTruthy();
+  expect(await dialog.findByText(/^Codex já usou 92% do limite de 5 horas\. Renova (hoje|em)/)).toBeTruthy();
 });
 
 test("com o aviso desligado, o delegar só avisa do limite atingido", async () => {
@@ -203,6 +204,6 @@ test("com o aviso desligado, o delegar só avisa do limite atingido", async () =
   ]);
   renderApp();
   const dialog = await openDelegate();
-  expect(await dialog.findByText(/^Codex atingiu o limite semanal até/)).toBeTruthy();
+  expect(await dialog.findByText(/^Codex atingiu o limite semanal\. Renova (hoje|em)/)).toBeTruthy();
   expect(dialog.queryByText(/já usou/)).toBeNull();
 });

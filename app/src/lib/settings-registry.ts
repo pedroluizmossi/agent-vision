@@ -9,6 +9,7 @@ import {
   CODE_FONT_SIZES,
   COMMS_PENDING_DAYS,
   COST_DISPLAYS,
+  FORECAST_PERIODS,
   DEFAULT_SETTINGS,
   DENSITIES,
   EDITOR_SPLITS,
@@ -127,6 +128,13 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
     section: "general", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
   }),
+  choice("forecastPeriod", FORECAST_PERIODS, (v, t) => t(`settings.forecastPeriod.${v}`), {
+    section: "general", block: "cost", label: "settings.forecastPeriod", description: "settings.forecastPeriodDescription",
+  }),
+  {
+    id: "forecastBudget", kind: "custom", keys: ["forecastBudgetUsd"], layout: "inline",
+    section: "general", block: "cost", label: "settings.forecastBudget", description: "settings.forecastBudgetDescription",
+  },
   onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
 

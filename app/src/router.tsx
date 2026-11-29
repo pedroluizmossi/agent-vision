@@ -70,6 +70,7 @@ const CompareView = lazyScreen(() => import("@/components/CompareView").then((m)
 const LiveWall = lazyScreen(() => import("@/components/LiveWall").then((m) => m.LiveWall));
 const TaskTable = lazyScreen(() => import("@/components/TaskTable").then((m) => m.TaskTable));
 const ProjectView = lazyScreen(() => import("@/components/ProjectView").then((m) => m.ProjectView));
+const ProjectBacklog = lazyScreen(() => import("@/components/ProjectBacklog").then((m) => m.ProjectBacklog));
 const SessionView = lazyScreen(() => import("@/components/SessionView").then((m) => m.SessionView));
 const UsageView = lazyScreen(() => import("@/components/UsageView").then((m) => m.UsageView));
 const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage));
@@ -419,6 +420,15 @@ const projectRoute = createRoute({
   },
 });
 
+const projectBacklogRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/projects/$projectId/backlog",
+  component: () => {
+    const { projectId } = projectBacklogRoute.useParams();
+    return <ProjectBacklog key={projectId} projectId={projectId} />;
+  },
+});
+
 const tableRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/tasks",
@@ -479,6 +489,7 @@ const routeTree = rootRoute.addChildren([
   liveRoute,
   tableRoute,
   projectRoute,
+  projectBacklogRoute,
   sessionsRoute,
   sessionRoute,
   terminalRoute,

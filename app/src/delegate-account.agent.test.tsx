@@ -43,9 +43,10 @@ async function openDelegate(agents: AgentInfo[]) {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
-  const trigger = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  const trigger = await screen.findByRole("button", { name: "Novo trabalho" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["revisar o PR"] }] });

@@ -426,6 +426,20 @@ export type CredentialSource = { "from": "env", var: string, } | { "from": "comm
 export type CredentialTarget = { "to": "bearer" } | { "to": "header", name: string, } | { "to": "env", var: string, };
 
 /**
+ * Um dia previsto: o valor do dia e o acumulado do período até ele.
+ */
+export type DayForecast = { day: string, value: Quantiles, cumulative: Quantiles, };
+
+/**
+ * Um dia já medido (o de hoje, parcial).
+ */
+export type DayValue = { 
+/**
+ * `AAAA-MM-DD` no fuso pedido.
+ */
+day: string, value: number, };
+
+/**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
  */
 export type EstimateBasis = "preset" | "model" | "agent";
@@ -472,6 +486,21 @@ truncated: boolean,
  * Diff unificado do arquivo; vazio para binários.
  */
 patch: string, };
+
+/**
+ * Como a projeção saiu.
+ */
+export type ForecastMethod = "holt_winters" | "weekly_mean" | "insufficient";
+
+/**
+ * O que se projeta.
+ */
+export type ForecastMetric = "spent" | "equivalent" | "tokens";
+
+/**
+ * Até quando se projeta.
+ */
+export type ForecastPeriod = "month" | "next30";
 
 /**
  * De onde veio a linha.
@@ -797,6 +826,26 @@ from_evidence: Array<JournalTarget>, };
  */
 export type OverviewFormat = "standup" | "changelog" | "report";
 
+export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
+
+export type PlannedWorkExternalLink = { provider: IntegrationProvider, item: string, url: string, remote_state: string | null, synced_at: string | null, error: string | null, local_status: PlannedWorkStatus, };
+
+export type PlannedWorkFields = { title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
+
+export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
+
+export type PlannedWorkKind = "epic" | "feature" | "task";
+
+export type PlannedWorkPolicy = { provider: IntegrationProvider, mode: PlannedWorkSyncMode, direction: PlannedWorkSyncDirection, authority: PlannedWorkSyncAuthority, states: { [key in PlannedWorkStatus]?: string }, };
+
+export type PlannedWorkStatus = "open" | "in_progress" | "waiting" | "in_review" | "accepted";
+
+export type PlannedWorkSyncAuthority = "local" | "remote";
+
+export type PlannedWorkSyncDirection = "inbound" | "outbound" | "both";
+
+export type PlannedWorkSyncMode = "manual" | "automatic";
+
 /**
  * Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
  * pelo app, pela CLI ou por outro agent.
@@ -937,6 +986,8 @@ subtasks: number,
  * Pularam por ainda ter subtarefa rodando.
  */
 skipped: number, dry_run: boolean, };
+
+export type Quantiles = { p10: number, p50: number, p90: number, };
 
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
@@ -1784,6 +1835,67 @@ export type UnknownType = { name: string, count: number, };
  */
 export type Upstream = "same" | "changed" | "missing";
 
+export type UsageAttempt = { task_id: string, retry_of: string | null, parent_id: string | null, logical_id: string, project: UsageProject, agent: AgentKind, preset_id: string | null, preset_label: string | null, result: TaskStatus, started_at: string | null, finished_at: string | null, partial: boolean, };
+
+export type UsageAttribution = { work_item_id: string | null, feature_id: string | null, epic_id: string | null, };
+
+export type UsageCoverage = { source: UsageRowSource, measured: number, unpriced: number, unpriced_tokens: number, undated: number, partial: number, 
+/**
+ * A ausência de observações não prova inatividade.
+ */
+first_observed_at: string | null, last_observed_at: string | null, };
+
+export type UsageDeliveries = { 
+/**
+ * Êxito da cadeia de execução; não equivale a aceite de item de trabalho.
+ */
+completed_executions: number, spent_usd: number | null, api_equivalent_usd: number | null, unpriced_observations: number, attempts_without_usage: number, failed_spent_usd: number | null, cancelled_spent_usd: number | null, retry_spent_usd: number | null, accepted_work_items: number, accepted_spent_usd: number | null, accepted_api_equivalent_usd: number | null, accepted_unpriced_observations: number, accepted_without_usage: number, };
+
+export type UsageForecast = { metric: ForecastMetric, method: ForecastMethod, 
+/**
+ * Primeiro dia do período, `AAAA-MM-DD`.
+ */
+period_start: string, 
+/**
+ * Dia seguinte ao último do período (fim exclusivo).
+ */
+period_end: string, today: string, 
+/**
+ * Dias completos usados no ajuste.
+ */
+history_days: number, 
+/**
+ * Já medido no período, hoje incluído.
+ */
+realized: number, 
+/**
+ * Total do período (realizado + previsto); `None` sem projeção.
+ */
+total: Quantiles | null, 
+/**
+ * Do começo do período (ou de [`RECENT_DAYS`] atrás, o que vier antes) até hoje.
+ */
+history: Array<DayValue>, 
+/**
+ * De hoje ao fim do período; vazio sem projeção.
+ */
+daily: Array<DayForecast>, 
+/**
+ * Erro absoluto médio de um passo (na unidade da métrica) do Holt-Winters e da média por dia da
+ * semana; `None` quando o método não pôde ser avaliado.
+ */
+model_mae: number | null, baseline_mae: number | null, 
+/**
+ * Fração dos caminhos em que o total passa de `budget`; só com orçamento e projeção.
+ */
+over_budget: number | null, 
+/**
+ * Tokens sem preço na janela: o valor em dinheiro fica subestimado.
+ */
+unpriced_tokens: number, };
+
+export type UsageHistory = { observations: Array<UsageObservation>, attempts: Array<UsageAttempt>, coverage: Array<UsageCoverage>, deliveries: UsageDeliveries, more_observations: boolean, more_attempts: boolean, };
+
 /**
  * Uma janela de limite de um plano por assinatura (ex.: 5 horas, semanal).
  */
@@ -1796,6 +1908,17 @@ window: string,
  * Uso da janela, de 0 a 100, quando a CLI informa.
  */
 used_percent: number | null, resets_at: string | null, status: LimitStatus, };
+
+/**
+ * Valor informado e destino na regra de custo são distintos: o valor informado por OMP não é gasto.
+ */
+export type UsageMoney = { reported_usd: number | null, spent_reported_usd: number | null, spent_estimated_usd: number | null, legacy_spent_usd: number | null, api_equivalent_usd: number | null, rate: ModelPrice | null, subscription: boolean | null, };
+
+export type UsageObservation = { source: UsageRowSource, task_id: string | null, turn: number | null, retry_of: string | null, parent_id: string | null, root_id: string | null, session_id: string | null, session_parent: string | null, session_root: string | null, project: UsageProject, attribution: UsageAttribution, preset_id: string | null, result: TaskStatus | null, preset_label: string | null, agent: AgentKind, provider: string | null, model: string | null, plan: string | null, at: string | null, first_at: string | null, last_at: string | null, active_seconds: number | null, tokens: TokenUsage | null, money: UsageMoney, legacy: boolean, partial: boolean, };
+
+export type UsageProject = { id: string | null, label: string | null, path: string | null, reconstructed: boolean, };
+
+export type UsagePurged = { observations: number, attempts: number, };
 
 /**
  * Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
@@ -1839,7 +1962,11 @@ unpriced_tokens: number,
 /**
  * Linhas do diário: o host da API ou `cli:<agent>` que gerou as entradas.
  */
-provider?: string, };
+provider?: string, 
+/**
+ * Projeto atribuído ao medir o uso. Ausente em fontes que não capturam atribuição histórica.
+ */
+project?: UsageProject, };
 
 /**
  * Origem de uma linha de uso (`GET /api/stats/usage?source=`).

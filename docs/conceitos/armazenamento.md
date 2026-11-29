@@ -165,12 +165,25 @@ grandes a cada consulta, ele mantém um índice:
 
 O indexador lê só o que cada arquivo ganhou desde a última passada, a cada `AV_SESSION_SCAN_SECS`
 (padrão 60 s), e um laço mais rápido (`AV_SESSION_WATCH_SECS`, padrão 3 s) relê as sessões mexidas nos
-últimos 10 minutos. As sessões das tarefas do próprio daemon ficam de fora. O custo das sessões não é
-gravado: é calculado na consulta ([Custos e limites](custos-e-limites.md)).
+últimos 10 minutos. O índice exclui o uso coberto pelo runner para evitar dupla contagem.
 
 Essas tabelas podem ser apagadas a qualquer momento: o indexador refaz tudo a partir das pastas das
 CLIs. O próprio `open` apaga o índice quando precisa reler as sessões (ao criar `session_tools` ou
 `comms_events`, ou quando a versão do extrator de comunicação muda).
+
+### Histórico de uso e planejamento
+
+O [histórico durável](../contribuir/decisoes/0015-historico-duravel-de-uso.md) guarda uso em
+`usage_observations`, desfechos em `usage_attempts` e entregas em `usage_accepted`. Não depende do
+índice, do arquivo da CLI ou da existência da tarefa. O daemon migra dados do índice antes de
+reconstruí-lo; apagar métricas explicitamente conserva o corte que impede reimportar as mesmas
+observações. Quando o log de uma sessão é truncado ou reescrito, o que já foi gravado fica, e a leitura
+recomeça com um piso de horário: só entra uso posterior ao último já registrado da sessão. Um item
+reaberto sai de `usage_accepted` até o próximo aceite, que vale como a data da entrega.
+
+O [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) guarda os itens
+em `work_items`, a associação com a fila em `work_executions` e os aceites em `work_acceptances`.
+A fila continua representando execuções, que não dão aceite por si só.
 
 ### Espaço em disco
 

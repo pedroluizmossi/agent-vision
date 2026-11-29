@@ -264,6 +264,8 @@ impl Manager {
         if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::Busy(id));
         }
+        let _work_claim = self.work_for_execution(id)?.map(|work| self.inner.claims.lock(work));
+        self.ensure_work_resumable(id)?;
         if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
             return Err(ManagerError::Invalid(
                 "a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova".into(),

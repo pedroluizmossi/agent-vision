@@ -253,6 +253,25 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | GET, PUT | `/api/projects/{id}/file?path=` | Lê e salva um arquivo do projeto, como `/api/tasks/{id}/file`. |
 | POST | `/api/projects/{id}/open-editor` | Abre a pasta do projeto no editor `AV_EDITOR`. |
 
+### Planejamento
+
+As rotas de planejamento exigem o token mestre. O backlog local não é o catálogo de itens das
+integrações. Ver [ADR 0016](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET, POST | `/api/projects/{project_id}/work` | Lista ou cria item (`kind`: `epic`, `feature` ou `task`; `title`, `description?`, `parent_id?`, `criteria?`, `dependencies?`, `review_required?`, `integration_required?`). O item tem `status`, `execution_id`, `note`, `evidence`, `accepted_at` e `revision`. |
+| GET, PUT | `/api/projects/{project_id}/work/{id}` | Lê ou substitui os campos editáveis do item, sem mudar o tipo. Em `POST /api/tasks`, `work_id` atribui a execução a uma tarefa planejada (só token mestre). |
+| POST | `/api/projects/{project_id}/work/{id}/transition` | Envia `{action, integrated?}`; ação `accept`, `reopen` ou `request_changes`. |
+| GET, PUT | `/api/projects/{project_id}/work/policies` | Lista ou substitui políticas de sincronização de estado por provedor: `[{provider, mode, direction, authority, states}]`. O padrão é manual. |
+| GET, PUT, DELETE, POST | `/api/projects/{project_id}/work/{id}/external` | Lê, vincula (`{provider, item}`), desvincula ou sincroniza o item remoto. Na sincronização manual, `direction` opcional escolhe `inbound`, `outbound` ou `both`. |
+
+O `POST` e o `PUT` aceitam também `children`, uma lista opcional de novos itens a criar com o
+item do pedido. Cada filho usa `{kind, title, description?, criteria?, children?}`. Um épico aceita
+features, e uma feature aceita tarefas; tarefas não aceitam filhos. São permitidos até 100 novos
+descendentes por pedido. O `PUT` não substitui os filhos que já existem. A gravação é atômica, e a
+resposta continua sendo apenas o item raiz. Nenhuma execução é disparada.
+
 ## Sessões locais e comunicação entre agents
 
 Arquivo: `crates/daemon/src/routes/sessions.rs`. Só as sessões dentro dos projetos cadastrados são
@@ -317,6 +336,10 @@ valor responde 400.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions`, `journal` ou `all`. Com `sessions`, `tasks` conta sessões; com `journal`, entradas do [diário](../guias/app/diario.md#gasto-do-diário) (sem os trechos), com `cwd` = pasta do projeto, `provider` = host da API ou `cli:<agent>` e `agent` nulo quando foi por API. |
+| GET | `/api/stats/usage/history` | Observações persistentes, tentativas, entregas e cobertura. `source`: `tasks`, `sessions` ou `all`. Outros filtros: `from` e `to` em RFC 3339 (fim exclusivo), `project`, `agent`, `model`, `preset`, `result`, `tz_offset`, `limit` e `offset`. |
+| GET | `/api/stats/usage/export` | CSV do histórico de uso, com os mesmos filtros. |
+| GET | `/api/stats/usage/forecast` | [Projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso) até o fim do período: `{metric, method, period_start, period_end, today, history_days, realized, total?: {p10, p50, p90}, history: [{day, value}], daily: [{day, value, cumulative}], model_mae, baseline_mae, over_budget, unpriced_tokens}`. `metric`: `equivalent` (padrão), `spent` ou `tokens`. `period`: `month` (padrão) ou `next30`. `budget`: orçamento do período, na unidade da métrica (devolve em `over_budget` a fração dos cenários acima dele). `history_days`: janela do ajuste (padrão 90, máximo 366). Filtros `source` (`all` por padrão), `project`, `agent`, `model`, `preset` e `tz_offset` como no histórico. |
+| POST | `/api/stats/usage/purge` | Apaga métricas do intervalo solicitado, sem apagar tarefas nem conversas. Corpo `{source, from, to, project?, include_undated?, confirm: true}`. Só o token mestre. |
 | GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
 | GET | `/api/stats/hours?days=&tz_offset=&source=` | Atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela. |
 | GET | `/api/stats/top-tasks?days=&tz_offset=&limit=` | As tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50. |

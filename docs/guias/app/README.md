@@ -15,6 +15,7 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Visão geral](visao-geral.md) | a tela inicial (`#/`): blocos, Delegar rápido, limites do plano, Resumo, Personalizar |
 | [Delegar tarefa](delegar.md) | o diálogo de envio: modelo, esforço, agenda, encadeamento, tentativas, comparação |
 | [Quadro](quadro.md) | colunas por estado, seleção em massa, filtros, faixas, board de work items, teclado |
+| [Itens de trabalho](../../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) | planejamento por projeto, execução vinculada, revisão e integração com backlog externo |
 | [Tela da tarefa](tarefa.md) | conversa, linha do tempo, detalhes, revisão do diff, mesclar, falhas, exportar |
 | [Comunicação entre agents](comunicacao.md) | a aba **Comunicação** e as mensagens entre agents na conversa |
 | [Todas as tarefas, Busca e Comparar](tarefas.md) | `#/tasks`, `#/search` e `#/compare` |

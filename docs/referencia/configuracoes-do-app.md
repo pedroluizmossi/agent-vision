@@ -28,6 +28,8 @@ cliente.
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas rodando e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o custo das tarefas carregadas criadas hoje e das sessões locais das CLIs usadas hoje (fuso local) |
 | **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
+| **Projeção do uso** | Mês corrente, Próximos 30 dias | Mês corrente | até quando a tela **Uso** projeta o gasto pelo ritmo passado ([Custos e limites](../conceitos/custos-e-limites.md#projeção-do-uso)) |
+| **Orçamento do período (US$)** | número ou vazio | vazio | na [projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso), avisa quando o período pode passar do valor, no custo mostrado |
 | **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda** do assistente do [code-index](../guias/integracoes/code-index.md) (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Mostrar custo da árvore nos cartões** | Ligado, Desligado | Ligado | custo da árvore de delegação e barra de progresso no cartão de quem delegou ([Quadro](../guias/app/quadro.md#subtarefas)) |
@@ -50,7 +52,7 @@ cliente.
 | **Colorir os logs dos serviços** | Ligado, Desligado | Ligado | nível, logger e stack trace em cores na janela Serviços ([Serviços](../guias/servicos.md)) |
 | **Logs dos serviços compactos** | Ligado, Desligado | Desligado | esconde a thread e o contexto vazio e encurta os UUIDs do contexto; o botão da barra do log muda esta mesma opção |
 | **Mostrar o consumo dos serviços** | Ligado, Desligado | Ligado | memória e CPU de cada serviço na janela Serviços e no mural ao vivo, pedidos ao daemon a cada 5 s enquanto estão abertos; desligado, o app nem pede |
-| **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | também para os efeitos do terminal que usam `iTime`, a entrada do texto e o cursor |
+| **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | vale para a abertura e o fechamento de diálogos, os efeitos do terminal que usam `iTime`, a entrada do texto e o cursor |
 | **Entrada do texto** | Suave, Desfoque, Subindo, Desligada | Suave | como o texto novo entra na conversa ao vivo, no mural e nas falas do narrador ([conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação)) |
 | **Cursor ao escrever** | Ligado, Desligado | Ligado | cursor no fim da resposta enquanto o agent escreve |
 | **Barras das janelas de ferramentas** | Ligado, Desligado | Ligado | faixas com os botões das [janelas de ferramentas](../guias/app/README.md#janelas-de-ferramentas) nas bordas; os botões do cabeçalho e os atalhos valem de qualquer jeito |

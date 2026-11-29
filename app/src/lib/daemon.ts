@@ -29,8 +29,9 @@ import {
   type TaskEvent,
   type TaskPartial,
   type MessageOptions,
-  type TaskSpecInput,
+  type TaskSubmission,
   type UsageSource,
+  type UsageForecastParams,
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
@@ -258,6 +259,17 @@ export function useUsage(days: number, source: UsageSource = "tasks") {
     queryKey: keys.usage(days, source),
     queryFn: () => (source === "tasks" ? api.usage(days) : api.usage(days, source)),
     placeholderData: (previous) => previous,
+  });
+}
+
+/** Projeção do uso; a chave começa com `usage` para reler junto com o uso quando uma tarefa termina. */
+export function useUsageForecast(params: UsageForecastParams | null) {
+  return useQuery({
+    queryKey: ["usage", "forecast", params],
+    queryFn: () => api.usageForecast(params!),
+    enabled: params != null,
+    placeholderData: (previous) => previous,
+    staleTime: 60_000,
   });
 }
 
@@ -911,8 +923,11 @@ export function useLabels() {
 export function useSubmitTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (spec: TaskSpecInput & { attachments?: string[] }) => api.submit(spec),
-    onSuccess: (task) => addTask(qc, task),
+    mutationFn: (spec: TaskSubmission) => api.submit(spec),
+    onSuccess: (task, spec) => {
+      addTask(qc, task);
+      if (spec.work_id) void qc.invalidateQueries({ queryKey: ["planned-work"] });
+    },
   });
 }
 

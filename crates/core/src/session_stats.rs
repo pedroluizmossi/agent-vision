@@ -6,8 +6,8 @@
 //! `scan` lê só o que cada arquivo ganhou desde a última passada (`session_files`: posição e `ParseState`;
 //! baldes por hora e modelo em `session_usage`), deixa de fora as sessões das tarefas do av
 //! (`Store::task_session_ids`) e devolve leituras de limite do plano, que `Manager::merge_limits` junta às
-//! guardadas. O daemon chama `Manager::scan_sessions` a cada `AV_SESSION_SCAN_SECS`. O custo é calculado na
-//! consulta (`Manager::session_cost`), não gravado. Os subagentes (`SessionFile.parent`) somam no pai.
+//! guardadas. O daemon chama `Manager::scan_sessions` a cada `AV_SESSION_SCAN_SECS`. O histórico
+//! durável guarda o custo e seu cursor na transação da leitura; o índice de navegação é descartável.
 
 use std::collections::HashMap;
 
@@ -100,9 +100,27 @@ pub struct Parsed {
     pub tally: crate::formats::Tally,
     /// Subagentes e mensagens entre agents vistos no trecho (ver [`crate::comms`]).
     pub comms: Vec<crate::comms::CommsEvent>,
+    pub(crate) usage: Vec<UsageSample>,
+}
+
+/// Medição da CLI com posição no trecho lido, para avançar o histórico sem reaplicar linhas.
+#[derive(Debug)]
+pub(crate) struct UsageSample {
+    pub end: u64,
+    pub at: DateTime<Utc>,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+    pub plan: Option<String>,
+    pub tokens: Option<TokenUsage>,
+    pub reported_usd: Option<f64>,
 }
 
 impl Parsed {
+    fn measurement(&mut self, at: DateTime<Utc>, state: &ParseState, provider: Option<&str>, tokens: Option<TokenUsage>, reported_usd: Option<f64>) {
+        self.usage.push(UsageSample { end: 0, at, model: state.model.clone(), provider: provider.map(str::to_owned),
+            plan: state.plan.clone(), tokens, reported_usd });
+    }
+
     fn bucket(&mut self, at: DateTime<Utc>, model: Option<&str>) -> &mut UsageBucket {
         let key = (at.format("%Y-%m-%dT%H").to_string(), model.unwrap_or_default().to_owned());
         let bucket = self.buckets.entry(key).or_default();
@@ -229,7 +247,10 @@ const OMP_IGNORED: &[&str] = &[
 /// Lê as linhas completas de `text` (o trecho novo do arquivo) e atualiza `state`.
 pub fn parse_lines(agent: AgentKind, text: &str, state: &mut ParseState) -> Parsed {
     let mut out = Parsed::default();
-    for line in text.lines() {
+    let mut end = 0;
+    for line in text.split_inclusive('\n') {
+        end += line.len() as u64;
+        let before = out.usage.len();
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
         let at = timestamp(&row);
         crate::comms::extract(agent, &row, at, &mut state.comms, &mut out.comms);
@@ -238,6 +259,7 @@ pub fn parse_lines(agent: AgentKind, text: &str, state: &mut ParseState) -> Pars
             AgentKind::Codex => (codex_row(&row, at, state, &mut out), CODEX_IGNORED),
             AgentKind::Omp => (omp_row(&row, at, state, &mut out), OMP_IGNORED),
         };
+        for sample in &mut out.usage[before..] { sample.end = end; }
         out.tally.line(unhandled, ignored);
     }
     out
@@ -262,6 +284,7 @@ fn claude_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, ou
             if new_message && let Some(tokens) = claude_tokens(&message["usage"]) {
                 bucket.tokens = bucket.tokens + tokens;
                 bucket.messages += 1;
+                out.measurement(at, state, None, Some(tokens), None);
             }
             if id.is_some() {
                 state.last_message_id = id;
@@ -316,6 +339,11 @@ fn codex_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out
         }
         (Some("event_msg"), Some("token_count")) => {
             let at = at?;
+            let limits = &payload["rate_limits"];
+            let plan = limits["plan_type"].as_str().filter(|p| !p.is_empty()).map(str::to_owned);
+            if plan.is_some() {
+                state.plan.clone_from(&plan);
+            }
             let total = &payload["info"]["total_token_usage"];
             if let Some(input) = total["input_tokens"].as_u64() {
                 let now = TokenUsage {
@@ -338,17 +366,11 @@ fn codex_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out
                     let bucket = out.bucket(at, model.as_deref());
                     bucket.tokens = bucket.tokens + delta;
                     bucket.messages += 1;
+                    out.measurement(at, state, None, Some(delta), None);
                 }
             }
-            let limits = &payload["rate_limits"];
-            if limits.is_object() {
-                let plan = limits["plan_type"].as_str().filter(|p| !p.is_empty()).map(str::to_owned);
-                if plan.is_some() {
-                    state.plan.clone_from(&plan);
-                }
-                if let Some(list) = crate::sessions::parse_codex_limits(limits) {
-                    out.limits(LimitReading { at, limits: list, plan });
-                }
+            if let Some(list) = crate::sessions::parse_codex_limits(limits) {
+                out.limits(LimitReading { at, limits: list, plan });
             }
         }
         (Some("event_msg"), Some("exec_command_end")) => {
@@ -391,15 +413,19 @@ fn omp_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out: 
                 bucket.tool(part["name"].as_str().unwrap_or("tool"));
             }
             bucket.messages += 1;
-            if let Some(input) = usage["input"].as_u64() {
+            let tokens = usage["input"].as_u64().map(|input| {
                 let cached = usage["cacheRead"].as_u64().unwrap_or(0);
                 let cache_write = usage["cacheWrite"].as_u64().unwrap_or(0);
-                bucket.tokens = bucket.tokens
-                    + TokenUsage { input: input + cached + cache_write, output: usage["output"].as_u64().unwrap_or(0), cached, cache_write };
-            }
-            if let Some(cost) = usage["cost"]["total"].as_f64() {
+                TokenUsage { input: input + cached + cache_write, output: usage["output"].as_u64().unwrap_or(0), cached, cache_write }
+            });
+            if let Some(tokens) = tokens { bucket.tokens = bucket.tokens + tokens; }
+            let reported = usage["cost"]["total"].as_f64();
+            if let Some(cost) = reported {
                 bucket.cost += cost;
                 bucket.has_cost = true;
+            }
+            if tokens.is_some() || reported.is_some() {
+                out.measurement(at, state, message["provider"].as_str(), tokens, reported);
             }
         }
         Some("toolResult") => {
@@ -539,13 +565,26 @@ pub fn scan(
     task_sessions: &std::collections::HashSet<String>,
     local_events: Option<&Sender<LocalSessionEvent>>,
 ) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+    let pricing = store.history_session_pricing()?;
+    scan_priced(store, homes, projects, task_sessions, local_events, &pricing)
+}
+
+#[allow(clippy::type_complexity)]
+pub(crate) fn scan_priced(
+    store: &crate::Store,
+    homes: &crate::sessions::Homes,
+    projects: Vec<String>,
+    task_sessions: &std::collections::HashSet<String>,
+    local_events: Option<&Sender<LocalSessionEvent>>,
+    pricing: &crate::store::SessionPricing,
+) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     let sessions = crate::sessions::indexable_sessions(homes, projects);
     let parents: HashMap<(AgentKind, &str), &str> = sessions
         .iter()
         .filter_map(|s| Some(((s.agent, s.id.as_str()), s.parent.as_deref()?)))
         .collect();
     let roots: Vec<Option<String>> = sessions.iter().map(|s| root_of(&parents, s.agent, s.parent.as_deref())).collect();
-    index(store, sessions.into_iter().zip(roots), task_sessions, local_events)
+    index(store, sessions.into_iter().zip(roots), task_sessions, local_events, pricing)
 }
 
 /// Passada curta do laço quente: só as sessões já indexadas com o arquivo mexido a partir de
@@ -559,6 +598,19 @@ pub fn scan_hot(
     since_mtime: i64,
     task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
     local_events: Option<&Sender<LocalSessionEvent>>,
+) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
+    let pricing = store.history_session_pricing()?;
+    scan_hot_priced(store, projects, since_mtime, task_sessions, local_events, &pricing)
+}
+
+#[allow(clippy::type_complexity)]
+pub(crate) fn scan_hot_priced(
+    store: &crate::Store,
+    projects: &[String],
+    since_mtime: i64,
+    task_sessions: impl FnOnce() -> anyhow::Result<std::collections::HashSet<String>>,
+    local_events: Option<&Sender<LocalSessionEvent>>,
+    pricing: &crate::store::SessionPricing,
 ) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     let in_projects = |cwd: Option<&str>| cwd.is_none_or(|c| projects.iter().any(|p| std::path::Path::new(c).starts_with(p)));
     let changed: Vec<_> = store
@@ -575,7 +627,7 @@ pub fn scan_hot(
         let session = crate::sessions::IndexableSession { agent: f.agent, id: f.id, path: f.path, cwd: f.cwd, title: f.title, parent: f.parent };
         (session, f.root)
     });
-    index(store, sessions, &task_sessions, local_events)
+    index(store, sessions, &task_sessions, local_events, pricing)
 }
 
 /// Horário de modificação em segundos desde a época (0 quando o sistema não informa).
@@ -593,6 +645,7 @@ fn index(
     sessions: impl IntoIterator<Item = (crate::sessions::IndexableSession, Option<String>)>,
     task_sessions: &std::collections::HashSet<String>,
     local_events: Option<&Sender<LocalSessionEvent>>,
+    pricing: &crate::store::SessionPricing,
 ) -> anyhow::Result<(ScanReport, HashMap<LimitKey, LimitReading>, HashMap<AgentKind, crate::formats::Tally>)> {
     use std::io::{Read, Seek, SeekFrom};
 
@@ -618,24 +671,47 @@ fn index(
         // Só a raiz mudou (o pai apareceu ou sumiu da lista): regrava a linha sem reler o arquivo.
         let root_only = previous.as_ref().is_some_and(unchanged);
         let (cwd, title) = (session.cwd.as_deref(), session.title.as_deref());
-        if skipped {
-            let file = SessionFile { path, size, mtime, offset: size, state: ParseState::default(), skipped: true, parent, root };
-            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, true, &HashMap::new(), &[])?;
-            continue;
+        let mut handle = std::fs::File::open(&session.path)?;
+        let cursor = store.history_session_cursor(session.agent, &session.id)?;
+        let mut history_offset = cursor.as_ref().map_or(0, |c| c.offset);
+        let mut history_valid = history_offset <= size;
+        let mut legacy_baseline = None;
+        let mut reject_legacy = false;
+        if let Some(c) = cursor.as_ref().filter(|c| c.offset > 0 && history_valid) {
+            if let Some(expected) = &c.fingerprint {
+                history_valid = &fingerprint(&handle, c.offset)? == expected;
+            } else if previous.as_ref().is_none_or(|p| p.path != path || p.offset != c.offset || p.size > size) {
+                // O índice legado não guardava o digest. Só aceita horários posteriores ao último
+                // conhecido se a identidade do trecho antigo não puder ser confirmada pelo índice.
+                legacy_baseline = c.last_at;
+                reject_legacy = c.last_at.is_none();
+            } else {
+                legacy_baseline = c.last_at;
+            }
         }
-        let mut reset = previous.as_ref().is_none_or(|p| p.path != path || p.skipped || size < p.offset || p.parent != parent);
+        let mut reset = previous.as_ref().is_none_or(|p| p.path != path || p.skipped != skipped || size < p.offset || p.parent != parent
+            || (size == p.size && mtime != p.mtime) || (!history_valid && p.offset <= size && p.offset == history_offset)
+            || (history_valid && p.offset > history_offset));
+        // Prefixo que não confere (log truncado ou reescrito): o que foi gravado fica, e o cursor
+        // recomeça do início com um piso de horário (`floor`), que vale para esta e as próximas leituras.
+        if !history_valid && cursor.is_some() {
+            store.rebase_history_session_cursor(session.agent, &session.id)?;
+            history_offset = 0;
+            history_valid = true;
+            legacy_baseline = None;
+            reject_legacy = false;
+        }
         // Reindexar uma sessão conhecida (por exemplo ao arquivá-la) não publica o histórico de novo.
-        let publish = !reset || previous.is_none();
+        let publish = !skipped && (!reset || previous.is_none());
         let mut file = match previous {
             Some(p) if !reset => SessionFile { size, mtime, root, ..p },
-            _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped: false, parent: parent.clone(), root },
+            _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped, parent: parent.clone(), root },
         };
         // Os arquivos ao lado do transcript de um filho (o `.meta.json` do Claude) mudam junto com
         // ele; relidos a cada mudança (a chave única de `child_of` em `comms_events` evita repetir).
         let mut sidecar = parent.as_deref().map(|p| crate::comms::sidecar(session.agent, &session.path, p)).unwrap_or_default();
         // Arquivo novo (ou relido do zero) e os arquivos ao lado mudam o que as telas mostram mesmo sem linha nova.
         let news = reset || !sidecar.is_empty();
-        let mut handle = std::fs::File::open(&session.path)?;
         handle.seek(SeekFrom::Start(file.offset))?;
         let mut pending: Vec<u8> = Vec::new();
         let mut buf = vec![0; CHUNK_BYTES];
@@ -648,16 +724,31 @@ fn index(
             pending.extend_from_slice(&buf[..read]);
             // Só linhas completas: a última pode estar sendo escrita agora.
             let Some(end) = pending.iter().rposition(|b| *b == b'\n') else { continue };
-            let text = String::from_utf8_lossy(&pending[..=end]).into_owned();
-            pending.drain(..=end);
+            let text = String::from_utf8_lossy(&pending[..=end]);
+            // A posição refere-se a bytes do arquivo, não ao texto após substituição de UTF-8 inválido.
+            let valid_utf8 = matches!(text, std::borrow::Cow::Borrowed(_));
             let mut parsed = parse_lines(session.agent, &text, &mut file.state);
             tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
+            let chunk_at = file.offset;
             file.offset += (end + 1) as u64;
             sidecar.append(&mut parsed.comms);
-            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets, &sidecar)?;
+            let update = if history_valid && file.offset > history_offset {
+                Some((pricing, crate::store::SessionUpdate { expected_offset: history_offset, fingerprint: fingerprint(&handle, file.offset)?,
+                    after_legacy: legacy_baseline, reject_legacy, chunk_at, samples: if valid_utf8 { &parsed.usage } else { &[] } }))
+            } else {
+                None
+            };
+            let updated_history = update.is_some();
+            store.save_indexed_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets, &sidecar, update)?;
+            if updated_history {
+                history_offset = file.offset;
+                legacy_baseline = None;
+                reject_legacy = false;
+            }
             if publish && let Some(sender) = local_events {
                 crate::sessions::emit_local_events(sender, &session, file.root.as_deref(), &text);
             }
+            pending.drain(..=end);
             sidecar.clear();
             reset = false;
             saved = true;
@@ -673,13 +764,37 @@ fn index(
             // Nada completo para ler ainda; registra o arquivo para não começar de novo (ou a raiz nova).
             store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &HashMap::new(), &sidecar)?;
         }
-        report.updated += 1;
-        // Só a raiz trocou ou só chegou um pedaço de linha: não há o que avisar.
-        if saved || news {
+        // A sessão de execução tem histórico próprio e não produz avisos de navegação da CLI.
+        report.updated += usize::from(!skipped);
+        if !skipped && (saved || news) {
             report.changed.push(crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: file.root.clone() });
         }
     }
     Ok((report, limits, tallies))
+}
+
+/// Janela inicial e final do prefixo confirmado. Identifica a continuação após reset do cache ou
+/// renomeação, sem guardar caminho nem conteúdo do arquivo e sem reler logs inteiros a cada append.
+fn fingerprint(handle: &std::fs::File, offset: u64) -> std::io::Result<String> {
+    use std::os::unix::fs::FileExt;
+    use sha2::{Digest, Sha256};
+
+    let mut buf = [0; 4096];
+    let len = offset.min(buf.len() as u64) as usize;
+    let mut digest = Sha256::new();
+    handle.read_exact_at(&mut buf[..len], 0)?;
+    digest.update(&buf[..len]);
+    if offset > len as u64 {
+        handle.read_exact_at(&mut buf[..len], offset - len as u64)?;
+        digest.update(&buf[..len]);
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(64);
+    for b in digest.finalize() {
+        text.push(HEX[(b >> 4) as usize] as char);
+        text.push(HEX[(b & 15) as usize] as char);
+    }
+    Ok(text)
 }
 
 use crate::store::SessionFile;
@@ -1040,5 +1155,63 @@ mod tests {
         let parsed = parse_lines(AgentKind::Omp, &text, &mut ParseState::default());
         assert_eq!(parsed.tally.lines, 6);
         assert_eq!(unknown(&parsed), [("message/critic", 1), ("model_usage", 1)]);
+    }
+}
+
+#[cfg(test)]
+mod historico_uso {
+    use super::*;
+
+    #[test]
+    fn preserva_o_prefixo_quando_o_cache_e_o_log_sao_reconstruidos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("claude");
+        let dir = home.join("projects/-av-hist-proj");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sessao.jsonl");
+        let line = |message: &str, at: &str, input: u64| {
+            serde_json::json!({"sessionId":"sessao","cwd":"/av-hist/proj","type":"assistant",
+                "timestamp":at,"message":{"id":message,"model":"claude-opus-5-5","usage":{"input_tokens":input,"output_tokens":1}}}).to_string() + "\n"
+        };
+        let original = line("a", "2025-02-03T12:11:00Z", 10) + &line("b", "2025-02-04T12:11:00Z", 20);
+        std::fs::write(&path, &original).unwrap();
+        let homes = crate::sessions::Homes { claude: vec![home], codex: tmp.path().join("codex"), omp: tmp.path().join("omp") };
+        let projects = vec!["/av-hist/proj".to_owned()];
+        let db = tmp.path().join("av.db");
+        let store = crate::Store::open(&db).unwrap();
+        let scan_all = |store: &crate::Store| scan(store, &homes, projects.clone(), &Default::default(), None).unwrap();
+        let tokens = |store: &crate::Store| store.usage_history(&Default::default()).unwrap().observations
+            .into_iter().map(|o| o.tokens.unwrap().input).sum::<u64>();
+        scan_all(&store);
+        let totals = |store: &crate::Store| store.durable_session_totals(Some((AgentKind::ClaudeCode, "sessao"))).unwrap();
+        let before = totals(&store).remove(0);
+        assert_eq!(before.tokens.input, 30);
+        let old_price = before.spent.expect("tarifa inicial");
+        assert_eq!(tokens(&store), 30);
+        std::fs::write(&path, &original[..original.find('\n').unwrap() + 1]).unwrap();
+        scan_all(&store);
+        assert_eq!(tokens(&store), 30, "o prefixo lido não apaga o segundo dia");
+        drop(store);
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute("DELETE FROM settings WHERE key = 'comms_index_version'", []).unwrap();
+        conn.execute("INSERT INTO settings VALUES ('model_prices',?1)",
+            [r#"{"claude-opus-5-5":{"input":1000000.0,"output":0.0}}"#]).unwrap();
+        drop(conn);
+        let store = crate::Store::open(&db).unwrap();
+        let after = totals(&store).remove(0);
+        assert_eq!(after.tokens.input, 30);
+        assert_eq!(after.spent, Some(old_price), "reset e tarifa nova não recalculam o passado");
+        std::fs::write(&path, original.clone() + &line("c", "2025-02-04T12:30:00Z", 5)).unwrap();
+        scan_all(&store);
+        scan_all(&store);
+        assert_eq!(tokens(&store), 35, "só o trecho novo aumenta o balde");
+        let appended = totals(&store).remove(0);
+        assert_eq!(appended.tokens.input, 35);
+        assert_eq!(appended.spent, Some(old_price + 5.0));
+        // Log reescrito com outro conteúdo: o que já estava gravado fica, e o uso novo continua entrando.
+        std::fs::write(&path, original[..original.find('\n').unwrap() + 1].to_owned() + &line("e", "2025-02-05T09:00:00Z", 7)).unwrap();
+        scan_all(&store);
+        scan_all(&store);
+        assert_eq!(tokens(&store), 42, "a reescrita não para o histórico nem soma de novo o trecho antigo");
     }
 }

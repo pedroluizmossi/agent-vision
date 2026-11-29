@@ -70,6 +70,7 @@ mod chat;
 mod api_tokens;
 mod connections;
 mod delegation;
+mod forecast;
 mod journal;
 mod limits;
 mod presets;
@@ -81,6 +82,7 @@ mod settings;
 mod stats;
 mod task_data;
 mod tasks;
+mod work;
 
 pub use browse::{DirEntry, DirListing};
 pub use stats::EstimateQuery;
@@ -380,6 +382,8 @@ pub struct SubmitOptions {
     pub client_ref: Option<String>,
     /// Imagens da primeira mensagem: nomes devolvidos por [`Manager::save_pending_attachment`].
     pub attachments: Vec<String>,
+    /// Tarefa de trabalho que esta execução vai atender.
+    pub work_id: Option<Uuid>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.

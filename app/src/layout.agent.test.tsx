@@ -121,7 +121,7 @@ test("o cabeçalho mantém nome acessível nos controles que perdem o rótulo em
   expect(online.parentElement!.title).toContain("Daemon em");
   expect(header.getByRole("button", { name: "Chats e terminais em tela cheia" }).title).not.toBe("");
   expect(header.getByRole("button", { name: /Buscar|paleta/i })).toBeTruthy();
-  expect(header.getByRole("button", { name: /Delegar tarefa/ })).toBeTruthy();
+  expect(header.getByRole("button", { name: "Novo trabalho" })).toBeTruthy();
   expect(header.getByRole("navigation", { name: /./ })).toBeTruthy();
   expect(banner.className).toContain("xl:flex-nowrap");
 });

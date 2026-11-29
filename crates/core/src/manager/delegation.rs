@@ -279,6 +279,7 @@ impl Manager {
             && !Self::uses_connections(task)
             && !Self::uses_skills(task)
             && !delegate
+            && !self.work_tools_scope(task).is_ok_and(|scope| scope.is_some())
         {
             return None;
         }

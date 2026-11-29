@@ -1,10 +1,11 @@
 //! Estatísticas: uso, ferramentas, horas, tarefas mais caras, presets, estimativa e etiquetas.
 
 use av_core::AgentKind;
+use av_core::store::{HistoryFilter, HistorySource, UsagePurge};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -15,6 +16,11 @@ use crate::AppState;
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/stats/usage", get(usage_stats))
+        .route("/api/stats/usage/history", get(usage_history))
+        .route("/api/stats/usage/export", get(usage_export))
+        .route("/api/stats/usage/forecast", get(usage_forecast))
+        // Sem entrada em scopes::ROUTES: exportar ou apagar histórico requer o token mestre.
+        .route("/api/stats/usage/purge", post(usage_purge))
         .route("/api/stats/tools", get(tool_stats))
         .route("/api/stats/hours", get(hour_stats))
         .route("/api/stats/top-tasks", get(top_task_stats))
@@ -36,6 +42,13 @@ struct UsageQuery {
     source: Option<String>,
     /// Quantas linhas (`GET /api/stats/top-tasks`; padrão 5, máximo 50).
     limit: Option<usize>,
+    from: Option<chrono::DateTime<chrono::Utc>>,
+    to: Option<chrono::DateTime<chrono::Utc>>,
+    project: Option<Uuid>,
+    agent: Option<AgentKind>,
+    model: Option<String>,
+    preset: Option<Uuid>,
+    result: Option<av_core::TaskStatus>,
 }
 
 /// Quais origens a query pede: (tarefas, sessões, diário); `None` numa origem desconhecida.
@@ -80,26 +93,65 @@ async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> 
     let Some((tasks, sessions, journal)) = usage_sources(q.source.as_deref()) else {
         return unknown_source(q.source.as_deref());
     };
-    let mut rows = Vec::new();
-    if tasks {
-        match blocking(&s.manager, move |m| m.usage(days, q.tz_offset)).await {
-            Ok(list) => rows.extend(list),
-            Err(e) => return manager_error(e),
-        }
+    if q.from.zip(q.to).is_some_and(|(from, to)| from >= to) {
+        return error(StatusCode::BAD_REQUEST, "período de uso inválido");
     }
-    if sessions {
-        match s.manager.session_usage(days, q.tz_offset).await {
-            Ok(list) => rows.extend(list),
-            Err(e) => return manager_error(e),
+    let history = HistoryFilter {
+        source: match (tasks, sessions) { (true, false) => HistorySource::Tasks, (false, true) => HistorySource::Sessions, _ => HistorySource::All },
+        from: q.from.or_else(|| Some(usage_since(days, q.tz_offset))),
+        to: q.to, project: q.project, agent: q.agent, model: q.model, preset: q.preset, result: q.result,
+        tz_offset: Some(q.tz_offset), ..Default::default()
+    };
+    respond(blocking(&s.manager, move |m| {
+        let mut rows = if tasks || sessions { m.durable_usage(&history)? } else { Vec::new() };
+        if journal && q.from.is_none() && q.to.is_none() && history.project.is_none() && history.agent.is_none()
+            && history.model.is_none() && history.preset.is_none() && history.result.is_none() {
+            rows.extend(m.journal_usage(days, q.tz_offset)?);
         }
+        Ok(rows)
+    }).await)
+}
+
+async fn usage_forecast(State(s): State<AppState>, Query(q): Query<av_core::forecast::ForecastQuery>) -> Response {
+    if q.budget.is_some_and(|b| !b.is_finite() || b < 0.0) {
+        return error(StatusCode::BAD_REQUEST, "orçamento inválido");
     }
-    if journal {
-        match blocking(&s.manager, move |m| m.journal_usage(days, q.tz_offset)).await {
-            Ok(list) => rows.extend(list),
-            Err(e) => return manager_error(e),
-        }
+    respond(blocking(&s.manager, move |m| m.usage_forecast(&q)).await)
+}
+
+fn usage_since(days: u32, tz_offset: i32) -> chrono::DateTime<chrono::Utc> {
+    let tz = chrono::TimeDelta::minutes(i64::from(tz_offset.clamp(-840, 840)));
+    let local = (chrono::Utc::now() + tz).date_naive() - chrono::Days::new(u64::from(days.clamp(1, 366) - 1));
+    local.and_hms_opt(0, 0, 0).expect("meia-noite existe").and_utc() - tz
+}
+
+async fn usage_history(State(s): State<AppState>, Query(q): Query<HistoryFilter>) -> Response {
+    if q.from.zip(q.to).is_some_and(|(from, to)| from >= to) {
+        return error(StatusCode::BAD_REQUEST, "período de uso inválido");
     }
-    Json(rows).into_response()
+    respond(blocking(&s.manager, move |m| m.usage_history(&q)).await)
+}
+
+async fn usage_export(State(s): State<AppState>, Query(q): Query<HistoryFilter>) -> Response {
+    let sep = q.sep.unwrap_or(',');
+    if !matches!(sep, ',' | ';') || q.from.zip(q.to).is_some_and(|(from, to)| from >= to) {
+        return error(StatusCode::BAD_REQUEST, "período ou separador de CSV inválido");
+    }
+    match blocking(&s.manager, move |m| m.usage_export(&q, sep)).await {
+        Ok(csv) => ([
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"uso.csv\""),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ], csv).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn usage_purge(State(s): State<AppState>, Json(purge): Json<UsagePurge>) -> Response {
+    if !purge.confirm || purge.from >= purge.to {
+        return error(StatusCode::BAD_REQUEST, "confirme o escopo e informe um período válido");
+    }
+    respond(blocking(&s.manager, move |m| m.purge_usage(&purge)).await)
 }
 
 /// Parâmetros de `GET /api/stats/estimate`; vazios não filtram.

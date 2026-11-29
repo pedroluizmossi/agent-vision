@@ -91,7 +91,8 @@ function renderApp(path = "/") {
 async function openDelegate() {
   renderApp();
   await screen.findByText("conectado");
-  fireEvent.click(screen.getByRole("button", { name: /Delegar tarefa/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Novo trabalho" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   return screen.findByRole("dialog", { name: "Delegar tarefa" });
 }
 

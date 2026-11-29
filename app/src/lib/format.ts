@@ -9,6 +9,8 @@ type LocaleFormatters = {
   fractionalSeconds: Intl.NumberFormat;
   milliseconds: Intl.NumberFormat;
   time: Intl.DateTimeFormat;
+  shortTime: Intl.DateTimeFormat;
+  dayMonth: Intl.DateTimeFormat;
   date: Intl.DateTimeFormat;
   dateTime: Intl.DateTimeFormat;
   relative: Intl.RelativeTimeFormat;
@@ -30,6 +32,8 @@ function createFormatters(locale: string): LocaleFormatters {
     }),
     milliseconds: unit("millisecond"),
     time: new Intl.DateTimeFormat(locale, { timeStyle: "medium" }),
+    shortTime: new Intl.DateTimeFormat(locale, { timeStyle: "short" }),
+    dayMonth: new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric" }),
     date: new Intl.DateTimeFormat(locale),
     dateTime: new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }),
     relative: new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" }),
@@ -77,6 +81,26 @@ export function elapsed(ms: number): string {
 export function timeOfDay(iso: string): string {
   const timestamp = Date.parse(iso);
   return Number.isFinite(timestamp) ? getFormatters().time.format(timestamp) : "—";
+}
+
+/** Hora sem segundos ("17:50"). */
+export function shortTime(iso: string): string {
+  const timestamp = Date.parse(iso);
+  return Number.isFinite(timestamp) ? getFormatters().shortTime.format(timestamp) : "—";
+}
+
+/** Dia e mês, sem ano ("1/12"). */
+export function dayMonth(iso: string): string {
+  const timestamp = Date.parse(iso);
+  return Number.isFinite(timestamp) ? getFormatters().dayMonth.format(timestamp) : "—";
+}
+
+/** Nome do mês de um dia `AAAA-MM-DD` ("novembro"). */
+export function monthName(day: string): string {
+  const timestamp = Date.parse(`${day}T12:00:00Z`);
+  return Number.isFinite(timestamp)
+    ? new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: "long", timeZone: "UTC" }).format(timestamp)
+    : "—";
 }
 
 export function dateTime(iso: string): string {

@@ -4,11 +4,12 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import type { Project } from "@/api";
 
-export const ProjectField = memo(function ProjectField({ projects, projectId, cwd, onChange }: {
+export const ProjectField = memo(function ProjectField({ projects, projectId, cwd, onChange, disabled }: {
   projects: Project[];
   projectId: string | null;
   cwd: string;
   onChange: (id: string | null) => void;
+  disabled?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -19,6 +20,7 @@ export const ProjectField = memo(function ProjectField({ projects, projectId, cw
         onValueChange={(value) => onChange(typeof value === "string" ? value : null)}
         items={projects.map((p) => ({ value: p.id, label: p.name }))}
         placeholder={t("delegate.chooseProject")}
+        disabled={disabled}
         required
       >
         <SelectTrigger className="w-full justify-between">

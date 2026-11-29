@@ -84,8 +84,9 @@ O modelo do turno é o que a CLI disse ter usado; no Codex, o escolhido no envio
 sessão. Como o valor fica gravado, mudar o preço de um modelo depois não muda o custo de tarefas
 antigas, e os tetos, a tela **Uso** e as tarefas mais caras somam o valor gravado.
 
-As **sessões locais** não guardam custo: ele é calculado na consulta, com o preço atual, pela mesma
-regra. Os subagentes também são indexados: os do Claude Code (`<sessão>/subagents/agent-*.jsonl`), os
+O histórico de uso guarda o custo das **sessões locais** e a base de preço quando é medido;
+atualizar o catálogo não recalcula o histórico ([ADR 0015](../contribuir/decisoes/0015-historico-duravel-de-uso.md)).
+Os subagentes também são indexados: os do Claude Code (`<sessão>/subagents/agent-*.jsonl`), os
 do Codex (rollouts com `thread_source: "subagent"`) e os do Oh My Pi (ferramenta `task` e workers do
 `vibe_spawn`, em `<sessão>/<nome>.jsonl`). O uso deles soma na sessão que os criou, sem contar como
 outra sessão nem aparecer na lista de sessões; os de tarefas do av ficam de fora, como a tarefa.
@@ -106,6 +107,28 @@ O **Delegar tarefa** mostra, abaixo do formulário, o custo e a duração típic
   mesmo agent; fica com o primeiro que tiver pelo menos 3 tarefas;
 - mostra a mediana (p50) e o p90 do custo gravado (`cost_usd`) e da duração, e a taxa de sucesso;
 - com menos de 3 tarefas, o app não mostra nada.
+
+## Projeção do uso
+
+A tela **Uso** mostra quanto o período deve fechar (`GET /api/stats/usage/forecast`,
+`crates/core/src/forecast.rs`), a partir do [histórico de uso](armazenamento.md) das tarefas e das sessões:
+
+- o período é o **mês corrente** ou os **próximos 30 dias** (**Configurações → Geral → Projeção do uso**);
+- a métrica segue o [custo mostrado](#custo-mostrado-no-app): gasto, ou gasto mais equivalente em API;
+- a série vai do primeiro dia com uso nos últimos 90 dias até ontem: hoje, incompleto, fica fora do ajuste
+  e conta no mínimo o que já foi gasto;
+- com menos de 7 dias de histórico não há projeção; até 33 dias, vale a média do mesmo dia da semana nas
+  últimas semanas; a partir de 34 (21 de treino mais 7 janelas de avaliação de uma semana), o Holt-Winters amortecido
+  (sobre `ln(1 + valor)`, com ciclo semanal) substitui a média só se errar pelo menos 10% menos que ela;
+- a comparação é fora da amostra e no horizonte da projeção: de cada dia dos últimos 28, os dois métodos
+  usam só o passado (o Holt-Winters escolhe os parâmetros de novo) e preveem os próximos dias, até 7; conta
+  o erro da soma desses dias, que é o que a tela mostra. O erro médio por dia mostrado no detalhe é esse;
+- a faixa provável (p10–p90) sai de 1000 cenários simulados com erros fora da amostra (os de um passo da
+  comparação, no Holt-Winters), com semente fixa; com **Orçamento do período**, a tela mostra a fração dos
+  cenários que passam dele;
+- tokens sem preço deixam o valor subestimado, e a tela avisa.
+
+É uma projeção do ritmo passado, não um teto: nada é recusado por ela.
 
 ## Tetos de gasto
 

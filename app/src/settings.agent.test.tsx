@@ -237,10 +237,11 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   app.unmount();
 
   renderApp();
-  const delegate = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  const delegate = await screen.findByRole("button", { name: "Novo trabalho" });
   await waitFor(() => expect(delegate).toHaveProperty("disabled", false));
   expect(rootAttributes()).toEqual(appearance);
   fireEvent.click(delegate);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   expect((await dialog.findByRole("radio", { name: /Oh My Pi/ })).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
@@ -669,6 +670,31 @@ test("custo mostrado: equivalente em API por padrão, só gasto pela aba Geral e
   await waitFor(() => expect(loadUserSettings().costDisplay).toBe("spent"));
   localStorage.setItem("av.settings", JSON.stringify({ costDisplay: "tudo" }));
   expect(loadUserSettings().costDisplay).toBe("equivalent");
+});
+
+test("projeção do uso: mês corrente e sem orçamento por padrão, mudam na aba Geral e são validados na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings()).toMatchObject({ forecastPeriod: "month", forecastBudgetUsd: null });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  {
+    const result = await agent.act({ steps: [{ ref: "Projeção do uso", action: "setValue", args: ["Próximos 30 dias"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().forecastPeriod).toBe("next30"));
+  const budget = dialog.getByRole("spinbutton", { name: "Orçamento do período (US$)" }) as HTMLInputElement;
+  fireEvent.change(budget, { target: { value: "250" } });
+  await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBe(250));
+  // Digitar "0.5" passa por "0", que desliga o orçamento sem apagar o que está no campo.
+  fireEvent.change(budget, { target: { value: "0" } });
+  await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBeNull());
+  expect(budget.value).toBe("0");
+  fireEvent.change(budget, { target: { value: "0.5" } });
+  await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBe(0.5));
+  localStorage.setItem("av.settings", JSON.stringify({ forecastPeriod: "ano", forecastBudgetUsd: -5 }));
+  expect(loadUserSettings()).toMatchObject({ forecastPeriod: "month", forecastBudgetUsd: null });
 });
 
 test("entrada do texto: suave e com cursor por padrão, muda na aba Aparência, vai para a raiz e é validada na leitura", async () => {

@@ -65,9 +65,10 @@ test("delegar depois de uma tarefa ativa envia a dependência e a tarefa mostra 
   const router = createAppRouter(createMemoryHistory());
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 
-  const trigger = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  const trigger = await screen.findByRole("button", { name: "Novo trabalho" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   await screen.findByRole("dialog", { name: "Delegar tarefa" });
   {
     const result = await agent.act({

@@ -81,7 +81,7 @@ test("sem projetos, não lê sessões nem deixa delegar até o usuário adiciona
 
   await screen.findByRole("heading", { name: "Adicione seu primeiro projeto" });
   await screen.findByText("conectado");
-  expect(screen.getByRole("button", { name: /Delegar tarefa/ })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Novo trabalho" })).toHaveProperty("disabled", true);
   expect(sessions).not.toHaveBeenCalled();
 
   {
@@ -105,7 +105,7 @@ test("sem projetos, não lê sessões nem deixa delegar até o usuário adiciona
   expect(add).toHaveBeenLastCalledWith(project.path);
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Adicionar projeto" })).toBeNull());
   await waitFor(() => expect(sessions).toHaveBeenCalled());
-  expect(screen.getByRole("button", { name: /Delegar tarefa/ })).toHaveProperty("disabled", false);
+  expect(screen.getByRole("button", { name: "Novo trabalho" })).toHaveProperty("disabled", false);
 });
 
 test("o seletor de pasta nativo adiciona o projeto direto", async () => {

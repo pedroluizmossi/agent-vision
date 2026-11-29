@@ -85,9 +85,10 @@ afterEach(() => {
 test("salvar como modelo guarda o formulário do Delegar", async () => {
   setup([]);
   const create = vi.spyOn(api, "createTemplate").mockResolvedValue(template);
-  const trigger = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  const trigger = await screen.findByRole("button", { name: "Novo trabalho" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   {
     const result = await agent.act({
@@ -119,9 +120,10 @@ test("salvar como modelo guarda o formulário do Delegar", async () => {
 test("usar modelo preenche o Delegar, e a paleta roda o modelo com um clique", async () => {
   const router = setup([template]);
   const run = vi.spyOn(api, "runTemplate").mockResolvedValue(started);
-  const trigger = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  const trigger = await screen.findByRole("button", { name: "Novo trabalho" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   fireEvent.click(await dialog.findByRole("button", { name: "Usar modelo" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Rodar testes" }));

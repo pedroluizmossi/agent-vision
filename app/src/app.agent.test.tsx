@@ -97,7 +97,8 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue(agents);
   const model = (id: string, name: string, extra: Partial<ModelInfo> = {}): ModelInfo =>
     ({ id, name, description: null, provider: null, default: false, efforts: [], default_effort: null, ...extra });
-  vi.spyOn(api, "models").mockImplementation(async (kind) => ({
+  // O do Oh My Pi chega depois de a lista abrir: o campo não pode remontar e fechar a lista no meio do uso.
+  vi.spyOn(api, "models").mockImplementation(async (kind) => (kind === "omp" && (await new Promise((r) => setTimeout(r, 300))), {
     claude_code: [model("sonnet", "Sonnet 5.5", { default: true, description: "Rápido" })],
     codex: [model("gpt-6.2-sol", "GPT-6.2-Sol", { efforts: ["low", "high"], default_effort: "low" })],
     omp: [
@@ -190,7 +191,7 @@ test("um agent encontra cada controle da tarefa e continua a conversa só com ap
   for (const label of [
     "Filtrar tarefas",
     "Tarefas — projeto",
-    "Delegar tarefa",
+    "Novo trabalho",
     "Reenviar como nova",
     "Mais",
     "Detalhes técnicos",
@@ -227,8 +228,8 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   await screen.findByText("conectado");
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...task, id: "novo", status: "queued" });
 
-  const opened = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press" }] });
-  expect(opened.ok, opened.error?.message).toBe(true);
+  fireEvent.click(await screen.findByRole("button", { name: "Novo trabalho" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const delegate = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   await delegate.findByRole("radio", { name: /Oh My Pi/ });
 
@@ -303,8 +304,8 @@ test("escolher um preset preenche a delegação e vai com a tarefa", async () =>
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...task, id: "novo", status: "queued", role: "Revisor" });
   approve = true;
   {
-    const opened = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press" }] });
-    expect(opened.ok, opened.error?.message).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Novo trabalho" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   }
   const delegate = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   await delegate.findByRole("radio", { name: /Codex/ });

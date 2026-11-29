@@ -48,9 +48,10 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
       ) : (
         <>
           <div className="relative h-48 xl:h-auto xl:min-h-48 xl:flex-1">
+            {/* Grade discreta: só o máximo leva valor; o do meio parecia um valor destacado. */}
             {max > 0 && [1, 0.5].map((f) => (
-              <div key={f} aria-hidden className="border-line pointer-events-none absolute inset-x-0 border-t border-dashed" style={{ bottom: `${f * 100}%` }}>
-                <span className="text-muted-fg bg-bg absolute -top-2 left-0 pr-1 text-[10px] tabular-nums">{text(max * f)}</span>
+              <div key={f} aria-hidden className="border-line/60 pointer-events-none absolute inset-x-0 border-t border-dashed" style={{ bottom: `${f * 100}%` }}>
+                {f === 1 && <span className="text-muted-fg bg-bg absolute -top-2 left-0 pr-1 text-[10px] tabular-nums">{text(max)}</span>}
               </div>
             ))}
             {max > 0 && average > 0 && (

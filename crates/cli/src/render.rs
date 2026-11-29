@@ -1446,7 +1446,10 @@ pub fn usage_groups(rows: &[av_core::UsageRow], by: UsageBy, projects: &[av_core
     for row in rows {
         let name = match by {
             UsageBy::Project => {
-                project_for(&row.cwd, projects).map_or_else(|| "(fora de projetos)".to_string(), |p| p.name.clone())
+                match &row.project {
+                    Some(project) => project.label.clone(),
+                    None => project_for(&row.cwd, projects).map(|p| p.name.clone()),
+                }.unwrap_or_else(|| "(fora de projetos)".into())
             }
             UsageBy::Agent => usage_agent_label(row),
             UsageBy::Model => match &row.model {
@@ -1536,23 +1539,6 @@ pub fn usage_text(groups: &[UsageGroup], days: u32, by: UsageBy, color: bool) ->
     out
 }
 
-/// Célula de CSV segundo a RFC 4180: entre aspas quando tem o separador, aspas ou quebra de linha.
-fn csv_cell(value: &str, sep: char) -> String {
-    if value.contains([sep, '"', '\n', '\r']) {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
-    }
-}
-
-/// Número cru, com até 6 casas; com `;` como separador o decimal vira vírgula (Excel em pt-BR).
-fn csv_number(value: f64, sep: char) -> String {
-    let rounded = (value * 1e6).round() / 1e6;
-    let text = format!("{}", if rounded == 0.0 { 0.0 } else { rounded });
-    if sep == ';' { text.replace('.', ",") } else { text }
-}
-
-/// `av usage --csv`: as linhas do daemon como vieram, com o nome do projeto ao lado da pasta.
 /// O agent de uma linha de uso; numa linha do diário feita por API, quem a gerou.
 fn usage_agent_label(row: &av_core::UsageRow) -> String {
     match (row.agent, &row.provider) {
@@ -1562,29 +1548,6 @@ fn usage_agent_label(row: &av_core::UsageRow) -> String {
     }
 }
 
-pub fn usage_csv(rows: &[av_core::UsageRow], projects: &[av_core::Project], sep: char) -> String {
-    let header = ["day", "agent", "model", "project", "cwd", "tasks", "failed", "cost_usd", "duration_s"];
-    let mut out = header.join(&sep.to_string());
-    out.push_str("\r\n");
-    for row in rows {
-        let project = project_for(&row.cwd, projects).map_or("", |p| p.name.as_str());
-        let cells = [
-            row.day.clone(),
-            row.agent.map(|a| a.as_str().to_string()).or_else(|| row.provider.clone()).unwrap_or_default(),
-            row.model.clone().unwrap_or_default(),
-            project.to_string(),
-            row.cwd.clone(),
-            row.tasks.to_string(),
-            row.failed.to_string(),
-            csv_number(row.cost_usd, sep),
-            csv_number(row.duration_s, sep),
-        ];
-        let line: Vec<String> = cells.iter().map(|c| csv_cell(c, sep)).collect();
-        out.push_str(&line.join(&sep.to_string()));
-        out.push_str("\r\n");
-    }
-    out
-}
 
 // ---------------------------------------------------------------------------------------------
 // av templates
@@ -1664,6 +1627,7 @@ mod cli_tests {
             source: Default::default(),
             unpriced_tokens: 0,
             provider: None,
+            project: None,
         }
     }
 
@@ -1766,26 +1730,6 @@ mod cli_tests {
         assert_eq!((total.tasks, total.failed, total.cost_usd, total.duration_s), (7, 1, 1.75, 120.0));
     }
 
-    #[test]
-    fn usage_csv_escapa_celulas_e_segue_o_separador() {
-        let projects = [project(1, "app; \"novo\"", "/w/app")];
-        let rows = [
-            row(AgentKind::ClaudeCode, Some("opus"), "/w/app/src", 2, 1, 0.1 + 0.2, 90.5),
-            row(AgentKind::Codex, None, "/tmp/a,b\nc", 1, 0, 0.0, 30.0),
-        ];
-        assert_eq!(
-            usage_csv(&rows, &projects, ','),
-            "day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s\r\n\
-             2026-11-24,claude_code,opus,\"app; \"\"novo\"\"\",/w/app/src,2,1,0.3,90.5\r\n\
-             2026-11-24,codex,,,\"/tmp/a,b\nc\",1,0,0,30\r\n"
-        );
-        assert_eq!(
-            usage_csv(&rows, &projects, ';'),
-            "day;agent;model;project;cwd;tasks;failed;cost_usd;duration_s\r\n\
-             2026-11-24;claude_code;opus;\"app; \"\"novo\"\"\";/w/app/src;2;1;0,3;90,5\r\n\
-             2026-11-24;codex;;;\"/tmp/a,b\nc\";1;0;0;30\r\n"
-        );
-    }
 
     #[test]
     fn texto_de_uso_tem_totais_tabela_e_barras() {

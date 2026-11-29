@@ -26,11 +26,13 @@ impl Manager {
         };
         let _guard = self.inner.scan_lock.lock().await;
         let projects: Vec<String> = self.inner.store.list_projects()?.into_iter().map(|p| p.path).collect();
+        let mut pricing = self.session_pricing()?;
+        pricing.catalog = self.models(AgentKind::Omp, false).await.unwrap_or_default();
         let mgr = self.clone();
         let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
             let store = &mgr.inner.store;
             let tasks = store.task_session_ids()?;
-            let (report, mut readings, tallies) = crate::session_stats::scan(store, &homes, projects, &tasks, Some(&mgr.inner.local_session_events))?;
+            let (report, mut readings, tallies) = crate::session_stats::scan_priced(store, &homes, projects, &tasks, Some(&mgr.inner.local_session_events), &pricing)?;
             mgr.statusline_limits(&mut readings);
             anyhow::Ok((report, readings, tallies))
         })
@@ -52,11 +54,13 @@ impl Manager {
         };
         let projects: Vec<String> = self.inner.store.list_projects()?.into_iter().map(|p| p.path).collect();
         let since = Utc::now().timestamp() - HOT_SESSION_SECS;
+        let mut pricing = self.session_pricing()?;
+        pricing.catalog = self.cached_models(AgentKind::Omp);
         let mgr = self.clone();
         let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
             let store = &mgr.inner.store;
-            let (report, mut readings, tallies) = crate::session_stats::scan_hot(
-                store, &projects, since, || store.task_session_ids(), Some(&mgr.inner.local_session_events),
+            let (report, mut readings, tallies) = crate::session_stats::scan_hot_priced(
+                store, &projects, since, || store.task_session_ids(), Some(&mgr.inner.local_session_events), &pricing,
             )?;
             mgr.statusline_limits(&mut readings);
             anyhow::Ok((report, readings, tallies))
@@ -65,6 +69,13 @@ impl Manager {
         .map_err(anyhow::Error::from)??;
         self.finish_scan(&report, readings, tallies);
         Ok(report)
+    }
+
+    /// Congela a tarifa disponível para a coleta; consultas de histórico não abrem uma CLI.
+    fn session_pricing(&self) -> Result<crate::store::SessionPricing> {
+        let mut pricing = crate::store::off_runtime(|| self.inner.store.history_session_pricing())?;
+        pricing.claude_subscription = self.subscription(AgentKind::ClaudeCode, None);
+        Ok(pricing)
     }
 
     /// Fim de uma passada do indexador: limites do plano, formatos lidos e o aviso das sessões que
@@ -186,40 +197,6 @@ impl Manager {
         Ok(out)
     }
 
-    /// Custo de um uso das sessões: (gasto, gasto estimado, equivalente em API), pela mesma regra das
-    /// tarefas ([`crate::cost::usage_cost`]). As sessões não guardam custo: ele é calculado a cada
-    /// consulta com o preço atual. `prices` guarda o preço de cada modelo durante uma consulta.
-    #[allow(clippy::too_many_arguments)]
-    async fn session_cost(
-        &self,
-        prices: &mut HashMap<(AgentKind, String), Option<crate::model::ModelPrice>>,
-        agent: AgentKind,
-        model: &str,
-        tokens: &crate::model::TokenUsage,
-        cost: f64,
-        has_cost: bool,
-        plan: Option<&str>,
-    ) -> (Option<f64>, bool, Option<f64>) {
-        let reported_usd = has_cost.then_some(cost);
-        let price = match reported_usd {
-            Some(_) => None,
-            None => {
-                let key = (agent, model.to_owned());
-                match prices.get(&key) {
-                    Some(price) => *price,
-                    None => {
-                        let price = if model.is_empty() { None } else { self.model_price(agent, model).await };
-                        prices.insert(key, price);
-                        price
-                    }
-                }
-            }
-        };
-        let subscription = self.subscription(agent, plan);
-        let cost = crate::cost::usage_cost(&crate::cost::UsageInput { agent, model, tokens, reported_usd, subscription, price });
-        (cost.spent, cost.estimated, cost.api_equivalent)
-    }
-
     /// A conta do `agent` é um plano por assinatura: o Codex grava o plano (`plan`) na sessão; o Claude
     /// Code não grava, e o plano se reconhece por ter limites de plano registrados. O Oh My Pi não
     /// informa o plano, mas o custo dele é sempre o preço de lista (ver [`crate::cost`]).
@@ -231,81 +208,51 @@ impl Manager {
     /// Uso das sessões locais no mesmo formato do das tarefas (`source: session`).
     pub async fn session_usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
         let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
-        let since = usage_since(days, tz);
-        let rows = crate::store::off_runtime(|| self.inner.store.session_usage(since, tz))?;
-        let mut prices = HashMap::new();
-        let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
-            let (spent, estimated, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
-            out.push(UsageRow {
-                day: row.day,
-                agent: Some(row.agent),
-                model: Some(row.model).filter(|m| !m.is_empty()),
-                cwd: row.cwd,
-                tasks: row.sessions,
-                failed: 0,
-                cost_usd: spent.unwrap_or(0.0),
-                duration_s: row.duration_s,
-                tokens_in: row.tokens.input,
-                tokens_out: row.tokens.output,
-                api_equivalent_usd: api.unwrap_or(0.0),
-                estimated_usd: if estimated { spent.unwrap_or(0.0) } else { 0.0 },
-                source: crate::model::UsageSource::Session,
-                unpriced_tokens: if spent.is_none() && api.is_none() { row.tokens.input + row.tokens.output } else { 0 },
-                provider: None,
-            });
-        }
-        Ok(out)
+        crate::store::off_runtime(|| self.durable_usage(&crate::store::HistoryFilter {
+            source: crate::store::HistorySource::Sessions, from: Some(usage_since(days, tz)), tz_offset: Some(tz), ..Default::default()
+        }))
     }
 
-    /// Estatísticas das sessões já indexadas; `only` restringe a uma.
+    /// Uso e custo vêm do histórico; contagens de mensagens e ferramentas vêm do índice descartável.
+    /// A lista é a das sessões do índice: o histórico guarda também as que saíram (conta removida,
+    /// arquivo apagado), que continuam só na aba Uso.
     pub async fn session_stats(&self, only: Option<(AgentKind, &str)>) -> Result<Vec<crate::session_stats::SessionStats>> {
-        let rows = crate::store::off_runtime(|| self.inner.store.session_stat_rows(only))?;
-        let mut prices = HashMap::new();
-        type Entry = (crate::session_stats::SessionStats, Vec<(String, u64)>);
-        let mut by_session: HashMap<(AgentKind, String), Entry> = HashMap::new();
-        for row in rows {
-            let (spent, estimated, api) = self.session_cost(&mut prices, row.agent, &row.model, &row.tokens, row.cost, row.has_cost, row.plan.as_deref()).await;
-            let (stats, models) = by_session.entry((row.agent, row.id.clone())).or_insert_with(|| {
-                (
-                    crate::session_stats::SessionStats {
-                        agent: row.agent,
-                        id: row.id.clone(),
-                        models: Vec::new(),
-                        tokens: Default::default(),
-                        cost_usd: None,
-                        cost_estimated: false,
-                        api_equivalent_usd: None,
-                        plan: row.plan.clone(),
-                        messages: 0,
-                        tool_calls: 0,
-                        tool_errors: 0,
-                        first_at: None,
-                        last_at: None,
-                    },
-                    Vec::new(),
-                )
-            });
+        use crate::session_stats::SessionStats;
+        let (totals, activity) = crate::store::off_runtime(|| -> anyhow::Result<_> {
+            Ok((self.inner.store.durable_session_totals(only)?, self.inner.store.session_stat_rows(only)?))
+        })?;
+        let entry = |agent, id| (SessionStats {
+            agent, id, models: Vec::new(), tokens: Default::default(), cost_usd: None, cost_estimated: false,
+            api_equivalent_usd: None, plan: None, messages: 0, tool_calls: 0, tool_errors: 0,
+            first_at: None, last_at: None,
+        }, Vec::new());
+        let mut by_session = HashMap::new();
+        for row in totals {
+            let (stats, models) = by_session.entry((row.agent, row.id.clone())).or_insert_with(|| entry(row.agent, row.id));
             stats.tokens = stats.tokens + row.tokens;
-            if let Some(usd) = spent {
-                stats.cost_usd = Some(stats.cost_usd.unwrap_or(0.0) + usd);
-                stats.cost_estimated |= estimated;
-            }
-            if let Some(usd) = api {
-                stats.api_equivalent_usd = Some(stats.api_equivalent_usd.unwrap_or(0.0) + usd);
-            }
+            if let Some(usd) = row.spent { stats.cost_usd = Some(stats.cost_usd.unwrap_or_default() + usd); }
+            stats.cost_estimated |= row.estimated;
+            if let Some(usd) = row.equivalent { stats.api_equivalent_usd = Some(stats.api_equivalent_usd.unwrap_or_default() + usd); }
+            stats.plan = stats.plan.take().or(row.plan);
+            stats.first_at = match (stats.first_at, row.first_at) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) };
+            stats.last_at = stats.last_at.max(row.last_at);
+            if let Some(model) = row.model { models.push((model, row.tokens.input + row.tokens.output)); }
+        }
+        let mut indexed = std::collections::HashSet::new();
+        for row in activity {
+            indexed.insert((row.agent, row.id.clone()));
+            let (stats, _) = by_session.entry((row.agent, row.id.clone())).or_insert_with(|| entry(row.agent, row.id));
             stats.messages += row.messages;
             stats.tool_calls += row.tool_calls;
             stats.tool_errors += row.tool_errors;
+            // Estas datas descrevem a conversa, inclusive quando não houve medição de uso.
             stats.first_at = match (stats.first_at, row.first_at) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) };
-            stats.last_at = match (stats.last_at, row.last_at) { (Some(a), Some(b)) => Some(a.max(b)), (a, b) => a.or(b) };
-            if !row.model.is_empty() {
-                models.push((row.model, row.tokens.input + row.tokens.output));
-            }
+            stats.last_at = stats.last_at.max(row.last_at);
         }
         let mut list: Vec<_> = by_session
-            .into_values()
-            .map(|(mut stats, mut models)| {
+            .into_iter()
+            .filter(|(key, _)| indexed.contains(key))
+            .map(|(_, (mut stats, mut models))| {
                 models.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
                 stats.models = models.into_iter().map(|(m, _)| m).collect();
                 stats

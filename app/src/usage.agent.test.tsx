@@ -85,6 +85,35 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ period: 7, group: "agent" });
 });
 
+test("limpar histórico exige confirmação e usa a origem e o intervalo selecionados", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.usage", JSON.stringify({ source: "sessions", period: 7 }));
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue([]);
+  const purge = vi.spyOn(api, "purgeUsageHistory").mockResolvedValue({ observations: 3, attempts: 0 });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+
+  const trigger = await screen.findByRole("button", { name: "Limpar histórico de uso" });
+  fireEvent.click(trigger);
+  let dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.getByText(/sessões locais dos últimos 7 dias/)).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  expect(purge).not.toHaveBeenCalled();
+  fireEvent.click(trigger);
+  dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Apagar registros de uso" }));
+  await screen.findByText("Histórico de uso limpo no período selecionado.");
+  expect(purge).toHaveBeenCalledOnce();
+  const [scope] = purge.mock.calls[0]!;
+  expect(scope.source).toBe("sessions");
+  expect(scope.from).toBe(new Date(`${today(6)}T00:00`).toISOString());
+  expect(Date.parse(scope.to)).toBeGreaterThan(Date.parse(scope.from));
+});
+
 test("com teto diário, a tela de uso mostra quanto já foi gasto nas últimas 24 h", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
@@ -343,4 +372,89 @@ test("a tela de uso mostra a atividade por hora e as tarefas mais caras", async 
   expect(top.getByRole("link", { name: "refatorar o login" }).getAttribute("href")).toContain("/tasks/t1");
   expect(top.getByText("US$ 3,25")).toBeTruthy();
   expect(top.getByText("~US$ 2,00")).toBeTruthy();
+});
+
+test("projeção do uso segue período, orçamento e custo mostrado das configurações", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue(rows);
+  const q = (p50: number) => ({ p10: p50 - 3, p50, p90: p50 + 3 });
+  const daily = Array.from({ length: 10 }, (_, i) => ({ day: today(-i), value: q(2), cumulative: q(6 + 2 * i) }));
+  daily[9].cumulative = q(27);
+  const forecast = vi.spyOn(api, "usageForecast").mockResolvedValue({
+    metric: "spent", method: "holt_winters", period_start: today(), period_end: today(-10), today: today(), history_days: 40,
+    realized: 4.5, total: q(27), history: [{ day: today(1), value: 0.5 }, { day: today(), value: 4.5 }],
+    daily, model_mae: 1.2, baseline_mae: 1.5, over_budget: 0.8, unpriced_tokens: 0,
+  });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", costDisplay: "spent", forecastPeriod: "next30", forecastBudgetUsd: 20 }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+
+  fireEvent.click(await screen.findByRole("link", { name: "Uso" }));
+  // Fica na coluna de orçamento e limites, não entre os totais e o gráfico.
+  const aside = within(await screen.findByRole("complementary", { name: "Orçamento e limites" }));
+  const panel = within(await aside.findByRole("region", { name: "Projeção · próximos 30 dias" }));
+  await waitFor(() => expect(panel.getByText("US$ 27,00")).toBeTruthy());
+  expect(forecast).toHaveBeenCalledWith({ source: "tasks", metric: "spent", period: "next30", budget: 20 });
+  expect(panel.getByText("faixa provável US$ 24,00 – US$ 30,00")).toBeTruthy();
+  expect(panel.getByText("Deve passar do orçamento de US$ 20,00")).toBeTruthy();
+  expect(panel.getByText(/a mediana passa dele em /)).toBeTruthy();
+  // O Intl separa a moeda com espaço não separável.
+  expect(panel.getByRole("img", { name: /^Realizado US\$\s4,50; projeção US\$\s27,00 \(faixa provável US\$\s24,00 – US\$\s30,00\)$/ })).toBeTruthy();
+  // Faltam 10 dias: o acumulado aparece, baixo.
+  expect(panel.getByRole("img", { name: "Acumulado no período: realizado e projetado" })).toBeTruthy();
+
+  // Os detalhes do método ficam no popover.
+  fireEvent.click(panel.getByRole("button", { name: "Como a projeção é feita" }));
+  const details = within(await screen.findByRole("dialog", { name: "Como a projeção é feita" }));
+  expect(details.getByText("Holt-Winters (ciclo semanal) · 40 dias de histórico")).toBeTruthy();
+
+  // Sem histórico suficiente, só o aviso.
+  forecast.mockResolvedValue({
+    metric: "spent", method: "insufficient", period_start: today(), period_end: today(-2), today: today(), history_days: 3,
+    realized: 4.5, total: null, history: [], daily: [], model_mae: null, baseline_mae: null, over_budget: null, unpriced_tokens: 0,
+  });
+  await client.invalidateQueries({ queryKey: ["usage"] });
+  await waitFor(() => expect(panel.getByText("Ainda falta histórico: a projeção precisa de 7 dias desde o primeiro uso (por enquanto, 3).")).toBeTruthy());
+});
+
+test("sem orçamento, a projeção oferece definir um nas configurações", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue(rows);
+  const q = (p50: number) => ({ p10: p50 - 1, p50, p90: p50 + 1 });
+  vi.spyOn(api, "usageForecast").mockResolvedValue({
+    metric: "equivalent", method: "weekly_mean", period_start: today(), period_end: today(-2), today: today(), history_days: 12,
+    realized: 4.5, total: q(9), history: [{ day: today(), value: 4.5 }],
+    daily: [{ day: today(), value: q(5), cumulative: q(5) }, { day: today(-1), value: q(4), cumulative: q(9) }],
+    model_mae: null, baseline_mae: 1, over_budget: null, unpriced_tokens: 1_300_000,
+  });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+
+  fireEvent.click(await screen.findByRole("link", { name: "Uso" }));
+  const panel = within(await screen.findByRole("region", { name: /^Projeção · / }));
+  // Com o equivalente em API, todo valor leva "~", inclusive o realizado.
+  await waitFor(() => expect(panel.getByText("~US$ 9,00")).toBeTruthy());
+  expect(panel.getByText("Realizado ~US$ 4,50 · hoje ~US$ 4,50")).toBeTruthy();
+  expect(panel.getByText(/tokens sem preço: a projeção fica subestimada\./)).toBeTruthy();
+  // Faltam 2 dias: sem gráfico acumulado.
+  expect(panel.queryByRole("img", { name: "Acumulado no período: realizado e projetado" })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "Definir orçamento" }));
+  expect(await screen.findByRole("dialog", { name: "Configurações" })).toBeTruthy();
 });

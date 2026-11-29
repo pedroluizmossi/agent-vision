@@ -15,6 +15,16 @@ import type {
   QueuedMessage,
   TaskPartial,
   BusMessage as CoreBusMessage,
+  UsageHistory,
+  UsagePurged,
+  PlannedWorkFields as CorePlannedWorkFields,
+  PlannedWorkItem,
+  PlannedWorkKind,
+  PlannedWorkStatus,
+  PlannedWorkAction,
+  PlannedWorkPolicy,
+  PlannedWorkExternalLink as CorePlannedWorkExternalLink,
+  PlannedWorkSyncDirection as CorePlannedWorkSyncDirection,
   AccountInfo,
   ActiveLine,
   ActiveLineKind,
@@ -139,6 +149,8 @@ import type {
   WorktreeReport,
   WorktreeState,
 } from "@/bindings/core";
+import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast } from "@/bindings/core";
+export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 
 export type {
   AccountInfo,
@@ -281,6 +293,22 @@ export type {
  * faltar no envio, e o daemon preenche o padrão; o `TaskSpec` gerado descreve a resposta, que traz todos.
  */
 export type TaskSpecInput = Pick<TaskSpec, "agent" | "prompt" | "cwd"> & Partial<TaskSpec>;
+export type TaskSubmission = TaskSpecInput & { attachments?: string[]; work_id?: string };
+
+export type { PlannedWorkItem, PlannedWorkKind, PlannedWorkStatus, PlannedWorkAction, PlannedWorkPolicy };
+export interface PlannedWorkChildInput {
+  kind: "feature" | "task";
+  title: string;
+  description?: string;
+  criteria?: string[];
+  children?: PlannedWorkChildInput[];
+}
+
+export type PlannedWorkFields = Pick<CorePlannedWorkFields, "title"> & Partial<CorePlannedWorkFields> & {
+  children?: PlannedWorkChildInput[];
+};
+export type PlannedWorkSyncDirection = Exclude<CorePlannedWorkSyncDirection, "both">;
+export type PlannedWorkExternalLink = Omit<CorePlannedWorkExternalLink, "local_status" | "url"> & { url: string | null };
 
 export interface TaskFileListing {
   entries: { name: string; directory: boolean }[];
@@ -608,6 +636,14 @@ export interface TerminalInfo extends TerminalTarget {
 
 /** De onde vêm as linhas de uso (`?source=`). */
 export type UsageSource = "tasks" | "sessions" | "journal" | "all";
+export type UsageForecastParams = {
+  /** O diário não entra na projeção. */
+  source: Exclude<UsageSource, "journal">;
+  metric: ForecastMetric;
+  period: ForecastPeriod;
+  /** Orçamento do período, na unidade da métrica. */
+  budget?: number | null;
+};
 
 /** Token com escopo da API, para um sistema externo (`GET /tokens`; nunca traz o valor nem o hash).
  * Escrito à mão: o tipo do Rust (`av_core::store::ApiToken`) não é exportado pelo ts-rs. */
@@ -989,6 +1025,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+export interface UsageHistoryScope {
+  source: "tasks" | "sessions" | "all";
+  from: string;
+  to: string;
+}
+
+export type UsageHistorySummary = Pick<UsageHistory, "deliveries" | "coverage">;
+
+async function exportUsageHistory(scope: UsageHistoryScope): Promise<string> {
+  const { source, from, to } = scope;
+  const response = await fetch(`${base()}/stats/usage/export?${new URLSearchParams({ source, from, to })}`, {
+    headers: await authHeaders(),
+  });
+  if (!response.ok) throw apiError(await response.text().catch(() => ""), response.status);
+  return response.text();
+}
+
 /** A conversa da tarefa em Markdown (`GET /tasks/{id}/export`). */
 async function exportTask(id: string, tools: boolean): Promise<string> {
   const resp = await fetch(`${base()}/tasks/${id}/export?tools=${tools}`, { headers: await authHeaders() });
@@ -1102,6 +1155,19 @@ export const api = {
     request<UsageRow[]>(
       `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}${source === "tasks" ? "" : `&source=${source}`}`,
     ),
+  /** Projeção do uso até o fim do período, no fuso do navegador (`crates/core/src/forecast.rs`). */
+  usageForecast: ({ source, metric, period, budget }: UsageForecastParams) => {
+    const params = new URLSearchParams({ source, metric, period, tz_offset: String(-new Date().getTimezoneOffset()) });
+    if (budget != null) params.set("budget", String(budget));
+    return request<UsageForecast>(`/stats/usage/forecast?${params}`);
+  },
+  exportUsageHistory,
+  usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>
+    request<UsageHistorySummary>(`/stats/usage/history?${new URLSearchParams({ source, from, to, limit: "1" })}`),
+  purgeUsageHistory: (scope: UsageHistoryScope) =>
+    request<UsagePurged>("/stats/usage/purge", {
+      method: "POST", body: JSON.stringify({ ...scope, confirm: true }),
+    }),
   search: (q: string, limit = 50, signal?: AbortSignal) =>
     request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
   templates: () => request<TaskTemplate[]>("/templates"),
@@ -1283,6 +1349,26 @@ export const api = {
   githubStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
+  plannedWork: (projectId: string, signal?: AbortSignal) =>
+    request<PlannedWorkItem[]>(`/projects/${projectId}/work`, { signal }),
+  createPlannedWork: (projectId: string, body: PlannedWorkFields & { kind: PlannedWorkKind }) =>
+    request<PlannedWorkItem>(`/projects/${projectId}/work`, { method: "POST", body: JSON.stringify(body) }),
+  updatePlannedWork: (projectId: string, id: string, body: PlannedWorkFields) =>
+    request<PlannedWorkItem>(`/projects/${projectId}/work/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  transitionPlannedWork: (projectId: string, id: string, body: { action: PlannedWorkAction; integrated?: boolean }) =>
+    request<PlannedWorkItem>(`/projects/${projectId}/work/${id}/transition`, { method: "POST", body: JSON.stringify(body) }),
+  plannedWorkPolicies: (projectId: string) =>
+    request<PlannedWorkPolicy[]>(`/projects/${projectId}/work/policies`),
+  savePlannedWorkPolicies: (projectId: string, policies: PlannedWorkPolicy[]) =>
+    request<PlannedWorkPolicy[]>(`/projects/${projectId}/work/policies`, { method: "PUT", body: JSON.stringify(policies) }),
+  plannedWorkExternalLink: (projectId: string, id: string) =>
+    request<PlannedWorkExternalLink | null>(`/projects/${projectId}/work/${id}/external`),
+  linkPlannedWorkExternal: (projectId: string, id: string, body: { provider: IntegrationProvider; item: string }) =>
+    request<PlannedWorkExternalLink>(`/projects/${projectId}/work/${id}/external`, { method: "PUT", body: JSON.stringify(body) }),
+  unlinkPlannedWorkExternal: (projectId: string, id: string) =>
+    request<void>(`/projects/${projectId}/work/${id}/external`, { method: "DELETE" }),
+  syncPlannedWorkExternal: (projectId: string, id: string, direction: PlannedWorkSyncDirection) =>
+    request<PlannedWorkExternalLink>(`/projects/${projectId}/work/${id}/external`, { method: "POST", body: JSON.stringify({ direction }) }),
   /** `mine` e `sprint` trocam, só nesta consulta, os filtros da configuração das integrações. */
   workItems: (
     projectId: string,
@@ -1319,7 +1405,7 @@ export const api = {
   recentEvents: (id: string, n: number) => request<TaskEvent[]>(`/tasks/${id}/events?tail=${n}`),
   previewTask: (spec: TaskSpecInput) => request<TaskPreview>("/tasks/preview", { method: "POST", body: JSON.stringify(spec) }),
   /** `attachments`: imagens da primeira mensagem, guardadas antes por `uploadPendingAttachment`. */
-  submit: (spec: TaskSpecInput & { attachments?: string[] }) =>
+  submit: (spec: TaskSubmission) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),
   /** Tira a tarefa do painel de chats e a põe no quadro e nas listas. */

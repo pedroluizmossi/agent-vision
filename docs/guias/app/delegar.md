@@ -1,8 +1,25 @@
 # Delegar tarefa
 
 O diálogo **Delegar tarefa** monta e envia uma tarefa para uma CLI: projeto, agent, modelo, esforço,
-instruções e as opções de execução. Abre pelo botão do cabeçalho, por `N`, pela paleta ou por **Mais
-opções** no Delegar rápido da [visão geral](visao-geral.md).
+instruções e as opções de execução. No cabeçalho, escolha **Novo trabalho → Delegar tarefa**, ou abra
+direto por `N`, pela paleta ou por **Mais opções** no Delegar rápido da [visão geral](visao-geral.md).
+Para cadastrar um épico, uma feature ou uma tarefa sem abrir a CLI, escolha
+**Novo trabalho → Novo item de trabalho**.
+
+No formulário do item, **Assistente de planejamento** permite conversar com um agent em modo só
+leitura. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com as edições manuais
+feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para a caixa de
+mensagem ou cole uma imagem para dar contexto ao agent.
+
+Em uma tarefa, o agent sugere mudanças para a própria tarefa. Em uma feature, pode propor várias
+tarefas; em um épico, pode propor features com suas tarefas. Em **Novos itens filhos**, adicione,
+edite ou remova esses rascunhos, mesmo sem usar o assistente. Filhos que já estão no backlog não
+são substituídos.
+
+As sugestões só entram no rascunho quando você as aplica. Se o campo mudou desde o envio, uma
+proposta antiga não o substitui. **Salvar item de trabalho** grava o item e seus novos filhos de
+uma vez, sem delegar execuções nem publicar o backlog. A conversa usa a CLI selecionada e pode
+consumir o plano ou gerar custo. Ao fechar o formulário, a conversa continua no histórico de chats.
 
 Os presets e modelos de tarefa estão em [Presets e modelos](../presets-e-modelos.md); escolher um item
 de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](../integracoes/azure-devops.md).
