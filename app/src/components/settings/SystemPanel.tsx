@@ -139,6 +139,16 @@ export function SystemPanel({ active }: { active: boolean }) {
                 </Row>
               </>
             )}
+            {info.benchmarks && (
+              <Row label={t("settings.system.benchmarks")}>
+                {info.benchmarks.key_configured
+                  ? t("settings.system.benchmarksValue", {
+                    count: info.benchmarks.cached_models,
+                    hours: info.benchmarks.ttl_hours,
+                  })
+                  : t("settings.system.benchmarksUnconfigured", { hours: info.benchmarks.ttl_hours })}
+              </Row>
+            )}
             {info.service_health_secs != null && (
               <Row label={t("settings.system.serviceHealth")}>
                 {t("settings.system.sessionScanEvery", { count: info.service_health_secs })}

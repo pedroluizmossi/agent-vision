@@ -178,6 +178,29 @@ current_sprint: boolean, };
 export type BacklogLevel = "all" | "requirements" | "features" | "epics";
 
 /**
+ * Snapshot local da última consulta bem-sucedida à API do Artificial Analysis.
+ */
+export type BenchmarkCache = { fetched_at: string, tier: BenchmarkTier, models: Array<ModelBenchmark>, 
+/**
+ * A consulta parou no teto de páginas com mais resultados na API.
+ */
+truncated: boolean, quota?: BenchmarkQuota | null, };
+
+/**
+ * Cota da API na última consulta (cabeçalhos `X-RateLimit-*`).
+ */
+export type BenchmarkQuota = { limit: number, remaining: number, 
+/**
+ * Quando a janela de 24 h recomeça.
+ */
+reset_at?: string | null, };
+
+/**
+ * Plano/endpoint consultado na API v2 do Artificial Analysis.
+ */
+export type BenchmarkTier = "free" | "pro";
+
+/**
  * As duas fontes embutidas: o que só elas têm (CLI, variável do binário, checagens, configuração).
  */
 export type BuiltinProvider = "github" | "azure_devops";
@@ -730,6 +753,59 @@ token_env?: string | null, };
  * Estado de uma mensagem, do mais fraco ao mais forte.
  */
 export type MessageStatus = "failed" | "sent" | "delivered" | "read";
+
+/**
+ * Métricas de qualidade, velocidade e preço de um modelo no Artificial Analysis.
+ *
+ * Só entram os campos do plano gratuito (`FreeModelData` da especificação da API v2). Os índices de
+ * código e agêntico não existem mais: a API os devolve sempre nulos.
+ */
+export type ModelBenchmark = { 
+/**
+ * Identificador estável do modelo no Artificial Analysis (slugs e nomes podem mudar).
+ */
+id?: string | null, 
+/**
+ * Slug do modelo no Artificial Analysis (ex.: `claude-opus-5-5`).
+ */
+slug: string, 
+/**
+ * Nome de exibição do modelo no Artificial Analysis; o esforço vem aqui (`GLM-5.3 (Max)`).
+ */
+name: string, creator?: string | null, 
+/**
+ * Data de lançamento (`AAAA-MM-DD`).
+ */
+release_date?: string | null, intelligence_index?: number | null, 
+/**
+ * Índices por domínio do plano gratuito.
+ */
+engineering_index?: number | null, finance_index?: number | null, legal_index?: number | null, healthcare_index?: number | null, strategy_index?: number | null, economics_index?: number | null, 
+/**
+ * Custo em dólares para rodar o índice de inteligência inteiro: já embute quantos tokens o
+ * modelo gasta, então compara modelos melhor que o preço por token.
+ */
+index_cost_usd?: number | null, 
+/**
+ * Custo médio por tarefa do índice de inteligência, em dólares.
+ */
+index_cost_per_task_usd?: number | null, 
+/**
+ * Tokens de saída por segundo (`performance_v3`; `performance` só enquanto a API ainda o preenche).
+ */
+tokens_per_second?: number | null, 
+/**
+ * Latência até o primeiro token, em segundos.
+ */
+ttft_seconds?: number | null, 
+/**
+ * Latência até o primeiro token da resposta, contando o raciocínio, em segundos.
+ */
+ttfa_seconds?: number | null, 
+/**
+ * Preço por milhão de tokens em dólares, quando a API informa valores maiores que zero.
+ */
+price?: ModelPrice | null, };
 
 /**
  * Um modelo que a CLI aceita. `id` é o que vai para `--model`; o resto é só para exibir.
@@ -1919,6 +1995,12 @@ export type UsageObservation = { source: UsageRowSource, task_id: string | null,
 export type UsageProject = { id: string | null, label: string | null, path: string | null, reconstructed: boolean, };
 
 export type UsagePurged = { observations: number, attempts: number, };
+
+/**
+ * Resultado de [`Store::recalculate_usage`]: observações reclassificadas como assinatura ou que
+ * receberam preço a partir do catálogo/benchmarks atuais.
+ */
+export type UsageRecalculated = { updated: number, reclassified: number, repriced: number, };
 
 /**
  * Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário

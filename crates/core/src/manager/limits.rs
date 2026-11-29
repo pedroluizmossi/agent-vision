@@ -12,8 +12,10 @@
 //! - **Codex:** não manda no stream; no fim do turno, `sessions::codex_limits` lê o fim da sessão da
 //!   tarefa.
 //! - **Preço** (`model_price`): chave `model_prices` em `settings`, depois o catálogo do Oh My Pi
-//!   (`catalog::codex_price_in`) e a tabela embutida `catalog::OPENAI_PRICES` (atualize junto com a página
-//!   de preços da OpenAI).
+//!   (`catalog::codex_price_in` / `claude_price_in`), a tabela embutida (`catalog::OPENAI_PRICES` /
+//!   `ANTHROPIC_PRICES`, atualize junto com as páginas de preços) e por fim o cache local de benchmarks
+//!   do Artificial Analysis (`benchmarks::CACHE_KEY`, opcional). A embutida vale antes porque traz o
+//!   preço da escrita em cache, que o Artificial Analysis quase nunca informa.
 
 use std::collections::HashMap;
 
@@ -100,20 +102,28 @@ impl Manager {
     }
 
     /// Preço por milhão de tokens de um modelo: o que o usuário definiu (chave `model_prices` em
-    /// `settings`), o catálogo do Oh My Pi e, para o Codex, a tabela embutida da OpenAI.
+    /// `settings`), o catálogo do Oh My Pi, as tabelas embutidas da OpenAI e da Anthropic e, por fim, o
+    /// cache local de benchmarks (Artificial Analysis).
     pub async fn model_price(&self, agent: AgentKind, model: &str) -> Option<crate::model::ModelPrice> {
         let custom: HashMap<String, crate::model::ModelPrice> = self.load_setting(MODEL_PRICES_KEY).unwrap_or_default();
         if let Some(price) = custom.get(model) {
             return Some(*price);
         }
         let omp = self.models(AgentKind::Omp, false).await.ok();
+        let benchmark_price = || -> Option<crate::model::ModelPrice> {
+            let cache: Option<crate::benchmarks::BenchmarkCache> =
+                self.load_setting(crate::benchmarks::CACHE_KEY).ok().flatten();
+            crate::benchmarks::BenchmarkIndex::new(cache?.models).find(model, None).and_then(|b| b.price)
+        };
         match agent {
             AgentKind::Codex => omp
                 .and_then(|omp| crate::catalog::codex_price_in(&omp, model))
-                .or_else(|| crate::catalog::builtin_openai_price(model)),
+                .or_else(|| crate::catalog::builtin_openai_price(model))
+                .or_else(benchmark_price),
             AgentKind::ClaudeCode => omp
                 .and_then(|omp| crate::catalog::claude_price_in(&omp, model))
-                .or_else(|| crate::catalog::builtin_anthropic_price(model)),
+                .or_else(|| crate::catalog::builtin_anthropic_price(model))
+                .or_else(benchmark_price),
             // O Oh My Pi grava o custo; não precisa de preço.
             AgentKind::Omp => None,
         }

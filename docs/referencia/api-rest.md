@@ -340,6 +340,7 @@ valor responde 400.
 | GET | `/api/stats/usage/export` | CSV do histórico de uso, com os mesmos filtros. |
 | GET | `/api/stats/usage/forecast` | [Projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso) até o fim do período: `{metric, method, period_start, period_end, today, history_days, realized, total?: {p10, p50, p90}, history: [{day, value}], daily: [{day, value, cumulative}], model_mae, baseline_mae, over_budget, unpriced_tokens}`. `metric`: `equivalent` (padrão), `spent` ou `tokens`. `period`: `month` (padrão) ou `next30`. `budget`: orçamento do período, na unidade da métrica (devolve em `over_budget` a fração dos cenários acima dele). `history_days`: janela do ajuste (padrão 90, máximo 366). Filtros `source` (`all` por padrão), `project`, `agent`, `model`, `preset` e `tz_offset` como no histórico. |
 | POST | `/api/stats/usage/purge` | Apaga métricas do intervalo solicitado, sem apagar tarefas nem conversas. Corpo `{source, from, to, project?, include_undated?, confirm: true}`. Só o token mestre. |
+| POST | `/api/stats/usage/recalculate` | Recalcula o histórico durável de uso retroativamente com o status atual de assinatura e os preços disponíveis (incluindo o cache do Artificial Analysis). Vale para o histórico inteiro e não tem volta: com o Claude Code em assinatura hoje, o gasto antigo dele vira equivalente em API. O custo gravado nas tarefas não muda. Corpo `{confirm: true}`; devolve `{updated, reclassified, repriced}`. Só o token mestre. |
 | GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
 | GET | `/api/stats/hours?days=&tz_offset=&source=` | Atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela. |
 | GET | `/api/stats/top-tasks?days=&tz_offset=&limit=` | As tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50. |
@@ -552,6 +553,21 @@ cada chamada custa.
 | POST | `/api/journal/overviews` | Gera o panorama (Markdown em `text`) e devolve a entrada `overview` nova. |
 
 O barramento avisa `journal_changed` (`{target, level}`) quando uma origem ganha ou perde uma entrada.
+
+## Benchmarks de modelos (Artificial Analysis)
+
+Arquivo: `crates/daemon/src/benchmarks.rs`. Integração 100% opcional (BYOK) e sob demanda com a API v2 do
+Artificial Analysis para enriquecer o seletor de modelos, a tela Uso e o fallback de preços de
+`Manager::model_price`. Só o token mestre alcança estas rotas (sem linha em `scopes.rs`): a chave sai da
+máquina apenas no cabeçalho `x-api-key` quando o usuário dispara a atualização.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/benchmarks` | Estado atual e cache local (nunca chama a rede): `{settings: {tier}, key_configured, key_source, ttl_hours, stale, cache}`. `key_source` é `"stored"`, `"env"` ou `null`; a chave nunca aparece. `cache` é `{fetched_at, tier, models, truncated, quota?}` ou `null`: cada modelo traz `id`, `slug`, `name`, `creator`, `release_date`, o índice de inteligência e os índices por domínio do plano gratuito (`engineering_index`, `finance_index`, `legal_index`, `healthcare_index`, `strategy_index`, `economics_index`), `index_cost_usd` e `index_cost_per_task_usd` (custo de rodar o índice), `tokens_per_second`, `ttft_seconds`, `ttfa_seconds` e `price`; `quota` é `{limit, remaining, reset_at?}`, dos cabeçalhos `X-RateLimit-*` da última consulta. `stale` vale também para cache buscado com outro plano. |
+| PUT | `/api/benchmarks/settings` | Salva `{tier}` (`"free"` para `/language/models/free` ou `"pro"` para `/language/models`) e devolve o estado atualizado. |
+| PUT, DELETE | `/api/benchmarks/key` | Salva `{key}` no arquivo `secrets/artificial-analysis.key` (modo `0600`, presa ao host `artificialanalysis.ai`) ou apaga a chave salva (`204`). |
+| POST | `/api/benchmarks/refresh` | Consulta a API v2 do Artificial Analysis (paginada, até 10 páginas de 200 modelos; passar disso marca `truncated`), grava o cache local em SQLite e devolve o estado atualizado. `400` sem chave configurada; `502` se a API falhar, recusar a chave, estourar a cota ou não devolver nenhum modelo aproveitável (o cache anterior fica). |
+| DELETE | `/api/benchmarks/cache` | Apaga o cache local de benchmarks (`204`). |
 
 ## WebSocket e MCP
 

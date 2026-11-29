@@ -125,6 +125,26 @@ export function basename(path: string): string {
 
 export const count = (n: number) => n.toLocaleString(i18n.resolvedLanguage);
 
+/** Índice de benchmark, sempre com uma casa ("59,1"). */
+export const score = (n: number) =>
+  n.toLocaleString(i18n.resolvedLanguage, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** Preço em dólar por milhão de tokens, sem zeros à direita ("$4", "$0.35"). */
+export function perMillion(usd: number): string {
+  return new Intl.NumberFormat(i18n.resolvedLanguage, {
+    style: "currency", currency: "USD", minimumFractionDigits: 0,
+    maximumFractionDigits: usd >= 10 ? 1 : usd >= 1 ? 2 : 3,
+  }).format(usd);
+}
+
+/** Um dia `AAAA-MM-DD` no formato de data do idioma, sem depender do fuso. */
+export function day(isoDay: string): string {
+  const timestamp = Date.parse(`${isoDay}T12:00:00Z`);
+  return Number.isFinite(timestamp)
+    ? new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: "medium", timeZone: "UTC" }).format(timestamp)
+    : "—";
+}
+
 export const shortId = (id: string) => id.slice(0, 8);
 
 /**

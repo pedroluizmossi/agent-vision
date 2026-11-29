@@ -291,6 +291,10 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
   { id: "codeIndex", kind: "panel", section: "integrations", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
+  onOff("showModelBenchmarks", {
+    section: "integrations", block: "benchmarks", label: "settings.showModelBenchmarks", description: "settings.showModelBenchmarksDescription",
+  }),
+  { id: "benchmarks", kind: "panel", section: "integrations", block: "benchmarks", label: "benchmarks.title", description: "benchmarks.description" },
 
   { id: "apiTokens", kind: "panel", section: "tokens", label: "apiTokens.title", description: "apiTokens.description" },
 

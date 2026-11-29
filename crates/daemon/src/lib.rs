@@ -4,6 +4,7 @@
 //! então fechar a UI não interrompe nada.
 
 mod ai_memory;
+mod benchmarks;
 mod code_index;
 mod connections;
 mod credentials;
@@ -88,6 +89,9 @@ pub struct Config {
     /// Dias que as falas do narrador ficam no diário (`AV_JOURNAL_SPEECH_DAYS`, padrão 30; 0 guarda para
     /// sempre).
     pub journal_speech_days: u32,
+    /// Validade em horas do cache local de benchmarks do Artificial Analysis (`AV_BENCHMARKS_TTL_HOURS`,
+    /// padrão 24; 0 marca sempre como desatualizado).
+    pub benchmarks_ttl_hours: u64,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -153,6 +157,10 @@ impl Config {
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(journal::DEFAULT_SPEECH_DAYS),
+            benchmarks_ttl_hours: std::env::var("AV_BENCHMARKS_TTL_HOURS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(benchmarks::DEFAULT_TTL_HOURS),
         })
     }
 
@@ -175,6 +183,7 @@ impl Config {
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
             journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
+            benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
         }
     }
 }
@@ -357,6 +366,8 @@ struct AppState {
     narrator: std::sync::Arc<live_narration::Narrator>,
     /// Modelo de resumo do diário (`journal.rs`).
     summarizer: std::sync::Arc<journal::Summarizer>,
+    /// Benchmarks de modelos do Artificial Analysis (`benchmarks.rs`).
+    benchmarks: std::sync::Arc<benchmarks::Benchmarks>,
     manager: Manager,
     terminals: Terminals,
     services: Services,
@@ -485,6 +496,7 @@ pub(crate) fn router_parts(
             config.journal_speech_days,
             narrator.keys(),
         )),
+        benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours)),
         narrator,
         usage: std::sync::Arc::default(),
         plugins: registry,
@@ -528,6 +540,7 @@ pub(crate) fn router_parts(
         .route("/api/live/narration/key", axum::routing::put(live_narration::save_key).delete(live_narration::delete_key))
         .route("/api/live/narration/models", post(live_narration::list_models))
         .merge(journal::routes())
+        .merge(benchmarks::routes())
         .merge(routes::changes::routes())
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())
@@ -2934,5 +2947,47 @@ JSON
         assert!(ok.starts_with("http/1.1 101"), "{ok}");
         let sem = ws_handshake(addr, &format!("av.v1, av.token.{reader}")).await;
         assert!(sem.starts_with("http/1.1 403"), "{sem}");
+    }
+
+    #[tokio::test]
+    async fn benchmarks_salva_configuracao_e_chave_sem_expor_segredo() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager, &Config::for_tests());
+
+        // Estado inicial sem chave nem cache.
+        let (status, body) = call(&app, Method::GET, "/api/benchmarks", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["settings"]["tier"], "free");
+        assert!(body["cache"].is_null());
+
+        // Atualizar sem chave retorna 400.
+        if std::env::var_os("AV_ARTIFICIAL_ANALYSIS_API_KEY").is_none() {
+            let (status, _) = call(&app, Method::POST, "/api/benchmarks/refresh", None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+
+        // Troca tier para `pro`.
+        let (status, body) = call(&app, Method::PUT, "/api/benchmarks/settings", Some(json!({ "tier": "pro" }))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["settings"]["tier"], "pro");
+
+        // Salva chave e confirma que o segredo não vaza na resposta nem no GET.
+        let secret = "aa_chave_super_secreta_12345";
+        let (status, body) = call(&app, Method::PUT, "/api/benchmarks/key", Some(json!({ "key": secret }))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["key_configured"], true);
+        assert_eq!(body["key_source"], "stored");
+        assert!(!body.to_string().contains(secret));
+
+        let (status, body) = call(&app, Method::GET, "/api/benchmarks", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["key_configured"], true);
+        assert!(!body.to_string().contains(secret));
+
+        // Apaga chave e limpa cache.
+        let (status, _) = call(&app, Method::DELETE, "/api/benchmarks/key", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = call(&app, Method::DELETE, "/api/benchmarks/cache", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
     }
 }

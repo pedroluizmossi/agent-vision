@@ -17,6 +17,7 @@ import type {
   BusMessage as CoreBusMessage,
   UsageHistory,
   UsagePurged,
+  UsageRecalculated,
   PlannedWorkFields as CorePlannedWorkFields,
   PlannedWorkItem,
   PlannedWorkKind,
@@ -151,6 +152,8 @@ import type {
 } from "@/bindings/core";
 import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast } from "@/bindings/core";
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
+import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
+export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
 
 export type {
   AccountInfo,
@@ -415,6 +418,16 @@ export interface SystemInfo {
   live_narration?: { base_url: string | null; model: string };
   /** Modelo de resumo do diário e retenção das falas (`AV_JOURNAL_SPEECH_DAYS`; 0 guarda para sempre). */
   journal?: { provider: SummaryProviderInfo; speech_days: number };
+  /** Benchmarks do Artificial Analysis (`AV_BENCHMARKS_TTL_HOURS`, cache local). */
+  benchmarks?: {
+    ttl_hours: number;
+    tier: BenchmarkTier;
+    key_configured: boolean;
+    key_source: BenchmarkKeySource | null;
+    cached_models: number;
+    fetched_at: string | null;
+    stale: boolean;
+  };
   /** Prazo entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`AV_SERVICE_STOP_SECS`). */
   service_stop_secs?: number;
   /** Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`). */
@@ -441,6 +454,23 @@ export interface SystemInfo {
   stdio_idle_secs?: number;
   /** Biblioteca de skills (`AV_SKILLS_DIR` ou `skills` ao lado do banco). */
   skills_dir?: string;
+}
+
+/** Configuração salva dos benchmarks do Artificial Analysis (`GET/PUT /benchmarks/settings`). */
+export interface BenchmarkSettings {
+  tier: BenchmarkTier;
+}
+
+export type BenchmarkKeySource = "stored" | "env";
+
+/** Estado e cache local de benchmarks do Artificial Analysis (`GET /benchmarks`). */
+export interface BenchmarkSnapshot {
+  settings: BenchmarkSettings;
+  key_configured: boolean;
+  key_source: BenchmarkKeySource | null;
+  ttl_hours: number;
+  stale: boolean;
+  cache: BenchmarkCache | null;
 }
 
 /** Uma ferramenta como o botão Testar de uma conexão a viu. */
@@ -1168,6 +1198,10 @@ export const api = {
     request<UsagePurged>("/stats/usage/purge", {
       method: "POST", body: JSON.stringify({ ...scope, confirm: true }),
     }),
+  recalculateUsageHistory: () =>
+    request<UsageRecalculated>("/stats/usage/recalculate", {
+      method: "POST", body: JSON.stringify({ confirm: true }),
+    }),
   search: (q: string, limit = 50, signal?: AbortSignal) =>
     request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
   templates: () => request<TaskTemplate[]>("/templates"),
@@ -1295,6 +1329,17 @@ export const api = {
     request<OverviewEstimate>("/journal/overviews/estimate", { method: "POST", body: JSON.stringify(request_) }),
   createOverview: (request_: OverviewRequest) =>
     request<JournalEntry>("/journal/overviews", { method: "POST", body: JSON.stringify(request_) }),
+  benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
+  saveBenchmarkSettings: (settings: BenchmarkSettings) =>
+    request<BenchmarkSnapshot>("/benchmarks/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  saveBenchmarkKey: (key: string) =>
+    request<{ key_configured: boolean; key_source: BenchmarkKeySource }>("/benchmarks/key", {
+      method: "PUT",
+      body: JSON.stringify({ key }),
+    }),
+  deleteBenchmarkKey: () => request<void>("/benchmarks/key", { method: "DELETE" }),
+  refreshBenchmarks: () => request<BenchmarkSnapshot>("/benchmarks/refresh", { method: "POST" }),
+  clearBenchmarkCache: () => request<void>("/benchmarks/cache", { method: "DELETE" }),
   liveNarrationModels: (settings: LiveNarrationSettings) =>
     request<{ models: LiveNarrationModel[] }>("/live/narration/models", { method: "POST", body: JSON.stringify({ settings }) }),
   saveCodeIndex: (settings: CodeIndexSettings) =>

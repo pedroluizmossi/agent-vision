@@ -61,13 +61,18 @@ cobra o resto como entrada nova.
    o Claude Code, com os da página de preços da Anthropic (entrada, leitura e gravação de cache por 5
    minutos e saída; o id com data e o sufixo `[1m]` usam o preço do modelo). Quem mexe no código
    atualiza essas tabelas junto com as páginas.
+4. o cache local de benchmarks do Artificial Analysis, se você configurou a chave em **Configurações →
+   Integrações** e pediu a atualização. Fica por último porque quase nunca informa o preço da gravação
+   de cache; serve para modelos que as tabelas embutidas ainda não conhecem. O casamento entre o id da
+   CLI e o modelo do Artificial Analysis é estrito: versão diferente não casa, e `-max` e `-preview`
+   contam como modelos distintos.
 
 O `omp models` só lista os provedores em que há login. Se o login da Anthropic no Oh My Pi expirar, o
 preço do Claude Code passa a vir da tabela embutida.
 
 O Oh My Pi não precisa de preço: ele grava o custo.
 
-Um modelo sem preço em nenhuma das três fontes fica fora do custo e do equivalente em API. Nas sessões
+Um modelo sem preço em nenhuma das quatro fontes fica fora do custo e do equivalente em API. Nas sessões
 locais, esses tokens voltam em `unpriced_tokens` (`GET /api/stats/usage`) e a tela **Uso** avisa quantos
 são e de quais modelos.
 

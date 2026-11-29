@@ -18,7 +18,7 @@ use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, T
 mod usage;
 pub(crate) mod work;
 
-pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged};
+pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
 pub(crate) use usage::{clear_usage_acceptance, record_usage_acceptance};
 

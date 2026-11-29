@@ -57,3 +57,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0014](0014-diario-falas-gravadas-e-resumos-sob-demanda.md) | Diário: falas gravadas e resumos sob demanda | 2026-11-28 |
 | [0015](0015-historico-duravel-de-uso.md) | Histórico durável de uso de tarefas e sessões | 2026-11-29 |
 | [0016](0016-planejamento-e-execucao-de-tarefas.md) | Itens de trabalho, execuções e conclusão explícita | 2026-11-29 |
+| [0017](0017-operacoes-longas-como-jobs-e-tela-de-atividade.md) | Operações longas como jobs do daemon, e uma tela de Atividade | 2026-11-29 |

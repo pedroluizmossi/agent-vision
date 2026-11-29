@@ -167,6 +167,8 @@ export type UserSettings = {
   showTaskSessions: boolean;
   /** Aviso no Delegar quando já há tarefa parecida no mesmo projeto. */
   warnDuplicatePrompt: boolean;
+  /** Mostra índices de benchmark do Artificial Analysis no seletor de modelos e na tela Uso. */
+  showModelBenchmarks: boolean;
   language: LanguagePreference;
   agent: AgentKind;
   autonomy: DefaultAutonomy;
@@ -235,6 +237,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   countSubtasks: false,
   showTaskSessions: false,
   warnDuplicatePrompt: true,
+  showModelBenchmarks: true,
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
@@ -341,6 +344,7 @@ export function loadUserSettings(): UserSettings {
     countSubtasks: bool(values.countSubtasks, d.countSubtasks),
     showTaskSessions: bool(values.showTaskSessions, d.showTaskSessions),
     warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
+    showModelBenchmarks: bool(values.showModelBenchmarks, d.showModelBenchmarks),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),
