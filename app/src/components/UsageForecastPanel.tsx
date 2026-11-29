@@ -5,8 +5,7 @@ import { AlertTriangleIcon, InfoIcon } from "lucide-react";
 import type { UsageForecast } from "@/api";
 import { runCommand } from "@/lib/commands";
 import { useUsageForecast } from "@/lib/daemon";
-import { money } from "@/lib/format";
-import i18n from "@/lib/i18n";
+import { money, monthName, percent } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import type { UsageSource } from "@/lib/usage";
 import { compact } from "@/lib/usage-format";
@@ -31,9 +30,7 @@ export function UsageForecastPanel({ source, dayLabel }: { source: UsageSource; 
   });
   const forecast = query.data;
   if (source === "journal") return null;
-  const month = forecast
-    ? new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: "long", timeZone: "UTC" }).format(new Date(`${forecast.period_start}T12:00:00Z`))
-    : "";
+  const month = forecast ? monthName(forecast.period_start) : "";
   const title = t(`usage.forecast.title.${settings.forecastPeriod}`, { month });
   return (
     <section aria-label={title} className="flex min-w-0 flex-col">
@@ -90,7 +87,7 @@ function Projection({ forecast, budget, dayLabel }: { forecast: UsageForecast; b
           {(cross || forecast.over_budget != null) && (
             <span className="text-muted-fg">
               {" · "}{cross ? t("usage.forecast.crosses", { day: dayLabel(cross) })
-                : t("usage.forecast.budgetChance", { percent: Math.round((forecast.over_budget ?? 0) * 100) })}
+                : t("usage.forecast.budgetChance", { percent: percent(Math.round((forecast.over_budget ?? 0) * 100)) })}
             </span>
           )}
         </p>
@@ -129,7 +126,7 @@ function Details({ forecast, source }: { forecast: UsageForecast; source: UsageS
           <li>{t(`usage.forecast.method.${forecast.method}`)} · {t("usage.forecast.history", { count: forecast.history_days })}</li>
           {error != null && spread && (
             <li className="tabular-nums">
-              {t("usage.forecast.errorShare", { error: money(error), share: Math.round(spread.share * 100) })}
+              {t("usage.forecast.errorShare", { error: money(error), share: percent(Math.round(spread.share * 100)) })}
               {" · "}{t(`usage.forecast.variability.${spread.level}`)}
             </li>
           )}

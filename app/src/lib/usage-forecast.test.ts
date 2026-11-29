@@ -33,8 +33,15 @@ describe("projeção do uso", () => {
 
   it("acha o dia em que a mediana passa do orçamento", () => {
     expect(budgetCrossDay(forecast(), 20)).toBe("2026-11-30");
-    expect(budgetCrossDay(forecast(), 5)).toBe("2026-11-29");
     expect(budgetCrossDay(forecast(), 100)).toBeNull();
+  });
+
+  it("orçamento já estourado mostra o dia em que o realizado passou, não hoje", () => {
+    // Realizado no período: 2 em 27/11 e 4 em 28/11 (acumulado 6 passa de 5).
+    expect(budgetCrossDay(forecast(), 5)).toBe("2026-11-28");
+    // Dias antes do período não contam no acumulado.
+    const before = forecast({ history: [{ day: "2026-11-20", value: 50 }, ...forecast().history] });
+    expect(budgetCrossDay(before, 5)).toBe("2026-11-28");
   });
 
   it("o previsto parte do realizado até ontem", () => {
@@ -53,6 +60,11 @@ describe("variação e barra da projeção", () => {
     expect(variability(forecast({ baseline_mae: 0.3 }))?.level).toBe("steady");
     expect(variability(forecast({ baseline_mae: 3 }))?.level).toBe("volatile");
     expect(variability(forecast({ method: "holt_winters", model_mae: null }))).toBeNull();
+  });
+
+  it("dias zerados antes do primeiro uso não baixam o dia médio", () => {
+    const zeros = Array.from({ length: 10 }, (_, i) => ({ day: `2026-11-${String(10 + i).padStart(2, "0")}`, value: 0 }));
+    expect(variability(forecast({ history: [...zeros, ...forecast().history] }))).toEqual({ level: "uneven", share: 1 / 3 });
   });
 
   it("põe realizado, faixa, mediana e orçamento na mesma escala", () => {

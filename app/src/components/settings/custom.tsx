@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -188,23 +188,44 @@ function NotifyEvents({ settings, update, disabled, label }: CustomProps) {
   );
 }
 
+/**
+ * Valor em dólar opcional: o campo guarda o texto digitado, e só um número acima de zero vira a
+ * configuração. Assim "0" e "0." no meio da digitação de "0.5" não apagam o campo.
+ */
+function UsdInput({ value, onChange, step, placeholder }: {
+  value: number | null;
+  onChange: (value: number | null) => void;
+  step: string;
+  placeholder: string;
+}) {
+  const [text, setText] = useState(value != null ? String(value) : "");
+  const parsed = Number.parseFloat(text);
+  const current = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  return (
+    <Input
+      type="number"
+      min={0}
+      step={step}
+      inputMode="decimal"
+      value={current === value ? text : value != null ? String(value) : ""}
+      placeholder={placeholder}
+      onChange={(e) => {
+        const raw = e.currentTarget.value;
+        setText(raw);
+        const next = Number.parseFloat(raw);
+        onChange(Number.isFinite(next) && next > 0 ? next : null);
+      }}
+      className="w-32"
+    />
+  );
+}
+
 function CostAlert({ settings, update, disabled, label, description }: CustomProps) {
   const { t } = useTranslation();
   return (
     <InlineField label={label} description={description} disabled={disabled}>
-      <Input
-        type="number"
-        min={0}
-        step="0.5"
-        inputMode="decimal"
-        value={settings.costAlertUsd != null ? String(settings.costAlertUsd) : ""}
-        placeholder={t("settings.costAlertOff")}
-        onChange={(e) => {
-          const value = Number.parseFloat(e.currentTarget.value);
-          update({ costAlertUsd: Number.isFinite(value) && value > 0 ? value : null });
-        }}
-        className="w-32"
-      />
+      <UsdInput value={settings.costAlertUsd} step="0.5" placeholder={t("settings.costAlertOff")}
+        onChange={(costAlertUsd) => update({ costAlertUsd })} />
     </InlineField>
   );
 }
@@ -213,19 +234,8 @@ function ForecastBudget({ settings, update, disabled, label, description }: Cust
   const { t } = useTranslation();
   return (
     <InlineField label={label} description={description} disabled={disabled}>
-      <Input
-        type="number"
-        min={0}
-        step="10"
-        inputMode="decimal"
-        value={settings.forecastBudgetUsd != null ? String(settings.forecastBudgetUsd) : ""}
-        placeholder={t("settings.forecastBudgetOff")}
-        onChange={(e) => {
-          const value = Number.parseFloat(e.currentTarget.value);
-          update({ forecastBudgetUsd: Number.isFinite(value) && value > 0 ? value : null });
-        }}
-        className="w-32"
-      />
+      <UsdInput value={settings.forecastBudgetUsd} step="10" placeholder={t("settings.forecastBudgetOff")}
+        onChange={(forecastBudgetUsd) => update({ forecastBudgetUsd })} />
     </InlineField>
   );
 }

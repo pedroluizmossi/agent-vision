@@ -95,6 +95,14 @@ export function dayMonth(iso: string): string {
   return Number.isFinite(timestamp) ? getFormatters().dayMonth.format(timestamp) : "—";
 }
 
+/** Nome do mês de um dia `AAAA-MM-DD` ("novembro"). */
+export function monthName(day: string): string {
+  const timestamp = Date.parse(`${day}T12:00:00Z`);
+  return Number.isFinite(timestamp)
+    ? new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: "long", timeZone: "UTC" }).format(timestamp)
+    : "—";
+}
+
 export function dateTime(iso: string): string {
   const timestamp = Date.parse(iso);
   return Number.isFinite(timestamp) ? getFormatters().dateTime.format(timestamp) : "—";

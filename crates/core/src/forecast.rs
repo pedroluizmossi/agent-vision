@@ -190,21 +190,22 @@ pub fn build(rows: &[UsageRow], query: &ForecastQuery, today: NaiveDate) -> Usag
     let window_start = today - Days::new(history_days);
     let (period_start, period_end) = period_bounds(query.period, today);
     let mut by_day: BTreeMap<NaiveDate, f64> = BTreeMap::new();
-    let mut unpriced_tokens = 0u64;
+    let mut unpriced_by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
     for row in rows {
         let Ok(day) = NaiveDate::parse_from_str(&row.day, "%Y-%m-%d") else { continue };
         *by_day.entry(day).or_default() += metric_value(row, query.metric);
-        if day >= window_start && day <= today {
-            unpriced_tokens = unpriced_tokens.saturating_add(row.unpriced_tokens);
-        }
+        *unpriced_by_day.entry(day).or_default() += row.unpriced_tokens;
     }
     let value = |day: NaiveDate| by_day.get(&day).copied().unwrap_or(0.0);
-    // Série de ajuste: do primeiro dia com uso na janela até ontem.
-    let series: Vec<f64> = by_day
-        .range(window_start..today)
-        .find(|(_, v)| **v > 0.0)
-        .map(|(first, _)| first.iter_days().take_while(|d| *d < today).map(value).collect())
+    // Série de ajuste: do primeiro dia com uso registrado na janela até ontem. Um dia com uso e
+    // valor zero (assinatura vista pelo gasto real) é dado, não falta de histórico.
+    let first_use = by_day.range(window_start..today).next().map(|(day, _)| *day);
+    let series: Vec<f64> = first_use
+        .map(|first| first.iter_days().take_while(|d| *d < today).map(value).collect())
         .unwrap_or_default();
+    // Tokens sem preço só contam no que a projeção usa: a série ajustada e o período.
+    let unpriced_from = first_use.map_or(period_start, |first| first.min(period_start));
+    let unpriced_tokens = unpriced_by_day.range(unpriced_from..=today).map(|(_, n)| *n).fold(0u64, u64::saturating_add);
     let today_value = value(today);
     let realized_before: f64 = period_start.iter_days().take_while(|d| *d < today).map(value).sum();
     let history_from = period_start.min(today - Days::new(RECENT_DAYS - 1));
@@ -526,6 +527,19 @@ mod testes {
         assert_eq!(f.over_budget, Some(0.0));
         let tokens = build(&rows, &ForecastQuery { metric: ForecastMetric::Tokens, ..query }, hoje);
         assert_eq!(tokens.realized, 40.0 * 15.0 + 15.0);
+    }
+
+    #[test]
+    fn build_projeta_zero_para_quem_so_assina_e_ignora_tokens_sem_preco_antigos() {
+        let hoje = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+        let mut rows: Vec<UsageRow> = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap().iter_days()
+            .take_while(|d| *d < hoje).map(|day| row(&day.to_string(), 0.0, 3.0)).collect();
+        rows.push(UsageRow { unpriced_tokens: 500, ..row("2026-09-01", 0.0, 0.0) });
+        let query = ForecastQuery { metric: ForecastMetric::Spent, history_days: Some(30), ..Default::default() };
+        let f = build(&rows, &query, hoje);
+        assert_ne!(f.method, ForecastMethod::Insufficient, "dias com uso e gasto zero são histórico");
+        assert_eq!(f.total.unwrap().p90, 0.0);
+        assert_eq!(f.unpriced_tokens, 0, "o modelo sem preço ficou fora da série e do período");
     }
 
     #[test]

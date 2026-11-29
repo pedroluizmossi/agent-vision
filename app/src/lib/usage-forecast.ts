@@ -18,10 +18,21 @@ export function budgetStatus(forecast: UsageForecast, budget: number | null): Bu
   return forecast.total.p90 > budget ? "risk" : "ok";
 }
 
-/** Primeiro dia em que o acumulado (mediana) passa do orçamento; hoje, se o realizado já passou. */
+/**
+ * Primeiro dia em que o acumulado passa do orçamento: o realizado, quando já passou (o dia em que
+ * passou, não hoje), senão a mediana prevista.
+ */
 export function budgetCrossDay(forecast: UsageForecast, budget: number | null): string | null {
   if (budget == null) return null;
-  if (forecast.realized > budget) return forecast.today;
+  if (forecast.realized > budget) {
+    let sum = 0;
+    for (const h of forecast.history) {
+      if (h.day < forecast.period_start) continue;
+      sum += h.value;
+      if (sum > budget) return h.day;
+    }
+    return forecast.today;
+  }
   return forecast.daily.find((d) => d.cumulative.p50 > budget)?.day ?? null;
 }
 
@@ -67,13 +78,19 @@ export function forecastChart(forecast: UsageForecast, budget: number | null): F
 
 export type Variability = "steady" | "uneven" | "volatile";
 
+/** Dias que o daemon usa para medir o erro (`BACKTEST_DAYS` em `forecast.rs`). */
+const BACKTEST_DAYS = 28;
+
 /**
- * Quanto os dias variam: o erro médio de um passo do método usado em relação ao dia médio do histórico
- * devolvido (sem hoje, incompleto). `share` é essa fração; `null` sem erro medido ou sem gasto.
+ * Quanto os dias variam: o erro médio de um passo do método usado em relação ao dia médio dos mesmos
+ * dias em que o erro foi medido (os últimos, sem hoje, que está incompleto, nem os dias antes do
+ * primeiro uso). `share` é essa fração; `null` sem erro medido ou sem gasto.
  */
 export function variability(forecast: UsageForecast): { level: Variability; share: number } | null {
   const error = forecast.method === "holt_winters" ? forecast.model_mae : forecast.baseline_mae;
-  const days = forecast.history.filter((h) => h.day < forecast.today);
+  const past = forecast.history.filter((h) => h.day < forecast.today);
+  const first = past.findIndex((h) => h.value > 0);
+  const days = (first < 0 ? [] : past.slice(first)).slice(-BACKTEST_DAYS);
   const mean = days.reduce((sum, h) => sum + h.value, 0) / Math.max(1, days.length);
   if (error == null || !(mean > 0)) return null;
   const share = error / mean;

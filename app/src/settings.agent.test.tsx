@@ -684,8 +684,15 @@ test("projeção do uso: mês corrente e sem orçamento por padrão, mudam na ab
     expect(result.ok, result.error?.message).toBe(true);
   }
   await waitFor(() => expect(loadUserSettings().forecastPeriod).toBe("next30"));
-  fireEvent.change(dialog.getByRole("spinbutton", { name: "Orçamento do período (US$)" }), { target: { value: "250" } });
+  const budget = dialog.getByRole("spinbutton", { name: "Orçamento do período (US$)" }) as HTMLInputElement;
+  fireEvent.change(budget, { target: { value: "250" } });
   await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBe(250));
+  // Digitar "0.5" passa por "0", que desliga o orçamento sem apagar o que está no campo.
+  fireEvent.change(budget, { target: { value: "0" } });
+  await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBeNull());
+  expect(budget.value).toBe("0");
+  fireEvent.change(budget, { target: { value: "0.5" } });
+  await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBe(0.5));
   localStorage.setItem("av.settings", JSON.stringify({ forecastPeriod: "ano", forecastBudgetUsd: -5 }));
   expect(loadUserSettings()).toMatchObject({ forecastPeriod: "month", forecastBudgetUsd: null });
 });

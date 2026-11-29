@@ -422,7 +422,7 @@ test("projeção do uso segue período, orçamento e custo mostrado das configur
     realized: 4.5, total: null, history: [], daily: [], model_mae: null, baseline_mae: null, over_budget: null, unpriced_tokens: 0,
   });
   await client.invalidateQueries({ queryKey: ["usage"] });
-  await waitFor(() => expect(panel.getByText("Ainda falta histórico: a projeção precisa de 7 dias com uso (por enquanto, 3).")).toBeTruthy());
+  await waitFor(() => expect(panel.getByText("Ainda falta histórico: a projeção precisa de 7 dias desde o primeiro uso (por enquanto, 3).")).toBeTruthy());
 });
 
 test("sem orçamento, a projeção oferece definir um nas configurações", async () => {
