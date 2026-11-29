@@ -18,6 +18,12 @@ pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sess
   do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
   **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
+  Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco só, com quantas foram, quais e
+  quantas falharam ("21 ações · shell ×18 · file_change ×3 · 8 com erro"), para o texto do agent se
+  destacar. O bloco começa fechado (**Ferramentas na conversa**, em Configurações → Tarefas, abre todos),
+  e o do trabalho atual abre sozinho enquanto a tarefa roda. Dentro dele, cada chamada é uma linha
+  baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) ou os arquivos mudados, e abre a entrada
+  e a saída; uma chamada que falhou leva só uma marca de erro.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
   com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa

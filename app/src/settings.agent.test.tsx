@@ -690,6 +690,26 @@ test("entrada do texto: suave e com cursor por padrão, muda na aba Aparência, 
   expect(loadUserSettings()).toMatchObject({ textAnimation: "fade", textCaret: true });
 });
 
+test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Tarefas e validados na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().toolGroups).toBe("collapsed");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await screen.findByRole("dialog", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Ferramentas na conversa", action: "setValue", args: ["Abertas"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().toolGroups).toBe("expanded"));
+  localStorage.setItem("av.settings", JSON.stringify({ toolGroups: "sim" }));
+  expect(loadUserSettings().toolGroups).toBe("collapsed");
+});
+
 test("logs dos serviços: valor inválido guardado volta ao padrão", () => {
   localStorage.setItem("av.settings", JSON.stringify({ serviceLogColors: "sim", serviceLogCompact: 1 }));
   expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });
@@ -755,4 +775,32 @@ test("o modelo de resumo do diário troca da CLI para o OpenCode Go com a chave 
     max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000,
   }));
   expect(JSON.stringify(save.mock.calls)).not.toContain("sk-resumo");
+});
+
+test("o modelo de resumo usa a chave do OpenCode Go já salva no narrador", async () => {
+  setupDaemon();
+  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000 };
+  vi.spyOn(api, "summarySettings").mockResolvedValue({
+    settings: defaults, defaults, key: null, narrator_key: { host: "opencode.ai" },
+    provider: { kind: "cli", name: "cli:claude_code", model: null, external: false },
+  });
+  const saveKey = vi.spyOn(api, "saveSummaryKey");
+  const save = vi.spyOn(api, "saveSummarySettings").mockImplementation(async (settings) => ({
+    settings, defaults, key: null, narrator_key: { host: "opencode.ai" }, provider: { kind: "openai", name: "opencode.ai", model: "glm-5.3", external: true },
+  }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  const panel = within((await screen.findByRole("heading", { name: "Modelo de resumo" })).closest("section")!);
+  fireEvent.click(panel.getByRole("radio", { name: "API compatível com OpenAI" }));
+  fireEvent.click(panel.getByRole("button", { name: "OpenCode Go" }));
+  fireEvent.change(panel.getByRole("textbox", { name: "Modelo" }), { target: { value: "glm-5.3" } });
+  expect(panel.getByText("Usando a chave do narrador para opencode.ai. Salve outra aqui só para usar uma chave diferente.")).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: "Salvar modelo de resumo" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+    provider: { kind: "openai", base_url: "https://opencode.ai/inference/go/openai/v1", model: "glm-5.3", credential: { from: "stored" } },
+  })));
+  expect(saveKey).not.toHaveBeenCalled();
 });

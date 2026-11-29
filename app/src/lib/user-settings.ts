@@ -12,6 +12,8 @@ export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
 /** Como o texto novo entra na tela (`lib/text-motion.ts`). */
 export const TEXT_ANIMATIONS = ["fade", "blur", "slide", "off"] as const;
+/** Como os blocos de chamadas de ferramenta da conversa começam. */
+export const TOOL_GROUPS = ["collapsed", "expanded"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
 export const SESSION_ACTIVITY = ["recent", "terminal"] as const;
 /** Idade máxima, em dias, das sessões locais na lateral; 0 mostra todas. */
@@ -62,6 +64,7 @@ export type Density = (typeof DENSITIES)[number];
 export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
+export type ToolGroups = (typeof TOOL_GROUPS)[number];
 export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
 /** O que conta como sessão ativa: terminal aberto, ou também uso recente do histórico. */
 export type SessionActivity = (typeof SESSION_ACTIVITY)[number];
@@ -86,6 +89,8 @@ export type UserSettings = {
   textAnimation: TextAnimation;
   /** Cursor no fim da resposta enquanto o agent escreve. */
   textCaret: boolean;
+  /** Blocos de ferramentas da conversa começam fechados ou abertos. */
+  toolGroups: ToolGroups;
   codeFontSize: CodeFontSize;
   /** Efeitos de pós-processamento do terminal interno, aplicados em cadeia nesta ordem (`lib/terminal-shader.ts`). */
   terminalEffects: TerminalEffect[];
@@ -175,6 +180,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reduceMotion: "system",
   textAnimation: "fade",
   textCaret: true,
+  toolGroups: "collapsed",
   codeFontSize: "13",
   terminalEffects: [],
   terminalShaderCode: "",
@@ -268,6 +274,7 @@ export function loadUserSettings(): UserSettings {
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
     textAnimation: oneOf(TEXT_ANIMATIONS, values.textAnimation, d.textAnimation),
     textCaret: bool(values.textCaret, d.textCaret),
+    toolGroups: oneOf(TOOL_GROUPS, values.toolGroups, d.toolGroups),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     // `terminalShader` é o formato antigo, de um efeito só.
     terminalEffects: readEffects(values.terminalEffects ?? [(values as { terminalShader?: unknown }).terminalShader]),

@@ -120,13 +120,35 @@ export function cost(usd: number | null): string | null {
 
 export function toolSummary(input: unknown): string {
   if (input == null) return "";
+  // Lista de mudanças em arquivos (`file_change` do Codex): os nomes, com + para criado e − para apagado.
+  if (Array.isArray(input) && input.length > 0 && input.every((c) => typeof (c as { path?: unknown })?.path === "string")) {
+    return (input as { path: string; kind?: string }[])
+      .map(({ path, kind }) => `${kind === "add" ? "+" : kind === "delete" ? "−" : ""}${path.split("/").pop() || path}`)
+      .join(", ");
+  }
   if (typeof input === "object" && !Array.isArray(input)) {
     const obj = input as Record<string, unknown>;
-    for (const key of ["command", "file_path", "path", "pattern", "url", "query", "description"]) {
+    if (Array.isArray(obj.command) && obj.command.every((part) => typeof part === "string")) {
+      const argv = obj.command as string[];
+      // `["bash", "-lc", "comando"]`: só o comando.
+      return argv.length === 3 && isShell(argv[0]!) && /^-l?c$/.test(argv[1]!) ? argv[2]! : argv.join(" ");
+    }
+    if (typeof obj.command === "string") return unwrapShell(obj.command);
+    for (const key of ["file_path", "path", "pattern", "url", "query", "description"]) {
       if (typeof obj[key] === "string") return obj[key] as string;
     }
   }
   return JSON.stringify(input);
+}
+
+const isShell = (program: string) => /^(?:\S*\/)?(?:ba|z|da|k)?sh$/.test(program);
+
+/** `/usr/bin/zsh -lc "cat a && ls"` vira `cat a && ls`: o embrulho do shell (como o Codex manda) é ruído. */
+function unwrapShell(command: string): string {
+  const match = /^(\S+)\s+-l?c\s+(["'])([\s\S]*)\2\s*$/.exec(command.trim());
+  if (!match || !isShell(match[1]!)) return command;
+  const body = match[3]!;
+  return match[2] === '"' ? body.replace(/\\(["\\$`])/g, "$1") : body.replace(/'\\''/g, "'");
 }
 
 /** Tamanho em bytes com a unidade adequada (kB, MB, GB), no idioma ativo. */

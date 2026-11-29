@@ -16,7 +16,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  MOTIONS, TEXT_ANIMATIONS,
+  MOTIONS, TEXT_ANIMATIONS, TOOL_GROUPS,
   NARRATION_INTERVALS,
   NARRATION_MODES,
   NOTIFY_CHANNELS,
@@ -245,6 +245,9 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "tasks", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
   }, "select"),
+  choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
+    section: "tasks", block: "editor", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
+  }),
   {
     id: "openFiles", kind: "choice", keys: ["openFiles"], section: "tasks", block: "editor",
     label: "settings.openFiles", description: "settings.openFilesDescription",
