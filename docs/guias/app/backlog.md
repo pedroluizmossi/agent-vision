@@ -27,7 +27,7 @@ lista das tarefas. O coordenador não implementa: ele delega cada tarefa liberad
 Implementador, por exemplo), espera, traz o trabalho das worktrees com `merge` e, a cada aceite, delega as
 tarefas que dependiam da aceita. Cada subtarefa fica ligada à sua tarefa no backlog, que anda sozinha.
 
-- O preset vem de **Configurações → Tarefas → Preset que executa features** (padrão: **Tech lead**). Ele precisa
+- O preset vem de **Configurações → Tarefas → Preset que executa features** (padrão: o preset padrão **Tech lead**, mesmo renomeado). Ele precisa
   poder delegar a outros presets.
 - Tarefas que exigem revisão esperam você. Se só restarem tarefas assim, o coordenador encerra o turno dizendo
   o que falta; depois de aceitá-las, use **Executar de novo** para continuar.

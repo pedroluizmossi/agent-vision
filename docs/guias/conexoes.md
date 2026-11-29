@@ -218,7 +218,8 @@ Para o terminal, o mesmo em `av mcp status` (`GET /api/hub/status`).
 
 Cada chamada de ferramenta de fora (conexões, skills, code-index, ai-memory, plugins) vira uma linha na
 tabela `tool_calls`, guardada por 30 dias: fonte, ferramenta, tempo, se deu erro e se veio de uma tarefa ou
-do terminal. `GET /api/connections/usage` soma por ferramenta, e o app mostra o uso em **Conexões**.
+do terminal. `GET /api/connections/usage` soma por ferramenta, e o app mostra o uso em **Conexões**: chamadas,
+erros, tempo médio, quantas vieram das sessões do terminal e a última chamada.
 
 ## Kits
 

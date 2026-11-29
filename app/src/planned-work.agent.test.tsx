@@ -545,7 +545,7 @@ test("executar feature abre o Delegar com o preset coordenador e as tarefas no p
     isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, ai_memory: false,
     mcp_servers: [], plugin_tools: [], connections: [], skills: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
   });
-  vi.mocked(api.presets).mockResolvedValue([preset("lead", "Tech lead"), preset("coord", "Coordenador")]);
+  vi.mocked(api.presets).mockResolvedValue([{ ...preset("lead", "Líder"), builtin: "tech_lead" }, preset("coord", "Coordenador")]);
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...technicalExecution, status: "queued" });
   renderApp();
   const details = within(await screen.findByRole("region", { name: feature.title }));
@@ -555,7 +555,7 @@ test("executar feature abre o Delegar com o preset coordenador e as tarefas no p
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   const instructions = dialog.getByRole("textbox", { name: "Instruções" }) as HTMLTextAreaElement;
   expect(instructions.value).toContain("Tarefas:\n- [Aceito] Índice (first)\n- [Aberto] Tela de busca (second) · depende de: Índice");
-  expect(await dialog.findByText(/Preset Tech lead: as instruções/)).toBeTruthy();
+  expect(await dialog.findByText(/Preset Líder: as instruções/)).toBeTruthy();
   // Com o preset já escolhido, a lista mostra todos para dar para trocar.
   fireEvent.focus(dialog.getByRole("combobox", { name: "Preset ou função" }));
   expect(await screen.findByRole("option", { name: "Coordenador" })).toBeTruthy();

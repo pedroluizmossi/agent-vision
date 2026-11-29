@@ -141,6 +141,10 @@ pub struct TaskSpec {
     /// Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_with: Option<Uuid>,
+    /// Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+    /// que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_of: Option<Uuid>,
     /// Critérios de aceite: vão para as instruções do agent e para a revisão automática.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub criteria: Vec<String>,
@@ -233,6 +237,10 @@ pub struct Preset {
     /// Skills das tarefas do preset (ver [`TaskSpec::skills`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// Preset que veio pronto com o agent-vision: a chave dele em [`crate::presets::BUILTIN`]. É por ela
+    /// que uma versão nova do app o atualiza; editar o preset não tira a marca, duplicar não a copia.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -900,6 +908,11 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[ts(optional, as = "Option<Vec<Attachment>>")]
         attachments: Vec<Attachment>,
+    },
+    /// A conversa passou para o terminal (`open`) ou voltou ao app: o que fica entre os dois veio de lá
+    /// (ADR 0019).
+    Terminal {
+        open: bool,
     },
     SessionStarted {
         session_id: String,

@@ -78,6 +78,8 @@ impl Manager {
             plugin_tools,
             connections,
             skills,
+            // Editar um preset padrão não tira a marca: uma versão nova do app continua achando ele.
+            builtin: existing.and_then(|p| p.builtin.clone()),
             created_at: existing.map_or(now, |p| p.created_at),
             updated_at: now,
         };
@@ -88,14 +90,114 @@ impl Manager {
         Ok(preset)
     }
 
-    /// O agent de ajuda do app ([`crate::presets::code_index_assistant`]): devolve o preset com esse
-    /// nome, se existir (mesmo editado), ou o cria.
+    /// Se o agent de ajuda já existe (o daemon só cria um com o code-index configurado).
+    pub fn has_code_index_assistant(&self) -> Result<bool> {
+        let key = crate::presets::CODE_INDEX_ASSISTANT;
+        Ok(self.presets()?.iter().any(|p| p.builtin.as_deref() == Some(key)))
+    }
+
+    /// O agent de ajuda do app ([`crate::presets::CODE_INDEX_ASSISTANT`]): devolve o preset com essa
+    /// marca, se existir (mesmo editado ou renomeado), ou o cria.
     pub fn ensure_code_index_assistant(&self) -> Result<Preset> {
-        let name = crate::presets::CODE_INDEX_ASSISTANT;
-        if let Some(found) = self.presets()?.into_iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
+        let key = crate::presets::CODE_INDEX_ASSISTANT;
+        if let Some(found) = self.presets()?.into_iter().find(|p| p.builtin.as_deref() == Some(key)) {
             return Ok(found);
         }
-        self.create_preset(crate::presets::code_index_assistant())
+        let definition = crate::presets::definition(key, |_| None).expect("chave conhecida");
+        let mut input = definition.input;
+        // Um preset do usuário com o mesmo nome não impede a ajuda de existir.
+        let taken: Vec<String> = self.presets()?.into_iter().map(|p| p.name).collect();
+        if taken.iter().any(|name| name.eq_ignore_ascii_case(&input.name)) {
+            input.name = Self::copy_name(&input.name, taken.iter().map(String::as_str), 40);
+        }
+        let mut preset = self.create_preset(input)?;
+        preset.builtin = Some(key.to_owned());
+        self.inner.store.save_preset(&preset)?;
+        self.publish(BusMessage::PresetsChanged);
+        Ok(preset)
+    }
+
+    /// Cria ou atualiza os presets padrão ([`crate::presets`], regras no `//!` de lá). Roda na subida:
+    /// cria tudo num banco novo (`fresh`) e atualiza os existentes quando [`crate::presets::VERSION`] sobe.
+    /// Um banco de antes da marca `builtin` tem os presets adotados pelo nome com que eram criados.
+    pub(super) fn sync_builtin_presets(&self, fresh: bool) -> Result<()> {
+        const VERSION_KEY: &str = "builtin_presets_version";
+        let store = &self.inner.store;
+        let stored = store.setting(VERSION_KEY)?.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        if !fresh && stored >= crate::presets::VERSION {
+            return Ok(());
+        }
+        let mut all = self.presets()?;
+        let installed = |agent: AgentKind| self.resolve_binary(agent).is_some();
+        let mut changed = 0;
+        for key in crate::presets::BUILTIN {
+            let ids: Vec<(String, Uuid)> =
+                all.iter().filter_map(|p| p.builtin.clone().map(|k| (k, p.id))).collect();
+            let id_of = |key: &str| ids.iter().find(|(k, _)| k == key).map(|(_, id)| *id);
+            let definition = crate::presets::definition(key, id_of).expect("chave conhecida");
+            let delegates: Vec<Uuid> = definition.delegates.iter().filter_map(|k| id_of(k)).collect();
+            let marked = all.iter().position(|p| p.builtin.as_deref() == Some(key));
+            let legacy = || all.iter().position(|p| p.builtin.is_none() && p.name.eq_ignore_ascii_case(definition.legacy_name));
+            let preset = match marked.or_else(legacy) {
+                Some(index) => {
+                    let existing = &all[index];
+                    // A CLI do usuário fica, a menos que não esteja instalada.
+                    let agent = if installed(existing.agent) {
+                        existing.agent
+                    } else {
+                        crate::presets::pick_agent(definition.agents, installed)
+                    };
+                    let mut preset = crate::presets::apply(existing, &definition, delegates, agent);
+                    preset.updated_at = Utc::now();
+                    preset
+                }
+                // Apagado pelo usuário: não volta.
+                None if !fresh => continue,
+                // Depende do code-index, que só o daemon sabe se está configurado: nasce sob demanda.
+                None if key == crate::presets::CODE_INDEX_ASSISTANT => continue,
+                None => {
+                    let input = definition.input;
+                    let now = Utc::now();
+                    Preset {
+                        id: Uuid::new_v4(),
+                        name: input.name,
+                        description: input.description,
+                        agent: crate::presets::pick_agent(definition.agents, installed),
+                        model: input.model,
+                        effort: input.effort,
+                        autonomy: input.autonomy,
+                        isolated: input.isolated,
+                        instructions: input.instructions,
+                        delegates_to: delegates,
+                        max_cost_usd: input.max_cost_usd,
+                        code_index: input.code_index,
+                        ai_memory: input.ai_memory,
+                        mcp_servers: Vec::new(),
+                        plugin_tools: Vec::new(),
+                        connections: Vec::new(),
+                        skills: Vec::new(),
+                        builtin: Some(key.to_owned()),
+                        created_at: now,
+                        updated_at: now,
+                    }
+                }
+            };
+            if !store.save_preset(&preset)? {
+                tracing::warn!("preset padrão {key} não foi gravado: já existe um preset chamado {}", preset.name);
+                continue;
+            }
+            changed += 1;
+            match all.iter_mut().find(|p| p.id == preset.id) {
+                Some(slot) => *slot = preset,
+                None => all.push(preset),
+            }
+        }
+        store.set_setting(VERSION_KEY, &crate::presets::VERSION.to_string())?;
+        if changed > 0 {
+            tracing::info!("{changed} preset(s) padrão criados ou atualizados (versão {})", crate::presets::VERSION);
+            self.publish(BusMessage::PresetsChanged);
+        }
+        Ok(())
     }
 
     /// Apaga o preset e o tira da lista de quem podia delegar para ele. As tarefas já criadas
@@ -275,6 +377,7 @@ impl Manager {
             repeat_daily: false,
             auto_retry: 0,
             review_with: None,
+            review_of: None,
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,

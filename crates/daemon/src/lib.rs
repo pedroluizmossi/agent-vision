@@ -1404,6 +1404,11 @@ JSON
         // O code-index desligado: a tarefa existe, mas sem ferramentas de leitura nem de delegação.
         let (status, _) = call(&app, Method::POST, "/api/code-index", Some(json!({ "enabled": false, "url": "" }))).await;
         assert_eq!(status, StatusCode::OK);
+        // Sem o code-index configurado a ajuda não cria o preset; o que já existe continua valendo.
+        let (status, _) = call(&app, Method::POST, "/api/code-index/assistant", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(!manager.has_code_index_assistant().unwrap());
+        manager.ensure_code_index_assistant().unwrap();
         let (status, body) = call(&app, Method::POST, "/api/code-index/assistant", None).await;
         assert_eq!(status, StatusCode::OK);
         let preset = &body["preset"];
@@ -2273,6 +2278,58 @@ JSON
             assert!(std::time::Instant::now() < deadline, "token da tarefa terminada ainda vale");
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn terminal_da_tarefa_recebe_o_mcp_dela_e_fecha_o_turno_ao_sair() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("claude");
+        // No terminal (com `--resume`), grava os argumentos e o token; na tarefa, responde como a CLI.
+        std::fs::write(&bin, format!(
+            "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) printf '%s' \"$*\" > '{0}/args'; printf '%s' \"$AV_MCP_TOKEN\" > '{0}/token'; exit 0;; esac\n\
+             cat >/dev/null\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s9\",\"model\":\"fake\"}}'\n\
+             echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
+            dir.path().display()))
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+        manager.enable_orchestration("http://127.0.0.1:7317/mcp");
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec: av_core::TaskSpec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit"
+        }))
+        .unwrap();
+        let task = manager.submit(spec).unwrap();
+        let wait = |done: fn(&av_core::Task) -> bool| {
+            let manager = manager.clone();
+            async move {
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    while !done(&manager.get_task(task.id).unwrap()) { tokio::time::sleep(std::time::Duration::from_millis(20)).await; }
+                }).await.expect("a tarefa não chegou ao estado esperado");
+            }
+        };
+        wait(|t| t.status.is_terminal()).await;
+        let before = manager.get_task(task.id).unwrap().turns;
+
+        // O cliente só diz a tarefa: agent, pasta e sessão vêm dela.
+        let body = json!({ "task_id": task.id, "cwd": "/", "session_id": "--outra", "cols": 80, "rows": 24 });
+        let (status, info) = call(&app, Method::POST, "/api/terminals", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{info}");
+        assert_eq!(info["task_id"], json!(task.id));
+        wait(|t| t.status == av_core::TaskStatus::Completed && t.finished_at.is_some_and(|f| f > t.started_at.unwrap_or_default())).await;
+        let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
+        let token = std::fs::read_to_string(dir.path().join("token")).unwrap();
+        assert!(args.contains(&format!("/mcp/{}", task.id)) && args.contains("--resume s9"), "{args}");
+        assert_eq!(token.len(), 64);
+        assert!(!args.contains(&token), "o token não vai no argv");
+        let closed = manager.get_task(task.id).unwrap();
+        assert_eq!(closed.turns, before + 1);
+        // O turno acabou com o processo: o token não vale mais.
+        let ping = Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }));
+        let (status, _) = call_with(&app, Method::POST, &format!("/mcp/{}", task.id), ping, Some(&token)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
     #[cfg(unix)]

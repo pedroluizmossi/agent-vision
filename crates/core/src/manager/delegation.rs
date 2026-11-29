@@ -105,11 +105,23 @@ impl Manager {
         let Some(agent) = request.agent.or(preset.map(|p| p.agent)) else {
             return Err(ManagerError::Invalid("informe `preset` ou `agent`".into()));
         };
+        if self.resolve_binary(agent).is_none() {
+            return Err(ManagerError::Invalid(format!(
+                "a CLI do {} (`{}`) não está instalada; escolha outro preset ou agent em `list_agents`",
+                agent.label(),
+                agent.binary()
+            )));
+        }
+        if request.review.is_some() && request.work_item.is_some() {
+            return Err(ManagerError::Invalid("uma revisão não responde por um item planejado: use `review` ou `work_item`".into()));
+        }
         let autonomy = request
             .autonomy
             .or(preset.map(|p| p.autonomy))
             .unwrap_or(parent.spec.autonomy)
             .min(parent.spec.autonomy);
+        // Revisão: só leitura, na worktree da subtarefa revisada (`submit_inner_with` confere e aplica).
+        let autonomy = if request.review.is_some() { Autonomy::ReadOnly } else { autonomy };
         let spec = |isolated| TaskSpec {
             agent,
             prompt: request.prompt.clone(),
@@ -132,6 +144,7 @@ impl Manager {
             repeat_daily: false,
             auto_retry: 0,
             review_with: None,
+            review_of: request.review,
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
@@ -148,7 +161,7 @@ impl Manager {
         let submit = |isolated| self.submit_inner_with(spec(isolated), None, Some(&parent), None,
             SubmitOptions { work_id: request.work_item, ..SubmitOptions::default() });
         // Um preset que não pede worktree roda na pasta do pai.
-        let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
+        let isolated = if request.review.is_some() { Some(false) } else { request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false)) };
         match isolated {
             Some(isolated) => submit(isolated),
             None if autonomy == Autonomy::ReadOnly => submit(false),
@@ -242,6 +255,11 @@ impl Manager {
         task.spec.agent != AgentKind::Omp || task.spec.autonomy != Autonomy::ReadOnly
     }
 
+    /// Quem revisa uma worktree (`TaskSpec::review_of`) recebe a ferramenta `changes` pelo MCP do daemon.
+    pub fn uses_review(task: &Task) -> bool {
+        task.spec.review_of.is_some() && Self::reaches_tools(task)
+    }
+
     /// As ferramentas do code-index chegam pelo mesmo MCP do daemon, também a quem só lê.
     pub fn uses_code_index(task: &Task) -> bool {
         task.spec.code_index && Self::reaches_tools(task)
@@ -276,6 +294,7 @@ impl Manager {
         let base = self.inner.orchestration.get()?;
         let delegate = self.can_delegate(task);
         if !Self::uses_code_index(task)
+            && !Self::uses_review(task)
             && !Self::uses_ai_memory(task)
             && !Self::uses_mcp_servers(task)
             && !Self::uses_plugin_tools(task)

@@ -66,9 +66,9 @@ function blank(defaults: UserSettings): PresetInput {
   };
 }
 
-/** Só o que se edita; id e datas são do daemon. */
+/** Só o que se edita; id, datas e a marca de padrão são do daemon. */
 function inputOf(preset: Preset): PresetInput {
-  const { id: _id, created_at: _created, updated_at: _updated, ...input } = preset;
+  const { id: _id, created_at: _created, updated_at: _updated, builtin: _builtin, ...input } = preset;
   return input;
 }
 
@@ -164,7 +164,14 @@ export function PresetsDialog({ disabled, defaults }: { disabled: boolean; defau
                   className="border-line data-highlighted:bg-muted data-selected:border-primary flex flex-col items-start gap-1 rounded-lg border px-3 py-2 text-left"
                 >
                   <span className="w-full truncate text-sm font-medium">{p.name}</span>
-                  <AgentChip agent={p.agent} />
+                  <span className="flex flex-wrap items-center gap-1">
+                    <AgentChip agent={p.agent} />
+                    {p.builtin && (
+                      <span className="border-line text-muted-fg rounded-pill border px-2 text-xs" title={t("presets.builtinHint")}>
+                        {t("presets.builtin")}
+                      </span>
+                    )}
+                  </span>
                   <PresetUsageLine usage={usage.find((u) => u.preset_id === p.id)} />
                 </ListboxItem>
               ))}

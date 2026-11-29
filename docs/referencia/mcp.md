@@ -49,6 +49,7 @@ Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo
 | `autonomy` | string | não | read-only, edit ou full. Padrão: a do preset ou a sua. |
 | `isolated` | boolean | não | Rodar numa worktree própria. Padrão: sim quando a subtarefa pode escrever e a pasta é um repositório git. |
 | `work_item` | string | não | Id de uma tarefa planejada da feature ou do épico que você coordena. A subtarefa passa a responder por ela e declara a entrega com `finish_work_item`; só tarefas com as dependências aceitas podem ser delegadas. |
+| `review` | string | não | Id de uma subtarefa sua, parada e com worktree, para a nova revisar: ela roda só leitura dentro da worktree e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; diga o que foi pedido e o que conferir. |
 | `notify` | boolean | não | Avisar você quando a subtarefa terminar, em vez de você esperar com `wait`: encerre o seu turno e o agent-vision abre um turno novo em você com o resultado. Com várias subtarefas com `notify`, o aviso vem uma vez só, quando todas terminarem. Se você ler o fim dela antes com `wait` ou `result`, o aviso não vem. |
 
 ### `wait`

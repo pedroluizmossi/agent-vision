@@ -71,7 +71,7 @@ beforeEach(() => {
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "services").mockResolvedValue([service]);
-  vi.spyOn(api, "terminals").mockResolvedValue([{ id: "x1", agent: null, cwd: "/projetos/loja", session_id: null, exit_code: null }]);
+  vi.spyOn(api, "terminals").mockResolvedValue([{ id: "x1", agent: null, cwd: "/projetos/loja", session_id: null, exit_code: null, task_id: null }]);
   vi.spyOn(api, "jobs").mockResolvedValue([summary, failed]);
   vi.spyOn(api, "journal").mockResolvedValue([]);
 });

@@ -450,8 +450,8 @@ agent.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/terminals` | Terminais abertos: `[{id, agent, cwd, session_id, exit_code}]`. |
-| POST | `/api/terminals` | Abre um terminal `{agent?, cwd, session_id?, cols, rows}` (201 com o terminal). Sem `agent`, abre o `$SHELL -l`, só em pastas de projetos cadastrados ou de worktrees de tarefas (403 em outra pasta). Com `agent`, abre a TUI da CLI, retomando `session_id` se vier (400 se a CLI não está no PATH). Numa sessão do Claude Code de outra conta, o daemon usa a pasta de configuração dela. |
+| GET | `/api/terminals` | Terminais abertos: `[{id, agent, cwd, session_id, exit_code, task_id}]`. |
+| POST | `/api/terminals` | Abre um terminal `{agent?, cwd, session_id?, cols, rows}` (201 com o terminal). Sem `agent`, abre o `$SHELL -l`, só em pastas de projetos cadastrados ou de worktrees de tarefas (403 em outra pasta). Com `agent`, abre a TUI da CLI, retomando `session_id` se vier (400 se a CLI não está no PATH). Numa sessão do Claude Code de outra conta, o daemon usa a pasta de configuração dela. Com `task_id`, o agent, a pasta, a sessão e a conta vêm da tarefa (o resto do corpo é ignorado) e o daemon abre um turno dela no terminal, com o MCP da tarefa ([ADR 0019](../contribuir/decisoes/0019-terminal-da-tarefa-abre-um-turno.md)); 409 se a tarefa está rodando. |
 | POST | `/api/terminals/{id}/close` | Fecha o terminal (204; 404 se não existe). |
 | GET | `/api/terminals/{id}/ws` | WebSocket do terminal ([protocolo](websocket.md#terminais-e-serviços)); 404 se não existe. |
 
@@ -510,7 +510,7 @@ Handlers em `crates/daemon/src/code_index.rs`. Uso em [code-index](../guias/inte
 | ------ | ---- | --------- |
 | GET, POST | `/api/code-index` | Integração com o code-index: `{settings: {enabled, url}, connection: {url, url_origin, token_origin, credentials_file, insecure, problem}}` (nunca o token). O POST salva `settings`. |
 | POST | `/api/code-index/test` | Confere a conexão com a configuração enviada, sem salvar → `{url, subject, scopes, can_read}`. |
-| POST | `/api/code-index/assistant` | `{preset, cwd}`: o preset **Assistente code-index** (o existente, pelo nome, ou um novo) e a pasta das conversas sem projeto (`help` ao lado do banco, criada aqui). |
+| POST | `/api/code-index/assistant` | `{preset, cwd}`: o preset **Assistente code-index** (o existente, pela marca `builtin`, ou um novo; `400` se não existe e o code-index não está configurado) e a pasta das conversas sem projeto (`help` ao lado do banco, criada aqui). |
 | GET | `/api/projects/{id}/code-index?refresh=` | O que o code-index sabe do repositório do projeto: `status` `disabled`, `not_configured`, `no_remote`, `not_indexed` ou `indexed` (com `repo`, `local`, `central_files`, `docs`, `used_by`, `outdated`, `vulnerabilities`, `partial`...). Guardado por 5 min; `refresh=true` consulta de novo. |
 
 ## Plugins

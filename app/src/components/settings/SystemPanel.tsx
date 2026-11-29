@@ -256,6 +256,9 @@ function FormatsSection({ formats }: { formats: FormatStats[] }) {
                   <span className={cx(f.unknown_lines > 0 ? "text-failed" : "text-muted-fg")}>
                     {t("settings.system.formatUnknown", { unknown: count(f.unknown_lines), lines: count(f.lines) })}
                   </span>
+                  {f.last_unknown_at && (
+                    <span className="text-muted-fg"> · {t("settings.system.formatLastUnknown", { when: dateTime(f.last_unknown_at) })}</span>
+                  )}
                 </span>
                 {f.unknown_types.length > 0 && (
                   <span className="text-muted-fg flex flex-wrap gap-x-3 gap-y-0.5 text-xs">

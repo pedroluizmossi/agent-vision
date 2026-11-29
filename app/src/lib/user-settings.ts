@@ -62,6 +62,15 @@ export const EDITOR_SPLITS = ["vertical", "horizontal"] as const;
 export const NOTIFY_CHANNELS = ["both", "app", "system"] as const;
 
 export type Theme = (typeof THEMES)[number];
+/** O preset padrão marcado pelo daemon como `tech_lead`, qualquer que seja o id ou o nome dele. */
+export const DEFAULT_COORDINATOR = "builtin:tech_lead";
+
+/** Vazio, o padrão ou um id. Um nome (formato antigo) não vale e volta ao padrão. */
+function isPresetChoice(value: unknown): value is string {
+  return value === "" || value === DEFAULT_COORDINATOR ||
+    (typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value));
+}
+
 export type Preset = (typeof PRESETS)[number];
 export type Accent = (typeof ACCENTS)[number];
 export type AccentBlocks = (typeof ACCENT_BLOCKS)[number];
@@ -199,7 +208,7 @@ export type UserSettings = {
   autonomy: DefaultAutonomy;
   /** Modelo que o Delegar escolhe para cada agent; ausente: o padrão da CLI. */
   defaultModels: Partial<Record<AgentKind, string>>;
-  /** Nome do preset que "Executar feature" escolhe no Delegar; vazio: a escolha fica no diálogo. */
+  /** Id do preset que "Executar feature" escolhe no Delegar; `DEFAULT_COORDINATOR`: o Tech lead padrão; vazio: escolha no diálogo. */
   coordinatorPreset: string;
 };
 
@@ -280,7 +289,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   agent: "claude_code",
   autonomy: "edit",
   defaultModels: {},
-  coordinatorPreset: "Tech lead",
+  coordinatorPreset: DEFAULT_COORDINATOR,
 };
 
 export function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
@@ -398,7 +407,7 @@ export function loadUserSettings(): UserSettings {
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),
-    coordinatorPreset: typeof values.coordinatorPreset === "string" ? values.coordinatorPreset.slice(0, 200) : d.coordinatorPreset,
+    coordinatorPreset: isPresetChoice(values.coordinatorPreset) ? values.coordinatorPreset : d.coordinatorPreset,
   };
 }
 

@@ -37,6 +37,16 @@ pub struct TerminalSpec {
     /// preenche pela sessão; nunca vem do cliente.
     #[serde(skip)]
     pub config_dir: Option<PathBuf>,
+    /// Tarefa aberta no terminal: o daemon tira dela o agent, a pasta e a sessão, e abre um turno com o
+    /// MCP da tarefa (ADR 0019).
+    #[serde(default)]
+    pub task_id: Option<Uuid>,
+    /// Argumentos que vão antes dos que retomam a sessão (o MCP da tarefa). Só o daemon preenche.
+    #[serde(skip)]
+    pub extra_args: Vec<String>,
+    /// Variáveis a mais para o processo (o token da tarefa). Só o daemon preenche.
+    #[serde(skip)]
+    pub extra_env: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,6 +56,8 @@ pub struct TerminalInfo {
     pub cwd: String,
     pub session_id: Option<String>,
     pub exit_code: Option<i32>,
+    /// Tarefa com o turno aberto neste terminal.
+    pub task_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -207,6 +219,7 @@ pub struct Terminal {
     agent: Option<AgentKind>,
     cwd: String,
     session_id: Option<String>,
+    task_id: Option<Uuid>,
     pty: Arc<Pty>,
 }
 
@@ -218,6 +231,7 @@ impl Terminal {
             cwd: self.cwd.clone(),
             session_id: self.session_id.clone(),
             exit_code: self.pty.exit_code(),
+            task_id: self.task_id,
         }
     }
 
@@ -262,7 +276,14 @@ impl Terminals {
         true
     }
 
+    #[cfg(test)]
     pub fn spawn(&self, program: PathBuf, spec: TerminalSpec) -> Result<TerminalInfo, TerminalError> {
+        self.spawn_with(program, spec, |_| {})
+    }
+
+    /// Como [`Terminals::spawn`], com `on_exit` recebendo o código de saída (numa thread própria).
+    pub fn spawn_with(&self, program: PathBuf, spec: TerminalSpec, on_exit: impl FnOnce(i32) + Send + 'static)
+        -> Result<TerminalInfo, TerminalError> {
         let session_id = spec
             .session_id
             .map(|s| s.trim().to_string())
@@ -275,6 +296,12 @@ impl Terminals {
         }
 
         let mut cmd = CommandBuilder::new(program);
+        if spec.agent.is_some() {
+            cmd.args(&spec.extra_args);
+        }
+        for (key, value) in &spec.extra_env {
+            cmd.env(key, value);
+        }
         match spec.agent {
             Some(agent) => cmd.args(resume_args(agent, session_id.as_deref())),
             // Shell de login, para carregar o PATH e os aliases como num terminal comum.
@@ -283,17 +310,22 @@ impl Terminals {
         cmd.cwd(&spec.cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        // A pasta padrão vai sem a variável, senão a CLI perde o `~/.claude.json` (servidores MCP do usuário).
         if let Some(dir) = &spec.config_dir {
-            cmd.env("CLAUDE_CONFIG_DIR", dir);
+            match av_core::sessions::claude_config_env(dir) {
+                Some(dir) => cmd.env("CLAUDE_CONFIG_DIR", dir),
+                None => cmd.env_remove("CLAUDE_CONFIG_DIR"),
+            }
         }
 
         let id = Uuid::new_v4();
-        let pty = Pty::spawn(cmd, spec.cols, spec.rows, &id.to_string(), |_| {})?;
+        let pty = Pty::spawn(cmd, spec.cols, spec.rows, &id.to_string(), on_exit)?;
         let term = Arc::new(Terminal {
             id,
             agent: spec.agent,
             cwd: spec.cwd,
             session_id,
+            task_id: spec.task_id,
             pty,
         });
         let info = term.info();
@@ -352,6 +384,9 @@ mod tests {
                     cols: 80,
                     rows: 24,
                     config_dir: None,
+                    task_id: None,
+                    extra_args: Vec::new(),
+                    extra_env: Vec::new(),
                 },
             )
             .unwrap();
@@ -368,6 +403,43 @@ mod tests {
         }
         assert!(terms.close(info.id));
         assert!(terms.get(info.id).is_none());
+    }
+
+    #[test]
+    fn sessao_da_conta_padrao_abre_sem_claude_config_dir() {
+        let terms = Terminals::default();
+        let dir = std::env::temp_dir().join(format!("av-term-padrao-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("claude");
+        std::fs::write(&script, "#!/bin/sh\necho \"config=${CLAUDE_CONFIG_DIR-nenhuma}\"\n").unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let home = std::env::var_os("HOME").expect("HOME");
+        let info = terms
+            .spawn(script, TerminalSpec {
+                agent: Some(AgentKind::ClaudeCode),
+                cwd: dir.display().to_string(),
+                session_id: Some("abc".into()),
+                cols: 80,
+                rows: 24,
+                config_dir: Some(PathBuf::from(home).join(".claude")),
+                task_id: None,
+                extra_args: Vec::new(),
+                extra_env: Vec::new(),
+            })
+            .unwrap();
+        let term = terms.get(info.id).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if let Attach::Exited(scrollback, _) = term.attach() {
+                // Com a variável, o Claude Code leria `~/.claude/.claude.json` e perderia os MCP do usuário.
+                assert!(String::from_utf8_lossy(&scrollback).contains("config=nenhuma"));
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "processo não terminou");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        terms.close(info.id);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -389,6 +461,9 @@ mod tests {
                     cols: 80,
                     rows: 24,
                     config_dir: Some(PathBuf::from("/home/u/.claude-work")),
+                    task_id: None,
+                    extra_args: Vec::new(),
+                    extra_env: Vec::new(),
                 },
             )
             .unwrap();
@@ -417,6 +492,9 @@ mod tests {
                     cols: 80,
                     rows: 24,
                     config_dir: None,
+                    task_id: None,
+                    extra_args: Vec::new(),
+                    extra_env: Vec::new(),
                 },
             )
             .unwrap();
@@ -447,6 +525,9 @@ mod tests {
                 cols: 80,
                 rows: 24,
                 config_dir: None,
+                task_id: None,
+                extra_args: Vec::new(),
+                extra_env: Vec::new(),
             },
         );
         assert!(matches!(err, Err(TerminalError::Invalid(_))));

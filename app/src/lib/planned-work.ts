@@ -148,7 +148,7 @@ export interface DelegatePlannedWork {
   id: string;
   title: string;
   prompt: string;
-  /** Preset que o Delegar escolhe (o coordenador de uma feature); ignorado se não existir. */
+  /** Id do preset que o Delegar escolhe (o coordenador de uma feature); ignorado se não existir. */
   preset?: string;
 }
 

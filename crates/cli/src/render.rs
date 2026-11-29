@@ -599,6 +599,9 @@ pub fn event(ev: &TaskEvent) {
                 println!("{t}");
             }
         }
+        EventKind::Terminal { open } => {
+            println!("{time} {}", if *open { "── continuado no terminal ──" } else { "── de volta à conversa ──" }.dimmed());
+        }
         EventKind::Stderr { line } => println!("{time} {}", line.yellow()),
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),

@@ -474,3 +474,55 @@ test("sem orçamento, a projeção oferece definir um nas configurações", asyn
   fireEvent.click(panel.getByRole("button", { name: "Definir orçamento" }));
   expect(await screen.findByRole("dialog", { name: "Configurações" })).toBeTruthy();
 });
+
+test("o histórico mostra entregas, cobertura e lista as tentativas ao abrir o bloco", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.usage", JSON.stringify({ source: "tasks", period: 7 }));
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockResolvedValue([]);
+  vi.spyOn(api, "usageHistorySummary").mockResolvedValue({
+    work: [],
+    coverage: [{
+      source: "task", measured: 10, unpriced: 2, unpriced_tokens: 4500, undated: 0, partial: 0,
+      first_observed_at: "2026-11-20T10:00:00Z", last_observed_at: "2026-11-28T18:00:00Z",
+    }],
+    deliveries: {
+      completed_executions: 4, spent_usd: 3.5, api_equivalent_usd: 12, unpriced_observations: 1, attempts_without_usage: 2,
+      failed_spent_usd: 0.5, cancelled_spent_usd: 0.25, retry_spent_usd: null, accepted_work_items: 0,
+      accepted_spent_usd: null, accepted_api_equivalent_usd: null, accepted_unpriced_observations: 0, accepted_without_usage: 0,
+    },
+  });
+  const attempts = vi.spyOn(api, "usageAttempts").mockResolvedValue({
+    more_attempts: false,
+    attempts: [{
+      task_id: "abcdef12-0000-0000-0000-000000000000", retry_of: "11111111-0000-0000-0000-000000000000", parent_id: null,
+      logical_id: "11111111-0000-0000-0000-000000000000", project: { id: null, label: "meu app", path: "/projetos/meu app", reconstructed: false },
+      agent: "codex", preset_id: null, preset_label: "Revisor", result: "failed",
+      started_at: "2026-11-28T10:00:00Z", finished_at: "2026-11-28T10:02:00Z", partial: false,
+    }],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/usage"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+
+  const completed = await screen.findByText("Execuções concluídas");
+  expect(completed.nextElementSibling?.textContent).toBe("4");
+  expect(screen.getByText("Gasto de tentativas canceladas").nextElementSibling?.textContent).toMatch(/0,25/);
+  expect(screen.getByText("Equivalente em API das execuções concluídas").nextElementSibling?.textContent).toMatch(/12/);
+  expect(screen.getByText("2 tentativas terminaram sem uso medido.")).toBeTruthy();
+  expect(screen.getByText(/2 medições de tarefas estão sem preço \(4\.500 tokens\)/)).toBeTruthy();
+  expect(screen.getByText(/^Medições de tarefas: de /)).toBeTruthy();
+
+  expect(attempts).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Tentativas"));
+  const row = within((await screen.findByText("abcdef12")).closest("tr")!);
+  expect(row.getByText("reenvio")).toBeTruthy();
+  expect(row.getByText("meu app")).toBeTruthy();
+  expect(row.getByText("Revisor")).toBeTruthy();
+  expect(row.getByText("Falhou")).toBeTruthy();
+  const [scope, offset] = attempts.mock.calls[0]!;
+  expect(scope.source).toBe("tasks");
+  expect(offset).toBe(0);
+});

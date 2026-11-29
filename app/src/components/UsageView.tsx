@@ -52,6 +52,7 @@ import { ToolUsagePanel } from "./ToolUsagePanel";
 import { UsageCalendar } from "./UsageCalendar";
 import { UsageChart } from "./UsageChart";
 import { UsageForecastPanel } from "./UsageForecastPanel";
+import { UsageAttemptsPanel } from "./UsageAttemptsPanel";
 import { UsageHistoryActions } from "./UsageHistoryActions";
 import { UsageWorkPanel } from "./UsageWorkPanel";
 import { useUserSettings } from "@/lib/settings-context";
@@ -279,6 +280,8 @@ export function UsageView() {
       )}
 
       {/* Cobertura, entregas e exportar/limpar o histórico: detalhe e manutenção, no fim da página. */}
+      {/* As tentativas são só das tarefas; as sessões locais não têm tentativa. */}
+      {prefs.source !== "journal" && prefs.source !== "sessions" && <UsageAttemptsPanel source={prefs.source} days={prefs.period} />}
       {prefs.source !== "journal" && <UsageHistoryActions source={prefs.source} days={prefs.period} />}
     </section>
   );

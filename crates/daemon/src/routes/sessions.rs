@@ -284,6 +284,7 @@ async fn continue_session(
         repeat_daily: false,
         auto_retry: 0,
         review_with: None,
+        review_of: None,
         criteria: Vec::new(),
         timeout_secs: None,
         chat: body.chat,

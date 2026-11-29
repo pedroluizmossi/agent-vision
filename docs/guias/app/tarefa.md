@@ -76,7 +76,9 @@ agendada, de quem ela depende (**Começar depois de**), quantas tentativas autom
 por que ela ainda está **Na fila** (ver [Delegar tarefa](delegar.md#execução)).
 
 Os tokens de entrada (incluindo cache) e de saída são somados por tarefa e aparecem aqui; o custo e a
-regra dele estão em [Custos e limites](../../conceitos/custos-e-limites.md).
+regra dele estão em [Custos e limites](../../conceitos/custos-e-limites.md). **Por modelo** separa,
+para cada modelo que a tarefa usou (subagents incluídos), os tokens, os turnos, o que veio e foi gravado
+no cache e o custo que a CLI informou.
 
 ### Anotações
 

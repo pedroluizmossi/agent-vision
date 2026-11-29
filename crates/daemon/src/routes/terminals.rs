@@ -18,6 +18,9 @@ use super::{error, manager_error, project_paths};
 use crate::AppState;
 use crate::terminal::{self, Attach, Chunk, TerminalError, TerminalSpec};
 
+/// De quanto em quanto tempo o trecho novo da sessão de um terminal vira conversa e custo da tarefa.
+const TERMINAL_SYNC: std::time::Duration = std::time::Duration::from_secs(2);
+
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/terminals", get(list_terminals).post(create_terminal))
@@ -30,6 +33,20 @@ async fn list_terminals(State(s): State<AppState>) -> Response {
 }
 
 async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<TerminalSpec>) -> Response {
+    // Terminal de uma tarefa: agent, pasta, sessão e conta vêm da tarefa, não do cliente (ADR 0019).
+    if let Some(task_id) = spec.task_id {
+        let manager = s.manager.clone();
+        let task = match tokio::task::spawn_blocking(move || manager.get_task(task_id)).await {
+            Ok(Ok(task)) => task,
+            Ok(Err(e)) => return manager_error(e),
+            Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        };
+        spec.agent = Some(task.spec.agent);
+        spec.cwd = task.run_dir().to_owned();
+        spec.session_id.clone_from(&task.session_id);
+        spec.config_dir = task.spec.account.as_deref().and_then(|a| s.manager.claude_home_for(a));
+        return task_terminal(s, spec, task_id).await;
+    }
     // Sessão do Claude Code de outra conta: o `--resume` só acha a sessão na pasta dela.
     if spec.agent == Some(AgentKind::ClaudeCode)
         && let Some(id) = spec.session_id.clone().filter(|id| !id.trim().is_empty())
@@ -63,8 +80,73 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
             terminal::shell_program()
         }
     };
+    spawn_response(s.terminals.clone(), program, spec, |_| {}).await
+}
+
+/// Abre o terminal de uma tarefa com um turno dela: o MCP da tarefa, o token só no ambiente e, ao sair
+/// o processo, o fim do turno (uso lido da sessão, declaração do item, fila e avisos). Sem turno possível
+/// (item entregue, worktree encerrada), abre só a sessão.
+async fn task_terminal(s: AppState, mut spec: TerminalSpec, task_id: Uuid) -> Response {
+    let Some(agent) = spec.agent else { return error(StatusCode::BAD_REQUEST, "tarefa sem agent") };
+    let Some(program) = agent_program(&s.manager, agent) else {
+        return error(StatusCode::BAD_REQUEST, &format!("{} não encontrado no PATH", agent.binary()));
+    };
+    let manager = s.manager.clone();
+    let turn = match tokio::task::spawn_blocking(move || manager.begin_terminal_turn(task_id)).await {
+        Ok(Ok(turn)) => turn,
+        Ok(Err(ManagerError::Busy(_))) => {
+            return error(StatusCode::CONFLICT, "a tarefa está rodando: abra o terminal quando o turno terminar");
+        }
+        Ok(Err(e)) => return manager_error(e),
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let Some(turn) = turn else {
+        spec.task_id = None;
+        return spawn_response(s.terminals.clone(), program, spec, |_| {}).await;
+    };
+    spec.extra_args = turn.args;
+    spec.extra_env = turn.env;
+    // Cancelar a tarefa fecha o terminal; o fim do processo fecha o turno.
+    let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (manager, handle, flag) = (s.manager.clone(), tokio::runtime::Handle::current(), cancelled.clone());
+    let on_exit = move |code: i32| {
+        let cancelled = flag.load(std::sync::atomic::Ordering::SeqCst);
+        handle.spawn(async move { manager.end_terminal_turn(task_id, Some(code), cancelled).await });
+    };
     let terminals = s.terminals.clone();
-    match tokio::task::spawn_blocking(move || terminals.spawn(program, spec)).await {
+    let response = spawn_response(terminals.clone(), program, spec, on_exit).await;
+    if !response.status().is_success() {
+        // O processo nem abriu: o turno fecha sem uso.
+        s.manager.end_terminal_turn(task_id, None, false).await;
+        return response;
+    }
+    let opened = s.terminals.list().into_iter().find(|t| t.task_id == Some(task_id) && t.exit_code.is_none());
+    if let Some(pid) = opened.and_then(|t| s.terminals.get(t.id)).and_then(|t| t.pty().pid()) {
+        s.manager.set_terminal_pid(task_id, pid).await;
+    }
+    // A conversa e o custo acompanham o terminal enquanto ele está aberto.
+    let manager = s.manager.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(TERMINAL_SYNC).await;
+            if !manager.sync_terminal_turn(task_id).await { break }
+        }
+    });
+    let mut cancel = turn.cancel;
+    tokio::spawn(async move {
+        if (&mut cancel).await.is_ok() {
+            cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+            for info in terminals.list().into_iter().filter(|t| t.task_id == Some(task_id) && t.exit_code.is_none()) {
+                terminals.close(info.id);
+            }
+        }
+    });
+    response
+}
+
+async fn spawn_response(terminals: terminal::Terminals, program: PathBuf, spec: TerminalSpec,
+    on_exit: impl FnOnce(i32) + Send + 'static) -> Response {
+    match tokio::task::spawn_blocking(move || terminals.spawn_with(program, spec, on_exit)).await {
         Ok(Ok(info)) => (StatusCode::CREATED, Json(info)).into_response(),
         Ok(Err(TerminalError::Invalid(msg))) => error(StatusCode::BAD_REQUEST, &msg),
         Ok(Err(TerminalError::Internal(err))) => {

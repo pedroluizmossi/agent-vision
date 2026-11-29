@@ -159,7 +159,7 @@ test("com autonomia total na preferência o chat novo avisa e envia com ela", as
 
 test("o terminal solto abre um shell na pasta do projeto e fechar a aba encerra o processo", async () => {
   setup();
-  const shell: TerminalInfo = { id: "t1", agent: null, cwd: project.path, session_id: null, exit_code: null };
+  const shell: TerminalInfo = { id: "t1", agent: null, cwd: project.path, session_id: null, exit_code: null, task_id: null };
   let open: TerminalInfo[] = [];
   vi.spyOn(api, "terminals").mockImplementation(async () => open);
   const openTerminal = vi.spyOn(api, "openTerminal").mockImplementation(async () => {

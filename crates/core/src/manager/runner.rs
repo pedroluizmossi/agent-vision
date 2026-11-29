@@ -112,6 +112,29 @@ impl Manager {
     }
 }
 
+/// Soma uma medição já precificada ao custo, ao equivalente em API e ao uso por modelo da tarefa.
+/// `models` conta cada modelo uma vez por turno.
+pub(super) fn add_to_task<'a>(task: &mut Task, model: &'a str, tokens: crate::model::TokenUsage,
+    money: &crate::store::UsageMoney, reported_usd: Option<f64>, models: &mut std::collections::HashSet<&'a str>) {
+    for usd in [money.spent_reported_usd, money.spent_estimated_usd].into_iter().flatten() {
+        task.cost_usd = Some(task.cost_usd.unwrap_or(0.0) + usd);
+    }
+    task.cost_estimated |= money.spent_estimated_usd.is_some();
+    if let Some(usd) = money.api_equivalent_usd {
+        task.api_equivalent_usd = Some(task.api_equivalent_usd.unwrap_or(0.0) + usd);
+    }
+    let usage = match task.usage_by_model.iter_mut().find(|u| u.model == model) {
+        Some(usage) => usage,
+        None => {
+            task.usage_by_model.push(crate::model::ModelUsage { model: model.to_owned(), ..Default::default() });
+            task.usage_by_model.last_mut().expect("acabou de entrar")
+        }
+    };
+    usage.tokens = usage.tokens + tokens;
+    if let Some(usd) = reported_usd { usage.reported_usd = Some(usage.reported_usd.unwrap_or_default() + usd); }
+    usage.turns += u32::from(models.insert(model));
+}
+
 impl Runner {
     /// O turno inteiro e, quando ele acaba, os avisos de fim de subtarefa: para o pai desta tarefa
     /// (ela terminou) e para ela mesma (parou, e alguma subtarefa dela pode já ter terminado).
@@ -345,13 +368,13 @@ impl Runner {
         }
         if measurements.is_empty() { return; }
         let finished = Utc::now();
-        let configured = self.task.spec.model.as_ref().filter(|m| !m.trim().is_empty());
-        let configured_model = session_model.as_ref().or(configured);
+        let configured = self.task.spec.model.clone().filter(|m| !m.trim().is_empty());
+        let configured_model = session_model.clone().or(configured);
         let subscription = self.mgr.subscription(agent, plan.as_deref());
         let mut prices = std::collections::HashMap::new();
         let mut models = std::collections::HashSet::new();
         for measurement in &mut measurements {
-            if measurement.model.is_none() { measurement.model = configured_model.cloned(); }
+            if measurement.model.is_none() { measurement.model.clone_from(&configured_model); }
             let model = measurement.model.as_deref().unwrap_or_default();
             let tokens = measurement.tokens.unwrap_or_default();
             let reported_usd = measurement.money.reported_usd;
@@ -370,24 +393,7 @@ impl Runner {
             });
             measurement.last_at = finished;
             measurement.partial = self.mgr.stopping() || measurement.tokens.is_none();
-            let money = &measurement.money;
-            for usd in [money.spent_reported_usd, money.spent_estimated_usd].into_iter().flatten() {
-                self.task.cost_usd = Some(self.task.cost_usd.unwrap_or(0.0) + usd);
-            }
-            self.task.cost_estimated |= money.spent_estimated_usd.is_some();
-            if let Some(usd) = money.api_equivalent_usd {
-                self.task.api_equivalent_usd = Some(self.task.api_equivalent_usd.unwrap_or(0.0) + usd);
-            }
-            let usage = match self.task.usage_by_model.iter_mut().find(|u| u.model == model) {
-                Some(usage) => usage,
-                None => {
-                    self.task.usage_by_model.push(crate::model::ModelUsage { model: model.to_owned(), ..Default::default() });
-                    self.task.usage_by_model.last_mut().expect("acabou de entrar")
-                }
-            };
-            usage.tokens = usage.tokens + tokens;
-            if let Some(usd) = reported_usd { usage.reported_usd = Some(usage.reported_usd.unwrap_or_default() + usd); }
-            usage.turns += u32::from(models.insert(model));
+            add_to_task(&mut self.task, model, tokens, &measurement.money, reported_usd, &mut models);
         }
         // Sem duração informada pela CLI, o turno medido pelo daemon (da partida da CLI ao fechamento)
         // fica numa parcela só, para as parcelas do mesmo turno não somarem o mesmo tempo.
@@ -456,11 +462,15 @@ impl Runner {
             // Evita que a CLI filha ache que está aninhada numa sessão do Claude Code.
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT");
-        // Outra conta do Claude Code: a CLI lê login e histórico da pasta dela.
+        // A conta do Claude Code da tarefa: a CLI lê login e histórico da pasta dela. A pasta padrão vai
+        // sem a variável, senão a CLI perde o `~/.claude.json` (servidores MCP do usuário).
         if spec.agent == AgentKind::ClaudeCode
             && let Some(home) = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a))
         {
-            cmd.env("CLAUDE_CONFIG_DIR", home);
+            match crate::sessions::claude_config_env(&home) {
+                Some(dir) => cmd.env("CLAUDE_CONFIG_DIR", dir),
+                None => cmd.env_remove("CLAUDE_CONFIG_DIR"),
+            };
         }
         #[cfg(unix)]
         cmd.process_group(0);

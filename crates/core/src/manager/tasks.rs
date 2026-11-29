@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus};
+use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus, WorktreeState};
 
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions, expand_home};
 
@@ -200,6 +200,7 @@ impl Manager {
             repeat_daily: false,
             auto_retry: 0,
             review_with: None,
+            review_of: Some(task.id),
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,
@@ -214,6 +215,30 @@ impl Manager {
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
         }
+    }
+
+    /// Revisão de uma worktree (`TaskSpec::review_of`): só da própria tarefa mãe (a revisão automática)
+    /// ou de uma irmã (o `review` do `delegate`), com a worktree aberta e parada. A revisão roda só
+    /// leitura, na pasta da worktree, e é dali que a ferramenta `changes` tira o diff.
+    fn bind_review(&self, spec: &mut TaskSpec, target: Uuid, parent: Option<&Task>) -> Result<()> {
+        let invalid = |message: &str| Err(ManagerError::Invalid(message.into()));
+        let Some(parent) = parent else {
+            return invalid("só uma subtarefa revisa a worktree de outra tarefa");
+        };
+        let target = if target == parent.id { parent.clone() } else { self.get_task(target)? };
+        if target.id != parent.id && target.parent_id != Some(parent.id) {
+            return invalid("a revisão só alcança uma subtarefa de quem delega");
+        }
+        if !target.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
+            return invalid("a subtarefa a revisar não tem uma worktree aberta");
+        }
+        if target.id != parent.id && self.inner.running.lock().unwrap().contains_key(&target.id) {
+            return invalid("a subtarefa a revisar ainda está rodando; espere ela parar");
+        }
+        target.run_dir().clone_into(&mut spec.cwd);
+        spec.autonomy = Autonomy::ReadOnly;
+        spec.isolated = false;
+        Ok(())
     }
 
     /// Agenda o reenvio automático depois da espera configurada.
@@ -328,14 +353,12 @@ impl Manager {
         }
         let mut preset_tools: (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
         if let Some(id) = spec.preset_id {
-            let preset = self
-                .presets()?
-                .into_iter()
-                .find(|p| p.id == id)
-                .ok_or(ManagerError::PresetNotFound(id))?;
+            let presets = self.presets()?;
+            let preset = presets.iter().find(|p| p.id == id).cloned().ok_or(ManagerError::PresetNotFound(id))?;
             preset_tools = (preset.connections.clone(), preset.skills.clone());
             spec.role = Some(preset.name);
-            spec.instructions = Some(preset.instructions).filter(|text| !text.is_empty());
+            // Outro preset citado por id (`{{preset:<id>}}`) vai com o nome que tem agora.
+            spec.instructions = Some(crate::presets::expand_refs(&preset.instructions, &presets)).filter(|text| !text.is_empty());
             spec.delegates_to = Some(preset.delegates_to);
             spec.max_cost_usd = preset.max_cost_usd;
             spec.code_index = preset.code_index;
@@ -445,6 +468,9 @@ impl Manager {
         options: SubmitOptions,
     ) -> Result<Task> {
         let mut spec = spec;
+        if let Some(target) = spec.review_of {
+            self.bind_review(&mut spec, target, parent)?;
+        }
         let work_id = match (options.work_id, retry_of) {
             (Some(work), _) => Some(work),
             (None, Some(execution)) => self.work_for_execution(execution)?,

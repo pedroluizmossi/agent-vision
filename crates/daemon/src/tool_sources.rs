@@ -337,6 +337,49 @@ impl ToolSource for Orchestration {
     }
 }
 
+// ------------------------------------------------------------------ revisão
+
+/// A ferramenta `changes`, para a tarefa que revisa a worktree de outra (`TaskSpec::review_of`).
+pub(crate) struct ReviewSource {
+    pub manager: Manager,
+    pub task: Uuid,
+}
+
+impl ToolSource for ReviewSource {
+    fn id(&self) -> String {
+        "review".into()
+    }
+
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            let tool = &av_core::orchestration::CHANGES;
+            Ok(SourceCatalog {
+                tools: vec![json!({
+                    "name": tool.name,
+                    "description": tool.doc,
+                    "inputSchema": av_core::orchestration::input_schema(tool),
+                })],
+                ..Default::default()
+            })
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            if tool != av_core::orchestration::CHANGES.name {
+                return Err(format!("ferramenta desconhecida: {tool}"));
+            }
+            let outcome = av_core::orchestration::changes(&self.manager, self.task, arguments).await;
+            let is_error = outcome.is_err();
+            Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
+        })
+    }
+}
+
 // --------------------------------------------------------------- code-index
 
 /// As ferramentas do MCP do code-index, sem prefixo.

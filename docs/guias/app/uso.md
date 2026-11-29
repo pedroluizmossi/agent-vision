@@ -67,6 +67,19 @@ trocado no próprio menu.
 
 Período, agrupamento, métrica e separador ficam no navegador (`av.usage`).
 
+## Histórico persistente
+
+No fim da tela, com origem Tarefas, Sessões ou Tudo, o bloco do histórico persistente mostra:
+
+- **Cobertura**: de quando a quando há medições de cada origem no período, e quantas ficaram sem
+  preço (com os tokens delas), que ficam fora dos totais.
+- **Entregas** (tarefas e Tudo): execuções concluídas, com o gasto e o equivalente em API delas;
+  tarefas aceitas, gasto por tarefa aceita e o equivalente em API das aceitas; e o gasto das tentativas
+  com falha, das canceladas e dos reenvios. Um aviso conta as tentativas que terminaram sem uso medido.
+- **Tentativas** (tarefas e Tudo): ao abrir o bloco, a lista de cada execução no período, da mais nova
+  para a mais antiga, com projeto, preset, resultado, início e duração; reenvios, subtarefas e medições
+  parciais vêm marcados. O título aparece quando a tarefa ainda existe.
+
 Para tarefas e sessões locais, **Exportar histórico de uso** baixa as observações persistentes do
 período. **Limpar histórico de uso** pede confirmação da origem e do período e apaga só as métricas,
 sem apagar as tarefas, as conversas ou o diário.

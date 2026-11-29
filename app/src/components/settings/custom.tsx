@@ -12,7 +12,8 @@ import { KeymapSettings } from "@/components/KeymapSettings";
 import { TerminalEffectsField } from "@/components/TerminalEffectsField";
 import { usePresets } from "@/lib/daemon";
 import { notifyTest } from "@/lib/notify";
-import { ACCENTS, PRESETS, isOneOf, type UserSettings } from "@/lib/user-settings";
+import { coordinatorPreset } from "@/lib/delegate-form";
+import { ACCENTS, DEFAULT_COORDINATOR, PRESETS, isOneOf, type UserSettings } from "@/lib/user-settings";
 
 export type CustomProps = {
   settings: UserSettings;
@@ -167,13 +168,18 @@ function DefaultModels({ settings, update, label, description }: CustomProps) {
   );
 }
 
-/** Preset de "Executar feature": a lista vem do daemon; um nome salvo que sumiu continua visível. */
+/** Preset de "Executar feature": a lista vem do daemon; guarda o id, e um id que sumiu continua visível. */
 function CoordinatorPreset({ settings, update, disabled, label, description }: CustomProps) {
   const { t } = useTranslation();
   const presets = usePresets().data ?? [];
-  const names = presets.map((preset) => preset.name);
-  if (settings.coordinatorPreset && !names.includes(settings.coordinatorPreset)) names.push(settings.coordinatorPreset);
-  const options = [["", t("settings.coordinatorPresetNone")], ...names.map((name) => [name, name])];
+  const choice = settings.coordinatorPreset;
+  const lead = coordinatorPreset(presets, DEFAULT_COORDINATOR);
+  const options = [
+    ["", t("settings.coordinatorPresetNone")],
+    [DEFAULT_COORDINATOR, lead ? t("settings.coordinatorPresetDefault", { name: lead.name }) : t("settings.coordinatorPresetDefaultMissing")],
+    ...presets.filter((preset) => preset.id !== lead?.id || preset.id === choice).map((preset) => [preset.id, preset.name]),
+  ];
+  if (!options.some(([value]) => value === choice)) options.push([choice, t("settings.coordinatorPresetMissing")]);
   return (
     <InlineField label={label} description={description} disabled={disabled}>
       <Select value={settings.coordinatorPreset} onValueChange={(value) => typeof value === "string" && update({ coordinatorPreset: value })}

@@ -892,8 +892,12 @@ pub(crate) async fn test(State(s): State<AppState>, Json(settings): Json<CodeInd
 pub(crate) async fn assistant(State(s): State<AppState>) -> Response {
     let manager = s.manager.clone();
     let dir = help_dir(&s.system.db_path);
+    let code_index = s.code_index.clone();
     let done = tokio::task::spawn_blocking(move || {
         std::fs::create_dir_all(&dir).map_err(|e| format!("não foi possível criar {}: {e}", dir.display()))?;
+        if !manager.has_code_index_assistant().map_err(|e| e.to_string())? && code_index.tools_target(&manager).is_none() {
+            return Err("o code-index não está configurado".into());
+        }
         let preset = manager.ensure_code_index_assistant().map_err(|e| e.to_string())?;
         Ok::<_, String>((preset, dir))
     })

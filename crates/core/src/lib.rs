@@ -35,6 +35,6 @@ pub mod template_vars;
 pub mod work;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
-pub use manager::{Delegation, Health, Limits, Manager, ManagerError, MessageOptions, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions};
+pub use manager::{Delegation, Health, Limits, Manager, ManagerError, MessageOptions, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TerminalTurn};
 pub use model::*;
 pub use store::Store;

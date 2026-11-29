@@ -5,7 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import type { BenchmarkTier } from "@/api";
+import type { BenchmarkTier, ModelBenchmark } from "@/api";
 import { PanelBlock } from "@/components/settings/PanelBlock";
 import {
   ARTIFICIAL_ANALYSIS_KEYS_URL,
@@ -17,7 +17,7 @@ import {
   useSaveBenchmarkSettings,
 } from "@/lib/benchmarks";
 import { cx } from "@/lib/cx";
-import { count, dateTime, day, money, perMillion, score } from "@/lib/format";
+import { count, dateTime, day, elapsed, money, perMillion, score } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 
 /**
@@ -218,12 +218,22 @@ export function BenchmarksPanel() {
 
 const PREVIEW_LIMIT = 20;
 
+const DOMAINS = ["finance", "legal", "healthcare", "strategy", "economics"] as const;
+
+/** Índices por área do Artificial Analysis que o modelo tem. */
+function domains(m: ModelBenchmark): { key: (typeof DOMAINS)[number]; value: number }[] {
+  return DOMAINS.flatMap((key) => {
+    const value = m[`${key}_index`];
+    return value != null ? [{ key, value }] : [];
+  });
+}
+
 function CachedModelsPreview({
   models,
   filter,
   onFilterChange,
 }: {
-  models: readonly import("@/api").ModelBenchmark[];
+  models: readonly ModelBenchmark[];
   filter: string;
   onFilterChange: (value: string) => void;
 }) {
@@ -254,7 +264,9 @@ function CachedModelsPreview({
                 <th className="px-2 py-1.5 text-right font-medium">{t("benchmarks.previewIntel")}</th>
                 <th className="px-2 py-1.5 text-right font-medium">{t("benchmarks.previewEngineering")}</th>
                 <th className="px-2 py-1.5 text-right font-medium">{t("benchmarks.previewIndexCost")}</th>
+                <th className="px-2 py-1.5 text-right font-medium">{t("benchmarks.previewPerTask")}</th>
                 <th className="px-2 py-1.5 text-right font-medium">{t("benchmarks.previewSpeed")}</th>
+                <th className="px-2 py-1.5 text-right font-medium">{t("benchmarks.previewTtft")}</th>
                 <th className="px-2.5 py-1.5 text-right font-medium">{t("benchmarks.previewPrice")}</th>
               </tr>
             </thead>
@@ -266,11 +278,18 @@ function CachedModelsPreview({
                     <div className="text-muted-fg truncate font-mono text-[11px]">
                       {m.slug}{m.release_date ? ` · ${day(m.release_date)}` : ""}
                     </div>
+                    {domains(m).length > 0 && (
+                      <div className="text-muted-fg truncate text-[11px]" title={domains(m).map((d) => t(`benchmarks.domain.${d.key}`, { score: score(d.value) })).join(" · ")}>
+                        {domains(m).map((d) => t(`benchmarks.domain.${d.key}`, { score: score(d.value) })).join(" · ")}
+                      </div>
+                    )}
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{m.intelligence_index != null ? score(m.intelligence_index) : "—"}</td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{m.engineering_index != null ? score(m.engineering_index) : "—"}</td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{m.index_cost_usd != null ? money(m.index_cost_usd) : "—"}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{m.index_cost_per_task_usd != null ? money(m.index_cost_per_task_usd) : "—"}</td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{m.tokens_per_second != null ? count(Math.round(m.tokens_per_second)) : "—"}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{m.ttft_seconds != null ? elapsed(m.ttft_seconds * 1000) : "—"}</td>
                   <td className="px-2.5 py-1.5 text-right tabular-nums">
                     {m.price ? `${perMillion(m.price.input)}/${perMillion(m.price.output)}` : "—"}
                   </td>

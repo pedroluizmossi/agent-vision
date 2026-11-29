@@ -1,13 +1,18 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { DownloadIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { api, type UsageHistoryScope, type UsageRecalculated } from "@/api";
-import { count, money } from "@/lib/format";
+import { count, dateTime, money } from "@/lib/format";
 import { trackStartedJob, waitForJob } from "@/lib/jobs";
 import { useUsageHistorySummary } from "@/lib/usage-history";
+
+/** `null` é "sem valor medido", diferente de zero. */
+function optionalMoney(usd: number | null): string {
+  return usd === null ? "—" : money(usd);
+}
 
 export function UsageHistoryActions({ source, days }: { source: UsageHistoryScope["source"]; days: number }) {
   const { t } = useTranslation();
@@ -38,18 +43,53 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
         <div className="basis-full space-y-1 text-sm">
           {!covered && <p className="text-muted-fg">{t("usage.history.noCoverage")}</p>}
           {partial && <p className="text-muted-fg">{t("usage.history.partial")}</p>}
+          {history.data.coverage.map((c) => (
+            <Fragment key={c.source}>
+              {c.first_observed_at && c.last_observed_at && (
+                <p className="text-muted-fg">
+                  {t("usage.history.observedRange", {
+                    source: t(`usage.history.source.${c.source === "session" ? "sessions" : "tasks"}`),
+                    from: dateTime(c.first_observed_at),
+                    to: dateTime(c.last_observed_at),
+                  })}
+                </p>
+              )}
+              {c.unpriced > 0 && (
+                <p className="text-muted-fg">
+                  {t("usage.history.unpriced", {
+                    count: c.unpriced,
+                    source: t(`usage.history.source.${c.source === "session" ? "sessions" : "tasks"}`),
+                    tokens: count(c.unpriced_tokens),
+                  })}
+                </p>
+              )}
+            </Fragment>
+          ))}
           {source !== "sessions" && deliveries && (
-            <dl className="flex flex-wrap gap-x-6 gap-y-2">
-              <div><dt className="text-muted-fg">{t("usage.history.accepted")}</dt><dd>{count(deliveries.accepted_work_items)}</dd></div>
-              <div>
-                <dt className="text-muted-fg">{t("usage.history.perDelivery")}</dt>
-                <dd>{deliveries.accepted_work_items === 0 || deliveries.accepted_spent_usd === null
-                  || deliveries.accepted_without_usage > 0 || deliveries.accepted_unpriced_observations > 0
-                  ? "—" : money(deliveries.accepted_spent_usd / deliveries.accepted_work_items)}</dd>
-              </div>
-              <div><dt className="text-muted-fg">{t("usage.history.failed")}</dt><dd>{deliveries.failed_spent_usd === null ? "—" : money(deliveries.failed_spent_usd)}</dd></div>
-              <div><dt className="text-muted-fg">{t("usage.history.retries")}</dt><dd>{deliveries.retry_spent_usd === null ? "—" : money(deliveries.retry_spent_usd)}</dd></div>
-            </dl>
+            <>
+              <dl className="flex flex-wrap gap-x-6 gap-y-2">
+                <div><dt className="text-muted-fg">{t("usage.history.completed")}</dt><dd>{count(deliveries.completed_executions)}</dd></div>
+                <div><dt className="text-muted-fg">{t("usage.history.completedSpent")}</dt><dd>{optionalMoney(deliveries.spent_usd)}</dd></div>
+                <div><dt className="text-muted-fg">{t("usage.history.completedApi")}</dt><dd>{optionalMoney(deliveries.api_equivalent_usd)}</dd></div>
+                <div><dt className="text-muted-fg">{t("usage.history.accepted")}</dt><dd>{count(deliveries.accepted_work_items)}</dd></div>
+                <div>
+                  <dt className="text-muted-fg">{t("usage.history.perDelivery")}</dt>
+                  <dd>{deliveries.accepted_work_items === 0 || deliveries.accepted_spent_usd === null
+                    || deliveries.accepted_without_usage > 0 || deliveries.accepted_unpriced_observations > 0
+                    ? "—" : money(deliveries.accepted_spent_usd / deliveries.accepted_work_items)}</dd>
+                </div>
+                <div><dt className="text-muted-fg">{t("usage.history.acceptedApi")}</dt><dd>{optionalMoney(deliveries.accepted_api_equivalent_usd)}</dd></div>
+                <div><dt className="text-muted-fg">{t("usage.history.failed")}</dt><dd>{optionalMoney(deliveries.failed_spent_usd)}</dd></div>
+                <div><dt className="text-muted-fg">{t("usage.history.cancelled")}</dt><dd>{optionalMoney(deliveries.cancelled_spent_usd)}</dd></div>
+                <div><dt className="text-muted-fg">{t("usage.history.retries")}</dt><dd>{optionalMoney(deliveries.retry_spent_usd)}</dd></div>
+              </dl>
+              {deliveries.attempts_without_usage > 0 && (
+                <p className="text-muted-fg">{t("usage.history.withoutUsage", { count: deliveries.attempts_without_usage })}</p>
+              )}
+              {deliveries.unpriced_observations > 0 && (
+                <p className="text-muted-fg">{t("usage.history.completedUnpriced", { count: deliveries.unpriced_observations })}</p>
+              )}
+            </>
           )}
         </div>
       )}

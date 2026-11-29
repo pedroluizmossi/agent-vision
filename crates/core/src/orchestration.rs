@@ -115,6 +115,14 @@ pub const TOOLS: &[Tool] = &[
                  responder por ela e declara a entrega com `finish_work_item`; só tarefas com as \
                  dependências aceitas podem ser delegadas.",
             ),
+            param(
+                "review",
+                ParamKind::Text,
+                false,
+                "Id de uma subtarefa sua, parada e com worktree, para a nova revisar: ela roda só leitura \
+                 dentro da worktree e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; \
+                 diga o que foi pedido e o que conferir.",
+            ),
             NOTIFY,
         ],
     },
@@ -239,11 +247,13 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
                 .into_iter()
                 .map(|p| {
                     json!({
+                        "id": p.id,
                         "preset": p.name,
                         "when_to_use": p.description,
                         "agent": p.agent.as_str(),
                         "autonomy": p.autonomy,
                         "isolated": p.isolated,
+                        "installed": mgr.resolve_binary(p.agent).is_some(),
                     })
                 })
                 .collect();
@@ -271,6 +281,7 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
                     isolated: args["isolated"].as_bool(),
                     work_item: text("work_item").map(|id| id.parse()).transpose()
                         .map_err(|_| ManagerError::Invalid("`work_item` precisa ser o id de um item planejado".into()))?,
+                    review: text("review").map(|id| resolve(mgr, caller, id).map(|t| t.id)).transpose()?,
                 },
             )?;
             pretty(&with_notice(mgr, caller, &task, args)?)
@@ -307,23 +318,8 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
             let mut out = pretty(&brief(&task, usize::MAX));
             if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
                 let review = mgr.task_review(task.id).await?;
-                out.push_str(&format!(
-                    "\n\nMudanças na worktree ({} arquivos, +{} -{}):\n",
-                    review.files.len() + review.omitted,
-                    review.additions,
-                    review.deletions
-                ));
-                let mut budget = MAX_DIFF;
-                for file in &review.files {
-                    out.push_str(&format!("\n--- {} (+{} -{})\n", file.path, file.additions, file.deletions));
-                    let patch: String = file.patch.chars().take(budget).collect();
-                    budget -= patch.chars().count();
-                    out.push_str(&patch);
-                    if budget == 0 {
-                        out.push_str("\n[diff cortado: leia os arquivos na worktree para ver o resto]");
-                        break;
-                    }
-                }
+                out.push_str("\n\n");
+                out.push_str(&diff_text(&review, None));
             }
             out
         }
@@ -343,6 +339,58 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
 }
 
 /// Uma tarefa só enxerga as subtarefas que ela mesma delegou. Aceita prefixo do id.
+/// Ferramenta de quem revisa uma worktree (`TaskSpec::review_of`): fica fora de `TOOLS` porque o revisor
+/// só lê e não delega; o daemon a oferece só a ele.
+pub const CHANGES: Tool = Tool {
+    name: "changes",
+    doc: "O diff que você está revisando: o que a tarefa revisada mudou na worktree em que você está, desde o \
+          commit de onde ela partiu (com arquivos novos e mudanças sem commit). Sem `path`, a lista de arquivos \
+          e o diff de todos, cortado se for grande; com `path`, o diff só daquele arquivo.",
+    params: &[param("path", ParamKind::Text, false, "Caminho de um arquivo, como aparece na lista.")],
+};
+
+/// Executa [`CHANGES`] em nome da tarefa `caller`.
+pub async fn changes(mgr: &Manager, caller: Uuid, args: &Value) -> Result<String, String> {
+    let run = async {
+        let task = mgr.get_task(caller)?;
+        let target = task
+            .spec
+            .review_of
+            .ok_or_else(|| ManagerError::Invalid("esta tarefa não revisa nenhuma worktree".into()))?;
+        let review = mgr.task_review(target).await?;
+        let path = args["path"].as_str().map(str::trim).filter(|p| !p.is_empty());
+        if let Some(path) = path
+            && !review.files.iter().any(|f| f.path == path)
+        {
+            return Err(ManagerError::Invalid(format!("`{path}` não mudou na worktree revisada")));
+        }
+        Ok(diff_text(&review, path))
+    };
+    run.await.map_err(|e: ManagerError| e.to_string())
+}
+
+/// O diff de uma worktree para o agent, até [`MAX_DIFF`] caracteres; com `path`, só daquele arquivo.
+fn diff_text(review: &crate::git::TaskReview, path: Option<&str>) -> String {
+    let mut out = format!(
+        "Mudanças na worktree ({} arquivos, +{} -{}):\n",
+        review.files.len() + review.omitted,
+        review.additions,
+        review.deletions
+    );
+    let mut budget = MAX_DIFF;
+    for file in review.files.iter().filter(|f| path.is_none_or(|p| f.path == p)) {
+        out.push_str(&format!("\n--- {} (+{} -{})\n", file.path, file.additions, file.deletions));
+        let patch: String = file.patch.chars().take(budget).collect();
+        budget -= patch.chars().count();
+        out.push_str(&patch);
+        if budget == 0 {
+            out.push_str("\n[diff cortado: peça um arquivo por vez com `path` ou leia os arquivos na worktree]");
+            break;
+        }
+    }
+    out
+}
+
 fn resolve(mgr: &Manager, caller: Uuid, id: &str) -> Result<Task, ManagerError> {
     let id = id.trim().to_ascii_lowercase();
     let mut matches: Vec<Task> = mgr

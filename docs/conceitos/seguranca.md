@@ -64,7 +64,9 @@ Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-iden
   cabeçalho, e o token não chega ao JavaScript. A comparação é em tempo constante.
 - **`GET /api/health` é livre**: sem o token, só responde `ok` e a versão; com ele, o resto.
 - **Token por tarefa no MCP.** `/mcp/{task}` só aceita o token daquela tarefa, criado quando o turno
-  abre e descartado quando ele acaba (e no desligamento), só em memória. O mestre é recusado ali, e o
+  abre e descartado quando ele acaba (e no desligamento), só em memória. A tarefa aberta no terminal
+  também abre um turno: o token vale enquanto o processo do terminal estiver vivo e cai quando ele sai
+  ([ADR 0019](../contribuir/decisoes/0019-terminal-da-tarefa-abre-um-turno.md)). O mestre é recusado ali, e o
   token de uma tarefa não abre o MCP de outra nem o resto da API. As CLIs recebem o token pela
   variável `AV_MCP_TOKEN`, nunca no argv (que qualquer usuário vê no `ps`): o Claude Code expande
   `${AV_MCP_TOKEN}` no cabeçalho do `--mcp-config`, o Codex lê pela chave `bearer_token_env_var` e a

@@ -526,6 +526,8 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(rows[0]!.textContent).toContain("Saída das tarefas · 0 desconhecidas de 120 linhas");
   expect(rows[1]!.textContent).toContain("Sessões locais · 497 desconhecidas de 4.000 linhas");
   expect(rows[1]!.textContent).toContain("model_usage ×497");
+  expect(rows[1]!.textContent).toContain("última desconhecida em");
+  expect(rows[0]!.textContent).not.toContain("última desconhecida");
 });
 
 test("a aba Sistema avisa quando o daemon não responde", async () => {
@@ -767,9 +769,9 @@ test("preset que executa features: Tech lead por padrão, escolhido entre os pre
     isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, ai_memory: false,
     mcp_servers: [], plugin_tools: [], connections: [], skills: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
   });
-  vi.spyOn(api, "presets").mockResolvedValue([preset("lead", "Tech lead"), preset("coord", "Coordenador")]);
+  vi.spyOn(api, "presets").mockResolvedValue([{ ...preset("lead", "Tech lead"), builtin: "tech_lead" }, preset("0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55", "Coordenador")]);
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  expect(loadUserSettings().coordinatorPreset).toBe("Tech lead");
+  expect(loadUserSettings().coordinatorPreset).toBe("builtin:tech_lead");
   renderApp();
   await screen.findByRole("button", { name: "Configurações" });
   {
@@ -778,12 +780,12 @@ test("preset que executa features: Tech lead por padrão, escolhido entre os pre
   }
   await screen.findByRole("dialog", { name: "Configurações" });
   {
-    const result = await agent.act({ steps: [{ ref: "Preset que executa features", action: "setValue", args: ["Coordenador"] }] });
+    const result = await agent.act({ steps: [{ ref: "Preset que executa features", action: "setValue", args: ["0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   }
-  await waitFor(() => expect(loadUserSettings().coordinatorPreset).toBe("Coordenador"));
-  localStorage.setItem("av.settings", JSON.stringify({ coordinatorPreset: 42 }));
-  expect(loadUserSettings().coordinatorPreset).toBe("Tech lead");
+  await waitFor(() => expect(loadUserSettings().coordinatorPreset).toBe("0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55"));
+  localStorage.setItem("av.settings", JSON.stringify({ coordinatorPreset: "Tech lead" }));
+  expect(loadUserSettings().coordinatorPreset).toBe("builtin:tech_lead");
 });
 
 test("logs dos serviços: valor inválido guardado volta ao padrão", () => {

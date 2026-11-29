@@ -39,6 +39,8 @@ const CACHED_SNAPSHOT: BenchmarkSnapshot = {
         intelligence_index: 61,
         engineering_index: 58.2,
         index_cost_usd: 3000,
+        index_cost_per_task_usd: 1.25,
+        finance_index: 47.5,
         tokens_per_second: 92,
         ttft_seconds: 1.1,
         ttfa_seconds: 27.2,
@@ -105,6 +107,10 @@ test("o painel do Artificial Analysis salva a chave, atualiza o cache e mostra a
   expect(screen.getByText("61,0")).toBeTruthy();
   expect(screen.getByText("58,2")).toBeTruthy();
   expect(screen.getByText(/3\.000,00/)).toBeTruthy();
+  // Custo por tarefa, tempo até o primeiro token e índices por área.
+  expect(screen.getByText(/1,25/)).toBeTruthy();
+  expect(screen.getByText("1,1 s")).toBeTruthy();
+  expect(screen.getAllByText("Finanças 47,5").length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Artificial Analysis" })).toBeTruthy();
 });
 

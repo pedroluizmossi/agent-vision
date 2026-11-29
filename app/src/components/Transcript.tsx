@@ -10,6 +10,7 @@ import {
   FileCheckIcon,
   FileTextIcon,
   LockIcon,
+  MessageSquareIcon,
   MoonIcon,
   SendIcon,
   CheckCircle2Icon,
@@ -92,7 +93,8 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
   return (
     <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
       {messages.map((m) => (
-        <li key={m.id}>
+        <li key={m.id} className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
+          {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
           {m.role === "user" ? (
             <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
           ) : (
@@ -117,6 +119,20 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
         <li className="text-running text-sm">{t("transcript.starting")}</li>
       )}
     </ol>
+  );
+}
+
+/** Onde a conversa continuou: o que vem abaixo foi escrito no terminal, ou voltou a ser do app. */
+function SectionDivider({ section }: { section: "terminal" | "app" }) {
+  const { t } = useTranslation();
+  const label = t(`transcript.section.${section}`);
+  const Icon = section === "terminal" ? TerminalIcon : MessageSquareIcon;
+  return (
+    <div role="separator" aria-label={label} className="text-muted-fg mb-4 flex items-center gap-3 text-xs">
+      <span aria-hidden className="border-line flex-1 border-t" />
+      <span className="inline-flex items-center gap-1.5 font-medium"><Icon aria-hidden className="size-3.5" /> {label}</span>
+      <span aria-hidden className="border-line flex-1 border-t" />
+    </div>
   );
 }
 

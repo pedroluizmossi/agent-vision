@@ -356,6 +356,10 @@ impl Manager {
                 if work.execution_id != Some(child.id) {
                     return Err(conflict("outra execução já responde por este item"));
                 }
+                if matches!(work.status, WorkStatus::InReview | WorkStatus::Accepted)
+                    && ancestors(conn, &work)?.iter().any(|a| a.status == WorkStatus::Accepted) {
+                    return Err(conflict("o usuário aceitou a feature ou o épico; peça a ele para reabrir antes de devolver"));
+                }
                 match work.status {
                     WorkStatus::InReview => {}
                     WorkStatus::Accepted if work.fields.review_required || work.fields.integration_required || child.spec.review_with.is_some() => {

@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownIcon,
@@ -48,6 +49,7 @@ import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
+import { terminalsQuery } from "@/lib/terminals";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import { cost, count, dateTime, duration, shortId } from "@/lib/format";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
@@ -70,6 +72,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./OpenTerminalButton";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskTree } from "./TaskTree";
+import { TaskModelUsage } from "./TaskModelUsage";
 import { PinButton, TaskNotes } from "./TaskNotes";
 import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskTools } from "./TaskTools";
@@ -121,6 +124,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
   const modelName = useModelName(task.agent, task.model);
   const running = !isTerminal(task.status);
+  // Turno aberto no terminal (ADR 0019): a tarefa roda pela CLI interativa, e a conversa entra na fila.
+  const terminals = useQuery({ ...terminalsQuery, enabled: running, refetchInterval: running ? 5_000 : false });
+  const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
   const worktree = task.worktree ?? null;
   const plugin = pluginOrigin(task.meta);
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
@@ -247,7 +253,15 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             </div>
           </div>
           {running ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {inTerminal && (
+                <>
+                  <OpenTerminalButton
+                    target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
+                  />
+                  <span className="text-muted-fg text-sm" role="status">{t("task.inTerminal")}</span>
+                </>
+              )}
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
               <ExportMenu task={task} />
               <Button
@@ -267,7 +281,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
               {task.session_id && !worktreeClosed && (
                 <OpenTerminalButton
-                  target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id }}
+                  target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
                 />
               )}
               <Button
@@ -416,6 +430,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   wide
                 />
               )}
+              <TaskModelUsage task={task} />
               {task.timeout_secs ? (
                 <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : `${task.timeout_secs} s`} />
               ) : null}

@@ -16,7 +16,8 @@ import { PlannedWorkEditor } from "@/components/PlannedWorkEditor";
 import { PlannedWorkExternal, PlannedWorkPolicies } from "@/components/PlannedWorkExternal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { runCommand } from "@/lib/commands";
-import { useProjects, useTask } from "@/lib/daemon";
+import { usePresets, useProjects, useTask } from "@/lib/daemon";
+import { coordinatorPreset } from "@/lib/delegate-form";
 import { count } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import { invalidatePlannedWork, plannedWorkKey, usePlannedWork, type DelegatePlannedWork } from "@/lib/planned-work";
@@ -356,6 +357,7 @@ function descendantTasks(item: PlannedWorkItem, items: PlannedWorkItem[]): Plann
 function WorkExecution({ item, items, blocked }: { item: PlannedWorkItem; items: PlannedWorkItem[]; blocked: boolean }) {
   const { t } = useTranslation();
   const settings = useUserSettings();
+  const coordinator = coordinatorPreset(usePresets().data ?? [], settings.coordinatorPreset);
   const execution = useTask(item.execution_id ?? "");
   const coordinates = item.kind !== "task";
   const tasks = coordinates ? descendantTasks(item, items) : [];
@@ -394,7 +396,7 @@ function WorkExecution({ item, items, blocked }: { item: PlannedWorkItem; items:
           id: item.id,
           title: item.title,
           prompt: [item.title, item.description, criteria, taskList].filter(Boolean).join("\n\n"),
-          ...(coordinates && settings.coordinatorPreset && { preset: settings.coordinatorPreset }),
+          ...(coordinates && coordinator && { preset: coordinator.id }),
         } satisfies DelegatePlannedWork)}>
           <PlayIcon aria-hidden /> {label}
         </Button>

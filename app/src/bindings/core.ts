@@ -474,7 +474,7 @@ export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "u
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1023,7 +1023,12 @@ connections?: Array<string>,
 /**
  * Skills das tarefas do preset (ver [`TaskSpec::skills`]).
  */
-skills?: Array<string>, created_at: string, updated_at: string, };
+skills?: Array<string>, 
+/**
+ * Preset que veio pronto com o agent-vision: a chave dele em [`crate::presets::BUILTIN`]. É por ela
+ * que uma versão nova do app o atualiza; editar o preset não tira a marca, duplicar não a copia.
+ */
+builtin?: string | null, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
@@ -1592,6 +1597,11 @@ auto_retry?: number,
  */
 review_with?: string | null, 
 /**
+ * Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+ * que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
+ */
+review_of?: string | null, 
+/**
  * Critérios de aceite: vão para as instruções do agent e para a revisão automática.
  */
 criteria?: Array<string>, 
@@ -1701,7 +1711,7 @@ export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1818,6 +1828,11 @@ auto_retry?: number,
  * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
  */
 review_with?: string | null, 
+/**
+ * Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+ * que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
+ */
+review_of?: string | null, 
 /**
  * Critérios de aceite: vão para as instruções do agent e para a revisão automática.
  */

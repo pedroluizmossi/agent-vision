@@ -155,8 +155,8 @@ import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quant
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
-import type { Job, JobProgress, JobStatus } from "@/bindings/core";
-export type { Job, JobProgress, JobStatus };
+import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
+export type { Job, JobProgress, JobStatus, UsageAttempt };
 
 export type {
   AccountInfo,
@@ -660,11 +660,14 @@ export interface TerminalTarget {
   agent: AgentKind | null;
   cwd: string;
   session_id: string | null;
+  /** Tarefa aberta no terminal: o daemon tira dela agent, pasta e sessão e abre um turno com o MCP dela. */
+  task_id?: string | null;
 }
 
 export interface TerminalInfo extends TerminalTarget {
   id: string;
   exit_code: number | null;
+  task_id: string | null;
 }
 
 /** De onde vêm as linhas de uso (`?source=`). */
@@ -1066,6 +1069,7 @@ export interface UsageHistoryScope {
 }
 
 export type UsageHistorySummary = Pick<UsageHistory, "deliveries" | "coverage" | "work">;
+export type UsageAttemptsPage = Pick<UsageHistory, "attempts" | "more_attempts">;
 
 async function exportUsageHistory(scope: UsageHistoryScope): Promise<string> {
   const { source, from, to } = scope;
@@ -1198,6 +1202,11 @@ export const api = {
   exportUsageHistory,
   usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>
     request<UsageHistorySummary>(`/stats/usage/history?${new URLSearchParams({ source, from, to, limit: "1" })}`),
+  /** Uma página das tentativas do histórico, da mais nova para a mais antiga. */
+  usageAttempts: ({ source, from, to }: UsageHistoryScope, offset: number, limit: number) =>
+    request<UsageAttemptsPage>(`/stats/usage/history?${new URLSearchParams({
+      source, from, to, offset: String(offset), limit: String(limit),
+    })}`),
   purgeUsageHistory: (scope: UsageHistoryScope) =>
     request<UsagePurged>("/stats/usage/purge", {
       method: "POST", body: JSON.stringify({ ...scope, confirm: true }),

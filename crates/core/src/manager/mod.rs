@@ -83,8 +83,10 @@ mod settings;
 mod stats;
 mod task_data;
 mod tasks;
+mod terminal;
 mod work;
 
+pub use terminal::TerminalTurn;
 pub use browse::{DirEntry, DirListing};
 pub use stats::EstimateQuery;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
@@ -181,6 +183,8 @@ struct Inner {
     bus: broadcast::Sender<BusMessage>,
     local_session_events: broadcast::Sender<crate::sessions::LocalSessionEvent>,
     running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
+    /// Tarefas com um turno aberto no terminal (ADR 0019); também estão em `running`.
+    terminal_turns: Mutex<HashMap<Uuid, terminal::SharedMark>>,
     /// Tarefas na fila que o usuário mandou começar já, furando as esperas.
     forced: Mutex<std::collections::HashSet<Uuid>>,
     /// Hora do último evento de cada tarefa com a CLI aberta (para achar agent parado).
@@ -409,6 +413,9 @@ pub struct Delegation {
     pub isolated: Option<bool>,
     /// Tarefa planejada que a subtarefa vai atender; só quem coordena a feature ou o épico dela passa.
     pub work_item: Option<Uuid>,
+    /// Subtarefa (de quem delega) cuja worktree a nova revisa: roda só leitura na pasta dela e acha o
+    /// diff com a ferramenta `changes` ([`crate::model::TaskSpec::review_of`]).
+    pub review: Option<Uuid>,
 }
 
 const MODELS_TTL: Duration = Duration::from_secs(10 * 60);
@@ -461,6 +468,22 @@ impl Manager {
             // Agendadas que ainda não começaram voltam a esperar (`resume_scheduled`).
             .filter(|t| t.spec.start_at.is_none() || t.started_at.is_some())
         {
+            // Terminal aberto quando o daemon caiu: ninguém pediu um turno automático. Não vira falha nem é
+            // retomado sozinho; a conversa só volta ao app.
+            let marker = store.events(task.id, None)?.into_iter().rev().find_map(|e| match e.kind {
+                crate::model::EventKind::Terminal { open } => Some(open),
+                _ => None,
+            });
+            if task.status == TaskStatus::Running && marker == Some(true) {
+                let seq = store.last_seq(task.id)? + 1;
+                store.append_event(&crate::model::TaskEvent {
+                    task_id: task.id, seq, ts: Utc::now(), kind: crate::model::EventKind::Terminal { open: false },
+                })?;
+                task.status = TaskStatus::Completed;
+                task.finished_at = Some(Utc::now());
+                store.save_task(&task)?;
+                continue;
+            }
             task.status = TaskStatus::Failed;
             task.finished_at = Some(Utc::now());
             task.summary = Some("interrompida: o daemon foi reiniciado".into());
@@ -470,11 +493,8 @@ impl Manager {
                 interrupted.push(task.id);
             }
         }
-        if store.mark_once("presets_seeded")? && store.list_presets()?.is_empty() {
-            for preset in crate::presets::starter() {
-                store.save_preset(&preset)?;
-            }
-        }
+        // Banco novo: os presets padrão nascem em `sync_builtin_presets`, logo abaixo.
+        let fresh_presets = store.mark_once("presets_seeded")? && store.list_presets()?.is_empty();
         let usage_limits = store
             .setting(USAGE_LIMITS_KEY)?
             .and_then(|data| serde_json::from_str::<Vec<crate::model::AgentLimits>>(&data).ok())
@@ -489,6 +509,7 @@ impl Manager {
                 bus,
                 local_session_events: broadcast::channel(1024).0,
                 running: Mutex::new(HashMap::new()),
+                terminal_turns: Mutex::new(HashMap::new()),
                 forced: Mutex::new(Default::default()),
                 activity: Mutex::new(HashMap::new()),
                 force_wake: tokio::sync::Notify::new(),
@@ -534,6 +555,7 @@ impl Manager {
             Ok(n) => tracing::info!("{n} preset(s) com servidores MCP passaram a usar conexões"),
             Err(e) => tracing::warn!("não deu para converter os servidores MCP dos presets em conexões: {e}"),
         }
+        manager.sync_builtin_presets(fresh_presets)?;
         Ok(manager)
     }
 

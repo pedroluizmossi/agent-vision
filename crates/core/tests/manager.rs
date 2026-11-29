@@ -46,6 +46,7 @@ fn spec() -> TaskSpec {
         repeat_daily: false,
         auto_retry: 0,
         review_with: None,
+        review_of: None,
         criteria: Vec::new(),
         timeout_secs: None,
         chat: false,
@@ -280,6 +281,88 @@ async fn coordenadora_devolve_tarefa_em_revisao_mas_nao_desfaz_aceite_do_usuario
     assert_eq!(mgr.work_item(project, tasks[1]).unwrap().status, WorkStatus::Accepted);
     std::fs::write(dir.join("liberar"), "").unwrap();
     wait_terminal(&mgr, lead.id).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_da_tarefa_abre_um_turno_e_soma_o_uso_da_sessao() {
+    let root = std::env::temp_dir().join(format!("av-terminal-turno-{}", Uuid::new_v4()));
+    let home = root.join(".claude");
+    let sessions = home.join("projects").join("-proj");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let mgr = manager(fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"s1","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    ));
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![home], codex: root.join("codex"), omp: root.join("omp") });
+    let task = mgr.submit(TaskSpec { autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let task = wait_terminal(&mgr, task.id).await;
+    assert_eq!(task.session_id.as_deref(), Some("s1"));
+    // O que a sessão já tinha antes do terminal não entra no turno dele.
+    let line = |id: &str, out: u64| format!(
+        r#"{{"type":"assistant","timestamp":"2026-11-29T10:00:00Z","message":{{"id":"{id}","model":"claude-opus-5-5","content":[],"usage":{{"input_tokens":2,"output_tokens":{out}}}}}}}"#);
+    std::fs::write(sessions.join("s1.jsonl"), format!("{}\n", line("antes", 1000))).unwrap();
+
+    let turn = mgr.begin_terminal_turn(task.id).unwrap().expect("a tarefa tem sessão");
+    drop(turn);
+    let open = mgr.get_task(task.id).unwrap();
+    assert_eq!((open.status, open.turns), (TaskStatus::Running, task.turns + 1));
+    assert_eq!(mgr.terminal_turns(), [task.id]);
+    assert!(matches!(mgr.send_message(task.id, "oi".into()), Err(av_core::ManagerError::Busy(_))), "o chat não retoma junto");
+    assert!(mgr.begin_terminal_turn(task.id).is_err(), "um terminal por vez");
+
+    let mut file = std::fs::OpenOptions::new().append(true).open(sessions.join("s1.jsonl")).unwrap();
+    std::io::Write::write_all(&mut file, format!("{}\n", line("no-terminal", 10)).as_bytes()).unwrap();
+    mgr.end_terminal_turn(task.id, Some(0), false).await;
+    let closed = mgr.get_task(task.id).unwrap();
+    assert_eq!(closed.status, TaskStatus::Completed);
+    assert!(mgr.terminal_turns().is_empty());
+    let opus = closed.usage_by_model.iter().find(|u| u.model == "claude-opus-5-5").expect("uso do turno do terminal");
+    assert_eq!(opus.tokens.output, 10, "só o trecho escrito com o terminal aberto");
+    assert!(closed.cost_usd.unwrap_or_default() >= task.cost_usd.unwrap_or_default());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn cancelar_a_tarefa_avisa_o_terminal_aberto() {
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"s2","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    ));
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![root.path().join(".claude")], codex: root.path().join("codex"), omp: root.path().join("omp") });
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let turn = mgr.begin_terminal_turn(task.id).unwrap().unwrap();
+    mgr.cancel(task.id).unwrap();
+    assert!(turn.cancel.await.is_ok(), "o daemon fecha o terminal");
+    mgr.end_terminal_turn(task.id, Some(130), true).await;
+    assert_eq!(mgr.get_task(task.id).unwrap().status, TaskStatus::Cancelled);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_abre_turno_com_a_feature_em_revisao_sem_desfazer_o_aceite_do_usuario() {
+    use av_core::work::{WorkAction, WorkStatus};
+    let dir = git_project();
+    let (mgr, project, feature, tasks, lead) = coordinating(&dir, false, &["Regras"]).await;
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp");
+    let child = deliver(&mgr, lead.id, tasks[0]).await;
+    std::fs::write(dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, lead.id).await;
+    let status = |id| mgr.work_item(project, id).unwrap().status;
+    assert_eq!(status(feature), WorkStatus::InReview);
+    let turn = mgr.begin_terminal_turn(lead.id).unwrap().expect("em revisão também abre turno");
+    assert!(turn.args.iter().any(|a| a.contains(&format!("/mcp/{}", lead.id))));
+    mgr.end_terminal_turn(lead.id, Some(0), false).await;
+    assert_eq!(status(feature), WorkStatus::InReview);
+
+    mgr.transition_work_item(project, feature, WorkAction::Accept, false).unwrap();
+    let _turn = mgr.begin_terminal_turn(lead.id).unwrap().unwrap();
+    assert!(mgr.send_to_child(lead.id, &child, "ajuste".into()).is_err());
+    mgr.end_terminal_turn(lead.id, Some(0), false).await;
+    assert_eq!((status(feature), status(tasks[0])), (WorkStatus::Accepted, WorkStatus::Accepted));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -805,6 +888,7 @@ fn delegation(prompt: &str) -> av_core::Delegation {
         autonomy: None,
         isolated: None,
         work_item: None,
+        review: None,
     }
 }
 
@@ -1013,12 +1097,13 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
     let mgr = manager(bin);
     mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
 
-    // Banco novo já traz o assistente; pedir de novo devolve o mesmo preset.
+    // O assistente nasce sob demanda; pedir de novo devolve o mesmo preset.
+    assert!(!mgr.has_code_index_assistant().unwrap());
     let assistant = mgr.ensure_code_index_assistant().unwrap();
     assert!(assistant.code_index);
     assert_eq!(assistant.autonomy, Autonomy::ReadOnly);
     assert_eq!(mgr.ensure_code_index_assistant().unwrap().id, assistant.id);
-    assert_eq!(mgr.presets().unwrap().iter().filter(|p| p.code_index).count(), 1);
+    assert_eq!(mgr.presets().unwrap().iter().filter(|p| p.code_index).count(), 2, "o assistente e o Investigador");
 
     // O acesso vem do preset, e a tarefa só leitura recebe o MCP do daemon para as ferramentas.
     let task = mgr
@@ -1217,6 +1302,95 @@ async fn presets_vem_prontos_e_sao_validados() {
     let boss = mgr.presets().unwrap().into_iter().find(|p| p.id == boss.id).unwrap();
     assert!(boss.delegates_to.is_empty());
     assert!(matches!(mgr.delete_preset(created.id), Err(av_core::ManagerError::PresetNotFound(_))));
+}
+
+/// Um banco de antes da marca `builtin`: os presets são adotados pelo nome, atualizados uma vez, e os
+/// criados ou apagados pelo usuário ficam como estão.
+#[tokio::test]
+async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
+    let path = std::env::temp_dir().join(format!("av-presets-{}.db", Uuid::new_v4()));
+    let open = || Manager::with_binaries(Store::open(&path).unwrap(), HashMap::from([(AgentKind::ClaudeCode, fake_claude("true"))])).unwrap();
+    // Monta o banco antigo: sem marca e sem versão, com um preset do usuário e sem o Investigador.
+    let (lead, reviewer, mine) = {
+        let mgr = manager(fake_claude("true"));
+        let all = mgr.presets().unwrap();
+        let get = |name: &str| all.iter().find(|p| p.name == name).unwrap().clone();
+        let mine = mgr.create_preset(preset_input("Meu")).unwrap();
+        (get("Tech lead"), get("Revisor"), mine)
+    };
+    let store = Store::open(&path).unwrap();
+    store.mark_once("presets_seeded").unwrap();
+    for preset in [
+        av_core::Preset { builtin: None, instructions: "velhas".into(), max_cost_usd: None, delegates_to: vec![reviewer.id, mine.id], ..lead.clone() },
+        av_core::Preset { builtin: None, model: Some("opus".into()), ..reviewer.clone() },
+        mine.clone(),
+    ] {
+        assert!(store.save_preset(&preset).unwrap());
+    }
+    drop(store);
+
+    let mgr = open();
+    let all = mgr.presets().unwrap();
+    assert_eq!(all.len(), 3, "o que foi apagado não volta");
+    let by_id = |id: Uuid| all.iter().find(|p| p.id == id).unwrap();
+    assert_eq!(by_id(lead.id).builtin.as_deref(), Some("tech_lead"));
+    assert_eq!(by_id(lead.id).max_cost_usd, Some(10.0));
+    assert!(by_id(lead.id).instructions.contains(&format!("{{{{preset:{}}}}}", reviewer.id)));
+    assert_eq!(by_id(lead.id).delegates_to, vec![reviewer.id, mine.id]);
+    assert_eq!(by_id(reviewer.id).model.as_deref(), Some("opus"));
+    assert_eq!(by_id(mine.id), &mine);
+
+    // Editar mantém a marca, duplicar não a copia, e a subida seguinte não desfaz a edição.
+    let mut input = preset_input("Líder");
+    input.instructions = "minhas".into();
+    assert_eq!(mgr.update_preset(lead.id, input).unwrap().builtin.as_deref(), Some("tech_lead"));
+    assert_eq!(mgr.duplicate_preset(lead.id).unwrap().builtin, None);
+    drop(mgr);
+    let kept = open().presets().unwrap().into_iter().find(|p| p.id == lead.id).unwrap();
+    assert_eq!((kept.name.as_str(), kept.instructions.as_str()), ("Líder", "minhas"));
+    std::fs::remove_file(&path).ok();
+}
+
+/// `delegate` com `review`: o revisor roda só leitura na worktree da subtarefa e acha o diff por `changes`.
+#[tokio::test]
+async fn revisor_roda_na_worktree_da_subtarefa_e_acha_o_diff() {
+    use av_core::orchestration;
+    let project = git_project();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
+    let lead = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .unwrap();
+    let work = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("escreva") }).unwrap();
+    wait_terminal(&mgr, work.id).await;
+
+    let out = orchestration::call(
+        &mgr,
+        lead.id,
+        "delegate",
+        &serde_json::json!({ "agent": "claude", "prompt": "espera a revisão", "review": work.id.to_string()[..8], "autonomy": "edit" }),
+    )
+    .await
+    .unwrap();
+    let review = mgr.children(lead.id).unwrap().into_iter().find(|t| t.spec.review_of == Some(work.id)).expect(&out);
+    assert_eq!(review.spec.cwd, work.worktree.as_ref().unwrap().dir);
+    assert_eq!(review.spec.autonomy, Autonomy::ReadOnly);
+    assert!(review.worktree.is_none() && Manager::uses_review(&review) && !mgr.can_delegate(&review));
+
+    let diff = orchestration::changes(&mgr, review.id, &serde_json::json!({})).await.unwrap();
+    assert!(diff.contains("feito.txt"), "{diff}");
+    assert!(orchestration::changes(&mgr, review.id, &serde_json::json!({ "path": "feito.txt" })).await.is_ok());
+    assert!(orchestration::changes(&mgr, review.id, &serde_json::json!({ "path": "outro" })).await.is_err());
+    // Só quem revisa alcança o diff, e ninguém escolhe uma tarefa de fora ao enviar.
+    assert!(orchestration::changes(&mgr, lead.id, &serde_json::json!({})).await.is_err());
+    let invalid = |r: Result<av_core::Task, av_core::ManagerError>| matches!(r, Err(av_core::ManagerError::Invalid(_)));
+    assert!(invalid(mgr.submit(TaskSpec { review_of: Some(work.id), ..spec() })));
+    let other = mgr.submit(TaskSpec { prompt: "espera".into(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    assert!(invalid(mgr.delegate(other.id, av_core::Delegation { review: Some(work.id), ..delegation("x") })));
+    // Sem worktree não há o que revisar.
+    assert!(invalid(mgr.delegate(lead.id, av_core::Delegation { review: Some(review.id), ..delegation("x") })));
+    mgr.cancel(other.id).unwrap();
+    mgr.cancel(lead.id).unwrap();
 }
 
 #[tokio::test]
