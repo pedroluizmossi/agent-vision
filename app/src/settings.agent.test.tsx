@@ -667,6 +667,29 @@ test("custo mostrado: equivalente em API por padrão, só gasto pela aba Geral e
   expect(loadUserSettings().costDisplay).toBe("equivalent");
 });
 
+test("entrada do texto: suave e com cursor por padrão, muda na aba Aparência, vai para a raiz e é validada na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings()).toMatchObject({ textAnimation: "fade", textCaret: true });
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  expect(document.documentElement.getAttribute("data-av-text-motion")).toBe("fade");
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  {
+    const result = await agent.act({ steps: [{ ref: "Entrada do texto", action: "setValue", args: ["Desfoque"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  fireEvent.click(dialog.getByRole("switch", { name: "Cursor ao escrever" }));
+  await waitFor(() => expect(loadUserSettings()).toMatchObject({ textAnimation: "blur", textCaret: false }));
+  expect(document.documentElement.getAttribute("data-av-text-motion")).toBe("blur");
+  localStorage.setItem("av.settings", JSON.stringify({ textAnimation: "digitando", textCaret: "sim" }));
+  expect(loadUserSettings()).toMatchObject({ textAnimation: "fade", textCaret: true });
+});
+
 test("logs dos serviços: valor inválido guardado volta ao padrão", () => {
   localStorage.setItem("av.settings", JSON.stringify({ serviceLogColors: "sim", serviceLogCompact: 1 }));
   expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });

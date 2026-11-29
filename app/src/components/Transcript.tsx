@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from "react";
+import { memo, useRef, type CSSProperties } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -61,6 +61,11 @@ interface Props {
   agentLink?: AgentLink;
   /** Tarefa dona da conversa, para mostrar os anexos dos pedidos. */
   taskId?: string;
+  /**
+   * Anima o texto que chega com a conversa aberta (`lib/text-motion.ts`). O que já estava na tela ao abrir
+   * aparece parado. Padrão: ligado.
+   */
+  animateNew?: boolean;
 }
 
 type AgentLink = (name: string) => NodeRef | null;
@@ -70,8 +75,12 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, showTechnical, result, agentLink, taskId }: Props) {
+export function Transcript({ messages, running, showTechnical, result, agentLink, taskId, animateNew = true }: Props) {
   const { t } = useTranslation();
+  // As mensagens que já existiam quando a animação passou a valer (a conversa carregada): não animam.
+  const opened = useRef<ReadonlySet<string> | null>(null);
+  if (animateNew && opened.current === null) opened.current = new Set(messages.map((m) => m.id));
+  const openedIds = opened.current;
   const last = messages.findLast((m) => m.role === "assistant");
   // O resumo costuma ser a última resposta do agent: ela vira o cartão, sem repetir o texto.
   const resultPart = result && last
@@ -87,6 +96,8 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
             <AssistantMessage
               message={m}
               running={running && m.id === last?.id}
+              arrived={openedIds !== null && !openedIds.has(m.id)}
+              animateNew={openedIds !== null}
               showTechnical={showTechnical}
               agentLink={agentLink}
               result={m.id === last?.id && resultPart >= 0 ? { part: resultPart, value: result! } : null}
@@ -326,12 +337,17 @@ function SpawnActivity({ call, spawn, result, running, agentLink }: {
 const AssistantMessage = memo(function AssistantMessage({
   message,
   running,
+  arrived,
+  animateNew,
   showTechnical,
   result,
   agentLink,
 }: {
   message: UIMessage;
   running: boolean;
+  /** A mensagem chegou com a conversa aberta: todas as partes são novas. */
+  arrived: boolean;
+  animateNew: boolean;
   showTechnical: boolean;
   result: { part: number; value: TaskResult } | null;
   agentLink?: AgentLink;
@@ -345,17 +361,25 @@ const AssistantMessage = memo(function AssistantMessage({
   const turn = turnOf(message);
   const streaming = metadataOf(message)?.streaming;
   const copyText = messageText(message);
+  // Partes a partir desta posição chegaram depois de a mensagem aparecer na tela.
+  const firstNew = useRef(arrived ? 0 : message.parts.length);
+  const isNew = (index: number) => animateNew && index >= firstNew.current;
+  // A resposta sendo escrita ocupa o lugar e a key do texto que vai substituí-la, para o mesmo componente
+  // continuar: sem piscar nem animar de novo o que já apareceu.
+  const liveText = streaming && !streaming.thinking
+    ? <TextPart key={`text-${message.parts.length}`} text={streaming.text} live caret={running} busy />
+    : null;
 
   return (
     <div className="group flex flex-col gap-2.5">
-      {message.parts.map((part, i) => {
+      {[...message.parts.map((part, i) => {
         // Partes não têm id próprio; texto e raciocínio só existem pela posição.
         const key = part.type === "tool-call" ? part.id : `${part.type}-${i}`;
         switch (part.type) {
           case "text":
             return i === result?.part
               ? <ResultCard key={key} result={result.value} />
-              : <Markdown key={key} text={part.content} />;
+              : <TextPart key={key} text={part.content} live={isNew(i)} caret={false} busy={false} />;
           case "thinking":
             return (
               <Activity key={key} icon={<BrainIcon />} title={t("transcript.thinking")}>
@@ -381,7 +405,7 @@ const AssistantMessage = memo(function AssistantMessage({
           default:
             return null;
         }
-      })}
+      }), liveText]}
 
       {showTechnical &&
         turn?.technical.map((line) => <TechnicalRow key={line.seq} line={line} />)}
@@ -413,20 +437,14 @@ const AssistantMessage = memo(function AssistantMessage({
         </p>
       )}
 
-      {streaming && (
-        streaming.thinking ? (
-          <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
-            <span className="flex items-center gap-2 text-sm [&_svg]:size-4">
-              <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
-              {t("transcript.thinking")}
-            </span>
-            <Markdown text={streaming.text} className="text-muted-fg" />
-          </div>
-        ) : (
-          <div aria-live="polite" aria-busy="true" className="after:bg-fg/60 after:ms-0.5 after:inline-block after:h-4 after:w-1.5 after:animate-pulse after:align-middle motion-reduce:after:animate-none">
-            <Markdown text={streaming.text} />
-          </div>
-        )
+      {streaming?.thinking && (
+        <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
+          <span className="flex items-center gap-2 text-sm [&_svg]:size-4">
+            <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
+            {t("transcript.thinking")}
+          </span>
+          <Markdown text={streaming.text} className="text-muted-fg" live />
+        </div>
       )}
 
       {(copyText || message.createdAt) && !streaming && (
@@ -438,6 +456,15 @@ const AssistantMessage = memo(function AssistantMessage({
     </div>
   );
 });
+
+/** Um texto do agent; o mesmo componente serve à resposta ao vivo e ao texto gravado que a substitui. */
+function TextPart({ text, live, caret, busy }: { text: string; live: boolean; caret: boolean; busy: boolean }) {
+  return (
+    <div aria-live={busy ? "polite" : undefined} aria-busy={busy || undefined}>
+      <Markdown text={text} live={live} caret={caret} />
+    </div>
+  );
+}
 
 function Activity({
   icon,

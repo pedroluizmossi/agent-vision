@@ -152,14 +152,23 @@ test("mostra a resposta enquanto o agent escreve e troca pela completa", async (
   setup(running);
   renderTask(running);
   await screen.findByText("Há um arquivo.", { selector: "p" });
+  // A animação põe cada palavra num span: compara o texto do parágrafo inteiro.
+  const paragraph = (text: string) => (_: string, el: Element | null) => el?.tagName === "P" && el.textContent === text;
   await bus("task_partial", { task_id: running.id, seq: 4, thinking: false, text: "Estou lendo o" });
-  expect(await screen.findByText("Estou lendo o")).toBeTruthy();
+  const live = await screen.findByText(paragraph("Estou lendo o"));
+  // Só a resposta ao vivo anima; o histórico aberto aparece parado.
+  expect(live.querySelector("[data-sd-animate]")).toBeTruthy();
+  expect(screen.getByText("Há um arquivo.", { selector: "p" }).querySelector("[data-sd-animate]")).toBeNull();
+  const writing = live.closest("[aria-busy='true']")!;
   // Um pedaço velho (antes do último evento) não aparece.
   await bus("task_event", { task_id: running.id, seq: 5, ts: "2026-11-24T00:00:02Z", type: "message", text: "Estou lendo o README." });
-  expect(await screen.findByText("Estou lendo o README.")).toBeTruthy();
-  expect(screen.queryByText("Estou lendo o")).toBeNull();
+  const done = await screen.findByText(paragraph("Estou lendo o README."));
+  // O texto gravado ocupa o mesmo lugar da resposta ao vivo: nada remonta nem anima de novo.
+  expect(writing.isConnected && writing.contains(done)).toBe(true);
+  expect(writing.getAttribute("aria-busy")).toBeNull();
+  expect(screen.queryByText(paragraph("Estou lendo o"))).toBeNull();
   await bus("task_partial", { task_id: running.id, seq: 4, thinking: false, text: "atrasado" });
-  expect(screen.queryByText("atrasado")).toBeNull();
+  expect(screen.queryByText(paragraph("atrasado"))).toBeNull();
 });
 
 test("anexa uma imagem e manda o nome que o daemon devolveu", async () => {

@@ -15,7 +15,8 @@ import {
   FONT_SIZES,
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
-  MOTIONS,
+  LIVE_CARD_LINES,
+  MOTIONS, TEXT_ANIMATIONS,
   NARRATION_INTERVALS,
   NARRATION_MODES,
   NOTIFY_CHANNELS,
@@ -149,6 +150,13 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("reduceMotion", MOTIONS, (v, t) => t(v === "system" ? "settings.followSystem" : v === "always" ? "settings.always" : "settings.never"), {
     section: "appearance", block: "text", label: "settings.reduceMotion",
   }),
+  choice("textAnimation", TEXT_ANIMATIONS, (v, t) => t(`settings.textAnimation.${v}`), {
+    section: "appearance", block: "text", label: "settings.textAnimation", description: "settings.textAnimationDescription",
+  }),
+  onOff("textCaret", {
+    section: "appearance", block: "text", label: "settings.textCaret", description: "settings.textCaretDescription",
+    disabledWhen: (s) => s.reduceMotion === "always",
+  }),
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
   choice("codeFontSize", CODE_FONT_SIZES, (v) => v, {
     section: "appearance", block: "terminal", label: "settings.codeFontSize", description: "settings.pixels",
@@ -220,6 +228,9 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("stallMinutes", STALL_MINUTES, (v, t) => (v === "0" ? t("settings.stallOff") : minutes(v, t)), {
     section: "tasks", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
   }, "select"),
+  choice("liveCardLines", LIVE_CARD_LINES, (v, t) => t("settings.liveCardLinesValue", { count: Number(v) }), {
+    section: "tasks", block: "monitoring", label: "settings.liveCardLines", description: "settings.liveCardLinesDescription",
+  }),
   choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
     section: "tasks", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
   }, "select"),

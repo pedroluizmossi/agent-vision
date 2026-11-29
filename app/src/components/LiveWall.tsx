@@ -3,11 +3,11 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
+import { AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
 import { AGENT_LABEL, isTerminal, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
-import { liveLines, minutesSince, type LiveLine } from "@/lib/live";
+import { activityItems, liveLines, minutesSince, type LiveLine } from "@/lib/live";
 import { logPatterns } from "@/lib/log-format";
 import { useServiceTail, type TailEntry } from "@/lib/service-live";
 import {
@@ -538,7 +538,7 @@ function HelperPanel({ state, meta, title, time, lines, empty, children }: {
   meta?: string | null;
   title: string;
   time: string;
-  lines: (Pick<LiveLine, "kind" | "text"> & { seq?: number })[];
+  lines: (Pick<LiveLine, "kind" | "text"> & { seq?: number; at?: string | null })[];
   empty: string;
   children: (title: ReactNode) => ReactNode;
 }) {
@@ -553,7 +553,7 @@ function HelperPanel({ state, meta, title, time, lines, empty, children }: {
       </div>
       <ol className="space-y-1 px-2.5 py-1.5 text-xs">
         {lines.length === 0 && <li className="text-muted-fg">{empty}</li>}
-        {lines.map((line, i) => <Line key={line.seq ?? i} line={line} />)}
+        <ActivityList lines={lines} />
       </ol>
     </li>
   );
@@ -601,7 +601,10 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
   const { t } = useTranslation();
   const idle = minutesSince(session.last_event_at, now);
   const title = session.title || t("session.untitled");
-  const lines = session.recent ?? [];
+  const { liveCardLines } = useUserSettings();
+  const recent = session.recent ?? [];
+  // Fora do foco, só as últimas; no foco, tudo o que o daemon mandou.
+  const lines = focused ? recent : recent.slice(-Number(liveCardLines));
   const started = session.started_at ? Date.parse(session.started_at) : NaN;
   const list = useStickToEnd<HTMLOListElement>(`${lines.length}:${focused}`);
   const children = (session.children ?? []).map((child) => {
@@ -656,10 +659,10 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
           ref={list.ref}
           onScroll={list.onScroll}
           aria-label={t("live.activity")}
-          className="min-h-0 space-y-1 overflow-y-auto px-3 py-2 text-xs"
+          className="min-h-0 space-y-2 overflow-y-auto px-3 py-2 text-xs"
         >
           {lines.length === 0 && <li className="text-muted-fg">{t("live.noLines")}</li>}
-          {lines.map((line, i) => <Line key={i} line={line} />)}
+          <ActivityList lines={lines} />
         </ol>
         {focused && children.length > 0 && (
           <HelperColumn label={helpersLabel}>
@@ -692,9 +695,10 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
 } & CardFrame) {
   const { t } = useTranslation();
   const price = costText(taskParts(task), useCostDisplay());
+  const { liveCardLines } = useUserSettings();
   const events = useTaskActivity(task.id, true).data ?? [];
   // No foco cabe mais histórico.
-  const lines = liveLines(events, focused ? 60 : 12);
+  const lines = liveLines(events, focused ? 80 : Number(liveCardLines));
   const list = useStickToEnd<HTMLOListElement>(`${lines.length}:${focused}`);
   const helpersLabel = t("live.subtaskCount", { count: subtasks.length });
   const stateOf = (sub: Task): HelperState => (!isTerminal(sub.status) ? "active" : sub.status === "failed" ? "failed" : "done");
@@ -721,10 +725,10 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
           ref={list.ref}
           onScroll={list.onScroll}
           aria-label={t("live.activity")}
-          className="min-h-0 space-y-1 overflow-y-auto px-3 py-2 text-xs"
+          className="min-h-0 space-y-2 overflow-y-auto px-3 py-2 text-xs"
         >
           {lines.length === 0 && <li className="text-muted-fg">{waitText(task, t) ?? t("live.waiting")}</li>}
-          {lines.map((line) => <Line key={line.seq} line={line} />)}
+          <ActivityList lines={lines} />
         </ol>
         {focused && subtasks.length > 0 && (
           <HelperColumn label={helpersLabel}>
@@ -740,12 +744,66 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
   );
 }
 
-function Line({ line }: { line: Pick<LiveLine, "kind" | "text"> }) {
+type ActivityLine = Pick<LiveLine, "kind" | "text"> & { seq?: number; at?: string | null };
+
+/**
+ * A atividade de um cartão: a fala do agent em destaque, os pedidos do usuário num balão e as chamadas de
+ * ferramenta seguidas num bloco apagado, uma por linha e cortada, para não se misturarem com a fala.
+ */
+function ActivityList({ lines }: { lines: ReadonlyArray<ActivityLine> }) {
   const { t } = useTranslation();
-  return (
-    <li className={cx("break-words", line.kind === "error" && "text-failed", line.kind === "thinking" && "text-muted-fg italic")}>
-      <span className="text-muted-fg me-1.5 font-medium">{t(`live.kind.${line.kind}`)}</span>
-      <span className={cx(line.kind === "tool" && "font-mono")}>{line.text}</span>
-    </li>
-  );
+  return activityItems(lines).map((item) => {
+    if (item.kind === "tools") {
+      return (
+        <li key={item.key} className="bg-muted/40 flex flex-col gap-0.5 rounded-md px-2 py-1">
+          {item.tools.map((tool) => (
+            <span key={tool.key} title={tool.line.text} className="av-text-enter text-muted-fg flex min-w-0 items-center gap-1.5 font-mono text-[11px]">
+              <WrenchIcon aria-hidden className="size-3 shrink-0" />
+              <span className="sr-only">{t("live.kind.tool")}:</span>
+              <span className="text-fg/80 shrink-0 font-medium">{tool.name}</span>
+              <span className="min-w-0 truncate">{tool.detail}</span>
+            </span>
+          ))}
+        </li>
+      );
+    }
+    const { line } = item;
+    const label = <span className="sr-only">{t(`live.kind.${line.kind}`)}:</span>;
+    switch (line.kind) {
+      case "agent":
+        return (
+          <li key={item.key} className="av-text-enter border-primary/60 text-fg border-s-2 ps-2 text-[13px] leading-relaxed break-words">
+            {label}{line.text}
+          </li>
+        );
+      case "user":
+        return (
+          <li key={item.key} className="av-text-enter bg-primary/10 text-fg rounded-md px-2 py-1 text-[13px] leading-relaxed break-words">
+            <span aria-hidden className="text-muted-fg me-1.5 text-xs font-medium">{t("live.kind.user")}</span>
+            {label}{line.text}
+          </li>
+        );
+      case "result":
+        return (
+          <li key={item.key} className="av-text-enter text-fg flex items-start gap-1.5 text-[13px] leading-relaxed break-words">
+            <CheckCircle2Icon aria-hidden className="text-completed mt-1 size-3.5 shrink-0" />
+            <span className="min-w-0">{label}{line.text}</span>
+          </li>
+        );
+      case "error":
+        return (
+          <li key={item.key} className="av-text-enter text-failed flex items-start gap-1.5 break-words">
+            <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            <span className="line-clamp-3 min-w-0">{label}{line.text}</span>
+          </li>
+        );
+      default:
+        return (
+          <li key={item.key} className="av-text-enter text-muted-fg flex items-start gap-1.5 italic">
+            <BrainIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            <span className="line-clamp-2 min-w-0">{label}{line.text}</span>
+          </li>
+        );
+    }
+  });
 }

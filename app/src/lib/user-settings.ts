@@ -10,6 +10,8 @@ export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
 export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
+/** Como o texto novo entra na tela (`lib/text-motion.ts`). */
+export const TEXT_ANIMATIONS = ["fade", "blur", "slide", "off"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
 export const SESSION_ACTIVITY = ["recent", "terminal"] as const;
 /** Idade máxima, em dias, das sessões locais na lateral; 0 mostra todas. */
@@ -32,6 +34,9 @@ export type SummaryTime = (typeof SUMMARY_TIMES)[number];
 /** Janela, em minutos, em que uma sessão local conta como ativa no Ao vivo. */
 export const LIVE_SESSION_MINUTES = ["1", "2", "5", "10", "15", "30", "60"] as const;
 export type LiveSessionMinutes = (typeof LIVE_SESSION_MINUTES)[number];
+/** Quantas linhas de atividade cada cartão do mural mostra fora do foco (no foco cabe mais). */
+export const LIVE_CARD_LINES = ["12", "24", "40"] as const;
+export type LiveCardLines = (typeof LIVE_CARD_LINES)[number];
 export const NARRATION_MODES = ["off", "text", "voice"] as const;
 export type NarrationMode = (typeof NARRATION_MODES)[number];
 export const NARRATION_INTERVALS = ["5", "15", "30"] as const;
@@ -56,6 +61,7 @@ export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
+export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
 export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
 /** O que conta como sessão ativa: terminal aberto, ou também uso recente do histórico. */
 export type SessionActivity = (typeof SESSION_ACTIVITY)[number];
@@ -76,6 +82,10 @@ export type UserSettings = {
   density: Density;
   radius: Radius;
   reduceMotion: ReduceMotion;
+  /** Entrada do texto novo: conversa ao vivo, mural e falas do narrador. */
+  textAnimation: TextAnimation;
+  /** Cursor no fim da resposta enquanto o agent escreve. */
+  textCaret: boolean;
   codeFontSize: CodeFontSize;
   /** Efeitos de pós-processamento do terminal interno, aplicados em cadeia nesta ordem (`lib/terminal-shader.ts`). */
   terminalEffects: TerminalEffect[];
@@ -94,6 +104,7 @@ export type UserSettings = {
   taskTimeout: TaskTimeout;
   stallMinutes: StallMinutes;
   liveSessionMinutes: LiveSessionMinutes;
+  liveCardLines: LiveCardLines;
   liveNarrationMode: NarrationMode;
   liveNarrationInterval: NarrationInterval;
   limitWarnPercent: LimitWarnPercent;
@@ -162,6 +173,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   density: "comfortable",
   radius: "none",
   reduceMotion: "system",
+  textAnimation: "fade",
+  textCaret: true,
   codeFontSize: "13",
   terminalEffects: [],
   terminalShaderCode: "",
@@ -174,6 +187,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   taskTimeout: "0",
   stallMinutes: "10",
   liveSessionMinutes: "5",
+  liveCardLines: "24",
   liveNarrationMode: "text",
   liveNarrationInterval: "15",
   limitWarnPercent: "80",
@@ -252,6 +266,8 @@ export function loadUserSettings(): UserSettings {
     density: oneOf(DENSITIES, values.density, d.density),
     radius: oneOf(RADII, values.radius, d.radius),
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
+    textAnimation: oneOf(TEXT_ANIMATIONS, values.textAnimation, d.textAnimation),
+    textCaret: bool(values.textCaret, d.textCaret),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     // `terminalShader` é o formato antigo, de um efeito só.
     terminalEffects: readEffects(values.terminalEffects ?? [(values as { terminalShader?: unknown }).terminalShader]),
@@ -268,6 +284,7 @@ export function loadUserSettings(): UserSettings {
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),
     stallMinutes: oneOf(STALL_MINUTES, values.stallMinutes, d.stallMinutes),
     liveSessionMinutes: oneOf(LIVE_SESSION_MINUTES, values.liveSessionMinutes, d.liveSessionMinutes),
+    liveCardLines: oneOf(LIVE_CARD_LINES, values.liveCardLines, d.liveCardLines),
     liveNarrationMode: oneOf(NARRATION_MODES, values.liveNarrationMode, d.liveNarrationMode),
     liveNarrationInterval: oneOf(NARRATION_INTERVALS, values.liveNarrationInterval, d.liveNarrationInterval),
     limitWarnPercent: oneOf(LIMIT_WARN_PERCENTS, values.limitWarnPercent, d.limitWarnPercent),
@@ -332,6 +349,7 @@ const APPEARANCE_ATTRIBUTES = [
   "data-av-radius",
   "data-av-motion",
   "data-av-code-size",
+  "data-av-text-motion",
 ];
 
 export function applyAppearance(root: HTMLElement, settings: UserSettings) {
@@ -345,6 +363,7 @@ export function applyAppearance(root: HTMLElement, settings: UserSettings) {
     settings.radius,
     settings.reduceMotion,
     settings.codeFontSize,
+    settings.textAnimation,
   ];
   APPEARANCE_ATTRIBUTES.forEach((name, i) => root.setAttribute(name, values[i]));
   return () => APPEARANCE_ATTRIBUTES.forEach((name) => root.removeAttribute(name));

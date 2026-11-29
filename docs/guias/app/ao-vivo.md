@@ -79,9 +79,14 @@ cada) saem da máquina e cada chamada conta no limite ou no custo do provedor.
 ## Cartões
 
 - **Tarefas**: um cartão por tarefa rodando ou na fila, com as últimas mensagens, ferramentas e erros do
-  agent, mais tempo e custo. Uma tarefa na fila diz por que ainda não começou, e uma tarefa sem eventos
+  agent, mais tempo e custo. A fala do agent vem em destaque, com uma barra na lateral; seus pedidos, num
+  balão; as chamadas de ferramenta seguidas, num bloco apagado, uma por linha com o nome e o resumo
+  cortado (o texto inteiro fica na dica). Linhas novas entram com o efeito de **Entrada do texto**.
+  **Atividade por cartão no Ao vivo** (Configurações → Tarefas: 12, 24 ou 40 linhas; padrão 24) diz
+  quantas linhas o cartão mostra; em foco, ele mostra até 80. Uma tarefa na fila diz por que ainda não começou, e uma tarefa sem eventos
   há mais que o limite ganha o aviso de tarefa parada (ver [Quadro](quadro.md#cartões)).
-- **Sessões locais**: na mesma grade entram as sessões das CLIs mexidas há pouco, com as últimas linhas,
+- **Sessões locais**: na mesma grade entram as sessões das CLIs mexidas há pouco, com as últimas linhas
+  (até 40, lidas do fim do histórico, no mesmo formato dos cartões de tarefa),
   o projeto, o modelo e há quanto tempo estão abertas. "Há pouco" é a **Janela de sessão ativa no Ao
   vivo** (Configurações → Tarefas: 1, 2, 5, 10, 15, 30 ou 60 min; padrão 5 min). A sessão de uma tarefa
   do av fica de fora, porque a tarefa já está no mural.

@@ -53,7 +53,7 @@ export function CardNarration({ keys }: { keys: readonly string[] }) {
     <ol role="list" aria-label={t("live.narrator.card")} aria-live="polite" aria-relevant="additions"
       className="border-line bg-muted/25 flex flex-col gap-1 border-b px-3 py-1.5 text-xs">
       {entries.map((entry, index) => (
-        <li key={entry.id} className="flex min-w-0 items-start gap-2">
+        <li key={entry.id} className="av-text-enter flex min-w-0 items-start gap-2">
           <MessageSquareTextIcon aria-hidden className="text-primary mt-0.5 size-3.5 shrink-0" />
           <time dateTime={entry.receivedAt} className="text-muted-fg shrink-0 tabular-nums">{timeOfDay(entry.receivedAt)}</time>
           <p className={cx("min-w-0 line-clamp-2 [overflow-wrap:anywhere]", index === 0 ? "font-medium" : "text-muted-fg")}>{entry.text}</p>
@@ -70,7 +70,7 @@ function NarrationRow({ entry, latest }: { entry: NarrationEntry; latest: boolea
   const agent = session?.agent ?? task?.agent;
   const label = <>{t("live.narrator.source")} <ArrowUpRightIcon aria-hidden className="size-3" /></>;
   return (
-    <li className={cx("border-line flex min-w-0 flex-col gap-1.5 rounded-md border px-3 py-2",
+    <li className={cx("av-text-enter border-line flex min-w-0 flex-col gap-1.5 rounded-md border px-3 py-2",
       latest && "border-s-primary bg-muted/25 border-s-2 @2xl:col-span-2",
     )}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

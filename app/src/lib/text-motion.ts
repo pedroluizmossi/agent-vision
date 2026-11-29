@@ -1,0 +1,61 @@
+import { useSyncExternalStore } from "react";
+import type { AnimateOptions } from "streamdown";
+import { useUserSettings } from "@/lib/settings-context";
+import type { ReduceMotion, TextAnimation } from "@/lib/user-settings";
+
+/**
+ * Entrada do texto novo na tela.
+ *
+ * - **Conversa:** o Streamdown anima só as palavras que chegam (`animated` com `isAnimating`), uma depois da
+ *   outra, mas nunca mais que `maxBacklogMs` atrás do texto recebido: um bloco grande entra num degradê
+ *   rápido em vez de segurar a leitura. Só a resposta ao vivo e o que chega com a conversa aberta animam; o
+ *   histórico aparece parado (`components/Transcript.tsx`).
+ * - **Mural e narrador:** a classe `av-text-enter` (em `index.css`), que segue `data-av-text-motion` na raiz.
+ * - **Reduzir animações** (ou o sistema pedindo menos movimento) desliga tudo, inclusive o cursor: o CSS
+ *   global zera a duração, mas o atraso entre palavras deixaria texto invisível por um instante.
+ */
+
+const STREAMDOWN_ANIMATION: Record<Exclude<TextAnimation, "off">, NonNullable<AnimateOptions["animation"]>> = {
+  fade: "fadeIn",
+  blur: "blurIn",
+  slide: "slideUp",
+};
+
+/** Teto do atraso da animação em relação ao texto que já chegou. */
+const MAX_BACKLOG_MS = 320;
+
+export type TextMotion = {
+  /** Opções do `animated` do Streamdown, ou `null` sem animação. */
+  animate: AnimateOptions | null;
+  caret: boolean;
+};
+
+export function textMotion(
+  settings: { textAnimation: TextAnimation; textCaret: boolean; reduceMotion: ReduceMotion },
+  systemReduced: boolean,
+): TextMotion {
+  const reduced = settings.reduceMotion === "always" || (settings.reduceMotion === "system" && systemReduced);
+  if (reduced) return { animate: null, caret: false };
+  return {
+    animate: settings.textAnimation === "off"
+      ? null
+      : { animation: STREAMDOWN_ANIMATION[settings.textAnimation], duration: 200, stagger: 12, sep: "word", maxBacklogMs: MAX_BACKLOG_MS },
+    caret: settings.textCaret,
+  };
+}
+
+const QUERY = "(prefers-reduced-motion: reduce)";
+
+function subscribe(onChange: () => void) {
+  const media = window.matchMedia?.(QUERY);
+  media?.addEventListener?.("change", onChange);
+  return () => media?.removeEventListener?.("change", onChange);
+}
+
+const systemReduced = () => !!window.matchMedia?.(QUERY).matches;
+
+export function useTextMotion(): TextMotion {
+  const settings = useUserSettings();
+  const reduced = useSyncExternalStore(subscribe, systemReduced, () => false);
+  return textMotion(settings, reduced);
+}

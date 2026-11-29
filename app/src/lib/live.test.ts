@@ -1,6 +1,6 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { TaskEvent } from "@/api";
-import { liveLines } from "@/lib/live";
+import { activityItems, lineKeys, liveLines } from "@/lib/live";
 
 const ev = (seq: number, e: object) => ({ task_id: "t", seq, ts: "2026-11-24T00:00:00Z", ...e }) as TaskEvent;
 
@@ -20,4 +20,37 @@ test("mural mostra mensagens, ferramentas e erros curtos, nas últimas linhas", 
     ["agent", "Pronto."],
   ]);
   expect(liveLines(events, 2).map((l) => l.seq)).toEqual([4, 6]);
+});
+
+describe("lineKeys", () => {
+  test("usa o seq, ou horário, tipo e texto; repetidas ganham sufixo e a janela que desliza mantém as keys", () => {
+    expect(lineKeys([{ seq: 4, kind: "agent", text: "a" }])).toEqual(["s4"]);
+    const a = { at: "2026-11-28T10:00:00Z", kind: "agent", text: "olá" };
+    const b = { at: "2026-11-28T10:00:01Z", kind: "tool", text: "ls" };
+    const c = { at: "2026-11-28T10:00:02Z", kind: "agent", text: "pronto" };
+    const before = lineKeys([a, b]);
+    const after = lineKeys([b, c]);
+    expect(after[0]).toBe(before[1]);
+    expect(new Set([...before, ...after]).size).toBe(3);
+    expect(lineKeys([b, b])).toEqual([before[1], `${before[1]}#1`]);
+  });
+});
+
+describe("activityItems", () => {
+  test("junta chamadas de ferramenta seguidas num bloco e separa a fala do agent", () => {
+    const items = activityItems([
+      { seq: 1, kind: "agent", text: "Vou ler os arquivos." },
+      { seq: 2, kind: "tool", text: "Read /a.ts" },
+      { seq: 3, kind: "tool", text: "Bash cd app && pnpm test" },
+      { seq: 4, kind: "agent", text: "Pronto." },
+      { seq: 5, kind: "tool", text: "TodoWrite" },
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(["line", "tools", "line", "tools"]);
+    const tools = items[1]!;
+    if (tools.kind !== "tools") throw new Error("bloco esperado");
+    expect(tools.tools.map(({ name, detail }) => [name, detail])).toEqual([["Read", "/a.ts"], ["Bash", "cd app && pnpm test"]]);
+    expect(tools.key).toBe("tools:s2");
+    const lone = items[3]!;
+    expect(lone.kind === "tools" && lone.tools[0]!.detail).toBe("");
+  });
 });

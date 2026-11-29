@@ -33,7 +33,8 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
 export function ChatView({ task, compact = false }: { task: Task; compact?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const events = useTaskEvents(task.id).data ?? [];
+  const eventsQuery = useTaskEvents(task.id);
+  const events = eventsQuery.data ?? [];
   const chat = useTaskChat(task, events);
   const cancel = useCancelTask();
   const { workspace: { message }, update } = useTaskWorkspace(task);
@@ -76,7 +77,7 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
           {...pointerFocusProps}
         >
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
-            <Transcript messages={chat.messages} running={running} showTechnical={false} taskId={task.id} />
+            <Transcript key={task.id} messages={chat.messages} running={running} showTechnical={false} taskId={task.id} animateNew={eventsQuery.isSuccess} />
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>

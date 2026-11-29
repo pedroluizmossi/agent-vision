@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   QueryClient,
   infiniteQueryOptions,
+  notifyManager,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -53,7 +54,8 @@ export const TASK_PAGE = 50;
 /** Cartões por página em cada coluna do quadro. */
 export const BOARD_PAGE = 30;
 /** Eventos recentes lidos para mostrar a atividade de uma tarefa rodando. */
-const ACTIVITY_TAIL = 20;
+/** Eventos recentes por tarefa no mural: cabe o cartão em foco, que mostra até 80 linhas. */
+const ACTIVITY_TAIL = 200;
 
 export const keys = {
   agents: ["agents"] as const,
@@ -582,6 +584,12 @@ export function useTaskPartial(id: string) {
 }
 
 function appendEvent(qc: QueryClient, event: TaskEvent) {
+  // A parcial sai e o evento entra numa notificação só: a resposta ao vivo vira o texto gravado no mesmo
+  // render, sem um quadro vazio no meio (que recriaria o texto e o animaria de novo).
+  notifyManager.batch(() => appendEventNow(qc, event));
+}
+
+function appendEventNow(qc: QueryClient, event: TaskEvent) {
   clearPartial(qc, event.task_id, event.seq);
   const recent = qc.getQueryData<TaskEvent[]>(keys.activity(event.task_id));
   if (recent && event.seq > (recent.at(-1)?.seq ?? 0)) {

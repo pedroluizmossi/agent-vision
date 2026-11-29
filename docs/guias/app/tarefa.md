@@ -14,6 +14,10 @@ pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sess
 - **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
   Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada
   resposta tem o horário e **Copiar resposta**; os arquivos anexados aparecem no pedido.
+  O texto que chega com a conversa aberta entra palavra a palavra, sem nunca ficar mais de ~0,3 s atrás
+  do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
+  **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
+  desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
   com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa

@@ -6,19 +6,35 @@ import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { cx } from "@/lib/cx";
+import { useTextMotion } from "@/lib/text-motion";
 
 const markdownLabels = Object.keys(defaultTranslations);
 
-export function Markdown({ text, className }: { text: string; className?: string }) {
+/**
+ * Markdown do app. `live`: o texto está chegando agora (anima só o que é novo, ver `lib/text-motion.ts`);
+ * `caret`: mostra o cursor no fim enquanto `live`.
+ */
+export function Markdown({ text, className, live = false, caret = false }: {
+  text: string;
+  className?: string;
+  live?: boolean;
+  caret?: boolean;
+}) {
   const { t } = useTranslation();
+  const motion = useTextMotion();
   const translations = useMemo(
     () => Object.fromEntries(markdownLabels.map((key) => [key, t(`content.markdown.${key}`)])),
     [t],
   );
+  const animate = live ? motion.animate : null;
+  const showCaret = live && caret && motion.caret;
   return (
     <Streamdown
       className={cx("text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
       translations={translations}
+      animated={animate ?? undefined}
+      isAnimating={animate !== null || showCaret}
+      caret={showCaret ? "block" : undefined}
     >
       {text}
     </Streamdown>

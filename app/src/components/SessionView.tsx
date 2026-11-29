@@ -94,7 +94,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           </div>
         )}
         {conversation.data && (conversation.data.length > 0
-          ? <Transcript messages={conversation.data} running={false} showTechnical={false} agentLink={agentLink} />
+          ? <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} showTechnical={false} agentLink={agentLink} />
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
         </>}
       </div>

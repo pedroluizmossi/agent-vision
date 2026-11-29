@@ -251,7 +251,8 @@ test("sessões locais ativas entram no mesmo mural, com linhas recentes e link",
   expect(card.getByText("Sessão local")).toBeTruthy();
   expect(card.getByRole("img", { name: "Ativa no último minuto" })).toBeTruthy();
   expect(card.getByText("conserta o login")).toBeTruthy();
-  expect(card.getByText("Bash npm test")).toBeTruthy();
+  // A ferramenta vira uma linha do bloco de ferramentas: nome e resumo, com o texto inteiro no title.
+  expect(card.getByTitle("Bash npm test").textContent).toContain("npm test");
   expect(card.getByText("meu app")).toBeTruthy();
   expect(card.getByText("opus")).toBeTruthy();
   expect(card.getByText(/^aberta há 5 min/)).toBeTruthy();
@@ -437,7 +438,10 @@ test("os subagents de uma sessão ficam numa faixa do cartão e, no foco, numa c
   expect(focused.queryByRole("button", { name: "2 subagents" })).toBeNull();
   const column = within(focused.getByRole("complementary", { name: "2 subagents" }));
   const panel = within(column.getByRole("listitem", { name: "Cores do log" }));
-  expect(panel.getByText("Bash cargo test")).toBeTruthy();
+  // A fala do agent fica fora do bloco das ferramentas.
+  const tool = panel.getByTitle("Bash cargo test");
+  const said = panel.getByText("tudo passou");
+  expect(tool.closest("li")!.contains(said)).toBe(false);
   expect(panel.getByText("tudo passou")).toBeTruthy();
   expect(within(column.getByRole("listitem", { name: "Sessão sem título" })).getByText("Sem linhas recentes para mostrar.")).toBeTruthy();
   expect(focused.getByText("lançando os agents")).toBeTruthy();
