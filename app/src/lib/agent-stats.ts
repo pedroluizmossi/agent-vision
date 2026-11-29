@@ -9,8 +9,13 @@ export interface AgentStat {
   model: string | null;
   tasks: number;
   failed: number;
-  /** Fração de 0 a 1 das tarefas que não falharam. */
-  successRate: number;
+  /** Canceladas: entram em `tasks`, mas ficam fora da taxa. */
+  cancelled: number;
+  /**
+   * Fração de 0 a 1 das execuções que terminaram sem falhar, entre as não canceladas. Não mede se a
+   * entrega foi aceita. `null` quando todas foram canceladas (nada a medir).
+   */
+  noFailureRate: number | null;
   costUsd: number;
   avgCostUsd: number;
   /** Duração média por tarefa, em segundos. */
@@ -28,19 +33,22 @@ export const TOP_MODELS = 5;
 interface Totals {
   tasks: number;
   failed: number;
+  cancelled: number;
   cost: number;
   duration: number;
 }
 
 function finish(key: string, agent: AgentKind, model: string | null, sum: Totals): AgentStat {
-  const { tasks, failed, cost, duration } = sum;
+  const { tasks, failed, cancelled, cost, duration } = sum;
+  const measured = Math.max(0, tasks - cancelled);
   return {
     key,
     agent,
     model,
     tasks,
     failed,
-    successRate: tasks ? (tasks - failed) / tasks : 0,
+    cancelled,
+    noFailureRate: measured ? Math.max(0, measured - failed) / measured : null,
     costUsd: cost,
     avgCostUsd: tasks ? cost / tasks : 0,
     avgDurationS: tasks ? duration / tasks : 0,
@@ -58,6 +66,7 @@ export function agentStats(rows: UsageRow[], limit = TOP_MODELS, mode: CostDispl
   const add = (into: Totals, row: UsageRow) => {
     into.tasks += row.tasks;
     into.failed += row.failed;
+    into.cancelled += row.cancelled;
     into.cost += rowCost(row, mode);
     into.duration += row.duration_s;
   };
@@ -65,11 +74,11 @@ export function agentStats(rows: UsageRow[], limit = TOP_MODELS, mode: CostDispl
     // Linha do diário feita por API: não é de nenhum agent.
     if (row.tasks <= 0 || !row.agent) continue;
     let agent = agents.get(row.agent);
-    if (!agent) agents.set(row.agent, (agent = { tasks: 0, failed: 0, cost: 0, duration: 0 }));
+    if (!agent) agents.set(row.agent, (agent = { tasks: 0, failed: 0, cancelled: 0, cost: 0, duration: 0 }));
     add(agent, row);
     const key = `${row.agent}:${row.model ?? ""}`;
     let model = models.get(key);
-    if (!model) models.set(key, (model = { agent: row.agent, model: row.model, totals: { tasks: 0, failed: 0, cost: 0, duration: 0 } }));
+    if (!model) models.set(key, (model = { agent: row.agent, model: row.model, totals: { tasks: 0, failed: 0, cancelled: 0, cost: 0, duration: 0 } }));
     add(model.totals, row);
   }
   return {

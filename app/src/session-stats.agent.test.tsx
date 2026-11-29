@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, api, type SessionStats, type UsageRow } from "@/api";
 import { createAppRouter } from "@/router";
-import { activeSessionDefaults, usageRowDefaults } from "@/test/fixtures";
+import { activeSessionDefaults, finishedJob, usageRowDefaults } from "@/test/fixtures";
 import { sessionDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
@@ -69,7 +69,7 @@ test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as 
   ];
   const usage = vi.spyOn(api, "usage").mockImplementation(async (_days, source = "tasks") =>
     source === "sessions" ? sessionRows : source === "all" ? [...taskRows, ...sessionRows] : taskRows);
-  const scan = vi.spyOn(api, "scanSessions").mockResolvedValue({ files: 4, updated: 1 });
+  const scan = vi.spyOn(api, "scanSessions").mockResolvedValue(finishedJob("sessions.scan", { files: 4, updated: 1 }));
   renderAt("/usage");
 
   const totals = within((await screen.findByText("Custo total")).closest("dl")!);

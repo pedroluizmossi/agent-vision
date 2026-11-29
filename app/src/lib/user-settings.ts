@@ -136,6 +136,8 @@ export type UserSettings = {
   notifyReview: boolean;
   /** Subtarefas delegadas por outros agents. */
   notifySubtasks: boolean;
+  /** Fim de um job em segundo plano (resumo, panorama, benchmarks...), concluído ou com falha. */
+  notifyJobs: boolean;
   notifyChannel: NotifyChannel;
   notifySound: boolean;
   /** Avisa quando uma tarefa rodando passa deste custo, em dólares. `null`: desligado. */
@@ -157,6 +159,12 @@ export type UserSettings = {
   titleCounts: boolean;
   /** Gasto das tarefas criadas hoje no cabeçalho, ao lado das contagens. */
   showCostToday: boolean;
+  /** Botão da janela Atividade no cabeçalho, com a contagem do que roda. */
+  showActivityButton: boolean;
+  /** Jobs em segundo plano rodando, numa faixa do mural Ao vivo. */
+  liveJobs: boolean;
+  /** Jobs em segundo plano rodando, no topo da barra lateral. */
+  sidebarJobs: boolean;
   /** Custo e progresso da árvore de delegação nos cartões do quadro. */
   boardTreeCost: boolean;
   /** Subtarefas viram cartões próprios no quadro; desligado, ficam resumidas no cartão da mãe. */
@@ -167,6 +175,8 @@ export type UserSettings = {
   showTaskSessions: boolean;
   /** Aviso no Delegar quando já há tarefa parecida no mesmo projeto. */
   warnDuplicatePrompt: boolean;
+  /** Dica no Delegar de que as tarefas param ao fechar o app, quando o daemon é o embutido. */
+  embeddedDaemonHint: boolean;
   /** Mostra índices de benchmark do Artificial Analysis no seletor de modelos e na tela Uso. */
   showModelBenchmarks: boolean;
   language: LanguagePreference;
@@ -220,6 +230,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifyCancelled: false,
   notifyReview: true,
   notifySubtasks: false,
+  notifyJobs: true,
   notifyChannel: "both",
   notifySound: false,
   costAlertUsd: null,
@@ -232,11 +243,15 @@ export const DEFAULT_SETTINGS: UserSettings = {
   keymap: {},
   titleCounts: true,
   showCostToday: true,
+  showActivityButton: true,
+  liveJobs: true,
+  sidebarJobs: false,
   boardTreeCost: true,
   boardSubtasks: false,
   countSubtasks: false,
   showTaskSessions: false,
   warnDuplicatePrompt: true,
+  embeddedDaemonHint: true,
   showModelBenchmarks: true,
   language: "en",
   agent: "claude_code",
@@ -321,6 +336,7 @@ export function loadUserSettings(): UserSettings {
     notifyCancelled: bool(values.notifyCancelled, d.notifyCancelled),
     notifyReview: bool(values.notifyReview, d.notifyReview),
     notifySubtasks: bool(values.notifySubtasks, d.notifySubtasks),
+    notifyJobs: bool(values.notifyJobs, d.notifyJobs),
     notifyChannel: oneOf(NOTIFY_CHANNELS, values.notifyChannel, d.notifyChannel),
     notifySound: bool(values.notifySound, d.notifySound),
     costAlertUsd:
@@ -339,11 +355,15 @@ export function loadUserSettings(): UserSettings {
     keymap: readKeymap(values.keymap),
     titleCounts: bool(values.titleCounts, d.titleCounts),
     showCostToday: bool(values.showCostToday, d.showCostToday),
+    showActivityButton: bool(values.showActivityButton, d.showActivityButton),
+    liveJobs: bool(values.liveJobs, d.liveJobs),
+    sidebarJobs: bool(values.sidebarJobs, d.sidebarJobs),
     boardTreeCost: bool(values.boardTreeCost, d.boardTreeCost),
     boardSubtasks: bool(values.boardSubtasks, d.boardSubtasks),
     countSubtasks: bool(values.countSubtasks, d.countSubtasks),
     showTaskSessions: bool(values.showTaskSessions, d.showTaskSessions),
     warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
+    embeddedDaemonHint: bool(values.embeddedDaemonHint, d.embeddedDaemonHint),
     showModelBenchmarks: bool(values.showModelBenchmarks, d.showModelBenchmarks),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,

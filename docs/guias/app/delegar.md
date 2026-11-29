@@ -76,6 +76,9 @@ de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](..
 - Se o prompt repete uma tarefa do mesmo projeto que está na fila, rodando ou foi concluída nas
   últimas 24 h, um aviso com link para ela aparece acima do botão, sem impedir o envio. Desligue em
   **Configurações → Tarefas → Avisar de pedido repetido no Delegar**.
+- Com o [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) (o que o app subiu e
+  termina com ele), uma linha no rodapé lembra que fechar o app para as tarefas. Desligue em
+  **Configurações → Tarefas → Avisar no Delegar quando as tarefas param com o app**.
 - O Delegar avisa quando o agent escolhido passou da porcentagem de **Avisar dos limites do plano**
   (Configurações → Tarefas; padrão 80%) ou já está bloqueado.
 - **O que o agent vai receber**, no fim do Delegar, pede ao daemon a prévia do envio sem criar nada: as

@@ -198,6 +198,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
   await check("Avisar de pedido repetido no Delegar", false);
+  await check("Avisar no Delegar quando as tarefas param com o app", false);
   await run(option("Mensagens pendentes entre agents", "30 dias"));
   await check("Mostrar mensagens inferidas", false);
   openTab("Integrações");
@@ -215,6 +216,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
   expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).warnDuplicatePrompt).toBe(false);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).embeddedDaemonHint).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).showModelBenchmarks).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).commsPendingDays).toBe("30");
   expect(JSON.parse(localStorage.getItem("av.settings")!).commsShowInferred).toBe(false);
@@ -543,12 +545,15 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   const box = (name: string) => within(dialog.getByRole("group", { name: "Avisar quando uma tarefa" })).getByRole("checkbox", { name });
   const toggle = (name: string) => dialog.getByRole("switch", { name });
   const subtasks = "Avisar também de subtarefas delegadas por outros agents";
+  const jobs = "Avisar quando um job em segundo plano terminar";
+  expect(toggle(jobs).getAttribute("aria-checked")).toBe("true");
   expect(box("Termina").getAttribute("aria-checked")).toBe("true");
   expect(box("É cancelada").getAttribute("aria-checked")).toBe("false");
   expect(toggle(subtasks).getAttribute("aria-checked")).toBe("false");
   fireEvent.click(box("É cancelada"));
   fireEvent.click(box("Termina"));
   fireEvent.click(toggle(subtasks));
+  fireEvent.click(toggle(jobs));
   fireEvent.click(toggle("Tocar um som curto"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Onde avisar" })).getByRole("radio", { name: "Só no app" }));
   {
@@ -567,6 +572,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
     notifyCancelled: true,
     notifyReview: true,
     notifySubtasks: true,
+    notifyJobs: false,
     notifyChannel: "app",
     notifySound: true,
     costAlertUsd: 2.5,
@@ -577,6 +583,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   fireEvent.click(toggle("Avisar quando uma tarefa termina"));
   expect(box("Termina").hasAttribute("data-disabled")).toBe(true);
   expect(toggle(subtasks).hasAttribute("data-disabled")).toBe(true);
+  expect(toggle(jobs).hasAttribute("data-disabled")).toBe(true);
 });
 
 test("contagem no título da janela segue a preferência", async () => {
@@ -774,7 +781,7 @@ test("a busca acha configurações de qualquer seção, sem acento, e edita ali 
 
 test("o modelo de resumo do diário troca da CLI para o OpenCode Go com a chave salva à parte", async () => {
   setupDaemon();
-  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000 };
+  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 12000, timeout_secs: 900, budget_tokens: 72000 };
   const info = { kind: "cli" as const, name: "cli:claude_code", model: null, external: false };
   let key: { host: string } | null = null;
   vi.spyOn(api, "summarySettings").mockImplementation(async () => ({ settings: defaults, defaults, key, provider: info }));
@@ -810,14 +817,14 @@ test("o modelo de resumo do diário troca da CLI para o OpenCode Go com a chave 
   fireEvent.click(submit);
   await waitFor(() => expect(save).toHaveBeenCalledWith({
     provider: { kind: "openai", base_url: "https://opencode.ai/inference/go/openai/v1", model: "glm-5.3", credential: { from: "stored" } },
-    max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000, effort: "high",
+    max_tokens: 12000, timeout_secs: 900, budget_tokens: 72000, effort: "high",
   }));
   expect(JSON.stringify(save.mock.calls)).not.toContain("sk-resumo");
 });
 
 test("o modelo de resumo usa a chave do OpenCode Go já salva no narrador", async () => {
   setupDaemon();
-  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000 };
+  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 12000, timeout_secs: 900, budget_tokens: 72000 };
   vi.spyOn(api, "summarySettings").mockResolvedValue({
     settings: defaults, defaults, key: null, narrator_key: { host: "opencode.ai" },
     provider: { kind: "cli", name: "cli:claude_code", model: null, external: false },

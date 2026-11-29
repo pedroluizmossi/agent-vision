@@ -123,6 +123,7 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   onOff("titleCounts", { section: "general", block: "window", label: "settings.titleCounts", description: "settings.titleCountsDescription" }),
   onOff("showCostToday", { section: "general", block: "window", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
+  onOff("showActivityButton", { section: "general", block: "window", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription" }),
   onOff("countSubtasks", { section: "general", block: "window", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
   onOff("helpBot", { section: "general", block: "window", label: "settings.helpBot", description: "settings.helpBotDescription" }),
   choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
@@ -185,6 +186,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "sidebar", block: "sidebar", label: "settings.sessionMaxAge", description: "settings.sessionMaxAgeDescription",
   }),
   onOff("showTaskSessions", { section: "sidebar", block: "sidebar", label: "settings.showTaskSessions", description: "settings.showTaskSessionsDescription" }),
+  onOff("sidebarJobs", { section: "sidebar", block: "sidebar", label: "settings.sidebarJobs", description: "settings.sidebarJobsDescription" }),
   choice("sessionActivity", SESSION_ACTIVITY, (v, t) => t(`settings.sessionActivity.${v}`), {
     section: "sidebar", block: "sidebar", label: "settings.sessionActivity", description: "settings.sessionActivityDescription",
   }),
@@ -198,6 +200,9 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "notifications", block: "tasks", label: "settings.notifyEvents", disabledWhen: notificationsOff,
   },
   onOff("notifySubtasks", { section: "notifications", block: "tasks", label: "settings.notifySubtasks", disabledWhen: notificationsOff }),
+  onOff("notifyJobs", {
+    section: "notifications", block: "tasks", label: "settings.notifyJobs", description: "settings.notifyJobsDescription", disabledWhen: notificationsOff,
+  }),
   choice("notifyChannel", NOTIFY_CHANNELS, (v, t) => t(`settings.notifyChannel.${v}`), {
     section: "notifications", block: "tasks", label: "settings.notifyChannel", description: "settings.notifyChannelDescription",
   }),
@@ -233,12 +238,14 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "tasks", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
   }, "select"),
   onOff("warnDuplicatePrompt", { section: "tasks", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
+  onOff("embeddedDaemonHint", { section: "tasks", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
   choice("stallMinutes", STALL_MINUTES, (v, t) => (v === "0" ? t("settings.stallOff") : minutes(v, t)), {
     section: "tasks", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
   }, "select"),
   choice("liveCardLines", LIVE_CARD_LINES, (v, t) => t("settings.liveCardLinesValue", { count: Number(v) }), {
     section: "tasks", block: "monitoring", label: "settings.liveCardLines", description: "settings.liveCardLinesDescription",
   }),
+  onOff("liveJobs", { section: "tasks", block: "monitoring", label: "settings.liveJobs", description: "settings.liveJobsDescription" }),
   choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
     section: "tasks", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
   }, "select"),

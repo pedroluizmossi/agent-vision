@@ -38,6 +38,8 @@ import { sessionKey, useProjectSessions, useSessionStatsMap, type LocalSession }
 import { SessionCost } from "@/components/SessionStats";
 import { recentSessions } from "@/lib/sidebar-sessions";
 import { useUserSettings } from "@/lib/settings-context";
+import { isRunning, useJobs } from "@/lib/jobs";
+import { JobItem } from "./JobItem";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
@@ -290,6 +292,7 @@ export function ProjectSidebar({
         {list.length === 0 && !noProjects && !sessions.isLoading && (
           <p className="text-muted-fg p-4 text-center text-sm">{t("sidebar.noMatchingProjects")}</p>
         )}
+        {settings.sidebarJobs && <SidebarJobs />}
         {list.map((group) => (
           <ProjectGroup
             key={group.key}
@@ -490,6 +493,22 @@ function useLimited<T>(items: T[], selectedIndex: number) {
     more: () => setLimit(shown + SIDEBAR_PAGE * 2),
     less: shown > SIDEBAR_PAGE ? () => setLimit(SIDEBAR_PAGE) : undefined,
   };
+}
+
+/** Os jobs rodando, acima dos projetos (Configurações → Barra lateral). Some quando nada roda. */
+function SidebarJobs() {
+  const { t } = useTranslation();
+  const jobs = (useJobs().data ?? []).filter(isRunning);
+  if (jobs.length === 0) return null;
+  return (
+    <section aria-label={t("sidebar.jobs")}>
+      <Section title={t("sidebar.jobs")} stateKey="jobs" reveal={false}>
+        <ul className="border-line rounded-lg border">
+          {jobs.map((job) => <JobItem key={job.id} job={job} className="px-2" />)}
+        </ul>
+      </Section>
+    </section>
+  );
 }
 
 function Section({ title, stateKey, reveal, children }: { title: string; stateKey: string; reveal: boolean; children: ReactNode }) {

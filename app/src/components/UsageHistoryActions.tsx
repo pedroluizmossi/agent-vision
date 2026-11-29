@@ -6,6 +6,7 @@ import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent,
 import { DownloadIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { api, type UsageHistoryScope, type UsageRecalculated } from "@/api";
 import { count, money } from "@/lib/format";
+import { trackStartedJob, waitForJob } from "@/lib/jobs";
 
 export function UsageHistoryActions({ source, days }: { source: UsageHistoryScope["source"]; days: number }) {
   const { t } = useTranslation();
@@ -75,9 +76,11 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
         setConfirmRecalc(open);
         if (!open && details.returnValue === "confirm") {
           void perform(async () => {
-            const result = await api.recalculateUsageHistory();
-            await query.invalidateQueries();
-            setStatus({ kind: "recalculated", result });
+            // Num job: o fim relê tudo pelo cache dos jobs (`lib/jobs.ts`).
+            const job = await api.recalculateUsageHistory();
+            trackStartedJob(query, job);
+            const done = await waitForJob(query, job.id);
+            setStatus({ kind: "recalculated", result: done.result as UsageRecalculated });
           });
         }
       }}>

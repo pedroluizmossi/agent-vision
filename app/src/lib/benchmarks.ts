@@ -2,6 +2,7 @@
 // das CLIs (espelha `crates/core/src/benchmarks.rs`). Nunca dispara chamadas externas sozinho.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type BenchmarkSettings, type ModelBenchmark } from "@/api";
+import { trackStartedJob, waitForJob } from "@/lib/jobs";
 
 export const BENCHMARKS_KEY = ["benchmarks"] as const;
 
@@ -40,11 +41,17 @@ export function useBenchmarkKey() {
   return { save, remove };
 }
 
+/** Inicia a consulta (job `benchmarks.refresh`) e espera o fim; o cache novo chega pela releitura. */
 export function useRefreshBenchmarks() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: api.refreshBenchmarks,
-    onSuccess: (data) => qc.setQueryData(BENCHMARKS_KEY, data),
+    mutationFn: async () => {
+      const job = await api.refreshBenchmarks();
+      trackStartedJob(qc, job);
+      const done = await waitForJob(qc, job.id);
+      await qc.invalidateQueries({ queryKey: BENCHMARKS_KEY });
+      return done;
+    },
   });
 }
 

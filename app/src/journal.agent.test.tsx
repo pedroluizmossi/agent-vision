@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type JournalEntry, type SummaryEstimate, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { finishedJob, taskDefaults } from "@/test/fixtures";
 
 afterEach(() => {
   localStorage.clear();
@@ -60,7 +60,7 @@ test("o resumo da tarefa só roda depois da estimativa, avisa que sai da máquin
   const estimateCall = vi.spyOn(api, "estimateSummary").mockResolvedValue(estimate);
   const create = vi.spyOn(api, "createSummary").mockImplementation(async () => {
     stored = [entry];
-    return entry;
+    return finishedJob("journal.summary", { entry_id: entry.id }, `task:${task.id}`);
   });
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -135,8 +135,10 @@ test("o panorama do projeto mostra quantas origens não têm resumo, roda depois
     missing: 1, summaries: null, input_tokens: 1500, output_tokens: 4000, cost_usd: null, blocked: null,
   });
   const create = vi.spyOn(api, "createOverview").mockImplementation(async () => {
-    stored = [{ ...entry, id: "o1", level: "overview", target: { kind: "project", project_id: "p1", from: "", to: "" }, text: "## Feito\n\n- Migração do banco", provider: "cli:claude_code", model: null, external: false, data: null }];
-    return stored[0]!;
+    stored = [{ ...entry, id: "o1", level: "overview", target: { kind: "project", project_id: "p1", from: "", to: "" }, text: "## Feito\n\n- Migração do banco", provider: "cli:claude_code", model: null, external: false,
+      data: { format: "standup", summarized: [], from_evidence: [{ kind: "task", task_id: "t2" }],
+        failed: [{ target: { kind: "task", task_id: "t2" }, title: "corrigir login", error: "a resposta parou no limite de 8000 tokens" }] } }];
+    return finishedJob("journal.overview", { entry_id: "o1" }, "project:p1");
   });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -156,6 +158,10 @@ test("o panorama do projeto mostra quantas origens não têm resumo, roda depois
   fireEvent.click(within(dialog).getByRole("button", { name: "Resumir" }));
   await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ project_id: "p1", language: "pt-BR" })));
   expect(await section.findByText("Migração do banco")).toBeTruthy();
+  // A origem cujo resumo falhou entrou pela evidência, com o motivo.
+  const note = within(section.getByRole("note"));
+  expect(note.getByText("1 origem não pôde ser resumida e entrou pela evidência encurtada:")).toBeTruthy();
+  expect(note.getByText(/a resposta parou no limite de 8000 tokens/)).toBeTruthy();
 
   fireEvent.click(section.getByRole("switch", { name: /recusa provedor externo/ }));
   await waitFor(() => expect(update).toHaveBeenCalledWith("p1", { local_summaries: true }));

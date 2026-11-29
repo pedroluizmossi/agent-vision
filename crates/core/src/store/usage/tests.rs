@@ -164,6 +164,21 @@ fn historico_uso_conta_tentativas_sem_uso_medido() {
 }
 
 #[test]
+fn historico_uso_conta_canceladas_fora_das_falhas() {
+    let store = Store::in_memory().unwrap();
+    let at = date("2025-02-03T12:00:00Z");
+    // Uma cancelada com uso medido e outra sem (as duas metades da consulta), mais uma falha.
+    let mut measured = task(at, TaskStatus::Cancelled);
+    store.save_task_with_turn(&mut measured, 0, &[turn(at, Some(1.0))]).unwrap();
+    store.save_task(&task(at, TaskStatus::Cancelled)).unwrap();
+    store.save_task(&task(at, TaskStatus::Failed)).unwrap();
+    let rows = store.durable_usage(&HistoryFilter { source: HistorySource::Tasks, ..Default::default() }).unwrap();
+    assert_eq!(rows.iter().map(|r| r.tasks).sum::<u64>(), 3);
+    assert_eq!(rows.iter().map(|r| r.cancelled).sum::<u64>(), 2);
+    assert_eq!(rows.iter().map(|r| r.failed).sum::<u64>(), 1, "cancelada não conta como falha");
+}
+
+#[test]
 fn historico_uso_cancelar_na_fila_nao_toma_o_uso_da_sessao_retomada() {
     let store = Store::in_memory().unwrap();
     let pricing = store.history_session_pricing().unwrap();

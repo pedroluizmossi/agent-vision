@@ -27,6 +27,7 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Terminais](terminais.md) | a TUI do agent e o shell num PTY do daemon, efeitos do terminal |
 | [Painel inferior](painel-inferior.md) | a janela **Chats e terminais** |
 | [Contas do Claude Code](contas.md) | várias pastas de configuração do Claude Code e os limites de cada uma |
+| [Atividade](atividade.md) | a janela **Atividade**: jobs em segundo plano, tarefas, serviços e terminais rodando |
 | [Notificações](notificacoes.md) | avisos de fim de tarefa, alerta de custo, resumo do dia, **Não perturbe** |
 | [Manutenção](manutencao.md) | apagar tarefas antigas, exportar/importar configuração, worktrees abertas |
 | [Atalhos e paleta de comandos](atalhos-e-paleta.md) | a paleta, os atalhos de uma tecla e como mudá-los |
@@ -85,9 +86,10 @@ O que a lateral mostra se ajusta em **Configurações → Lateral** (ver
 - O título da janela mostra quantas tarefas rodam e quantas falharam desde a última vez que você
   olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision` (desligue em **Configurações → Geral → Contagem no
   título da janela**).
-- O cabeçalho soma o custo das tarefas carregadas criadas hoje e das sessões locais das CLIs usadas
-  hoje (fuso local), conforme **Configurações → Geral → Custo mostrado**, por exemplo
-  `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
+- O cabeçalho soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
+  momento de cada turno, como a tela **Uso**: uma tarefa criada ontem e retomada hoje entra com o que
+  gastou hoje. O valor se atualiza a cada turno que muda o custo de uma tarefa e segue
+  **Configurações → Geral → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
 - O sino é o **Não perturbe** (ver [Notificações](notificacoes.md#não-perturbe)).
 - Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos), o botão do painel
   inferior e **Chats e terminais**.

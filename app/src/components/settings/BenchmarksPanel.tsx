@@ -167,8 +167,8 @@ export function BenchmarksPanel() {
               type="button"
               disabled={!data.key_configured || busy}
               onClick={() => void run(async () => {
-                const updated = await refresh.mutateAsync();
-                const total = updated.cache?.models.length ?? 0;
+                const job = await refresh.mutateAsync();
+                const total = (job.result as { models?: number } | undefined)?.models ?? 0;
                 return t("benchmarks.refreshed", { count: total, formattedCount: count(total) });
               })}
               className="bg-primary text-primary-fg border-primary inline-flex items-center gap-1.5"

@@ -71,6 +71,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
 - `journal.rs` + `manager/journal.rs` (ADR 0014): o diário. Monta a evidência compacta do log por código, com
   o filtro de segredos (`redact`), e confere o resumo do modelo (`Summary::sanitize`); **não chama modelo**.
   Mudou o formato de log de uma CLI? Ajuste o `Builder` com teste.
+- `jobs.rs` + `manager/jobs.rs` (ADR 0017): operações longas pedidas pelo usuário rodam como job
+  (`Manager::start_job`), com a rota respondendo `202`. Operação nova desse tipo vira job em vez de inventar
+  trava própria; confira o pedido antes de abrir o job e chame `check_cancelled` nos pontos seguros.
 - `comms/`: quem criou quem e quem falou com quem. Mudou o que um extrator grava? Suba `comms::INDEX_VERSION`.
 - `git.rs`: git com `git2` (libgit2 vendorizada). **Não troque por chamadas ao binário `git`**: o
   `git status` executa comandos da config do repositório e os agents editam essas pastas.

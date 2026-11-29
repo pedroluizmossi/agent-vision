@@ -154,6 +154,8 @@ import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quant
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
+import type { Job, JobProgress, JobStatus } from "@/bindings/core";
+export type { Job, JobProgress, JobStatus };
 
 export type {
   AccountInfo,
@@ -1022,6 +1024,7 @@ const ERROR_CODES = new Set([
   "preset_not_found",
   "template_not_found",
   "service_not_found",
+  "job_not_found",
   "unauthorized",
   "plugin_not_found",
   "approval_mismatch",
@@ -1198,8 +1201,9 @@ export const api = {
     request<UsagePurged>("/stats/usage/purge", {
       method: "POST", body: JSON.stringify({ ...scope, confirm: true }),
     }),
+  /** Abre o job `usage.recalculate`; o `result` dele é um `UsageRecalculated`. */
   recalculateUsageHistory: () =>
-    request<UsageRecalculated>("/stats/usage/recalculate", {
+    request<Job>("/stats/usage/recalculate", {
       method: "POST", body: JSON.stringify({ confirm: true }),
     }),
   search: (q: string, limit = 50, signal?: AbortSignal) =>
@@ -1324,11 +1328,11 @@ export const api = {
   estimateSummary: (target: JournalTarget, update: boolean) =>
     request<SummaryEstimate>("/journal/summaries/estimate", { method: "POST", body: JSON.stringify({ target, update }) }),
   createSummary: (target: JournalTarget, update: boolean, language: "pt-BR" | "en") =>
-    request<JournalEntry>("/journal/summaries", { method: "POST", body: JSON.stringify({ target, update, language }) }),
+    request<Job>("/journal/summaries", { method: "POST", body: JSON.stringify({ target, update, language }) }),
   estimateOverview: (request_: OverviewRequest) =>
     request<OverviewEstimate>("/journal/overviews/estimate", { method: "POST", body: JSON.stringify(request_) }),
   createOverview: (request_: OverviewRequest) =>
-    request<JournalEntry>("/journal/overviews", { method: "POST", body: JSON.stringify(request_) }),
+    request<Job>("/journal/overviews", { method: "POST", body: JSON.stringify(request_) }),
   benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
   saveBenchmarkSettings: (settings: BenchmarkSettings) =>
     request<BenchmarkSnapshot>("/benchmarks/settings", { method: "PUT", body: JSON.stringify(settings) }),
@@ -1338,7 +1342,7 @@ export const api = {
       body: JSON.stringify({ key }),
     }),
   deleteBenchmarkKey: () => request<void>("/benchmarks/key", { method: "DELETE" }),
-  refreshBenchmarks: () => request<BenchmarkSnapshot>("/benchmarks/refresh", { method: "POST" }),
+  refreshBenchmarks: () => request<Job>("/benchmarks/refresh", { method: "POST" }),
   clearBenchmarkCache: () => request<void>("/benchmarks/cache", { method: "DELETE" }),
   liveNarrationModels: (settings: LiveNarrationSettings) =>
     request<{ models: LiveNarrationModel[] }>("/live/narration/models", { method: "POST", body: JSON.stringify({ settings }) }),
@@ -1505,7 +1509,9 @@ export const api = {
   sessionStat: (agent: AgentKind, id: string) =>
     request<SessionStats>(`/sessions/${agent}/${encodeURIComponent(id)}/stats`),
   activeSessions: (minutes = 5) => request<ActiveSession[]>(`/sessions/active?minutes=${minutes}`),
-  scanSessions: () => request<{ files: number; updated: number }>("/sessions/scan", { method: "POST" }),
+  scanSessions: () => request<Job>("/sessions/scan", { method: "POST" }),
+  jobs: () => request<Job[]>("/jobs"),
+  cancelJob: (id: string) => request<Job>(`/jobs/${id}/cancel`, { method: "POST" }),
   sessionComms: (agent: AgentKind, id: string) =>
     request<CommsView>(`/sessions/${agent}/${encodeURIComponent(id)}/comms`),
   taskComms: (id: string) => request<CommsView>(`/tasks/${id}/comms`),

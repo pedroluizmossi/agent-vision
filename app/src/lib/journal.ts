@@ -10,6 +10,7 @@ import {
   type SummaryItem,
   type SummarySettings,
 } from "@/api";
+import { useStartJob } from "@/lib/jobs";
 
 /** Prefixo das consultas do diário: o aviso `journal_changed` do barramento invalida todas. */
 export const JOURNAL_KEY = ["journal"] as const;
@@ -54,22 +55,23 @@ function useLanguage(): "pt-BR" | "en" {
   return i18n.resolvedLanguage?.startsWith("pt") ? "pt-BR" : "en";
 }
 
-export function useCreateSummary() {
-  const qc = useQueryClient();
-  const language = useLanguage();
-  return useMutation({
-    mutationFn: ({ target, update }: { target: JournalTarget; update: boolean }) => api.createSummary(target, update, language),
-    onSettled: () => qc.invalidateQueries({ queryKey: JOURNAL_KEY }),
-  });
+/** A chave da origem, como o daemon grava (`JournalTarget::key`): é o `target` dos jobs do diário. */
+export function targetKey(target: JournalTarget): string {
+  if (target.kind === "task") return `task:${target.task_id}`;
+  if (target.kind === "session") return `session:${target.agent}:${target.session_id}`;
+  return `project:${target.project_id}`;
 }
 
-export function useCreateOverview() {
-  const qc = useQueryClient();
+/** Abre o job do resumo (`journal.summary`); o fim relê o diário (`lib/jobs.ts`). */
+export function useCreateSummary() {
   const language = useLanguage();
-  return useMutation({
-    mutationFn: (request: OverviewRequest) => api.createOverview({ ...request, language }),
-    onSettled: () => qc.invalidateQueries({ queryKey: JOURNAL_KEY }),
-  });
+  return useStartJob(({ target, update }: { target: JournalTarget; update: boolean }) => api.createSummary(target, update, language));
+}
+
+/** Abre o job do panorama (`journal.overview`). */
+export function useCreateOverview() {
+  const language = useLanguage();
+  return useStartJob((request: OverviewRequest) => api.createOverview({ ...request, language }));
 }
 
 export function useDeleteJournal() {

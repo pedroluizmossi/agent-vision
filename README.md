@@ -13,7 +13,8 @@ desktop.
             │        └─ SQLite (tarefas + eventos)
 ```
 
-O daemon é o dono dos processos: fechar a CLI ou o app não interrompe os agents. Tudo fica na sua máquina,
+O daemon é o dono dos processos: fechar a CLI ou o app não interrompe os agents, a não ser que o daemon
+seja o que o próprio app subiu ([Daemon e app](docs/comecar/daemon-e-app.md#daemon-embutido-no-app)). Tudo fica na sua máquina,
 num banco SQLite, e o daemon só atende em `127.0.0.1`.
 
 ## O que ele faz

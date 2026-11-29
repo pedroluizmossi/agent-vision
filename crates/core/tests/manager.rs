@@ -3776,3 +3776,69 @@ async fn imagem_na_primeira_mensagem_passa_para_a_pasta_da_tarefa() {
     let again = av_core::SubmitOptions { attachments: vec![png.name], ..Default::default() };
     assert!(mgr.submit_with(spec(), again).is_err());
 }
+
+/// Espera no barramento o fim do job `id`.
+async fn job_finished(rx: &mut tokio::sync::broadcast::Receiver<BusMessage>, id: Uuid) -> av_core::jobs::Job {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(BusMessage::JobChanged(job)) = rx.recv().await
+                && job.id == id
+                && job.status.is_finished()
+            {
+                return job;
+            }
+        }
+    })
+    .await
+    .expect("o job não terminou")
+}
+
+#[tokio::test]
+async fn job_roda_em_segundo_plano_e_publica_o_fim() {
+    use av_core::jobs::{JobSpec, JobStatus};
+    let mgr = manager(fake_claude("exit 0"));
+    let mut rx = mgr.subscribe();
+    let (tx, rx_go) = tokio::sync::oneshot::channel::<()>();
+    let job = mgr.start_job(JobSpec::new("teste.ok", "a").subject("Alvo"), move |handle| async move {
+        handle.progress(1, 2, None);
+        handle.cost(Some(0.5));
+        rx_go.await.ok();
+        Ok(Some(serde_json::json!({ "entry": "x" })))
+    });
+    assert_eq!(job.status, JobStatus::Running);
+    // Pedir o mesmo de novo devolve o job em andamento.
+    let again = mgr.start_job(JobSpec::new("teste.ok", "a"), |_| async { Ok(None) });
+    assert_eq!(again.id, job.id);
+    assert_eq!(mgr.jobs().len(), 1);
+    tx.send(()).unwrap();
+    let done = job_finished(&mut rx, job.id).await;
+    assert_eq!(done.status, JobStatus::Done);
+    assert_eq!(done.cost_usd, Some(0.5));
+    assert_eq!(done.result, Some(serde_json::json!({ "entry": "x" })));
+    assert_eq!(mgr.job(job.id).unwrap().status, JobStatus::Done);
+}
+
+#[tokio::test]
+async fn job_cancelado_para_no_ponto_seguro_e_panico_vira_falha() {
+    use av_core::jobs::{JobSpec, JobStatus};
+    let mgr = manager(fake_claude("exit 0"));
+    let mut rx = mgr.subscribe();
+    let job = mgr.start_job(JobSpec::new("teste.cancelar", "").cancellable(), |handle| async move {
+        while !handle.is_cancelled() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        handle.check_cancelled()?;
+        Ok(None)
+    });
+    assert!(mgr.cancel_job(job.id).unwrap().cancel_requested);
+    assert_eq!(job_finished(&mut rx, job.id).await.status, JobStatus::Cancelled);
+    assert!(mgr.cancel_job(job.id).is_err());
+
+    let fixed = mgr.start_job(JobSpec::new("teste.fixo", ""), |_| async { Ok(None) });
+    assert!(matches!(mgr.cancel_job(fixed.id), Err(av_core::ManagerError::Invalid(_)) | Err(av_core::ManagerError::Conflict(_))));
+
+    let panics = mgr.start_job(JobSpec::new("teste.panico", ""), |_| async { panic!("quebrou") });
+    let failed = job_finished(&mut rx, panics.id).await;
+    assert_eq!(failed.status, JobStatus::Failed);
+    assert!(failed.error.unwrap().contains("parou sem terminar"));
+}

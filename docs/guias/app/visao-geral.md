@@ -7,15 +7,20 @@ escondidos.
 ## Blocos
 
 - **Resumo** do dia, **Em andamento** (o que está rodando), **Precisa de atenção** (as falhas que ainda
-  não foram reenviadas, com a causa provável), **Concluídas** (o que terminou há pouco), **Projetos** e
+  não foram reenviadas, com a causa provável e o botão de reenviar, e as tarefas concluídas numa worktree
+  ainda aberta, aguardando revisão, com o botão que abre a revisão das mudanças; cada linha diz o motivo, e
+  as falhas vêm antes das revisões, as mais recentes primeiro), **Concluídas** (o que terminou há pouco), **Projetos** e
   **Agents** (quais CLIs estão instaladas).
 - **Delegar rápido**: envia um pedido direto da visão geral (`Ctrl+Enter`), com o agent e a autonomia
   padrão das Configurações, no último projeto usado (o seletor ao lado troca o projeto). A chave
   **Autonomia total nesta tarefa** manda só o próximo envio com autonomia `full` (sem sandbox nem
   aprovações) e desliga sozinha depois dele, como no Delegar. **Mais opções** abre o diálogo completo
-  ([Delegar tarefa](delegar.md)).
-- **Desempenho dos agents**: nos últimos 30 dias, a taxa de sucesso, o custo médio e o tempo médio por
-  tarefa de cada agent e dos cinco modelos mais usados.
+  ([Delegar tarefa](delegar.md)) já com o pedido digitado e o projeto escolhido, e limpa o campo do pedido
+  rápido; a autonomia total não vai junto.
+- **Desempenho dos agents**: nos últimos 30 dias, a taxa **Sem falha**, o custo médio e o tempo médio por
+  tarefa de cada agent e dos cinco modelos mais usados. A taxa é a parte das tarefas não canceladas que
+  não falhou: as canceladas ficam fora da conta (a linha mostra quantas foram) e o aceite da entrega não
+  entra. Com todas canceladas, a taxa fica em traço.
 - **Limites do plano**: ver abaixo.
 - **Mensagens pendentes entre agents**: ver abaixo.
 - **Repositórios**: o estado do GitHub dos projetos (ver abaixo).

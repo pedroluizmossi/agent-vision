@@ -9,6 +9,7 @@ import { useAgentVersion, useAgents, useHealth, useSystem, useSystemTools } from
 import { bytes, cost, count, dateTime, money } from "@/lib/format";
 import { useResourceUsage, usageParts } from "@/lib/services";
 import { cx } from "@/lib/cx";
+import { tauri, useDaemonEmbedded } from "@/lib/tauri";
 
 /** Somente leitura: como o daemon está rodando e quais CLIs ele encontra. */
 export function SystemPanel({ active }: { active: boolean }) {
@@ -20,6 +21,9 @@ export function SystemPanel({ active }: { active: boolean }) {
   const info = system.data;
   const offline = system.isError;
   const limits = info?.limits;
+  // Só o app desktop sabe se subiu o daemon; no navegador a linha não aparece.
+  const desktop = tauri() !== undefined;
+  const embedded = useDaemonEmbedded();
 
   return (
     <>
@@ -46,6 +50,11 @@ export function SystemPanel({ active }: { active: boolean }) {
               <Row label={t("settings.system.process")} mono>
                 {info.executable ?? "—"} · PID {info.pid}
               </Row>
+              {desktop && (
+                <Row label={t("settings.system.lifecycle")}>
+                  {t(embedded ? "settings.system.lifecycleEmbedded" : "settings.system.lifecycleExternal")}
+                </Row>
+              )}
               <Row label={t("settings.system.startedAt")}>{dateTime(info.started_at)}</Row>
               {health?.tasks && (
                 <Row label={t("settings.system.activeTasks")}>

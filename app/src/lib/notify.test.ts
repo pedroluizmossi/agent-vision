@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { toast } from "@ui-sdk/react/toast";
 import type { Task } from "@/api";
-import { beep, notifyTest, planNotification, planTestNotification, taskEvent } from "@/lib/notify";
+import { beep, notifyTest, planJobNotification, planNotification, planTestNotification, taskEvent } from "@/lib/notify";
 import { DEFAULT_SETTINGS, loadUserSettings, type UserSettings } from "@/lib/user-settings";
 
 type Finished = Pick<Task, "status" | "worktree" | "parent_id">;
@@ -169,4 +169,14 @@ test("alerta de custo só dispara na passagem do limite e respeita o canal", asy
   notifyCostAlert(task, { cost_usd: 0.2 });
   expect(info).toHaveBeenCalledTimes(2);
   localStorage.clear();
+});
+
+test("aviso de job: só concluído ou com falha, com o liga/desliga próprio e o canal de sempre", () => {
+  const settings = { ...DEFAULT_SETTINGS, notifyChannel: "both" as const };
+  expect(planJobNotification({ status: "done" }, settings, true)).toEqual({ event: "completed", system: false, toast: true, sound: false });
+  expect(planJobNotification({ status: "failed" }, settings, false)).toEqual({ event: "failed", system: true, toast: false, sound: false });
+  expect(planJobNotification({ status: "cancelled" }, settings, true)).toBeNull();
+  expect(planJobNotification({ status: "running" }, settings, true)).toBeNull();
+  expect(planJobNotification({ status: "done" }, { ...settings, notifyJobs: false }, true)).toBeNull();
+  expect(planJobNotification({ status: "done" }, { ...settings, notifications: false }, true)).toBeNull();
 });

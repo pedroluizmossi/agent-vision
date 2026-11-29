@@ -10,11 +10,11 @@ barramento e o dos terminais e serviços estão em [WebSocket](websocket.md); as
   rotas ficam sob `/api`, menos o servidor MCP (`/mcp/{task}`).
 - Corpo e resposta em JSON, salvo quando a rota diz outra coisa (CSV, Markdown, `.patch`).
 - Erros respondem `{"error": "mensagem"}`. O status segue o tipo do erro: `404` (tarefa, projeto,
-  preset, modelo ou serviço não encontrado), `400` (pedido inválido), `409` (conflito: já roda, não
+  preset, modelo, serviço ou job não encontrado), `400` (pedido inválido), `409` (conflito: já roda, não
   está rodando, nome repetido) e `500` (erro interno).
 - Os erros do `Manager` trazem também `code`, um nome estável para o cliente tratar ou traduzir sem
   depender do texto (que é em português e pode mudar): `task_not_found`, `project_not_found`,
-  `preset_not_found`, `template_not_found`, `service_not_found`, `task_not_running`, `task_busy`,
+  `preset_not_found`, `template_not_found`, `service_not_found`, `job_not_found`, `task_not_running`, `task_busy`,
   `invalid`, `conflict` e `internal`. O app traduz os de texto fixo e mostra o texto do daemon em
   `invalid`, `conflict` e `internal`, que dizem o motivo. As recusas das próprias rotas (parâmetro
   inválido, caminho fora do projeto) vêm só com `error`.
@@ -64,7 +64,7 @@ mestre).
 | `projects:write` | Mudar projetos | `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
 | `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |
 | `presets:write` | Mudar presets e modelos de tarefa | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate`, e o mesmo em `/api/templates` |
-| `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento) |
+| `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento), `GET /api/jobs` e `/api/jobs/{id}` (só os jobs dos escopos que o token tem) |
 | `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states` |
 | `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state` |
 | `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
@@ -283,7 +283,7 @@ lidas, e sempre só leitura.
 | GET | `/api/sessions/search?q=&limit=` | Busca de texto nas sessões locais (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200. |
 | GET | `/api/sessions/stats` | Estatísticas das sessões já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros. |
 | GET | `/api/sessions/active?minutes=` | Sessões cujo arquivo mudou nos últimos N minutos (padrão 5). Detalhes [abaixo](#apisessionsactive). |
-| POST | `/api/sessions/scan` | Indexa as sessões locais agora: `{files, updated}`. |
+| POST | `/api/sessions/scan` | Indexa as sessões locais agora, num [job](#jobs) `sessions.scan` (`202`); o `result` é `{files, updated}`. |
 | GET | `/api/sessions/{agent}/{id}` | Conversa de uma sessão local (mensagens, raciocínio e ferramentas). |
 | GET | `/api/sessions/{agent}/{id}/stats` | As mesmas estatísticas de `/api/sessions/stats` para uma sessão; 404 se ainda não foi indexada. |
 | GET | `/api/sessions/{agent}/{id}/info` | Dados de uma sessão indexada no formato da lista, com `parent`. Abre as sessões filhas (subagents, teammates, workers), que `/api/sessions` não mostra; 404 se ainda não foi indexada. |
@@ -335,12 +335,12 @@ valor responde 400.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions`, `journal` ou `all`. Com `sessions`, `tasks` conta sessões; com `journal`, entradas do [diário](../guias/app/diario.md#gasto-do-diário) (sem os trechos), com `cwd` = pasta do projeto, `provider` = host da API ou `cli:<agent>` e `agent` nulo quando foi por API. |
+| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cancelled, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `failed` e `cancelled` contam as tarefas que falharam e as canceladas (as duas já entram em `tasks`; nas sessões e no diário ficam em 0). `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions`, `journal` ou `all`. Com `sessions`, `tasks` conta sessões; com `journal`, entradas do [diário](../guias/app/diario.md#gasto-do-diário) (sem os trechos), com `cwd` = pasta do projeto, `provider` = host da API ou `cli:<agent>` e `agent` nulo quando foi por API. |
 | GET | `/api/stats/usage/history` | Observações persistentes, tentativas, entregas e cobertura. `source`: `tasks`, `sessions` ou `all`. Outros filtros: `from` e `to` em RFC 3339 (fim exclusivo), `project`, `agent`, `model`, `preset`, `result`, `tz_offset`, `limit` e `offset`. |
 | GET | `/api/stats/usage/export` | CSV do histórico de uso, com os mesmos filtros. |
 | GET | `/api/stats/usage/forecast` | [Projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso) até o fim do período: `{metric, method, period_start, period_end, today, history_days, realized, total?: {p10, p50, p90}, history: [{day, value}], daily: [{day, value, cumulative}], model_mae, baseline_mae, over_budget, unpriced_tokens}`. `metric`: `equivalent` (padrão), `spent` ou `tokens`. `period`: `month` (padrão) ou `next30`. `budget`: orçamento do período, na unidade da métrica (devolve em `over_budget` a fração dos cenários acima dele). `history_days`: janela do ajuste (padrão 90, máximo 366). Filtros `source` (`all` por padrão), `project`, `agent`, `model`, `preset` e `tz_offset` como no histórico. |
 | POST | `/api/stats/usage/purge` | Apaga métricas do intervalo solicitado, sem apagar tarefas nem conversas. Corpo `{source, from, to, project?, include_undated?, confirm: true}`. Só o token mestre. |
-| POST | `/api/stats/usage/recalculate` | Recalcula o histórico durável de uso retroativamente com o status atual de assinatura e os preços disponíveis (incluindo o cache do Artificial Analysis). Vale para o histórico inteiro e não tem volta: com o Claude Code em assinatura hoje, o gasto antigo dele vira equivalente em API. O custo gravado nas tarefas não muda. Corpo `{confirm: true}`; devolve `{updated, reclassified, repriced}`. Só o token mestre. |
+| POST | `/api/stats/usage/recalculate` | Recalcula o histórico durável de uso retroativamente com o status atual de assinatura e os preços disponíveis (incluindo o cache do Artificial Analysis). Vale para o histórico inteiro e não tem volta: com o Claude Code em assinatura hoje, o gasto antigo dele vira equivalente em API. O custo gravado nas tarefas não muda. Corpo `{confirm: true}`; abre um [job](#jobs) `usage.recalculate` (`202`), com `result` `{updated, reclassified, repriced}`. Só o token mestre. |
 | GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
 | GET | `/api/stats/hours?days=&tz_offset=&source=` | Atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela. |
 | GET | `/api/stats/top-tasks?days=&tz_offset=&limit=` | As tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50. |
@@ -548,9 +548,9 @@ cada chamada custa.
 | PUT, DELETE | `/api/journal/key` | Salva `{key, base_url?}` (sem `base_url`, a chave é da API da Anthropic), presa ao host, num arquivo separado da chave do narrador; ou apaga. Sem ela, `credential: {from: "stored"}` usa a chave do narrador, se for do mesmo host. Responde só `{host}`. |
 | POST | `/api/journal/models` | Lista os modelos da API compatível com OpenAI de `{settings}` (sem salvar). |
 | POST | `/api/journal/summaries/estimate` | Estimativa de `{target, update?}`: `{provider, items, chars, chunks, calls, input_tokens, output_tokens, cost_usd, update, since, blocked}`. `blocked` diz por que não dá para rodar (projeto que recusa provedor externo, nada novo...). |
-| POST | `/api/journal/summaries` | Resume `{target, update?, language?}` (`language`: `pt-BR` ou `en`) e devolve a entrada `summary` nova. Com `update: true`, lê só o que veio depois do último resumo. `409` se já há um resumo rodando para a mesma origem; `400` com o motivo se não há o que resumir, o projeto recusa o provedor ou o modelo falhou. |
+| POST | `/api/journal/summaries` | Resume `{target, update?, language?}` (`language`: `pt-BR` ou `en`) num [job](#jobs) `journal.summary` (`202`), com `target` igual à chave da origem e `result` `{entry_id, target}` da entrada `summary` nova. Com `update: true`, lê só o que veio depois do último resumo. Já havendo um resumo rodando para a origem, devolve o job dele. `400` na hora se não há o que resumir ou o projeto recusa o provedor; uma falha do modelo fica no `error` do job. O progresso conta as chamadas ao modelo (uma por trecho, mais a que junta), e cancelar para entre elas, com os trechos prontos gravados. |
 | POST | `/api/journal/overviews/estimate` | Estimativa do panorama de `{project_id, from, to, format?, missing?}`: `{provider, sources, missing, summaries, input_tokens, output_tokens, cost_usd, blocked}`. `format`: `standup` (padrão), `changelog` ou `report`; `missing`: `evidence` (padrão, usa a evidência encurtada das origens sem resumo) ou `summarize` (resume antes, até 30). Período de até um ano. |
-| POST | `/api/journal/overviews` | Gera o panorama (Markdown em `text`) e devolve a entrada `overview` nova. |
+| POST | `/api/journal/overviews` | Gera o panorama (Markdown em `text`) num [job](#jobs) `journal.overview` (`202`, um por projeto de cada vez), com `result` `{entry_id, target}` da entrada `overview` nova. O progresso conta os resumos que faltam (com `missing: summarize`) e a chamada final; cancelar para entre eles. |
 
 O barramento avisa `journal_changed` (`{target, level}`) quando uma origem ganha ou perde uma entrada.
 
@@ -566,14 +566,38 @@ máquina apenas no cabeçalho `x-api-key` quando o usuário dispara a atualizaç
 | GET | `/api/benchmarks` | Estado atual e cache local (nunca chama a rede): `{settings: {tier}, key_configured, key_source, ttl_hours, stale, cache}`. `key_source` é `"stored"`, `"env"` ou `null`; a chave nunca aparece. `cache` é `{fetched_at, tier, models, truncated, quota?}` ou `null`: cada modelo traz `id`, `slug`, `name`, `creator`, `release_date`, o índice de inteligência e os índices por domínio do plano gratuito (`engineering_index`, `finance_index`, `legal_index`, `healthcare_index`, `strategy_index`, `economics_index`), `index_cost_usd` e `index_cost_per_task_usd` (custo de rodar o índice), `tokens_per_second`, `ttft_seconds`, `ttfa_seconds` e `price`; `quota` é `{limit, remaining, reset_at?}`, dos cabeçalhos `X-RateLimit-*` da última consulta. `stale` vale também para cache buscado com outro plano. |
 | PUT | `/api/benchmarks/settings` | Salva `{tier}` (`"free"` para `/language/models/free` ou `"pro"` para `/language/models`) e devolve o estado atualizado. |
 | PUT, DELETE | `/api/benchmarks/key` | Salva `{key}` no arquivo `secrets/artificial-analysis.key` (modo `0600`, presa ao host `artificialanalysis.ai`) ou apaga a chave salva (`204`). |
-| POST | `/api/benchmarks/refresh` | Consulta a API v2 do Artificial Analysis (paginada, até 10 páginas de 200 modelos; passar disso marca `truncated`), grava o cache local em SQLite e devolve o estado atualizado. `400` sem chave configurada; `502` se a API falhar, recusar a chave, estourar a cota ou não devolver nenhum modelo aproveitável (o cache anterior fica). |
+| POST | `/api/benchmarks/refresh` | Consulta a API v2 do Artificial Analysis (paginada, até 10 páginas de 200 modelos; passar disso marca `truncated`) num [job](#jobs) `benchmarks.refresh` (`202`) e grava o cache local em SQLite; o `result` é `{models}`, e o estado novo vem de `GET /api/benchmarks`. `400` na hora sem chave configurada. O job falha, com o motivo em `error`, se a API falhar, recusar a chave, estourar a cota ou não devolver nenhum modelo aproveitável (o cache anterior fica). |
 | DELETE | `/api/benchmarks/cache` | Apaga o cache local de benchmarks (`204`). |
+
+## Jobs
+
+Operações longas pedidas pelo usuário rodam em segundo plano ([decisão 0017](../contribuir/decisoes/0017-operacoes-longas-como-jobs-e-tela-de-atividade.md)):
+a rota que as inicia responde `202` com o job, e o andamento chega por `job_changed` no
+[WebSocket](websocket.md). Fechar o app não interrompe um job (a não ser com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), que termina com o app); reiniciar o daemon, sim. Os terminados ficam
+na lista por 24 horas, até 50.
+
+| Método | Rota | O que faz |
+| ------ | ---- | --------- |
+| GET | `/api/jobs` | Os jobs em andamento e os terminados recentes, mais novos primeiro. Um token com escopo vê só os jobs do escopo que tem; os de hoje (diário, benchmarks, sessões, uso) são todos só do token mestre. |
+| GET | `/api/jobs/{id}` | Um job. `404` (`job_not_found`) se não existe ou o token não o alcança. |
+| POST | `/api/jobs/{id}/cancel` | Pede o cancelamento: o job para no próximo ponto seguro e termina `cancelled`. `400` se o job não aceita cancelar, `409` se já terminou. Só o token mestre. |
+
+Um job é `{id, kind, target, subject?, status, started_at, finished_at?, progress?, cost_usd?, error?,
+result?, cancellable, cancel_requested}`:
+
+- `kind`: `journal.summary`, `journal.overview`, `benchmarks.refresh`, `sessions.scan` ou
+  `usage.recalculate`. `target` é o alvo em texto (vazio quando a operação é única); pedir de novo o
+  mesmo `kind` e `target` com um job rodando devolve esse job.
+- `status`: `running`, `done`, `failed` (motivo em `error`) ou `cancelled`.
+- `progress`: `{step, total, label?}`, quando a operação sabe quantos passos tem. `cost_usd` é o custo até
+  agora.
+- `result`: o que a operação produziu, ou uma referência a isso (a entrada do diário, por exemplo).
 
 ## WebSocket e MCP
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `journal_changed` e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `journal_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
 | GET | `/api/live/narration` | WebSocket do narrador do mural. Só o token mestre. Ver [Narração ao vivo](websocket.md#narração-ao-vivo). |
 | GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt, context_minutes?, context_tokens?, credential?, effort?}` (`effort` vai em `reasoning_effort`; sem ele, o llama-swap responde sem raciocinar); `base_url` é `http://` em loopback ou `https://`, e `credential` é `{from: "stored"}` (a chave salva), `{from: "env", var}` ou `{from: "command", command}`, nunca o valor. A resposta traz `key: {host} | null`, a chave salva sem o valor. Só o token mestre. |
 | PUT, DELETE | `/api/live/narration/key` | Salva `{key, base_url}` (a chave da API do narrador, presa ao host de `base_url`) ou apaga a chave salva. Responde só `{host}`. Só o token mestre. |

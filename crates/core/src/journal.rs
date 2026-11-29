@@ -839,6 +839,19 @@ pub struct OverviewData {
     pub summarized: Vec<JournalTarget>,
     /// As origens sem resumo que entraram pela evidência encurtada.
     pub from_evidence: Vec<JournalTarget>,
+    /// As origens cujo resumo falhou ao rodar o panorama (`missing: summarize`): entram pela evidência
+    /// encurtada, e o panorama segue.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<OverviewFailure>,
+}
+
+/// Uma origem que o panorama tentou resumir e não conseguiu.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct OverviewFailure {
+    pub target: JournalTarget,
+    pub title: String,
+    pub error: String,
 }
 
 #[cfg(test)]

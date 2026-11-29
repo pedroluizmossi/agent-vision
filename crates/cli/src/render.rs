@@ -1618,6 +1618,7 @@ mod cli_tests {
             cwd: cwd.into(),
             tasks,
             failed,
+            cancelled: 0,
             cost_usd: cost,
             duration_s: secs,
             tokens_in: 0,

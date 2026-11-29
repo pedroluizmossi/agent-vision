@@ -34,7 +34,7 @@ pub const ALL: &[(&str, &str)] = &[
     ("projects:write", "Cadastrar, mudar, pausar e remover projetos"),
     ("presets:read", "Ler presets e modelos de tarefa"),
     ("presets:write", "Criar, mudar, duplicar e apagar presets e modelos de tarefa"),
-    ("events:read", "Seguir o feed de mudanças (/api/changes) e o WebSocket do barramento"),
+    ("events:read", "Seguir o feed de mudanças (/api/changes), o WebSocket do barramento e ver os jobs dos escopos que o token tem"),
     ("work_items:read", "Ler as fontes, a lista e o detalhe dos work items de um projeto"),
     ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa e mudar o estado de um item"),
     ("stats:read", "Ler uso, estatísticas, limites das contas e as sessões locais das CLIs"),
@@ -111,6 +111,9 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // events:read
     ("GET", "/api/changes", "events:read"),
     ("GET", "/api/ws", "events:read"),
+    // Filtradas pelo escopo de cada job (`routes::jobs::visible`); cancelar é só do mestre.
+    ("GET", "/api/jobs", "events:read"),
+    ("GET", "/api/jobs/{id}", "events:read"),
     // work_items:read
     ("GET", "/api/projects/{id}/integrations", "work_items:read"),
     ("GET", "/api/projects/{id}/work-items", "work_items:read"),

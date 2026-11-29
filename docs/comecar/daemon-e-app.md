@@ -98,6 +98,12 @@ fechar a janela, o app pede confirmação se houver tarefas rodando ou serviços
 embutido (ou rascunhos que só estão na memória). Para que os agents sobrevivam ao app, rode `av daemon` separadamente antes de
 abri-lo.
 
+O app também avisa antes da hora de fechar: com o daemon embutido, o rodapé do
+[Delegar](../guias/app/delegar.md#avisos-antes-de-enviar) lembra que as tarefas param com o app, e a aba
+**Sistema** das configurações mostra o **Ciclo de vida** do daemon (subido pelo app ou separado). O app
+sabe disso pelo shell (comando `daemon_embedded` do Tauri); no navegador não há aviso, porque a UI sempre
+fala com um daemon de fora.
+
 Ao sair, o app desliga o daemon embutido pelo caminho normal: os [serviços](../guias/servicos.md) param
 pelo grupo de processos (`SIGTERM`, e `SIGKILL` depois de `AV_SERVICE_STOP_SECS`) e as CLIs das tarefas
 também (`SIGTERM`, e `SIGKILL` depois de 5 s), para não ficarem processos órfãos. O app espera no máximo

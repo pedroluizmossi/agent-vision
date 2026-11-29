@@ -7,7 +7,7 @@ const row = (extra: Partial<UsageRow>): UsageRow => ({ ...usageRowDefaults,
   day: "2026-11-24", agent: "claude_code", model: "opus", cwd: "/p", tasks: 1, failed: 0, cost_usd: 0, duration_s: 0, ...extra,
 });
 
-test("soma por agent: taxa de sucesso, custo médio e duração média", () => {
+test("soma por agent: taxa sem falha, custo médio e duração média", () => {
   const { agents } = agentStats([
     row({ tasks: 3, failed: 1, cost_usd: 3, duration_s: 300 }),
     row({ day: "2026-11-23", model: "sonnet", tasks: 1, failed: 0, cost_usd: 1, duration_s: 100 }),
@@ -15,8 +15,8 @@ test("soma por agent: taxa de sucesso, custo médio e duração média", () => {
   ]);
   expect(agents.map((a) => a.agent)).toEqual(["claude_code", "codex"]);
   const [claude, codex] = agents;
-  expect(claude).toMatchObject({ tasks: 4, failed: 1, successRate: 0.75, costUsd: 4, avgCostUsd: 1, avgDurationS: 100 });
-  expect(codex).toMatchObject({ tasks: 2, failed: 2, successRate: 0, avgCostUsd: 0, avgDurationS: 30 });
+  expect(claude).toMatchObject({ tasks: 4, failed: 1, cancelled: 0, noFailureRate: 0.75, costUsd: 4, avgCostUsd: 1, avgDurationS: 100 });
+  expect(codex).toMatchObject({ tasks: 2, failed: 2, noFailureRate: 0, avgCostUsd: 0, avgDurationS: 30 });
 });
 
 test("por modelo separa o padrão da CLI, junta os dias e fica com os mais usados", () => {
@@ -40,4 +40,18 @@ test("por modelo separa o padrão da CLI, junta os dias e fica com os mais usado
 test("sem uso não há linhas, e linhas sem tarefas não contam", () => {
   expect(agentStats([])).toEqual({ agents: [], models: [] });
   expect(agentStats([row({ tasks: 0 })]).agents).toEqual([]);
+});
+
+test("canceladas entram no total, mas ficam fora da taxa sem falha", () => {
+  const [claude] = agentStats([
+    row({ tasks: 5, failed: 1, cancelled: 1 }),
+    row({ day: "2026-11-23", tasks: 1, cancelled: 1 }),
+  ]).agents;
+  // 6 tarefas, 2 canceladas: das 4 que contam, 1 falhou.
+  expect(claude).toMatchObject({ tasks: 6, failed: 1, cancelled: 2, noFailureRate: 0.75 });
+});
+
+test("só com canceladas não há taxa para medir", () => {
+  const [claude] = agentStats([row({ tasks: 2, cancelled: 2 })]).agents;
+  expect(claude).toMatchObject({ tasks: 2, cancelled: 2, noFailureRate: null });
 });

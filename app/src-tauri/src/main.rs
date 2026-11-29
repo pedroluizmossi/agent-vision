@@ -43,6 +43,14 @@ fn daemon_token(token: tauri::State<'_, DaemonToken>) -> String {
     token.0.clone()
 }
 
+/// A UI pergunta se o daemon é o que o app subiu (embutido no Unix, no WSL no Windows): as tarefas
+/// dele param quando o app fecha, e a UI avisa antes da hora de fechar. O `setup` decide isso antes de
+/// a janela carregar, então a resposta não muda durante a vida do app.
+#[tauri::command]
+fn daemon_embedded() -> bool {
+    EMBEDDED.load(Ordering::Relaxed)
+}
+
 /// Ao sair do app, desliga o daemon que ele subiu pelo caminho normal do `serve`, que para os serviços
 /// pelo grupo de processos (`SIGTERM`, `SIGKILL` depois do prazo). Sem isso, os processos dos
 /// serviços ficariam órfãos. Espera no máximo o prazo de parada mais uma folga: um cliente que
@@ -178,7 +186,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![links::open_url, close_ack, confirm_close, daemon_token])
+        .invoke_handler(tauri::generate_handler![links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded])
         .on_window_event(|window, event| {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;

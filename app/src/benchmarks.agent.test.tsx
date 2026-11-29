@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import i18n from "@/lib/i18n";
 import { api, type BenchmarkSnapshot } from "@/api";
+import { finishedJob } from "@/test/fixtures";
 import { ModelFields } from "@/components/ModelFields";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { UsageHistoryActions } from "@/components/UsageHistoryActions";
@@ -81,7 +82,7 @@ test("o painel do Artificial Analysis salva a chave, atualiza o cache e mostra a
   });
   const refresh = vi.spyOn(api, "refreshBenchmarks").mockImplementation(async () => {
     state = CACHED_SNAPSHOT;
-    return state;
+    return finishedJob("benchmarks.refresh", { models: CACHED_SNAPSHOT.cache?.models.length ?? 0 });
   });
 
   renderWithProviders(<BenchmarksPanel />);
@@ -201,11 +202,11 @@ test("recalcular histórico pede confirmação antes de chamar o daemon e mostra
       accepted_without_usage: 0, accepted_unpriced_observations: 0,
     },
   });
-  const recalc = vi.spyOn(api, "recalculateUsageHistory").mockResolvedValue({
+  const recalc = vi.spyOn(api, "recalculateUsageHistory").mockResolvedValue(finishedJob("usage.recalculate", {
     updated: 12,
     reclassified: 10,
     repriced: 2,
-  });
+  }));
 
   renderWithProviders(<UsageHistoryActions source="all" days={30} />);
 

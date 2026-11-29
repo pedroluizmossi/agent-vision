@@ -29,6 +29,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Novo chat | - | Exibição | - | sim | `view.newChat` |
 | Mostrar ou ocultar a janela Serviços | `Alt+4` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleServices` |
 | Mostrar ou ocultar a janela Work items | `Alt+5` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleWorkItems` |
+| Mostrar ou ocultar a janela Atividade | `Alt+6` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleActivity` |
 | Esconder ou restaurar todas as janelas de ferramentas | `Ctrl+Shift+F12` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `window.hideAll` |
 | Esconder a janela de ferramentas em foco | `Shift+Esc` | Janelas de ferramentas | campo de texto, editor, terminal | não | `window.hideActive` |
 | Restaurar o layout padrão das janelas | - | Janelas de ferramentas | - | sim | `window.reset` |

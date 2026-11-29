@@ -143,8 +143,8 @@ export function UsageView() {
             options={USAGE_SOURCES.map((s) => [s, t(`usage.source.${s}`)])}
             onChange={(v) => set({ source: v as UsageSource })} />
           {(prefs.source === "sessions" || prefs.source === "all") && (
-            <Button onClick={() => scan.mutate()} disabled={scan.isPending}>
-              <RefreshCwIcon aria-hidden className={cx(scan.isPending && "animate-spin")} /> {t("usage.scanSessions")}
+            <Button onClick={() => scan.start.mutate(undefined)} disabled={scan.running}>
+              <RefreshCwIcon aria-hidden className={cx(scan.running && "animate-spin")} /> {t("usage.scanSessions")}
             </Button>
           )}
           <Segmented label={t("usage.period")} value={String(prefs.period)}
@@ -157,7 +157,7 @@ export function UsageView() {
       </header>
 
       {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
-      {scan.isError && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}
+      {scan.failed && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}
 
       {totals.unpricedTokens > 0 && (
         <p role="status" className="border-line bg-muted flex items-start gap-2 rounded-md border px-3 py-2 text-sm">

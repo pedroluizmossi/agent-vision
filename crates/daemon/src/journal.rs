@@ -1,7 +1,9 @@
 //! Diário (decisão 0014): o modelo de resumo e as rotas do diário.
 //!
 //! - **Nada roda sozinho.** Resumo e panorama só rodam por pedido (`POST /api/journal/summaries` e
-//!   `/overviews`); o app mostra antes a estimativa (`.../estimate`). As falas são gravadas pelo narrador
+//!   `/overviews`); o app mostra antes a estimativa (`.../estimate`). O pedido é conferido na hora
+//!   (`plan_summary`, `plan_overview`) e roda num job (decisão 0017), que informa o andamento por chamada
+//!   ao modelo e para entre as chamadas se o usuário cancelar. As falas são gravadas pelo narrador
 //!   (`live_narration.rs`) e apagadas depois de `AV_JOURNAL_SPEECH_DAYS`.
 //! - **Fonte:** o resumo lê a evidência compacta do core ([`av_core::journal`]), já sem os segredos que o
 //!   filtro reconhece; nunca o log bruto. Evidência maior que o orçamento vira trechos (`chunk`), cada um
@@ -27,8 +29,9 @@ use std::time::Duration;
 
 use av_core::journal::{
     self, Evidence, EvidenceItem, JournalEntry, JournalFilter, JournalLevel, JournalTarget, OverviewData,
-    OverviewFormat, Summary,
+    OverviewFailure, OverviewFormat, Summary,
 };
+use av_core::jobs::{JobHandle, JobSpec};
 use av_core::model::{AgentKind, Project};
 use av_core::{EventKind, Manager, ManagerError};
 use axum::Json;
@@ -49,6 +52,9 @@ use crate::live_narration::{
 };
 
 const SETTINGS_KEY: &str = "journal_summary";
+/// `kind` dos jobs do diário (decisão 0017).
+const SUMMARY_JOB: &str = "journal.summary";
+const OVERVIEW_JOB: &str = "journal.overview";
 const KEY_FILE: &str = "summary.key";
 const ANTHROPIC_URL: &str = "https://api.anthropic.com/v1";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
@@ -63,13 +69,13 @@ const MAX_OVERVIEW_SUMMARIES: usize = 30;
 const MAX_RESPONSE_BYTES: usize = 4 << 20;
 
 fn default_max_tokens() -> u32 {
-    4000
+    12_000
 }
 fn default_timeout() -> u64 {
-    300
+    900
 }
 fn default_budget() -> u32 {
-    24_000
+    72_000
 }
 
 /// Configuração do modelo de resumo (tabela `settings`, chave `journal_summary`).
@@ -226,6 +232,27 @@ impl SummarySettings {
 struct Reply {
     text: String,
     spend: Spend,
+    /// A resposta parou no teto de tokens (`finish_reason: length`, `stop_reason: max_tokens`).
+    truncated: bool,
+    /// Tokens de raciocínio, quando a API informa: entram no mesmo teto da resposta.
+    reasoning_tokens: Option<u64>,
+}
+
+impl Reply {
+    /// O texto, ou o motivo de não haver um aproveitável. Resposta cortada no teto é erro: um JSON pela
+    /// metade não serve, e o raciocínio de um modelo que pensa conta no mesmo teto e pode esgotá-lo antes de
+    /// o texto começar (o `content` volta vazio).
+    fn output(&self, max_tokens: u32) -> anyhow::Result<&str> {
+        if self.truncated {
+            let reasoning = self.reasoning_tokens.filter(|n| *n > 0).map(|n| format!(", {n} deles de raciocínio")).unwrap_or_default();
+            anyhow::bail!(
+                "a resposta parou no limite de {max_tokens} tokens{reasoning} antes de terminar. Aumente o \
+                 Limite da resposta do modelo de resumo, baixe o Esforço ou diminua a Evidência por chamada"
+            );
+        }
+        anyhow::ensure!(!self.text.trim().is_empty(), "o modelo devolveu uma resposta vazia");
+        Ok(&self.text)
+    }
 }
 
 /// O que uma ou mais chamadas gastaram: custo e tokens, quando a API ou a CLI informam.
@@ -433,11 +460,19 @@ impl Summarizer {
                 self.forget(credential.as_ref(), response.status());
                 anyhow::ensure!(response.status().is_success(), "a API do resumo respondeu {}", response.status());
                 let value = read_json(response).await?;
-                let text = value["choices"][0]["message"]["content"].as_str().ok_or_else(|| anyhow::anyhow!("resposta da API sem texto"))?.to_owned();
+                let choice = &value["choices"][0];
+                anyhow::ensure!(choice.is_object(), "resposta da API sem texto");
+                // Modelo que pensa e esgota o teto no raciocínio devolve `content` nulo ou vazio.
+                let text = choice["message"]["content"].as_str().unwrap_or_default().to_owned();
                 let input = value["usage"]["prompt_tokens"].as_u64();
                 let output = value["usage"]["completion_tokens"].as_u64();
                 let price = manager.model_price(AgentKind::Codex, model).await;
-                Ok(Reply { text, spend: Spend::priced(price, input, output) })
+                Ok(Reply {
+                    text,
+                    spend: Spend::priced(price, input, output),
+                    truncated: choice["finish_reason"] == "length",
+                    reasoning_tokens: value["usage"]["completion_tokens_details"]["reasoning_tokens"].as_u64(),
+                })
             }
             SummaryProvider::Anthropic { model, credential } => {
                 let url = Url::parse(ANTHROPIC_URL)?;
@@ -464,11 +499,10 @@ impl Summarizer {
                 let text: String = value["content"].as_array().into_iter().flatten()
                     .filter_map(|block| block["text"].as_str())
                     .collect();
-                anyhow::ensure!(!text.trim().is_empty(), "resposta da API sem texto");
                 let input = value["usage"]["input_tokens"].as_u64();
                 let output = value["usage"]["output_tokens"].as_u64();
                 let price = manager.model_price(AgentKind::ClaudeCode, model).await;
-                Ok(Reply { text, spend: Spend::priced(price, input, output) })
+                Ok(Reply { text, spend: Spend::priced(price, input, output), truncated: value["stop_reason"] == "max_tokens", reasoning_tokens: None })
             }
             SummaryProvider::Cli { agent, model } => self.run_cli(manager, *agent, model.as_deref(), settings.effort.as_deref(), system, user, timeout).await,
         }
@@ -549,7 +583,7 @@ impl Summarizer {
                 Spend::priced(price, tokens.map(|t| t.input), tokens.map(|t| t.output))
             }
         };
-        Ok(Reply { text, spend })
+        Ok(Reply { text, spend, truncated: false, reasoning_tokens: None })
     }
 }
 
@@ -688,18 +722,37 @@ fn summary_from(reply: &str, known: &BTreeSet<u64>) -> anyhow::Result<Summary> {
     Ok(Summary::parse(reply)?.sanitize(known))
 }
 
-async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTarget, update: bool, language: Language) -> Result<JournalEntry, ManagerError> {
-    let _running = s.summarizer.claim(target.key())?;
+/// O que o resumo precisa, conferido antes de abrir o job (decisão 0017): os erros comuns (nada a
+/// resumir, provedor recusado pelo projeto) voltam na resposta da rota.
+struct SummaryPlan {
+    target: JournalTarget,
+    previous: Option<JournalEntry>,
+    since: Option<u64>,
+    evidence: Evidence,
+    project: Option<Project>,
+    language: Language,
+}
+
+async fn plan_summary(s: &AppState, settings: &SummarySettings, target: &JournalTarget, update: bool, language: Language) -> Result<SummaryPlan, ManagerError> {
     let previous = if update { latest(&s.manager, target).await? } else { None };
     let since = previous.as_ref().and_then(|p| p.until);
     let (evidence, project) = evidence_of(s, target, since.unwrap_or(0)).await?;
-    let info = settings.info();
-    if let Some(reason) = refuse_external(project.as_ref(), &info) {
+    if let Some(reason) = refuse_external(project.as_ref(), &settings.info()) {
         return Err(ManagerError::Invalid(reason));
     }
     if evidence.is_empty() {
         return Err(invalid(if since.is_some() { "Nada novo desde o último resumo." } else { "Não há o que resumir ainda." }));
     }
+    Ok(SummaryPlan { target: target.clone(), previous, since, evidence, project, language })
+}
+
+/// Roda o resumo planejado. Com `job`, informa o andamento por chamada ao modelo e para entre as
+/// chamadas se o usuário cancelar (os trechos prontos ficam gravados).
+async fn summarize(s: &AppState, settings: &SummarySettings, plan: SummaryPlan, job: Option<&JobHandle>) -> Result<JournalEntry, ManagerError> {
+    let SummaryPlan { target, previous, since, evidence, project, language } = plan;
+    let target = &target;
+    let _running = s.summarizer.claim(target.key())?;
+    let info = settings.info();
     let system = format!("{SUMMARY_RULES}\n{}", language.instruction());
     let schema = Some(journal::summary_schema());
     let mut known = evidence.positions();
@@ -710,7 +763,24 @@ async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTar
     let previous_text = previous_summary.as_ref().map(|p| serde_json::to_string(p).unwrap_or_default());
     let chunks = evidence.chunks(settings.budget_chars());
     let mut spend = Spend::default();
-    let call_err = |e: anyhow::Error| ManagerError::Invalid(format!("O modelo de resumo falhou: {e}"));
+    let call_err = |e: anyhow::Error| ManagerError::Invalid(format!("O modelo de resumo falhou: {e:#}"));
+    // Uma chamada por trecho, mais a que junta os trechos quando há mais de um.
+    let calls = if chunks.len() == 1 { 1 } else { chunks.len() as u32 + 1 };
+    let step = |done: u32, spend: &Spend| -> Result<(), ManagerError> {
+        if let Some(job) = job {
+            job.cost(spend.cost_usd);
+            job.progress(done, calls, None);
+            job.check_cancelled()?;
+        }
+        Ok(())
+    };
+    // O custo de uma chamada sai no job mesmo quando a resposta não serve: ela foi cobrada.
+    let charge = |spend: &Spend| {
+        if let Some(job) = job {
+            job.cost(spend.cost_usd);
+        }
+    };
+    step(0, &spend)?;
 
     let summary = if chunks.len() == 1 {
         let mut user = String::new();
@@ -724,15 +794,20 @@ async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTar
         user.push_str(&journal::render(&chunks[0]));
         let reply = s.summarizer.complete(&s.manager, settings, &system, &user, schema.clone()).await.map_err(call_err)?;
         spend.add(reply.spend);
-        summary_from(&reply.text, &known).map_err(call_err)?
+        charge(&spend);
+        let text = reply.output(settings.max_tokens).map_err(call_err)?;
+        step(1, &spend)?;
+        summary_from(text, &known).map_err(call_err)?
     } else {
         let mut partials = Vec::new();
         for (index, chunk) in chunks.iter().enumerate() {
             let user = format!("Trecho {} de {} da evidência:\n{}", index + 1, chunks.len(), journal::render(chunk));
             let reply = s.summarizer.complete(&s.manager, settings, &system, &user, schema.clone()).await.map_err(call_err)?;
             spend.add(reply.spend);
+            charge(&spend);
+            let text = reply.output(settings.max_tokens).map_err(|e| call_err(e.context(format!("trecho {} de {}", index + 1, chunks.len()))))?;
             let chunk_positions: BTreeSet<u64> = chunk.iter().map(|item| item.at).collect();
-            let partial = summary_from(&reply.text, &chunk_positions).map_err(call_err)?;
+            let partial = summary_from(text, &chunk_positions).map_err(call_err)?;
             let mut entry = JournalEntry::new(JournalLevel::Chunk, target.clone(), partial.plain_text());
             entry.data = serde_json::to_value(&partial).ok();
             entry.until = chunk.iter().map(|item| item.at).max();
@@ -743,6 +818,7 @@ async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTar
             let manager = s.manager.clone();
             crate::routes::blocking(&manager, move |m| m.add_journal(entry)).await?;
             partials.push(partial);
+            step(index as u32 + 1, &spend)?;
         }
         let mut user = String::new();
         if let Some(prev) = &previous_text {
@@ -756,7 +832,10 @@ async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTar
         user.push_str("\nJunte tudo num resumo só, sem repetir itens, mantendo as fontes de cada item.");
         let reply = s.summarizer.complete(&s.manager, settings, &system, &user, schema).await.map_err(call_err)?;
         spend.add(reply.spend);
-        summary_from(&reply.text, &known).map_err(call_err)?
+        charge(&spend);
+        let text = reply.output(settings.max_tokens).map_err(|e| call_err(e.context("juntando os trechos")))?;
+        step(calls, &spend)?;
+        summary_from(text, &known).map_err(call_err)?
     };
     if summary.is_empty() {
         return Err(invalid("O modelo de resumo devolveu um resumo vazio."));
@@ -934,29 +1013,74 @@ async fn estimate_overview(s: &AppState, settings: &SummarySettings, request: &O
     })
 }
 
-async fn overview(s: &AppState, settings: &SummarySettings, request: OverviewRequest) -> Result<JournalEntry, ManagerError> {
+/// O panorama conferido antes de abrir o job: o projeto, o período e as origens.
+struct OverviewPlan {
+    project: Project,
+    target: JournalTarget,
+    sources: Vec<OverviewSource>,
+    request: OverviewRequest,
+}
+
+async fn plan_overview(s: &AppState, settings: &SummarySettings, request: OverviewRequest) -> Result<OverviewPlan, ManagerError> {
     let project = overview_project(s, &request).await?;
-    let info = settings.info();
-    if let Some(reason) = refuse_external(Some(&project), &info) {
+    if let Some(reason) = refuse_external(Some(&project), &settings.info()) {
         return Err(ManagerError::Invalid(reason));
     }
     let target = JournalTarget::Project { project_id: project.id, from: request.from, to: request.to };
-    let _running = s.summarizer.claim(target.key())?;
-    let mut sources = overview_sources(s, &project, request.from, request.to).await?;
+    let sources = overview_sources(s, &project, request.from, request.to).await?;
     if sources.is_empty() {
         return Err(invalid("Nenhuma tarefa nem sessão no período."));
     }
-    if request.missing == Missing::Summarize {
-        for source in sources.iter_mut().filter(|source| source.summary.is_none()).take(MAX_OVERVIEW_SUMMARIES) {
-            match summarize(s, settings, &source.target, false, request.language).await {
-                // O resumo é uma entrada própria, com o custo dele: o panorama não soma de novo.
-                Ok(entry) => source.summary = Some(entry),
-                // Origem sem nada para resumir fica de fora; erro do modelo para tudo.
-                Err(ManagerError::Invalid(message)) if message.starts_with("Não há o que resumir") => {}
-                Err(error) => return Err(error),
+    Ok(OverviewPlan { project, target, sources, request })
+}
+
+/// Roda o panorama planejado. O andamento conta os resumos que faltam (`missing: summarize`) e a chamada
+/// final; cancelar para entre um resumo e outro.
+async fn overview(s: &AppState, settings: &SummarySettings, plan: OverviewPlan, job: Option<&JobHandle>) -> Result<JournalEntry, ManagerError> {
+    let OverviewPlan { project, target, mut sources, request } = plan;
+    let info = settings.info();
+    let _running = s.summarizer.claim(target.key())?;
+    let pending: Vec<usize> = if request.missing == Missing::Summarize {
+        sources.iter().enumerate().filter(|(_, source)| source.summary.is_none()).map(|(i, _)| i).take(MAX_OVERVIEW_SUMMARIES).collect()
+    } else {
+        Vec::new()
+    };
+    let total = pending.len() as u32 + 1;
+    let mut cost: Option<f64> = None;
+    let mut failed: Vec<OverviewFailure> = Vec::new();
+    let step = |done: u32, label: Option<String>, cost: Option<f64>| -> Result<(), ManagerError> {
+        if let Some(job) = job {
+            job.cost(cost);
+            job.progress(done, total, label);
+            job.check_cancelled()?;
+        }
+        Ok(())
+    };
+    for (done, &index) in pending.iter().enumerate() {
+        let source = &mut sources[index];
+        step(done as u32, Some(source.title.clone()), cost)?;
+        let planned = match plan_summary(s, settings, &source.target, false, request.language).await {
+            Ok(planned) => planned,
+            // Origem sem nada para resumir fica de fora.
+            Err(ManagerError::Invalid(message)) if message.starts_with("Não há o que resumir") => continue,
+            Err(error) => return Err(error),
+        };
+        // O resumo é uma entrada própria, com o custo dele: o panorama não soma de novo. Se o modelo falha
+        // (ou outro resumo da mesma origem está rodando), a origem entra pela evidência encurtada e o
+        // panorama segue; o resto (banco, cancelamento) para tudo.
+        match summarize(s, settings, planned, None).await {
+            Ok(entry) => {
+                add(&mut cost, entry.cost_usd);
+                source.summary = Some(entry);
             }
+            Err(ManagerError::Invalid(error) | ManagerError::Conflict(error)) => {
+                tracing::warn!("panorama: o resumo de {} falhou: {error}", source.target.key());
+                failed.push(OverviewFailure { target: source.target.clone(), title: source.title.clone(), error });
+            }
+            Err(error) => return Err(error),
         }
     }
+    step(pending.len() as u32, None, cost)?;
     let budget = settings.budget_chars();
     let without: Vec<usize> = sources.iter().enumerate().filter(|(_, src)| src.summary.is_none()).map(|(i, _)| i).collect();
     let per_source = budget / sources.len().max(1);
@@ -997,13 +1121,18 @@ async fn overview(s: &AppState, settings: &SummarySettings, request: OverviewReq
     );
     let reply = s.summarizer.complete(&s.manager, settings, &system, &user, None).await
         .map_err(|e| ManagerError::Invalid(format!("O modelo de resumo falhou: {e}")))?;
-    let text = journal::clip(reply.text.trim(), 40_000);
+    if let Some(job) = job {
+        add(&mut cost, reply.spend.cost_usd);
+        job.cost(cost);
+        job.progress(total, total, None);
+    }
+    let text = journal::clip(reply.output(settings.max_tokens).map_err(|e| ManagerError::Invalid(format!("O modelo de resumo falhou: {e}")))?.trim(), 40_000);
     let version = {
         let target = target.clone();
         crate::routes::blocking(&s.manager, move |m| m.next_journal_version(&target, JournalLevel::Overview)).await?
     };
     let mut entry = JournalEntry::new(JournalLevel::Overview, target, text);
-    entry.data = serde_json::to_value(OverviewData { format: request.format, summarized, from_evidence }).ok();
+    entry.data = serde_json::to_value(OverviewData { format: request.format, summarized, from_evidence, failed }).ok();
     entry.version = version;
     entry.project = Some(project.path);
     entry.model = info.model;
@@ -1200,12 +1329,46 @@ async fn summary_estimate(State(s): State<AppState>, Json(request): Json<Summary
     crate::routes::respond(estimate_summary(&s, &settings, &request.target, request.update).await)
 }
 
+/// Confere o pedido e abre o job do resumo (`journal.summary`, por origem); o mesmo pedido com um resumo
+/// da origem já rodando devolve o job em andamento.
 async fn create_summary(State(s): State<AppState>, Json(request): Json<SummaryRequest>) -> Response {
     let settings = match s.summarizer.settings(&s.manager).await.and_then(SummarySettings::validate) {
         Ok(settings) => settings,
         Err(e) => return crate::routes::manager_error(e),
     };
-    crate::routes::respond(summarize(&s, &settings, &request.target, request.update, request.language).await)
+    let key = request.target.key();
+    if let Some(job) = s.manager.jobs().into_iter().find(|j| !j.status.is_finished() && j.kind == SUMMARY_JOB && j.target == key) {
+        return crate::routes::jobs::accepted(job);
+    }
+    let plan = match plan_summary(&s, &settings, &request.target, request.update, request.language).await {
+        Ok(plan) => plan,
+        Err(e) => return crate::routes::manager_error(e),
+    };
+    let mut spec = JobSpec::new(SUMMARY_JOB, key).cancellable();
+    if let Some(subject) = subject_of(&s, &request.target).await {
+        spec = spec.subject(subject);
+    }
+    let state = s.clone();
+    crate::routes::jobs::accepted(s.manager.start_job(spec, move |job| async move {
+        let entry = summarize(&state, &settings, plan, Some(&job)).await?;
+        Ok(Some(json!({ "entry_id": entry.id, "target": entry.target })))
+    }))
+}
+
+/// Nome legível da origem para a lista de jobs: a primeira linha do pedido da tarefa, o título da
+/// sessão ou o nome do projeto.
+async fn subject_of(s: &AppState, target: &JournalTarget) -> Option<String> {
+    match target {
+        JournalTarget::Task { task_id } => {
+            let task = s.manager.get_task(*task_id).ok()?;
+            let title = task.title.clone().filter(|t| !t.trim().is_empty());
+            Some(journal::clip(title.as_deref().unwrap_or_else(|| task.spec.prompt.lines().next().unwrap_or_default()), 120))
+        }
+        JournalTarget::Session { session_id, .. } => Some(session_id.clone()),
+        JournalTarget::Project { project_id, .. } => {
+            s.manager.projects().ok()?.into_iter().find(|p| p.id == *project_id).map(|p| p.name)
+        }
+    }
 }
 
 async fn overview_estimate(State(s): State<AppState>, Json(request): Json<OverviewRequest>) -> Response {
@@ -1216,12 +1379,22 @@ async fn overview_estimate(State(s): State<AppState>, Json(request): Json<Overvi
     crate::routes::respond(estimate_overview(&s, &settings, &request).await)
 }
 
+/// Confere o pedido e abre o job do panorama (`journal.overview`, um por projeto de cada vez).
 async fn create_overview(State(s): State<AppState>, Json(request): Json<OverviewRequest>) -> Response {
     let settings = match s.summarizer.settings(&s.manager).await.and_then(SummarySettings::validate) {
         Ok(settings) => settings,
         Err(e) => return crate::routes::manager_error(e),
     };
-    crate::routes::respond(overview(&s, &settings, request).await)
+    let plan = match plan_overview(&s, &settings, request).await {
+        Ok(plan) => plan,
+        Err(e) => return crate::routes::manager_error(e),
+    };
+    let spec = JobSpec::new(OVERVIEW_JOB, plan.target.key()).cancellable().subject(plan.project.name.clone());
+    let state = s.clone();
+    crate::routes::jobs::accepted(s.manager.start_job(spec, move |job| async move {
+        let entry = overview(&state, &settings, plan, Some(&job)).await?;
+        Ok(Some(json!({ "entry_id": entry.id, "target": entry.target })))
+    }))
 }
 
 /// Retenção das falas ao subir e depois a cada seis horas. `days = 0` guarda para sempre.
@@ -1268,6 +1441,38 @@ mod tests {
         // Com chave própria do mesmo host, ela vale primeiro.
         summarizer.keys.save(StoredKey { host: "opencode.ai".into(), key: "sk-resumo".into() }).unwrap();
         assert_eq!(summarizer.key(stored, &opencode).await.unwrap().as_deref(), Some("sk-resumo"));
+    }
+
+    #[tokio::test]
+    async fn resposta_cortada_no_teto_ou_vazia_diz_o_motivo_e_ainda_conta_o_custo() {
+        use axum::{Router, routing::post};
+        let replies = std::sync::Arc::new(Mutex::new(vec![
+            json!({ "choices": [{ "message": { "content": "{\"requested\":[]}" }, "finish_reason": "stop" }], "usage": { "prompt_tokens": 10, "completion_tokens": 5 } }),
+            json!({ "choices": [{ "message": { "content": "" }, "finish_reason": "stop" }] }),
+            // Modelo que pensa: o raciocínio esgota o teto e o texto nem começa.
+            json!({ "choices": [{ "message": { "content": null, "reasoning_content": "..." }, "finish_reason": "length" }],
+                    "usage": { "prompt_tokens": 24000, "completion_tokens": 8000, "completion_tokens_details": { "reasoning_tokens": 8000 } } }),
+        ]));
+        let served = replies.clone();
+        let app = Router::new().route("/v1/chat/completions", post(move || {
+            let served = served.clone();
+            async move { Json(served.lock().unwrap().remove(0)) }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let summarizer = Summarizer::new(Duration::from_secs(60), Path::new(""), 30, std::sync::Arc::new(KeyStore::new(Path::new(""), "n.key")));
+        let settings = SummarySettings { max_tokens: 8000, ..openai(&base) };
+
+        let ok = summarizer.complete(&manager, &settings, "s", "u", None).await.unwrap();
+        assert_eq!(ok.output(8000).unwrap(), "{\"requested\":[]}");
+        let empty = summarizer.complete(&manager, &settings, "s", "u", None).await.unwrap();
+        assert_eq!(empty.output(8000).unwrap_err().to_string(), "o modelo devolveu uma resposta vazia");
+        let cut = summarizer.complete(&manager, &settings, "s", "u", None).await.unwrap();
+        let error = cut.output(8000).unwrap_err().to_string();
+        assert!(error.contains("limite de 8000 tokens, 8000 deles de raciocínio"), "{error}");
+        assert_eq!((cut.spend.tokens_in, cut.spend.tokens_out), (Some(24000), Some(8000)));
     }
 
     #[test]

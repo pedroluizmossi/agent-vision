@@ -1,8 +1,8 @@
 //! Benchmarks de modelos via API v2 do Artificial Analysis.
 //!
-//! - **100% opt-in e sob demanda:** o daemon nunca consulta a API em segundo plano. Só faz chamadas
-//!   quando o usuário dispara `POST /api/benchmarks/refresh`, com um `Mutex` para evitar consultas
-//!   paralelas duplicadas.
+//! - **100% opt-in e sob demanda:** o daemon nunca consulta a API sozinho. Só faz chamadas quando o
+//!   usuário dispara `POST /api/benchmarks/refresh`, que confere a chave e abre um job
+//!   (`benchmarks.refresh`, decisão 0017); pedir de novo com a consulta rodando devolve o mesmo job.
 //! - **Credencial (BYOK):** chave salva pelo app em `secrets/artificial-analysis.key` (modo `0600`,
 //!   via [`KeyStore`], presa ao host `artificialanalysis.ai`) ou a variável de ambiente
 //!   `AV_ARTIFICIAL_ANALYSIS_API_KEY`. O valor vai só no cabeçalho `x-api-key` e nunca aparece em
@@ -32,7 +32,6 @@ use chrono::Utc;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::sync::Mutex;
 
 use crate::AppState;
 use crate::live_narration::{KeyStore, MAX_KEY_CHARS, StoredKey};
@@ -77,12 +76,14 @@ pub(crate) struct BenchmarkSnapshot {
 }
 
 /// Estado dos benchmarks no daemon: cliente HTTP, chave salva e trava de atualização.
+/// `kind` do job da consulta.
+const REFRESH_JOB: &str = "benchmarks.refresh";
+
 pub(crate) struct Benchmarks {
     client: Client,
     keys: KeyStore,
     base_url: String,
     ttl_hours: u64,
-    refreshing: Mutex<()>,
 }
 
 impl Benchmarks {
@@ -103,7 +104,6 @@ impl Benchmarks {
             keys: KeyStore::new(db, KEY_FILE),
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             ttl_hours,
-            refreshing: Mutex::new(()),
         }
     }
 
@@ -312,8 +312,9 @@ async fn delete_key(State(s): State<AppState>) -> Response {
     }
 }
 
+/// Confere a chave e abre o job da consulta. O resultado do job é o número de modelos; o app relê
+/// `GET /api/benchmarks` quando ele termina.
 async fn refresh(State(s): State<AppState>) -> Response {
-    let _guard = s.benchmarks.refreshing.lock().await;
     let api_key = match s.benchmarks.resolve_key() {
         Ok(Some((key, _))) => key,
         Ok(None) => {
@@ -324,30 +325,21 @@ async fn refresh(State(s): State<AppState>) -> Response {
         }
         Err(e) => return crate::routes::error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
-
-    let (settings, _) = match load_state(&s.manager).await {
-        Ok(state) => state,
-        Err(e) => return crate::routes::manager_error(e),
-    };
-
-    let catalog = match s.benchmarks.fetch_catalog(settings.tier, &api_key).await {
-        Ok(catalog) => catalog,
-        Err(e) => return crate::routes::error(StatusCode::BAD_GATEWAY, &e.to_string()),
-    };
-
-    let cache = BenchmarkCache {
-        fetched_at: Utc::now(),
-        tier: settings.tier,
-        models: catalog.models,
-        truncated: catalog.truncated,
-        quota: catalog.quota,
-    };
-    let to_save = cache.clone();
-    if let Err(e) = crate::routes::blocking(&s.manager, move |m| m.save_setting(CACHE_KEY, &to_save)).await {
-        return crate::routes::manager_error(e);
-    }
-
-    Json(s.benchmarks.snapshot(settings, Some(cache))).into_response()
+    let state = s.clone();
+    crate::routes::jobs::accepted(s.manager.start_job(av_core::jobs::JobSpec::new(REFRESH_JOB, ""), move |_| async move {
+        let (settings, _) = load_state(&state.manager).await?;
+        let catalog = state.benchmarks.fetch_catalog(settings.tier, &api_key).await.map_err(av_core::ManagerError::Internal)?;
+        let cache = BenchmarkCache {
+            fetched_at: Utc::now(),
+            tier: settings.tier,
+            models: catalog.models,
+            truncated: catalog.truncated,
+            quota: catalog.quota,
+        };
+        let models = cache.models.len();
+        crate::routes::blocking(&state.manager, move |m| m.save_setting(CACHE_KEY, &cache)).await?;
+        Ok(Some(serde_json::json!({ "models": models })))
+    }))
 }
 
 async fn clear_cache(State(s): State<AppState>) -> Response {

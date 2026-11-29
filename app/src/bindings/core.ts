@@ -208,7 +208,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job };
 
 /**
  * Uma candidata comparada com a biblioteca.
@@ -642,6 +642,42 @@ export type IntegrationProvider = string;
 export type IntegrationSettings = { github: GithubSettings, azure_devops: AzureSettings, };
 
 /**
+ * Uma operação em segundo plano.
+ */
+export type Job = { id: string, 
+/**
+ * O que é, com o assunto antes do ponto: `journal.summary`, `benchmarks.refresh`...
+ */
+kind: string, 
+/**
+ * Sobre o que é, em texto (a chave da origem do diário, por exemplo). Vazio quando a operação é única.
+ */
+target: string, 
+/**
+ * Nome legível do alvo (título da tarefa, nome do projeto), quando quem iniciou sabe.
+ */
+subject?: string, status: JobStatus, started_at: string, finished_at?: string, progress?: JobProgress, 
+/**
+ * Custo em dólares até agora.
+ */
+cost_usd?: number, error?: string, 
+/**
+ * Referência ao efeito (id da entrada do diário) ou um resumo pequeno dele.
+ */
+result?: unknown, cancellable: boolean, 
+/**
+ * O usuário pediu para cancelar e o trabalho ainda não chegou a um ponto seguro.
+ */
+cancel_requested: boolean, };
+
+/**
+ * Andamento de um job: o passo atual de um total conhecido e um rótulo curto (dado, não texto de tela).
+ */
+export type JobProgress = { step: number, total: number, label?: string, };
+
+export type JobStatus = "running" | "done" | "failed" | "cancelled";
+
+/**
  * Uma entrada do diário.
  */
 export type JournalEntry = { id: string, level: JournalLevel, target: JournalTarget, 
@@ -895,7 +931,17 @@ summarized: Array<JournalTarget>,
 /**
  * As origens sem resumo que entraram pela evidência encurtada.
  */
-from_evidence: Array<JournalTarget>, };
+from_evidence: Array<JournalTarget>, 
+/**
+ * As origens cujo resumo falhou ao rodar o panorama (`missing: summarize`): entram pela evidência
+ * encurtada, e o panorama segue.
+ */
+failed?: Array<OverviewFailure>, };
+
+/**
+ * Uma origem que o panorama tentou resumir e não conseguiu.
+ */
+export type OverviewFailure = { target: JournalTarget, title: string, error: string, };
 
 /**
  * Formato do panorama de um projeto.
@@ -2015,7 +2061,11 @@ day: string,
 /**
  * `None` numa linha do diário feita por API (sem CLI); aí quem gerou está em `provider`.
  */
-agent: AgentKind | null, model: string | null, cwd: string, tasks: number, failed: number, cost_usd: number, 
+agent: AgentKind | null, model: string | null, cwd: string, tasks: number, failed: number, 
+/**
+ * Tarefas canceladas (já contadas em `tasks`, nunca em `failed`). Sessões locais e diário ficam em 0.
+ */
+cancelled: number, cost_usd: number, 
 /**
  * Soma do tempo de execução das tarefas que já terminaram.
  */

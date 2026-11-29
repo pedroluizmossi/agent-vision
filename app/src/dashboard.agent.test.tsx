@@ -37,7 +37,7 @@ const created: Task = { ...taskDefaults,
 const usage: UsageRow[] = [
   { ...usageRowDefaults, day: "2026-11-24", agent: "claude_code", model: "opus", cwd: "/home/dev/app", tasks: 3, failed: 1, cost_usd: 3, duration_s: 300 },
   { ...usageRowDefaults, day: "2026-11-23", agent: "claude_code", model: null, cwd: "/home/dev/app", tasks: 1, failed: 0, cost_usd: 1, duration_s: 100 },
-  { ...usageRowDefaults, day: "2026-11-23", agent: "codex", model: null, cwd: "/home/dev/lib", tasks: 2, failed: 0, cost_usd: 0.5, duration_s: 90 },
+  { ...usageRowDefaults, day: "2026-11-23", agent: "codex", model: null, cwd: "/home/dev/lib", tasks: 2, failed: 0, cancelled: 1, cost_usd: 0.5, duration_s: 90 },
 ];
 
 class FakeSocket {
@@ -165,6 +165,30 @@ test("mais opções abre o diálogo completo de delegar", async () => {
   expect(await screen.findByRole("dialog", { name: "Delegar tarefa" })).toBeTruthy();
 });
 
+test("mais opções leva o pedido e o projeto do delegar rápido para o diálogo e limpa o campo", async () => {
+  renderApp();
+  const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
+  await waitFor(() => expect(quick.getByRole("combobox", { name: "Projeto" }).textContent).toContain("app"));
+  {
+    const result = await agent.act({
+      steps: [
+        { ref: "Projeto", action: "setValue", args: ["p2"] },
+        { ref: "Pedido rápido", action: "setValue", args: ["corrija o teste"] },
+      ],
+    });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  // A autonomia total do envio rápido não passa para o diálogo.
+  fireEvent.click(quick.getByRole("switch", { name: "Autonomia total nesta tarefa" }));
+  fireEvent.click(quick.getByRole("button", { name: "Mais opções" }));
+
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  expect(dialog.getByDisplayValue("corrija o teste")).toBeTruthy();
+  await waitFor(() => expect(dialog.getByRole("combobox", { name: "Projeto" }).textContent).toContain("lib"));
+  expect(dialog.queryByText("Sem sandbox nem aprovações. Use com cuidado.")).toBeNull();
+  expect((quick.getByRole("textbox", { name: "Pedido rápido" }) as HTMLTextAreaElement).value).toBe("");
+});
+
 test("com o agent padrão ausente, o delegar rápido não envia e aponta para mais opções", async () => {
   vi.spyOn(api, "agents").mockResolvedValue([{ kind: "codex", label: "", binary: "codex", path: null, available: false }]);
   const submit = vi.spyOn(api, "submit");
@@ -180,18 +204,22 @@ test("com o agent padrão ausente, o delegar rápido não envia e aponta para ma
   expect((quick.getByRole("button", { name: "Mais opções" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
-test("desempenho dos agents mostra sucesso, custo e tempo médios por agent e por modelo", async () => {
+test("desempenho dos agents mostra a taxa sem falha (canceladas fora), custo e tempo médios por agent e por modelo", async () => {
   renderApp();
   const perf = within(await screen.findByRole("region", { name: "Desempenho dos agents" }));
   expect(perf.getByText("Últimos 30 dias.")).toBeTruthy();
   const byAgent = within(await perf.findByRole("list", { name: "Por agent" }));
   const claude = within(byAgent.getByRole("listitem", { name: "Claude Code" }));
   expect(claude.getByText("4 tarefas")).toBeTruthy();
+  expect(claude.getByText("Sem falha")).toBeTruthy();
   expect(claude.getByText("75%")).toBeTruthy();
+  expect(claude.queryByText(/fora da taxa/)).toBeNull();
   expect(claude.getByText("US$ 1,00")).toBeTruthy();
   expect(claude.getByText("1 min 40 s")).toBeTruthy();
   const codex = within(byAgent.getByRole("listitem", { name: "Codex" }));
+  // 2 tarefas, 1 cancelada: a taxa vale sobre a outra, que não falhou.
   expect(codex.getByText("100%")).toBeTruthy();
+  expect(codex.getByText("1 cancelada, fora da taxa")).toBeTruthy();
 
   const byModel = within(perf.getByRole("list", { name: "Modelos mais usados" }));
   expect(byModel.getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual([
@@ -213,4 +241,49 @@ test("os blocos novos aparecem no personalizar e podem ser escondidos", async ()
   await screen.findByRole("region", { name: "Delegar rápido" });
   expect(screen.queryByRole("region", { name: "Desempenho dos agents" })).toBeNull();
   expect(JSON.parse(localStorage.getItem("av.layout.home")!).hidden).toEqual(["agentStats"]);
+});
+
+test("precisa de atenção mostra falhas e revisões pendentes com o motivo e a ação de cada uma", async () => {
+  const failed: Task = { ...created,
+    id: "11111111-0000-0000-0000-000000000001",
+    prompt: "migre o banco",
+    cwd: "/home/dev/app",
+    status: "failed",
+    created_at: "2026-11-24T08:00:00Z",
+    finished_at: "2026-11-24T08:10:00Z",
+  };
+  const review: Task = { ...created,
+    id: "22222222-0000-0000-0000-000000000002",
+    prompt: "ajuste o layout",
+    cwd: "/home/dev/lib",
+    status: "completed",
+    isolated: true,
+    session_id: "s1",
+    created_at: "2026-11-24T09:00:00Z",
+    finished_at: "2026-11-24T09:30:00Z",
+    worktree: { repo: "/home/dev/lib", name: "av-2222", path: "/tmp/wt", dir: "/tmp/wt", branch: "av/2222", base: "abc", commit: null, state: "active" },
+  };
+  // Concluída e já mesclada: não precisa de nada.
+  const merged: Task = { ...review, id: "33333333-0000-0000-0000-000000000003", prompt: "já mesclada", worktree: { ...review.worktree!, state: "merged" } };
+  vi.spyOn(api, "tasks").mockResolvedValue([merged, review, failed]);
+  const reviewSpy = vi.spyOn(api, "taskReview").mockResolvedValue({ files: [], omitted: 0 } as never);
+  const retry = vi.spyOn(api, "retry").mockResolvedValue(created);
+  renderApp();
+
+  const attention = within(await screen.findByRole("region", { name: "Precisa de atenção" }));
+  expect(attention.getByText("Tarefas que falharam e ainda não foram reenviadas, e concluídas aguardando revisão.")).toBeTruthy();
+  const rows = await attention.findAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  // A falha vem antes da revisão, mesmo sendo mais antiga.
+  expect(within(rows[0]).getByText("Falhou")).toBeTruthy();
+  expect(within(rows[0]).getByRole("link", { name: "Abrir migre o banco" })).toBeTruthy();
+  expect(within(rows[1]).getByText("Aguardando revisão")).toBeTruthy();
+  expect(attention.queryByText("já mesclada")).toBeNull();
+
+  fireEvent.click(within(rows[0]).getByRole("button", { name: "Reenviar migre o banco" }));
+  await waitFor(() => expect(retry).toHaveBeenCalledWith(failed.id));
+
+  fireEvent.click(within(rows[1]).getByRole("button", { name: "Revisar mudanças de ajuste o layout" }));
+  expect(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" })).toBeTruthy();
+  await waitFor(() => expect(reviewSpy).toHaveBeenCalledWith(review.id));
 });

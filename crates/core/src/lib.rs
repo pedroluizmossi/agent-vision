@@ -17,6 +17,7 @@ pub mod forecast;
 pub mod formats;
 pub mod git;
 pub mod integrations;
+pub mod jobs;
 pub mod journal;
 pub mod manager;
 pub mod model;

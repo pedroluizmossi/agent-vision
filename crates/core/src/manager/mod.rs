@@ -71,6 +71,7 @@ mod api_tokens;
 mod connections;
 mod delegation;
 mod forecast;
+mod jobs;
 mod journal;
 mod limits;
 mod presets;
@@ -128,6 +129,8 @@ pub enum ManagerError {
     ConnectionNotFound(String),
     #[error("skill não encontrada: {0}")]
     SkillNotFound(String),
+    #[error("job não encontrado: {0}")]
+    JobNotFound(Uuid),
     #[error("{0}")]
     Conflict(String),
     #[error(transparent)]
@@ -149,6 +152,7 @@ impl ManagerError {
             ManagerError::ServiceNotFound(_) => "service_not_found",
             ManagerError::ConnectionNotFound(_) => "connection_not_found",
             ManagerError::SkillNotFound(_) => "skill_not_found",
+            ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::Conflict(_) => "conflict",
             ManagerError::Internal(_) => "internal",
         }
@@ -227,6 +231,8 @@ struct Inner {
     limits_dir: OnceLock<PathBuf>,
     /// Uma passada do indexador por vez.
     scan_lock: tokio::sync::Mutex<()>,
+    /// Operações em segundo plano pedidas pelo usuário (decisão 0017).
+    jobs: crate::jobs::Jobs,
     /// Uma decisão por tarefa (ou por árvore) de cada vez: quem confere o estado e depois age segura
     /// a trava da chave entre as duas coisas ([`KeyLocks`]).
     claims: KeyLocks,
@@ -514,6 +520,7 @@ impl Manager {
                 claude_labels: Default::default(),
                 limits_dir: OnceLock::new(),
                 scan_lock: tokio::sync::Mutex::new(()),
+                jobs: crate::jobs::Jobs::default(),
                 claims: KeyLocks::new(),
                 children: Mutex::new(HashMap::new()),
                 stopping: Default::default(),

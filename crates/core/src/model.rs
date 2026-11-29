@@ -1044,6 +1044,9 @@ pub enum BusMessage {
     /// O diário de uma origem ganhou ou perdeu uma entrada (decisão 0014). `target` é a chave da origem
     /// ([`crate::journal::JournalTarget::key`]); o cliente relê o diário dela.
     JournalChanged { target: String, level: crate::journal::JournalLevel },
+    /// Um job começou, andou, recebeu pedido de cancelamento ou terminou (decisão 0017). O daemon só
+    /// repassa a quem tem o escopo do job.
+    JobChanged(crate::jobs::Job),
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.
@@ -1137,6 +1140,9 @@ pub struct UsageRow {
     pub cwd: String,
     pub tasks: u64,
     pub failed: u64,
+    /// Tarefas canceladas (já contadas em `tasks`, nunca em `failed`). Sessões locais e diário ficam em 0.
+    #[serde(default)]
+    pub cancelled: u64,
     pub cost_usd: f64,
     /// Soma do tempo de execução das tarefas que já terminaram.
     pub duration_s: f64,

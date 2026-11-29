@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use av_core::{BusMessage, Manager};
-use axum::extract::State;
+use axum::extract::{Extension, State};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use axum::Router;
@@ -14,14 +14,16 @@ use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/ws", get(ws_upgrade))
 }
 
-async fn ws_upgrade(State(s): State<AppState>, ws: WebSocketUpgrade) -> Response {
-    ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| stream_bus(socket, s.manager))
+async fn ws_upgrade(State(s): State<AppState>, caller: Option<Extension<Caller>>, ws: WebSocketUpgrade) -> Response {
+    let caller = caller.map_or(Caller::Master, |Extension(c)| c);
+    ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| stream_bus(socket, s.manager, caller))
 }
 
 /// Aviso de mensagens perdidas: o cliente relê listas e contagens e, das tarefas ativas, busca
@@ -45,11 +47,13 @@ fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
     (watch.kind == "watch").then(|| watch.tasks.into_iter().collect())
 }
 
-/// Se a mensagem vai para este cliente. Só os `task_event` são filtrados, e só depois do primeiro
+/// Se a mensagem vai para este cliente. Um job só vai a quem tem o escopo dele
+/// ([`super::jobs::visible`]). Dos eventos, só os `task_event` são filtrados, e só depois do primeiro
 /// `watch`: o resto do barramento é pequeno e todo cliente precisa dele. As respostas parciais
 /// (`task_partial`) vão só a quem pediu a tarefa no `watch`: são muitas e só servem a quem mostra a conversa.
-fn wanted(watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -> bool {
+fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -> bool {
     match (watching, msg) {
+        (_, BusMessage::JobChanged(job)) => super::jobs::visible(caller, job),
         (Some(tasks), BusMessage::TaskEvent(event)) => tasks.contains(&event.task_id),
         (Some(tasks), BusMessage::TaskPartial(partial)) => tasks.contains(&partial.task_id),
         (None, BusMessage::TaskPartial(_)) => false,
@@ -69,14 +73,14 @@ async fn watching_message(manager: &Manager, added: Vec<Uuid>) -> String {
 /// Repassa o barramento ao cliente. Sem pedido nenhum vai tudo; depois de um `watch`, só os eventos
 /// das tarefas pedidas ([`wanted`]). Se o cliente ficar para trás, avisa com `{"kind":"resync"}`
 /// (ver [`resync_message`]).
-async fn stream_bus(mut socket: WebSocket, manager: Manager) {
+async fn stream_bus(mut socket: WebSocket, manager: Manager, caller: Caller) {
     let mut rx = manager.subscribe();
     let mut watching: Option<HashSet<Uuid>> = None;
     loop {
         tokio::select! {
             msg = rx.recv() => {
                 let text = match msg {
-                    Ok(m) if !wanted(watching.as_ref(), &m) => continue,
+                    Ok(m) if !wanted(&caller, watching.as_ref(), &m) => continue,
                     Ok(m) => serde_json::to_string::<BusMessage>(&m).unwrap_or_default(),
                     Err(RecvError::Lagged(missed)) => resync_message(&manager, missed).await,
                     Err(RecvError::Closed) => break,
@@ -124,22 +128,40 @@ mod tests {
             })
         };
         // Sem `watch` (a CLI, clientes antigos) vai tudo.
-        assert!(wanted(None, &event(other)));
+        assert!(wanted(&Caller::Master, None, &event(other)));
         let watching = parse_watch(&format!(r#"{{"kind":"watch","tasks":["{mine}"]}}"#)).unwrap();
-        assert!(wanted(Some(&watching), &event(mine)));
-        assert!(!wanted(Some(&watching), &event(other)));
+        assert!(wanted(&Caller::Master, Some(&watching), &event(mine)));
+        assert!(!wanted(&Caller::Master, Some(&watching), &event(other)));
         // O resto do barramento não é filtrado.
-        assert!(wanted(Some(&watching), &BusMessage::TaskDeleted(other)));
-        assert!(wanted(Some(&watching), &BusMessage::ProjectsChanged));
+        assert!(wanted(&Caller::Master, Some(&watching), &BusMessage::TaskDeleted(other)));
+        assert!(wanted(&Caller::Master, Some(&watching), &BusMessage::ProjectsChanged));
         // Resposta parcial: só a quem acompanha a tarefa; sem `watch`, nenhuma.
         let partial = |task_id| BusMessage::TaskPartial(av_core::TaskPartial { task_id, seq: 1, thinking: false, text: "Ol".into() });
-        assert!(wanted(Some(&watching), &partial(mine)));
-        assert!(!wanted(Some(&watching), &partial(other)));
-        assert!(!wanted(None, &partial(mine)));
+        assert!(wanted(&Caller::Master, Some(&watching), &partial(mine)));
+        assert!(!wanted(&Caller::Master, Some(&watching), &partial(other)));
+        assert!(!wanted(&Caller::Master, None, &partial(mine)));
         // Lista vazia é válida (nenhum evento); o que não é `watch` é ignorado.
         assert!(parse_watch(r#"{"kind":"watch","tasks":[]}"#).unwrap().is_empty());
         assert!(parse_watch(r#"{"kind":"outra","tasks":[]}"#).is_none());
         assert!(parse_watch(r#"{"kind":"watch","tasks":["nao-e-id"]}"#).is_none());
         assert!(parse_watch("ping").is_none());
+    }
+
+    #[test]
+    fn job_so_vai_a_quem_tem_o_escopo_dele() {
+        let job = |scope: Option<&str>| {
+            let mut job: av_core::jobs::Job = serde_json::from_value(serde_json::json!({
+                "id": Uuid::new_v4(), "kind": "teste", "target": "", "status": "running",
+                "started_at": chrono::Utc::now(), "cancellable": false,
+            }))
+            .unwrap();
+            job.scope = scope.map(str::to_owned);
+            BusMessage::JobChanged(job)
+        };
+        let leitor = Caller::External { id: Uuid::new_v4(), name: "x".into(), scopes: vec!["stats:read".into()] };
+        assert!(wanted(&Caller::Master, None, &job(None)));
+        assert!(!wanted(&leitor, None, &job(None)));
+        assert!(wanted(&leitor, None, &job(Some("stats:read"))));
+        assert!(!wanted(&leitor, None, &job(Some("tasks:read"))));
     }
 }

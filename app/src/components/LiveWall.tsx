@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
+import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
 import { AGENT_LABEL, isTerminal, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
@@ -26,6 +26,8 @@ import {
 import { useActiveSessions } from "@/lib/sessions";
 import { toolWindows } from "@/lib/tool-windows";
 import { useUserSettings } from "@/lib/settings-context";
+import { isRunning, useJobs } from "@/lib/jobs";
+import { JobItem } from "./JobItem";
 import { runCommand } from "@/lib/commands";
 import { basename, duration, elapsed, relative, shortId } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
@@ -100,12 +102,14 @@ export function LiveWall() {
   const services = (useServices().data ?? [])
     .filter((service) => hasProcess(service.status))
     .sort((a, b) => (a.started_at ?? "").localeCompare(b.started_at ?? ""));
-  const showUsage = useUserSettings().serviceUsage;
+  const { serviceUsage: showUsage, liveJobs } = useUserSettings();
+  const jobs = (useJobs().data ?? []).filter(isRunning);
+  const jobStrip = liveJobs ? jobs : [];
   const usage = useResourceUsage(showUsage && services.length > 0).data;
   const profiles = useServiceProfiles().data;
   // Estável entre renders: trocar de padrões faz o cartão reler o log.
   const patterns = useMemo(() => logPatterns(profiles).lines, [profiles]);
-  const busy = running.length > 0 || sessions.length > 0 || services.length > 0;
+  const busy = running.length > 0 || sessions.length > 0 || services.length > 0 || jobStrip.length > 0;
   const narration = useLiveNarration();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -150,8 +154,8 @@ export function LiveWall() {
       render: (frame: CardFrame) => <SessionCard key={`${session.agent}:${session.id}`} session={session} now={now} {...frame} />,
     })),
   ];
-  const [collapsed, setCollapsed] = usePersistentState<{ services?: boolean; agents?: boolean }>("av.live.collapsed", {});
-  const toggle = (section: "services" | "agents") => setCollapsed((all) => ({ ...all, [section]: !all[section] }));
+  const [collapsed, setCollapsed] = usePersistentState<{ services?: boolean; agents?: boolean; jobs?: boolean }>("av.live.collapsed", {});
+  const toggle = (section: "services" | "agents" | "jobs") => setCollapsed((all) => ({ ...all, [section]: !all[section] }));
   const [focusKey, setFocusKey] = useState<string | null>(null);
   // O cartão em foco pode sumir (tarefa terminou, serviço parou): o mural volta sozinho.
   const focused = cards.find((card) => card.key === focusKey);
@@ -202,6 +206,18 @@ export function LiveWall() {
         </ul>
       ) : (
         <>
+          {jobStrip.length > 0 && (
+            <section aria-labelledby="live-jobs" className="flex flex-col gap-2">
+              <SectionTitle id="live-jobs" open={!collapsed.jobs} onToggle={() => toggle("jobs")}>
+                <ActivityIcon aria-hidden className="size-3.5" /> {t("live.jobs", { count: jobStrip.length })}
+              </SectionTitle>
+              {!collapsed.jobs && (
+                <ul aria-labelledby="live-jobs" className="grid grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] gap-2">
+                  {jobStrip.map((job) => <JobItem key={job.id} job={job} className="border-line rounded-lg border" />)}
+                </ul>
+              )}
+            </section>
+          )}
           {serviceCards.length > 0 && (
             <section aria-labelledby="live-services" className="flex flex-col gap-2">
               <SectionTitle id="live-services" open={!collapsed.services} onToggle={() => toggle("services")}>
