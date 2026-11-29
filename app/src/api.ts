@@ -654,6 +654,10 @@ export interface LiveNarrationSettings {
   max_tokens: number;
   timeout_secs: number;
   prompt: string;
+  /** Minutos até a conversa do narrador recomeçar; 0 faz de cada lote um chat novo. */
+  context_minutes: number;
+  /** Tamanho do contexto (tokens) a partir do qual a conversa recomeça. */
+  context_tokens: number;
   /** De onde vem a chave da API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
   credential?: CredentialSource | { from: "stored" } | null;
 }
@@ -1085,6 +1089,11 @@ export const api = {
     request<{ text: string | null; elapsed_ms: number }>("/live/narration/test", {
       method: "POST", body: JSON.stringify({ settings, language }),
     }),
+  saveLiveNarrationKey: (key: string, baseUrl: string) =>
+    request<{ host: string }>("/live/narration/key", { method: "PUT", body: JSON.stringify({ key, base_url: baseUrl }) }),
+  deleteLiveNarrationKey: () => request<void>("/live/narration/key", { method: "DELETE" }),
+  liveNarrationModels: (settings: LiveNarrationSettings) =>
+    request<{ models: LiveNarrationModel[] }>("/live/narration/models", { method: "POST", body: JSON.stringify({ settings }) }),
   saveCodeIndex: (settings: CodeIndexSettings) =>
     request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index", { method: "POST", body: JSON.stringify(settings) }),
   /** Confere a conexão com a configuração da tela, sem salvar. */
@@ -1186,11 +1195,6 @@ export const api = {
   uploadPendingAttachment,
   attachmentBlob,
   wsUrl: () => `${wsBase()}/ws`,
-  saveLiveNarrationKey: (key: string, baseUrl: string) =>
-    request<{ host: string }>("/live/narration/key", { method: "PUT", body: JSON.stringify({ key, base_url: baseUrl }) }),
-  deleteLiveNarrationKey: () => request<void>("/live/narration/key", { method: "DELETE" }),
-  liveNarrationModels: (settings: LiveNarrationSettings) =>
-    request<{ models: LiveNarrationModel[] }>("/live/narration/models", { method: "POST", body: JSON.stringify({ settings }) }),
   liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>
     `${wsBase()}/live/narration?interval_secs=${interval}&language=${language}`,
   taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),

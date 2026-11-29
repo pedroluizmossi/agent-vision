@@ -11,7 +11,7 @@ import { createAppRouter } from "@/router";
 const agent = createAgent();
 const narrationDefaults = {
   base_url: "http://127.0.0.1:8090/v1", model: "spark-x2.6-4b", temperature: 0.1,
-  max_tokens: 380, timeout_secs: 15, prompt: "Narre as novidades.",
+  max_tokens: 380, timeout_secs: 15, prompt: "Narre as novidades.", context_minutes: 10, context_tokens: 16000,
 };
 
 function renderApp() {
@@ -74,9 +74,14 @@ test("a configuração do narrador permite testar um rascunho, salvar e carregar
   expect(save).toHaveBeenCalledTimes(1);
 });
 
-test("o narrador pode usar o OpenCode Go com a chave por referência e voltar ao llama-swap local", async () => {
+test("o narrador usa o OpenCode Go com a chave colada na tela, lista os modelos e volta ao llama-swap local", async () => {
   setupDaemon();
-  const save = vi.spyOn(api, "saveLiveNarrationSettings").mockImplementation(async (settings) => ({ settings, defaults: narrationDefaults }));
+  const save = vi.spyOn(api, "saveLiveNarrationSettings").mockImplementation(async (settings) => ({ settings, defaults: narrationDefaults, key: { host: "opencode.ai" } }));
+  const saveKey = vi.spyOn(api, "saveLiveNarrationKey").mockResolvedValue({ host: "opencode.ai" });
+  const list = vi.spyOn(api, "liveNarrationModels").mockResolvedValue({ models: [
+    { id: "beam-free", name: "Beam Free", structured_output: true },
+    { id: "glm-5.3-flash", name: "GLM-5.3-Flash", structured_output: true },
+  ] });
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   renderApp();
 
@@ -84,27 +89,54 @@ test("o narrador pode usar o OpenCode Go com a chave por referência e voltar ao
   fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
   const address = await screen.findByRole("textbox", { name: "Endereço da API" }) as HTMLInputElement;
   const model = screen.getByRole("textbox", { name: "ID do modelo" }) as HTMLInputElement;
-  fireEvent.click(screen.getByRole("combobox", { name: "Provedor" }));
+  const provider = () => screen.getByRole("combobox", { name: "Provedor" });
+  expect(provider().textContent).toContain("Local (llama-swap)");
+  fireEvent.click(provider());
   fireEvent.click(await screen.findByRole("option", { name: "OpenCode Go (Beam Free)" }));
   expect(address.value).toBe("https://opencode.ai/inference/go/openai/v1");
   expect(model.value).toBe("beam-free");
-  const variable = screen.getByRole("textbox", { name: "Variável de ambiente do daemon" }) as HTMLInputElement;
-  expect(variable.value).toBe("OPENCODE_API_KEY");
+  expect(screen.getByText(/Nenhuma chave salva/)).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Salvar configuração da narração" }) as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.change(screen.getByLabelText("Chave"), { target: { value: "sk-segredo" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar chave" }));
+  expect(await screen.findByText("Chave salva para opencode.ai.")).toBeTruthy();
+  expect(saveKey).toHaveBeenCalledWith("sk-segredo", "https://opencode.ai/inference/go/openai/v1");
+  expect((screen.getByLabelText("Chave") as HTMLInputElement).value).toBe("");
+
+  fireEvent.click(screen.getByRole("button", { name: "Listar modelos" }));
+  expect(await screen.findByText("2 modelos encontrados.")).toBeTruthy();
+  expect(list).toHaveBeenCalledWith(expect.objectContaining({ base_url: "https://opencode.ai/inference/go/openai/v1", credential: { from: "stored" } }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Modelos disponíveis" }));
+  fireEvent.click(await screen.findByRole("option", { name: /GLM-5\.3-Flash/ }));
+  expect(model.value).toBe("glm-5.3-flash");
 
   fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da narração" }));
   expect(await screen.findByText("Configuração da narração salva.")).toBeTruthy();
   expect(save).toHaveBeenLastCalledWith({
     ...narrationDefaults,
     base_url: "https://opencode.ai/inference/go/openai/v1",
-    model: "beam-free",
-    credential: { from: "env", var: "OPENCODE_API_KEY" },
+    model: "glm-5.3-flash",
+    credential: { from: "stored" },
   });
+  expect(JSON.stringify(save.mock.calls)).not.toContain("sk-segredo");
 
-  fireEvent.click(screen.getByRole("combobox", { name: "Provedor" }));
+  // Ao reabrir as configurações, o campo mostra o provedor salvo.
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Configurações" }), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Configurações" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  await waitFor(() => expect(provider().textContent).toContain("OpenCode Go (Beam Free)"));
+  const reopened = screen.getByRole("textbox", { name: "Endereço da API" }) as HTMLInputElement;
+  fireEvent.change(reopened, { target: { value: "https://openrouter.ai/api/v1" } });
+  expect(provider().textContent).toContain("Personalizado");
+
+  fireEvent.click(provider());
   fireEvent.click(await screen.findByRole("option", { name: "Local (llama-swap)" }));
-  expect(address.value).toBe(narrationDefaults.base_url);
-  expect(model.value).toBe(narrationDefaults.model);
-  expect(screen.queryByRole("textbox", { name: "Variável de ambiente do daemon" })).toBeNull();
+  expect(reopened.value).toBe(narrationDefaults.base_url);
+  expect((screen.getByRole("textbox", { name: "ID do modelo" }) as HTMLInputElement).value).toBe(narrationDefaults.model);
+  expect(provider().textContent).toContain("Local (llama-swap)");
+  expect(screen.queryByLabelText("Chave")).toBeNull();
 });
 
 test("preferências são editáveis pelo agent, gravadas na hora e viram padrões de delegação após reabrir o app", async () => {

@@ -88,7 +88,7 @@ pub fn client_db_path() -> PathBuf {
     std::env::var_os("AV_DB").map(PathBuf::from).unwrap_or_else(crate::default_db_path)
 }
 
-fn read_file(path: &Path) -> anyhow::Result<Option<String>> {
+pub(crate) fn read_file(path: &Path) -> anyhow::Result<Option<String>> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -100,9 +100,10 @@ fn read_file(path: &Path) -> anyhow::Result<Option<String>> {
     Ok(Some(token.to_owned()))
 }
 
-/// Grava o token num arquivo temporário 0600 ao lado do definitivo.
-fn write_temp(path: &Path, token: &str) -> anyhow::Result<PathBuf> {
-    let tmp = path.with_file_name(format!(".{FILE_NAME}-{}", uuid::Uuid::new_v4().simple()));
+/// Grava o valor num arquivo temporário 0600 ao lado do definitivo.
+pub(crate) fn write_temp(path: &Path, token: &str) -> anyhow::Result<PathBuf> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(FILE_NAME);
+    let tmp = path.with_file_name(format!(".{name}-{}", uuid::Uuid::new_v4().simple()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

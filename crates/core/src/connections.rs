@@ -212,6 +212,22 @@ fn valid_header(name: &str) -> bool {
         && !["host", "content-type", "content-length", "accept", "mcp-session-id", "mcp-protocol-version"].contains(&lower.as_str())
 }
 
+/// Valida e normaliza a referência de uma credencial (o nome da variável ou o argv do comando).
+pub fn validate_credential_source(source: &CredentialSource) -> Result<CredentialSource, String> {
+    Ok(match source {
+        CredentialSource::Env { var } => {
+            let var = var.trim().to_owned();
+            if !valid_env_name(&var) {
+                return Err(format!("{var:?} não é nome de variável de ambiente (use A-Z, 0-9 e _, começando por letra)"));
+            }
+            CredentialSource::Env { var }
+        }
+        CredentialSource::Command { command } => {
+            CredentialSource::Command { command: valid_argv(command, "comando da credencial")? }
+        }
+    })
+}
+
 fn valid_argv(argv: &[String], what: &str) -> Result<Vec<String>, String> {
     if argv.is_empty() || argv[0].trim().is_empty() {
         return Err(format!("{what}: falta o programa"));
@@ -288,18 +304,7 @@ pub fn validate(mut input: ConnectionInput) -> Result<ConnectionInput, String> {
         }
     };
     if let Some(credential) = &mut input.credential {
-        credential.source = match &credential.source {
-            CredentialSource::Env { var } => {
-                let var = var.trim().to_owned();
-                if !valid_env_name(&var) {
-                    return Err(format!("{var:?} não é nome de variável de ambiente (use A-Z, 0-9 e _, começando por letra)"));
-                }
-                CredentialSource::Env { var }
-            }
-            CredentialSource::Command { command } => {
-                CredentialSource::Command { command: valid_argv(command, "comando da credencial")? }
-            }
-        };
+        credential.source = validate_credential_source(&credential.source)?;
         credential.target = match (&credential.target, http) {
             (CredentialTarget::Bearer, true) => CredentialTarget::Bearer,
             (CredentialTarget::Header { name }, true) => {

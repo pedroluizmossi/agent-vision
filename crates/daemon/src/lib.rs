@@ -458,7 +458,10 @@ pub(crate) fn router_parts(
             started_at: chrono::Utc::now(),
         }),
         sessions,
-        narrator: std::sync::Arc::new(live_narration::Narrator::from_env()),
+        narrator: std::sync::Arc::new(live_narration::Narrator::from_env(
+            std::time::Duration::from_secs(config.credential_ttl_secs),
+            &config.db_path,
+        )),
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),
@@ -496,6 +499,8 @@ pub(crate) fn router_parts(
         .route("/api/live/narration", get(live_narration::upgrade))
         .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
         .route("/api/live/narration/test", post(live_narration::test_settings))
+        .route("/api/live/narration/key", axum::routing::put(live_narration::save_key).delete(live_narration::delete_key))
+        .route("/api/live/narration/models", post(live_narration::list_models))
         .merge(routes::changes::routes())
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())

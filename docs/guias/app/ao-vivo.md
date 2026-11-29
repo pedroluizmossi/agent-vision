@@ -39,13 +39,38 @@ O endereço é o de uma API compatível com OpenAI (`/chat/completions` com `res
 
 - **Local (llama-swap)**: os padrões do daemon (`AV_LIVE_NARRATION_URL` e `AV_LIVE_NARRATION_MODEL`).
 - **OpenCode Go (Beam Free)**: `https://opencode.ai/inference/go/openai/v1`, modelo `beam-free` e a
-  chave na variável `OPENCODE_API_KEY` do daemon. Troque o modelo por outro do plano (como
-  `deepseek-v4.1-flash`) quando quiser.
+  chave salva.
 
-A **Chave da API** é só uma referência: o nome de uma variável do ambiente do daemon ou um comando que
-imprime a chave, como nas [conexões](../../conceitos/seguranca.md#conexões-e-skills). O valor vai só no
-cabeçalho `Authorization` e nunca é salvo. Cada janela do mural manda à API externa um
-`x-opencode-session` próprio, e cada lote é uma chamada nova, sem o histórico das falas anteriores.
+**Listar modelos** busca `<endereço>/models` com a chave do rascunho e abre **Modelos disponíveis**, só
+com os de chat; os que a API marca como capazes de saída JSON aparecem com **saída JSON**, que a
+narração exige.
+
+A **Chave da API** tem três formas:
+
+- **Chave salva**: cole a chave e clique em **Salvar chave**. O daemon a grava em
+  `<pasta do banco>/secrets/live-narration.key`, com permissão 0600 numa pasta 0700, como o arquivo
+  `token`, fora do banco e das exportações. A chave fica presa ao host do endereço em que foi salva: se o
+  endereço mudar de host, ela não é enviada até você salvar outra. A tela nunca mostra a chave de novo,
+  só o host; **Apagar chave** remove o arquivo.
+- **Variável**: o nome de uma variável do ambiente do daemon, lida a cada chamada.
+- **Comando**: um comando que imprime a chave, como nas
+  [conexões](../../conceitos/seguranca.md#conexões-e-skills).
+
+Em todas, o valor vai só no cabeçalho `Authorization`, nunca em log, banco ou resposta da API.
+
+### Conversa contínua
+
+Cada janela do mural mantém uma conversa com o modelo: cada lote vai junto com os lotes e as respostas
+anteriores, para o modelo não repetir uma fala e poder dar continuidade ("o teste que falhou agora
+passou"). A conversa recomeça quando passa da **Duração da conversa** (padrão 10 minutos), quando o
+contexto passaria do **Limite da conversa** (padrão 16 000 tokens, contados pela `usage` da API ou
+estimados) e quando o endereço, o modelo, o prompt ou o idioma mudam. Com duração 0, cada lote é um chat
+novo. A conversa fica só na memória da janela e nunca é gravada; cada uma manda à API externa um
+`x-opencode-session` próprio.
+
+Uma conversa mais longa repete mais tokens a cada lote. Provedores com cache de prompt (e o llama.cpp do
+llama-swap) reaproveitam o começo repetido, mas um modelo pequeno pode se perder com o contexto cheio:
+se as falas piorarem, diminua o limite.
 
 Com uma API externa, os eventos do lote (mensagens, saídas de ferramentas e erros, até 520 caracteres
 cada) saem da máquina e cada chamada conta no limite ou no custo do provedor.
