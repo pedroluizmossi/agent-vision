@@ -113,16 +113,32 @@ impl AiMemory {
     }
 }
 
+/// Tentativas do `spawn` quando o executável está "ocupado" (`ETXTBSY`).
+const BUSY_RETRIES: u32 = 5;
+
+/// `spawn` que tenta de novo, com espera curta e crescente, quando o executável está aberto para escrita
+/// (`ETXTBSY`). Acontece logo depois de gravar o arquivo: um processo filho criado nesse instante por outra
+/// thread herda o descritor de escrita até o próprio `exec` (a CLI acabou de ser atualizada, ou a CLI falsa
+/// dos testes). Outro erro sai na hora.
+async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+    let mut attempt = 0;
+    loop {
+        match command.spawn() {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && attempt < BUSY_RETRIES => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(10 << attempt)).await;
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Roda a CLI com `args` em `cwd`; devolve a saída padrão, ou a mensagem de erro dela.
 async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
-    let mut child = tokio::process::Command::new(bin)
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
+    let mut command = tokio::process::Command::new(bin);
+    command.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    let mut child = spawn_when_not_busy(&mut command)
+        .await
         .map_err(|e| format!("não deu para rodar o ai-memory ({}): {e}", bin.display()))?;
     // Um byte além do teto basta para saber que passou.
     let mut stdout = child.stdout.take().expect("stdout").take(MAX_RESULT_BYTES as u64 + 1);
@@ -269,6 +285,24 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         script
+    }
+
+    #[tokio::test]
+    async fn spawn_tenta_de_novo_enquanto_o_executavel_esta_aberto_para_escrita() {
+        let dir = temp_dir("ocupado");
+        let script = fake_cli(&dir);
+        // Segura o arquivo aberto para escrita, como o processo filho que herdou o descritor, e solta em 30 ms.
+        let writer = std::fs::OpenOptions::new().write(true).open(&script).unwrap();
+        let mut command = tokio::process::Command::new(&script);
+        command.arg("tools").stdout(Stdio::null()).stderr(Stdio::null());
+        assert_eq!(command.spawn().unwrap_err().raw_os_error(), Some(libc::ETXTBSY));
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            drop(writer);
+        });
+        let status = spawn_when_not_busy(&mut command).await.unwrap().wait().await.unwrap();
+        assert!(status.success());
+        release.await.unwrap();
     }
 
     fn temp_dir(name: &str) -> PathBuf {

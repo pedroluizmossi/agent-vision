@@ -252,7 +252,8 @@ cd app && pnpm test            # vitest + jsdom
 cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
 ```
 
-- O CI (`.github/workflows/ci.yml`) roda isso em todo push na `master` e em todo PR, com `-D warnings`.
+- O CI (`.github/workflows/ci.yml`) roda isso em todo push na `master`, em todo PR e na fila de merge
+  (`merge_group`), com `-D warnings`. Em PR, um push novo cancela a execução anterior; na `master`, não.
   Um warning novo do Rust quebra o CI. Release e versão: `docs/contribuir/release.md`.
 - Testes de UI ficam em `app/src/*.agent.test.tsx` e rodam em pt-BR: use os textos em português nas
   consultas. Usam `createAgent` do ui-sdk (`agent.act`) e Testing Library, com `api.*` mockado via
