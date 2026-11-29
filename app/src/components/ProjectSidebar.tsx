@@ -26,6 +26,7 @@ import { useNow } from "@/hooks/use-now";
 import { useAddProject, useLabels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
+import { useFlip } from "@/lib/use-flip";
 import { taskName } from "@/lib/task-name";
 import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
 import { aggregateStatus, nestSubtasks } from "@/lib/task-tree";
@@ -544,6 +545,7 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const now = useNow();
+  const flip = useFlip<HTMLDivElement>({ enter: false });
   const expanded = useSidebarState((s) => s.subtasks);
   // Fixadas primeiro; dentro de cada grupo, a ordem do daemon (mais novas antes). As subtarefas
   // ficam dentro da tarefa principal da árvore delas.
@@ -562,6 +564,7 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
     <Section title={translate("sidebar.taskCount", { count: nested.length })} stateKey={stateKey} reveal={selected >= 0}>
         {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate(filtered ? "sidebar.noMatchingTasks" : "sidebar.noTasks")}</p> : (
           <Listbox
+            ref={flip}
             aria-label={translate("sidebar.projectTasks", { name: label })}
             className="task-list"
             value={params.taskId ?? null}
@@ -602,6 +605,7 @@ function SubtasksToggle({ parent, subtasks, open }: { parent: Task; subtasks: Ta
       aria-label={name}
       data-open={open ? "" : undefined}
       data-subtasks-toggle=""
+      data-flip-id={`${SUBTASKS_PREFIX}${parent.id}`}
       className="text-muted-fg data-highlighted:bg-muted hover:text-fg -mt-1 ms-4 flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-left text-xs"
     >
       <ChevronRightIcon aria-hidden className={cx("size-3 shrink-0", open && "rotate-90")} />
@@ -619,6 +623,7 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
     <ListboxItem
       value={t.id}
       label={taskName(t)}
+      data-flip-id={t.id}
       className={cx(
         "av-enter group flex w-full flex-col gap-1 rounded-lg border border-line px-2.5 py-2 text-left",
         "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
@@ -685,6 +690,7 @@ function TaskSessionBadge({ taskId }: { taskId: string }) {
 
 function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSession[]; label: string; stateKey: string }) {
   const { t: translate } = useTranslation();
+  const flip = useFlip<HTMLDivElement>();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
   const now = useNow();
@@ -699,6 +705,7 @@ function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSessi
     <Section title={translate("sidebar.sessionCount", { count: sessions.length })} stateKey={stateKey} reveal={selected >= 0}>
             {sessions.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate("sidebar.noSessions")}</p> : (
               <Listbox
+                ref={flip}
                 aria-label={translate("sidebar.projectSessions", { name: label })}
                 className="task-list"
                 value={params.agent && params.sessionId ? `${params.agent}:${params.sessionId}` : null}
@@ -719,6 +726,7 @@ function SessionItems({ sessions: all, label, stateKey }: { sessions: LocalSessi
                     <ListboxItem
                       key={`${session.agent}:${session.id}`}
                       value={`${session.agent}:${session.id}`}
+                      data-flip-id={`${session.agent}:${session.id}`}
                       label={title}
                       className="border-line flex flex-col gap-1 rounded-lg border px-3 py-2 text-left data-highlighted:bg-muted data-selected:border-primary"
                     >

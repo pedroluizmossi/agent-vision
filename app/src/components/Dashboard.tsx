@@ -36,6 +36,7 @@ import { modelBrand } from "@/lib/brands";
 import { runCommand } from "@/lib/commands";
 import { useAgents, useModelName, useProjects, useSubmitTask, useTaskCounts, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
+import { useFlip } from "@/lib/use-flip";
 import { HOME_ZONES, readHomeLayout, useHomeLayout, type HomeBlock, type HomeLayout, type HomeZone } from "@/lib/layout";
 import { cost, count, duration, elapsed, money, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
@@ -656,10 +657,16 @@ function Panel({
       {children.length === 0 ? (
         empty && <p className="text-muted-fg border-line mt-2 rounded-lg border border-dashed px-3 py-4 text-sm">{empty}</p>
       ) : (
-        <ul className="mt-2 flex flex-col gap-1.5">{children}</ul>
+        <FlipList>{children}</FlipList>
       )}
     </section>
   );
+}
+
+/** A lista de tarefas de uma seção da Home; as linhas deslizam quando a ordem muda. */
+function FlipList({ children }: { children: ReactNode[] }) {
+  const flip = useFlip<HTMLUListElement>({ enter: false });
+  return <ul ref={flip} className="mt-2 flex flex-col gap-1.5">{children}</ul>;
 }
 
 function TaskRow({
@@ -678,7 +685,7 @@ function TaskRow({
   const { t } = useTranslation();
   const project = projectOf(task.cwd, projects);
   return (
-    <li className="av-enter border-line hover:bg-muted relative flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors">
+    <li data-flip-id={task.id} className="av-enter border-line hover:bg-muted relative flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors">
       <StatusDot status={task.status} />
       <div className="min-w-0 flex-1">
         <Link

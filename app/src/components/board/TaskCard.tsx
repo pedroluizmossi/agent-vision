@@ -90,6 +90,7 @@ export function TaskCard({
       value={task.id}
       data-selected={selected ? "" : undefined}
       data-task-card={task.id}
+      data-flip-id={task.id}
       data-source={task.source ? sourceKey(task.source.provider, task.source.id) : undefined}
       data-status={task.status}
       data-cursor={cursor ? "" : undefined}
