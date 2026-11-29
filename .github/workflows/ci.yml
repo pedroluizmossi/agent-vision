@@ -114,6 +114,7 @@ jobs:
           name: app-dist
           path: app/dist
       - run: cargo clippy --locked -p agent-vision-app --all-targets
+      - run: cargo test --locked -p agent-vision-app
 
   # No Windows o app não embute o daemon (ele usa APIs de Unix): fala com o daemon dentro do WSL2
   # (`app/src-tauri/src/wsl.rs`, ADR 0012). Este job confere o código só de Windows do shell.
