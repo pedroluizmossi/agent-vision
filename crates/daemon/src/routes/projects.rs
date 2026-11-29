@@ -18,6 +18,7 @@ use crate::scopes::Caller;
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/projects", get(list_projects).post(create_project))
+        .route("/api/projects/browse", get(browse_dirs))
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/changes", get(project_changes))
@@ -76,6 +77,17 @@ async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>
         Ok(project) => (StatusCode::CREATED, Json(project)).into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+/// Subpastas do host para escolher o caminho de um projeto novo no navegador. Sem linha em `scopes.rs`:
+/// só o token mestre lista pastas (ver `manager/browse.rs`).
+#[derive(Deserialize)]
+struct BrowseQuery {
+    path: Option<String>,
+}
+
+async fn browse_dirs(State(s): State<AppState>, Query(q): Query<BrowseQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.browse_dirs(q.path.as_deref())).await)
 }
 
 async fn delete_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

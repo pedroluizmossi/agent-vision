@@ -388,6 +388,27 @@ async fn deletes_only_stopped_tasks_with_their_events() {
 }
 
 #[tokio::test]
+async fn mantém_o_caminho_exato_da_pasta_listada_ao_cadastrar_e_enviar_tarefa() {
+    let mgr = manager(fake_claude("true"));
+    let root = tempfile::tempdir().unwrap();
+    let chosen = root.path().join("repo ");
+    std::fs::create_dir(&chosen).unwrap();
+    std::fs::create_dir(root.path().join("repo")).unwrap();
+
+    let listing = mgr.browse_dirs(root.path().to_str()).unwrap();
+    let entry = listing.dirs.iter().find(|dir| dir.name == "repo ").unwrap();
+    let listing = mgr.browse_dirs(Some(&entry.path)).unwrap();
+    let project = mgr.add_project(&listing.path, None).unwrap();
+    let expected = chosen.canonicalize().unwrap();
+    assert_eq!(listing.path, expected.to_str().unwrap());
+    assert_eq!(project.path, listing.path);
+
+    let task = mgr.submit(TaskSpec { cwd: project.path, ..spec() }).unwrap();
+    let task = wait_terminal(&mgr, task.id).await;
+    assert_eq!(task.spec.cwd, listing.path);
+}
+
+#[tokio::test]
 async fn registers_projects_once_by_canonical_path() {
     let mgr = manager(fake_claude("true"));
     let dir = std::env::temp_dir().join(format!("av-proj-{}", Uuid::new_v4()));

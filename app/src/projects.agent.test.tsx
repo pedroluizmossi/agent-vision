@@ -126,6 +126,69 @@ test("o seletor de pasta nativo adiciona o projeto direto", async () => {
   });
 });
 
+test("sem o desktop, preserva o caminho escolhido e mantém o foco ao navegar e fechar", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  const add = vi.spyOn(api, "addProject").mockResolvedValue(project);
+  const chosen = "/home/eu/Projetos/meu-app ";
+  const browse = vi.spyOn(api, "browseDirectories").mockImplementation(async (path) => {
+    if (path === "/home/eu/Projetos") {
+      return { path, parent: "/home/eu", dirs: [
+        { name: "meu-app", path: "/home/eu/Projetos/meu-app" },
+        { name: "repo com espaço final", path: chosen },
+      ] };
+    }
+    if (path === chosen) return { path, parent: "/home/eu/Projetos", dirs: [] };
+    return { path: "/home/eu", parent: null, dirs: [{ name: "Projetos", path: "/home/eu/Projetos" }] };
+  });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Adicionar projeto" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Adicionar projeto" }));
+  // Sem o Tauri não há seletor nativo: o botão abre o navegador de pastas, que começa na pasta pessoal.
+  const toggle = dialog.getByRole("button", { name: /Escolher pasta/ });
+  fireEvent.click(toggle);
+  const parent = await dialog.findByRole("button", { name: "Projetos" });
+  parent.focus();
+  fireEvent.click(parent);
+  await dialog.findByRole("button", { name: "repo com espaço final" });
+  expect(document.activeElement).toBe(dialog.getByTitle("/home/eu/Projetos"));
+  const result = await agent.act({ steps: [{ ref: "repo com espaço final", action: "press" }] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await dialog.findByText("Nenhuma subpasta aqui.");
+  fireEvent.click(dialog.getByRole("button", { name: "Usar esta pasta" }));
+
+  expect(browse).toHaveBeenCalledWith("/home/eu/Projetos");
+  expect(dialog.getByRole("textbox", { name: "Diretório do projeto" })).toHaveProperty("value", chosen);
+  expect(dialog.queryByRole("button", { name: "Usar esta pasta" })).toBeNull();
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar projeto" }));
+  await waitFor(() => expect(add).toHaveBeenCalledWith(chosen));
+});
+
+test("volta à última pasta acessível quando uma subpasta não pode ser aberta", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "browseDirectories").mockImplementation(async (path) => {
+    if (!path) return { path: "/home/eu", parent: "/home", dirs: [{ name: "Projetos", path: "/home/eu/Projetos" }] };
+    if (path === "/home/eu/Projetos") {
+      return { path, parent: "/home/eu", dirs: [{ name: "Restrita", path: `${path}/Restrita` }] };
+    }
+    throw new ApiError("Permissão negada", 400);
+  });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Adicionar projeto" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Adicionar projeto" }));
+  const toggle = dialog.getByRole("button", { name: /Escolher pasta/ });
+  fireEvent.click(toggle);
+  fireEvent.click(await dialog.findByRole("button", { name: "Projetos" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Restrita" }));
+  await dialog.findByText(/Permissão negada/);
+  fireEvent.click(dialog.getByRole("button", { name: "Voltar à pasta anterior" }));
+  await dialog.findByRole("button", { name: "Restrita" });
+  fireEvent.click(dialog.getByRole("button", { name: "Fechar" }));
+  expect(document.activeElement).toBe(toggle);
+});
+
 test("carrega tarefas mais antigas a partir da última da página", async () => {
   const all = Array.from({ length: TASK_PAGE + 3 }, (_, i) => makeTask(i));
   vi.spyOn(api, "projects").mockResolvedValue([project]);

@@ -319,7 +319,7 @@ impl Manager {
     /// Cadastra um diretório existente. O nome padrão é o da pasta.
     pub fn add_project(&self, path: &str, name: Option<String>) -> Result<Project> {
         let dir = expand_home(path);
-        if path.trim().is_empty() || !dir.is_dir() {
+        if path.is_empty() || !dir.is_dir() {
             return Err(ManagerError::Invalid(format!("diretório não existe: {}", dir.display())));
         }
         let dir = dir.canonicalize().map_err(anyhow::Error::from)?;
