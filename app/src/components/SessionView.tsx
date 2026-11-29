@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { FolderOpenIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { Separator } from "@ui-sdk/react/separator";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useStickToBottom } from "@/hooks/use-stick-to-bottom";
 import { CommsPanel } from "@/components/CommsPanel";
@@ -60,8 +59,10 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
 
   const updatedAt = new Date(session.updated_at_ms);
   const conversationView = (
-    <div ref={setScroller} className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
-      <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
+    <div className="flex min-h-0 min-w-0 flex-col">
+    {/* Fica fora da rolagem: a troca de vista não some quando a conversa rola. */}
+    <div className="border-line shrink-0 border-b">
+      <div className="mx-auto w-full max-w-5xl px-4 py-2 md:px-8">
         <h2 className="sr-only">{t(`session.view.${view}`)}</h2>
         <SegmentedControl
           aria-label={t("session.view")}
@@ -74,7 +75,10 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
           <SegmentedControlItem value="summary">{t("session.view.summary")}</SegmentedControlItem>
         </SegmentedControl>
-        <Separator decorative />
+      </div>
+    </div>
+    <div ref={setScroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain">
+      <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
         {view === "summary" ? (
           <SummaryPanel target={{ kind: "session", agent: session.agent, session_id: session.id }} title={session.title || t("session.untitled")} />
         ) : view === "comms" ? (
@@ -94,6 +98,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
         </>}
       </div>
+    </div>
     </div>
   );
   return (
