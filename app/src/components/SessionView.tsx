@@ -59,26 +59,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
 
   const updatedAt = new Date(session.updated_at_ms);
   const conversationView = (
-    <div className="flex min-h-0 min-w-0 flex-col">
-    {/* Fica fora da rolagem: a troca de vista não some quando a conversa rola. */}
-    <div className="border-line shrink-0 border-b">
-      <div className="mx-auto w-full max-w-5xl px-4 py-2 md:px-8">
-        <h2 className="sr-only">{t(`session.view.${view}`)}</h2>
-        <SegmentedControl
-          aria-label={t("session.view")}
-          value={view}
-          onValueChange={(value) => value && setView(value as SessionViewMode)}
-          className="text-xs"
-        >
-          <SegmentedControlIndicator />
-          <SegmentedControlItem value="conversation">{t("session.view.conversation")}</SegmentedControlItem>
-          <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
-          <SegmentedControlItem value="summary">{t("session.view.summary")}</SegmentedControlItem>
-        </SegmentedControl>
-      </div>
-    </div>
-    <div ref={setScroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain">
+    <div ref={setScroller} className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
+        <h2 className="sr-only">{t(`session.view.${view}`)}</h2>
         {view === "summary" ? (
           <SummaryPanel target={{ kind: "session", agent: session.agent, session_id: session.id }} title={session.title || t("session.untitled")} />
         ) : view === "comms" ? (
@@ -99,7 +82,6 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         </>}
       </div>
     </div>
-    </div>
   );
   return (
     <section aria-labelledby="session-title" className="grid min-h-0 min-w-0 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)]">
@@ -107,6 +89,18 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <AgentChip agent={session.agent} />
           <span className="text-muted-fg">{t(session.archived ? "session.archived" : "session.local")}</span>
+          {/* No cabeçalho, fora da rolagem: a troca de vista não some quando a conversa rola nem tira altura do chat. */}
+          <SegmentedControl
+            aria-label={t("session.view")}
+            value={view}
+            onValueChange={(value) => value && setView(value as SessionViewMode)}
+            className="text-xs"
+          >
+            <SegmentedControlIndicator />
+            <SegmentedControlItem value="conversation">{t("session.view.conversation")}</SegmentedControlItem>
+            <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
+            <SegmentedControlItem value="summary">{t("session.view.summary")}</SegmentedControlItem>
+          </SegmentedControl>
           <span className="ml-auto flex items-center gap-2">
             {project && (
               <Button

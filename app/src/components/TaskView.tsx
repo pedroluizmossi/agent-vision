@@ -221,6 +221,27 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <PanelRightIcon aria-hidden />
                 {t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
               </Button>
+              {/* No cabeçalho, fora da rolagem: a troca de vista não some quando a conversa rola nem tira altura do chat. */}
+              <SegmentedControl
+                aria-label={t("task.view")}
+                value={view}
+                onValueChange={(value) => value && setView(value as TaskViewMode)}
+                className="text-xs"
+              >
+                <SegmentedControlIndicator />
+                <SegmentedControlItem value="conversation">{t("task.view.conversation")}</SegmentedControlItem>
+                <SegmentedControlItem value="timeline">{t("task.view.timeline")}</SegmentedControlItem>
+                <SegmentedControlItem value="comms">{t("task.view.comms")}</SegmentedControlItem>
+                <SegmentedControlItem value="summary">{t("task.view.summary")}</SegmentedControlItem>
+              </SegmentedControl>
+              {view === "conversation" && (
+                <label className="flex items-center gap-2 text-xs">
+                  <Switch checked={technical} onCheckedChange={setTechnical}>
+                    <SwitchThumb />
+                  </Switch>
+                  {t("task.technicalDetails")}
+                </label>
+              )}
             </div>
           </div>
           {running ? (
@@ -274,33 +295,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       <FilesSplit
         open={filesOpen}
         main={<EditorSplit files={files}>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {/* Fica fora da rolagem: a troca de vista não some quando a conversa rola. */}
-          <div className="border-line shrink-0 border-b">
-            <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-2 md:px-8">
-              <h2 className="sr-only">{t(`task.view.${view}`)}</h2>
-              <SegmentedControl
-                aria-label={t("task.view")}
-                value={view}
-                onValueChange={(value) => value && setView(value as TaskViewMode)}
-                className="text-xs"
-              >
-                <SegmentedControlIndicator />
-                <SegmentedControlItem value="conversation">{t("task.view.conversation")}</SegmentedControlItem>
-                <SegmentedControlItem value="timeline">{t("task.view.timeline")}</SegmentedControlItem>
-                <SegmentedControlItem value="comms">{t("task.view.comms")}</SegmentedControlItem>
-                <SegmentedControlItem value="summary">{t("task.view.summary")}</SegmentedControlItem>
-              </SegmentedControl>
-              {view === "conversation" && (
-                <label className="text-muted-fg flex items-center gap-2 text-xs">
-                  <Switch checked={technical} onCheckedChange={setTechnical}>
-                    <SwitchThumb />
-                  </Switch>
-                  {t("task.technicalDetails")}
-                </label>
-              )}
-            </div>
-          </div>
           <ScrollArea stickToEnd aria-label={t(`task.view.${view}`)} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
             {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
             <ScrollAreaViewport
@@ -308,6 +302,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {...pointerFocusProps}
             >
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
+                <h2 className="sr-only">{t(`task.view.${view}`)}</h2>
                 {view === "summary" ? (
                   <SummaryPanel target={{ kind: "task", task_id: task.id }} title={taskTitle(task)} />
                 ) : view === "comms" ? (
@@ -329,7 +324,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <ArrowDownIcon />
             </ScrollAreaScrollToEnd>
           </ScrollArea>
-          </div>
         </EditorSplit>}
         files={
           <FilesPanel
