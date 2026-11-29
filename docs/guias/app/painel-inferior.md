@@ -15,11 +15,17 @@ em abas, abaixo de qualquer tela.
 
 ## O botão +
 
-- **Novo chat**: uma conversa com o agent escolhido, numa pasta de projeto, começando só leitura. Por
+- **Novo chat**: uma conversa com o agent escolhido, numa pasta de projeto, com a autonomia padrão do
+  projeto ou, sem ela, a das Configurações (com aviso quando é **Total**). Por
   baixo é uma tarefa com `chat: true`: tem custo, busca e continuação como as outras, mas fica **fora do
   quadro, das listas e das contagens** (`GET /api/tasks` só traz os chats com `?chat=true`, ou tudo com
   `?chat=all`). **Virar tarefa** (`POST /api/tasks/{id}/promote`) a põe no quadro; **Chats recentes**
-  reabre uma conversa.
+  reabre uma conversa. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e na lista).
+  Já na primeira mensagem dá para anexar arquivos, citar arquivos do projeto com **@**, escolher modelo
+  e esforço (botão ao lado de **Enviar**) e usar **↑** para trazer pedidos dos chats recentes. Depois, o
+  campo da conversa é o mesmo da tela da tarefa (fila, arquivos, modelo e esforço; ver
+  [Tela da tarefa](tarefa.md#campo-da-conversa)), e o rascunho também: o que você começou a escrever num
+  lugar continua no outro.
 - **Terminal**: o seu `$SHELL` num PTY do daemon, na pasta da tarefa aberta ou de um projeto (ver
   [Shell solto](terminais.md#shell-solto)).
 - **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.

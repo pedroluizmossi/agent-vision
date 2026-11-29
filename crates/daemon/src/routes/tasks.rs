@@ -6,7 +6,7 @@ use av_core::{ManagerError, ProjectScope, SourceFilter, SubmitOptions, TaskFilte
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -39,6 +39,16 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/start-now", post(start_now))
         .route("/api/tasks/{id}/retry", post(retry_task))
         .route("/api/tasks/{id}/messages", post(send_message))
+        .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
+        .route(
+            "/api/tasks/{id}/attachments",
+            post(upload_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
+        )
+        .route("/api/tasks/{id}/attachments/{name}", get(get_attachment))
+        .route(
+            "/api/attachments",
+            post(upload_pending_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
+        )
         .route("/api/tasks/{id}/review", get(task_review))
         .route("/api/tasks/{id}/patch", get(task_patch))
         .route("/api/tasks/{id}/worktree/merge", post(merge_worktree))
@@ -273,6 +283,8 @@ struct AnnotateBody {
     notes: Option<String>,
     /// Substitui as etiquetas da tarefa.
     labels: Option<Vec<String>>,
+    /// Nome da tarefa; vazio volta a usar a primeira linha do pedido.
+    title: Option<String>,
 }
 
 /// Transforma um chat do painel numa tarefa comum (aparece no quadro e nas listas).
@@ -281,6 +293,11 @@ async fn promote_chat(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respon
 }
 
 async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> Response {
+    if let Some(title) = body.title
+        && let Err(e) = s.manager.rename_task(id, Some(title))
+    {
+        return manager_error(e);
+    }
     respond(s.manager.annotate(id, body.pinned, body.notes, body.labels))
 }
 
@@ -436,18 +453,28 @@ fn forbidden_meta(key: &str) -> Response {
         .into_response()
 }
 
-/// `POST /api/tasks`: o `TaskSpec` com, ao lado, `meta` (mapa inicial) e `client_ref` (envio
-/// idempotente). Responde 201 quando criou e 200 quando devolveu a tarefa que já usava o `client_ref`.
+/// `POST /api/tasks`: o `TaskSpec` com, ao lado, `meta` (mapa inicial), `client_ref` (envio
+/// idempotente) e `attachments` (imagens da primeira mensagem, de `POST /api/attachments`). Responde
+/// 201 quando criou e 200 quando devolveu a tarefa que já usava o `client_ref`.
 async fn create_task(
     State(s): State<AppState>,
     caller: Option<Extension<Caller>>,
     Json(mut body): Json<serde_json::Value>,
 ) -> Response {
     let caller = caller.map_or(Caller::Master, |Extension(c)| c);
-    let (meta, client_ref) = match body.as_object_mut() {
-        Some(object) => (object.remove("meta"), object.remove("client_ref")),
-        None => (None, None),
+    let (meta, client_ref, attachments) = match body.as_object_mut() {
+        Some(object) => (object.remove("meta"), object.remove("client_ref"), object.remove("attachments")),
+        None => (None, None, None),
     };
+    let attachments: Vec<String> =
+        match attachments.filter(|a| !a.is_null()).map(serde_json::from_value).transpose() {
+            Ok(list) => list.unwrap_or_default(),
+            Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("attachments inválido: {e}")),
+        };
+    // Anexo é arquivo gravado pelo daemon: só o token mestre os guarda, e só ele os usa.
+    if !attachments.is_empty() && !matches!(caller, Caller::Master) {
+        return forbidden("só o token mestre anexa imagens");
+    }
     let meta: BTreeMap<String, String> = match meta.filter(|m| !m.is_null()).map(serde_json::from_value).transpose() {
         Ok(meta) => meta.unwrap_or_default(),
         Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, &format!("meta inválido: {e}")),
@@ -475,7 +502,7 @@ async fn create_task(
     if let Some((key, value)) = origin_meta(&caller) {
         meta.insert(key, value);
     }
-    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref }) {
+    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref, attachments }) {
         Ok((task, true)) => (StatusCode::CREATED, Json(task)).into_response(),
         Ok((task, false)) => (StatusCode::OK, Json(task)).into_response(),
         Err(e) => manager_error(e),
@@ -595,7 +622,20 @@ async fn retry_task(State(s): State<AppState>, caller: Option<Extension<Caller>>
 
 #[derive(Deserialize)]
 struct MessageBody {
+    #[serde(default)]
     text: String,
+    /// Com a tarefa rodando, a mensagem espera o turno acabar (fila) em vez de ser recusada.
+    #[serde(default)]
+    queue: bool,
+    /// Nomes devolvidos por `POST /api/tasks/{id}/attachments`.
+    #[serde(default)]
+    attachments: Vec<String>,
+    /// Nova autonomia, do turno em diante (só no envio imediato).
+    autonomy: Option<av_core::Autonomy>,
+    /// Novo modelo, do turno em diante; vazio volta ao padrão da CLI (só no envio imediato).
+    model: Option<String>,
+    /// Novo esforço, do turno em diante; vazio volta ao padrão do modelo (só no envio imediato).
+    effort: Option<String>,
 }
 
 async fn send_message(
@@ -608,8 +648,101 @@ async fn send_message(
     if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
         return denied;
     }
-    match s.manager.send_message(id, body.text) {
+    // A autonomia nova também respeita o teto do plugin.
+    if let Some(autonomy) = body.autonomy
+        && let Ok(task) = s.manager.get_task(id)
+        && let Some(denied) = plugin_task_limits(&s, &caller, autonomy, &task.spec.cwd)
+    {
+        return denied;
+    }
+    if body.queue && (body.autonomy.is_some() || body.model.is_some() || body.effort.is_some()) {
+        return error(StatusCode::BAD_REQUEST, "autonomia, modelo e esforço valem só no envio imediato, não na fila");
+    }
+    let attachments = match s.manager.resolve_attachments(id, &body.attachments) {
+        Ok(list) => list,
+        Err(e) => return manager_error(e),
+    };
+    let sent = if body.queue {
+        s.manager.queue_message(id, body.text, attachments)
+    } else {
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort };
+        s.manager.send_message_with(id, body.text, options)
+    };
+    match sent {
         Ok(task) => (StatusCode::ACCEPTED, Json(task)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+/// Tira uma mensagem da fila da tarefa sem enviá-la.
+async fn unqueue_message(State(s): State<AppState>, Path((id, item)): Path<(Uuid, Uuid)>) -> Response {
+    respond(s.manager.unqueue_message(id, item))
+}
+
+/// `?name=`: o nome do arquivo no cliente, que vira parte do nome guardado (limpo pelo daemon).
+#[derive(Deserialize)]
+struct AttachmentQuery {
+    name: Option<String>,
+}
+
+/// Guarda um arquivo para anexar a uma mensagem (imagem, PDF ou texto): o corpo é o arquivo; o tipo sai
+/// da extensão e do conteúdo. Devolve o anexo; a mensagem cita o `name` devolvido.
+async fn upload_attachment(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<AttachmentQuery>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let mime = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    match blocking(&s.manager, move |m| m.save_attachment(id, q.name.as_deref(), &mime, &body)).await {
+        Ok(attachment) => (StatusCode::CREATED, Json(attachment)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+/// Guarda um arquivo para a primeira mensagem de uma tarefa ainda não enviada: o `POST /api/tasks`
+/// cita o `name` em `attachments`. O que não for usado some em 24 horas.
+async fn upload_pending_attachment(
+    State(s): State<AppState>,
+    Query(q): Query<AttachmentQuery>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let mime = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    match blocking(&s.manager, move |m| m.save_pending_attachment(q.name.as_deref(), &mime, &body)).await {
+        Ok(attachment) => (StatusCode::CREATED, Json(attachment)).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+/// Um anexo de mensagem da tarefa, pelo nome que o daemon gerou.
+async fn get_attachment(State(s): State<AppState>, Path((id, name)): Path<(Uuid, String)>) -> Response {
+    let read = blocking(&s.manager, move |m| {
+        let (path, mime) = m.attachment_file(id, &name)?;
+        let bytes = std::fs::read(path).map_err(|e| ManagerError::Internal(e.into()))?;
+        Ok((bytes, mime))
+    })
+    .await;
+    match read {
+        // Texto sai como texto puro e `nosniff` impede o navegador de tratá-lo como HTML ou script.
+        Ok((bytes, mime)) => (
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "private, max-age=86400"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        )
+            .into_response(),
         Err(e) => manager_error(e),
     }
 }

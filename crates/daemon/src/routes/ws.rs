@@ -46,10 +46,13 @@ fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
 }
 
 /// Se a mensagem vai para este cliente. Só os `task_event` são filtrados, e só depois do primeiro
-/// `watch`: o resto do barramento é pequeno e todo cliente precisa dele.
+/// `watch`: o resto do barramento é pequeno e todo cliente precisa dele. As respostas parciais
+/// (`task_partial`) vão só a quem pediu a tarefa no `watch`: são muitas e só servem a quem mostra a conversa.
 fn wanted(watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -> bool {
     match (watching, msg) {
         (Some(tasks), BusMessage::TaskEvent(event)) => tasks.contains(&event.task_id),
+        (Some(tasks), BusMessage::TaskPartial(partial)) => tasks.contains(&partial.task_id),
+        (None, BusMessage::TaskPartial(_)) => false,
         _ => true,
     }
 }
@@ -128,6 +131,11 @@ mod tests {
         // O resto do barramento não é filtrado.
         assert!(wanted(Some(&watching), &BusMessage::TaskDeleted(other)));
         assert!(wanted(Some(&watching), &BusMessage::ProjectsChanged));
+        // Resposta parcial: só a quem acompanha a tarefa; sem `watch`, nenhuma.
+        let partial = |task_id| BusMessage::TaskPartial(av_core::TaskPartial { task_id, seq: 1, thinking: false, text: "Ol".into() });
+        assert!(wanted(Some(&watching), &partial(mine)));
+        assert!(!wanted(Some(&watching), &partial(other)));
+        assert!(!wanted(None, &partial(mine)));
         // Lista vazia é válida (nenhum evento); o que não é `watch` é ignorado.
         assert!(parse_watch(r#"{"kind":"watch","tasks":[]}"#).unwrap().is_empty());
         assert!(parse_watch(r#"{"kind":"outra","tasks":[]}"#).is_none());

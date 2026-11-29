@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, api, isTerminal, type Task } from "@/api";
+import { taskName } from "@/lib/task-name";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
 import { TemplatesDialog, useLaunchTemplate } from "@/components/TemplatesDialog";
@@ -211,9 +212,9 @@ export function CommandPalette() {
                 <CommandGroup>
                   <CommandGroupLabel>{t("palette.group.tasks")}</CommandGroupLabel>
                   {recent.map((task) => (
-                    <CommandItem key={task.id} value={`task:${task.id}`} label={task.prompt}
+                    <CommandItem key={task.id} value={`task:${task.id}`} label={taskName(task)}
                       keywords={[task.id, AGENT_LABEL[task.agent], task.role ?? ""].filter(Boolean)}>
-                      <span className="min-w-0 flex-1 truncate">{task.prompt}</span>
+                      <span className="min-w-0 flex-1 truncate">{taskName(task)}</span>
                       <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
                       <StatusBadge status={task.status} />
                     </CommandItem>

@@ -57,7 +57,7 @@ mestre).
 | Escopo | O que alcança | Rotas |
 | ------ | ------------- | ----- |
 | `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`; `POST /api/tasks/wait` |
-| `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
+| `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `DELETE /api/tasks/{id}/queue/{item}`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
 | `projects:read` | Ler projetos | `GET /api/projects`, `/api/projects/{id}/git`, `/commits`, `/api/github/status` |
@@ -144,12 +144,16 @@ inválido responde 400.
 | GET | `/api/tasks/{id}/tree` | A tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`). |
 | GET | `/api/tasks/{id}/events?after=&tail=` | Eventos normalizados (ver [`EventKind`](websocket.md#task_event)); `after` traz só os depois deste `seq`; `tail=N` traz só os últimos N (até 1000). |
 | GET | `/api/tasks/{id}/export?tools=&thinking=` | A conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não). |
-| POST | `/api/tasks/{id}/messages` | Continua a conversa `{text}`: 202 com a tarefa, de volta na fila; 409 se ela ainda não terminou (rodando ou na fila). |
+| POST | `/api/tasks/{id}/messages` | Continua a conversa `{text, attachments?, autonomy?, model?, effort?, queue?}`: 202 com a tarefa, de volta na fila; 409 se ela ainda não terminou (rodando ou na fila). `attachments` são os `name` devolvidos por `POST /api/tasks/{id}/attachments`. `autonomy`, `model` e `effort` valem do turno em diante (`model` vazio volta ao padrão da CLI; `effort` vazio, ao padrão do modelo); numa subtarefa a autonomia não passa da do pai. Com `queue: true`, uma tarefa rodando guarda a mensagem na fila (`queue` da tarefa, até 20) e o daemon a manda no fim do próximo turno **concluído**, uma por turno; com a tarefa parada e a fila vazia ela vai na hora. Turno que falha ou é cancelado segura a fila. `autonomy`, `model` e `effort` não valem com `queue` (400). |
+| DELETE | `/api/tasks/{id}/queue/{item}` | Tira uma mensagem da fila sem enviá-la e devolve a tarefa. |
+| POST | `/api/tasks/{id}/attachments?name=` | Guarda um arquivo para anexar a uma mensagem: o corpo é o arquivo e `name`, o nome dele no cliente. Aceita imagem (PNG, JPEG, GIF, WebP), PDF e texto (código, logs, dados: UTF-8 sem byte nulo), até 10 MB; o tipo sai da extensão e do conteúdo, não do `Content-Type`. Responde 201 com `{name, path, mime}`. O arquivo fica em `<dados>/attachments/<tarefa>/` com o nome `<32 hex>-<nome limpo>` (só letras e números ASCII, `.`, `_` e `-`, sem pasta) e some quando a tarefa é apagada. Só o token mestre. |
+| GET | `/api/tasks/{id}/attachments/{name}` | O arquivo de um anexo da tarefa; texto sai como `text/plain`, com `nosniff`. Só o token mestre. |
+| POST | `/api/attachments?name=` | Como `POST /api/tasks/{id}/attachments`, para a primeira mensagem de uma tarefa que ainda vai ser enviada: o `POST /api/tasks` cita o `name` em `attachments`. Fica em `<dados>/attachments/pending/` e some em 24 horas se ninguém usar. Só o token mestre. |
 | POST | `/api/tasks/{id}/cancel` | Cancela a tarefa e as subtarefas (`SIGTERM` no grupo, `SIGKILL` após 5 s). |
 | POST | `/api/tasks/{id}/start-now` | Tarefa na fila começa já, sem esperar horário, tarefa anterior, pausa ou vaga (204). |
 | POST | `/api/tasks/{id}/retry` | Reenvia como nova tarefa. |
 | POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
-| POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota e etiqueta a tarefa `{pinned?, notes?, labels?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada. |
+| POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota, etiqueta e dá nome à tarefa `{pinned?, notes?, labels?, title?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada; `title` (até 120 caracteres) aparece no lugar da primeira linha do pedido, e vazio volta a ela. |
 | PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). |
 | POST | `/api/tasks/{id}/source/comment` | Comenta `{body}` na issue ou work item de onde a tarefa saiu (pelo `gh`/`az`). |
 | POST | `/api/tasks/{id}/open-editor` | Abre a pasta da tarefa (a worktree, se houver) no editor `AV_EDITOR`. |
@@ -204,6 +208,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. Mandar uma lista é só do token mestre: outro token recebe 403 (ver [Segurança](../conceitos/seguranca.md)), e o mesmo vale para as listas de projetos e presets. |
 | `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
 | `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). |
+| `attachments` | Fora do `TaskSpec`, só no envio: nomes de arquivos guardados antes por `POST /api/attachments`, que vão na primeira mensagem. Passam para a pasta de anexos da tarefa no envio (cada uma serve uma vez). Só o token mestre (403). |
 
 ### Worktree e revisão
 
@@ -505,6 +510,8 @@ Plugin que não existe responde `404` com `code` `plugin_not_found`.
 | ------ | ---- | --------- |
 | GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed` e `resync`. Ver [WebSocket](websocket.md). |
 | GET | `/api/live/narration` | WebSocket do narrador do mural. Só o token mestre. Ver [Narração ao vivo](websocket.md#narração-ao-vivo). |
-| GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt}`. Só o token mestre. |
+| GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt, context_minutes?, context_tokens?, credential?}`; `base_url` é `http://` em loopback ou `https://`, e `credential` é `{from: "stored"}` (a chave salva), `{from: "env", var}` ou `{from: "command", command}`, nunca o valor. A resposta traz `key: {host} | null`, a chave salva sem o valor. Só o token mestre. |
+| PUT, DELETE | `/api/live/narration/key` | Salva `{key, base_url}` (a chave da API do narrador, presa ao host de `base_url`) ou apaga a chave salva. Responde só `{host}`. Só o token mestre. |
+| POST | `/api/live/narration/models` | Lista os modelos de chat da API de `{settings}` (sem salvar), em `{models: [{id, name?, structured_output?}]}`. Só o token mestre. |
 | POST | `/api/live/narration/test` | Testa `{settings, language?}` com uma mensagem de exemplo e retorna `{text, elapsed_ms}`. Só o token mestre. |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |

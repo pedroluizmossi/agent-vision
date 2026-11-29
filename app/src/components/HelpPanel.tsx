@@ -3,16 +3,17 @@ import { useTranslation } from "react-i18next";
 import { useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { BotMessageSquareIcon, PlusIcon, SendIcon, SettingsIcon, XIcon } from "lucide-react";
+import { BotMessageSquareIcon, PlusIcon, SettingsIcon, XIcon } from "lucide-react";
 import { api, type Project } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { runCommand } from "@/lib/commands";
-import { keys, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { keys as queryKeys, useChats, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { changedOptions, type TurnOptions } from "@/lib/task-chat";
 import { projectOf } from "@/lib/usage";
 import { ChatView } from "./ChatView";
+import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -163,11 +164,19 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
   const project = choice === NONE ? null : (projects.find((p) => p.id === choice) ?? null);
   const [question, setQuestion] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const connection = useQuery({ queryKey: keys.codeIndexSettings, queryFn: api.codeIndex, staleTime: 60_000 }).data;
+  const [options, setOptions] = useState<TurnOptions>({});
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
+  const history = [...new Set((useChats().data ?? []).map((chat) => chat.prompt.trim()).filter(Boolean))];
+  const historyKeys = useHistoryKeys(history, question, setQuestion);
+  const mention = useFileMention(project?.id, question, setQuestion);
+  // O preset do assistente só é buscado (e criado, na primeira vez) quando o usuário abre as opções.
+  const [wantAssistant, setWantAssistant] = useState(false);
+  const assistant = useQuery({ queryKey: ["code-index-assistant"], queryFn: api.codeIndexAssistant, enabled: wantAssistant, staleTime: 60_000 }).data;
+  const connection = useQuery({ queryKey: queryKeys.codeIndexSettings, queryFn: api.codeIndex, staleTime: 60_000 }).data;
   const indexReady = connection ? connection.settings.enabled && !connection.connection.problem : true;
   // Sem projeto e sem índice, o assistente não teria de onde tirar a resposta.
   const nothingToRead = !project && !indexReady;
-  const canSend = !nothingToRead && question.trim() !== "" && !submit.isPending;
+  const canSend = !nothingToRead && question.trim() !== "" && !submit.isPending && !draft.uploading;
   const suggestions = project
     ? [t("help.suggestion.where"), t("help.suggestion.project", { project: project.name }), t("help.suggestion.who", { project: project.name })]
     : [t("help.suggestion.where"), t("help.suggestion.repo"), t("help.suggestion.lib")];
@@ -177,16 +186,18 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
     setError(null);
     try {
       const { preset, cwd } = await api.codeIndexAssistant();
-      void qc.invalidateQueries({ queryKey: keys.presets });
+      void qc.invalidateQueries({ queryKey: queryKeys.presets });
+      const changed = changedOptions(preset, options);
       const task = await submit.mutateAsync({
         agent: preset.agent,
-        model: preset.model,
-        effort: preset.effort,
+        model: changed.model !== undefined ? changed.model || null : preset.model,
+        effort: changed.effort !== undefined ? changed.effort || null : preset.effort,
         autonomy: preset.autonomy,
         preset_id: preset.id,
         chat: true,
         cwd: project?.path ?? cwd,
         prompt: text.trim(),
+        ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
       onStarted(task.id);
     } catch (e) {
@@ -202,6 +213,8 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
         e.preventDefault();
         void send(question);
       }}
+      onDragOver={draft.onDragOver}
+      onDrop={draft.onDrop}
     >
       <div className="flex flex-col gap-2 text-sm">
         <p>{t("help.greeting")}</p>
@@ -229,36 +242,59 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
         ))}
       </ul>
       <div className="mt-auto flex flex-col gap-2">
-        <Field invalid={error != null}>
-          <FieldLabel className="sr-only">{t("help.question")}</FieldLabel>
+        <MessageBox
+          draft={draft}
+          label={t("help.question")}
+          error={error ?? draft.error}
+          start={
+            <>
+              <AttachButton draft={draft} />
+              {mention.picker}
+            </>
+          }
+          end={
+            <>
+              <TurnOptionsButton
+                agent={assistant?.preset.agent ?? null}
+                base={assistant?.preset ?? { autonomy: "read_only", model: null, effort: null }}
+                options={options}
+                setOptions={setOptions}
+                showAutonomy={false}
+                onOpen={() => setWantAssistant(true)}
+              />
+              <SendButton disabled={!canSend} label={submit.isPending ? t("help.sending") : t("help.send")} />
+            </>
+          }
+        >
           <Textarea
             autoResize
             submitShortcut="enter"
             value={question}
-            onValueChange={setQuestion}
+            ref={mention.ref}
+            onValueChange={(value) => {
+              mention.detect(value);
+              historyKeys.onChange(value);
+            }}
+            onBlur={mention.onBlur}
+            onKeyDown={historyKeys.onKeyDown}
+            onPaste={draft.onPaste}
             placeholder={t("help.placeholder")}
-            className="max-h-40 min-h-16 w-full"
+            className={MESSAGE_FIELD}
           />
-          {error && <FieldError match>{error}</FieldError>}
-        </Field>
-        <div className="flex items-center gap-2">
-          <Select
-            value={choice}
-            onValueChange={(value) => typeof value === "string" && setStored(value)}
-            items={[{ value: NONE, label: t("help.noProject") }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
-          >
-            <SelectTrigger aria-label={t("help.context")} title={t("help.contextHint")} className="h-8 min-w-0 flex-1 justify-between text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE}>{t("help.noProject")}</SelectItem>
-              {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Button type="submit" disabled={!canSend} className="bg-primary text-primary-fg border-primary h-8">
-            <SendIcon aria-hidden /> {submit.isPending ? t("help.sending") : t("help.send")}
-          </Button>
-        </div>
+        </MessageBox>
+        <Select
+          value={choice}
+          onValueChange={(value) => typeof value === "string" && setStored(value)}
+          items={[{ value: NONE, label: t("help.noProject") }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+        >
+          <SelectTrigger aria-label={t("help.context")} title={t("help.contextHint")} className="h-8 min-w-0 justify-between text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE}>{t("help.noProject")}</SelectItem>
+            {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
       </div>
     </form>
   );

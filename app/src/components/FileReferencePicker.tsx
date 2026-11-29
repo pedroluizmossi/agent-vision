@@ -9,11 +9,16 @@ import { rankFiles } from "@/lib/file-match";
 /** Seletor de arquivo do projeto para referenciar no prompt (`@caminho`). */
 export function FileReferencePicker({
   projectId,
+  iconOnly = false,
+  className = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none",
   open,
   onOpenChange,
   onPick,
 }: {
   projectId: string | undefined;
+  /** Só o ícone `@` (a caixa de mensagem); o rótulo continua para leitores de tela. */
+  iconOnly?: boolean;
+  className?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPick: (path: string) => void;
@@ -33,9 +38,10 @@ export function FileReferencePicker({
         disabled={!projectId}
         aria-label={t("delegate.referenceFile")}
         title={t("delegate.referenceFile")}
-        className="text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none"
+        className={className}
       >
-        <AtSignIcon aria-hidden className="size-3.5" /> <span>{t("delegate.file")}</span>
+        <AtSignIcon aria-hidden className={iconOnly ? "size-4" : "size-3.5"} />
+        {!iconOnly && <> <span>{t("delegate.file")}</span></>}
       </PopoverTrigger>
       <PopoverContent className="flex w-[min(28rem,90vw)] flex-col gap-2">
         <PopoverTitle className="sr-only">{t("delegate.referenceFile")}</PopoverTitle>

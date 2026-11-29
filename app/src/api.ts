@@ -4,6 +4,9 @@ import { tauri } from "@/lib/tauri";
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
 // rode `cargo test -p av-core export_bindings`; o CI confere se o arquivo gerado está em dia.
 import type {
+  Attachment,
+  QueuedMessage,
+  TaskPartial,
   BusMessage as CoreBusMessage,
   AccountInfo,
   ActiveLine,
@@ -132,6 +135,9 @@ import type {
 
 export type {
   AccountInfo,
+  Attachment,
+  QueuedMessage,
+  TaskPartial,
   ActiveLine,
   ActiveLineKind,
   ActiveSession,
@@ -277,6 +283,22 @@ export interface AnnotateBody {
   pinned?: boolean;
   notes?: string;
   labels?: string[];
+  /** Nome da tarefa; vazio volta a usar a primeira linha do pedido. */
+  title?: string;
+}
+
+/** O que acompanha uma mensagem (`POST /tasks/{id}/messages`). */
+export interface MessageOptions {
+  /** Nomes devolvidos por `uploadAttachment`. */
+  attachments?: string[];
+  /** Nova autonomia, do turno em diante (só no envio imediato). */
+  autonomy?: Autonomy;
+  /** Novo modelo, do turno em diante; vazio volta ao padrão da CLI (só no envio imediato). */
+  model?: string;
+  /** Novo esforço, do turno em diante; vazio volta ao padrão do modelo (só no envio imediato). */
+  effort?: string;
+  /** Com a tarefa rodando, a mensagem espera o turno acabar em vez de ser recusada. */
+  queue?: boolean;
 }
 
 export type BusMessage =
@@ -632,11 +654,26 @@ export interface LiveNarrationSettings {
   max_tokens: number;
   timeout_secs: number;
   prompt: string;
+  /** Minutos até a conversa do narrador recomeçar; 0 faz de cada lote um chat novo. */
+  context_minutes: number;
+  /** Tamanho do contexto (tokens) a partir do qual a conversa recomeça. */
+  context_tokens: number;
+  /** De onde vem a chave da API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
+  credential?: CredentialSource | { from: "stored" } | null;
 }
 
 export interface LiveNarrationConfiguration {
   settings: LiveNarrationSettings;
   defaults: LiveNarrationSettings;
+  /** A chave salva no daemon (só o host a que ela pertence). */
+  key?: { host: string } | null;
+}
+
+export interface LiveNarrationModel {
+  id: string;
+  name?: string;
+  /** Quando a API informa se o modelo segue um esquema JSON. */
+  structured_output?: boolean;
 }
 
 export type CodeIndexOrigin = "settings" | "env" | "file";
@@ -855,6 +892,38 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
   return resp.text();
 }
 
+/** Guarda um arquivo (imagem, PDF ou texto) para anexar a uma mensagem (`POST /tasks/{id}/attachments`). */
+/** `?name=` com o nome do arquivo (o daemon o limpa e usa no nome guardado). */
+const attachmentQuery = (file: Blob) => (file instanceof File && file.name ? `?name=${encodeURIComponent(file.name)}` : "");
+
+async function uploadAttachment(id: string, file: Blob): Promise<Attachment> {
+  const resp = await fetch(`${base()}/tasks/${id}/attachments${attachmentQuery(file)}`, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },
+  });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return (await resp.json()) as Attachment;
+}
+
+/** Guarda um arquivo para a primeira mensagem de uma tarefa ainda não enviada (`POST /attachments`). */
+async function uploadPendingAttachment(file: Blob): Promise<Attachment> {
+  const resp = await fetch(`${base()}/attachments${attachmentQuery(file)}`, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },
+  });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return (await resp.json()) as Attachment;
+}
+
+/** O arquivo de um anexo, para mostrar (`GET /tasks/{id}/attachments/{name}`). */
+async function attachmentBlob(id: string, name: string): Promise<Blob> {
+  const resp = await fetch(`${base()}/tasks/${id}/attachments/${encodeURIComponent(name)}`, { headers: await authHeaders() });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
+}
+
 /** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`). */
 async function taskPatch(id: string): Promise<string> {
   const resp = await fetch(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
@@ -1020,6 +1089,11 @@ export const api = {
     request<{ text: string | null; elapsed_ms: number }>("/live/narration/test", {
       method: "POST", body: JSON.stringify({ settings, language }),
     }),
+  saveLiveNarrationKey: (key: string, baseUrl: string) =>
+    request<{ host: string }>("/live/narration/key", { method: "PUT", body: JSON.stringify({ key, base_url: baseUrl }) }),
+  deleteLiveNarrationKey: () => request<void>("/live/narration/key", { method: "DELETE" }),
+  liveNarrationModels: (settings: LiveNarrationSettings) =>
+    request<{ models: LiveNarrationModel[] }>("/live/narration/models", { method: "POST", body: JSON.stringify({ settings }) }),
   saveCodeIndex: (settings: CodeIndexSettings) =>
     request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index", { method: "POST", body: JSON.stringify(settings) }),
   /** Confere a conexão com a configuração da tela, sem salvar. */
@@ -1105,15 +1179,21 @@ export const api = {
   /** Os últimos `n` eventos, em ordem. */
   recentEvents: (id: string, n: number) => request<TaskEvent[]>(`/tasks/${id}/events?tail=${n}`),
   previewTask: (spec: TaskSpecInput) => request<TaskPreview>("/tasks/preview", { method: "POST", body: JSON.stringify(spec) }),
-  submit: (spec: TaskSpecInput) =>
+  /** `attachments`: imagens da primeira mensagem, guardadas antes por `uploadPendingAttachment`. */
+  submit: (spec: TaskSpecInput & { attachments?: string[] }) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),
   /** Tira a tarefa do painel de chats e a põe no quadro e nas listas. */
   promoteChat: (id: string) => request<Task>(`/tasks/${id}/promote`, { method: "POST" }),
   startNow: (id: string) => request<void>(`/tasks/${id}/start-now`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
-  sendMessage: (id: string, text: string) =>
-    request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
+  sendMessage: (id: string, text: string, options: MessageOptions = {}) =>
+    request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text, ...options }) }),
+  /** Tira uma mensagem da fila da conversa sem enviá-la. */
+  unqueueMessage: (id: string, item: string) => request<Task>(`/tasks/${id}/queue/${item}`, { method: "DELETE" }),
+  uploadAttachment,
+  uploadPendingAttachment,
+  attachmentBlob,
   wsUrl: () => `${wsBase()}/ws`,
   liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>
     `${wsBase()}/live/narration?interval_secs=${interval}&language=${language}`,

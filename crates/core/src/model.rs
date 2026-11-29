@@ -677,6 +677,15 @@ pub struct Task {
     /// não copiam.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_ref: Option<String>,
+    /// Nome dado pelo usuário (no lugar da primeira linha do pedido). Campo do usuário.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
+    /// Mensagens do usuário esperando o turno atual acabar; saem uma por turno, na ordem. Campo do
+    /// usuário: só [`crate::Store::update_task`] grava.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<QueuedMessage>>")]
+    pub queue: Vec<QueuedMessage>,
 }
 
 impl Task {
@@ -887,6 +896,10 @@ pub enum EventKind {
     /// Instrução enviada ao agent: a inicial ou uma continuação da conversa.
     UserMessage {
         text: String,
+        /// Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(optional, as = "Option<Vec<Attachment>>")]
+        attachments: Vec<Attachment>,
     },
     SessionStarted {
         session_id: String,
@@ -941,6 +954,56 @@ pub enum EventKind {
     RateLimit {
         limits: Vec<UsageLimit>,
     },
+    /// Pedaço da resposta enquanto ela é gerada: o texto acumulado do bloco atual. Não vai para o log
+    /// da tarefa: o `Runner` publica no barramento ([`BusMessage::TaskPartial`]) e a resposta completa
+    /// chega depois como `message` ou `thinking`.
+    Partial {
+        thinking: bool,
+        text: String,
+    },
+}
+
+/// Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct Attachment {
+    /// Nome do arquivo na pasta de anexos da tarefa (`GET /api/tasks/{id}/attachments/{name}`).
+    pub name: String,
+    /// Caminho absoluto, o que a CLI recebe.
+    pub path: String,
+    /// Tipo do conteúdo (`image/png`, `application/pdf`, `text/plain; charset=utf-8`).
+    pub mime: String,
+}
+
+impl Attachment {
+    /// Imagem (as CLIs que recebem imagem à parte, como o Codex, usam isto).
+    pub fn is_image(&self) -> bool {
+        self.mime.starts_with("image/")
+    }
+}
+
+/// Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct QueuedMessage {
+    pub id: Uuid,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<Attachment>>")]
+    pub attachments: Vec<Attachment>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Resposta parcial de uma tarefa, publicada enquanto o agent escreve ([`EventKind::Partial`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TaskPartial {
+    pub task_id: Uuid,
+    /// Último `seq` gravado quando o pedaço saiu: um evento gravado depois dele substitui o pedaço.
+    pub seq: u64,
+    pub thinking: bool,
+    /// Texto acumulado do bloco atual (não só o que chegou agora).
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
@@ -962,6 +1025,8 @@ pub struct TaskEvent {
 pub enum BusMessage {
     TaskUpdated(Task),
     TaskEvent(TaskEvent),
+    /// Resposta parcial de uma tarefa. Não fica gravada; vai só a quem acompanha os eventos dela.
+    TaskPartial(TaskPartial),
     TaskDeleted(Uuid),
     ProjectsChanged,
     PresetsChanged,

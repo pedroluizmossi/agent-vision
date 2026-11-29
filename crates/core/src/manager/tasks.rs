@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus};
 
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions, expand_home};
 
@@ -142,7 +142,7 @@ impl Manager {
         let mut meta = original.meta;
         meta.extend(extra);
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
-        let options = SubmitOptions { meta, client_ref: None };
+        let options = SubmitOptions { meta, ..Default::default() };
         self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
@@ -234,45 +234,9 @@ impl Manager {
 
     /// Continua a conversa de uma tarefa parada, retomando a sessão da CLI.
     pub fn send_message(&self, id: Uuid, text: String) -> Result<Task> {
-        if text.trim().is_empty() {
-            return Err(ManagerError::Invalid("a mensagem não pode ser vazia".into()));
-        }
         // Da checagem até o `start` pôr a tarefa em `running`, só um pedido por tarefa: dois envios
         // juntos abririam duas CLIs na mesma sessão, gravando eventos com o mesmo `seq`.
-        let _claim = self.inner.claims.lock(id);
-        let mut task = self.get_task(id)?;
-        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
-            return Err(ManagerError::Busy(id));
-        }
-        if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
-            return Err(ManagerError::Invalid(
-                "a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova".into(),
-            ));
-        }
-        let session = task.session_id.clone().ok_or_else(|| {
-            ManagerError::Invalid("a tarefa não registrou sessão; não há como continuar".into())
-        })?;
-        let program = self.program_for(task.spec.agent)?;
-        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
-            return Err(ManagerError::Invalid(format!(
-                "a tarefa já atingiu o teto de custo de US$ {max:.2}"
-            )));
-        }
-
-        task.status = TaskStatus::Queued;
-        task.finished_at = None;
-        task.exit_code = None;
-        task.summary = None;
-        task.interrupted = false;
-        task.turns += 1;
-        let seq = self.inner.store.last_seq(id)?;
-        let turn = Turn {
-            prompt: text,
-            resume: Some(session),
-            orchestration: None,
-            budget_usd: None,
-        };
-        Ok(self.start(task, program, turn, seq)?)
+        self.send_message_with(id, text, super::MessageOptions::default())
     }
 
     /// Cancela todas as tarefas ativas do usuário (com as subtarefas), de um projeto ou de todos.
@@ -531,6 +495,8 @@ impl Manager {
         let program = self.program_for(spec.agent)?;
         let mut turn = Turn::first(&spec);
         turn.resume = resume.clone();
+        // Confere os anexos antes de criar a worktree; eles só mudam de pasta com a tarefa pronta.
+        self.check_pending_attachments(&options.attachments)?;
 
         let id = Uuid::new_v4();
         let worktree = if spec.isolated {
@@ -580,7 +546,10 @@ impl Manager {
             labels,
             meta: options.meta,
             client_ref: options.client_ref,
+            title: None,
+            queue: Vec::new(),
         };
+        turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;
         Ok(self.start(task, program, turn, 0)?)
     }
 

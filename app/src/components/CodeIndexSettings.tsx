@@ -8,6 +8,7 @@ import { Input } from "@ui-sdk/react/input";
 import { CheckIcon, PlugZapIcon } from "lucide-react";
 import { api, type CodeIndexConnection, type CodeIndexSettings as Settings } from "@/api";
 import { keys } from "@/lib/daemon";
+import { PanelBlock } from "@/components/settings/PanelBlock";
 
 /**
  * code-index na visão do projeto. A configuração fica no daemon; o login é o do `code-index login`
@@ -57,11 +58,7 @@ export function CodeIndexSettings() {
   };
 
   return (
-    <section aria-labelledby="code-index-title" className="border-line flex flex-col gap-3 border-t pt-4">
-      <div>
-        <h3 id="code-index-title" className="text-sm font-medium">{t("codeIndexSettings.title")}</h3>
-        <p className="text-muted-fg text-sm">{t("codeIndexSettings.description")}</p>
-      </div>
+    <PanelBlock id="code-index-title" title={t("codeIndexSettings.title")} description={t("codeIndexSettings.description")}>
       <label data-slot="label" className="flex items-center gap-2 text-sm">
         <Checkbox checked={draft.enabled} onCheckedChange={(v) => set("enabled", v === true)}>
           <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
@@ -88,7 +85,7 @@ export function CodeIndexSettings() {
           </p>
         )}
       </div>
-    </section>
+    </PanelBlock>
   );
 }
 

@@ -10,12 +10,41 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 **Conversa | Linha do tempo | Comunicação** alterna entre o chat, a linha do tempo e a comunicação com
 outros agents. A escolha fica em `av.taskView`.
 
-- **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão.
+- **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
+  Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada
+  resposta tem o horário e **Copiar resposta**; os arquivos anexados aparecem no pedido.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
   com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa
   tarefa em execução o passo atual aparece como em andamento.
 - **Comunicação**: ver [Comunicação entre agents](comunicacao.md).
+
+## Campo da conversa
+
+- **Enter** envia, **Shift+Enter** quebra a linha. Com o campo vazio, **↑** traz os pedidos anteriores
+  (e **↓** volta).
+- Com o agent trabalhando o campo continua livre: a mensagem vai para a **fila** e sai sozinha quando o
+  turno acaba bem, uma por turno, na ordem. A fila aparece acima do campo, com o **X** para tirar uma
+  mensagem. Se o turno falhar ou for cancelado, a fila para até você mandar outra mensagem (ou tirar as
+  da fila). A fila é do daemon: fechar o app não a perde.
+- **Anexar arquivo** (ou colar, ou arrastar para o campo): imagem (PNG, JPEG, GIF, WebP), PDF ou texto
+  (código, logs, CSV, JSON...), até 10 MB. O Codex recebe as imagens direto; o resto, e tudo no Claude
+  Code e no Oh My Pi, vai pelo caminho e a CLI lê o arquivo. Imagens aparecem em miniatura; os outros,
+  como cartão com o nome.
+- **@** (ou o botão **Arquivo**) cita um arquivo do projeto, como no Delegar: escolha na lista e o campo
+  ganha `@caminho`.
+- **Modelo e esforço** (com o agent parado): o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
+  Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo**, e os submenus, o **esforço** e
+  a **autonomia** da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
+  modelo escolhido, com o padrão dele marcado, como no Delegar; escolha diferente da tarefa deixa o botão
+  destacado. Numa subtarefa, a autonomia não passa da de quem a delegou.
+- Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
+  novo, com os anexos.
+- Se o envio for recusado (teto de custo, worktree encerrada), o texto continua no campo.
+- O rascunho fica guardado por tarefa, mesmo ao fechar o app.
+
+O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
+lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
 ## Resultado
 

@@ -1,0 +1,267 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAgent } from "@ui-sdk/react/agent";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ApiError, api, type AgentInfo, type Project, type Task, type TaskEvent } from "@/api";
+import { createAppRouter } from "@/router";
+import { taskDefaults } from "@/test/fixtures";
+
+const base: Task = { ...taskDefaults,
+  id: "11111111-2222-3333-4444-555555555555",
+  agent: "claude_code",
+  prompt: "liste os arquivos",
+  cwd: "/home/dev/projeto",
+  role: null,
+  model: null,
+  autonomy: "read_only",
+  status: "completed",
+  created_at: "2026-11-24T00:00:00Z",
+  started_at: "2026-11-24T00:00:00Z",
+  finished_at: "2026-11-24T00:00:05Z",
+  exit_code: 0,
+  session_id: "s1",
+  cost_usd: 0.05,
+  summary: "Há um arquivo.",
+  retry_of: null,
+  turns: 1,
+};
+
+const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
+
+const events: TaskEvent[] = [
+  { type: "user_message", text: "liste os arquivos" },
+  { type: "session_started", session_id: "s1", model: "haiku" },
+  { type: "message", text: "Há um arquivo." },
+  { type: "result", text: "Há um arquivo.", is_error: false, cost_usd: 0.05, duration_ms: 900 },
+].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent);
+
+const agents: AgentInfo[] = [
+  { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+];
+
+/** WebSocket falso que guarda a última conexão, para o teste mandar mensagens do barramento. */
+class FakeSocket {
+  static last: FakeSocket | null = null;
+  readyState = 1;
+  onopen: (() => void) | null = null;
+  onmessage: ((m: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor() {
+    FakeSocket.last = this;
+    queueMicrotask(() => this.onopen?.());
+  }
+  send() {}
+  close() {}
+}
+
+const bus = (kind: string, data: unknown) =>
+  act(() => FakeSocket.last?.onmessage?.({ data: JSON.stringify({ kind, data }) }));
+
+const agent = createAgent({ allow: () => true });
+
+function setup(task: Task) {
+  vi.spyOn(api, "tasks").mockResolvedValue([task]);
+  vi.spyOn(api, "task").mockImplementation(async (id) => {
+    if (id === task.id) return task;
+    throw new ApiError("tarefa não encontrada", 404);
+  });
+  vi.spyOn(api, "taskTree").mockResolvedValue([task]);
+}
+
+beforeEach(() => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.removeItem("av.workspace");
+  vi.restoreAllMocks();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "events").mockResolvedValue(events);
+  vi.spyOn(api, "agents").mockResolvedValue(agents);
+  setup(base);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function renderTask(task: Task) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${task.id}`] }));
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+const field = () => screen.getByRole("textbox", { name: "Continuar a conversa" }) as HTMLTextAreaElement;
+
+test("o texto continua no campo quando o envio é recusado", async () => {
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  const sent = vi.spyOn(api, "sendMessage").mockRejectedValue(new ApiError("a tarefa já atingiu o teto de custo", 400));
+  const result = await agent.act({
+    steps: [
+      { ref: "Continuar a conversa", action: "setValue", args: ["e agora?"] },
+      { ref: "Enviar ao agent", action: "press" },
+    ],
+  });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "e agora?", {}));
+  expect(await screen.findByText("a tarefa já atingiu o teto de custo")).toBeTruthy();
+  expect(field().value).toBe("e agora?");
+});
+
+test("↑ no campo vazio traz o pedido anterior e ↓ volta", async () => {
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  fireEvent.keyDown(field(), { key: "ArrowUp" });
+  expect(field().value).toBe("liste os arquivos");
+  fireEvent.keyDown(field(), { key: "ArrowDown" });
+  expect(field().value).toBe("");
+});
+
+test("com o agent rodando, a mensagem vai para a fila e dá para tirá-la", async () => {
+  const running: Task = { ...base, status: "running", finished_at: null, summary: null };
+  setup(running);
+  renderTask(running);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  expect(field().disabled).toBe(false);
+  const queued: Task = { ...running, queue: [{ id: "q1", text: "rode os testes", created_at: "2026-11-24T00:00:02Z" }] };
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(queued);
+  const result = await agent.act({
+    steps: [
+      { ref: "Continuar a conversa", action: "setValue", args: ["rode os testes"] },
+      { ref: "Pôr na fila para depois deste turno", action: "press" },
+    ],
+  });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(running.id, "rode os testes", { queue: true }));
+  const list = await screen.findByRole("region", { name: "1 mensagem esperando para sair" });
+  expect(within(list).getByText("rode os testes")).toBeTruthy();
+  expect(field().value).toBe("");
+
+  const removed = vi.spyOn(api, "unqueueMessage").mockResolvedValue({ ...running, queue: [] });
+  fireEvent.click(within(list).getByRole("button", { name: "Tirar da fila" }));
+  await waitFor(() => expect(removed).toHaveBeenCalledWith(running.id, "q1"));
+  await waitFor(() => expect(screen.queryByRole("region", { name: /esperando para sair/ })).toBeNull());
+});
+
+test("mostra a resposta enquanto o agent escreve e troca pela completa", async () => {
+  const running: Task = { ...base, status: "running", finished_at: null, summary: null };
+  setup(running);
+  renderTask(running);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  await bus("task_partial", { task_id: running.id, seq: 4, thinking: false, text: "Estou lendo o" });
+  expect(await screen.findByText("Estou lendo o")).toBeTruthy();
+  // Um pedaço velho (antes do último evento) não aparece.
+  await bus("task_event", { task_id: running.id, seq: 5, ts: "2026-11-24T00:00:02Z", type: "message", text: "Estou lendo o README." });
+  expect(await screen.findByText("Estou lendo o README.")).toBeTruthy();
+  expect(screen.queryByText("Estou lendo o")).toBeNull();
+  await bus("task_partial", { task_id: running.id, seq: 4, thinking: false, text: "atrasado" });
+  expect(screen.queryByText("atrasado")).toBeNull();
+});
+
+test("anexa uma imagem e manda o nome que o daemon devolveu", async () => {
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  const upload = vi.spyOn(api, "uploadAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/abc.png", mime: "image/png" });
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const image = new File(["x"], "tela.png", { type: "image/png" });
+  fireEvent.change(input, { target: { files: [image] } });
+  await waitFor(() => expect(upload).toHaveBeenCalledWith(base.id, image));
+  const list = await screen.findByRole("list", { name: "Arquivos anexados" });
+  expect(within(list).getByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
+
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
+  await waitFor(() => expect((screen.getByRole("button", { name: "Enviar ao agent" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "", { attachments: ["abc.png"] }));
+});
+
+test("renomeia a tarefa e repete a última mensagem depois de uma falha", async () => {
+  const failed: Task = { ...base, status: "failed", summary: "erro da API" };
+  setup(failed);
+  renderTask(failed);
+  await screen.findByRole("heading", { name: "liste os arquivos" });
+  const renamed = vi.spyOn(api, "annotateTask").mockResolvedValue({ ...failed, title: "Arquivos do projeto" });
+  fireEvent.click(screen.getAllByRole("button", { name: "Renomear" })[0]);
+  await screen.findByRole("textbox", { name: "Nome" });
+  const saved = await agent.act({
+    steps: [
+      { ref: "Nome", action: "setValue", args: ["Arquivos do projeto"] },
+      { ref: "Salvar", action: "press" },
+    ],
+  });
+  expect(saved.ok, saved.error?.message).toBe(true);
+  await waitFor(() => expect(renamed).toHaveBeenCalledWith(failed.id, { title: "Arquivos do projeto" }));
+  expect(await screen.findByRole("heading", { name: "Arquivos do projeto" })).toBeTruthy();
+
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...failed, status: "queued" });
+  fireEvent.click(screen.getByRole("button", { name: "Repetir a última mensagem" }));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(failed.id, "liste os arquivos", {}));
+});
+
+test("cada resposta tem o botão de copiar", async () => {
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  // A última resposta vira o cartão Resultado; o botão de copiar da mensagem continua lá.
+  expect(screen.getAllByRole("button", { name: "Copiar resposta" }).length).toBeGreaterThan(0);
+});
+
+test("o botão do modelo mostra o que vale e o menu escolhe modelo e esforço para a próxima mensagem", async () => {
+  vi.spyOn(api, "models").mockResolvedValue([
+    { id: "sonnet", name: "Sonnet", description: null, provider: null, default: true, efforts: ["low", "high"], default_effort: "low" },
+    { id: "opus", name: "Opus", description: null, provider: null, default: false, efforts: ["low", "high", "max"], default_effort: "high" },
+  ]);
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  // Sem catálogo ainda, o botão diz só "Padrão".
+  fireEvent.click(screen.getByRole("button", { name: "Modelo e esforço: Padrão" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Opus" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Esforço/ }));
+  // Os níveis seguem o modelo escolhido, com o padrão dele marcado.
+  expect(await screen.findByRole("menuitemradio", { name: "Padrão do agent (Alto)" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Máximo" }));
+  expect(await screen.findByRole("button", { name: "Modelo e esforço (alterados): Opus · Máximo" })).toBeTruthy();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
+  const result = await agent.act({
+    steps: [
+      { ref: "Continuar a conversa", action: "setValue", args: ["capriche"] },
+      { ref: "Enviar ao agent", action: "press" },
+    ],
+  });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "capriche", { model: "opus", effort: "max" }));
+});
+
+test("arquivo que não é imagem aparece como cartão com o nome, no campo e na conversa", async () => {
+  vi.spyOn(api, "events").mockResolvedValue([
+    ...events,
+    { type: "user_message", text: "veja o log", attachments: [{ name: "0123456789abcdef0123456789abcdef-build.log", path: "/dados/build.log", mime: "text/plain; charset=utf-8" }] },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent));
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["falhou"]));
+  renderTask(base);
+  // Na conversa, o nome sem o prefixo do daemon.
+  expect(await screen.findByRole("link", { name: "Abrir build.log" })).toBeTruthy();
+  const upload = vi.spyOn(api, "uploadAttachment").mockResolvedValue({ name: "abc-dados.csv", path: "/dados/dados.csv", mime: "text/plain; charset=utf-8" });
+  const csv = new File(["a;b"], "dados.csv", { type: "text/csv" });
+  fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [csv] } });
+  await waitFor(() => expect(upload).toHaveBeenCalledWith(base.id, csv));
+  const list = await screen.findByRole("list", { name: "Arquivos anexados" });
+  expect(within(list).getByText("dados.csv")).toBeTruthy();
+  expect(within(list).queryByRole("img")).toBeNull();
+});
+
+test("@ no campo abre os arquivos do projeto e cita o escolhido", async () => {
+  const index = vi.spyOn(api, "projectFileIndex").mockResolvedValue({ files: ["src/main.rs", "README.md"], truncated: false });
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  const typed = await agent.act({ steps: [{ ref: "Continuar a conversa", action: "setValue", args: ["@"] }] });
+  expect(typed.ok, typed.error?.message).toBe(true);
+  await waitFor(() => expect(index).toHaveBeenCalledWith(project.id));
+  fireEvent.click(await screen.findByRole("option", { name: "src/main.rs" }));
+  await waitFor(() => expect(field().value).toBe("@src/main.rs "));
+});

@@ -75,12 +75,12 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | --- | --- | --- | --- |
 | **Agent padrão** | Claude Code, Codex, Oh My Pi | Claude Code | agent que o Delegar e o Delegar rápido usam |
 | **Modelo padrão por agent** | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo que o Delegar escolhe ao selecionar o agent |
-| **Autonomia padrão** | Somente leitura, Pode editar | Pode editar | autonomia total só pode ser escolhida por tarefa ([Autonomia](autonomia.md)) |
+| **Autonomia padrão** | Somente leitura, Pode editar, Total | Pode editar | com o que o Delegar e os chats novos do painel começam (o padrão do projeto vale mais); **Total** mostra o aviso de que o agent roda sem sandbox nem aprovações ([Autonomia](autonomia.md)) |
 | **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
 | **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo |
 | **Narrador Spark** | Desligado, Texto, Texto e voz | Texto | mostra no mural falas do modelo local sobre eventos novos de tarefas, chats e sessões locais |
 | **Intervalo da narração** | 5, 15, 30 s | 15 s | intervalo entre lotes de eventos novos do [narrador](../guias/app/ao-vivo.md#narração) |
-| **Modelo e prompt da narração** | Endereço HTTP local, modelo, temperatura, tokens, tempo limite, prompt | Spark no llama-swap, 0,1, 380 tokens, 15 s | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões |
+| **Modelo e prompt da narração** | Provedor, endereço da API (HTTP local ou HTTPS), modelo, chave, temperatura, tokens, tempo limite, duração e limite da conversa, prompt | Spark no llama-swap, sem chave, 0,1, 380 tokens, 15 s, conversa de 10 min ou 16 000 tokens | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões ([provedor](../guias/app/ao-vivo.md#provedor-do-modelo)) |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
 | **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Aberto | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |

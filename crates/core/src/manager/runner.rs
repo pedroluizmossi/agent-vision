@@ -32,6 +32,8 @@ struct Runner {
     /// Tokens e custo que a CLI informou neste turno (para estimar o custo de quem não informa).
     turn_tokens: Option<crate::model::TokenUsage>,
     turn_cost: Option<f64>,
+    /// Resposta parcial ainda não publicada: num lote só sai a última (os pedaços se acumulam).
+    partial: Option<crate::model::TaskPartial>,
 }
 
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
@@ -103,6 +105,7 @@ impl Manager {
             batching: false,
             turn_tokens: None,
             turn_cost: None,
+            partial: None,
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
@@ -128,6 +131,8 @@ impl Runner {
                 mgr.deliver_notices(parent);
             }
             mgr.deliver_notices(id);
+            // Avisos de subtarefa primeiro; a fila do usuário sai no fim do turno que eles abrirem.
+            mgr.deliver_queued(id);
         });
     }
 
@@ -410,6 +415,7 @@ impl Runner {
 
         self.emit(EventKind::UserMessage {
             text: self.turn.prompt.clone(),
+            attachments: self.turn.attachments.clone(),
         });
         let mut child = cmd.spawn()?;
         // Com `process_group(0)`, o id do grupo é o pid da CLI.
@@ -549,6 +555,16 @@ impl Runner {
             self.mgr.record_limits(self.task.spec.agent, self.task.spec.account.clone(), limits, None);
             return;
         }
+        // Resposta parcial: não vai para o log; o barramento recebe o texto acumulado.
+        if let EventKind::Partial { thinking, text } = kind {
+            self.partial = Some(crate::model::TaskPartial { task_id: self.task.id, seq: self.seq, thinking, text });
+            if !self.batching {
+                self.publish_partial();
+            }
+            return;
+        }
+        // Um evento gravado substitui o pedaço que ainda não saiu.
+        self.partial = None;
         if let Some(at) = self.mgr.inner.activity.lock().unwrap().get_mut(&self.task.id) {
             *at = Utc::now();
         }
@@ -602,6 +618,7 @@ impl Runner {
     /// `events?after=` ao receber o aviso já achar o evento no banco.
     fn flush_events(&mut self) {
         if self.pending.is_empty() {
+            self.publish_partial();
             return;
         }
         let events = std::mem::take(&mut self.pending);
@@ -610,6 +627,13 @@ impl Runner {
         }
         for event in events {
             self.mgr.publish(BusMessage::TaskEvent(event));
+        }
+        self.publish_partial();
+    }
+
+    fn publish_partial(&mut self) {
+        if let Some(partial) = self.partial.take() {
+            self.mgr.publish(BusMessage::TaskPartial(partial));
         }
     }
 

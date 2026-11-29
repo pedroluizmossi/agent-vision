@@ -289,6 +289,35 @@ test("o botão de ajuda pergunta ao assistente no projeto da tela e abre a conve
   expect(await panel.findByRole("button", { name: "Nova conversa" })).toBeTruthy();
 });
 
+test("a primeira pergunta ao assistente leva imagem", async () => {
+  vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ status: "not_indexed", remote: "acme/pedidos" });
+  vi.spyOn(api, "codeIndex").mockResolvedValue({
+    settings: { enabled: true, url: "" },
+    connection: { url: "http://localhost:8765", url_origin: "file", token_origin: "file", credentials_file: null, insecure: false, problem: null },
+  });
+  vi.spyOn(api, "codeIndexAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
+  const upload = vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/pending/abc.png", mime: "image/png" });
+  const chat: Task = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "que erro é esse?", cwd: project.path, status: "running", chat: true } as Task;
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  vi.spyOn(api, "task").mockResolvedValue(chat);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  renderAt("/projects/p1");
+  await screen.findByRole("heading", { name: "pedidos", level: 1 });
+  fireEvent.click(screen.getByRole("button", { name: "Perguntar ao assistente" }));
+  const region = await screen.findByRole("region", { name: "Ajuda" });
+  const image = new File(["x"], "erro.png", { type: "image/png" });
+  fireEvent.change(region.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [image] } });
+  await waitFor(() => expect(upload).toHaveBeenCalledWith(image));
+  const panel = within(region);
+  expect(await panel.findByRole("button", { name: "Tirar erro.png" })).toBeTruthy();
+  fireEvent.input(panel.getByRole("textbox", { name: "Pergunta" }), { target: { value: "que erro é esse?" } });
+  await waitFor(() => expect((panel.getByRole("button", { name: "Perguntar" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(panel.getByRole("button", { name: "Perguntar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    preset_id: "assistente", prompt: "que erro é esse?", attachments: ["abc.png"],
+  })));
+});
+
 test("sem o code-index configurado o bot avisa; a preferência esconde o botão", async () => {
   vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ status: "not_configured", problem: "sem servidor" });
   vi.spyOn(api, "codeIndex").mockResolvedValue({

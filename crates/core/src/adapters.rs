@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::model::{AgentKind, Autonomy, EventKind, LimitStatus, TaskSpec, UsageLimit};
+use crate::model::{AgentKind, Attachment, Autonomy, EventKind, LimitStatus, TaskSpec, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco.
 const MAX_TOOL_OUTPUT: usize = 4_000;
@@ -58,6 +58,10 @@ pub struct Turn {
     pub orchestration: Option<Orchestration>,
     /// Quanto a tarefa ainda pode gastar, em dólares, se ela tiver teto de custo.
     pub budget_usd: Option<f64>,
+    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens vão ao Codex por `--image`; o
+    /// resto, e tudo no Claude Code e no Oh My Pi, vai pelo caminho no fim do prompt (lido pela ferramenta
+    /// de leitura da CLI), com a pasta liberada no Claude.
+    pub attachments: Vec<Attachment>,
 }
 
 impl Turn {
@@ -67,7 +71,36 @@ impl Turn {
             resume: None,
             orchestration: None,
             budget_usd: None,
+            attachments: Vec::new(),
         }
+    }
+
+    /// O prompt com a lista dos anexos no fim, para as CLIs que leem o arquivo pelo caminho. Com
+    /// `skip_images`, as imagens ficam de fora (o Codex as recebe por `--image`).
+    fn prompt_with_paths(&self, skip_images: bool) -> String {
+        let list: Vec<String> = self
+            .attachments
+            .iter()
+            .filter(|a| !(skip_images && a.is_image()))
+            .map(|a| format!("- {}", a.path))
+            .collect();
+        if list.is_empty() {
+            return self.prompt.clone();
+        }
+        format!("{}\n\nArquivos anexados (leia cada um):\n{}", self.prompt, list.join("\n"))
+    }
+
+    /// Pastas dos anexos, sem repetir, na ordem.
+    fn attachment_dirs(&self) -> Vec<String> {
+        let mut dirs: Vec<String> = Vec::new();
+        for a in &self.attachments {
+            if let Some(dir) = std::path::Path::new(&a.path).parent().map(|d| d.display().to_string())
+                && !dirs.contains(&dir)
+            {
+                dirs.push(dir);
+            }
+        }
+        dirs
     }
 }
 
@@ -89,6 +122,23 @@ pub struct ParseState {
     omp_model: Option<String>,
     /// Linhas JSON lidas e as que nenhum parser reconheceu; o `Runner` entrega ao `Manager`.
     pub tally: crate::formats::Tally,
+    /// Bloco da resposta sendo gerado: se é raciocínio e o texto acumulado.
+    partial: Option<(bool, String)>,
+}
+
+impl ParseState {
+    /// Junta um pedaço ao bloco atual (outro tipo de bloco começa um novo) e devolve o acumulado.
+    fn push_partial(&mut self, thinking: bool, piece: Option<&str>) -> Option<EventKind> {
+        let piece = piece.filter(|p| !p.is_empty())?;
+        let block = match &mut self.partial {
+            Some((kind, text)) if *kind == thinking => {
+                text.push_str(piece);
+                text
+            }
+            slot => &mut slot.insert((thinking, piece.to_owned())).1,
+        };
+        Some(EventKind::Partial { thinking, text: block.clone() })
+    }
 }
 
 /// Tipos da saída `stream-json` do Claude Code que não viram evento.
@@ -96,9 +146,6 @@ const CLAUDE_IGNORED: &[&str] = &[
     // Mensagens de sistema além do `init` (hooks, status, compactação, nova tentativa da API):
     // informativas, sem resultado nem uso.
     "system/*",
-    // Pedaços da resposta enquanto ela é gerada; só chegam com `--include-partial-messages`, que o
-    // av não passa, e a resposta completa vem em `assistant`.
-    "stream_event",
 ];
 
 /// Tipos da saída `--json` do Codex que não viram evento (`tipo` ou `item.*/item.type`).
@@ -118,9 +165,9 @@ const OMP_IGNORED: &[&str] = &[
     "agent_start",
     "turn_start",
     "turn_end",
-    // Começo e pedaços da mensagem enquanto ela é gerada; a completa vem em `message_end`.
+    // Começo da mensagem; os pedaços (`message_update`) viram resposta parcial e a completa vem em
+    // `message_end`.
     "message_start",
-    "message_update",
     // Saída parcial de uma ferramenta; a final vem em `tool_execution_end`.
     "tool_execution_update",
     // Compactação do contexto e nova tentativa automática: avisos da CLI, sem uso próprio.
@@ -141,7 +188,7 @@ pub fn parse_line(agent: AgentKind, line: &str, state: &mut ParseState) -> Vec<E
         }];
     };
     let (events, ignored) = match agent {
-        AgentKind::ClaudeCode => (parse_claude(&value), CLAUDE_IGNORED),
+        AgentKind::ClaudeCode => (parse_claude(&value, state), CLAUDE_IGNORED),
         AgentKind::Codex => (parse_codex(&value, state), CODEX_IGNORED),
         AgentKind::Omp => (parse_omp(&value, state), OMP_IGNORED),
     };
@@ -164,11 +211,16 @@ fn stream_name(agent: AgentKind, v: &Value) -> String {
 // ---------------------------------------------------------------- Claude Code
 
 fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
-    let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose"]
+    // `--include-partial-messages`: os pedaços da resposta enquanto ela é gerada (`stream_event`),
+    // que o app mostra ao vivo; a resposta completa continua vindo em `assistant`.
+    let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
         .map(String::from)
         .to_vec();
     if let Some(session) = &turn.resume {
         args.extend(["--resume".into(), session.clone()]);
+    }
+    for dir in turn.attachment_dirs() {
+        args.extend(["--add-dir".into(), dir]);
     }
     // Só lê e recebe o MCP do daemon (code-index): o modo `plan` bloqueia as ferramentas MCP, então
     // vai `dontAsk` (nega o que não foi liberado) com só as ferramentas de leitura.
@@ -217,13 +269,13 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     Invocation {
         program,
         args,
-        stdin: turn.prompt.clone(),
+        stdin: turn.prompt_with_paths(false),
         env: token_env(turn),
     }
 }
 
 /// `None` quando a linha não é de um tipo que o parser lê.
-fn parse_claude(v: &Value) -> Option<Vec<EventKind>> {
+fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
     match v["type"].as_str() {
         Some("system") if v["subtype"] == "init" => {
@@ -272,6 +324,25 @@ fn parse_claude(v: &Value) -> Option<Vec<EventKind>> {
             let limits = claude_limits(&v["rate_limit_info"]);
             if !limits.is_empty() {
                 out.push(EventKind::RateLimit { limits });
+            }
+        }
+        // Pedaços da resposta (`--include-partial-messages`). Os de subagentes (`parent_tool_use_id`)
+        // ficam de fora: a conversa mostra só a resposta da própria tarefa.
+        Some("stream_event") => {
+            if v["parent_tool_use_id"].is_null() {
+                let event = &v["event"];
+                match event["type"].as_str() {
+                    Some("content_block_start") | Some("message_start") => state.partial = None,
+                    Some("content_block_delta") => {
+                        let delta = &event["delta"];
+                        match delta["type"].as_str() {
+                            Some("text_delta") => out.extend(state.push_partial(false, delta["text"].as_str())),
+                            Some("thinking_delta") => out.extend(state.push_partial(true, delta["thinking"].as_str())),
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
         _ => return None,
@@ -330,6 +401,11 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
             format!("mcp_servers.{MCP_SERVER}.default_tools_approval_mode=\"approve\""),
         ]);
     }
+    // `--image` aceita vários valores: com `=` e vírgula ele não engole os argumentos seguintes.
+    let images: Vec<&str> = turn.attachments.iter().filter(|a| a.is_image()).map(|a| a.path.as_str()).collect();
+    if !images.is_empty() {
+        args.push(format!("--image={}", images.join(",")));
+    }
     if let Some(session) = &turn.resume {
         args.push(session.clone());
     }
@@ -337,9 +413,10 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
     args.push("-".into());
 
     // O Codex não tem opção de texto de sistema: a função e as instruções abrem o primeiro prompt.
+    let prompt = turn.prompt_with_paths(true);
     let stdin = match (persona(spec), &turn.resume) {
-        (Some(persona), None) => format!("{persona}\n\n{}", turn.prompt),
-        _ => turn.prompt.clone(),
+        (Some(persona), None) => format!("{persona}\n\n{prompt}"),
+        _ => prompt,
     };
     Invocation {
         program,
@@ -481,10 +558,11 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
         env.extend(token_env(turn));
     }
     // O modo print também despacha slash commands locais; a mensagem é para o modelo.
-    let stdin = if turn.prompt.trim_start().starts_with('/') {
-        format!("Instrução:\n{}", turn.prompt)
+    let prompt = turn.prompt_with_paths(false);
+    let stdin = if prompt.trim_start().starts_with('/') {
+        format!("Instrução:\n{prompt}")
     } else {
-        turn.prompt.clone()
+        prompt
     };
     Invocation { program, args, stdin, env }
 }
@@ -496,6 +574,16 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         Some("session") => {
             if let Some(id) = str_field(&v["id"]) {
                 out.push(EventKind::SessionStarted { session_id: id, model: None });
+            }
+        }
+        // Pedaços da resposta do assistente enquanto ela é gerada.
+        Some("message_update") => {
+            let event = &v["assistantMessageEvent"];
+            match event["type"].as_str() {
+                Some("text_start") | Some("thinking_start") => state.partial = None,
+                Some("text_delta") => out.extend(state.push_partial(false, event["delta"].as_str())),
+                Some("thinking_delta") => out.extend(state.push_partial(true, event["delta"].as_str())),
+                _ => {}
             }
         }
         // Fim de mensagem do usuário ou de ferramenta: só a do assistente traz texto e uso.
@@ -709,7 +797,7 @@ fn truncate(s: &str) -> String {
 mod tests {
     use super::*;
 
-    fn spec(agent: AgentKind) -> TaskSpec {
+    pub(super) fn spec(agent: AgentKind) -> TaskSpec {
         TaskSpec {
             agent,
             prompt: "--faça algo".into(),
@@ -854,6 +942,7 @@ mod tests {
             resume: Some("sess-9".into()),
             orchestration: None,
             budget_usd: None,
+            attachments: vec![],
         };
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
         assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
@@ -905,6 +994,7 @@ mod tests {
             EventKind::Thinking { text: "Análise".into() },
             EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}) },
             EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false },
+            EventKind::Partial { thinking: false, text: "Feito".into() },
             EventKind::Message { text: "Feito".into() },
             EventKind::Result { text: Some("Feito".into()), is_error: false, cost_usd: Some(0.375), duration_ms: None, tokens: Some(crate::model::TokenUsage { input: 190, output: 25, cached: 50, cache_write: 10 }), model: Some("gpt-6.2-sol".into()) },
         ]);
@@ -1008,6 +1098,7 @@ mod tests {
 #[cfg(test)]
 mod token_tests {
     use super::*;
+    use super::tests::spec;
 
     #[test]
     fn tokens_vem_do_usage_do_claude_e_do_codex() {
@@ -1083,5 +1174,78 @@ mod token_tests {
         );
         assert_eq!(lines, 8);
         assert_eq!(unknown, [("queue_update".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn anexos_vao_para_cada_cli_do_jeito_dela() {
+        let turn = Turn {
+            prompt: "o que tem na tela?".into(),
+            resume: Some("sess-9".into()),
+            orchestration: None,
+            budget_usd: None,
+            attachments: vec![
+                Attachment { name: "a.png".into(), path: "/dados/attachments/t/a.png".into(), mime: "image/png".into() },
+                Attachment { name: "b.jpg".into(), path: "/dados/attachments/t/b.jpg".into(), mime: "image/jpeg".into() },
+            ],
+        };
+        // Claude Code: a pasta liberada uma vez só e os caminhos no fim do prompt.
+        let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
+        assert_eq!(claude.args.iter().filter(|a| *a == "--add-dir").count(), 1);
+        assert!(claude.args.windows(2).any(|w| w == ["--add-dir", "/dados/attachments/t"]));
+        assert!(claude.stdin.starts_with("o que tem na tela?") && claude.stdin.contains("- /dados/attachments/t/b.jpg"));
+        // Codex: `--image=` num argumento só, antes da sessão e do `-`.
+        let codex = build_invocation(&spec(AgentKind::Codex), "codex".into(), &turn);
+        assert!(codex.args.contains(&"--image=/dados/attachments/t/a.png,/dados/attachments/t/b.jpg".to_string()));
+        assert_eq!(&codex.args[codex.args.len() - 2..], ["sess-9", "-"]);
+        assert_eq!(codex.stdin, "o que tem na tela?");
+        // Texto junto com imagem: no Codex o texto vai pelo caminho no prompt, a imagem por `--image`.
+        let mut mixed = turn.clone();
+        mixed.attachments.push(Attachment { name: "c.log".into(), path: "/dados/attachments/t/c.log".into(), mime: "text/plain; charset=utf-8".into() });
+        let codex_mixed = build_invocation(&spec(AgentKind::Codex), "codex".into(), &mixed);
+        assert!(!codex_mixed.args.iter().any(|a| a.contains("c.log")));
+        assert!(codex_mixed.stdin.contains("- /dados/attachments/t/c.log") && !codex_mixed.stdin.contains("a.png"));
+        // Oh My Pi: os caminhos no prompt, lidos pela ferramenta `read`.
+        let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &turn);
+        assert!(omp.stdin.contains("- /dados/attachments/t/a.png"));
+    }
+
+    #[test]
+    fn claude_pede_e_le_os_pedacos_da_resposta() {
+        let inv = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &Turn::first(&spec(AgentKind::ClaudeCode)));
+        assert!(inv.args.contains(&"--include-partial-messages".to_string()));
+        let mut state = ParseState::default();
+        let mut parse = |line: &str| parse_line(AgentKind::ClaudeCode, line, &mut state);
+        parse(r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}"#);
+        assert_eq!(
+            parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Olá"}},"parent_tool_use_id":null}"#),
+            [EventKind::Partial { thinking: false, text: "Olá".into() }]
+        );
+        // O texto sai acumulado: quem perdeu um pedaço não fica com a resposta furada.
+        assert_eq!(
+            parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":", mundo"}},"parent_tool_use_id":null}"#),
+            [EventKind::Partial { thinking: false, text: "Olá, mundo".into() }]
+        );
+        // Bloco novo recomeça; pedaço de subagente e de argumento de ferramenta não entram.
+        parse(r#"{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"thinking"}},"parent_tool_use_id":null}"#);
+        assert_eq!(
+            parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"Hmm"}},"parent_tool_use_id":null}"#),
+            [EventKind::Partial { thinking: true, text: "Hmm".into() }]
+        );
+        assert!(parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}},"parent_tool_use_id":"toolu_1"}"#).is_empty());
+        assert!(parse(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{"}},"parent_tool_use_id":null}"#).is_empty());
+        assert!(state.tally.unknown.is_empty());
+    }
+
+    #[test]
+    fn omp_le_os_pedacos_da_resposta() {
+        let mut state = ParseState::default();
+        let mut parse = |line: &str| parse_line(AgentKind::Omp, line, &mut state);
+        parse(r#"{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_start"}}"#);
+        parse(r#"{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","delta":"Fe"}}"#);
+        assert_eq!(
+            parse(r#"{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","delta":"ito"}}"#),
+            [EventKind::Partial { thinking: false, text: "Feito".into() }]
+        );
+        assert!(state.tally.unknown.is_empty());
     }
 }

@@ -1,5 +1,5 @@
 import type { MessagePart, UIMessage } from "@tanstack/ai";
-import type { EventKind, Task, TaskEvent } from "@/api";
+import type { Attachment, EventKind, Task, TaskEvent, TaskPartial } from "@/api";
 
 export interface TurnOutcome {
   isError: boolean;
@@ -19,55 +19,76 @@ export interface TurnMetadata {
   startedAt: string;
 }
 
-export type TranscriptMessage = UIMessage & { metadata?: { turn?: TurnMetadata } };
+/** O que a conversa guarda além das partes: o turno (resposta), os anexos (pedido) e o pedaço sendo escrito. */
+export interface TranscriptMetadata {
+  turn?: TurnMetadata;
+  attachments?: Attachment[];
+  /** Resposta parcial do agent, mostrada no fim da mensagem até a completa chegar. */
+  streaming?: { thinking: boolean; text: string };
+}
+
+export type TranscriptMessage = UIMessage & { metadata?: TranscriptMetadata };
 
 type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
 type TranscriptEvent = EventKind & { seq: number; ts: string };
 
-// Tarefas anteriores aos turnos não têm `user_message`: a instrução inicial vem do prompt.
-function withInitialPrompt(task: Task, events: TaskEvent[]): TaskEvent[] {
-  if (events.some((e) => e.type === "user_message")) return events;
-  const ts = events[0]?.ts ?? task.created_at;
-  return [{ type: "user_message", text: task.prompt, task_id: task.id, seq: 0, ts }, ...events];
-}
-
-export function eventsToMessages(task: Task, events: TaskEvent[]): TranscriptMessage[] {
-  return transcriptMessages(withInitialPrompt(task, events));
-}
-
-export function transcriptMessages(events: Iterable<TranscriptEvent>): TranscriptMessage[] {
-  const messages: TranscriptMessage[] = [];
+/**
+ * Monta a conversa a partir dos eventos, aos poucos: cada chamada processa só os eventos novos. Um
+ * evento só mexe na última mensagem (ou cria outra), então as anteriores saem com a mesma identidade
+ * e o `memo` das mensagens na tela vale. Lista que não continua a anterior (outra tarefa, eventos
+ * relidos) recomeça do zero.
+ */
+export function createTranscript() {
+  let messages: TranscriptMessage[] = [];
+  let published: TranscriptMessage[] = [];
+  let processed = 0;
+  let lastSeq = -1;
   let assistant: TranscriptMessage | null = null;
   let turn: TurnMetadata | null = null;
-  const pendingWithoutId: ToolCallPart[] = [];
+  let pendingWithoutId: ToolCallPart[] = [];
+  let decided = false;
+  const touched = new Set<TranscriptMessage>();
+
+  const reset = () => {
+    messages = [];
+    published = [];
+    processed = 0;
+    lastSeq = -1;
+    assistant = null;
+    turn = null;
+    pendingWithoutId = [];
+    decided = false;
+    touched.clear();
+  };
+
+  const push = (message: TranscriptMessage) => {
+    messages.push(message);
+    touched.add(message);
+  };
 
   const ensureAssistant = (e: TranscriptEvent) => {
     if (!assistant) {
       turn = { errors: [], technical: [], startedAt: e.ts };
-      assistant = {
-        id: `a-${e.seq}`,
-        role: "assistant",
-        parts: [],
-        createdAt: new Date(e.ts),
-        metadata: { turn },
-      };
-      messages.push(assistant);
+      assistant = { id: `a-${e.seq}`, role: "assistant", parts: [], createdAt: new Date(e.ts), metadata: { turn } };
+      push(assistant);
     }
+    touched.add(assistant);
     return { message: assistant, meta: turn! };
   };
 
-  for (const e of events) {
+  const apply = (e: TranscriptEvent) => {
     switch (e.type) {
       case "user_message":
         assistant = null;
         turn = null;
-        pendingWithoutId.length = 0;
-        messages.push({
+        pendingWithoutId = [];
+        push({
           id: `u-${e.seq}`,
           role: "user",
           parts: [{ type: "text", content: e.text }],
           createdAt: new Date(e.ts),
+          ...(e.attachments?.length ? { metadata: { attachments: e.attachments } } : {}),
         });
         break;
       case "message":
@@ -86,9 +107,7 @@ export function transcriptMessages(events: Iterable<TranscriptEvent>): Transcrip
           state: "input-complete",
         };
         ensureAssistant(e).message.parts.push(part);
-        if (!e.id && e.name !== "file_change" && e.name !== "web_search") {
-          pendingWithoutId.push(part);
-        }
+        if (!e.id && e.name !== "file_change" && e.name !== "web_search") pendingWithoutId.push(part);
         break;
       }
       case "tool_result": {
@@ -104,11 +123,7 @@ export function transcriptMessages(events: Iterable<TranscriptEvent>): Transcrip
         break;
       }
       case "result":
-        ensureAssistant(e).meta.outcome = {
-          isError: e.is_error,
-          costUsd: e.cost_usd,
-          durationMs: e.duration_ms,
-        };
+        ensureAssistant(e).meta.outcome = { isError: e.is_error, costUsd: e.cost_usd, durationMs: e.duration_ms };
         break;
       case "error": {
         const { meta } = ensureAssistant(e);
@@ -118,12 +133,7 @@ export function transcriptMessages(events: Iterable<TranscriptEvent>): Transcrip
       }
       case "stderr":
       case "raw":
-        ensureAssistant(e).meta.technical.push({
-          seq: e.seq,
-          ts: e.ts,
-          kind: e.type,
-          text: e.line,
-        });
+        ensureAssistant(e).meta.technical.push({ seq: e.seq, ts: e.ts, kind: e.type, text: e.line });
         break;
       case "session_started":
         ensureAssistant(e).meta.technical.push({
@@ -135,12 +145,122 @@ export function transcriptMessages(events: Iterable<TranscriptEvent>): Transcrip
         });
         break;
       case "status":
+      case "rate_limit":
+      case "partial":
         break;
     }
+  };
+
+  // A mensagem mexida sai como objeto novo (e o turno dela também); as outras, como estavam.
+  const publish = () => {
+    published = messages.map((m, i) => {
+      if (!touched.has(m) && published[i]) return published[i];
+      const meta = m.metadata;
+      return {
+        ...m,
+        parts: [...m.parts],
+        ...(meta ? { metadata: { ...meta, ...(meta.turn ? { turn: { ...meta.turn, errors: [...meta.turn.errors], technical: [...meta.turn.technical] } } : {}) } } : {}),
+      };
+    });
+    touched.clear();
+    return published;
+  };
+
+  return {
+    /**
+     * A conversa com os eventos dados. `initialPrompt`: o pedido da tarefa, para as tarefas antigas
+     * que não gravaram a instrução inicial como evento.
+     */
+    update(events: ReadonlyArray<TranscriptEvent>, initialPrompt?: { text: string; ts: string }): TranscriptMessage[] {
+      const continues = events.length >= processed && (processed === 0 || events[processed - 1]?.seq === lastSeq);
+      if (!continues) reset();
+      if (events.length === processed && published.length) return published;
+      for (let i = processed; i < events.length; i++) {
+        const e = events[i];
+        if (!decided && e.type !== "status") {
+          decided = true;
+          if (e.type !== "user_message" && initialPrompt) {
+            apply({ type: "user_message", text: initialPrompt.text, seq: 0, ts: initialPrompt.ts });
+          }
+        }
+        apply(e);
+      }
+      processed = events.length;
+      lastSeq = events.at(-1)?.seq ?? -1;
+      return publish();
+    },
+  };
+}
+
+// Tarefas anteriores aos turnos não têm `user_message`: a instrução inicial vem do prompt.
+function initialPrompt(task: Task, events: ReadonlyArray<TaskEvent>) {
+  return { text: task.prompt, ts: events[0]?.ts ?? task.created_at };
+}
+
+/** A conversa inteira de uma vez (sem reaproveitar nada). */
+export function eventsToMessages(task: Task, events: TaskEvent[]): TranscriptMessage[] {
+  return updateTranscript(createTranscript(), task, events);
+}
+
+export function transcriptMessages(events: Iterable<TranscriptEvent>): TranscriptMessage[] {
+  return createTranscript().update([...events]);
+}
+
+/** Como [`eventsToMessages`], reaproveitando o que já foi montado em `transcript`. */
+export function updateTranscript(
+  transcript: ReturnType<typeof createTranscript>,
+  task: Task,
+  events: ReadonlyArray<TaskEvent>,
+): TranscriptMessage[] {
+  if (!events.length) {
+    // Antes do primeiro evento a conversa mostra o pedido.
+    return [{ id: "u-0", role: "user", parts: [{ type: "text", content: task.prompt }], createdAt: new Date(task.created_at) }];
   }
-  return messages;
+  return transcript.update(events, initialPrompt(task, events));
+}
+
+/**
+ * Põe a resposta parcial no fim da conversa: na última resposta do agent ou numa nova, se a última
+ * mensagem for do usuário. Só a última mensagem muda de identidade.
+ */
+export function withPartial(messages: TranscriptMessage[], partial: TaskPartial | null | undefined): TranscriptMessage[] {
+  if (!partial?.text) return messages;
+  const streaming = { thinking: partial.thinking, text: partial.text };
+  const last = messages.at(-1);
+  if (last?.role === "assistant") {
+    return [...messages.slice(0, -1), { ...last, metadata: { ...last.metadata, streaming } }];
+  }
+  return [...messages, { id: `a-partial-${partial.seq}`, role: "assistant", parts: [], metadata: { streaming } }];
 }
 
 export function turnOf(message: UIMessage): TurnMetadata | undefined {
   return (message as TranscriptMessage).metadata?.turn;
+}
+
+export function metadataOf(message: UIMessage): TranscriptMetadata | undefined {
+  return (message as TranscriptMessage).metadata;
+}
+
+/** O texto das partes de texto de uma mensagem. */
+export function messageText(message: UIMessage): string {
+  return message.parts
+    .map((p) => (p.type === "text" ? p.content : ""))
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** As mensagens que o usuário mandou, da mais nova para a mais velha, sem repetir (histórico do ↑). */
+export function userHistory(messages: ReadonlyArray<UIMessage>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "user") continue;
+    const text = messageText(m).trim();
+    if (text && !seen.has(text)) {
+      seen.add(text);
+      out.push(text);
+    }
+  }
+  return out;
 }

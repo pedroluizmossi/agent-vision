@@ -551,8 +551,11 @@ pub fn event(ev: &TaskEvent) {
             .dimmed()
         ),
         EventKind::Message { text } => println!("{time} {text}"),
-        EventKind::UserMessage { text } => {
-            println!("{time} {} {}", "você:".magenta().bold(), one_line(text, 200))
+        EventKind::UserMessage { text, attachments } => {
+            println!("{time} {} {}", "você:".magenta().bold(), one_line(text, 200));
+            for a in attachments {
+                println!("{time} {}", format!("anexo: {}", a.path).dimmed());
+            }
         }
         EventKind::Thinking { text } => {
             println!("{time} {}", format!("pensando: {}", one_line(text, 160)).dimmed().italic())
@@ -600,7 +603,7 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),
         // Não vai para o log da tarefa (o `Runner` entrega ao `Manager`).
-        EventKind::RateLimit { .. } => {}
+        EventKind::RateLimit { .. } | EventKind::Partial { .. } => {}
     }
 }
 
@@ -892,6 +895,8 @@ mod tests {
             labels: Vec::new(),
             meta: Default::default(),
             client_ref: None,
+            title: None,
+            queue: Vec::new(),
         }
     }
 

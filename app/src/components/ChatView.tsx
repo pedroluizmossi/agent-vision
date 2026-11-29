@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowDownIcon, ArrowUpRightIcon, SquareIcon, SquareKanbanIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpRightIcon, SquareIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
   ScrollArea,
@@ -11,22 +10,25 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from "@ui-sdk/react/scroll-area";
-import { toast } from "@ui-sdk/react/toast";
 import { isTerminal, type Task } from "@/api";
 import { cx } from "@/lib/cx";
-import { useCancelTask, usePromoteChat, useTaskEvents } from "@/lib/daemon";
+import { pointerFocusProps } from "@/lib/pointer-focus";
+import { useCancelTask, useTaskEvents } from "@/lib/daemon";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
-import { taskChatErrorKey, useTaskChat } from "@/lib/task-chat";
+import { useTaskChat } from "@/lib/task-chat";
+import { taskName } from "@/lib/task-name";
+import { useTaskWorkspace } from "@/lib/task-workspace";
 import { AgentChip } from "./StatusBadge";
-import { Composer } from "./TaskView";
+import { Composer } from "./Composer";
+import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { Transcript } from "./Transcript";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
 /**
  * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o bot de ajuda) tira
- * a pasta e a autonomia da barra e aperta as margens.
+ * a pasta e a autonomia da barra e aperta as margens. O rascunho é o mesmo da tela da tarefa.
  */
 export function ChatView({ task, compact = false }: { task: Task; compact?: boolean }) {
   const { t } = useTranslation();
@@ -34,16 +36,21 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
   const events = useTaskEvents(task.id).data ?? [];
   const chat = useTaskChat(task, events);
   const cancel = useCancelTask();
-  const promote = usePromoteChat();
-  const [message, setMessage] = useState("");
+  const { workspace: { message }, update } = useTaskWorkspace(task);
   const running = !isTerminal(task.status);
-  const errorKey = taskChatErrorKey(chat.error);
   const spent = costText(taskParts(task), useCostDisplay());
+  const closed = task.worktree != null && task.worktree.state !== "active";
 
   return (
     <div className="grid h-full min-h-0 grid-rows-[max-content_minmax(0,1fr)_max-content]">
       <div className="border-line text-muted-fg flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-xs">
         <AgentChip agent={task.agent} />
+        {!compact && (
+          <span className="text-fg flex min-w-0 items-center gap-0.5">
+            <span className="truncate font-medium" title={task.prompt}>{taskName(task)}</span>
+            <RenameTaskButton task={task} />
+          </span>
+        )}
         {!compact && <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>}
         {!compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>}
         {spent && <span className="tabular-nums">{spent}</span>}
@@ -53,23 +60,7 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
               <SquareIcon aria-hidden className="size-3.5" /> {t("panel.stop")}
             </Button>
           )}
-          {task.chat ? (
-            <Button
-              className={cx(ghost, "text-xs")}
-              disabled={promote.isPending}
-              title={t("panel.promoteHint")}
-              onClick={() =>
-                promote
-                  .mutateAsync(task.id)
-                  .then(() => toast.success(t("panel.promoted")))
-                  .catch((e: Error) => toast.error(t("panel.promoteError"), { description: e.message }))
-              }
-            >
-              <SquareKanbanIcon aria-hidden className="size-3.5" /> {t("panel.promote")}
-            </Button>
-          ) : (
-            <span>{t("panel.onBoard")}</span>
-          )}
+          {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>}
           <Button
             className={cx(ghost, "text-xs")}
             onClick={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}
@@ -79,9 +70,13 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
         </div>
       </div>
       <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
-        <ScrollAreaViewport className="h-full overscroll-y-contain">
+        {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
+        <ScrollAreaViewport
+          className="h-full overscroll-y-contain"
+          {...pointerFocusProps}
+        >
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
-            <Transcript messages={chat.messages} running={running} showTechnical={false} />
+            <Transcript messages={chat.messages} running={running} showTechnical={false} taskId={task.id} />
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>
@@ -95,14 +90,13 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
         </ScrollAreaScrollToEnd>
       </ScrollArea>
       <Composer
+        task={task}
         text={message}
-        setText={setMessage}
-        inputRef={null}
-        disabled={running}
-        canContinue={task.session_id != null || running}
-        closed={false}
-        onSend={(text) => chat.sendMessage(text)}
-        error={errorKey ? t(errorKey) : (chat.error?.message ?? null)}
+        setText={(text) => update((state) => ({ ...state, message: text }))}
+        history={chat.history}
+        lastRequest={chat.lastRequest}
+        closed={closed}
+        onSend={chat.send}
       />
     </div>
   );

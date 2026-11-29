@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import {
   BotIcon,
   BrainIcon,
   FileCheckIcon,
+  FileTextIcon,
   LockIcon,
   MoonIcon,
   SendIcon,
@@ -25,7 +26,9 @@ import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
 import { cost, timeOfDay, toolSummary } from "@/lib/format";
-import { turnOf, type TechnicalLine } from "@/lib/transcript";
+import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
+import { messageText, metadataOf, turnOf, type TechnicalLine } from "@/lib/transcript";
+import type { Attachment } from "@/api";
 import { CodeBlock, Markdown } from "./Content";
 import { CopyButton } from "./CopyButton";
 
@@ -56,6 +59,8 @@ interface Props {
   result?: TaskResult | null;
   /** Sessão ou tarefa de um agent pelo nome que as mensagens usam (`delta`, `team-lead`), para virar link. */
   agentLink?: AgentLink;
+  /** Tarefa dona da conversa, para mostrar os anexos dos pedidos. */
+  taskId?: string;
 }
 
 type AgentLink = (name: string) => NodeRef | null;
@@ -65,7 +70,7 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, showTechnical, result, agentLink }: Props) {
+export function Transcript({ messages, running, showTechnical, result, agentLink, taskId }: Props) {
   const { t } = useTranslation();
   const last = messages.findLast((m) => m.role === "assistant");
   // O resumo costuma ser a última resposta do agent: ela vira o cartão, sem repetir o texto.
@@ -77,7 +82,7 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
       {messages.map((m) => (
         <li key={m.id}>
           {m.role === "user" ? (
-            <UserMessage message={m} agentLink={agentLink} />
+            <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
           ) : (
             <AssistantMessage
               message={m}
@@ -94,7 +99,7 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
           <ResultCard result={result} />
         </li>
       )}
-      {running && messages.at(-1)?.role === "user" && (
+      {running && messages.at(-1)?.role === "user" && !metadataOf(messages.at(-1)!)?.streaming && (
         <li className="text-running text-sm">{t("transcript.starting")}</li>
       )}
     </ol>
@@ -125,8 +130,10 @@ function ResultCard({ result }: { result: TaskResult }) {
   );
 }
 
-function UserMessage({ message, agentLink }: { message: UIMessage; agentLink?: AgentLink }) {
+// Mensagens antigas não mudam de identidade (`createTranscript`): o `memo` poupa o Markdown delas.
+const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { message: UIMessage; agentLink?: AgentLink; taskId?: string }) {
   const text = message.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
+  const attachments = metadataOf(message)?.attachments ?? [];
   // Mensagem de outro agent gravada como se fosse do usuário: aparece como do agent que mandou.
   const notes = agentNotes(text);
   if (notes) {
@@ -137,11 +144,53 @@ function UserMessage({ message, agentLink }: { message: UIMessage; agentLink?: A
     );
   }
   return (
-    <div className="flex justify-end">
-      <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
-        {text}
-      </div>
+    <div className="group flex flex-col items-end gap-1">
+      {taskId && attachments.length > 0 && (
+        <ul className="flex max-w-[85%] flex-wrap justify-end gap-2">
+          {attachments.map((a) => <AttachmentImage key={a.name} taskId={taskId} attachment={a} />)}
+        </ul>
+      )}
+      {text && (
+        <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+          {text}
+        </div>
+      )}
+      <MessageTime message={message} />
     </div>
+  );
+});
+
+/** Horário da mensagem, discreto. */
+function MessageTime({ message }: { message: UIMessage }) {
+  const at = message.createdAt ? new Date(message.createdAt) : null;
+  if (!at || !Number.isFinite(at.getTime())) return null;
+  const iso = at.toISOString();
+  return <time dateTime={iso} className="text-muted-fg text-xs tabular-nums">{timeOfDay(iso)}</time>;
+}
+
+/** Arquivo anexado a um pedido: imagem em miniatura, o resto como cartão com o nome. Abre numa aba nova. */
+function AttachmentImage({ taskId, attachment }: { taskId: string; attachment: Attachment }) {
+  const { t } = useTranslation();
+  const url = useAttachmentUrl(taskId, attachment.name);
+  const label = attachmentLabel(attachment.name);
+  if (!isImage(attachment.mime)) {
+    return (
+      <li className="border-line bg-muted flex h-12 max-w-64 items-center gap-2 rounded-lg border px-3 text-sm">
+        <FileTextIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+        {url
+          ? <a href={url} target="_blank" rel="noreferrer" className="min-w-0 truncate" aria-label={t("transcript.openAttachment", { name: label })}>{label}</a>
+          : <span className="min-w-0 truncate">{label}</span>}
+      </li>
+    );
+  }
+  return (
+    <li className="border-line bg-muted size-24 overflow-hidden rounded-lg border">
+      {url && (
+        <a href={url} target="_blank" rel="noreferrer" aria-label={t("transcript.openAttachment", { name: label })}>
+          <img src={url} alt={label} className="size-full object-cover" />
+        </a>
+      )}
+    </li>
   );
 }
 
@@ -274,7 +323,7 @@ function SpawnActivity({ call, spawn, result, running, agentLink }: {
   );
 }
 
-function AssistantMessage({
+const AssistantMessage = memo(function AssistantMessage({
   message,
   running,
   showTechnical,
@@ -294,9 +343,11 @@ function AssistantMessage({
     message.parts.filter((p): p is ToolCall => p.type === "tool-call").map((p) => p.id),
   );
   const turn = turnOf(message);
+  const streaming = metadataOf(message)?.streaming;
+  const copyText = messageText(message);
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="group flex flex-col gap-2.5">
       {message.parts.map((part, i) => {
         // Partes não têm id próprio; texto e raciocínio só existem pela posição.
         const key = part.type === "tool-call" ? part.id : `${part.type}-${i}`;
@@ -361,9 +412,32 @@ function AssistantMessage({
           )}
         </p>
       )}
+
+      {streaming && (
+        streaming.thinking ? (
+          <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
+            <span className="flex items-center gap-2 text-sm [&_svg]:size-4">
+              <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
+              {t("transcript.thinking")}
+            </span>
+            <Markdown text={streaming.text} className="text-muted-fg" />
+          </div>
+        ) : (
+          <div aria-live="polite" aria-busy="true" className="after:bg-fg/60 after:ms-0.5 after:inline-block after:h-4 after:w-1.5 after:animate-pulse after:align-middle motion-reduce:after:animate-none">
+            <Markdown text={streaming.text} />
+          </div>
+        )
+      )}
+
+      {(copyText || message.createdAt) && !streaming && (
+        <div className="text-muted-fg flex items-center gap-2 opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <MessageTime message={message} />
+          {copyText && <CopyButton text={copyText} label={t("transcript.copyMessage")} />}
+        </div>
+      )}
     </div>
   );
-}
+});
 
 function Activity({
   icon,

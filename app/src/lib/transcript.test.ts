@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Task, TaskEvent } from "@/api";
-import { eventsToMessages, turnOf } from "./transcript";
+import { createTranscript, eventsToMessages, messageText, metadataOf, turnOf, updateTranscript, userHistory, withPartial } from "./transcript";
 import { taskDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
@@ -87,5 +87,73 @@ describe("eventsToMessages", () => {
     ]);
     expect(messages[1].parts).toEqual([]);
     expect(turnOf(messages[1])?.errors).toEqual(["processo terminou com 1"]);
+  });
+});
+
+describe("createTranscript", () => {
+  test("processa só os eventos novos e mantém as mensagens antigas com a mesma identidade", () => {
+    seq = 0;
+    const transcript = createTranscript();
+    const first = [
+      ev({ type: "user_message", text: "oi" }),
+      ev({ type: "message", text: "olá" }),
+      ev({ type: "result", text: "olá", is_error: false, cost_usd: null, duration_ms: null }),
+      ev({ type: "user_message", text: "e agora?" }),
+      ev({ type: "message", text: "pensando" }),
+    ];
+    const before = updateTranscript(transcript, task, first);
+    const second = [...first, ev({ type: "message", text: "feito" })];
+    const after = updateTranscript(transcript, task, second);
+    expect(after).toHaveLength(4);
+    // As três primeiras não mudaram; só a última resposta é um objeto novo.
+    expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
+    after.slice(0, 3).forEach((m, i) => expect(m).toBe(before[i]));
+    expect(after[3]).not.toBe(before[3]);
+    expect(after[3].parts).toHaveLength(2);
+    expect(before[3].parts).toHaveLength(1);
+    // Um evento que não aparece na conversa não muda nenhuma mensagem antiga.
+    expect(updateTranscript(transcript, task, [...second, ev({ type: "status", status: "completed" })])[0]).toBe(before[0]);
+  });
+
+  test("lista que não continua a anterior recomeça", () => {
+    seq = 0;
+    const transcript = createTranscript();
+    updateTranscript(transcript, task, [ev({ type: "user_message", text: "a" }), ev({ type: "message", text: "b" })]);
+    seq = 100;
+    const other = updateTranscript(transcript, task, [ev({ type: "user_message", text: "c" })]);
+    expect(other.map(messageText)).toEqual(["c"]);
+  });
+
+  test("anexos do pedido ficam nos metadados", () => {
+    seq = 0;
+    const attachments = [{ name: "a.png", path: "/x/a.png", mime: "image/png" }];
+    const [user] = eventsToMessages(task, [ev({ type: "user_message", text: "veja", attachments })]);
+    expect(metadataOf(user)?.attachments).toEqual(attachments);
+  });
+});
+
+describe("withPartial", () => {
+  test("põe o pedaço na última resposta, ou numa resposta nova depois do pedido", () => {
+    seq = 0;
+    const messages = eventsToMessages(task, [ev({ type: "user_message", text: "oi" }), ev({ type: "message", text: "olá" })]);
+    const partial = { task_id: "t1", seq: 2, thinking: false, text: "e mais" };
+    const withText = withPartial(messages, partial);
+    expect(withText[0]).toBe(messages[0]);
+    expect(metadataOf(withText[1])?.streaming).toEqual({ thinking: false, text: "e mais" });
+    expect(withPartial(messages, null)).toBe(messages);
+    const fresh = withPartial(messages.slice(0, 1), partial);
+    expect(fresh.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+});
+
+describe("userHistory", () => {
+  test("pedidos do mais novo para o mais velho, sem repetir", () => {
+    seq = 0;
+    const messages = eventsToMessages(task, [
+      ev({ type: "user_message", text: "a" }),
+      ev({ type: "user_message", text: "b" }),
+      ev({ type: "user_message", text: "a" }),
+    ]);
+    expect(userHistory(messages)).toEqual(["a", "b"]);
   });
 });

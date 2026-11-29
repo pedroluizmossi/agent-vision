@@ -1,11 +1,32 @@
 //! Narração do Mural Ao vivo. Cada janela recebe só eventos publicados depois de abrir o
 //! WebSocket. A inferência não bloqueia o barramento e o texto não volta para a conversa.
+//!
+//! O modelo fica numa API compatível com OpenAI:
+//!
+//! - **Local** (llama-swap): `http://` em loopback, sem proxy e sem credencial obrigatória.
+//! - **Externa** (OpenCode Go, OpenRouter...): só `https://`. Os eventos saem da máquina, então só o token
+//!   mestre muda essa configuração (as rotas não estão na tabela de escopos).
+//! - **Chave da API**, em três formas: a **chave salva** pelo app, num arquivo 0600 em
+//!   `<pasta do banco>/secrets/` (como o arquivo `token`), presa ao host em que foi salva e nunca devolvida
+//!   pela API; ou uma referência, variável do daemon ou comando, como nas conexões (decisão 0013),
+//!   resolvida em [`Credentials`]. Em todos os casos o valor vai só no `Authorization` e nunca em log,
+//!   erro, banco ou resposta. A chave salva só segue para o host dela: trocar o endereço não a desvia.
+//! - **Conversa contínua** ([`Conversation`]): cada janela do mural guarda os lotes já enviados e as
+//!   respostas e os reenvia no lote seguinte, para o modelo não repetir falas e dar continuidade. A conversa
+//!   recomeça ao passar de `context_minutes` ou de `context_tokens`, ou quando endereço, modelo, prompt ou
+//!   idioma mudam; `context_minutes = 0` faz de cada lote um chat novo. Os ids dos eventos não se repetem
+//!   na conversa, e o esquema da resposta só aceita ids do lote atual. A conversa vive só na memória da
+//!   janela e nunca é gravada.
+//! - Cada conversa manda um `x-opencode-session` próprio para a API externa (o OpenCode Go exige um ID
+//!   estável por conversa).
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use av_core::{BusMessage, EventKind, Manager, ManagerError, TaskEvent, TaskStatus};
+use av_core::connections::{CredentialSource, validate_credential_source};
 use av_core::model::SessionRef;
 use av_core::sessions::{ConversationKind, LocalSessionEvent};
 use chrono::{DateTime, Utc};
@@ -22,6 +43,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::credentials::Credentials;
 
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:8090/v1";
 const DEFAULT_MODEL: &str = "spark-x2.6-4b";
@@ -29,6 +51,18 @@ const MAX_EVENTS: usize = 32;
 const MAX_EVENT_CHARS: usize = 520;
 const MAX_LINE_CHARS: usize = 240;
 const SETTINGS_KEY: &str = "live_narration";
+const DEFAULT_CONTEXT_MINUTES: u32 = 10;
+const DEFAULT_CONTEXT_TOKENS: u32 = 16_000;
+/// Estimativa de caracteres por token, quando a API não devolve `usage`.
+const CHARS_PER_TOKEN: u64 = 3;
+
+fn default_context_minutes() -> u32 {
+    DEFAULT_CONTEXT_MINUTES
+}
+
+fn default_context_tokens() -> u32 {
+    DEFAULT_CONTEXT_TOKENS
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct NarrationSettings {
@@ -38,6 +72,120 @@ pub(crate) struct NarrationSettings {
     max_tokens: u32,
     timeout_secs: u64,
     prompt: String,
+    /// De onde vem a chave da API (nunca o valor); `None` chama sem `Authorization`.
+    #[serde(default)]
+    credential: Option<NarrationCredential>,
+    /// Minutos até a conversa recomeçar; 0 faz de cada lote um chat novo.
+    #[serde(default = "default_context_minutes")]
+    context_minutes: u32,
+    /// Tamanho do contexto (tokens) a partir do qual a conversa recomeça.
+    #[serde(default = "default_context_tokens")]
+    context_tokens: u32,
+}
+
+/// De onde vem a chave. O JSON de `env` e `command` é o mesmo de [`CredentialSource`].
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "from", rename_all = "snake_case")]
+enum NarrationCredential {
+    /// A chave salva pelo app ([`KeyStore`]).
+    Stored,
+    Env { var: String },
+    Command { command: Vec<String> },
+}
+
+impl NarrationCredential {
+    fn source(&self) -> Option<CredentialSource> {
+        match self {
+            Self::Stored => None,
+            Self::Env { var } => Some(CredentialSource::Env { var: var.clone() }),
+            Self::Command { command } => Some(CredentialSource::Command { command: command.clone() }),
+        }
+    }
+
+    fn validate(self) -> Result<Self, String> {
+        Ok(match self.source().map(|source| validate_credential_source(&source)).transpose()? {
+            None => Self::Stored,
+            Some(CredentialSource::Env { var }) => Self::Env { var },
+            Some(CredentialSource::Command { command }) => Self::Command { command },
+        })
+    }
+}
+
+/// A chave colada no app, com o host a que pertence.
+#[derive(Clone, Deserialize, Serialize)]
+struct StoredKey {
+    host: String,
+    key: String,
+}
+
+/// Onde a chave colada no app fica: arquivo 0600 numa pasta 0700, ao lado do banco. Banco em memória (testes)
+/// guarda só em memória.
+struct KeyStore {
+    path: Option<PathBuf>,
+    /// O que está no arquivo, lido na primeira vez.
+    cache: Mutex<Option<Option<StoredKey>>>,
+}
+
+const KEY_FILE: &str = "live-narration.key";
+const MAX_KEY_CHARS: usize = 4096;
+
+impl KeyStore {
+    fn new(db: &Path) -> Self {
+        let path = crate::token::path_for(db).map(|token| token.with_file_name("secrets").join(KEY_FILE));
+        Self { path, cache: Mutex::new(None) }
+    }
+
+    fn load(&self) -> anyhow::Result<Option<StoredKey>> {
+        if let Some(cached) = self.cache.lock().unwrap().clone() {
+            return Ok(cached);
+        }
+        let stored = match &self.path {
+            Some(path) => crate::token::read_file(path)?
+                .map(|text| serde_json::from_str::<StoredKey>(&text))
+                .transpose()
+                .map_err(|_| anyhow::anyhow!("o arquivo da chave do narrador está corrompido; salve a chave de novo"))?,
+            None => None,
+        };
+        *self.cache.lock().unwrap() = Some(stored.clone());
+        Ok(stored)
+    }
+
+    fn save(&self, stored: StoredKey) -> anyhow::Result<()> {
+        if let Some(path) = &self.path {
+            let dir = path.parent().expect("pasta dos segredos");
+            std::fs::create_dir_all(dir)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+            }
+            let tmp = crate::token::write_temp(path, &serde_json::to_string(&stored)?)?;
+            if let Err(error) = std::fs::rename(&tmp, path) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(error.into());
+            }
+        }
+        *self.cache.lock().unwrap() = Some(Some(stored));
+        Ok(())
+    }
+
+    fn delete(&self) -> anyhow::Result<()> {
+        if let Some(path) = &self.path {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        *self.cache.lock().unwrap() = Some(None);
+        Ok(())
+    }
+}
+
+/// O que o app vê da chave salva: só o host.
+#[derive(Serialize)]
+struct KeyInfo {
+    host: String,
 }
 
 impl NarrationSettings {
@@ -51,12 +199,15 @@ impl NarrationSettings {
             max_tokens: 380,
             timeout_secs: 15,
             prompt: DEFAULT_PROMPT.into(),
+            credential: None,
+            context_minutes: DEFAULT_CONTEXT_MINUTES,
+            context_tokens: DEFAULT_CONTEXT_TOKENS,
         }
     }
 
     fn validate(mut self) -> Result<Self, ManagerError> {
         let invalid = |message: &str| ManagerError::Invalid(message.into());
-        let url = local_base_url(&self.base_url).ok_or_else(|| invalid("Use um endereço HTTP local do llama-swap, como http://127.0.0.1:8090/v1"))?;
+        let url = endpoint(&self.base_url).ok_or_else(|| invalid("Use um endereço HTTP local (como http://127.0.0.1:8090/v1) ou HTTPS (como https://opencode.ai/inference/go/openai/v1), sem usuário, query ou fragmento"))?;
         self.base_url = url.as_str().trim_end_matches('/').into();
         self.model = self.model.trim().into();
         self.prompt = self.prompt.trim().into();
@@ -75,25 +226,87 @@ impl NarrationSettings {
         if self.prompt.chars().count() > 4000 {
             return Err(invalid("O prompt pode ter até 4000 caracteres"));
         }
+        if self.context_minutes > 120 {
+            return Err(invalid("A conversa pode durar de 0 a 120 minutos"));
+        }
+        if !(1000..=200_000).contains(&self.context_tokens) {
+            return Err(invalid("O limite da conversa deve estar entre 1000 e 200000 tokens"));
+        }
+        self.credential = self.credential.map(NarrationCredential::validate).transpose().map_err(ManagerError::Invalid)?;
         Ok(self)
+    }
+}
+
+/// A conversa contínua de uma janela do mural (regras no topo do módulo).
+struct Conversation {
+    session: Uuid,
+    started: tokio::time::Instant,
+    /// Endereço, modelo, prompt e idioma: se mudam, a conversa recomeça.
+    fingerprint: String,
+    /// Os pares lote/resposta já trocados, sem o `system`.
+    messages: Vec<serde_json::Value>,
+    /// Tamanho do contexto na última resposta: a `usage` da API ou a estimativa.
+    tokens: u64,
+    /// Próximo id de evento: não se repete dentro da conversa.
+    next_id: usize,
+}
+
+impl Conversation {
+    fn new() -> Self {
+        Self {
+            session: Uuid::new_v4(),
+            started: tokio::time::Instant::now(),
+            fingerprint: String::new(),
+            messages: Vec::new(),
+            tokens: 0,
+            next_id: 0,
+        }
+    }
+
+    /// Recomeça se a conversa passou do tempo, vai passar dos tokens com o lote novo ou mudou de modelo.
+    fn prepare(&mut self, settings: &NarrationSettings, language: Language, incoming_tokens: u64) {
+        let fingerprint = format!("{}\n{}\n{}\n{}", settings.base_url, settings.model, settings.prompt, language.instruction());
+        let expired = settings.context_minutes == 0
+            || self.started.elapsed() >= Duration::from_secs(u64::from(settings.context_minutes) * 60);
+        let full = self.tokens + incoming_tokens > u64::from(settings.context_tokens);
+        if expired || full || fingerprint != self.fingerprint {
+            *self = Self { fingerprint, ..Self::new() };
+        }
+    }
+
+    fn record(&mut self, batch: String, answer: String, usage: Option<Usage>) {
+        let estimate = self.tokens + ((batch.chars().count() + answer.chars().count()) as u64).div_ceil(CHARS_PER_TOKEN);
+        self.tokens = usage.and_then(|usage| usage.total_tokens.or(match (usage.prompt_tokens, usage.completion_tokens) {
+            (Some(prompt), Some(completion)) => Some(prompt + completion),
+            _ => None,
+        })).unwrap_or(estimate);
+        self.messages.push(json!({ "role": "user", "content": batch }));
+        self.messages.push(json!({ "role": "assistant", "content": answer }));
     }
 }
 
 pub(crate) struct Narrator {
     defaults: NarrationSettings,
-    client: Client,
+    /// Para o llama-swap: sem proxy.
+    local: Client,
+    /// Para APIs externas: segue o proxy do sistema.
+    remote: Client,
+    credentials: Credentials,
+    keys: KeyStore,
     slot: Semaphore,
 }
 
 impl Narrator {
-    pub(crate) fn from_env() -> Self {
+    pub(crate) fn from_env(credential_ttl: Duration, db: &Path) -> Self {
+        let builder = || Client::builder()
+            .user_agent(concat!("agent-vision/", env!("CARGO_PKG_VERSION")))
+            .redirect(reqwest::redirect::Policy::none());
         Self {
             defaults: NarrationSettings::from_env(),
-            client: Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .expect("cliente HTTP local do narrador"),
+            local: builder().no_proxy().build().expect("cliente HTTP local do narrador"),
+            remote: builder().https_only(true).build().expect("cliente HTTP externo do narrador"),
+            credentials: Credentials::new(credential_ttl),
+            keys: KeyStore::new(db),
             slot: Semaphore::new(1),
         }
     }
@@ -107,14 +320,85 @@ impl Narrator {
 
     pub(crate) async fn system_settings(&self, manager: &Manager) -> serde_json::Value {
         let settings = self.configuration(manager).await.unwrap_or_else(|_| self.defaults.clone());
-        json!({ "base_url": local_base_url(&settings.base_url).map(|url| url.to_string()), "model": settings.model })
+        json!({ "base_url": endpoint(&settings.base_url).map(|url| url.to_string()), "model": settings.model })
     }
 
-    async fn narrate(&self, settings: NarrationSettings, mut events: Vec<Evidence>, language: Language) -> anyhow::Result<Option<Notice>> {
+    fn key_info(&self) -> Option<KeyInfo> {
+        self.keys.load().ok().flatten().map(|stored| KeyInfo { host: stored.host })
+    }
+
+    /// O valor da chave para chamar `url`.
+    async fn key(&self, credential: Option<&NarrationCredential>, url: &Url) -> anyhow::Result<Option<String>> {
+        let Some(credential) = credential else { return Ok(None) };
+        match credential.source() {
+            Some(source) => self.credentials.get(&source).await
+                .map(Some)
+                .map_err(|error| anyhow::anyhow!("credencial do narrador: {error}")),
+            None => {
+                let stored = self.keys.load()?.ok_or_else(|| anyhow::anyhow!("nenhuma chave salva para o narrador"))?;
+                let host = url.host_str().unwrap_or_default();
+                anyhow::ensure!(stored.host == host, "a chave salva é de {}, não de {host}; salve a chave de novo", stored.host);
+                Ok(Some(stored.key))
+            }
+        }
+    }
+
+    /// Um pedido para `<base>/<path>`, com o cliente certo, a chave e o tempo limite.
+    async fn request(&self, settings: &NarrationSettings, method: reqwest::Method, path: &str, session: Uuid) -> anyhow::Result<reqwest::RequestBuilder> {
+        let url = endpoint(&settings.base_url).ok_or_else(|| anyhow::anyhow!("endereço inválido"))?;
+        let key = self.key(settings.credential.as_ref(), &url).await?;
+        let target = format!("{}/{path}", settings.base_url);
+        let mut request = if is_loopback(&url) {
+            self.local.request(method, target)
+        } else {
+            self.remote.request(method, target).header("x-opencode-session", session.to_string())
+        };
+        if let Some(key) = key {
+            request = request.bearer_auth(key);
+        }
+        Ok(request.timeout(Duration::from_secs(settings.timeout_secs)))
+    }
+
+    /// Esquece o valor do comando quando a API recusa a chave.
+    fn check_status(&self, settings: &NarrationSettings, status: StatusCode) -> anyhow::Result<()> {
+        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+            && let Some(source) = settings.credential.as_ref().and_then(NarrationCredential::source)
+        {
+            self.credentials.invalidate(&source);
+        }
+        anyhow::ensure!(status.is_success(), "a API do narrador respondeu {status}");
+        Ok(())
+    }
+
+    /// Os modelos de chat que a API lista em `<base>/models`.
+    async fn models(&self, settings: NarrationSettings) -> anyhow::Result<Vec<ModelOption>> {
         let settings = settings.validate()?;
+        let mut response = self.request(&settings, reqwest::Method::GET, "models", Uuid::new_v4()).await?.send().await?;
+        self.check_status(&settings, response.status())?;
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            body.extend_from_slice(&chunk);
+            anyhow::ensure!(body.len() <= MAX_MODELS_BYTES, "a lista de modelos passou de {} MB", MAX_MODELS_BYTES >> 20);
+        }
+        parse_models(&body)
+    }
+
+    async fn narrate(
+        &self,
+        settings: NarrationSettings,
+        mut events: Vec<Evidence>,
+        language: Language,
+        conversation: &mut Conversation,
+    ) -> anyhow::Result<Option<Notice>> {
+        let settings = settings.validate()?;
+        let local = endpoint(&settings.base_url).is_some_and(|url| is_loopback(&url));
+        let incoming = (serde_json::to_string(&events)?.chars().count() as u64).div_ceil(CHARS_PER_TOKEN);
+        conversation.prepare(&settings, language, incoming);
         let has_priority = events.iter().any(Evidence::important);
         let mut valid_sources = vec![None];
-        for (id, event) in events.iter_mut().enumerate() {
+        for event in events.iter_mut() {
+            let id = conversation.next_id;
+            conversation.next_id += 1;
             event.id = id;
             event.eligible = if has_priority { event.important() } else { event.kind != Source::User };
             if event.eligible {
@@ -123,14 +407,10 @@ impl Narrator {
         }
         let timeout = Duration::from_secs(settings.timeout_secs);
         let _slot = tokio::time::timeout(timeout, self.slot.acquire()).await??;
-        let result: Completion = self.client
-            .post(format!("{}/chat/completions", settings.base_url))
-            .timeout(timeout)
-            .json(&json!({
+        let mut body = json!({
                 "model": settings.model,
                 "temperature": settings.temperature,
                 "max_tokens": settings.max_tokens,
-                "chat_template_kwargs": { "enable_thinking": false },
                 "response_format": { "type": "json_schema", "json_schema": {
                     "name": "narration",
                     "strict": true,
@@ -141,31 +421,85 @@ impl Narrator {
                         "additionalProperties": false
                     }
                 } },
-                "messages": [
-                    { "role": "system", "content": format!("{}\n{}\n\n{}", language.instruction(), NARRATOR_RULES, settings.prompt) },
-                    { "role": "user", "content": serde_json::to_string(&events)? }
-                ]
-            }))
-            .send().await?
-            .error_for_status()?
-            .json().await?;
+            });
+        let batch = serde_json::to_string(&events)?;
+        let mut messages = vec![json!({ "role": "system", "content": format!("{}\n{}\n\n{}", language.instruction(), NARRATOR_RULES, settings.prompt) })];
+        messages.extend(conversation.messages.iter().cloned());
+        messages.push(json!({ "role": "user", "content": batch }));
+        body["messages"] = serde_json::Value::Array(messages);
+        if local {
+            // Só o llama.cpp conhece este campo; uma API externa poderia recusar o pedido.
+            body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+        }
+        let response = self.request(&settings, reqwest::Method::POST, "chat/completions", conversation.session).await?
+            .json(&body).send().await?;
+        self.check_status(&settings, response.status())?;
+        let result: Completion = response.json().await?;
         let content = result.choices.into_iter().next()
             .ok_or_else(|| anyhow::anyhow!("resposta do narrador sem alternativa"))?
             .message.content;
         let selection: Selection = serde_json::from_str(&content)?;
+        // Só entra na conversa o que o modelo respondeu de forma válida.
+        conversation.record(batch, content, result.usage);
         selection.into_notice(&events, language)
     }
 }
 
-fn local_base_url(raw: &str) -> Option<Url> {
+const MAX_MODELS_BYTES: usize = 4 << 20;
+const MAX_MODELS: usize = 1000;
+
+/// Um modelo da lista da API.
+#[derive(Debug, PartialEq, Serialize)]
+struct ModelOption {
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    /// `capabilities.structured_output`, quando a API informa (o OpenCode informa).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    structured_output: Option<bool>,
+}
+
+/// Lê `{data: [{id, name?, type?, capabilities?}]}` (formato da OpenAI). Fica só o que é de chat, quando a
+/// API diz o tipo. A lista é conteúdo de fora: textos curtos, sem caracteres de controle.
+fn parse_models(body: &[u8]) -> anyhow::Result<Vec<ModelOption>> {
+    let value: serde_json::Value = serde_json::from_slice(body).map_err(|_| anyhow::anyhow!("a lista de modelos não é JSON"))?;
+    let data = value["data"].as_array().ok_or_else(|| anyhow::anyhow!("a lista de modelos não tem o campo data"))?;
+    let clean = |text: &str| -> Option<String> {
+        let text = short_text(text, 256);
+        (!text.is_empty()).then_some(text)
+    };
+    let mut models: Vec<ModelOption> = data.iter()
+        .filter(|model| model["type"].as_str().is_none_or(|kind| kind == "chat"))
+        .filter_map(|model| Some(ModelOption {
+            id: model["id"].as_str().filter(|id| !id.chars().any(char::is_whitespace)).and_then(clean)?,
+            name: model["name"].as_str().and_then(clean),
+            structured_output: model["capabilities"]["structured_output"].as_bool(),
+        }))
+        .take(MAX_MODELS)
+        .collect();
+    models.sort_by(|a, b| a.id.cmp(&b.id));
+    models.dedup_by(|a, b| a.id == b.id);
+    Ok(models)
+}
+
+fn is_loopback(url: &Url) -> bool {
+    url.host_str().is_some_and(|host| host == "localhost"
+        || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()))
+}
+
+/// O endereço da API: `http://` só em loopback; fora dele, só `https://`.
+fn endpoint(raw: &str) -> Option<Url> {
     if raw.len() > 2048 {
         return None;
     }
     let mut url = Url::parse(raw.trim()).ok()?;
-    let host = url.host_str()?;
-    let local = host == "localhost"
-        || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
-    if !local || url.scheme() != "http" || !url.username().is_empty() || url.password().is_some()
+    url.host_str()?;
+    let scheme_ok = match url.scheme() {
+        "http" => is_loopback(&url),
+        "https" => true,
+        _ => false,
+    };
+    if !scheme_ok || !url.username().is_empty() || url.password().is_some()
         || url.query().is_some() || url.fragment().is_some()
     {
         return None;
@@ -193,6 +527,8 @@ const NARRATOR_RULES: &str = concat!(
     "Mantenha intactos os nomes de arquivos mencionados e só diga que houve impacto se a fonte o mostrar. ",
     "O fim de um turno não comprova ação externa. Não junte dados de tarefas diferentes. ",
     "A atribuição é acrescentada pelo app. Escreva somente o conteúdo da fala. ",
+    "As mensagens anteriores desta conversa são lotes já narrados e as suas respostas: use-as só para não repetir ",
+    "uma fala e para dar continuidade. Escolha sempre um evento do lote mais recente. ",
     r#"Retorne {"event": id da fonte escolhida, "text": "frase"}. O campo seq só serve para referência. "#,
     r#"Se não houver novidade, retorne {"event": null, "text": ""}."#,
 );
@@ -298,7 +634,7 @@ fn short_text(text: &str, max: usize) -> String {
 impl Evidence {
     fn from_event(event: TaskEvent) -> Option<Self> {
         let (kind, text) = match &event.kind {
-            EventKind::UserMessage { text } => (Source::User, text.as_str()),
+            EventKind::UserMessage { text, .. } => (Source::User, text.as_str()),
             EventKind::Message { text } => (Source::Agent, text.as_str()),
             EventKind::ToolResult { output, is_error, .. } => {
                 (if *is_error { Source::ToolError } else { Source::ToolOk }, output.as_str())
@@ -356,6 +692,15 @@ fn collect(pending: &mut VecDeque<Evidence>, evidence: Evidence) {
 #[derive(Deserialize)]
 struct Completion {
     choices: Vec<Choice>,
+    #[serde(default)]
+    usage: Option<Usage>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+struct Usage {
+    prompt_tokens: Option<u64>,
+    completion_tokens: Option<u64>,
+    total_tokens: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -377,7 +722,7 @@ struct Selection {
 impl Selection {
     fn into_notice(self, events: &[Evidence], language: Language) -> anyhow::Result<Option<Notice>> {
         let Some(index) = self.event else { return Ok(None) };
-        let source = events.get(index).ok_or_else(|| anyhow::anyhow!("fonte do narrador fora do lote"))?;
+        let source = events.iter().find(|event| event.id == index).ok_or_else(|| anyhow::anyhow!("fonte do narrador fora do lote"))?;
         if !source.eligible {
             return Ok(None);
         }
@@ -447,13 +792,72 @@ enum Notice {
 struct SettingsResponse {
     settings: NarrationSettings,
     defaults: NarrationSettings,
+    /// A chave salva, sem o valor.
+    key: Option<KeyInfo>,
 }
 
 pub(crate) async fn get_settings(State(s): State<AppState>) -> Response {
+    let key = s.narrator.key_info();
     crate::routes::respond(s.narrator.configuration(&s.manager).await.map(|settings| SettingsResponse {
         settings,
         defaults: s.narrator.defaults.clone(),
+        key,
     }))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct SaveKey {
+    key: String,
+    /// O endereço a que a chave pertence; só o host fica guardado.
+    base_url: String,
+}
+
+/// Salva a chave colada no app. A resposta traz só o host.
+pub(crate) async fn save_key(State(s): State<AppState>, Json(input): Json<SaveKey>) -> Response {
+    let key = input.key.trim().to_owned();
+    if key.is_empty() || key.chars().count() > MAX_KEY_CHARS || key.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return crate::routes::error(StatusCode::BAD_REQUEST, "Cole uma chave de 1 a 4096 caracteres, sem espaços");
+    }
+    let Some(host) = endpoint(&input.base_url).and_then(|url| url.host_str().map(str::to_owned)) else {
+        return crate::routes::error(StatusCode::BAD_REQUEST, "Informe primeiro um endereço de API válido");
+    };
+    let narrator = s.narrator.clone();
+    let saved = tokio::task::spawn_blocking(move || narrator.keys.save(StoredKey { host: host.clone(), key }).map(|()| KeyInfo { host })).await;
+    match saved {
+        Ok(Ok(info)) => Json(info).into_response(),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "falha ao gravar a chave do narrador");
+            crate::routes::error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível gravar a chave")
+        }
+        Err(_) => crate::routes::error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível gravar a chave"),
+    }
+}
+
+pub(crate) async fn delete_key(State(s): State<AppState>) -> Response {
+    let narrator = s.narrator.clone();
+    match tokio::task::spawn_blocking(move || narrator.keys.delete()).await {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        _ => crate::routes::error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível apagar a chave"),
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ModelsQuery {
+    settings: NarrationSettings,
+}
+
+/// Lista os modelos da API do rascunho (sem salvar a configuração).
+pub(crate) async fn list_models(State(s): State<AppState>, Json(query): Json<ModelsQuery>) -> Response {
+    if let Err(error) = query.settings.clone().validate() {
+        return crate::routes::manager_error(error);
+    }
+    match s.narrator.models(query.settings).await {
+        Ok(models) => Json(json!({ "models": models })).into_response(),
+        Err(error) => {
+            tracing::debug!(%error, "falha ao listar os modelos do narrador");
+            crate::routes::error(StatusCode::BAD_GATEWAY, &format!("Não foi possível listar os modelos ({error})."))
+        }
+    }
 }
 
 pub(crate) async fn save_settings(State(s): State<AppState>, Json(settings): Json<NarrationSettings>) -> Response {
@@ -462,9 +866,10 @@ pub(crate) async fn save_settings(State(s): State<AppState>, Json(settings): Jso
         Err(error) => return crate::routes::manager_error(error),
     };
     let defaults = s.narrator.defaults.clone();
+    let key = s.narrator.key_info();
     crate::routes::respond(crate::routes::blocking(&s.manager, move |manager| {
         manager.save_setting(SETTINGS_KEY, &settings)?;
-        Ok(SettingsResponse { settings, defaults })
+        Ok(SettingsResponse { settings, defaults, key })
     }).await)
 }
 
@@ -491,12 +896,12 @@ pub(crate) async fn test_settings(State(s): State<AppState>, Json(test): Json<Na
         kind: EventKind::Message { text: sample.into() },
     }).expect("mensagem de exemplo");
     let started = tokio::time::Instant::now();
-    let text = match s.narrator.narrate(settings, vec![event], test.language).await {
+    let text = match s.narrator.narrate(settings, vec![event], test.language, &mut Conversation::new()).await {
         Ok(Some(Notice::Narration { text, .. })) => Some(text),
         Ok(_) => None,
         Err(error) => {
             tracing::debug!(%error, "falha na prévia do narrador");
-            return crate::routes::error(StatusCode::BAD_GATEWAY, "O modelo não retornou uma resposta válida. Confira o llama-swap, o ID do modelo e os limites.");
+            return crate::routes::error(StatusCode::BAD_GATEWAY, &format!("O modelo não retornou uma resposta válida ({error}). Confira o endereço, a credencial, o ID do modelo e os limites."));
         }
     };
     Json(json!({ "text": text, "elapsed_ms": started.elapsed().as_millis() })).into_response()
@@ -530,6 +935,7 @@ async fn stream(
 ) {
     let mut bus = manager.subscribe();
     let since = Utc::now();
+    let conversation = Arc::new(tokio::sync::Mutex::new(Conversation::new()));
     let mut local_events = manager.subscribe_local_session_events();
     let mut unavailable = narrator.configuration(&manager).await
         .and_then(NarrationSettings::validate).is_err();
@@ -573,9 +979,10 @@ async fn stream(
                     let narrator = narrator.clone();
                     let manager = manager.clone();
                     let batch = pending.drain(..).collect();
+                    let conversation = conversation.clone();
                     requests.spawn(async move {
                         let settings = narrator.configuration(&manager).await?;
-                        narrator.narrate(settings, batch, language).await
+                        narrator.narrate(settings, batch, language, &mut *conversation.lock().await).await
                     });
                 }
             }
@@ -610,18 +1017,45 @@ mod tests {
     }
 
     #[test]
-    fn aceita_somente_api_http_local() {
-        let base = local_base_url("http://127.0.0.1:8090").unwrap();
+    fn aceita_http_so_em_loopback_e_https_fora_dele() {
+        let base = endpoint("http://127.0.0.1:8090").unwrap();
         assert_eq!(base.as_str(), super::DEFAULT_BASE_URL);
-        assert!(local_base_url("http://[::1]:8090/v1").is_some());
+        assert!(is_loopback(&base));
+        assert!(endpoint("http://[::1]:8090/v1").is_some());
+        let remote = endpoint("https://opencode.ai/inference/go/openai/v1").unwrap();
+        assert!(!is_loopback(&remote));
         for url in [
-            "https://example.org/v1",
+            "http://example.org/v1",
             "http://127.0.0.1.example.org/v1",
             "http://user@127.0.0.1:8090/v1",
+            "https://user:senha@example.org/v1",
             "http://127.0.0.1:8090/v1?token=secret",
+            "https://example.org/v1#frag",
+            "ftp://127.0.0.1/v1",
         ] {
-            assert!(local_base_url(url).is_none(), "{url}");
+            assert!(endpoint(url).is_none(), "{url}");
         }
+    }
+
+    #[test]
+    fn valida_a_referencia_da_credencial_sem_guardar_valor() {
+        let base = NarrationSettings::from_env();
+        let ok = NarrationSettings { credential: Some(NarrationCredential::Env { var: " OPENCODE_API_KEY ".into() }), ..base.clone() }
+            .validate().unwrap();
+        assert_eq!(ok.credential, Some(NarrationCredential::Env { var: "OPENCODE_API_KEY".into() }));
+        assert!(NarrationSettings { credential: Some(NarrationCredential::Env { var: "sk-abc def".into() }), ..base.clone() }.validate().is_err());
+        assert!(NarrationSettings { credential: Some(NarrationCredential::Command { command: vec![] }), ..base.clone() }.validate().is_err());
+        let stored: NarrationSettings = serde_json::from_value(json!({
+            "base_url": "https://opencode.ai/inference/go/openai/v1", "model": "beam-free", "temperature": 0.1,
+            "max_tokens": 380, "timeout_secs": 15, "prompt": "p", "credential": { "from": "stored" }
+        })).unwrap();
+        assert_eq!(stored.validate().unwrap().credential, Some(NarrationCredential::Stored));
+        // Configuração gravada antes da credencial continua abrindo.
+        let antiga: NarrationSettings = serde_json::from_value(json!({
+            "base_url": "http://127.0.0.1:8090/v1", "model": "m", "temperature": 0.1,
+            "max_tokens": 380, "timeout_secs": 15, "prompt": "p"
+        })).unwrap();
+        assert!(antiga.credential.is_none());
     }
 
     #[test]
@@ -633,6 +1067,9 @@ mod tests {
             max_tokens: 512,
             timeout_secs: 20,
             prompt: "  Foque nos bloqueios.\n".into(),
+            credential: None,
+            context_minutes: 10,
+            context_tokens: 16_000,
         }.validate().unwrap();
         assert_eq!(settings.base_url, DEFAULT_BASE_URL);
         assert_eq!(settings.model, DEFAULT_MODEL);
@@ -651,7 +1088,8 @@ mod tests {
         }, 2);
         let mut events: Vec<_> = [message, tool].into_iter().filter_map(Evidence::from_event).collect();
         assert!(Selection { event: Some(0), text: "O QA passou".into() }.into_notice(&events, Language::Portuguese).unwrap().is_none());
-        for event in &mut events {
+        for (id, event) in events.iter_mut().enumerate() {
+            event.id = id;
             event.eligible = true;
         }
         let select = |event| Selection { event, text: "O QA passou".into() };
@@ -730,5 +1168,91 @@ mod tests {
             "session": { "agent": "codex", "id": "local-1" },
             "text": "O agente informou: O plano foi revisado."
         }));
+    }
+
+    #[tokio::test]
+    async fn chave_salva_fica_em_arquivo_0600_e_so_vai_para_o_host_dela() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("av.db");
+        let narrator = Narrator::from_env(Duration::from_secs(60), &db);
+        narrator.keys.save(StoredKey { host: "opencode.ai".into(), key: "sk-segredo".into() }).unwrap();
+        let path = dir.path().join("secrets").join(KEY_FILE);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        // Outro daemon com o mesmo banco lê a chave do arquivo.
+        let again = Narrator::from_env(Duration::from_secs(60), &db);
+        let ours = Url::parse("https://opencode.ai/inference/go/openai/v1").unwrap();
+        let other = Url::parse("https://example.org/v1").unwrap();
+        assert_eq!(again.key(Some(&NarrationCredential::Stored), &ours).await.unwrap().as_deref(), Some("sk-segredo"));
+        let error = again.key(Some(&NarrationCredential::Stored), &other).await.unwrap_err().to_string();
+        assert!(error.contains("opencode.ai") && !error.contains("sk-segredo"), "{error}");
+        assert_eq!(serde_json::to_value(again.key_info()).unwrap(), json!({ "host": "opencode.ai" }));
+        again.keys.delete().unwrap();
+        assert!(!path.exists());
+        assert!(again.key(Some(&NarrationCredential::Stored), &ours).await.is_err());
+    }
+
+    #[test]
+    fn lista_so_modelos_de_chat_com_textos_limpos() {
+        let body = json!({ "object": "list", "data": [
+            { "id": "glm-5.3-flash", "name": "GLM-5.3-Flash", "type": "chat", "capabilities": { "structured_output": true } },
+            { "id": "beam-free", "name": "Beam\u{7} Free", "type": "chat" },
+            { "id": "qwen3-embedding-8b", "type": "embeddings" },
+            { "id": "modelo com espaço" },
+            { "id": "spark-x2.6-4b", "object": "model" }
+        ] });
+        let models = parse_models(body.to_string().as_bytes()).unwrap();
+        assert_eq!(models, vec![
+            ModelOption { id: "beam-free".into(), name: Some("Beam Free".into()), structured_output: None },
+            ModelOption { id: "glm-5.3-flash".into(), name: Some("GLM-5.3-Flash".into()), structured_output: Some(true) },
+            ModelOption { id: "spark-x2.6-4b".into(), name: None, structured_output: None },
+        ]);
+        assert!(parse_models(b"<html>").is_err());
+    }
+
+    #[test]
+    fn a_conversa_continua_ate_passar_do_tempo_dos_tokens_ou_mudar_de_modelo() {
+        let settings = NarrationSettings { context_minutes: 10, context_tokens: 1000, ..NarrationSettings::from_env() }.validate().unwrap();
+        let mut conversation = Conversation::new();
+        conversation.prepare(&settings, Language::Portuguese, 100);
+        let session = conversation.session;
+        conversation.next_id = 3;
+        conversation.record("lote 1".into(), r#"{"event":null,"text":""}"#.into(), Some(Usage { prompt_tokens: Some(400), completion_tokens: Some(20), total_tokens: None }));
+        assert_eq!(conversation.tokens, 420);
+
+        // Dentro do tempo e dos tokens: mesma conversa, ids continuam.
+        conversation.started -= Duration::from_secs(5 * 60);
+        conversation.prepare(&settings, Language::Portuguese, 100);
+        assert_eq!((conversation.session, conversation.messages.len(), conversation.next_id), (session, 2, 3));
+
+        // O lote novo passaria do limite de tokens: recomeça.
+        conversation.prepare(&settings, Language::Portuguese, 600);
+        assert_ne!(conversation.session, session);
+        assert_eq!((conversation.messages.len(), conversation.next_id, conversation.tokens), (0, 0, 0));
+
+        // Passou do tempo: recomeça.
+        let session = conversation.session;
+        conversation.record("lote".into(), "{}".into(), None);
+        conversation.started -= Duration::from_secs(10 * 60);
+        conversation.prepare(&settings, Language::Portuguese, 10);
+        assert_ne!(conversation.session, session);
+
+        // Mudou o modelo: recomeça.
+        let session = conversation.session;
+        conversation.record("lote".into(), "{}".into(), None);
+        let other = NarrationSettings { model: "outro".into(), ..settings.clone() };
+        conversation.prepare(&other, Language::Portuguese, 10);
+        assert_ne!(conversation.session, session);
+
+        // 0 minutos: cada lote é um chat novo.
+        let fresh = NarrationSettings { context_minutes: 0, ..other };
+        let session = conversation.session;
+        conversation.record("lote".into(), "{}".into(), None);
+        conversation.prepare(&fresh, Language::Portuguese, 10);
+        assert!(conversation.session != session && conversation.messages.is_empty());
     }
 }

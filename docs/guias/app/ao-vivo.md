@@ -5,7 +5,7 @@ tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebS
 
 ## Narração
 
-O narrador usa o Spark do llama-swap para destacar novidades de tarefas, chats e sessões
+O narrador usa um modelo pequeno (por padrão o Spark do llama-swap) para destacar novidades de tarefas, chats e sessões
 locais do Claude Code, Codex e Oh My Pi enquanto o mural está aberto. Nas sessões locais, ele
 acompanha o que as CLIs acrescentam ao histórico após a abertura do mural. As sessões novas
 são descobertas na próxima varredura do indexador. As falas são frases resumidas; o resultado
@@ -27,9 +27,53 @@ O padrão é **Texto**, em lotes de até uma fala a cada 15 segundos quando houv
 narração, escolher **Texto e voz** ou mudar o intervalo. No modo **Texto e voz**, o
 texto continua visível e a voz usa a síntese do sistema quando disponível. Na mesma seção de
 configurações, **Modelo e prompt da narração** permite editar o modelo,
-o endereço HTTP local, a temperatura, o limite de tokens, o tempo limite e o prompt. **Testar
+o endereço da API, a chave, a temperatura, o limite de tokens, o tempo limite e o prompt. **Testar
 narração** usa uma mensagem de exemplo sem salvar. **Carregar padrões** preenche os valores
 iniciais. Depois de salvar, os ajustes valem para o próximo lote.
+
+### Provedor do modelo
+
+O endereço é o de uma API compatível com OpenAI (`/chat/completions` com `response_format`
+`json_schema`). Pode ser local, em `http://` só em loopback, ou externa, só em `https://`. O campo
+**Provedor** preenche endereço, modelo e chave de uma vez, e tudo continua editável:
+
+- **Local (llama-swap)**: os padrões do daemon (`AV_LIVE_NARRATION_URL` e `AV_LIVE_NARRATION_MODEL`).
+- **OpenCode Go (Beam Free)**: `https://opencode.ai/inference/go/openai/v1`, modelo `beam-free` e a
+  chave salva.
+
+**Listar modelos** busca `<endereço>/models` com a chave do rascunho e abre **Modelos disponíveis**, só
+com os de chat; os que a API marca como capazes de saída JSON aparecem com **saída JSON**, que a
+narração exige.
+
+A **Chave da API** tem três formas:
+
+- **Chave salva**: cole a chave e clique em **Salvar chave**. O daemon a grava em
+  `<pasta do banco>/secrets/live-narration.key`, com permissão 0600 numa pasta 0700, como o arquivo
+  `token`, fora do banco e das exportações. A chave fica presa ao host do endereço em que foi salva: se o
+  endereço mudar de host, ela não é enviada até você salvar outra. A tela nunca mostra a chave de novo,
+  só o host; **Apagar chave** remove o arquivo.
+- **Variável**: o nome de uma variável do ambiente do daemon, lida a cada chamada.
+- **Comando**: um comando que imprime a chave, como nas
+  [conexões](../../conceitos/seguranca.md#conexões-e-skills).
+
+Em todas, o valor vai só no cabeçalho `Authorization`, nunca em log, banco ou resposta da API.
+
+### Conversa contínua
+
+Cada janela do mural mantém uma conversa com o modelo: cada lote vai junto com os lotes e as respostas
+anteriores, para o modelo não repetir uma fala e poder dar continuidade ("o teste que falhou agora
+passou"). A conversa recomeça quando passa da **Duração da conversa** (padrão 10 minutos), quando o
+contexto passaria do **Limite da conversa** (padrão 16 000 tokens, contados pela `usage` da API ou
+estimados) e quando o endereço, o modelo, o prompt ou o idioma mudam. Com duração 0, cada lote é um chat
+novo. A conversa fica só na memória da janela e nunca é gravada; cada uma manda à API externa um
+`x-opencode-session` próprio.
+
+Uma conversa mais longa repete mais tokens a cada lote. Provedores com cache de prompt (e o llama.cpp do
+llama-swap) reaproveitam o começo repetido, mas um modelo pequeno pode se perder com o contexto cheio:
+se as falas piorarem, diminua o limite.
+
+Com uma API externa, os eventos do lote (mensagens, saídas de ferramentas e erros, até 520 caracteres
+cada) saem da máquina e cada chamada conta no limite ou no custo do provedor.
 
 ## Cartões
 

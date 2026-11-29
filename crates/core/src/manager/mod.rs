@@ -65,6 +65,7 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod chat;
 mod api_tokens;
 mod connections;
 mod delegation;
@@ -80,6 +81,7 @@ mod task_data;
 mod tasks;
 
 pub use stats::EstimateQuery;
+pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -181,6 +183,8 @@ struct Inner {
     worktrees: PathBuf,
     /// Biblioteca de skills (decisão 0013).
     skills_dir: std::sync::RwLock<PathBuf>,
+    /// Pasta dos anexos das mensagens (uma subpasta por tarefa).
+    attachments_dir: std::sync::RwLock<PathBuf>,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
     models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
@@ -371,6 +375,8 @@ pub struct SubmitOptions {
     pub meta: std::collections::BTreeMap<String, String>,
     /// Envio idempotente ([`crate::model::valid_client_ref`]).
     pub client_ref: Option<String>,
+    /// Imagens da primeira mensagem: nomes devolvidos por [`Manager::save_pending_attachment`].
+    pub attachments: Vec<String>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
@@ -478,6 +484,9 @@ impl Manager {
                         .map(PathBuf::from)
                         .unwrap_or_else(|| std::env::temp_dir().join(format!("agent-vision-skills-{}", Uuid::new_v4()))),
                 ),
+                attachments_dir: std::sync::RwLock::new(
+                    std::env::temp_dir().join(format!("agent-vision-attachments-{}", Uuid::new_v4())),
+                ),
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
@@ -522,6 +531,7 @@ impl Manager {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
+        manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
             manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));
         }

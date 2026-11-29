@@ -9,6 +9,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { CheckIcon, SendIcon } from "lucide-react";
 import { api, type WebhookSettings as Settings } from "@/api";
 import { useProjects } from "@/lib/daemon";
+import { PanelBlock } from "@/components/settings/PanelBlock";
 
 const EVENTS = ["completed", "failed", "cancelled", "review"] as const;
 
@@ -53,11 +54,7 @@ export function WebhookSettings() {
   };
 
   return (
-    <section aria-labelledby="webhook-title" className="border-line flex flex-col gap-3 border-t pt-4">
-      <div>
-        <h3 id="webhook-title" className="text-sm font-medium">{t("webhook.title")}</h3>
-        <p className="text-muted-fg text-sm">{t("webhook.description")}</p>
-      </div>
+    <PanelBlock id="webhook-title" title={t("webhook.title")} description={t("webhook.description")}>
       <Check label={t("webhook.enabled")} checked={draft.enabled} onChange={(v) => set("enabled", v)} />
       <Field>
         <FieldLabel>{t("webhook.url")}</FieldLabel>
@@ -116,7 +113,7 @@ export function WebhookSettings() {
           </p>
         )}
       </div>
-    </section>
+    </PanelBlock>
   );
 }
 

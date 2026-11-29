@@ -42,13 +42,16 @@ document.head.append(
   }),
 );
 
+// O jsdom não cria URLs de `Blob` (miniaturas das imagens anexadas).
+URL.createObjectURL ??= () => "blob:jsdom";
+URL.revokeObjectURL ??= () => {};
+
 // O temporizador de verdade, guardado antes de qualquer teste trocar os relógios por falsos.
 const realSetTimeout = globalThis.setTimeout;
 
 afterEach(async () => {
   cleanup();
-  // Ao desmontar, o `useChat` do TanStack AI agenda um `setTimeout(0)` que ainda faz um `setState`.
-  // Se o jsdom for desmontado antes dele (o último teste do arquivo, com a máquina carregada), o React
+  // Componentes que, ao desmontar, agendam um `setTimeout(0)` que ainda faz um `setState`: se o jsdom for desmontado antes dele (o último teste do arquivo, com a máquina carregada), o React
   // falha com "window is not defined" fora de qualquer teste e a suíte inteira sai com erro. Uma volta
   // do laço de eventos aqui deixa esses temporizadores rodarem com o ambiente ainda de pé.
   await new Promise((resolve) => realSetTimeout(resolve, 0));

@@ -26,6 +26,8 @@ import {
   type Project,
   type Task,
   type TaskEvent,
+  type TaskPartial,
+  type MessageOptions,
   type TaskSpecInput,
   type UsageSource,
 } from "@/api";
@@ -64,6 +66,8 @@ export const keys = {
   codeIndexSettings: ["code-index"] as const,
   codeIndex: (projectId: string) => ["code-index", "project", projectId] as const,
   events: (id: string) => ["events", id] as const,
+  /** Resposta sendo gerada (`task_partial`); some quando chega um evento gravado depois dela. */
+  partial: (id: string) => ["partial", id] as const,
   chats: ["chats"] as const,
   review: (id: string) => ["review", id] as const,
   git: (projectId: string) => ["git", projectId] as const,
@@ -553,7 +557,31 @@ function syncBoard(qc: QueryClient, task: Task, moved: boolean) {
   if (moved) void qc.invalidateQueries({ queryKey: ["board-counts"] });
 }
 
+/** Guarda a resposta parcial, se ela ainda não foi substituída por um evento gravado. */
+function setPartial(qc: QueryClient, partial: TaskPartial) {
+  const events = qc.getQueryData<TaskEvent[]>(keys.events(partial.task_id));
+  if (events && (events.at(-1)?.seq ?? 0) > partial.seq) return;
+  qc.setQueryData(keys.partial(partial.task_id), partial);
+}
+
+function clearPartial(qc: QueryClient, id: string, seq = Number.POSITIVE_INFINITY) {
+  const current = qc.getQueryData<TaskPartial | null>(keys.partial(id));
+  if (current && current.seq < seq) qc.setQueryData(keys.partial(id), null);
+}
+
+/** A resposta que o agent está escrevendo agora, ou `null`. */
+export function useTaskPartial(id: string) {
+  return useQuery<TaskPartial | null>({
+    queryKey: keys.partial(id),
+    queryFn: () => null,
+    enabled: false,
+    initialData: null,
+    staleTime: Number.POSITIVE_INFINITY,
+  }).data;
+}
+
 function appendEvent(qc: QueryClient, event: TaskEvent) {
+  clearPartial(qc, event.task_id, event.seq);
   const recent = qc.getQueryData<TaskEvent[]>(keys.activity(event.task_id));
   if (recent && event.seq > (recent.at(-1)?.seq ?? 0)) {
     qc.setQueryData(keys.activity(event.task_id), [...recent, event].slice(-ACTIVITY_TAIL));
@@ -664,11 +692,13 @@ export function useDaemonSync(): Connection {
         if (bus.kind === "task_updated") {
           const before = qc.getQueryData<Task | null>(keys.task(bus.data.id)) ?? cachedTask(qc, bus.data.id);
           upsertTask(qc, bus.data);
+          if (isTerminal(bus.data.status)) clearPartial(qc, bus.data.id);
           // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
           if (before && !isTerminal(before.status)) notifyTaskFinished(bus.data);
           if (before) notifyCostAlert(bus.data, before);
         }
         else if (bus.kind === "task_event") appendEvent(qc, bus.data);
+        else if (bus.kind === "task_partial") setPartial(qc, bus.data);
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
         else if (bus.kind === "projects_changed") void invalidateProjects(qc);
         else if (bus.kind === "presets_changed") void qc.invalidateQueries({ queryKey: keys.presets });
@@ -870,7 +900,7 @@ export function useLabels() {
 export function useSubmitTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (spec: TaskSpecInput) => api.submit(spec),
+    mutationFn: (spec: TaskSpecInput & { attachments?: string[] }) => api.submit(spec),
     onSuccess: (task) => addTask(qc, task),
   });
 }
@@ -901,6 +931,23 @@ export function useTaskTree(task: Task) {
   return useQuery({
     queryKey: keys.tree(task.root_id ?? task.id),
     queryFn: () => api.taskTree(task.id),
+  });
+}
+
+/** Continua a conversa (ou põe a mensagem na fila, com `queue`). */
+export function useSendMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text, ...options }: { id: string; text: string } & MessageOptions) => api.sendMessage(id, text, options),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useUnqueueMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item }: { id: string; item: string }) => api.unqueueMessage(id, item),
+    onSuccess: (task) => upsertTask(qc, task),
   });
 }
 
