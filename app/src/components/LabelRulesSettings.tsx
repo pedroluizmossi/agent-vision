@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PlusIcon, TrashIcon } from "lucide-react";
 import { AGENT_LABEL, isAgentKind, type LabelRule } from "@/api";
 import { useLabelRules, useProjects, useSetLabelRules } from "@/lib/daemon";
+import { PanelBlock } from "@/components/settings/PanelBlock";
 
 /** Valor do Select para "qualquer" (o Select não aceita string vazia como item). */
 const ANY = "*";
@@ -51,11 +52,7 @@ export function LabelRulesSettings() {
   ];
 
   return (
-    <section aria-labelledby="label-rules-title" className="border-line flex flex-col gap-3 border-t pt-4">
-      <div>
-        <h3 id="label-rules-title" className="text-sm font-medium">{t("labelRules.title")}</h3>
-        <p className="text-muted-fg text-sm">{t("labelRules.description")}</p>
-      </div>
+    <PanelBlock id="label-rules-title" title={t("labelRules.title")} description={t("labelRules.description")}>
       {draft.length === 0 && <p className="text-muted-fg text-sm">{t("labelRules.empty")}</p>}
       <ul className="flex flex-col gap-3">
         {draft.map((rule, index) => {
@@ -124,6 +121,6 @@ export function LabelRulesSettings() {
           </p>
         )}
       </div>
-    </section>
+    </PanelBlock>
   );
 }
