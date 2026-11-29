@@ -14,12 +14,15 @@ mudam.
 Um perfil é **dados mais funções puras**, compilado junto com o daemon. Não é sistema de plugins:
 nada de código externo.
 
-Hoje existem dois:
+Perfis disponíveis:
 
 | Arquivo | `id` | O que cobre |
 | ------- | ---- | ----------- |
 | `spring.rs` | `java-spring` | Spring Boot com Maven (`spring-boot-maven-plugin`), Gradle (`org.springframework.boot`) e configurações de execução do IntelliJ (`.run/*.run.xml`); porta no log, URL de saúde do Actuator, stack trace e resolução do arquivo de uma classe. |
 | `java.rs` | `java` | Módulos Java/Maven executáveis **sem** Spring Boot (classe com `main`, `maven-assembly-plugin`), com a escolha do JDK; pula os módulos que o `java-spring` reconhece. Define as linhas de log de Java, que o `java-spring` reusa. |
+| `node.rs` | `node` | Scripts `dev`/`start` em projetos npm, pnpm e Yarn. |
+| `python.rs` | `python` | Django e ASGI/Uvicorn com uv, venv ou Python do ambiente. |
+| `go.rs` | `go` | Pacotes executáveis em módulos e workspaces Go. |
 
 `jdk.rs` acha os JDKs instalados (só lendo o arquivo `release` de cada um, sem executar nada) e chega aos
 perfis pelo `SuggestContext`.
@@ -30,8 +33,9 @@ perfis pelo `SuggestContext`.
 pub trait LanguageProfile: Send + Sync {
     fn id(&self) -> &'static str;
     fn label(&self) -> &'static str;
+    fn manifests(&self) -> &'static [&'static str];
     fn suggest(&self, files: &ProjectFiles, ctx: &SuggestContext) -> Vec<ServiceSuggestion>;
-    fn port_markers(&self) -> &'static [&'static str];
+    fn port_markers(&self) -> &'static [PortMarker] { &[] }
     fn stack_frame(&self) -> Option<StackFramePattern>;
     fn log_lines(&self) -> &'static [&'static str];
     fn source_path(&self, symbol: &str, file: &str) -> Option<SourceQuery>;
@@ -42,6 +46,7 @@ pub trait LanguageProfile: Send + Sync {
 | ------ | -------------- | -------- |
 | `id` | Identificador estável, usado nas rotas (`java-spring`). | `resolve-source`, `GET /api/service-profiles` |
 | `label` | Nome para mostrar. | o app |
+| `manifests` | Nomes de manifestos que ativam o perfil. | A busca compartilhada do core. |
 | `suggest` | Reconhece o projeto pelos arquivos de build e devolve os serviços sugeridos, com o comando montado pelo próprio perfil. | `GET /api/projects/{id}/services/suggestions`, o diálogo de serviço |
 | `port_markers` | Trechos de log seguidos da porta (`Tomcat started on port`). | o `LogScanner` do daemon, que mostra a porta do serviço |
 | `stack_frame` | Expressão regular de uma linha de stack trace, com os prefixos das bibliotecas conhecidas. | o app, que transforma o frame em link e apaga os de biblioteca |
@@ -104,38 +109,16 @@ O conteúdo do projeto **não é confiável**: os agents editam essas pastas. Po
 - **Uma sugestão por módulo:** dois perfis não sugerem o mesmo módulo. Se o seu perfil cobre algo que
   outro já reconhece, pule esses módulos (como o `java` faz com `spring::is_boot_module`).
 - **Porta:** o `LogScanner` procura as marcas de todos os perfis linha a linha, tirando as sequências
-  ANSI e juntando linhas partidas entre leituras do PTY. `port_after` pula `(s)`, `:` e espaços depois
-  da marca e lê os dígitos.
+  ANSI e juntando linhas partidas entre leituras do PTY. `PortMarker` indica se a porta vem como
+  número, URL ou endereço após a marca.
 
 ## Passo a passo
 
 1. Crie `crates/core/src/service_profiles/<linguagem>.rs` com um `//!` no topo explicando as regras do
    perfil (o que reconhece, que comandos monta, limites), como `spring.rs` e `java.rs`.
-2. Implemente `LanguageProfile` num struct sem campos:
-
-   ```rust
-   //! Perfil Node: projetos com `package.json` e um script `dev` ou `start`.
-
-   use super::{LanguageProfile, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext};
-
-   pub struct NodeProfile;
-
-   impl LanguageProfile for NodeProfile {
-       fn id(&self) -> &'static str { "node" }
-       fn label(&self) -> &'static str { "Node.js" }
-       fn suggest(&self, files: &ProjectFiles, _ctx: &SuggestContext) -> Vec<ServiceSuggestion> {
-           // Ler `package.json` com `files.read`, conferir os nomes dos scripts e montar o comando
-           // aqui (`npm run dev`), nunca copiando texto do arquivo como comando.
-           Vec::new()
-       }
-       fn port_markers(&self) -> &'static [&'static str] { &[] }
-       fn stack_frame(&self) -> Option<StackFramePattern> { None }
-       fn log_lines(&self) -> &'static [&'static str] { &[] }
-       fn source_path(&self, _symbol: &str, _file: &str) -> Option<SourceQuery> { None }
-   }
-   ```
-
-   O esqueleto acima é só a forma; o perfil Node não existe no código.
+2. Implemente `LanguageProfile`. Use o perfil Node.js como exemplo de descoberta estática e
+   geração de sugestão. `source_path` pode devolver um caminho informado pelo runtime
+   (`SourceQuery::Reported`) ou um sufixo para buscar no projeto (`SourceQuery::Suffix`).
 3. Declare o módulo em `service_profiles/mod.rs` (`mod <linguagem>;`) e acrescente o perfil a `PROFILES`.
    A ordem é a prioridade das sugestões.
 4. Se a sugestão puder vir com um aviso novo, acrescente a variante em `SuggestionWarning`, rode

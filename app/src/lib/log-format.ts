@@ -38,7 +38,7 @@ export const SGR = {
 } as const;
 
 const SEVERITY: Record<string, Severity> = {
-  FATAL: "error", ERROR: "error", SEVERE: "error",
+  FATAL: "error", CRITICAL: "error", ERROR: "error", SEVERE: "error",
   WARN: "warn", WARNING: "warn",
   INFO: "info", NOTICE: "info",
   CONFIG: "debug", DEBUG: "debug", FINE: "debug", TRACE: "debug", FINER: "debug", FINEST: "debug",

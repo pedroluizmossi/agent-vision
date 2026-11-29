@@ -96,9 +96,9 @@ impl Manager {
 
     /// Arquivo do projeto para um símbolo de stack trace, pelo perfil (caminho relativo ao projeto).
     /// `None` quando não acha, como numa classe de biblioteca.
-    pub fn resolve_source(&self, project_id: Uuid, profile: &str, symbol: &str, file: &str) -> Result<Option<String>> {
+    pub fn resolve_source(&self, project_id: Uuid, cwd: &str, profile: &str, symbol: &str, file: &str) -> Result<Option<String>> {
         let root = self.project_path(project_id)?;
-        Ok(service_profiles::resolve_source(&root, profile, symbol, file))
+        Ok(service_profiles::resolve_source(&root, cwd, profile, symbol, file))
     }
 
     /// Avisa os clientes que o estado de execução de algum serviço mudou (o daemon chama).

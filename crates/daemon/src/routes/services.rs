@@ -48,7 +48,7 @@ fn view(s: &AppState, config: ServiceConfig) -> ServiceView {
     ServiceView { config, state }
 }
 
-fn service_error(e: ServiceError) -> Response {
+pub(super) fn service_error(e: ServiceError) -> Response {
     match e {
         ServiceError::Invalid(msg) => error(StatusCode::BAD_REQUEST, &msg),
         ServiceError::Conflict(msg) => error(StatusCode::CONFLICT, &msg),
@@ -56,6 +56,30 @@ fn service_error(e: ServiceError) -> Response {
             tracing::error!("falha no serviço: {err:#}");
             error(StatusCode::INTERNAL_SERVER_ERROR, &format!("falha no serviço: {err}"))
         }
+    }
+}
+
+/// A exclusão bloqueia novas operações antes da leitura no banco. A operação continua se o
+/// cliente fechar a conexão enquanto o PTY estiver sendo aberto ou encerrado.
+pub(super) async fn lifecycle<F, Fut>(s: AppState, exclusive: bool, action: F) -> Response
+where
+    F: FnOnce(AppState) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Response> + Send + 'static,
+{
+    let result = tokio::spawn(async move {
+        let services = s.services.clone();
+        if exclusive {
+            let _guard = services.lifecycle().write().await;
+            action(s).await
+        } else {
+            let _guard = services.lifecycle().read().await;
+            action(s).await
+        }
+    })
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(e) => service_error(ServiceError::Internal(e.into())),
     }
 }
 
@@ -81,30 +105,44 @@ async fn get_one(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
 }
 
 async fn create(State(s): State<AppState>, Path(id): Path<Uuid>, Json(input): Json<ServiceInput>) -> Response {
-    match blocking(&s.manager, move |m| m.create_service(id, input)).await {
-        Ok(config) => (StatusCode::CREATED, Json(view(&s, config))).into_response(),
-        Err(e) => manager_error(e),
-    }
+    lifecycle(s, false, move |s| async move {
+        match blocking(&s.manager, move |m| m.create_service(id, input)).await {
+            Ok(config) => (StatusCode::CREATED, Json(view(&s, config))).into_response(),
+            Err(e) => manager_error(e),
+        }
+    })
+    .await
 }
 
 /// Editar não reinicia: a configuração nova vale no próximo start.
 async fn update(State(s): State<AppState>, Path(id): Path<Uuid>, Json(input): Json<ServiceInput>) -> Response {
-    match blocking(&s.manager, move |m| m.update_service(id, input)).await {
-        Ok(config) => Json(view(&s, config)).into_response(),
-        Err(e) => manager_error(e),
-    }
+    lifecycle(s, false, move |s| async move {
+        match blocking(&s.manager, move |m| m.update_service(id, input)).await {
+            Ok(config) => Json(view(&s, config)).into_response(),
+            Err(e) => manager_error(e),
+        }
+    })
+    .await
 }
 
 /// Para o processo (se roda) antes de apagar a configuração.
 async fn delete(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    if let Err(e) = blocking(&s.manager, move |m| m.service(id)).await {
-        return manager_error(e);
-    }
-    s.services.remove(id).await;
-    match blocking(&s.manager, move |m| m.delete_service(id)).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => manager_error(e),
-    }
+    lifecycle(s, true, move |s| async move {
+        if let Err(e) = blocking(&s.manager, move |m| m.service(id)).await {
+            return manager_error(e);
+        }
+        if let Err(e) = s.services.stop_for_delete(id).await {
+            return service_error(e);
+        }
+        match blocking(&s.manager, move |m| m.delete_service(id)).await {
+            Ok(()) => {
+                s.services.forget(id);
+                StatusCode::NO_CONTENT.into_response()
+            }
+            Err(e) => manager_error(e),
+        }
+    })
+    .await
 }
 
 async fn start(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -128,34 +166,40 @@ enum Run {
 }
 
 async fn run_action(s: AppState, id: Uuid, run: Run) -> Response {
-    let found = blocking(&s.manager, move |m| {
-        let config = m.service(id)?;
-        let dir = m.project_path(config.project_id)?;
-        Ok((config, dir))
+    lifecycle(s, false, move |s| async move {
+        let found = blocking(&s.manager, move |m| {
+            let config = m.service(id)?;
+            let dir = m.project_path(config.project_id)?;
+            Ok((config, dir))
+        })
+        .await;
+        let (config, dir) = match found {
+            Ok(found) => found,
+            Err(e) => return manager_error(e),
+        };
+        let started = match run {
+            Run::Start => s.services.start(&config, &dir).await,
+            Run::Restart => s.services.restart(&config, &dir).await,
+            Run::Prepare => s.services.prepare(&config, &dir).await,
+        };
+        match started {
+            Ok(state) => Json(ServiceView { config, state }).into_response(),
+            Err(e) => service_error(e),
+        }
     })
-    .await;
-    let (config, dir) = match found {
-        Ok(found) => found,
-        Err(e) => return manager_error(e),
-    };
-    let started = match run {
-        Run::Start => s.services.start(&config, &dir).await,
-        Run::Restart => s.services.restart(&config, &dir).await,
-        Run::Prepare => s.services.prepare(&config, &dir).await,
-    };
-    match started {
-        Ok(state) => Json(ServiceView { config, state }).into_response(),
-        Err(e) => service_error(e),
-    }
+    .await
 }
 
 async fn stop(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    let config = match blocking(&s.manager, move |m| m.service(id)).await {
-        Ok(config) => config,
-        Err(e) => return manager_error(e),
-    };
-    let state = s.services.stop(id).await;
-    Json(ServiceView { config, state }).into_response()
+    lifecycle(s, false, move |s| async move {
+        let config = match blocking(&s.manager, move |m| m.service(id)).await {
+            Ok(config) => config,
+            Err(e) => return manager_error(e),
+        };
+        let state = s.services.stop(id).await;
+        Json(ServiceView { config, state }).into_response()
+    })
+    .await
 }
 
 /// Mesmo protocolo de `/api/terminals/{id}/ws`, na execução atual (ou na última, já terminada).
@@ -186,6 +230,8 @@ struct ResolveQuery {
     profile: String,
     symbol: String,
     file: String,
+    #[serde(default)]
+    cwd: String,
 }
 
 #[derive(Serialize)]
@@ -195,22 +241,17 @@ struct Resolved {
 
 /// Arquivo do projeto de um símbolo de stack trace (`{"path": "api/src/main/java/com/x/A.java"}`), ou
 /// 404 (classe de biblioteca, por exemplo). O caminho achado pelo perfil ainda precisa abrir pelas
-/// regras do editor de arquivos (sem links, fora de `.git`) e ficar dentro da pasta canonicalizada.
+/// regras do editor de arquivos (sem links, fora de `.git`).
 async fn resolve_source(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<ResolveQuery>) -> Response {
-    if q.profile.len() > 64 || q.symbol.len() > 300 || q.file.len() > 120 {
+    if q.profile.len() > 64 || q.symbol.len() > 1024 || q.file.len() > 1024 || q.cwd.len() > 500 {
         return error(StatusCode::BAD_REQUEST, "consulta grande demais");
     }
     let found = blocking(&s.manager, move |m| {
         let root = m.project_path(id)?;
-        let Some(path) = m.resolve_source(id, &q.profile, &q.symbol, &q.file)? else {
+        let Some(path) = m.resolve_source(id, &q.cwd, &q.profile, &q.symbol, &q.file)? else {
             return Ok(None);
         };
-        let inside = root
-            .canonicalize()
-            .ok()
-            .zip(root.join(&path).canonicalize().ok())
-            .is_some_and(|(root, file)| file.starts_with(root));
-        Ok((inside && crate::files::regular_file_inside(&root, &path)).then_some(path))
+        Ok(crate::files::regular_file_inside(&root, &path).then_some(path))
     })
     .await;
     match found {

@@ -47,3 +47,25 @@ test("vários trechos na mesma linha, em ordem", () => {
   const text = "at a.B.c(B.java:1) e at d.E.f(E.java:2)";
   expect(findFrames(text, patterns).map((f) => [f.symbol, f.start])).toEqual([["a.B", 0], ["d.E", 21]]);
 });
+
+const NODE = String.raw`^\s*at\s+(?:(?<symbol>[^()\r\n]+?) \()?(?:file://)?(?<file>(?:/|\./)[^()\r\n]+?\.(?:[cm]?[jt]s|tsx|jsx)):(?<line>\d+)(?::\d+)?\)?\s*$`;
+const PYTHON = String.raw`^\s*File "(?<file>[^"\r\n]+\.py)", line (?<line>\d+), in (?<symbol>[^\r\n]+)$`;
+const GO = String.raw`^\s*(?<file>[^\r\n:\t]+\.go):(?<line>\d+)(?: \+0x[\da-fA-F]+)?\s*$`;
+
+test("resolve o formato de frame das novas linguagens, inclusive sem símbolo", () => {
+  const parsers = framePatterns([
+    { id: "node", label: "Node.js", stack_frame: { pattern: NODE, library: [] }, log_lines: [] },
+    { id: "python", label: "Python", stack_frame: { pattern: PYTHON, library: [] }, log_lines: [] },
+    { id: "go", label: "Go", stack_frame: { pattern: GO, library: [] }, log_lines: [] },
+  ]);
+  const frames = [
+    ["    at save (file:///repo/app/src/server.mjs:11:4)", "node", "save", "/repo/app/src/server.mjs", 11],
+    ["    at /repo/app/src/server.ts:30:1", "node", "/repo/app/src/server.ts", "/repo/app/src/server.ts", 30],
+    ['  File "/repo/app/main.py", line 28, in update', "python", "update", "/repo/app/main.py", 28],
+    ["\t/repo/api/cmd/main.go:15 +0x5d", "go", "/repo/api/cmd/main.go", "/repo/api/cmd/main.go", 15],
+  ] as const;
+  for (const [text, profile, symbol, file, line] of frames) {
+    expect(findFrames(text, parsers)).toMatchObject([{ profile, symbol, file, line }]);
+  }
+  expect(findFrames("    at Module._compile (node:internal/modules/cjs/loader:1301:14)", parsers)).toEqual([]);
+});

@@ -12,15 +12,17 @@
 //! - Multi-módulo: uma sugestão por módulo que declara o plugin fora do `<pluginManagement>`, com a
 //!   pasta do módulo. Busca até [`MAX_DEPTH`] pastas abaixo da raiz e [`MAX_BUILD_FILES`] arquivos.
 //! - URL de saúde só com o Actuator (`spring-boot-starter-actuator`) no arquivo de build:
-//!   `http://localhost:<porta>/actuator/health`, com `server.port` de
-//!   `src/main/resources/application.{properties,yml,yaml}` ou 8080. Porta 0 (aleatória) não sugere.
+//!   usa porta, HTTPS e caminhos de gerenciamento quando definidos na configuração local.
+//!   Porta dinâmica, configuração condicional ou incompleta deixa o campo de saúde vazio.
 //! - Stack trace: `at pacote.Classe.metodo(Classe.java:42)`, com prefixo de módulo opcional
 //!   (`java.base/`, `app//`). O arquivo é `pacote/como/pasta/Classe.java`, preferindo `src/main/java`.
 //!   Frames de biblioteca: os pacotes de [`LIBRARY_PREFIXES`] (JDK, Spring, Apache, Jakarta...).
 //! - Linhas de log: as do Java ([`super::java::LOG_LINES`]), que incluem o padrão do Spring Boot.
 
+use std::collections::HashMap;
+
 use super::{
-    LanguageProfile, MAX_NAME, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext, join,
+    LanguageProfile, MAX_NAME, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext, join,
     parent_dir,
 };
 use crate::model::ServiceInput;
@@ -72,6 +74,10 @@ impl LanguageProfile for SpringProfile {
         "Java / Spring Boot"
     }
 
+    fn manifests(&self) -> &'static [&'static str] {
+        &["pom.xml", "build.gradle.kts", "build.gradle", ".run"]
+    }
+
     fn suggest(&self, files: &ProjectFiles, _ctx: &SuggestContext) -> Vec<ServiceSuggestion> {
         let modules = modules(files);
         let mut out: Vec<ServiceSuggestion> = modules
@@ -89,8 +95,13 @@ impl LanguageProfile for SpringProfile {
         out
     }
 
-    fn port_markers(&self) -> &'static [&'static str] {
-        &["Tomcat started on port", "Netty started on port", "Jetty started on port", "Undertow started on port"]
+    fn port_markers(&self) -> &'static [PortMarker] {
+        &[
+            PortMarker::Number("Tomcat started on port"),
+            PortMarker::Number("Netty started on port"),
+            PortMarker::Number("Jetty started on port"),
+            PortMarker::Number("Undertow started on port"),
+        ]
     }
 
     fn stack_frame(&self) -> Option<StackFramePattern> {
@@ -127,7 +138,7 @@ impl LanguageProfile for SpringProfile {
         }
         let package = symbol.rsplit_once('.').map_or("", |(package, _)| package);
         let suffix = if package.is_empty() { file.to_owned() } else { format!("{}/{file}", package.replace('.', "/")) };
-        Some(SourceQuery {
+        Some(SourceQuery::Suffix {
             suffix,
             preferred: &["src/main/java", "src/main/kotlin", "src/test/java", "src/test/kotlin"],
         })
@@ -188,11 +199,9 @@ fn suggestion(files: &ProjectFiles, module: &Module, name: String, command: Stri
     ServiceSuggestion {
         input: ServiceInput {
             name,
+            health_url: module.actuator.then(|| health_url(files, &module.dir, &command)).flatten(),
             command,
             cwd: module.dir.clone(),
-            health_url: module.actuator.then(|| server_port(files, &module.dir)).flatten().map(|port| {
-                format!("http://localhost:{port}/actuator/health")
-            }),
             ..ServiceInput::default()
         },
         profile: ID.into(),
@@ -234,80 +243,153 @@ pub(super) fn wrapper_path(files: &ProjectFiles, dir: &str, name: &str) -> Optio
 }
 
 /// `server.port` do `application.properties`/`.yml` do módulo; 8080 se não houver; `None` se for 0.
-fn server_port(files: &ProjectFiles, dir: &str) -> Option<u16> {
+fn health_url(files: &ProjectFiles, dir: &str, command: &str) -> Option<String> {
     let resources = join(dir, "src/main/resources");
-    let port = files
-        .read(&join(&resources, "application.properties"))
-        .and_then(|t| properties_port(&t))
-        .or_else(|| {
-            ["application.yml", "application.yaml"]
-                .iter()
-                .find_map(|f| files.read(&join(&resources, f)).and_then(|t| yaml_port(&t)))
-        });
-    match port {
-        Some(0) => None,
-        Some(p) => Some(p),
-        None => Some(8080),
+    let mut values = HashMap::new();
+    for extension in ["yaml", "yml", "properties"] {
+        let path = join(&resources, &format!("application.{extension}"));
+        if !files.is_file(&path) {
+            continue;
+        }
+        let text = files.read(&path)?;
+        if extension == "properties" {
+            values.extend(properties(&text)?);
+        } else {
+            values.extend(yaml_scalars(&text)?);
+        }
     }
-}
-
-/// Valor de porta: dígitos, ou o padrão de `${VAR:8081}`.
-fn port_value(value: &str) -> Option<u16> {
-    let value = value.trim().trim_matches(['"', '\'']);
-    let value = value
-        .strip_prefix("${")
-        .and_then(|v| v.strip_suffix('}'))
-        .and_then(|v| v.rsplit_once(':').map(|(_, d)| d))
-        .unwrap_or(value);
-    if value.is_empty() || value.len() > 5 || !value.bytes().all(|b| b.is_ascii_digit()) {
+    let get = |key: &str| values.get(key).map(String::as_str);
+    let profiles = command.split_whitespace().find_map(|arg| {
+        arg.strip_prefix("-Dspring-boot.run.profiles=")
+            .or_else(|| arg.strip_prefix("--args=--spring.profiles.active="))
+    }).or_else(|| get("spring.profiles.active"));
+    if get("spring.config.import").is_some()
+        || get("spring.profiles.include").is_some()
+        || profiles.is_some_and(|profiles| profiles.contains('$') || profiles.split(',').any(|profile| {
+            ["yaml", "yml", "properties"].iter().any(|ext| {
+                files.is_file(&join(&resources, &format!("application-{}.{ext}", profile.trim())))
+            })
+        }))
+        || get("management.endpoint.health.enabled") == Some("false")
+        || get("management.endpoint.health.access") == Some("none")
+    {
         return None;
     }
-    value.parse().ok()
-}
 
-fn properties_port(text: &str) -> Option<u16> {
-    text.lines().find_map(|line| {
-        let line = line.trim();
-        let rest = line.strip_prefix("server.port")?.trim_start();
-        port_value(rest.strip_prefix('=').or_else(|| rest.strip_prefix(':'))?)
-    })
-}
-
-fn yaml_port(text: &str) -> Option<u16> {
-    let mut in_server = false;
-    let mut child_indent = None;
-    for line in text.lines() {
-        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+    let server = get("server.port").unwrap_or("8080");
+    let management = get("management.server.port");
+    let port = port_value(management.unwrap_or(server))?;
+    let separate = management.is_some_and(|port| port_value(port) != port_value(server));
+    let ssl = if separate {
+        get("management.server.ssl.enabled")
+    } else {
+        get("server.ssl.enabled")
+    };
+    let scheme = match ssl {
+        Some("true") => "https",
+        None | Some("false") => "http",
+        _ => return None,
+    };
+    let context = if separate {
+        get("management.server.base-path")
+    } else {
+        match (get("server.servlet.context-path"), get("spring.webflux.base-path")) {
+            (Some(_), Some(_)) => return None,
+            (servlet, webflux) => servlet.or(webflux),
+        }
+    };
+    let segments = [context.unwrap_or(""), get("management.endpoints.web.base-path").unwrap_or("/actuator"),
+        get("management.endpoints.web.path-mapping.health").unwrap_or("health")];
+    let mut path = String::new();
+    for segment in segments {
+        let segment = segment.trim_matches('/');
+        if segment.is_empty() {
             continue;
         }
-        if line.trim() == "---" {
-            in_server = false;
-            continue;
+        if !segment.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        }) {
+            return None;
         }
-        let indent = line.len() - line.trim_start().len();
-        let trimmed = line.trim();
-        if indent == 0 {
-            if let Some(v) = trimmed.strip_prefix("server.port:") {
-                return port_value(v);
-            }
-            in_server = trimmed == "server:";
-            child_indent = None;
-            continue;
-        }
-        if in_server {
-            let expected = *child_indent.get_or_insert(indent);
-            if indent == expected
-                && let Some(v) = trimmed.strip_prefix("port:")
-            {
-                return port_value(v);
-            }
-        }
+        path.push('/');
+        path.push_str(segment);
     }
-    None
+    Some(format!("{scheme}://localhost:{port}{path}"))
 }
 
-/// Nome de serviço a partir de texto de arquivo: só letras, dígitos, espaço e `._-()`, até
-/// [`MAX_NAME`] caracteres.
+fn port_value(value: &str) -> Option<u16> {
+    let value = value.strip_prefix("${").and_then(|v| v.strip_suffix('}'))
+        .and_then(|v| v.rsplit_once(':').map(|(_, default)| default)).unwrap_or(value);
+    value.parse::<u16>().ok().filter(|port| *port != 0)
+}
+
+fn properties(text: &str) -> Option<HashMap<String, String>> {
+    let mut values = HashMap::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with(['#', '!']) {
+            if matches!(line, "#---" | "!---") {
+                return None;
+            }
+            continue;
+        }
+        if line.contains('\\') {
+            return None;
+        }
+        let at = line.find(|ch: char| ch.is_ascii_whitespace() || ch == '=' || ch == ':');
+        let (key, value) = at.map_or((line, ""), |at| {
+            let (key, tail) = line.split_at(at);
+            let tail = tail.trim_start();
+            (key, tail.strip_prefix(['=', ':']).unwrap_or(tail).trim())
+        });
+        values.insert(key.to_owned(), value.to_owned());
+    }
+    Some(values)
+}
+
+/// Apenas mapas de escalares. Sem interpretar YAML dinâmico ou documentos por perfil.
+fn yaml_scalars(text: &str) -> Option<HashMap<String, String>> {
+    let mut values = HashMap::new();
+    let mut parents = Vec::new();
+    let mut first = true;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line == "---" && first {
+            first = false;
+            continue;
+        }
+        first = false;
+        let indent = raw.len() - raw.trim_start().len();
+        let (key, value) = line.split_once(':')?;
+        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
+            return None;
+        }
+        while parents.last().is_some_and(|(level, _)| *level >= indent) {
+            parents.pop();
+        }
+        let value = value.split_once(" #").map_or(value, |(value, _)| value).trim();
+        if value.is_empty() || value.starts_with('#') {
+            parents.push((indent, key));
+            continue;
+        }
+        if value.starts_with(['{', '[', '>', '|', '&', '*', '!']) {
+            return None;
+        }
+        let mut path: Vec<_> = parents.iter().map(|(_, key)| *key).collect();
+        path.push(key);
+        let path = path.join(".");
+        if path == "spring.config.activate.on-profile" || path == "spring.profiles" {
+            return None;
+        }
+        values.insert(path, value.trim_matches(['"', '\'']).to_owned());
+    }
+    Some(values)
+}
+
+/// Nome legível, sem caracteres de controle.
 pub(super) fn clean_name(raw: &str) -> Option<String> {
     let name = decode_entities(raw);
     let name = name.trim();
@@ -610,6 +692,31 @@ mod tests {
     }
 
     #[test]
+    fn saude_usa_configuracao_de_gerenciamento_e_omite_porta_indefinida() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "pom.xml", BOOT_POM);
+        let config = "src/main/resources/application.yml";
+        write(root, config, concat!(
+            "server:\n  port: 8181\n",
+            "management:\n  server:\n    port: 9090\n    base-path: /ops\n",
+            "  endpoints:\n    web:\n      base-path: /manage\n      path-mapping:\n        health: status\n",
+        ));
+        assert_eq!(brief(root)[0].3.as_deref(), Some("http://localhost:9090/ops/manage/status"));
+        let properties = "src/main/resources/application.properties";
+        for value in ["-1", "0", "${MANAGEMENT_PORT}"] {
+            write(root, properties, &format!("management.server.port={value}"));
+            assert!(brief(root)[0].3.is_none(), "{value}");
+        }
+        write(root, config, "server:\n  port: 8443\n  ssl:\n    enabled: true\n  servlet:\n    context-path: /api\n");
+        write(root, properties, "management.endpoints.web.base-path=/");
+        assert_eq!(brief(root)[0].3.as_deref(), Some("https://localhost:8443/api/health"));
+        write(root, properties, "spring.profiles.active=local");
+        write(root, "src/main/resources/application-local.properties", "server.port=3000");
+        assert!(brief(root)[0].3.is_none());
+    }
+
+    #[test]
     fn maven_com_e_sem_wrapper() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -765,8 +872,8 @@ mod tests {
     fn padrao_de_stack_trace_e_caminho_do_codigo() {
         let profile = SpringProfile;
         assert!(profile.stack_frame().unwrap().pattern.contains("(?<symbol>"));
-        assert_eq!(profile.source_path("com.x.Classe", "Classe.java").unwrap().suffix, "com/x/Classe.java");
-        assert_eq!(profile.source_path("Main", "Main.kt").unwrap().suffix, "Main.kt");
+        assert!(matches!(profile.source_path("com.x.Classe", "Classe.java"), Some(SourceQuery::Suffix { suffix, .. }) if suffix == "com/x/Classe.java"));
+        assert!(matches!(profile.source_path("Main", "Main.kt"), Some(SourceQuery::Suffix { suffix, .. }) if suffix == "Main.kt"));
         assert!(profile.source_path("com..x", "A.java").is_none());
         assert!(profile.source_path("com.x/y", "A.java").is_none());
         assert!(profile.source_path("com.x.A", "a/A.java").is_none());

@@ -1603,6 +1603,31 @@ JSON
         assert_eq!(services.running(), 0);
     }
 
+    #[tokio::test]
+    async fn inicio_aguarda_exclusao_antes_de_ler_a_configuracao() {
+        let root = tempfile::tempdir().unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config::for_tests();
+        let services = services_for(&manager, &config);
+        let app = router_parts(manager.clone(), &config, services.clone(), Default::default()).0;
+        let (_, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": root.path() }))).await;
+        let id = project["id"].as_str().unwrap();
+        let (status, service) = call(&app, Method::POST, &format!("/api/projects/{id}/services"),
+            Some(json!({ "name": "API", "command": "exec sleep 300" }))).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let service_id = service["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+        let guard = services.lifecycle().write().await;
+        let start = format!("/api/services/{service_id}/start");
+        let mut starting = Box::pin(call(&app, Method::POST, &start, None));
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(100), &mut starting).await.is_err());
+        manager.delete_service(service_id).unwrap();
+        drop(guard);
+        let status = starting.await.0;
+        services.stop_all().await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(services.pty(service_id).is_none());
+    }
+
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn consumo_do_daemon_e_dos_servicos_pelo_grupo() {
@@ -1830,7 +1855,9 @@ JSON
         // Formatos de linha de log, que o app usa para colorir e compactar o log.
         for profile in profiles.as_array().unwrap() {
             let lines = profile["log_lines"].as_array().unwrap();
-            assert!(!lines.is_empty(), "{profile}");
+            if matches!(profile["id"].as_str(), Some("java" | "java-spring")) {
+                assert!(!lines.is_empty(), "{profile}");
+            }
             assert!(lines.iter().all(|l| l.as_str().unwrap().contains("(?<level>")), "{profile}");
         }
 

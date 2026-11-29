@@ -46,15 +46,23 @@
 //!   build e ocultas, sem seguir links e com busca limitada. Devolve caminho relativo ao projeto.
 
 mod java;
+mod go;
 pub mod jdk;
+mod node;
+mod python;
 mod spring;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ffi::OsStr;
+use std::fs::File;
+#[cfg(test)]
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+use rustix::fd::OwnedFd;
+use rustix::fs::{self as fs_at, AtFlags, Dir, FileType, Mode, OFlags};
 use serde::Serialize;
 
 use crate::model::ServiceInput;
@@ -70,7 +78,11 @@ pub const MAX_NAME: usize = 60;
 /// Comando de uma sugestão.
 pub const MAX_COMMAND: usize = 500;
 /// Pastas que nunca entram nas buscas, além das ocultas (que começam com `.`).
-pub const IGNORED_DIRS: &[&str] = &["target", "build", "out", "node_modules", "dist", "bin", "obj"];
+pub const IGNORED_DIRS: &[&str] = &["target", "build", "out", "node_modules", "dist", "bin", "obj", "vendor", "__pycache__"];
+
+const MANIFEST_DEPTH: usize = 4;
+const MANIFEST_ENTRIES: usize = MAX_ENTRIES / 2;
+const DIRECTORY: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
 
 /// Uma sugestão de serviço: o que iria para o formulário ([`ServiceInput`]), o perfil que a gerou e o
 /// arquivo de onde ela veio (relativo ao projeto).
@@ -125,7 +137,7 @@ impl SuggestContext {
 }
 
 /// Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com
-/// a flag `g`) com os grupos nomeados `symbol`, `file` e, opcional, `line`.
+/// a flag `g`) com o grupo nomeado `file` e os grupos opcionais `symbol` e `line`.
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct StackFramePattern {
@@ -151,13 +163,18 @@ pub struct ProfileInfo {
     pub log_lines: Vec<String>,
 }
 
-/// Onde procurar o arquivo de um símbolo: o fim do caminho e as pastas de código preferidas.
+/// Caminho de um frame informado pelo runtime ou derivado de um símbolo Java.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourceQuery {
-    /// Caminho relativo que o arquivo precisa ter no fim (`com/x/Classe.java`), já validado.
-    pub suffix: String,
-    /// Pastas preferidas, na ordem (`src/main/java`): um achado logo abaixo delas ganha dos outros.
-    pub preferred: &'static [&'static str],
+pub enum SourceQuery {
+    Reported(String),
+    Suffix { suffix: String, preferred: &'static [&'static str] },
+}
+
+#[derive(Clone, Copy)]
+pub enum PortMarker {
+    Number(&'static str),
+    Url(&'static str),
+    Address(&'static str),
 }
 
 /// Tudo o que é específico de uma linguagem ou framework. Ver as regras no topo do módulo.
@@ -166,10 +183,12 @@ pub trait LanguageProfile: Send + Sync {
     fn id(&self) -> &'static str;
     /// Nome para mostrar.
     fn label(&self) -> &'static str;
+    /// Manifestos que ativam o perfil. Caminhos iniciados por ponto são relativos à raiz.
+    fn manifests(&self) -> &'static [&'static str];
     /// Serviços que o projeto parece ter, com o comando montado pelo próprio perfil.
     fn suggest(&self, files: &ProjectFiles, ctx: &SuggestContext) -> Vec<ServiceSuggestion>;
     /// Trechos de log seguidos da porta (`Tomcat started on port`); ver [`port_after`].
-    fn port_markers(&self) -> &'static [&'static str];
+    fn port_markers(&self) -> &'static [PortMarker] { &[] }
     /// Formato de uma linha de stack trace, se o perfil tiver.
     fn stack_frame(&self) -> Option<StackFramePattern>;
     /// Formatos das linhas de log da linguagem ou framework (ver [`ProfileInfo::log_lines`]).
@@ -179,7 +198,9 @@ pub trait LanguageProfile: Send + Sync {
 }
 
 /// Os perfis conhecidos, na ordem de prioridade das sugestões.
-pub static PROFILES: &[&dyn LanguageProfile] = &[&spring::SpringProfile, &java::JavaProfile];
+pub static PROFILES: &[&dyn LanguageProfile] = &[
+    &spring::SpringProfile, &java::JavaProfile, &node::NodeProfile, &python::PythonProfile, &go::GoProfile,
+];
 
 pub fn profile(id: &str) -> Option<&'static dyn LanguageProfile> {
     PROFILES.iter().copied().find(|p| p.id() == id)
@@ -207,7 +228,11 @@ pub fn suggestions_with(root: &Path, ctx: &SuggestContext) -> Vec<ServiceSuggest
     let Some(files) = ProjectFiles::new(root) else { return Vec::new() };
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for profile in PROFILES {
+    let active: Vec<_> = PROFILES.iter().filter(|profile| files.has_manifest(profile.manifests())).collect();
+    for (index, profile) in active.iter().enumerate() {
+        let remaining = active.len() - index;
+        files.read_limit.set(files.reads.get() + (MAX_READS - files.reads.get()) / remaining);
+        files.entry_limit.set(files.entries.get() + (MAX_ENTRIES - files.entries.get()) / remaining);
         for suggestion in profile.suggest(&files, ctx) {
             let input = &suggestion.input;
             let valid = !input.name.is_empty()
@@ -226,7 +251,7 @@ pub fn suggestions_with(root: &Path, ctx: &SuggestContext) -> Vec<ServiceSuggest
 }
 
 /// Todas as marcas de porta de todos os perfis (para o [`LogScanner`] do daemon).
-pub fn port_markers() -> Vec<&'static str> {
+pub fn port_markers() -> Vec<PortMarker> {
     PROFILES.iter().flat_map(|p| p.port_markers().iter().copied()).collect()
 }
 
@@ -273,14 +298,35 @@ pub fn local_health_url(raw: &str) -> Result<String, String> {
     Ok(url.to_owned())
 }
 
-/// A porta logo depois de alguma das marcas na linha: pula `(s)`, `:` e espaços e lê os dígitos.
-pub fn port_after(line: &str, markers: &[&str]) -> Option<u16> {
+/// Porta depois da marca, em um número ou no endereço anunciado pelo servidor.
+pub fn port_after(line: &str, markers: &[PortMarker]) -> Option<u16> {
     markers.iter().find_map(|marker| {
-        let at = line.find(marker)?;
-        let rest = line[at + marker.len()..].strip_prefix("(s)").unwrap_or(&line[at + marker.len()..]);
-        let rest = rest.trim_start_matches([':', ' ', '\t']);
-        let digits: String = rest.chars().take_while(char::is_ascii_digit).take(6).collect();
-        digits.parse::<u16>().ok().filter(|p| *p > 0)
+        let text = match *marker {
+            PortMarker::Number(mark) => {
+                let (_, rest) = line.split_once(mark)?;
+                let rest = rest.strip_prefix("(s)").unwrap_or(rest).trim_start_matches([':', ' ', '\t']);
+                let end = rest.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(rest.len());
+                if rest[end..].starts_with(|ch: char| !ch.is_ascii_whitespace() && ch != '(') {
+                    return None;
+                }
+                &rest[..end]
+            }
+            PortMarker::Url(mark) => {
+                let (_, rest) = line.split_once(mark)?;
+                let url = rest.split_whitespace().next()?;
+                let address = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"))?;
+                let authority = address.split(['/', '?', '#']).next()?;
+                authority.rsplit_once(':')?.1
+            }
+            PortMarker::Address(mark) => {
+                let (_, rest) = line.split_once(mark)?;
+                rest.split_whitespace().next()?.rsplit_once(':')?.1
+            }
+        };
+        if text.is_empty() || text.len() > 5 || !text.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        text.parse::<u16>().ok().filter(|p| *p > 0)
     })
 }
 
@@ -303,14 +349,14 @@ enum Ansi {
 /// Lê a saída de um serviço aos pedaços e acha a porta pelas marcas dos perfis. Tira as sequências
 /// ANSI (mesmo partidas entre pedaços) e só examina linhas inteiras.
 pub struct LogScanner {
-    markers: Vec<&'static str>,
+    markers: Vec<PortMarker>,
     line: Vec<u8>,
     overflow: bool,
     state: Ansi,
 }
 
 impl LogScanner {
-    pub fn new(markers: Vec<&'static str>) -> Self {
+    pub fn new(markers: Vec<PortMarker>) -> Self {
         LogScanner { markers, line: Vec::new(), overflow: false, state: Ansi::Text }
     }
 
@@ -390,56 +436,60 @@ impl LogScanner {
 /// Leitura limitada da pasta de um projeto, para os perfis. Ver as regras no topo do módulo.
 pub struct ProjectFiles {
     root: PathBuf,
+    root_fd: OwnedFd,
     reads: Cell<usize>,
-    /// Arquivos já lidos nesta consulta: dois perfis lendo o mesmo `pom.xml` gastam uma leitura só.
+    read_limit: Cell<usize>,
+    entries: Cell<usize>,
+    entry_limit: Cell<usize>,
+    manifests: OnceCell<Vec<(String, HashSet<String>)>>,
     cache: RefCell<HashMap<String, Option<String>>>,
 }
 
 impl ProjectFiles {
-    /// `None` se a pasta não existir.
     pub fn new(root: &Path) -> Option<Self> {
-        let root = root.canonicalize().ok().filter(|r| r.is_dir())?;
-        Some(ProjectFiles { root, reads: Cell::new(0), cache: RefCell::default() })
+        let root = std::path::absolute(root).ok()?;
+        let base = fs_at::open("/", DIRECTORY, Mode::empty()).ok()?;
+        let root_fd = open_dirs(&base, root.strip_prefix("/").ok()?)?;
+        Some(Self {
+            root, root_fd, reads: Cell::new(0), read_limit: Cell::new(MAX_READS),
+            entries: Cell::new(0), entry_limit: Cell::new(MAX_ENTRIES),
+            manifests: OnceCell::new(), cache: RefCell::default(),
+        })
     }
 
-    /// Nome da pasta do projeto.
     pub fn root_name(&self) -> String {
         self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
-    /// Caminho relativo seguro (só componentes normais) dentro da pasta, sem links no caminho.
-    fn path(&self, rel: &str) -> Option<PathBuf> {
-        let mut path = self.root.clone();
-        for component in Path::new(rel).components() {
-            match component {
-                Component::Normal(part) => {
-                    path.push(part);
-                    if fs::symlink_metadata(&path).ok()?.file_type().is_symlink() {
-                        return None;
-                    }
-                }
-                Component::CurDir => {}
-                _ => return None,
-            }
+    fn dir(&self, rel: &str) -> Option<OwnedFd> {
+        open_dirs(&self.root_fd, Path::new(rel))
+    }
+
+    fn parent<'a>(&self, rel: &'a str) -> Option<(OwnedFd, &'a OsStr)> {
+        let path = Path::new(rel);
+        let name = path.file_name()?;
+        if name.eq_ignore_ascii_case(".git") {
+            return None;
         }
-        Some(path)
+        let dir = open_dirs(&self.root_fd, path.parent()?)?;
+        Some((dir, name))
     }
 
     pub fn is_file(&self, rel: &str) -> bool {
-        self.path(rel).and_then(|p| fs::symlink_metadata(p).ok()).is_some_and(|m| m.is_file())
+        let Some((dir, name)) = self.parent(rel) else { return false };
+        file_type(&dir, name) == Some(FileType::RegularFile)
     }
 
     pub fn is_dir(&self, rel: &str) -> bool {
-        self.path(rel).and_then(|p| fs::symlink_metadata(p).ok()).is_some_and(|m| m.is_dir())
+        self.dir(rel).is_some()
     }
 
-    /// Texto de um arquivo regular de até [`MAX_FILE_BYTES`], dentro do orçamento de leituras. O mesmo
-    /// arquivo lido de novo na consulta vem da memória, sem gastar o orçamento.
+    /// Abre sem seguir links; o tipo e o tamanho são conferidos no descritor que será lido.
     pub fn read(&self, rel: &str) -> Option<String> {
         if let Some(text) = self.cache.borrow().get(rel) {
             return text.clone();
         }
-        if self.reads.get() >= MAX_READS {
+        if self.reads.get() >= self.read_limit.get() {
             return None;
         }
         let text = self.read_uncached(rel);
@@ -448,88 +498,159 @@ impl ProjectFiles {
     }
 
     fn read_uncached(&self, rel: &str) -> Option<String> {
-        if self.reads.get() >= MAX_READS {
+        let (dir, name) = self.parent(rel)?;
+        if file_type(&dir, name)? != FileType::RegularFile {
             return None;
         }
-        let path = self.path(rel)?;
-        let meta = fs::symlink_metadata(&path).ok()?;
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+        let file = File::from(fs_at::openat(&dir, name, flags, Mode::empty()).ok()?);
+        let meta = file.metadata().ok()?;
         if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
             return None;
         }
         self.reads.set(self.reads.get() + 1);
         let mut bytes = Vec::new();
-        fs::File::open(&path).ok()?.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+        file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return None;
         }
         String::from_utf8(bytes).ok()
     }
 
-    /// Nomes dos arquivos regulares de uma pasta (até `limit`), em ordem.
-    pub fn list(&self, rel: &str, limit: usize) -> Vec<String> {
-        let Some(dir) = self.path(rel) else { return Vec::new() };
-        let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
-        let mut names: Vec<String> = entries
-            .flatten()
-            .take(MAX_ENTRIES)
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect();
-        names.sort();
-        names.truncate(limit);
-        names
+    fn list_entries(&self, dir: &OwnedFd, ceiling: usize) -> Vec<(String, FileType)> {
+        let Ok(entries) = Dir::read_from(dir) else { return Vec::new() };
+        let mut result = Vec::new();
+        let limit = ceiling.min(self.entry_limit.get());
+        for entry in entries.take(limit.saturating_sub(self.entries.get())) {
+            self.entries.set(self.entries.get() + 1);
+            let Ok(entry) = entry else { break };
+            let name = entry.file_name();
+            let Ok(text) = name.to_str() else { continue };
+            if matches!(text, "." | "..") {
+                continue;
+            }
+            let kind = match entry.file_type() {
+                FileType::Unknown => file_type(dir, OsStr::new(text)).unwrap_or(FileType::Unknown),
+                kind => kind,
+            };
+            if matches!(kind, FileType::Directory | FileType::RegularFile) {
+                result.push((text.to_owned(), kind));
+            }
+        }
+        result.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        result
     }
 
-    /// Arquivos com um dos nomes, até `max_depth` pastas abaixo da raiz (0 = só a raiz), sem entrar
-    /// em pastas ignoradas, ocultas ou links. Caminhos relativos, em largura e depois em ordem.
-    pub fn find(&self, names: &[&str], max_depth: usize, limit: usize) -> Vec<String> {
-        let mut found = Vec::new();
-        walk_dirs(&self.root, "", max_depth, IGNORED_DIRS, |rel, dir| {
-            for name in names {
-                let path = dir.join(name);
-                if fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
-                    found.push(join(rel, name));
-                    if found.len() >= limit {
-                        return false;
-                    }
+    pub fn list(&self, rel: &str, limit: usize) -> Vec<String> {
+        let Some(dir) = self.dir(rel) else { return Vec::new() };
+        self.list_entries(&dir, MAX_ENTRIES)
+            .into_iter().filter(|(_, kind)| *kind == FileType::RegularFile)
+            .take(limit).map(|(name, _)| name).collect()
+    }
+
+    fn manifest_index(&self) -> &[(String, HashSet<String>)] {
+        self.manifests.get_or_init(|| {
+            let mut index = Vec::new();
+            self.walk("", MANIFEST_DEPTH, IGNORED_DIRS, MANIFEST_ENTRIES, |rel, entries| {
+                let names: HashSet<_> = entries.iter().filter(|(_, kind)| *kind == FileType::RegularFile)
+                    .map(|(name, _)| name.clone()).collect();
+                if !names.is_empty() {
+                    index.push((rel.to_owned(), names));
                 }
-            }
-            true
+                true
+            });
+            index
+        })
+    }
+
+    fn has_manifest(&self, names: &[&str]) -> bool {
+        names.iter().any(|name| name.starts_with('.') && self.is_dir(name))
+            || self.manifest_index().iter().any(|(_, files)| names.iter().any(|name| files.contains(*name)))
+    }
+
+    pub fn find(&self, names: &[&str], max_depth: usize, limit: usize) -> Vec<String> {
+        self.manifest_index().iter()
+            .filter(|(dir, _)| Path::new(dir).components().count() <= max_depth)
+            .flat_map(|(dir, files)| names.iter().filter(|name| files.contains(**name)).map(|name| join(dir, name)))
+            .take(limit).collect()
+    }
+
+    /// Arquivos com a extensão, em largura e ordem de nome. Pastas ocultas são puladas.
+    pub fn find_ext(&self, dir: &str, ext: &str, max_depth: usize, limit: usize) -> Vec<String> {
+        let suffix = format!(".{ext}");
+        let mut found = Vec::new();
+        self.walk(dir, max_depth, &[], MAX_ENTRIES, |rel, entries| {
+            found.extend(entries.iter()
+                .filter(|(name, kind)| *kind == FileType::RegularFile && name.ends_with(&suffix))
+                .take(limit.saturating_sub(found.len()))
+                .map(|(name, _)| join(rel, name)));
+            found.len() < limit
         });
         found
+    }
+
+    fn walk(
+        &self, start: &str, max_depth: usize, ignored: &[&str], ceiling: usize,
+        mut visit: impl FnMut(&str, &[(String, FileType)]) -> bool,
+    ) {
+        let mut queue = VecDeque::from([(start.to_owned(), 0)]);
+        while let Some((rel, depth)) = queue.pop_front() {
+            if self.entries.get() >= ceiling.min(self.entry_limit.get()) {
+                break;
+            }
+            let Some(dir) = self.dir(&rel) else { continue };
+            let entries = self.list_entries(&dir, ceiling);
+            if !visit(&rel, &entries) {
+                break;
+            }
+            if depth < max_depth {
+                queue.extend(entries.into_iter().filter(|(name, kind)| {
+                    *kind == FileType::Directory && !name.starts_with('.') && !ignored.contains(&name.as_str())
+                }).map(|(name, _)| (join(&rel, &name), depth + 1)));
+            }
+        }
     }
 }
 
-impl ProjectFiles {
-    /// Arquivos com a extensão (`java`) dentro de `dir`, até `max_depth` pastas abaixo dela e `limit`
-    /// arquivos, sem entrar em pastas ocultas nem links (as pastas de build não são puladas: um pacote
-    /// pode se chamar `build`). Caminhos relativos ao projeto, em largura e depois em ordem.
-    pub fn find_ext(&self, dir: &str, ext: &str, max_depth: usize, limit: usize) -> Vec<String> {
-        let Some(start) = self.path(dir).filter(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())) else {
-            return Vec::new();
-        };
-        let suffix = format!(".{ext}");
-        let mut found = Vec::new();
-        walk_dirs(&start, dir, max_depth, &[], |rel, path| {
-            let Ok(entries) = fs::read_dir(path) else { return true };
-            let mut names: Vec<String> = entries
-                .flatten()
-                .take(MAX_ENTRIES)
-                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| n.ends_with(&suffix))
-                .collect();
-            names.sort();
-            for name in names {
-                found.push(join(rel, &name));
-                if found.len() >= limit {
-                    return false;
-                }
+fn open_dirs(base: &OwnedFd, path: &Path) -> Option<OwnedFd> {
+    let mut dir = rustix::io::fcntl_dupfd_cloexec(base, 0).ok()?;
+    for component in path.components() {
+        match component {
+            Component::Normal(name) if !name.eq_ignore_ascii_case(".git") => {
+                dir = fs_at::openat(&dir, name, DIRECTORY, Mode::empty()).ok()?;
             }
-            true
-        });
-        found
+            Component::CurDir => {}
+            _ => return None,
+        }
     }
+    Some(dir)
+}
+
+fn file_type(dir: &OwnedFd, name: &OsStr) -> Option<FileType> {
+    let stat = fs_at::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+    Some(FileType::from_raw_mode(stat.st_mode))
+}
+
+/// Sugestão com comando e pasta validados pelo perfil, ainda sem configuração salva.
+fn detected(
+    profile: &dyn LanguageProfile, files: &ProjectFiles, source: &str, dir: &str,
+    name: Option<&str>, command: String,
+) -> ServiceSuggestion {
+    let name = name.and_then(spring::clean_name)
+        .or_else(|| dir.rsplit('/').find(|part| !part.is_empty()).and_then(spring::clean_name))
+        .or_else(|| spring::clean_name(&files.root_name()))
+        .unwrap_or_else(|| profile.label().to_owned());
+    ServiceSuggestion {
+        input: ServiceInput { name, command, cwd: dir.to_owned(), ..ServiceInput::default() },
+        profile: profile.id().to_owned(),
+        source: source.to_owned(),
+        warning: None,
+    }
+}
+
+/// Ancestrais do módulo, da pasta atual até a raiz do projeto.
+fn ancestors(dir: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(dir), |dir| (!dir.is_empty()).then(|| parent_dir(dir)))
 }
 
 /// `a/b` a partir de `a` (que pode ser vazio) e `b`.
@@ -542,68 +663,49 @@ pub fn parent_dir(rel: &str) -> &str {
     rel.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-/// Percorre as pastas em largura a partir de `start` (que entra como `start_rel`), até `max_depth`,
-/// sem seguir links e pulando as ocultas e as de `ignored`. Para quando `visit` devolve `false` ou
-/// quando passa de [`MAX_ENTRIES`] entradas lidas.
-fn walk_dirs(start: &Path, start_rel: &str, max_depth: usize, ignored: &[&str], mut visit: impl FnMut(&str, &Path) -> bool) {
-    let mut queue = VecDeque::from([(start_rel.to_owned(), start.to_path_buf(), 0usize)]);
-    let mut entries = 0usize;
-    while let Some((rel, dir, depth)) = queue.pop_front() {
-        if !visit(&rel, &dir) {
-            return;
-        }
-        if depth >= max_depth {
-            continue;
-        }
-        let Ok(read) = fs::read_dir(&dir) else { continue };
-        let mut children = Vec::new();
-        for entry in read.flatten() {
-            entries += 1;
-            if entries > MAX_ENTRIES {
-                break;
-            }
-            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
-                continue;
-            }
-            let Ok(name) = entry.file_name().into_string() else { continue };
-            if name.starts_with('.') || ignored.contains(&name.as_str()) {
-                continue;
-            }
-            children.push(name);
-        }
-        children.sort();
-        for name in children {
-            queue.push_back((join(&rel, &name), dir.join(&name), depth + 1));
-        }
-        if entries > MAX_ENTRIES {
-            // Termina as pastas já na fila, sem ler mais nenhuma.
-            while let Some((rel, dir, _)) = queue.pop_front() {
-                if !visit(&rel, &dir) {
-                    return;
-                }
-            }
-            return;
-        }
-    }
-}
-
 /// Profundidade máxima da busca de um arquivo de código.
 const SOURCE_DEPTH: usize = 12;
 
 /// Arquivo de um símbolo de stack trace dentro do projeto, pelo perfil: caminho relativo ou `None`
 /// (perfil desconhecido, dados inválidos ou não achado, como uma classe de biblioteca).
-pub fn resolve_source(root: &Path, profile_id: &str, symbol: &str, file: &str) -> Option<String> {
+pub fn resolve_source(root: &Path, cwd: &str, profile_id: &str, symbol: &str, file: &str) -> Option<String> {
     let query = profile(profile_id)?.source_path(symbol, file)?;
     let files = ProjectFiles::new(root)?;
+    match query {
+        SourceQuery::Reported(path) => resolve_reported(&files, cwd, &path),
+        SourceQuery::Suffix { suffix, preferred } => resolve_suffix(&files, &suffix, preferred),
+    }
+}
+
+fn resolve_reported(files: &ProjectFiles, cwd: &str, reported: &str) -> Option<String> {
+    let path = Path::new(reported);
+    let joined;
+    let relative = if path.is_absolute() {
+        path.strip_prefix(&files.root).ok()?
+    } else {
+        joined = Path::new(cwd).join(path);
+        joined.as_path()
+    };
+    let mut clean = PathBuf::new();
+    for component in relative.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(part) if !part.as_encoded_bytes().starts_with(b".")
+                && !["node_modules", "vendor"].iter().any(|dir| part == OsStr::new(dir)) => clean.push(part),
+            _ => return None,
+        }
+    }
+    let relative = clean.to_str()?;
+    files.is_file(relative).then(|| relative.to_owned())
+}
+
+fn resolve_suffix(files: &ProjectFiles, suffix: &str, preferred: &[&str]) -> Option<String> {
     let mut best: Option<(usize, usize, String)> = None;
-    walk_dirs(&files.root, "", SOURCE_DEPTH, IGNORED_DIRS, |rel, _| {
-        let candidate = join(rel, &query.suffix);
+    files.walk("", SOURCE_DEPTH, IGNORED_DIRS, MAX_ENTRIES, |rel, _| {
+        let candidate = join(rel, suffix);
         if files.is_file(&candidate) {
-            let rank = query
-                .preferred
-                .iter()
-                .position(|p| rel == *p || rel.ends_with(&format!("/{p}")))
-                .unwrap_or(query.preferred.len());
+            let rank = preferred.iter().position(|p| rel == *p || rel.ends_with(&format!("/{p}")))
+                .unwrap_or(preferred.len());
             let key = (rank, candidate.len(), candidate);
             if best.as_ref().is_none_or(|b| (key.0, key.1) < (b.0, b.1)) {
                 best = Some(key);
@@ -612,6 +714,12 @@ pub fn resolve_source(root: &Path, profile_id: &str, symbol: &str, file: &str) -
         true
     });
     best.map(|(_, _, path)| path)
+}
+
+pub(super) fn reported_path(file: &str, extensions: &[&str]) -> Option<SourceQuery> {
+    let extension = Path::new(file).extension()?.to_str()?;
+    (extensions.contains(&extension) && !file.chars().any(char::is_control))
+        .then(|| SourceQuery::Reported(file.to_owned()))
 }
 
 #[cfg(test)]
@@ -635,6 +743,79 @@ mod tests {
         for (line, port) in cases {
             assert_eq!(port_after(line, &markers), port, "{line}");
         }
+    }
+
+    #[test]
+    fn detecta_portas_de_node_python_e_go() {
+        let markers = port_markers();
+        for (line, port) in [
+            ("  ➜  Local: http://localhost:5174/", Some(5174)),
+            ("INFO: Uvicorn running on http://[::1]:8000 (Press CTRL+C to quit)", Some(8000)),
+            ("Starting development server at http://127.0.0.1:8001/", Some(8001)),
+            ("[GIN-debug] Listening and serving HTTP on :3000", Some(3000)),
+            ("http server started on 127.0.0.1:4100", Some(4100)),
+            ("Local: http://localhost:90000/", None),
+            ("Local: http://localhost", None),
+            ("INFO: Uvicorn started process 1234", None),
+        ] {
+            assert_eq!(port_after(line, &markers), port, "{line}");
+        }
+    }
+
+    #[test]
+    fn resolve_frames_pelo_caminho_absoluto_ou_pela_pasta_do_servico() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("projeto");
+        fs::create_dir_all(root.join("api")).unwrap();
+        for path in ["api/main.py", "main.py", "api/server.js", "api/app.go"] {
+            fs::write(root.join(path), "x").unwrap();
+        }
+        let resolve = |profile: &str, cwd: &str, file: &str| resolve_source(&root, cwd, profile, "", file);
+        assert_eq!(resolve("python", "api", "main.py").as_deref(), Some("api/main.py"));
+        assert_eq!(resolve("node", "", root.join("api/server.js").to_str().unwrap()).as_deref(), Some("api/server.js"));
+        assert_eq!(resolve("go", "api", "./app.go").as_deref(), Some("api/app.go"));
+        assert_eq!(resolve("python", "api", "../main.py"), None);
+        std::os::unix::fs::symlink("api", root.join("link")).unwrap();
+        assert_eq!(resolve("go", "", "link/app.go"), None);
+        let outside = dir.path().join("fora.py");
+        fs::write(&outside, "x").unwrap();
+        assert_eq!(resolve("python", "", outside.to_str().unwrap()), None);
+    }
+
+    #[test]
+    fn descoberta_em_repositorio_misto_reserva_leituras_para_cada_perfil() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for i in 0..40 {
+            let child = root.join(format!("java-{i}/src/main/java"));
+            fs::create_dir_all(&child).unwrap();
+            fs::write(root.join(format!("java-{i}/pom.xml")), "<project/>").unwrap();
+            for j in 0..25 {
+                fs::write(child.join(format!("Tipo{j}.java")), "class Tipo {}").unwrap();
+            }
+        }
+        fs::write(root.join("package.json"), r#"{"scripts":{"start":"node app.js"}}"#).unwrap();
+        fs::write(root.join("manage.py"), "DJANGO_SETTINGS_MODULE = 'app.settings'\nexecute_from_command_line()").unwrap();
+        fs::write(root.join("go.mod"), "module test.local/servidor").unwrap();
+        fs::write(root.join("main.go"), "package main\nfunc main() {}").unwrap();
+        let profiles: Vec<_> = suggestions(root).into_iter().map(|s| s.profile).collect();
+        assert_eq!(profiles, ["node", "python", "go"]);
+    }
+
+    #[test]
+    fn pasta_aberta_permanece_confinada_apos_troca_da_raiz_por_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("projeto");
+        let outside = dir.path().join("fora");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(root.join("package.json"), "interno").unwrap();
+        fs::write(outside.join("package.json"), "externo").unwrap();
+        let files = ProjectFiles::new(&root).unwrap();
+        fs::rename(&root, dir.path().join("projeto-anterior")).unwrap();
+        std::os::unix::fs::symlink(&outside, &root).unwrap();
+        assert_eq!(files.read("package.json").as_deref(), Some("interno"));
+        assert!(ProjectFiles::new(&root).is_none());
     }
 
     #[test]
@@ -682,6 +863,16 @@ mod tests {
     }
 
     #[test]
+    fn padroes_de_stack_trace_dos_novos_perfis_sao_exercitados_no_app() {
+        let app_test = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src/lib/stack-trace.test.ts");
+        let app_test = fs::read_to_string(app_test).unwrap();
+        for id in ["node", "python", "go"] {
+            let pattern = profile(id).unwrap().stack_frame().unwrap().pattern;
+            assert!(app_test.contains(&pattern), "stack-trace.test.ts desatualizado para {id}");
+        }
+    }
+
+    #[test]
     fn saude_so_aceita_host_local() {
         for ok in [
             "http://localhost:8080/actuator/health",
@@ -726,7 +917,7 @@ mod tests {
         write("outro/com/x/Pedido.java");
         write("node_modules/com/x/Item.java");
         write("build/com/x/Item.java");
-        let resolve = |symbol: &str, file: &str| resolve_source(&root, "java-spring", symbol, file);
+        let resolve = |symbol: &str, file: &str| resolve_source(&root, "", "java-spring", symbol, file);
         assert_eq!(resolve("com.x.Pedido", "Pedido.java").as_deref(), Some("api/src/main/java/com/x/Pedido.java"));
         // Classe interna e lambda: vale o arquivo do pacote.
         assert_eq!(resolve("com.x.Pedido$Item", "Pedido.java").as_deref(), Some("api/src/main/java/com/x/Pedido.java"));
@@ -738,8 +929,8 @@ mod tests {
         assert_eq!(resolve("..x.Pedido", "Pedido.java"), None);
         assert_eq!(resolve("com.x.Pedido", "/etc/passwd"), None);
         assert_eq!(resolve("com.x.Pedido", "Pedido.txt"), None);
-        assert_eq!(resolve("com.x.Pedido", "Pedido.java"), resolve_source(&root, "java-spring", "com.x.Pedido", "Pedido.java"));
-        assert_eq!(resolve_source(&root, "desconhecido", "com.x.Pedido", "Pedido.java"), None);
+        assert_eq!(resolve("com.x.Pedido", "Pedido.java"), resolve_source(&root, "", "java-spring", "com.x.Pedido", "Pedido.java"));
+        assert_eq!(resolve_source(&root, "", "desconhecido", "com.x.Pedido", "Pedido.java"), None);
         // Link para fora do projeto não é seguido.
         #[cfg(unix)]
         {

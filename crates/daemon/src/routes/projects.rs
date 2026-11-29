@@ -10,7 +10,8 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{BaseQuery, manager_error, respond};
+use super::services::{lifecycle, service_error};
+use super::{BaseQuery, blocking, manager_error, respond};
 use crate::AppState;
 use crate::scopes::Caller;
 
@@ -78,14 +79,29 @@ async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>
 }
 
 async fn delete_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    match s.manager.remove_project(id) {
-        Ok(()) => {
-            // Os serviços do projeto saíram do banco junto; os que rodam param aqui.
-            s.services.remove_project(id).await;
-            StatusCode::NO_CONTENT.into_response()
+    lifecycle(s, true, move |s| async move {
+        let configs = match blocking(&s.manager, move |m| m.services(Some(id))).await {
+            Ok(configs) => configs,
+            Err(e) => return manager_error(e),
+        };
+        let stopped = futures_util::future::join_all(
+            configs.iter().map(|config| s.services.stop_for_delete(config.id)),
+        )
+        .await;
+        if let Some(e) = stopped.into_iter().find_map(Result::err) {
+            return service_error(e);
         }
-        Err(e) => manager_error(e),
-    }
+        match blocking(&s.manager, move |m| m.remove_project(id)).await {
+            Ok(()) => {
+                for config in configs {
+                    s.services.forget(config.id);
+                }
+                StatusCode::NO_CONTENT.into_response()
+            }
+            Err(e) => manager_error(e),
+        }
+    })
+    .await
 }
 
 async fn project_git(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

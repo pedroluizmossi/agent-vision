@@ -15,7 +15,7 @@ Uma configuração é `{name, command, cwd, env, env_file?, health_url?, prepare
   link.
 - `health_url`, se houver, precisa ser `http(s)://` em host local (`localhost`, `127.0.0.1` ou `[::1]`),
   sem usuário nem senha.
-- Remover o projeto apaga os serviços dele (e para os que rodam).
+- Excluir um serviço ou projeto espera os processos correspondentes pararem antes de apagar as configurações. Enquanto a exclusão ocorre, novas operações de serviço aguardam.
 - As variáveis de `env` ficam em texto puro no banco do daemon. Para segredos, use o arquivo `.env`.
 
 ## Execução
@@ -88,8 +88,8 @@ ignora) e troca a si mesmo por `$SHELL -lc "<comando>"`. O daemon vê a marca e 
 
 ### Saúde
 
-Com `health_url`, o daemon consulta o endereço a cada `AV_SERVICE_HEALTH_SECS` (padrão 5 s) enquanto há
-processo.
+Com `health_url`, o daemon consulta o endereço a cada `AV_SERVICE_HEALTH_SECS` (padrão 5 s) do início do
+comando principal até a parada.
 
 - Resposta 2xx deixa o serviço `ready`; outra resposta, erro ou demora acima de 2 s o devolve a `running`.
 - A URL é conferida de novo antes de cada consulta, o daemon não segue redirecionamento nem usa proxy,
@@ -116,7 +116,7 @@ As variáveis estão em [Ambiente](../referencia/ambiente.md).
 
 ## Perfis de linguagem
 
-O que depende da linguagem fica num perfil (hoje **Java/Spring Boot** e **Java/Maven**): sugestões de
+O que depende da linguagem fica num perfil (**Java/Spring Boot**, **Java/Maven**, **Node.js**, **Python** e **Go**): sugestões de
 serviço, marcas de porta, formato de stack trace (com os pacotes das bibliotecas conhecidas), formatos das
 linhas de log e URL de saúde sugerida. Para criar um perfil, veja
 [Adicionar um perfil de serviço](../contribuir/adicionar-perfil-de-servico.md).
@@ -127,8 +127,10 @@ linhas de log e URL de saúde sugerida. Para criar um perfil, veja
 salvar nem rodar nada.
 
 - O comando é sempre montado pelo daemon, nunca copiado de um arquivo.
-- A busca vai até 4 pastas abaixo da raiz, ignora pastas ocultas e de build (`target`, `build`, `out`,
-  `node_modules`, `dist`, `bin`, `obj`) e lê no máximo 200 arquivos de até 256 KiB.
+- A busca de manifestos é compartilhada, vai até 4 pastas abaixo da raiz e pula pastas ocultas, de build
+  e de dependências (como `node_modules` e `vendor`). A consulta examina até 20 mil entradas e lê até
+  200 arquivos de até 256 KiB, com orçamento reservado para os perfis encontrados. As leituras do projeto
+  não seguem links simbólicos.
 - Serviços já cadastrados (mesmo comando e pasta) não voltam como sugestão.
 
 ### Spring Boot
@@ -141,8 +143,10 @@ salvar nem rodar nada.
 - `.run/*.run.xml` do IntelliJ (Spring Boot, Application e Maven) vira sugestão quando dá para traduzir com
   segurança (perfis, classe principal e metas conhecidas; variáveis de ambiente e argumentos de VM ficam de
   fora).
-- Com o Actuator, a URL de saúde sugerida é `http://localhost:<server.port>/actuator/health` (porta de
-  `application.properties`/`.yml`, ou 8080).
+- Com o Actuator, a URL de saúde considera a porta, HTTPS e caminhos de gerenciamento de
+  `src/main/resources/application.{properties,yml,yaml}`. O padrão é
+  `http://localhost:8080/actuator/health`. Uma porta aleatória ou desativada, configuração dinâmica
+  sem padrão ou arquivos de perfil ativos deixam a URL em branco para ajuste no formulário.
 
 ### Java/Maven sem Spring Boot
 
@@ -189,6 +193,34 @@ do projeto.
 na fase `generate-sources` e não seja pai dele (uma raiz que só gera artefatos, por exemplo). Um módulo com
 pasta `src-gen` sem esse `pom.xml` usa o mais alto acima dele.
 
+### Node.js
+
+- Um `package.json` com script `dev` ou `start` gera uma sugestão. Se os dois existem, prefere `dev`.
+  Usa npm, pnpm ou Yarn pelo campo `packageManager` ou pelo lockfile mais próximo no projeto.
+  Sem indicação, usa npm. Com gerenciador não reconhecido ou lockfiles conflitantes, configure o comando
+  manualmente. Pacotes de workspaces são reconhecidos dentro do limite da busca.
+- O daemon só sugere a chamada (por exemplo, `pnpm run dev`). Instale as dependências do projeto antes
+  de iniciar. A detecção de porta lê a URL `Local:` anunciada por servidores como Vite e Next.js.
+
+### Python
+
+- Um `manage.py` do Django sugere `manage.py runserver`. Em projetos com `pyproject.toml`, o perfil
+  procura um objeto FastAPI, Starlette ou ASGI em arquivos convencionais, incluindo o layout `src/`,
+  e sugere `python -m uvicorn <módulo>:<objeto>`.
+- Com `uv.lock`, usa `uv run --no-sync python` e espera que o ambiente já tenha sido sincronizado.
+  Também reconhece um `.venv` local ou ancestral pelo `pyvenv.cfg`, ou usa `python3`.
+  A detecção de porta lê os anúncios de Uvicorn e Django.
+
+### Go
+
+- Um `go.mod` com pacote executável na raiz ou em `cmd/*` gera uma sugestão com `go run .` ou
+  `go run ./cmd/<nome>`. Em workspaces, o perfil sugere os módulos declarados no `go.work` quando os
+  membros estão no projeto. A porta aparece quando anunciada por um formato reconhecido, como o do Gin.
+
+Os três perfis deixam a URL de saúde disponível para configuração manual. Quando o runtime mostra o
+caminho do arquivo em um stack trace, o app pode abri-lo na linha indicada se ele estiver dentro do
+projeto. Caminhos relativos são resolvidos pela pasta do serviço.
+
 ## No app
 
 A janela de ferramentas **Serviços** fica embaixo, fechada no começo; abre com `Alt+4` ou o botão na
@@ -216,10 +248,11 @@ sugestões de um projeto: escolher uma abre o diálogo preenchido.
 
 ### Diálogo
 
-O diálogo tem projeto, nome, comando, pasta, variáveis de ambiente e, em **Mais opções** (que abre
-sozinha quando há valor), arquivo `.env`, URL de saúde e a preparação.
+O diálogo agrupa os campos em **Execução**, **Variáveis de ambiente** e **Mais opções**. O comando tem
+um campo multilinha. **Mais opções** abre quando há arquivo `.env`, URL de saúde ou preparação.
+O cabeçalho e os botões de salvar e cancelar ficam à vista ao rolar.
 
-- As sugestões do projeto aparecem no topo (nome, comando, preparação, arquivo de origem e aviso, se
+- As sugestões do projeto aparecem agrupadas por perfil (nome, comando, preparação, arquivo de origem e aviso, se
   houver). A primeira já vem aplicada, com a indicação de onde veio; escolher outra repreenche só o que
   você não editou, e trocar de projeto recarrega as sugestões. Sem sugestão, o nome do projeto vem como
   nome.
