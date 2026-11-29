@@ -374,6 +374,22 @@ test("a tela de uso mostra a atividade por hora e as tarefas mais caras", async 
   expect(top.getByText("~US$ 2,00")).toBeTruthy();
 });
 
+test("no Diário a tela de uso não lista tarefas e sessões mais caras", async () => {
+  mockBase();
+  vi.spyOn(api, "usage").mockResolvedValue([
+    { ...usageRowDefaults, day: today(), agent: null, model: "beam-free", cwd: "/projetos/meu app", tasks: 3, failed: 0, cost_usd: 0.02, duration_s: 0, source: "journal" },
+  ] as never);
+  const costliest = vi.spyOn(api, "costliestTasks").mockResolvedValue([
+    { id: "t1", agent: "claude_code", prompt: "refatorar o login", cwd: "/projetos/meu app", status: "completed", created_at: new Date().toISOString(), cost_usd: 3.25 },
+  ] as never);
+  localStorage.setItem("av.usage", JSON.stringify({ source: "journal" }));
+  renderUsage();
+  await screen.findByRole("table");
+  expect(screen.queryByRole("link", { name: "refatorar o login" })).toBeNull();
+  expect(screen.queryByText(/usage\.top/)).toBeNull();
+  expect(costliest).not.toHaveBeenCalled();
+});
+
 test("projeção do uso segue período, orçamento e custo mostrado das configurações", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });

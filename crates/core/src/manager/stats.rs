@@ -99,6 +99,16 @@ impl Manager {
         Ok(self.inner.store.purge_usage(purge)?)
     }
 
+    /// Recalcula o histórico durável de uso retroativamente com o status atual de assinatura e os
+    /// preços disponíveis (`model_prices`, Oh My Pi em cache, tabelas embutidas e benchmarks do
+    /// Artificial Analysis).
+    pub fn recalculate_usage(&self) -> Result<crate::store::UsageRecalculated> {
+        let mut pricing = self.inner.store.history_session_pricing()?;
+        pricing.catalog = self.cached_models(AgentKind::Omp);
+        pricing.claude_subscription = self.subscription(AgentKind::ClaudeCode, None);
+        Ok(self.inner.store.recalculate_usage(&pricing)?)
+    }
+
     /// Gasto do diário (resumos, panoramas e falas) dos últimos `days` dias no fuso do cliente.
     pub fn journal_usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
         let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);

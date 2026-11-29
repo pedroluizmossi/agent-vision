@@ -9,6 +9,7 @@ import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { WebhookSettings } from "@/components/WebhookSettings";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
+import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { LiveNarrationPanel } from "@/components/settings/LiveNarrationPanel";
 import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel";
@@ -90,6 +91,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   skills: () => <SkillsPanel />,
   integrations: () => <IntegrationsPanel />,
   codeIndex: () => <CodeIndexSettings />,
+  benchmarks: () => <BenchmarksPanel />,
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
   maintenance: () => <MaintenancePanel />,

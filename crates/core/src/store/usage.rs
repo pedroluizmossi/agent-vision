@@ -78,6 +78,16 @@ pub struct UsagePurged {
     pub attempts: usize,
 }
 
+/// Resultado de [`Store::recalculate_usage`]: observações reclassificadas como assinatura ou que
+/// receberam preço a partir do catálogo/benchmarks atuais.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct UsageRecalculated {
+    pub updated: usize,
+    pub reclassified: usize,
+    pub repriced: usize,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct UsageProject {
@@ -555,6 +565,7 @@ fn migrate_tasks(conn: &Connection) -> anyhow::Result<()> {
 pub(crate) struct SessionPricing {
     pub custom: HashMap<String, ModelPrice>,
     pub catalog: Vec<crate::model::ModelInfo>,
+    pub benchmarks: crate::benchmarks::BenchmarkIndex,
     pub claude_subscription: bool,
 }
 
@@ -564,17 +575,29 @@ impl SessionPricing {
     pub(crate) fn from_store(conn: &Connection) -> anyhow::Result<Self> {
         let setting = |key: &str| conn.query_row("SELECT data FROM settings WHERE key = ?1", [key], |r| r.get::<_, String>(0)).optional();
         let custom = setting("model_prices")?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let benchmarks = setting(crate::benchmarks::CACHE_KEY)?
+            .and_then(|v| serde_json::from_str::<crate::benchmarks::BenchmarkCache>(&v).ok())
+            .map(|cache| crate::benchmarks::BenchmarkIndex::new(cache.models))
+            .unwrap_or_default();
         let claude_subscription = setting("usage_limits")?
             .and_then(|v| serde_json::from_str::<Vec<crate::model::AgentLimits>>(&v).ok())
             .is_some_and(|limits| limits.iter().any(|l| l.agent == AgentKind::ClaudeCode));
-        Ok(Self { custom, catalog: Vec::new(), claude_subscription })
+        Ok(Self { custom, catalog: Vec::new(), benchmarks, claude_subscription })
     }
 
     fn price(&self, agent: AgentKind, model: &str) -> Option<ModelPrice> {
         if model.is_empty() { return None }
+        // A tabela embutida vale antes do Artificial Analysis: ela traz o preço da escrita em cache, que
+        // o Artificial Analysis quase nunca informa.
+        let benchmark_price = || self.benchmarks.find(model, None).and_then(|b| b.price);
         self.custom.get(model).copied().or_else(|| match agent {
-            AgentKind::ClaudeCode => crate::catalog::claude_price_in(&self.catalog, model).or_else(|| crate::catalog::builtin_anthropic_price(model)),
-            AgentKind::Codex => crate::catalog::codex_price_in(&self.catalog, model).or_else(|| crate::catalog::builtin_openai_price(model)),
+            AgentKind::ClaudeCode => crate::catalog::claude_price_in(&self.catalog, model)
+                .or_else(|| crate::catalog::builtin_anthropic_price(model))
+                .or_else(benchmark_price),
+            AgentKind::Codex => crate::catalog::codex_price_in(&self.catalog, model)
+                .or_else(|| crate::catalog::builtin_openai_price(model))
+                .or_else(benchmark_price),
+            // O Oh My Pi grava o custo; não precisa de preço.
             AgentKind::Omp => None,
         })
     }
@@ -692,6 +715,78 @@ impl Store {
 
     pub(crate) fn history_session_pricing(&self) -> anyhow::Result<SessionPricing> {
         SessionPricing::from_store(&self.read())
+    }
+
+    /// Recalcula o histórico durável (`usage_observations`) de trás para frente numa transação:
+    /// 1. Preenche preços ausentes usando a tarifa atual (`model_prices`, Oh My Pi, tabelas embutidas e
+    ///    benchmarks do Artificial Analysis).
+    /// 2. Reclassifica como `api_equivalent_usd` observações gravadas como gasto antes de o plano
+    ///    por assinatura estar conhecido (por exemplo, sessões antigas do Claude Code).
+    pub(crate) fn recalculate_usage(&self, pricing: &SessionPricing) -> anyhow::Result<UsageRecalculated> {
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        let rows: Vec<(String, String, String, i64, String, String)> = {
+            let mut stmt = tx.prepare("SELECT source, agent, subject, unit, part, data FROM usage_observations")?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut report = UsageRecalculated::default();
+        let mut update = tx.prepare(
+            "UPDATE usage_observations SET data = ?1 WHERE source = ?2 AND agent = ?3 AND subject = ?4 AND unit = ?5 AND part = ?6",
+        )?;
+        for (source, agent, subject, unit, part, data) in rows {
+            let Ok(mut row) = serde_json::from_str::<UsageObservation>(&data) else { continue };
+            let is_sub = row.plan.is_some()
+                || (row.agent == AgentKind::ClaudeCode && pricing.claude_subscription)
+                || row.agent == AgentKind::Omp
+                || row.money.subscription == Some(true);
+            let has_spent = row.money.spent_reported_usd.is_some()
+                || row.money.spent_estimated_usd.is_some()
+                || row.money.legacy_spent_usd.is_some();
+            let has_any_money = row.money.reported_usd.is_some()
+                || has_spent
+                || row.money.api_equivalent_usd.is_some();
+            let mut changed = false;
+
+            if !has_any_money
+                && row.money.rate.is_none()
+                && let Some(tokens) = row.tokens
+                && let Some(model) = row.model.as_deref().filter(|m| !m.trim().is_empty())
+                && let Some(price) = pricing.price(row.agent, model)
+            {
+                row.money = UsageMoney::observed(UsageInput {
+                    agent: row.agent,
+                    model,
+                    tokens: &tokens,
+                    reported_usd: None,
+                    subscription: is_sub,
+                    price: Some(price),
+                });
+                report.repriced += 1;
+                changed = true;
+            } else if is_sub && has_spent {
+                let spent = row.money.spent_reported_usd.unwrap_or(0.0)
+                    + row.money.spent_estimated_usd.unwrap_or(0.0)
+                    + row.money.legacy_spent_usd.unwrap_or(0.0);
+                row.money.api_equivalent_usd = Some(row.money.api_equivalent_usd.unwrap_or(0.0) + spent);
+                row.money.spent_reported_usd = None;
+                row.money.spent_estimated_usd = None;
+                row.money.legacy_spent_usd = None;
+                if row.agent != AgentKind::Omp {
+                    row.money.subscription = Some(true);
+                }
+                report.reclassified += 1;
+                changed = true;
+            }
+
+            if changed {
+                update.execute(params![serde_json::to_string(&row)?, source, agent, subject, unit, part])?;
+                report.updated += 1;
+            }
+        }
+        drop(update);
+        tx.commit()?;
+        Ok(report)
     }
 
     /// Log truncado ou reescrito: o trecho já gravado fica, e a leitura recomeça do início do

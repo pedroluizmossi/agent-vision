@@ -238,3 +238,97 @@ fn historico_uso_purga_sem_reimportar_e_aceita_novo_uso_na_mesma_hora() {
     assert_eq!(observed.tokens.unwrap().input, 25);
     assert_eq!(observed.money.api_equivalent_usd, Some(0.25));
 }
+
+#[test]
+fn recalcula_historico_reclassifica_assinatura_claude_e_preenche_precos_de_benchmarks() {
+    let store = Store::in_memory().unwrap();
+    let at = hour(Utc::now());
+    let file = super::super::SessionFile {
+        path: "/proj/sessao.jsonl".into(),
+        size: 100,
+        mtime: 0,
+        offset: 100,
+        state: Default::default(),
+        skipped: false,
+        parent: None,
+        root: None,
+    };
+
+    // 1. Grava sessão antiga do Claude quando `claude_subscription` era falso (caiu em `spent`),
+    //    e um modelo novo sem preço conhecido (ficou zerado).
+    let old_pricing = store.history_session_pricing().unwrap();
+    assert!(!old_pricing.claude_subscription);
+    let samples = [
+        crate::session_stats::UsageSample {
+            end: 50,
+            at,
+            model: Some("claude-opus-5-5".into()),
+            provider: None,
+            plan: None,
+            tokens: Some(TokenUsage { input: 1_000_000, output: 100_000, cached: 0, cache_write: 0 }),
+            reported_usd: None,
+        },
+        crate::session_stats::UsageSample {
+            end: 100,
+            at,
+            model: Some("modelo-novo-aa".into()),
+            provider: None,
+            plan: None,
+            tokens: Some(TokenUsage { input: 1_000_000, output: 0, cached: 0, cache_write: 0 }),
+            reported_usd: None,
+        },
+    ];
+    let update = SessionUpdate {
+        expected_offset: 0,
+        after_legacy: None,
+        reject_legacy: false,
+        chunk_at: 0,
+        fingerprint: "fp".into(),
+        samples: &samples,
+    };
+    store
+        .save_indexed_session_chunk(AgentKind::ClaudeCode, "s1", None, None, &file, false, &HashMap::new(), &[], Some((&old_pricing, update)))
+        .unwrap();
+
+    // Confere estado anterior: opus ficou em `spent` (~$6) e modelo-novo ficou sem preço.
+    let before = store.usage_history(&HistoryFilter::default()).unwrap();
+    assert_eq!(before.observations.len(), 2);
+    let opus_before = before.observations.iter().find(|o| o.model.as_deref() == Some("claude-opus-5-5")).unwrap();
+    assert!(opus_before.money.spent_estimated_usd.unwrap() > 0.0);
+    assert_eq!(opus_before.money.api_equivalent_usd, None);
+
+    // 2. Agora o cache do Artificial Analysis traz o preço de `modelo-novo-aa` e o Claude está em assinatura.
+    let cache = crate::benchmarks::BenchmarkCache {
+        fetched_at: Utc::now(),
+        tier: crate::benchmarks::BenchmarkTier::Free,
+        models: vec![crate::benchmarks::ModelBenchmark {
+            slug: "modelo-novo-aa".into(),
+            name: "Modelo Novo AA".into(),
+            intelligence_index: Some(60.0),
+            price: Some(ModelPrice { input: 3.0, output: 15.0, cached: None, cache_write: None }),
+            ..Default::default()
+        }],
+        truncated: false,
+        quota: None,
+    };
+    store.set_setting(crate::benchmarks::CACHE_KEY, &serde_json::to_string(&cache).unwrap()).unwrap();
+
+    let mut new_pricing = store.history_session_pricing().unwrap();
+    new_pricing.claude_subscription = true;
+
+    let report = store.recalculate_usage(&new_pricing).unwrap();
+    assert_eq!(report, UsageRecalculated { updated: 2, reclassified: 1, repriced: 1 });
+
+    // Idempotente: rodar de novo não muda nada.
+    assert_eq!(store.recalculate_usage(&new_pricing).unwrap(), UsageRecalculated::default());
+
+    let after = store.usage_history(&HistoryFilter::default()).unwrap();
+    let opus_after = after.observations.iter().find(|o| o.model.as_deref() == Some("claude-opus-5-5")).unwrap();
+    assert_eq!(opus_after.money.spent_estimated_usd, None);
+    assert_eq!(opus_after.money.api_equivalent_usd, Some(6.0));
+    assert_eq!(opus_after.money.subscription, Some(true));
+
+    let novo_after = after.observations.iter().find(|o| o.model.as_deref() == Some("modelo-novo-aa")).unwrap();
+    assert_eq!(novo_after.money.spent_estimated_usd, None);
+    assert_eq!(novo_after.money.api_equivalent_usd, Some(3.0));
+}

@@ -17,9 +17,12 @@ import {
 } from "@ui-sdk/react/combobox";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import type { AgentKind, ModelInfo } from "@/api";
+import type { AgentKind, ModelBenchmark, ModelInfo } from "@/api";
+import { cheaperAlternative, matchModelBenchmark, useBenchmarks } from "@/lib/benchmarks";
+import { day, money, percent, perMillion, score } from "@/lib/format";
 import { useModels } from "@/lib/daemon";
 import { modelBrand, providerBrand } from "@/lib/brands";
+import { useUserSettings } from "@/lib/settings-context";
 import { BrandDot } from "./StatusBadge";
 
 /**
@@ -44,10 +47,18 @@ export function ModelFields({
   onEffortChange: (effort: string | null) => void;
 }) {
   const { t } = useTranslation();
+  const showBenchmarks = useUserSettings().showModelBenchmarks;
   const models = useModels(agent, enabled);
+  const benchmarks = useBenchmarks(enabled && showBenchmarks);
+  const benchmarkList = showBenchmarks ? benchmarks.data?.cache?.models : undefined;
   const defaultModel = models.data?.find((m) => m.default);
   const chosenModel = models.data?.find((m) => m.id === model);
+  const chosenBenchmark = model ? matchModelBenchmark(benchmarkList, model, chosenModel?.name) : undefined;
   const modelGroups = groupByProvider(models.data ?? []);
+  const matched = (models.data ?? []).map((m) => ({ item: m, benchmark: matchModelBenchmark(benchmarkList, m.id, m.name) }));
+  const anyMatched = matched.some((m) => m.benchmark);
+  // Outro modelo desta CLI com índice parecido e bem mais barato de rodar.
+  const alternative = cheaperAlternative(chosenBenchmark, matched.filter((m) => m.item.id !== model));
   // Sem modelo escolhido valem os níveis do padrão; um id digitado à mão aceita qualquer nível do catálogo.
   const effortModel = model ? chosenModel : defaultModel;
   const efforts = effortModel ? effortModel.efforts : model ? allEfforts(models.data ?? []) : [];
@@ -122,18 +133,40 @@ export function ModelFields({
                       </ComboboxGroupLabel>
                     )}
                     {group.models.map((m) => (
-                      <ModelOption key={m.id} agent={agent} model={m} />
+                      <ModelOption
+                        key={m.id}
+                        agent={agent}
+                        model={m}
+                        benchmark={matchModelBenchmark(benchmarkList, m.id, m.name)}
+                      />
                     ))}
                   </ComboboxGroup>
                 </Fragment>
               ))}
+              {anyMatched && (
+                <div className="border-line text-muted-fg border-t px-2 py-1.5 text-[11px]">
+                  {t("delegate.benchmarksAttribution")}
+                </div>
+              )}
             </ComboboxList>
           </ComboboxContent>
         </Combobox>
         {model && (
-          <p className="text-muted-fg truncate font-mono text-xs" title={chosenModel?.description ?? undefined}>
-            {model}
-          </p>
+          <div className="flex flex-col gap-0.5">
+            <p className="text-muted-fg truncate font-mono text-xs" title={chosenModel?.description ?? undefined}>
+              {model}
+            </p>
+            {chosenBenchmark && <BenchmarkMeta benchmark={chosenBenchmark} detailed attribution />}
+            {alternative && alternative.benchmark.intelligence_index != null && (
+              <p className="text-muted-fg text-[11px]">
+                {t("delegate.benchmarkAlternative", {
+                  name: alternative.item.name,
+                  score: score(alternative.benchmark.intelligence_index),
+                  percent: percent(alternative.saving * 100),
+                })}
+              </p>
+            )}
+          </div>
         )}
       </div>
       <Field>
@@ -174,8 +207,8 @@ export function ModelFields({
   );
 }
 
-/** Uma opção de modelo: nome, id e descrição. O provedor já aparece no título do grupo. */
-function ModelOption({ agent, model: m }: { agent: AgentKind; model: ModelInfo }) {
+/** Uma opção de modelo: nome, id, descrição e métricas de benchmark (quando em cache). */
+function ModelOption({ agent, model: m, benchmark }: { agent: AgentKind; model: ModelInfo; benchmark?: ModelBenchmark }) {
   const { t } = useTranslation();
   return (
     <ComboboxItem
@@ -191,8 +224,34 @@ function ModelOption({ agent, model: m }: { agent: AgentKind; model: ModelInfo }
         {m.default && <span className="text-muted-fg shrink-0 text-xs">{t("delegate.defaultBadge")}</span>}
       </span>
       {m.name !== m.id && <span className="text-muted-fg font-mono text-xs break-all">{m.id}</span>}
+      {benchmark && <BenchmarkMeta benchmark={benchmark} />}
       {m.description && <span className="text-muted-fg text-xs">{m.description}</span>}
     </ComboboxItem>
+  );
+}
+
+/**
+ * Linha compacta com índices, velocidade e preço vindos do Artificial Analysis. `detailed` acrescenta o
+ * que só cabe no modelo escolhido: tempo até a resposta, custo de rodar o índice e lançamento.
+ */
+function BenchmarkMeta({ benchmark: b, detailed, attribution }: { benchmark: ModelBenchmark; detailed?: boolean; attribution?: boolean }) {
+  const { t } = useTranslation();
+  const parts: string[] = [];
+  if (b.intelligence_index != null) parts.push(t("delegate.benchmarkIntelligence", { score: score(b.intelligence_index) }));
+  if (b.engineering_index != null) parts.push(t("delegate.benchmarkEngineering", { score: score(b.engineering_index) }));
+  if (b.tokens_per_second != null) parts.push(t("delegate.benchmarkSpeed", { speed: Math.round(b.tokens_per_second) }));
+  if (detailed && b.ttfa_seconds != null) parts.push(t("delegate.benchmarkAnswer", { seconds: Math.round(b.ttfa_seconds) }));
+  if (b.price) {
+    parts.push(t("delegate.benchmarkPrice", { input: perMillion(b.price.input), output: perMillion(b.price.output) }));
+  }
+  if (detailed && b.index_cost_usd != null) parts.push(t("delegate.benchmarkIndexCost", { cost: money(b.index_cost_usd) }));
+  if (detailed && b.release_date) parts.push(t("delegate.benchmarkReleased", { date: day(b.release_date) }));
+  if (parts.length === 0) return null;
+  return (
+    <span className="text-muted-fg flex flex-wrap items-center gap-x-1.5 text-[11px] tabular-nums">
+      <span>{parts.join(" · ")}</span>
+      {attribution && <span className="opacity-75">· Artificial Analysis</span>}
+    </span>
   );
 }
 

@@ -2,8 +2,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
+import type { ModelBenchmark } from "@/api";
 import type { TaskTableSearch } from "@/router-search";
-import { count, cost, money } from "@/lib/format";
+import { ARTIFICIAL_ANALYSIS_URL, cheaperAlternative, matchModelBenchmark, useBenchmarks } from "@/lib/benchmarks";
+import { count, cost, money, percent, perMillion, score } from "@/lib/format";
+import { openExternal } from "@/lib/links";
+import { useUserSettings } from "@/lib/settings-context";
 import { NO_PROJECT as TABLE_NO_PROJECT } from "@/lib/task-table";
 import {
   DEFAULT_MODEL, NO_PROJECT, OTHER, shownTotal, shownTotalApprox, totalValue,
@@ -13,7 +17,7 @@ import { useCostDisplay } from "@/lib/cost";
 import { compact, formatMetric, hoursText } from "@/lib/usage-format";
 import { cx } from "@/lib/cx";
 
-type SortKey = "name" | "tasks" | "failed" | "cost" | "avg" | "tokens" | "hours" | "api" | "share";
+type SortKey = "name" | "intelligence" | "tasks" | "failed" | "cost" | "avg" | "tokens" | "hours" | "api" | "share";
 
 /** Recorte da tela de tarefas que mostra as tarefas de um grupo no período; `null` quando não há como filtrar. */
 export function groupTaskSearch(group: UsageGroup, key: string, period: UsagePeriod): TaskTableSearch | null {
@@ -43,12 +47,25 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
   const { t } = useTranslation();
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "share", desc: true });
   const costMode = useCostDisplay();
+  const showBenchmarks = useUserSettings().showModelBenchmarks;
+  const benchmarks = useBenchmarks(group === "model" && showBenchmarks);
+  const benchmarkList = group === "model" && showBenchmarks ? benchmarks.data?.cache?.models : undefined;
+  const benchmarkByKey = new Map<string, ModelBenchmark>();
+  if (benchmarkList && benchmarkList.length > 0) {
+    for (const g of groups) {
+      if (g.key === DEFAULT_MODEL || g.key === OTHER) continue;
+      const found = matchModelBenchmark(benchmarkList, g.key, g.label);
+      if (found) benchmarkByKey.set(g.key, found);
+    }
+  }
+  const showBenchmark = [...benchmarkByKey.values()].some((b) => b.intelligence_index != null);
   const whole = totalValue(totals, metric, costMode);
   const showApi = totals.apiEquivalent > 0;
   const showTokens = totals.tokensIn + totals.tokensOut > 0;
   const value = (g: UsageGroupRow, key: SortKey): number | string => {
     switch (key) {
       case "name": return label(g.key, g.label).toLocaleLowerCase();
+      case "intelligence": return benchmarkByKey.get(g.key)?.intelligence_index ?? -1;
       case "tasks": return g.tasks;
       case "failed": return g.failed;
       case "cost": return shownTotal(g, costMode);
@@ -64,6 +81,16 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
     const order = typeof x === "string" ? x.localeCompare(y as string) : x - (y as number);
     return sort.desc ? -order : order;
   });
+  // O modelo que mais pesou no período e, entre os outros usados, um de índice parecido bem mais barato.
+  const topGroup = showBenchmark
+    ? groups.reduce<UsageGroupRow | undefined>((top, g) =>
+      benchmarkByKey.has(g.key) && (!top || totalValue(g, metric, costMode) > totalValue(top, metric, costMode)) ? g : top, undefined)
+    : undefined;
+  const topBenchmark = topGroup && benchmarkByKey.get(topGroup.key);
+  const alternative = topGroup && cheaperAlternative(
+    topBenchmark,
+    groups.filter((g) => g.key !== topGroup.key).map((g) => ({ item: g, benchmark: benchmarkByKey.get(g.key) })),
+  );
   const header = (key: SortKey, text: string, align: "left" | "right" = "right") => {
     const active = sort.key === key;
     return (
@@ -78,12 +105,13 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
   };
 
   return (
-    <div className="overflow-x-auto">
+    <div className="shrink-0 overflow-x-auto">
       <table className="w-full min-w-[40rem] text-sm">
         <caption className="sr-only">{t("usage.table", { group: t(`usage.group.${group}`) })}</caption>
         <thead className="text-muted-fg text-left text-xs">
           <tr className="border-line border-b">
             {header("name", t(`usage.group.${group}`), "left")}
+            {showBenchmark && header("intelligence", t("usage.intelligenceIndex"))}
             {header("tasks", countLabel)}
             {showFailures && header("failed", t("usage.failed"))}
             {header("cost", t("usage.metric.cost"))}
@@ -99,6 +127,16 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
             const name = label(g.key, g.label);
             const search = linkTasks ? groupTaskSearch(group, g.key, period) : null;
             const share = whole > 0 ? totalValue(g, metric, costMode) / whole : 0;
+            const bench = benchmarkByKey.get(g.key);
+            const benchTooltip = bench
+              ? [
+                bench.engineering_index != null ? t("usage.benchmarkEngineering", { score: score(bench.engineering_index) }) : null,
+                bench.tokens_per_second != null ? t("usage.benchmarkSpeed", { speed: Math.round(bench.tokens_per_second) }) : null,
+                bench.ttfa_seconds != null ? t("usage.benchmarkAnswer", { seconds: Math.round(bench.ttfa_seconds) }) : null,
+                bench.price ? t("usage.benchmarkPrice", { input: perMillion(bench.price.input), output: perMillion(bench.price.output) }) : null,
+                bench.index_cost_usd != null ? t("usage.benchmarkIndexCost", { cost: money(bench.index_cost_usd) }) : null,
+              ].filter(Boolean).join(" · ")
+              : undefined;
             return (
               <tr key={g.key} onMouseEnter={() => onFocus(g.series)}
                 className={cx("border-line hover:bg-muted/40 border-b transition-[opacity,background-color]", focus != null && focus !== g.series && "opacity-50")}>
@@ -113,6 +151,11 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
                     )}
                   </span>
                 </td>
+                {showBenchmark && (
+                  <td className="text-muted-fg py-2 text-right tabular-nums" title={benchTooltip}>
+                    {bench?.intelligence_index != null ? score(bench.intelligence_index) : "—"}
+                  </td>
+                )}
                 <td className="py-2 text-right tabular-nums">{count(g.tasks)}</td>
                 {showFailures && (
                   <td className={cx("py-2 text-right tabular-nums", g.failed > 0 && "text-failed")}>
@@ -143,6 +186,29 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
           })}
         </tbody>
       </table>
+      {topGroup && topBenchmark?.intelligence_index != null && alternative?.benchmark.intelligence_index != null && (
+        <p className="text-muted-fg mt-2 text-xs">
+          {t("usage.benchmarkAlternative", {
+            name: label(alternative.item.key, alternative.item.label),
+            target: label(topGroup.key, topGroup.label),
+            score: score(alternative.benchmark.intelligence_index),
+            targetScore: score(topBenchmark.intelligence_index),
+            percent: percent(alternative.saving * 100),
+          })}
+        </p>
+      )}
+      {showBenchmark && (
+        <p className="text-muted-fg mt-2 text-right text-xs">
+          {t("usage.benchmarksAttribution")}{" "}
+          <button
+            type="button"
+            onClick={() => void openExternal(ARTIFICIAL_ANALYSIS_URL)}
+            className="text-fg hover:underline"
+          >
+            Artificial Analysis
+          </button>
+        </p>
+      )}
     </div>
   );
 }

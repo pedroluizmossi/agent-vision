@@ -19,8 +19,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/stats/usage/history", get(usage_history))
         .route("/api/stats/usage/export", get(usage_export))
         .route("/api/stats/usage/forecast", get(usage_forecast))
-        // Sem entrada em scopes::ROUTES: exportar ou apagar histórico requer o token mestre.
+        // Sem entrada em scopes::ROUTES: exportar, recalcular ou apagar histórico requer o token mestre.
         .route("/api/stats/usage/purge", post(usage_purge))
+        .route("/api/stats/usage/recalculate", post(usage_recalculate))
         .route("/api/stats/tools", get(tool_stats))
         .route("/api/stats/hours", get(hour_stats))
         .route("/api/stats/top-tasks", get(top_task_stats))
@@ -152,6 +153,18 @@ async fn usage_purge(State(s): State<AppState>, Json(purge): Json<UsagePurge>) -
         return error(StatusCode::BAD_REQUEST, "confirme o escopo e informe um período válido");
     }
     respond(blocking(&s.manager, move |m| m.purge_usage(&purge)).await)
+}
+
+#[derive(Deserialize)]
+struct UsageRecalculateRequest {
+    confirm: bool,
+}
+
+async fn usage_recalculate(State(s): State<AppState>, Json(body): Json<UsageRecalculateRequest>) -> Response {
+    if !body.confirm {
+        return error(StatusCode::BAD_REQUEST, "confirme o recálculo do histórico de uso");
+    }
+    respond(blocking(&s.manager, |m| m.recalculate_usage()).await)
 }
 
 /// Parâmetros de `GET /api/stats/estimate`; vazios não filtram.

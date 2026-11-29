@@ -3,16 +3,17 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
-import { DownloadIcon, Trash2Icon } from "lucide-react";
-import { api, type UsageHistoryScope } from "@/api";
+import { DownloadIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { api, type UsageHistoryScope, type UsageRecalculated } from "@/api";
 import { count, money } from "@/lib/format";
 
 export function UsageHistoryActions({ source, days }: { source: UsageHistoryScope["source"]; days: number }) {
   const { t } = useTranslation();
   const query = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<"cleared" | "error" | null>(null);
+  const [status, setStatus] = useState<{ kind: "cleared" | "error" } | { kind: "recalculated"; result: UsageRecalculated } | null>(null);
   const [scope, setScope] = useState<UsageHistoryScope | null>(null);
+  const [confirmRecalc, setConfirmRecalc] = useState(false);
   const now = new Date();
   const start = new Date(now);
   start.setDate(start.getDate() - (days - 1));
@@ -32,7 +33,7 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
     try {
       await action();
     } catch {
-      setStatus("error");
+      setStatus({ kind: "error" });
     } finally {
       setBusy(false);
     }
@@ -70,6 +71,35 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
       })}>
         <DownloadIcon aria-hidden /> {t("usage.history.export")}
       </Button>
+      <AlertDialog open={confirmRecalc} onOpenChange={(open, details) => {
+        setConfirmRecalc(open);
+        if (!open && details.returnValue === "confirm") {
+          void perform(async () => {
+            const result = await api.recalculateUsageHistory();
+            await query.invalidateQueries();
+            setStatus({ kind: "recalculated", result });
+          });
+        }
+      }}>
+        <AlertDialogTrigger disabled={busy}>
+          <RefreshCwIcon aria-hidden /> {t("usage.history.recalculate")}
+        </AlertDialogTrigger>
+        <AlertDialogBackdrop />
+        <AlertDialogContent className="modal-confirm">
+          <AlertDialogTitle>{t("usage.history.recalculate")}</AlertDialogTitle>
+          <AlertDialogDescription>{t("usage.history.recalculateConfirm")}</AlertDialogDescription>
+          <div className="flex justify-end gap-2">
+            <AlertDialogClose>{t("usage.history.cancel")}</AlertDialogClose>
+            <AlertDialogClose
+              value="confirm"
+              className="bg-primary text-primary-fg border-primary"
+              data-agent-confirm={t("usage.history.recalculate")}
+            >
+              {t("usage.history.recalculateAction")}
+            </AlertDialogClose>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={scope !== null} onOpenChange={(open, details) => {
         if (open) setScope(range());
         else {
@@ -77,7 +107,7 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
           if (details.returnValue === "confirm" && scope) void perform(async () => {
             await api.purgeUsageHistory(scope);
             await query.invalidateQueries();
-            setStatus("cleared");
+            setStatus({ kind: "cleared" });
           });
         }
       }}>
@@ -96,8 +126,20 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
           </div>
         </AlertDialogContent>
       </AlertDialog>
-      {status === "cleared" && <p role="status" className="text-muted-fg text-sm">{t("usage.history.cleared")}</p>}
-      {status === "error" && <p role="alert" className="text-failed text-sm">{t("usage.history.error")}</p>}
+      {status?.kind === "cleared" && <p role="status" className="text-muted-fg text-sm">{t("usage.history.cleared")}</p>}
+      {status?.kind === "recalculated" && (
+        <p role="status" className="text-muted-fg text-sm">
+          {status.result.updated === 0
+            ? t("usage.history.recalculateNone")
+            : t("usage.history.recalculated", {
+              count: status.result.updated,
+              updated: count(status.result.updated),
+              reclassified: count(status.result.reclassified),
+              repriced: count(status.result.repriced),
+            })}
+        </p>
+      )}
+      {status?.kind === "error" && <p role="alert" className="text-failed text-sm">{t("usage.history.error")}</p>}
     </section>
   );
 }

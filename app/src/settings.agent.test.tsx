@@ -200,6 +200,8 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   await check("Avisar de pedido repetido no Delegar", false);
   await run(option("Mensagens pendentes entre agents", "30 dias"));
   await check("Mostrar mensagens inferidas", false);
+  openTab("Integrações");
+  await check("Mostrar benchmarks de modelos nos seletores e em Uso", false);
   openTab("Atalhos");
   await check("Atalhos de teclado", false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).activityIndicator).toBe("dot");
@@ -213,6 +215,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
   expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).warnDuplicatePrompt).toBe(false);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).showModelBenchmarks).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).commsPendingDays).toBe("30");
   expect(JSON.parse(localStorage.getItem("av.settings")!).commsShowInferred).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).titleCounts).toBe(false);

@@ -262,10 +262,13 @@ export function UsageView() {
         </div>
       )}
 
-      <div className="grid items-start gap-6 xl:grid-cols-2">
-        <CostliestTasks days={prefs.period} source={prefs.source} />
-        <ToolUsagePanel days={prefs.period} source={prefs.source} />
-      </div>
+      {/* O Diário mede resumos e falas: não tem tarefas, sessões nem ferramentas para listar. */}
+      {prefs.source !== "journal" && (
+        <div className="grid items-start gap-6 xl:grid-cols-2">
+          <CostliestTasks days={prefs.period} source={prefs.source} />
+          <ToolUsagePanel days={prefs.period} source={prefs.source} />
+        </div>
+      )}
 
       {/* Cobertura, entregas e exportar/limpar o histórico: detalhe e manutenção, no fim da página. */}
       {prefs.source !== "journal" && <UsageHistoryActions source={prefs.source} days={prefs.period} />}
