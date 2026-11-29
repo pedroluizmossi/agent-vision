@@ -13,13 +13,41 @@ use tauri::{Emitter, RunEvent, WindowEvent};
 
 /// O app subiu o daemon (embutido no Unix, no WSL no Windows), que termina junto com ele.
 static EMBEDDED: AtomicBool = AtomicBool::new(false);
-/// Último pedido de fechar que a UI ainda não respondeu.
-static CLOSE_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+/// Controle do pedido de fechar pendente enquanto a UI decide se pede confirmação.
+static CLOSE_GUARD: Mutex<CloseGuard> = Mutex::new(CloseGuard::new(CLOSE_GRACE));
 /// Sem resposta da UI nesse tempo (webview travado), o segundo pedido fecha direto.
 const CLOSE_GRACE: Duration = Duration::from_secs(3);
 /// Folga, além de `AV_SERVICE_STOP_SECS`, para o daemon embutido terminar ao fechar o app.
 /// Cobre o prazo das CLIs das tarefas (5 s) e o das conexões abertas (2 s) no `serve`.
 const SHUTDOWN_EXTRA: Duration = Duration::from_secs(8);
+
+/// Decide se um pedido de fechamento da janela deve ser interceptado para a UI confirmar.
+/// Se a UI não confirmar recebimento (`ack`) dentro do prazo de graça, um segundo pedido fecha
+/// direto para não prender o usuário com o webview travado.
+struct CloseGuard {
+    asked_at: Option<Instant>,
+    grace: Duration,
+}
+
+impl CloseGuard {
+    const fn new(grace: Duration) -> Self {
+        Self { asked_at: None, grace }
+    }
+
+    /// Devolve `true` se deve interceptar e avisar a UI; `false` se deve deixar fechar direto.
+    fn should_intercept(&mut self, now: Instant) -> bool {
+        if self.asked_at.is_some_and(|at| now.saturating_duration_since(at) < self.grace) {
+            return false;
+        }
+        self.asked_at = Some(now);
+        true
+    }
+
+    /// A UI respondeu ao pedido: limpa o prazo para o próximo pedido voltar a perguntar.
+    fn ack(&mut self) {
+        self.asked_at = None;
+    }
+}
 
 /// O daemon que o app subiu.
 enum OwnDaemon {
@@ -29,6 +57,33 @@ enum OwnDaemon {
     /// Windows: `av daemon --exit-on-eof` no WSL, pelo `wsl.exe` ([`wsl`]).
     #[cfg(windows)]
     Wsl { child: std::process::Child, wait: Duration },
+}
+
+impl OwnDaemon {
+    /// Desliga o daemon que o app subiu pelo caminho normal do `serve`, que para os serviços
+    /// pelo grupo de processos (`SIGTERM`, `SIGKILL` depois do prazo). Sem isso, os processos dos
+    /// serviços ficariam órfãos. Espera no máximo o prazo de parada mais uma folga: um cliente que
+    /// segura uma conexão aberta não pode prender o fechamento.
+    fn stop(self) {
+        match self {
+            #[cfg(unix)]
+            OwnDaemon::Embedded { stop, done, wait } => {
+                // O `serve` já terminou (falhou ao subir): não há o que parar.
+                if stop.send(()).is_err() {
+                    return;
+                }
+                tracing::info!("parando o daemon embutido e os serviços");
+                if done.recv_timeout(wait).is_err() {
+                    tracing::warn!("o daemon embutido não terminou em {wait:?}; fechando assim mesmo");
+                }
+            }
+            #[cfg(windows)]
+            OwnDaemon::Wsl { child, wait } => {
+                tracing::info!("parando o daemon do WSL e os serviços");
+                wsl::stop(child, wait);
+            }
+        }
+    }
 }
 
 static OWN_DAEMON: Mutex<Option<OwnDaemon>> = Mutex::new(None);
@@ -51,31 +106,9 @@ fn daemon_embedded() -> bool {
     EMBEDDED.load(Ordering::Relaxed)
 }
 
-/// Ao sair do app, desliga o daemon que ele subiu pelo caminho normal do `serve`, que para os serviços
-/// pelo grupo de processos (`SIGTERM`, `SIGKILL` depois do prazo). Sem isso, os processos dos
-/// serviços ficariam órfãos. Espera no máximo o prazo de parada mais uma folga: um cliente que
-/// segura uma conexão aberta não pode prender o fechamento.
 fn stop_own_daemon() {
-    let Some(daemon) = OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()).take() else {
-        return;
-    };
-    match daemon {
-        #[cfg(unix)]
-        OwnDaemon::Embedded { stop, done, wait } => {
-            // O `serve` já terminou (falhou ao subir): não há o que parar.
-            if stop.send(()).is_err() {
-                return;
-            }
-            tracing::info!("parando o daemon embutido e os serviços");
-            if done.recv_timeout(wait).is_err() {
-                tracing::warn!("o daemon embutido não terminou em {wait:?}; fechando assim mesmo");
-            }
-        }
-        #[cfg(windows)]
-        OwnDaemon::Wsl { child, wait } => {
-            tracing::info!("parando o daemon do WSL e os serviços");
-            wsl::stop(child, wait);
-        }
+    if let Some(daemon) = OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        daemon.stop();
     }
 }
 
@@ -144,7 +177,7 @@ fn start_daemon(app: &tauri::App) -> anyhow::Result<String> {
 /// A UI recebeu o pedido de fechar: está viva, então o próximo pedido volta a perguntar.
 #[tauri::command]
 fn close_ack() {
-    *CLOSE_ASKED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    CLOSE_GUARD.lock().unwrap_or_else(|e| e.into_inner()).ack();
 }
 
 /// A UI confirmou: não há o que perder, ou o usuário escolheu fechar mesmo assim.
@@ -191,13 +224,11 @@ fn main() {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
-            let mut asked = CLOSE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
-            if asked.is_some_and(|at| at.elapsed() < CLOSE_GRACE) {
+            if !CLOSE_GUARD.lock().unwrap_or_else(|e| e.into_inner()).should_intercept(Instant::now()) {
                 return;
             }
             // A UI decide: rascunhos fora do armazenamento e tarefas do daemon embutido pedem confirmação.
             api.prevent_close();
-            *asked = Some(Instant::now());
             let embedded = EMBEDDED.load(Ordering::Relaxed);
             if let Err(e) = window.emit("av://close-requested", serde_json::json!({ "embedded": embedded })) {
                 tracing::warn!("não deu para avisar a UI do fechamento: {e}");
@@ -216,4 +247,68 @@ fn main() {
                 stop_own_daemon();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_guard_intercepta_e_libera_na_janela_de_graca() {
+        let mut guard = CloseGuard::new(Duration::from_secs(3));
+        let t0 = Instant::now();
+
+        // Primeiro pedido: intercepta e pergunta à UI.
+        assert!(guard.should_intercept(t0));
+        // Segundo pedido sem ack dentro dos 3s (webview travado): deixa fechar direto.
+        assert!(!guard.should_intercept(t0 + Duration::from_secs(1)));
+        // Passado o prazo de graça, volta a interceptar.
+        assert!(guard.should_intercept(t0 + Duration::from_secs(4)));
+    }
+
+    #[test]
+    fn close_guard_ack_reseta_para_perguntar_novamente() {
+        let mut guard = CloseGuard::new(Duration::from_secs(3));
+        let t0 = Instant::now();
+
+        assert!(guard.should_intercept(t0));
+        guard.ack();
+        assert!(guard.should_intercept(t0 + Duration::from_millis(200)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_daemon_embutido_envia_sinal_e_aguarda_termino() {
+        let (stop, mut stopped) = tokio::sync::oneshot::channel();
+        let (finished, done) = std::sync::mpsc::channel();
+        let daemon = OwnDaemon::Embedded { stop, done, wait: Duration::from_secs(1) };
+
+        let handle = std::thread::spawn(move || daemon.stop());
+        // Aguarda o sinal de desligar chegar e sinaliza término limpo.
+        while stopped.try_recv().is_err() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        finished.send(()).unwrap();
+        handle.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_daemon_embutido_nao_trava_quando_ja_encerrou_ou_da_timeout() {
+        // Caso 1: `serve` já terminou (receiver descartado) — retorna imediatamente.
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        drop(stopped);
+        let (_finished, done) = std::sync::mpsc::channel();
+        let start = Instant::now();
+        OwnDaemon::Embedded { stop, done, wait: Duration::from_secs(5) }.stop();
+        assert!(start.elapsed() < Duration::from_secs(1));
+
+        // Caso 2: `serve` recebe o sinal mas não termina dentro do prazo — respeita o timeout.
+        let (stop, _stopped) = tokio::sync::oneshot::channel();
+        let (_finished, done) = std::sync::mpsc::channel();
+        let start = Instant::now();
+        OwnDaemon::Embedded { stop, done, wait: Duration::from_millis(50) }.stop();
+        assert!(start.elapsed() >= Duration::from_millis(40));
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
 }

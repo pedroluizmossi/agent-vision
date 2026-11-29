@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, XIcon } from "lucide-react";
 import {
@@ -66,15 +66,23 @@ export function ModelFields({
   const effortOptions = effort && !efforts.includes(effort) ? [...efforts, effort] : efforts;
   const defaultEffort = effortModel?.default_effort ?? null;
   const effortLabel = (id: string) => t(`delegate.effort.${id}`, { defaultValue: id });
-  // Remonta o Combobox quando o catálogo chega (senão um modelo vindo de um preset antes disso fica com o
-  // id no campo em vez do nome), mas só com a lista fechada: remontar com ela aberta a fechava no meio do
-  // uso, logo depois de "carregando". Aberta, os itens novos entram no lugar.
-  const catalog = models.data ? "catalog" : "pending";
+  // Um modelo preenchido antes de o catálogo chegar (vindo de um preset) fica com o id no campo: remonta o
+  // Combobox uma vez quando o catálogo chega, para mostrar o nome. Só nesse caso e só com a lista fechada:
+  // remontar sempre (ao trocar de agent, sem modelo) ou com a lista aberta a fechava no meio do uso. Aberta,
+  // os itens novos entram no lugar, e a remontagem fica para quando ela fechar.
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(catalog);
+  const [generation, setGeneration] = useState(0);
+  const hadCatalog = useRef(models.data != null);
+  const relabel = useRef(false);
   useEffect(() => {
-    if (!open && mounted !== catalog) setMounted(catalog);
-  }, [open, mounted, catalog]);
+    const has = models.data != null;
+    if (has && !hadCatalog.current && model) relabel.current = true;
+    hadCatalog.current = has;
+    if (relabel.current && !open) {
+      relabel.current = false;
+      setGeneration((g) => g + 1);
+    }
+  }, [models.data, model, open]);
   // Trocar de agent remonta o Combobox fechado, sem avisar o `onOpenChange`.
   useEffect(() => setOpen(false), [agent]);
 
@@ -82,7 +90,7 @@ export function ModelFields({
     <>
       <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
         <Combobox
-          key={`${agent}:${mounted}`}
+          key={`${agent}:${generation}`}
           onOpenChange={setOpen}
           value={model}
           onValueChange={(next) => {

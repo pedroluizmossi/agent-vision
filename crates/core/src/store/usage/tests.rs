@@ -225,6 +225,11 @@ fn historico_uso_purga_sem_reimportar_e_aceita_novo_uso_na_mesma_hora() {
     let db = tmp.path().join("av.db");
     let agent = AgentKind::Omp;
     let id = "sessão";
+    // O corte da limpeza é o relógio: o uso antigo fica antes dele e o novo depois, na mesma hora. Perto da
+    // virada, espera a hora seguinte (antes, o uso novo no minuto 59 caía antes do corte no último minuto).
+    if hour(Utc::now() + Duration::seconds(5)) != hour(Utc::now()) {
+        std::thread::sleep(std::time::Duration::from_secs(6));
+    }
     let at = hour(Utc::now());
     let store = Store::open(&db).unwrap();
     let pricing = store.history_session_pricing().unwrap();
@@ -245,8 +250,10 @@ fn historico_uso_purga_sem_reimportar_e_aceita_novo_uso_na_mesma_hora() {
     assert_eq!(store.history_session_cursor(agent, id).unwrap().unwrap().offset, 100);
     file.size = 200;
     file.offset = 200;
-    save(&store, &pricing, &file, 100, &[sample(at, 100, 100), sample(at + Duration::minutes(59), 200, 25)]);
-    save(&store, &pricing, &file, 100, &[sample(at, 100, 100), sample(at + Duration::minutes(59), 200, 25)]);
+    let after_cut = Utc::now() + Duration::milliseconds(1);
+    assert_eq!(hour(after_cut), at, "o uso novo cabe na mesma hora");
+    save(&store, &pricing, &file, 100, &[sample(at, 100, 100), sample(after_cut, 200, 25)]);
+    save(&store, &pricing, &file, 100, &[sample(at, 100, 100), sample(after_cut, 200, 25)]);
     let history = store.usage_history(&HistoryFilter::default()).unwrap();
     let [observed] = &history.observations[..] else { panic!("{history:?}") };
     assert_eq!(observed.at, Some(at));

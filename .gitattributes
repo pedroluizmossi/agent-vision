@@ -1,0 +1,7 @@
+# Diagramas interativos gerados pelo archify (excluídos das estatísticas de
+# linguagem do GitHub e recolhidos por padrão em diffs de PR).
+docs/diagramas/*.html linguist-generated=true linguist-documentation=true
+docs/diagramas/fontes/*.json linguist-documentation=true
+
+# Bindings TypeScript gerados pelo ts-rs a partir de crates/core.
+app/src/bindings/core.ts linguist-generated=true

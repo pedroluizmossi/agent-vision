@@ -255,7 +255,8 @@ cd app && pnpm test            # vitest + jsdom
 cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
 ```
 
-- O CI (`.github/workflows/ci.yml`) roda isso em todo push na `master` e em todo PR, com `-D warnings`.
+- O CI (`.github/workflows/ci.yml`) roda isso em todo push na `master`, em todo PR e na fila de merge
+  (`merge_group`), com `-D warnings`. Em PR, um push novo cancela a execução anterior; na `master`, não.
   Um warning novo do Rust quebra o CI. Release e versão: `docs/contribuir/release.md`.
 - Testes de UI ficam em `app/src/*.agent.test.tsx` e rodam em pt-BR: use os textos em português nas
   consultas. Usam `createAgent` do ui-sdk (`agent.act`) e Testing Library, com `api.*` mockado via
@@ -274,6 +275,11 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
 
 - Comentários, nomes de testes, documentação e mensagens de commit em **português**. Commits no
   formato Conventional Commits (`feat:`, `fix(app):`, `docs:`...).
+- Agents de IA devem assinar os commits que criarem ou editarem como co-autores, adicionando o
+  trailer `Co-Authored-By: <Nome> <email>` no fim da mensagem, usando o endereço `noreply` oficial
+  do agent/bot no GitHub para vincular o perfil sem associar terceiros (ex.:
+  `Co-Authored-By: Antigravity <334007313+antigravity-for-github[bot]@users.noreply.github.com>`,
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
 - Rust edition 2024, workspace com dependências compartilhadas em `Cargo.toml`.
 - O frontend usa o alias `@/` para `app/src`.
 - Mantenha `docs/` em dia quando mudar comandos, rotas, variáveis de ambiente ou comportamento
