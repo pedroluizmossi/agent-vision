@@ -39,6 +39,19 @@ pub struct WorkFields {
     pub integration_required: bool,
 }
 
+/// Descendente novo na gravação de um plano. O pai vem da estrutura da árvore.
+#[derive(Debug, Deserialize)]
+pub struct WorkChild {
+    pub kind: WorkKind,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub criteria: Vec<String>,
+    #[serde(default)]
+    pub children: Vec<WorkChild>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts", rename = "PlannedWorkItem")]
 pub struct WorkItem {

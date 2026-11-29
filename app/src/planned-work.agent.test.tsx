@@ -151,6 +151,87 @@ test("abre o backlog no projeto, cria tarefa na feature e permite movê-la sem a
   await waitFor(() => expect(featureRow.contains(within(tree).getByRole("treeitem", { name: /Implementar busca/ }))).toBe(false));
 });
 
+test("cadastra um épico com várias tarefas agrupadas sob features em um único envio", async () => {
+  vi.spyOn(api, "plannedWork").mockResolvedValue([]);
+  const create = vi.spyOn(api, "createPlannedWork").mockResolvedValue(item({ id: "epic", kind: "epic", title: "Catálogo" }));
+  const submit = vi.spyOn(api, "submit");
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Novo item de trabalho" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Novo item de trabalho" }));
+  const filled = await agent.act({ steps: [
+    { ref: "Tipo de item", action: "setValue", args: ["Épico"] },
+    { ref: "Título", action: "setValue", args: ["Catálogo"] },
+  ] });
+  expect(filled.ok, filled.error?.message).toBe(true);
+  expect(editor.queryByRole("button", { name: "Adicionar tarefa" })).toBeNull();
+  fireEvent.click(editor.getByRole("button", { name: "Adicionar feature" }));
+  const feature = within(editor.getByRole("group", { name: "Nova feature 1" }));
+  fireEvent.input(feature.getByRole("textbox", { name: "Título" }), { target: { value: "Busca" } });
+  fireEvent.click(feature.getByRole("button", { name: "Adicionar tarefa" }));
+  fireEvent.click(feature.getByRole("button", { name: "Adicionar tarefa" }));
+  const first = within(feature.getByRole("group", { name: "Nova tarefa 1" }));
+  const second = within(feature.getByRole("group", { name: "Nova tarefa 2" }));
+  const save = editor.getByRole("button", { name: "Salvar item de trabalho" });
+  expect(save).toHaveProperty("disabled", true);
+  fireEvent.input(first.getByRole("textbox", { name: "Título" }), { target: { value: "Indexar produtos" } });
+  fireEvent.input(second.getByRole("textbox", { name: "Título" }), { target: { value: "Mostrar resultados" } });
+  fireEvent.input(second.getByRole("textbox", { name: "Critérios de aceite" }), { target: { value: "Retorna produtos ativos" } });
+  expect(create).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(save);
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  expect(create).toHaveBeenCalledWith(project.id, expect.objectContaining({ kind: "epic", title: "Catálogo", children: [
+    expect.objectContaining({ kind: "feature", title: "Busca", children: [
+      expect.objectContaining({ kind: "task", title: "Indexar produtos" }),
+      expect.objectContaining({ kind: "task", title: "Mostrar resultados", criteria: ["Retorna produtos ativos"] }),
+    ] }),
+  ] }));
+});
+
+test("a feature recebe tarefas do assistente, mas só salva as que passaram pelo rascunho", async () => {
+  vi.spyOn(api, "plannedWork").mockResolvedValue([]);
+  const finished = { ...technicalExecution, chat: true, session_id: "cli-session" };
+  const suggestions = [
+    { kind: "task", title: "Indexar produtos", description: "Monte o índice por SKU.", criteria: ["Indexa itens ativos"] },
+    { kind: "task", title: "Mostrar resultados" },
+  ];
+  const submit = vi.spyOn(api, "submit").mockImplementation(async ({ prompt }) => {
+    vi.mocked(api.task).mockResolvedValue({ ...finished, prompt });
+    vi.mocked(api.events).mockResolvedValue([
+      { task_id: finished.id, seq: 1, ts: finished.created_at, type: "user_message", text: prompt },
+      { task_id: finished.id, seq: 2, ts: finished.created_at, type: "message",
+        text: `Divida a busca em duas tarefas.\n\n\`\`\`planned-work\n${JSON.stringify({ children: suggestions })}\n\`\`\`` },
+      { task_id: finished.id, seq: 3, ts: finished.created_at, type: "status", status: "completed" },
+    ]);
+    return { ...finished, prompt };
+  });
+  const create = vi.spyOn(api, "createPlannedWork").mockResolvedValue(item({ id: "feature", kind: "feature", title: "Busca" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Novo item de trabalho" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Novo item de trabalho" }));
+  const filled = await agent.act({ steps: [
+    { ref: "Tipo de item", action: "setValue", args: ["Feature"] },
+    { ref: "Título", action: "setValue", args: ["Busca"] },
+  ] });
+  expect(filled.ok, filled.error?.message).toBe(true);
+  fireEvent.input(editor.getByRole("textbox", { name: "Mensagem para o assistente de planejamento" }), { target: { value: "Divida em tarefas." } });
+  const send = editor.getByRole("button", { name: "Enviar ao assistente" });
+  await waitFor(() => expect(send).toHaveProperty("disabled", false));
+  fireEvent.click(send);
+  const apply = await editor.findByRole("button", { name: "Aplicar sugestão: Novos itens filhos" });
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: expect.stringContaining('"kind":"feature"') }));
+  expect(editor.queryByRole("group", { name: "Nova tarefa 1" })).toBeNull();
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(apply);
+  const second = within(editor.getByRole("group", { name: "Nova tarefa 2" }));
+  fireEvent.click(second.getByRole("button", { name: "Remover do rascunho: Nova tarefa 2" }));
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(editor.getByRole("button", { name: "Salvar item de trabalho" }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith(project.id, expect.objectContaining({
+    kind: "feature", children: [{ ...suggestions[0], children: [] }],
+  })));
+});
+
 test("separa fim da execução, revisão, integração e aceite que desbloqueia dependência", async () => {
   const delivery = item({ id: "delivery", title: "Entrega da busca", status: "in_review", review_required: true,
     integration_required: true, execution_id: technicalExecution.id, evidence: ["PR 42"] });

@@ -265,6 +265,12 @@ integrações. Ver [ADR 0016](../contribuir/decisoes/0016-planejamento-e-execuca
 | GET, PUT | `/api/projects/{project_id}/work/policies` | Lista ou substitui políticas de sincronização de estado por provedor: `[{provider, mode, direction, authority, states}]`. O padrão é manual. |
 | GET, PUT, DELETE, POST | `/api/projects/{project_id}/work/{id}/external` | Lê, vincula (`{provider, item}`), desvincula ou sincroniza o item remoto. Na sincronização manual, `direction` opcional escolhe `inbound`, `outbound` ou `both`. |
 
+O `POST` e o `PUT` aceitam também `children`, uma lista opcional de novos itens a criar com o
+item do pedido. Cada filho usa `{kind, title, description?, criteria?, children?}`. Um épico aceita
+features, e uma feature aceita tarefas; tarefas não aceitam filhos. São permitidos até 100 novos
+descendentes por pedido. O `PUT` não substitui os filhos que já existem. A gravação é atômica, e a
+resposta continua sendo apenas o item raiz. Nenhuma execução é disparada.
+
 ## Sessões locais e comunicação entre agents
 
 Arquivo: `crates/daemon/src/routes/sessions.rs`. Só as sessões dentro dos projetos cadastrados são

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -10,8 +10,11 @@ import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { PencilIcon, PlusIcon } from "lucide-react";
-import { api, type PlannedWorkFields, type PlannedWorkItem, type PlannedWorkKind, type Project } from "@/api";
+import { api, type PlannedWorkChildInput, type PlannedWorkFields, type PlannedWorkItem, type PlannedWorkKind, type Project } from "@/api";
 import { PARENT_KIND, plannedWorkKey, usePlannedWork, WORK_KINDS } from "@/lib/planned-work";
+import { criteriaLines, MAX_NEW_WORK_ITEMS, type WorkProposal } from "@/lib/planned-work-assistant";
+import { PlannedWorkAssistant } from "./PlannedWorkAssistant";
+import { PlannedWorkChildren, type WorkChildDraft } from "./PlannedWorkChildren";
 
 interface EditorProps {
   projectId: string;
@@ -34,7 +37,7 @@ export function PlannedWorkEditor(props: EditorProps) {
         {props.item ? <PencilIcon aria-hidden /> : <PlusIcon aria-hidden />} {title}
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="modal-sm">
+      <DialogContent className="modal-xl lg:overflow-clip">
         <DialogTitle>{title}</DialogTitle>
         <EditorForm key={session} {...props} onSaved={(item) => {
           props.onSaved(item);
@@ -56,7 +59,7 @@ export function CreatePlannedWorkDialog({ open, onOpenChange, projects, initialP
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
-      <DialogContent className="modal-sm" finalFocus={finalFocus}>
+      <DialogContent className="modal-xl lg:overflow-clip" finalFocus={finalFocus}>
         <DialogTitle>{t("plannedWork.create")}</DialogTitle>
         <DialogDescription>{t("work.new.description")}</DialogDescription>
         {open && <CreateInProject projects={projects} initialProjectId={initialProjectId}
@@ -109,6 +112,18 @@ function CreateInProject({ projects, initialProjectId, onSaved }: {
   );
 }
 
+function childPayload(items: WorkChildDraft[]): { children: PlannedWorkChildInput[]; count: number; complete: boolean } {
+  let count = 0;
+  let complete = true;
+  const children = items.map(({ kind, title, description, criteria, children }) => {
+    const nested = childPayload(children);
+    count += 1 + nested.count;
+    complete &&= !!title.trim() && nested.complete;
+    return { kind, title: title.trim(), description: description.trim(), criteria: criteriaLines(criteria), children: nested.children };
+  });
+  return { children, count, complete };
+}
+
 function EditorForm({ projectId, item, items, onSaved }: EditorProps) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<PlannedWorkKind>(item?.kind ?? "task");
@@ -119,12 +134,25 @@ function EditorForm({ projectId, item, items, onSaved }: EditorProps) {
   const [dependencies, setDependencies] = useState(item?.dependencies ?? []);
   const [review, setReview] = useState(item?.review_required ?? false);
   const [integration, setIntegration] = useState(item?.integration_required ?? false);
+  const childKey = useRef(0);
+  const [childDrafts, setChildDrafts] = useState<Record<PlannedWorkKind, WorkChildDraft[]>>({ epic: [], feature: [], task: [] });
+  const childDraft = childDrafts[kind];
+  const { children, count, complete } = useMemo(() => childPayload(childDraft), [childDraft]);
+  const setChildren = (next: WorkChildDraft[]) => setChildDrafts((drafts) => ({ ...drafts, [kind]: next }));
+  const makeChild = (kind: WorkChildDraft["kind"]): WorkChildDraft => ({
+    key: ++childKey.current, kind, title: "", description: "", criteria: "", children: [],
+  });
+  const loadChild = (child: PlannedWorkChildInput): WorkChildDraft => ({
+    ...makeChild(child.kind), title: child.title, description: child.description ?? "",
+    criteria: child.criteria?.join("\n") ?? "", children: (child.children ?? []).map(loadChild),
+  });
   const save = useMutation({
     mutationFn: (fields: PlannedWorkFields) => item
       ? api.updatePlannedWork(projectId, item.id, fields)
       : api.createPlannedWork(projectId, { ...fields, kind }),
     onSuccess: onSaved,
   });
+  const canSave = !!title.trim() && complete && !save.isPending;
   const workOption = (work: PlannedWorkItem) => ({
     value: work.id,
     label: t("plannedWork.itemLabel", { kind: t(`plannedWork.kind.${work.kind}`), title: work.title }),
@@ -133,21 +161,19 @@ function EditorForm({ projectId, item, items, onSaved }: EditorProps) {
     { value: "none", label: t("plannedWork.noParent") },
     ...items.filter((work) => work.kind === PARENT_KIND[kind]).map(workOption),
   ];
-  const options = items.filter((work) => work.id !== item?.id).map(workOption);
-  return (
-    <form className="flex flex-col gap-4" onSubmit={(event) => {
-      event.preventDefault();
-      if (!title.trim() || save.isPending) return;
-      save.mutate({
-        title: title.trim(),
-        description: description.trim(),
-        parent_id: parent === "none" ? null : parent,
-        criteria: [...new Set(criteria.split("\n").map((criterion) => criterion.trim()).filter(Boolean))],
-        dependencies,
-        review_required: review,
-        integration_required: integration,
-      });
-    }}>
+  const options = items.filter((work) => work.kind === "task" && work.id !== item?.id).map(workOption);
+  const apply = (proposal: WorkProposal) => {
+    switch (proposal.field) {
+      case "title": setTitle(proposal.value); break;
+      case "description": setDescription(proposal.value); break;
+      case "criteria": setCriteria(proposal.value); break;
+      case "parent_id": setParent(proposal.value ?? "none"); break;
+      case "dependencies": setDependencies(proposal.value); break;
+      case "children": setChildren(proposal.value.map(loadChild)); break;
+    }
+  };
+  const fields = (
+    <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:p-1">
       <Field>
         <FieldLabel>{t("plannedWork.itemTitle")}</FieldLabel>
         <Input required value={title} onValueChange={setTitle} />
@@ -187,6 +213,7 @@ function EditorForm({ projectId, item, items, onSaved }: EditorProps) {
         <Textarea value={criteria} onValueChange={setCriteria} />
         <FieldDescription>{t("plannedWork.onePerLine")}</FieldDescription>
       </Field>
+      {kind === "task" && (
       <Field>
         <FieldLabel>{t("plannedWork.dependencies")}</FieldLabel>
         <Select multiple items={options} value={dependencies} disabled={options.length === 0} onValueChange={setDependencies}>
@@ -201,6 +228,7 @@ function EditorForm({ projectId, item, items, onSaved }: EditorProps) {
         </Select>
         <FieldDescription>{t("plannedWork.dependenciesHint")}</FieldDescription>
       </Field>
+      )}
       <Field className="flex-row items-center gap-2">
         <Checkbox checked={review} onCheckedChange={(value) => setReview(value === true)}><CheckboxIndicator /></Checkbox>
         <FieldLabel>{t("plannedWork.requireReview")}</FieldLabel>
@@ -209,13 +237,41 @@ function EditorForm({ projectId, item, items, onSaved }: EditorProps) {
         <Checkbox checked={integration} onCheckedChange={(value) => setIntegration(value === true)}><CheckboxIndicator /></Checkbox>
         <FieldLabel>{t("plannedWork.requireIntegration")}</FieldLabel>
       </Field>
+      {kind !== "task" && <PlannedWorkChildren kind={kind} items={childDraft} onChange={setChildren}
+        makeChild={makeChild} full={count >= MAX_NEW_WORK_ITEMS} />}
+    </div>
+  );
+  const form = (
+    <form className="flex min-h-0 min-w-0 flex-col gap-3" onSubmit={(event) => {
+      event.preventDefault();
+      if (!canSave) return;
+      save.mutate({
+        title: title.trim(),
+        description: description.trim(),
+        parent_id: parent === "none" ? null : parent,
+        criteria: criteriaLines(criteria),
+        dependencies: kind === "task" ? dependencies : [],
+        review_required: review,
+        integration_required: integration,
+        ...(children.length ? { children } : {}),
+      });
+    }}>
+      {fields}
       {save.isError && <p role="alert" className="text-failed text-sm">{save.error.message}</p>}
-      <div className="flex justify-end gap-2">
+      <div className="flex shrink-0 justify-end gap-2">
         <DialogClose disabled={save.isPending}>{t("projects.cancel")}</DialogClose>
-        <Button type="submit" data-variant="solid" disabled={!title.trim() || save.isPending}>
+        <Button type="submit" data-variant="solid" disabled={!canSave}>
           {t("plannedWork.save")}
         </Button>
       </div>
     </form>
+  );
+  return (
+    <div className="grid gap-4 lg:h-[min(70dvh,44rem)] lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]">
+      {form}
+      <PlannedWorkAssistant projectId={projectId} itemId={item?.id} items={items} apply={apply}
+        draft={{ kind, title, description, parent_id: parent === "none" ? null : parent, criteria,
+          dependencies: kind === "task" ? dependencies : [], review_required: review, integration_required: integration, children }} />
+    </div>
   );
 }

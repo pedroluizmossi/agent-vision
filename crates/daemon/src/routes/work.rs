@@ -1,6 +1,6 @@
 //! Itens planejados e transições do usuário. O token mestre autoriza todas estas rotas.
 
-use av_core::work::{WorkAction, WorkFields, WorkKind};
+use av_core::work::{WorkAction, WorkChild, WorkFields, WorkKind};
 use axum::{Json, Router, extract::{Path, State}, response::Response, routing::{get, post}};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -23,18 +23,32 @@ async fn list(State(s): State<AppState>, Path(project): Path<Uuid>) -> Response 
 }
 
 #[derive(Deserialize)]
-struct Create { kind: WorkKind, #[serde(flatten)] fields: WorkFields }
+struct Create {
+    kind: WorkKind,
+    #[serde(flatten)]
+    fields: WorkFields,
+    #[serde(default)]
+    children: Vec<WorkChild>,
+}
 
 async fn create(State(s): State<AppState>, Path(project): Path<Uuid>, Json(body): Json<Create>) -> Response {
-    respond(blocking(&s.manager, move |m| m.create_work_item(project, body.kind, body.fields)).await)
+    respond(blocking(&s.manager, move |m| m.create_work_item_with_children(project, body.kind, body.fields, body.children)).await)
 }
 
 async fn detail(State(s): State<AppState>, Path((project, id)): Path<(Uuid, Uuid)>) -> Response {
     respond(blocking(&s.manager, move |m| m.work_item(project, id)).await)
 }
 
-async fn update(State(s): State<AppState>, Path((project, id)): Path<(Uuid, Uuid)>, Json(fields): Json<WorkFields>) -> Response {
-    respond(blocking(&s.manager, move |m| m.update_work_item(project, id, fields)).await)
+#[derive(Deserialize)]
+struct Update {
+    #[serde(flatten)]
+    fields: WorkFields,
+    #[serde(default)]
+    children: Vec<WorkChild>,
+}
+
+async fn update(State(s): State<AppState>, Path((project, id)): Path<(Uuid, Uuid)>, Json(body): Json<Update>) -> Response {
+    respond(blocking(&s.manager, move |m| m.update_work_item_with_children(project, id, body.fields, body.children)).await)
 }
 
 #[derive(Deserialize)]

@@ -2,13 +2,15 @@
 //! declarar prontidão, mas só o fechamento do turno aplica a política do item.
 
 use chrono::Utc;
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
 use crate::{Task, TaskStatus};
 use crate::store::{off_runtime, work as db};
-use crate::work::{WorkAction, WorkFields, WorkItem, WorkKind, WorkStatus};
+use crate::work::{WorkAction, WorkChild, WorkFields, WorkItem, WorkKind, WorkStatus};
+
+const MAX_WORK_DESCENDANTS: usize = 100;
 
 fn invalid(message: &str) -> ManagerError { ManagerError::Invalid(message.into()) }
 fn conflict(message: &str) -> ManagerError { ManagerError::Conflict(message.into()) }
@@ -48,6 +50,34 @@ fn validate(items: &[WorkItem], item: &WorkItem) -> Result<()> {
             }
             pending.extend(&next.fields.dependencies);
         }
+    }
+    Ok(())
+}
+
+fn new_item(project: Uuid, kind: WorkKind, fields: WorkFields) -> WorkItem {
+    WorkItem { id: Uuid::new_v4(), project_id: project, kind, fields,
+        status: WorkStatus::Open, execution_id: None, note: None, evidence: vec![], accepted_at: None, revision: 1 }
+}
+
+fn save_tree(tx: &Transaction<'_>, root: &WorkItem, children: Vec<WorkChild>) -> Result<()> {
+    validate(&db::list(tx, root.project_id)?, root)?;
+    db::save(tx, root)?;
+    let mut remaining = MAX_WORK_DESCENDANTS;
+    append_children(tx, root, children, &mut remaining)
+}
+
+fn append_children(tx: &Transaction<'_>, parent: &WorkItem, children: Vec<WorkChild>, remaining: &mut usize) -> Result<()> {
+    for WorkChild { kind, title, description, criteria, children } in children {
+        if *remaining == 0 {
+            return Err(invalid("no máximo 100 descendentes por operação"));
+        }
+        *remaining -= 1;
+        let item = new_item(parent.project_id, kind, WorkFields {
+            title, description, criteria, parent_id: Some(parent.id), ..WorkFields::default()
+        });
+        validate(std::slice::from_ref(parent), &item)?;
+        db::save(tx, &item)?;
+        append_children(tx, &item, children, remaining)?;
     }
     Ok(())
 }
@@ -103,20 +133,26 @@ impl Manager {
     }
 
     pub fn create_work_item(&self, project: Uuid, kind: WorkKind, fields: WorkFields) -> Result<WorkItem> {
+        self.create_work_item_with_children(project, kind, fields, Vec::new())
+    }
+
+    pub fn create_work_item_with_children(&self, project: Uuid, kind: WorkKind, fields: WorkFields, children: Vec<WorkChild>) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        self.inner.store.write_work(|conn| {
-            let item = WorkItem { id: Uuid::new_v4(), project_id: project, kind, fields,
-                status: WorkStatus::Open, execution_id: None, note: None, evidence: vec![], accepted_at: None, revision: 1 };
-            validate(&db::list(conn, project)?, &item)?;
-            db::save(conn, &item)?;
+        self.inner.store.write_work(|tx| {
+            let item = new_item(project, kind, fields);
+            save_tree(tx, &item, children)?;
             Ok(item)
         })
     }
 
     pub fn update_work_item(&self, project: Uuid, id: Uuid, fields: WorkFields) -> Result<WorkItem> {
+        self.update_work_item_with_children(project, id, fields, Vec::new())
+    }
+
+    pub fn update_work_item_with_children(&self, project: Uuid, id: Uuid, fields: WorkFields, children: Vec<WorkChild>) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        self.inner.store.write_work(|conn| {
-            let mut item = get(conn, project, id)?;
+        self.inner.store.write_work(|tx| {
+            let mut item = get(tx, project, id)?;
             if item.status == WorkStatus::Accepted { return Err(conflict("reabra o item antes de editar")); }
             item.fields = fields;
             item.revision += 1;
@@ -124,8 +160,7 @@ impl Manager {
                 item.status = WorkStatus::InProgress;
                 item.evidence.clear();
             }
-            validate(&db::list(conn, project)?, &item)?;
-            db::save(conn, &item)?;
+            save_tree(tx, &item, children)?;
             Ok(item)
         })
     }

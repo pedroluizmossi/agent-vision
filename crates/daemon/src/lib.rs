@@ -1027,6 +1027,97 @@ JSON
     }
 
     #[tokio::test]
+    async fn trabalho_planejado_salva_arvore_e_anexa_descendentes_atomicamente() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let collection = format!("/api/projects/{}/work", project.id);
+
+        let (status, body) = call(&app, Method::POST, &collection, Some(json!({
+            "kind": "epic", "title": "Épico", "children": [
+                {"kind": "feature", "title": "Válida"},
+                {"kind": "feature", "title": "Inválida", "children": [{"kind": "task", "title": " "}]}
+            ]
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(call(&app, Method::GET, &collection, None).await, (StatusCode::OK, json!([])));
+
+        let (status, root) = call(&app, Method::POST, &collection, Some(json!({
+            "kind": "epic", "title": "Épico", "children": [
+                {"kind": "feature", "title": "Funcionalidade", "description": "Detalhes",
+                 "criteria": ["Conferir"], "children": [{"kind": "task", "title": "Tarefa"}]}
+            ]
+        }))).await;
+        assert_eq!(status, StatusCode::OK, "{root}");
+        assert_eq!(root["kind"], "epic");
+        assert_eq!(root["title"], "Épico");
+        assert!(root.get("children").is_none());
+        let detail = format!("{collection}/{}", root["id"].as_str().unwrap());
+        let (status, before) = call(&app, Method::GET, &collection, None).await;
+        assert_eq!(status, StatusCode::OK, "{before}");
+        let items = before.as_array().unwrap();
+        assert_eq!(items.len(), 3, "{before}");
+        let feature = items.iter().find(|item| item["kind"] == "feature").unwrap();
+        let task = items.iter().find(|item| item["kind"] == "task").unwrap();
+        assert_eq!(feature["parent_id"], root["id"]);
+        assert_eq!(feature["description"], "Detalhes");
+        assert_eq!(feature["criteria"], json!(["Conferir"]));
+        assert_eq!(task["parent_id"], feature["id"]);
+        assert_eq!(task["description"], "");
+        assert_eq!(task["criteria"], json!([]));
+        assert!(items.iter().all(|item| item["status"] == "open" && item["execution_id"].is_null()));
+
+        let (status, body) = call(&app, Method::PUT, &detail, Some(json!({
+            "title": "Edição recusada", "children": [
+                {"kind": "feature", "title": "Válida"},
+                {"kind": "task", "title": "Tarefa não é filha de épico"}
+            ]
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(call(&app, Method::GET, &collection, None).await, (StatusCode::OK, before.clone()));
+
+        let (status, updated) = call(&app, Method::PUT, &detail, Some(json!({
+            "title": "Épico revisado", "children": [{"kind": "feature", "title": "Nova funcionalidade"}]
+        }))).await;
+        assert_eq!(status, StatusCode::OK, "{updated}");
+        assert_eq!(updated["id"], root["id"]);
+        assert_eq!(updated["title"], "Épico revisado");
+        assert_eq!(updated["revision"], 2);
+        let (status, after) = call(&app, Method::GET, &collection, None).await;
+        assert_eq!(status, StatusCode::OK, "{after}");
+        let items = after.as_array().unwrap();
+        assert_eq!(items.len(), 4, "{after}");
+        assert!(items.contains(feature) && items.contains(task));
+        let child = items.iter().find(|item| item["title"] == "Nova funcionalidade").unwrap();
+        assert_eq!(child["parent_id"], root["id"]);
+    }
+
+    #[tokio::test]
+    async fn trabalho_planejado_limita_descendentes_na_arvore_inteira() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let collection = format!("/api/projects/{}/work", project.id);
+        let plan = |tasks| json!({
+            "kind": "epic", "title": "Épico", "children": [
+                {"kind": "feature", "title": "Primeira", "children": vec![json!({"kind": "task", "title": "Tarefa"}); tasks]},
+                {"kind": "feature", "title": "Segunda"}
+            ]
+        });
+        let (status, body) = call(&app, Method::POST, &collection, Some(plan(99))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(call(&app, Method::GET, &collection, None).await, (StatusCode::OK, json!([])));
+
+        let (status, root) = call(&app, Method::POST, &collection, Some(plan(98))).await;
+        assert_eq!(status, StatusCode::OK, "{root}");
+        let (status, items) = call(&app, Method::GET, &collection, None).await;
+        assert_eq!(status, StatusCode::OK, "{items}");
+        assert_eq!(items.as_array().unwrap().len(), 101);
+    }
+
+    #[tokio::test]
     async fn projects_and_task_routes() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = Config::for_tests();

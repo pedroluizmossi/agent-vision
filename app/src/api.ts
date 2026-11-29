@@ -296,7 +296,17 @@ export type TaskSpecInput = Pick<TaskSpec, "agent" | "prompt" | "cwd"> & Partial
 export type TaskSubmission = TaskSpecInput & { attachments?: string[]; work_id?: string };
 
 export type { PlannedWorkItem, PlannedWorkKind, PlannedWorkStatus, PlannedWorkAction, PlannedWorkPolicy };
-export type PlannedWorkFields = Pick<CorePlannedWorkFields, "title"> & Partial<CorePlannedWorkFields>;
+export interface PlannedWorkChildInput {
+  kind: "feature" | "task";
+  title: string;
+  description?: string;
+  criteria?: string[];
+  children?: PlannedWorkChildInput[];
+}
+
+export type PlannedWorkFields = Pick<CorePlannedWorkFields, "title"> & Partial<CorePlannedWorkFields> & {
+  children?: PlannedWorkChildInput[];
+};
 export type PlannedWorkSyncDirection = Exclude<CorePlannedWorkSyncDirection, "both">;
 export type PlannedWorkExternalLink = Omit<CorePlannedWorkExternalLink, "local_status" | "url"> & { url: string | null };
 
