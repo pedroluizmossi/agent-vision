@@ -4,9 +4,15 @@ import type { GitInfo, Project } from "@/api";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 
-export function LocalGitSummary({ project, git }: { project: Project; git: GitInfo | null | undefined }) {
+/** `large`: tamanho dos blocos de repositório (visão geral e projeto); a barra lateral usa o compacto. */
+export function LocalGitSummary({ project, git, large = false }: {
+  project: Project;
+  git: GitInfo | null | undefined;
+  large?: boolean;
+}) {
   const { t } = useTranslation();
-  if (!git) return <span className="text-muted-fg block truncate text-xs">{project.path}</span>;
+  const text = large ? "text-sm" : "text-xs";
+  if (!git) return <span className={cx("text-muted-fg block truncate", text)}>{project.path}</span>;
 
   const changes = git.staged + git.unstaged + git.untracked + git.conflicted;
   const ref = git.branch ?? (git.head ? t("sidebar.git.detached", { id: git.head.short_id }) : t("sidebar.git.noBranch"));
@@ -26,9 +32,9 @@ export function LocalGitSummary({ project, git }: { project: Project; git: GitIn
   ].filter(Boolean).join("\n");
 
   return (
-    <span data-git title={details} className="text-muted-fg flex min-w-0 items-center gap-1.5 text-xs">
+    <span data-git title={details} className={cx("text-muted-fg flex min-w-0 items-center gap-1.5", text)}>
       <span className="sr-only">{details}</span>
-      <GitBranchIcon aria-hidden className="size-3 shrink-0" />
+      <GitBranchIcon aria-hidden className={cx("shrink-0", large ? "size-4" : "size-3")} />
       <span aria-hidden className="min-w-0 truncate font-mono">{ref}</span>
       {changes > 0 && (
         <span aria-hidden className={cx("shrink-0 tabular-nums", git.conflicted ? "text-failed" : "text-cancelled")}>

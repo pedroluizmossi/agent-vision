@@ -85,6 +85,14 @@ test("o filtro padrão mostra o que precisa de atenção e mantém erros visíve
   expect(repos.getByText("↑2")).toBeTruthy();
   expect(repos.getByText("↓1")).toBeTruthy();
   expect(needsAttention(auth)).toBe(false);
+
+  // O bloco diz quantos o filtro escondeu e deixa mostrar todos e voltar.
+  expect(repos.getByText("1 repositório sem pendências oculto")).toBeTruthy();
+  fireEvent.click(repos.getByRole("button", { name: "Mostrar todos" }));
+  expect(await repos.findByRole("link", { name: "Saudável" })).toBeTruthy();
+  expect(repos.queryByText("1 repositório sem pendências oculto")).toBeNull();
+  fireEvent.click(repos.getByRole("button", { name: "Só o que pede atenção" }));
+  await waitFor(() => expect(repos.queryByRole("link", { name: "Saudável" })).toBeNull());
 });
 
 test("exibe CI e contagens disponíveis junto do aviso de dados parciais", async () => {
