@@ -1052,6 +1052,13 @@ async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<strin
   return resp.text();
 }
 
+/** Subpastas de uma pasta do host, para o navegador de pastas de **Adicionar projeto** (`GET /projects/browse`). */
+export interface DirListing {
+  path: string;
+  parent: string | null;
+  dirs: { name: string; path: string }[];
+}
+
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
   ready: loadToken,
@@ -1262,6 +1269,8 @@ export const api = {
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
+  browseDirectories: (path?: string) =>
+    request<DirListing>(`/projects/browse${path ? `?${new URLSearchParams({ path })}` : ""}`),
   updateProject: (
     id: string,
     body: { name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[]; local_summaries?: boolean },

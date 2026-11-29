@@ -65,6 +65,7 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod browse;
 mod chat;
 mod api_tokens;
 mod connections;
@@ -81,6 +82,7 @@ mod stats;
 mod task_data;
 mod tasks;
 
+pub use browse::{DirEntry, DirListing};
 pub use stats::EstimateQuery;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 
@@ -745,7 +747,6 @@ fn binary_env_var(kind: AgentKind) -> &'static str {
 }
 
 fn expand_home(path: &str) -> PathBuf {
-    let path = path.trim();
     if let Some(rest) = path.strip_prefix("~")
         && let Some(home) = std::env::var_os("HOME")
     {

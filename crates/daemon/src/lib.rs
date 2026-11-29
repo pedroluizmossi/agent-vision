@@ -1014,6 +1014,30 @@ JSON
     }
 
     #[tokio::test]
+    async fn navegador_de_pastas_lista_subpastas_com_o_token_mestre() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config::for_tests();
+        let app = router(manager, &config);
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("app")).unwrap();
+        std::fs::create_dir(root.path().join(".git-oculto")).unwrap();
+        let path = root.path().display().to_string();
+        let uri = format!("/api/projects/browse?path={}", path.replace(' ', "%20"));
+
+        let (status, listing) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{listing}");
+        assert_eq!(listing["dirs"], json!([{ "name": "app", "path": root.path().join("app").canonicalize().unwrap().display().to_string() }]));
+        assert_eq!(listing["path"], root.path().canonicalize().unwrap().display().to_string());
+
+        // Caminho que não existe é recusado com a mesma mensagem do cadastro.
+        let (status, body) = call(&app, Method::GET, "/api/projects/browse?path=/nao/existe/av", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        // Sem o token mestre, nenhuma pasta do host.
+        let (status, _) = call_with(&app, Method::GET, &uri, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn projects_and_task_routes() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = Config::for_tests();

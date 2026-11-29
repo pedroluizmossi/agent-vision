@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon, FolderPlusIcon } from "lucide-react";
@@ -17,6 +17,7 @@ import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
 import { useAddProject } from "@/lib/daemon";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
+import { FolderBrowser } from "@/components/FolderBrowser";
 
 export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   const { t } = useTranslation();
@@ -26,13 +27,16 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
     if (!disabled) setOpen(true);
   });
   const [path, setPath] = useState("");
+  // No navegador (sem o Tauri) o seletor é o navegador de pastas do daemon; `null` = fechado.
+  const [browsing, setBrowsing] = useState<string | null>(null);
+  const browseButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<{ key: "projects.addError" | "projects.browseError"; detail: string } | null>(null);
 
   const add = async (dir: string) => {
-    if (!dir.trim()) return;
+    if (!dir) return;
     setError(null);
     try {
-      const project = await addProject.mutateAsync(dir.trim());
+      const project = await addProject.mutateAsync(dir);
       setOpen(false);
       toast.success(t("projects.added"), { description: project.path });
     } catch (e) {
@@ -52,11 +56,17 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
     }
   };
 
+  const closeBrowser = () => {
+    browseButton.current?.focus();
+    setBrowsing(null);
+  };
+
   return (
     <Dialog open={open} onOpenChange={(next) => {
       if (next) {
         setPath("");
         setError(null);
+        setBrowsing(null);
       }
       setOpen(next);
     }}>
@@ -65,7 +75,7 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
         <FolderPlusIcon aria-hidden className="size-3.5" /> <span>{t("projects.add")}</span>
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="modal-sm">
+      <DialogContent className={browsing !== null ? "modal-lg" : "modal-sm"}>
         <form className="flex flex-col gap-5" onSubmit={(e) => {
           e.preventDefault();
           void add(path);
@@ -87,12 +97,32 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
                 spellCheck={false}
                 className="min-w-0 flex-1 font-mono text-xs"
               />
-              {canPickDirectory() && (
-                <Button onClick={() => void browse()} disabled={addProject.isPending}>
+              {canPickDirectory() ? (
+                <Button type="button" onClick={() => void browse()} disabled={addProject.isPending}>
+                  <FolderOpenIcon aria-hidden /> {t("projects.browse")}
+                </Button>
+              ) : (
+                <Button
+                  ref={browseButton}
+                  type="button"
+                  aria-expanded={browsing !== null}
+                  onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()}
+                  disabled={addProject.isPending}
+                >
                   <FolderOpenIcon aria-hidden /> {t("projects.browse")}
                 </Button>
               )}
             </div>
+            {browsing !== null && (
+              <FolderBrowser
+                start={browsing}
+                onChoose={(dir) => {
+                  setPath(dir);
+                  closeBrowser();
+                }}
+                onCancel={closeBrowser}
+              />
+            )}
             {error ? (
               <FieldError match>
                 {error.detail ? t("projects.errorWithDetail", { message: t(error.key), detail: error.detail }) : t(error.key)}
@@ -101,7 +131,7 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
           </Field>
           <div className="flex justify-end gap-2">
             <DialogClose>{t("projects.cancel")}</DialogClose>
-            <Button type="submit" disabled={!path.trim() || addProject.isPending} className="bg-primary text-primary-fg border-primary">
+            <Button type="submit" disabled={!path || addProject.isPending} className="bg-primary text-primary-fg border-primary">
               {t(addProject.isPending ? "projects.adding" : "projects.save")}
             </Button>
           </div>
