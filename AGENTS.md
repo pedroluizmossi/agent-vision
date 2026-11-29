@@ -272,6 +272,11 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
 
 - Comentários, nomes de testes, documentação e mensagens de commit em **português**. Commits no
   formato Conventional Commits (`feat:`, `fix(app):`, `docs:`...).
+- Agents de IA devem assinar os commits que criarem ou editarem como co-autores, adicionando o
+  trailer `Co-Authored-By: <Nome> <email>` no fim da mensagem, usando o endereço `noreply` oficial
+  do agent/bot no GitHub para vincular o perfil sem associar terceiros (ex.:
+  `Co-Authored-By: Antigravity <334007313+antigravity-for-github[bot]@users.noreply.github.com>`,
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
 - Rust edition 2024, workspace com dependências compartilhadas em `Cargo.toml`.
 - O frontend usa o alias `@/` para `app/src`.
 - Mantenha `docs/` em dia quando mudar comandos, rotas, variáveis de ambiente ou comportamento
