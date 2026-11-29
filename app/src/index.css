@@ -432,11 +432,8 @@
   }
 }
 
-/* Movimento dos componentes do ui-sdk, que vêm sem transição nenhuma. O ui-sdk marca o primeiro quadro
-   (`data-starting-style`) e a saída (`data-ending-style`) e só tira a peça do DOM quando a transição
-   acaba; aqui fica só o CSS. "Reduzir movimento" (`data-av-motion`, mais acima) zera as durações de tudo
-   isto. Só `opacity`, `scale` e `translate` (este só em peças que o layout não posiciona: o toast e a
-   bolinha do switch), para não brigar com o `transform` do layout. */
+/* O ui-sdk pode limpar `data-ending-style` antes de desmontar a peça.
+   `data-closed` mantém o estilo final da saída até ela sumir do DOM. */
 :root {
   --av-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   /* O `filter` com atraso é o "carregando" do ui-sdk (`data-pending`): quem redefine `transition` de um
@@ -465,7 +462,7 @@
   :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
     transition: opacity 0.18s, scale 0.22s var(--av-ease-out);
 
-    &:is([data-starting-style], [data-ending-style]) {
+    &:is([data-starting-style], [data-ending-style], [data-closed]) {
       opacity: 0;
       scale: 0.96;
     }
@@ -478,7 +475,7 @@
   :is([data-slot="dialog-backdrop"], [data-slot="alert-dialog-backdrop"]) {
     transition: opacity 0.18s;
 
-    &:is([data-starting-style], [data-ending-style]) {
+    &:is([data-starting-style], [data-ending-style], [data-closed]) {
       opacity: 0;
     }
   }
@@ -496,7 +493,7 @@
     transform-origin: var(--transform-origin);
     transition: opacity 0.12s, scale 0.15s var(--av-ease-out);
 
-    &:is([data-starting-style], [data-ending-style]) {
+    &:is([data-starting-style], [data-ending-style], [data-closed]) {
       opacity: 0;
       scale: 0.95;
     }
@@ -510,7 +507,7 @@
     transform-origin: var(--transform-origin);
     transition: opacity 0.1s, scale 0.1s var(--av-ease-out);
 
-    &:is([data-starting-style], [data-ending-style]) {
+    &:is([data-starting-style], [data-ending-style], [data-closed]) {
       opacity: 0;
       scale: 0.97;
     }
@@ -555,7 +552,7 @@
     overflow-clip-margin: 4px;
     transition: height 0.2s var(--av-ease-out), opacity 0.2s;
 
-    &:is([data-starting-style], [data-ending-style]) {
+    &:is([data-starting-style], [data-ending-style], [data-closed]) {
       height: 0;
       opacity: 0;
     }
