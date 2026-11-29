@@ -97,7 +97,8 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue(agents);
   const model = (id: string, name: string, extra: Partial<ModelInfo> = {}): ModelInfo =>
     ({ id, name, description: null, provider: null, default: false, efforts: [], default_effort: null, ...extra });
-  vi.spyOn(api, "models").mockImplementation(async (kind) => ({
+  // O do Oh My Pi chega depois de a lista abrir: o campo não pode remontar e fechar a lista no meio do uso.
+  vi.spyOn(api, "models").mockImplementation(async (kind) => (kind === "omp" && (await new Promise((r) => setTimeout(r, 300))), {
     claude_code: [model("sonnet", "Sonnet 5.5", { default: true, description: "Rápido" })],
     codex: [model("gpt-6.2-sol", "GPT-6.2-Sol", { efforts: ["low", "high"], default_effort: "low" })],
     omp: [

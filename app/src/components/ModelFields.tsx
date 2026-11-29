@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, XIcon } from "lucide-react";
 import {
@@ -55,14 +55,24 @@ export function ModelFields({
   const effortOptions = effort && !efforts.includes(effort) ? [...efforts, effort] : efforts;
   const defaultEffort = effortModel?.default_effort ?? null;
   const effortLabel = (id: string) => t(`delegate.effort.${id}`, { defaultValue: id });
+  // Remonta o Combobox quando o catálogo chega (senão um modelo vindo de um preset antes disso fica com o
+  // id no campo em vez do nome), mas só com a lista fechada: remontar com ela aberta a fechava no meio do
+  // uso, logo depois de "carregando". Aberta, os itens novos entram no lugar.
+  const catalog = models.data ? "catalog" : "pending";
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(catalog);
+  useEffect(() => {
+    if (!open && mounted !== catalog) setMounted(catalog);
+  }, [open, mounted, catalog]);
+  // Trocar de agent remonta o Combobox fechado, sem avisar o `onOpenChange`.
+  useEffect(() => setOpen(false), [agent]);
 
   return (
     <>
       <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
         <Combobox
-          // Remonta quando o catálogo chega: um modelo vindo de um preset antes disso
-          // ficaria com o id no campo em vez do nome.
-          key={`${agent}:${models.data ? "catalog" : "pending"}`}
+          key={`${agent}:${mounted}`}
+          onOpenChange={setOpen}
           value={model}
           onValueChange={(next) => {
             const id = typeof next === "string" && next.trim() ? next.trim() : null;
