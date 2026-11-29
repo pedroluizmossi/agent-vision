@@ -169,7 +169,8 @@ test("delegar outro item troca o texto do anterior, e reabrir o Delegar devolve 
 
   fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(screen.getAllByRole("button", { name: /Delegar/ }).find((b) => b.textContent?.includes("Delegar"))!);
+  fireEvent.click(screen.getByRole("button", { name: "Novo trabalho" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const reopened = within(await screen.findByRole("dialog"));
   expect(await reopened.findByRole("link", { name: /#346\s*Cupom de desconto/ })).toBeTruthy();
 
