@@ -32,7 +32,7 @@ export function ProjectCodeIndex({ project }: { project: Project }) {
   const data = index.data;
 
   if (index.isPending) {
-    return <p role="status" className="text-muted-fg text-sm">{t("codeIndex.loading")}</p>;
+    return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("codeIndex.loading")}</p>;
   }
   if (index.isError) {
     return (

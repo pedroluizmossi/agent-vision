@@ -40,7 +40,7 @@ export function TaskTools({ task }: { task: Task }) {
         )}
       </div>
       <CollapsiblePanel className="flex flex-col gap-2">
-        {report.isPending && <p role="status" className="text-muted-fg text-xs">{t("taskTools.loading")}</p>}
+        {report.isPending && <p role="status" className="av-shimmer text-muted-fg text-xs">{t("taskTools.loading")}</p>}
         {report.isError && <p role="alert" className="text-failed text-xs">{report.error.message}</p>}
         {report.isSuccess && (
           <>

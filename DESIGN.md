@@ -283,6 +283,11 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
   deslizam, e o botão encolhe a 0,97 no clique (no Vidro 3D ele afunda). Entrada de 150 a 220 ms com
   `--av-ease-out`, saída mais curta. Só `opacity`, `scale` e `translate`: `transform` fica para o layout.
   Não repita essas transições com classes no componente; ajuste o bloco.
+- Classes do app para o resto (no `index.css`): `av-enter` (item que entra numa lista: tarefa da lateral,
+  cartão do quadro), `av-bar` (barra com largura em `style`: cresce ao aparecer e anda até o valor),
+  `av-shimmer` (texto de "carregando") e `av-icon-swap` (ícone que troca de estado, como o ✓ do
+  `CopyButton`). A bolinha de estado é o `StatusDot`: pulsa rodando e dá um pulo ao terminar. As setas
+  `lucide-chevron-*` giram sozinhas.
 - A preferência **Reduzir animações** (`data-av-motion`: seguir o sistema, sempre, nunca) zera
   animações e transições no app inteiro, inclusive os efeitos do terminal. Toda animação nova usa CSS
   (`animation`/`transition`) para cair nessa regra, ou confere `motion-reduce:`.

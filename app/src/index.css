@@ -427,10 +427,6 @@
     box-shadow: var(--av-card-shadow);
   }
 
-  :root[data-av-preset="glass3d"] [data-task-card] {
-    transition: box-shadow 0.15s, translate 0.15s;
-  }
-
   :root[data-av-preset="glass3d"] [data-task-card]:hover:not([data-dragging]) {
     translate: 0 -2px;
   }
@@ -598,6 +594,102 @@
     @starting-style {
       scale: 0.4;
     }
+  }
+
+  /* Itens de lista e menu: o destaque do teclado e do mouse acende em vez de piscar. */
+  :is(
+    [data-slot="listbox-item"],
+    [data-slot="menu-item"],
+    [data-slot="select-item"],
+    [data-slot="combobox-item"],
+    [data-slot="autocomplete-item"],
+    [data-slot="command-item"],
+    [data-slot="tree-item"]
+  ) {
+    transition: background-color 0.1s, color 0.1s, border-color 0.15s, box-shadow 0.15s;
+  }
+
+  /* Barras de progresso do ui-sdk andam até o valor novo. */
+  :is([data-slot="progress-indicator"], [data-slot="meter-indicator"]) {
+    transition: width 0.4s var(--av-ease-out), inset-inline-end 0.4s var(--av-ease-out), background-color 0.2s;
+  }
+
+  /* Cartão do quadro: borda, fundo e (no Vidro 3D) relevo mudam suave. */
+  [data-task-card] {
+    transition: border-color 0.15s, background-color 0.15s, opacity 0.15s, box-shadow 0.15s, translate 0.15s;
+  }
+}
+
+/* Setas de abrir e fechar (`rotate-90` e afins do Tailwind) giram em vez de pular. */
+svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucide-chevron-up) {
+  transition: rotate 0.15s var(--av-ease-out);
+}
+
+/* Item que entra numa lista (tarefa na lateral, cartão no quadro): roda ao montar, então um item novo
+   aparece suave e a lista inteira, ao abrir, só faz um fade curto. É `animation`, e não `transition`,
+   para não trocar as transições de cor do item; `backwards` larga o `translate` no fim (o hover do Vidro 3D
+   usa). */
+@keyframes av-enter {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+.av-enter {
+  animation: av-enter 0.2s var(--av-ease-out) backwards;
+}
+
+/* Barra feita à mão (largura em `style`): cresce do início ao aparecer e anda até o valor novo. */
+@keyframes av-bar-grow {
+  from { scale: 0 1; }
+}
+
+.av-bar {
+  transform-origin: left;
+  transition: width 0.5s var(--av-ease-out);
+  animation: av-bar-grow 0.5s var(--av-ease-out) backwards;
+}
+
+/* Bolinha de estado que acabou de mudar (`StatusDot`): cresce e volta, uma vez. */
+@keyframes av-status-pop {
+  0% { scale: 0.4; }
+  55% { scale: 1.6; }
+  100% { scale: 1; }
+}
+
+.av-status-pop {
+  animation: av-status-pop 0.45s var(--av-ease-out);
+}
+
+/* Texto de "carregando": um brilho passa da esquerda para a direita. */
+@keyframes av-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+.av-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--ui-muted-foreground) 40%,
+    var(--ui-foreground) 50%,
+    var(--ui-muted-foreground) 60%
+  );
+  background-size: 300% 100%;
+  background-position: 0 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: av-shimmer 1.6s linear infinite;
+}
+
+/* Ícone que troca de estado (copiar → copiado): o novo entra com um zoom curto. */
+.av-icon-swap {
+  transition: scale 0.15s var(--av-ease-out), opacity 0.15s;
+
+  @starting-style {
+    scale: 0.5;
+    opacity: 0;
   }
 }
 

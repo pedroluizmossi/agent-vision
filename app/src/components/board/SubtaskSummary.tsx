@@ -5,10 +5,9 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, type Task } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
-import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
-import { STATUS_BG } from "@/components/StatusBadge";
+import { StatusDot } from "@/components/StatusBadge";
 
 /** Quantos chips de subtarefa o cartão mostra antes de resumir em "+N". */
 const SUBTASK_CHIPS = 6;
@@ -37,13 +36,7 @@ export function SubtaskSummary({ subtasks }: { subtasks: Task[] }) {
             title={`${AGENT_LABEL[s.agent]} · ${t(`task.status.${s.status}`)}`}
             className="text-brand border-brand/40 bg-brand/10 inline-flex items-center gap-1 rounded-pill border px-1.5 leading-4"
           >
-            <span
-              className={cx(
-                "size-1.5 rounded-pill",
-                STATUS_BG[s.status],
-                s.status === "running" && "animate-pulse motion-reduce:animate-none",
-              )}
-            />
+            <StatusDot status={s.status} small />
             {AGENT_SHORT_LABEL[s.agent]}
           </span>
         ))}
@@ -54,7 +47,7 @@ export function SubtaskSummary({ subtasks }: { subtasks: Task[] }) {
         <ul aria-label={t("board.subtasks.list")} className="border-line flex flex-col gap-1 border-s ps-2">
           {subtasks.map((s) => (
             <li key={s.id} className="flex min-w-0 items-center gap-1.5 text-xs">
-              <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", STATUS_BG[s.status])} />
+              <StatusDot status={s.status} />
               <span className="sr-only">{t(`task.status.${s.status}`)}:</span>
               <Link
                 to="/tasks/$taskId"

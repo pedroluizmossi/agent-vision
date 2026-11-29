@@ -198,7 +198,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
         </thead>
         <tbody>
           {rows.map((task) => (
-            <tr key={task.id} className="border-line border-b">
+            <tr key={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
               <td className="max-w-80 py-1.5">
                 <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="block truncate">{taskTitle(task)}</Link>
                 <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>

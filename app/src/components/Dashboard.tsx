@@ -43,7 +43,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { taskTitle, useTaskActions } from "@/lib/task-actions";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { GitSummary } from "./ProjectSidebar";
-import { AgentChip, BrandDot, STATUS_BG } from "./StatusBadge";
+import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
 
 const ROWS = 5;
 
@@ -598,7 +598,7 @@ function PerfRow({ stat, label, agent }: { stat: AgentStat; label: string; agent
       <div aria-hidden className="bg-muted h-1.5 overflow-hidden rounded-pill">
         <div
           data-brand={brand}
-          className="bg-brand h-full rounded-pill"
+          className="av-bar bg-brand h-full rounded-pill"
           style={{ width: `${Math.round(stat.successRate * 100)}%` }}
         />
       </div>
@@ -678,15 +678,8 @@ function TaskRow({
   const { t } = useTranslation();
   const project = projectOf(task.cwd, projects);
   return (
-    <li className="border-line hover:bg-muted relative flex items-center gap-3 rounded-lg border px-3 py-2.5">
-      <span
-        aria-hidden
-        className={cx(
-          "size-2 shrink-0 rounded-pill",
-          STATUS_BG[task.status],
-          task.status === "running" && "animate-pulse motion-reduce:animate-none",
-        )}
-      />
+    <li className="av-enter border-line hover:bg-muted relative flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors">
+      <StatusDot status={task.status} />
       <div className="min-w-0 flex-1">
         <Link
           to="/tasks/$taskId"

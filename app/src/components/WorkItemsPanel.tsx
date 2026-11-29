@@ -327,7 +327,7 @@ function WorkItemDetail({ projectId, provider, id, summary, onBack, onOpenItem }
       {item.isError ? (
         <p role="alert" className="text-failed text-sm">{item.error.message}</p>
       ) : !data ? (
-        <p role="status" className="text-muted-fg text-sm">{t("workItems.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workItems.loading")}</p>
       ) : (
         <>
           <header className="flex flex-col gap-2">
@@ -462,7 +462,7 @@ function StateMenu({ projectId, provider, item }: { projectId: string; provider:
           {states.isError ? (
             <p role="alert" className="text-failed max-w-64 px-2 py-1.5 text-sm">{states.error.message}</p>
           ) : states.isPending ? (
-            <p role="status" className="text-muted-fg px-2 py-1.5 text-sm">{t("workItems.state.loading")}</p>
+            <p role="status" className="av-shimmer text-muted-fg px-2 py-1.5 text-sm">{t("workItems.state.loading")}</p>
           ) : list.length === 0 ? (
             <p className="text-muted-fg px-2 py-1.5 text-sm">{t("workItems.state.none")}</p>
           ) : (

@@ -39,7 +39,7 @@ import { recentSessions } from "@/lib/sidebar-sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
-import { AgentChip, BrandDot, STATUS_BG } from "./StatusBadge";
+import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
 import { LabelList } from "./TaskLabels";
 
 /** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
@@ -281,7 +281,7 @@ export function ProjectSidebar({
             <p>{t("sidebar.noProjects")}</p>
           </div>
         )}
-        {sessions.isLoading && <p role="status" className="text-muted-fg p-2 text-xs">{t("sidebar.loadingSessions")}</p>}
+        {sessions.isLoading && <p role="status" className="av-shimmer text-muted-fg p-2 text-xs">{t("sidebar.loadingSessions")}</p>}
         {sessions.isError && <p role="alert" className="text-failed p-2 text-xs">{t("sidebar.sessionsError")}</p>}
         {!!sessions.data?.unreadable && (
           <p role="status" className="text-muted-fg p-2 text-xs">{t("sidebar.unreadableSessions", { count: sessions.data.unreadable })}</p>
@@ -607,11 +607,7 @@ function SubtasksToggle({ parent, subtasks, open }: { parent: Task; subtasks: Ta
       <ChevronRightIcon aria-hidden className={cx("size-3 shrink-0", open && "rotate-90")} />
       <CornerDownRightIcon aria-hidden className="size-3 shrink-0" />
       <span aria-hidden className="tabular-nums">{count(subtasks.length)}</span>
-      <span
-        aria-hidden
-        title={state}
-        className={cx("size-2 shrink-0 rounded-pill", STATUS_BG[status], status === "running" && "animate-pulse motion-reduce:animate-none")}
-      />
+      <StatusDot status={status} title={state} />
       <span aria-hidden className="truncate">{t("sidebar.subtaskCount", { count: subtasks.length })}</span>
     </ListboxItem>
   );
@@ -624,21 +620,13 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
       value={t.id}
       label={taskName(t)}
       className={cx(
-        "group flex w-full flex-col gap-1 rounded-lg border border-line px-2.5 py-2 text-left",
+        "av-enter group flex w-full flex-col gap-1 rounded-lg border border-line px-2.5 py-2 text-left",
         "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
         nested && "ms-4 w-[calc(100%-1rem)]",
       )}
     >
       <span className="flex items-start gap-2">
-        <span
-          aria-hidden
-          title={translate(`task.status.${t.status}`)}
-          className={cx(
-            "mt-1.5 size-2 shrink-0 rounded-pill",
-            STATUS_BG[t.status],
-            t.status === "running" && "animate-pulse motion-reduce:animate-none",
-          )}
-        />
+        <StatusDot status={t.status} title={translate(`task.status.${t.status}`)} className="mt-1.5" />
         <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
         <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium">
           {t.pinned && (

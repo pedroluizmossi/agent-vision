@@ -102,7 +102,7 @@ export function ReviewDialog({
           </DialogDescription>
         </div>
 
-        {review.isPending && <p role="status" className="text-muted-fg text-sm">{t("review.loading")}</p>}
+        {review.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("review.loading")}</p>}
         {review.isError && <p role="alert" className="text-failed text-sm">{review.error.message}</p>}
         {data && (
           <>

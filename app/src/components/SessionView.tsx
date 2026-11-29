@@ -67,7 +67,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         ) : view === "comms" ? (
           <CommsPanel node={{ kind: "session", agent: session.agent, id: session.id }} />
         ) : <>
-        {conversation.isPending && <p role="status" className="text-muted-fg text-sm">{t("session.conversationLoading")}</p>}
+        {conversation.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("session.conversationLoading")}</p>}
         {conversation.isError && (
           <div className="flex flex-wrap items-center gap-3">
             <p role="alert" className="text-failed text-sm">{t("session.conversationError")}</p>

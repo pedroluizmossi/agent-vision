@@ -58,7 +58,7 @@ export function ConnectionsPanel() {
       {connections.isError ? (
         <p role="alert" className="text-failed text-sm">{connections.error.message}</p>
       ) : connections.isPending ? (
-        <p role="status" className="text-muted-fg text-sm">{t("connections.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("connections.loading")}</p>
       ) : list.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("connections.empty")}</p>
       ) : (

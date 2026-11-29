@@ -108,7 +108,7 @@ function ConfirmSummary({ target, action, controller, onConfirm }: {
             ? t("taskSummary.confirm.updateDescription", { count: estimate.data.items })
             : t("taskSummary.confirm.description")}
         </AlertDialogDescription>
-        {estimate.isPending && <p role="status" className="text-muted-fg text-sm">{t("taskSummary.estimate.loading")}</p>}
+        {estimate.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("taskSummary.estimate.loading")}</p>}
         {estimate.isError && <p role="alert" className="text-failed text-sm">{estimate.error.message}</p>}
         {estimate.data && <EstimateDetails estimate={estimate.data} />}
         <div className="flex justify-end gap-2">

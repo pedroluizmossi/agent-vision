@@ -64,7 +64,7 @@ export function ApiTokensPanel() {
       {tokens.isError ? (
         <p role="alert" className="text-failed text-sm">{tokens.error.message || t("apiTokens.loadError")}</p>
       ) : tokens.isPending ? (
-        <p role="status" className="text-muted-fg text-sm">{t("apiTokens.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("apiTokens.loading")}</p>
       ) : list.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("apiTokens.empty")}</p>
       ) : (
@@ -243,7 +243,7 @@ function CreateTokenDialog({ open, onClose }: { open: boolean; onClose: () => vo
             </Field>
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-1 text-sm">{t("apiTokens.scopes")}</legend>
-              {known.isPending && <p role="status" className="text-muted-fg text-xs">{t("apiTokens.create.scopesLoading")}</p>}
+              {known.isPending && <p role="status" className="av-shimmer text-muted-fg text-xs">{t("apiTokens.create.scopesLoading")}</p>}
               {known.isError && <p role="alert" className="text-failed text-xs">{known.error.message}</p>}
               {all.map((scope) => (
                 <label key={scope} className="flex items-start gap-2 text-sm">

@@ -24,7 +24,7 @@ import { ChevronDownIcon, CircleDotIcon, ClipboardListIcon, ExternalLinkIcon, Li
 import type { IntegrationProvider, WorkItem, WorkItemRef } from "@/api";
 import { runCommand } from "@/lib/commands";
 import type { DelegateWorkItem, SourceTasksSummary } from "@/lib/work-items";
-import { STATUS_BG } from "./StatusBadge";
+import { StatusDot } from "./StatusBadge";
 import { cx } from "@/lib/cx";
 import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
@@ -46,14 +46,7 @@ export function SourceTasksBadge({ summary }: { summary: SourceTasksSummary }) {
   const label = t("workItems.tasks", { count: summary.count, status: t(`task.status.${summary.status}`) });
   return (
     <span role="img" aria-label={label} title={label} className="text-muted-fg inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">
-      <span
-        aria-hidden
-        className={cx(
-          "size-2 rounded-pill",
-          STATUS_BG[summary.status],
-          summary.status === "running" && "animate-pulse motion-reduce:animate-none",
-        )}
-      />
+      <StatusDot status={summary.status} />
       {summary.count}
     </span>
   );

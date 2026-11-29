@@ -49,7 +49,7 @@ export function ClaudeAccountsSettings() {
   }, [saved.data, rows]);
 
   if (saved.isError) return <p role="alert" className="text-failed text-sm">{t("claudeAccounts.loadError")}</p>;
-  if (!rows || !saved.data) return <p role="status" className="text-muted-fg text-sm">{t("claudeAccounts.loading")}</p>;
+  if (!rows || !saved.data) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("claudeAccounts.loading")}</p>;
 
   const setting = (): ClaudeAccountsSetting => ({
     automatic,

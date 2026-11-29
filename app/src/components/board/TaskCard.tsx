@@ -99,7 +99,7 @@ export function TaskCard({
       }}
       onPointerEnter={tree.peek}
       className={cx(
-        "border-line bg-bg relative flex shrink-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-lg border py-2.5 pr-2 pl-4 select-none",
+        "av-enter border-line bg-bg relative flex shrink-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-lg border py-2.5 pr-2 pl-4 select-none",
         "hover:border-input data-dragging:border-dashed data-dragging:opacity-40",
         "data-selected:border-primary data-selected:bg-primary/5",
         "data-cursor:outline-primary data-cursor:outline-2 data-cursor:-outline-offset-2",
