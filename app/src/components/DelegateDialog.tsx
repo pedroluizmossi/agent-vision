@@ -1,10 +1,11 @@
-import { ActionKeys } from "@/components/ActionKeys";
 import { ToolsSection } from "@/components/delegate/ToolsSection";
-import { memo } from "react";
+import { memo, useRef, useState } from "react";
 import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
-import { PlusIcon, SendIcon } from "lucide-react";
+import { ChevronDownIcon, ListPlusIcon, PlusIcon, SendIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { useParams } from "@tanstack/react-router";
 import {
   Dialog,
   DialogBackdrop,
@@ -12,7 +13,6 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-  DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import { isPrefill } from "@/lib/ask-agent";
 import { isTask } from "@/lib/delegate-form";
@@ -22,6 +22,7 @@ import type { UserSettings } from "@/lib/user-settings";
 import { SpecPreview } from "./SpecPreview";
 import { EstimateHint } from "./EstimateHint";
 import { LimitWarning } from "./UsageLimits";
+import { CreatePlannedWorkDialog } from "./PlannedWorkEditor";
 import { WorkItemPicker } from "./WorkItems";
 import { useDelegateForm } from "./delegate/use-delegate-form";
 import { AgentSection } from "./delegate/AgentSection";
@@ -42,11 +43,17 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const { t } = useTranslation();
   const form = useDelegateForm(defaults);
   const { fields, set, open, projects, project, selected, cwd, prompt } = form;
+  const { projectId } = useParams({ strict: false });
+  const [creating, setCreating] = useState(false);
+  const [delegatingFromMenu, setDelegatingFromMenu] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const unavailable = disabled || projects.length === 0;
   const autonomyLabel = t(`delegate.autonomy.${fields.autonomy}`);
   const ompEdit = fields.agent === "omp" && fields.autonomy === "edit";
 
   useCommand("delegate", (payload) => {
     if (disabled || projects.length === 0) return;
+    setDelegatingFromMenu(false);
     form.onOpenChange(true);
     // Editar e reenviar: o formulário começa com a tarefa de origem.
     if (isTask(payload)) form.applyTask(payload);
@@ -58,13 +65,31 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   });
 
   return (
-    <Dialog open={open} onOpenChange={form.onOpenChange}>
-      <DialogTrigger disabled={disabled || projects.length === 0}
-        title={projects.length === 0 ? t("delegate.noProject") : undefined} className="bg-primary text-primary-fg border-primary">
-        <PlusIcon /> {t("delegate.title")} <ActionKeys id="tasks.delegate" first className="opacity-70 [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:text-inherit" />
-      </DialogTrigger>
-      <DialogBackdrop />
-      <DialogContent className="modal-xl h-[min(58rem,calc(100dvh-2rem))] gap-0 overflow-hidden p-0">
+    <>
+      <Menu>
+        <MenuTrigger ref={trigger} disabled={unavailable}
+          title={projects.length === 0 ? t("work.new.noProject") : undefined}
+          className="bg-primary text-primary-fg border-primary">
+          <PlusIcon aria-hidden /> {t("work.new")} <ChevronDownIcon aria-hidden />
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem onSelect={() => setCreating(true)}>
+            <ListPlusIcon aria-hidden /> {t("plannedWork.create")}
+          </MenuItem>
+          <MenuItem onSelect={() => {
+            setDelegatingFromMenu(true);
+            form.onOpenChange(true);
+          }}>
+            <SendIcon aria-hidden /> {t("delegate.title")}
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+      <CreatePlannedWorkDialog open={creating} onOpenChange={setCreating} projects={projects}
+        initialProjectId={projectId} finalFocus={() => trigger.current} />
+      <Dialog open={open} onOpenChange={form.onOpenChange}>
+        <DialogBackdrop />
+        <DialogContent finalFocus={delegatingFromMenu ? () => trigger.current : undefined}
+          className="modal-xl h-[min(58rem,calc(100dvh-2rem))] gap-0 overflow-hidden p-0">
         <form
           className="flex h-full min-h-0 flex-col"
           onSubmit={(e) => {
@@ -188,6 +213,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           </footer>
         </form>
       </DialogContent>
-    </Dialog>
+      </Dialog>
+    </>
   );
 }

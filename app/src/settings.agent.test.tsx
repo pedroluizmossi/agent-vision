@@ -237,10 +237,11 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   app.unmount();
 
   renderApp();
-  const delegate = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  const delegate = await screen.findByRole("button", { name: "Novo trabalho" });
   await waitFor(() => expect(delegate).toHaveProperty("disabled", false));
   expect(rootAttributes()).toEqual(appearance);
   fireEvent.click(delegate);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   expect((await dialog.findByRole("radio", { name: /Oh My Pi/ })).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");

@@ -62,6 +62,43 @@ function renderApp(path = `/projects/${project.id}/backlog`) {
   return router;
 }
 
+test("Novo trabalho oferece criação sem executar agent e leva ao backlog do projeto escolhido", async () => {
+  const other = { ...project, id: "p2", path: "/home/dev/other", name: "Outro projeto" };
+  vi.mocked(api.projects).mockResolvedValue([project, other]);
+  const created = item({ id: "epic", title: "Melhorar busca", kind: "epic", project_id: other.id });
+  const backlog = vi.spyOn(api, "plannedWork").mockResolvedValue([]);
+  const create = vi.spyOn(api, "createPlannedWork").mockImplementation(async () => {
+    backlog.mockResolvedValue([created]);
+    return created;
+  });
+  const delegate = vi.spyOn(api, "submit");
+  const router = renderApp("/");
+
+  const trigger = await screen.findByRole("button", { name: "Novo trabalho" });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  const menu = within(await screen.findByRole("menu"));
+  expect(menu.getByRole("menuitem", { name: "Delegar tarefa" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(menu.getByRole("menuitem", { name: "Novo item de trabalho" }));
+
+  const dialog = within(await screen.findByRole("dialog", { name: "Novo item de trabalho" }));
+  expect(dialog.queryByRole("button", { name: "Salvar item de trabalho" })).toBeNull();
+  const chosen = await agent.act({ steps: [{ ref: "Projeto do item", action: "setValue", args: [other.name] }] });
+  expect(chosen.ok, chosen.error?.message).toBe(true);
+  await dialog.findByRole("textbox", { name: "Título" });
+  const filled = await agent.act({ steps: [
+    { ref: "Tipo de item", action: "setValue", args: ["Épico"] },
+    { ref: "Título", action: "setValue", args: [created.title] },
+  ] });
+  expect(filled.ok, filled.error?.message).toBe(true);
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar item de trabalho" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/projects/${other.id}/backlog`));
+  expect(create).toHaveBeenCalledWith(other.id, expect.objectContaining({ kind: "epic", title: created.title }));
+  expect(delegate).not.toHaveBeenCalled();
+  expect(await screen.findByRole("treeitem", { name: /Melhorar busca/ })).toBeTruthy();
+});
+
 test("abre o backlog no projeto, cria tarefa na feature e permite movê-la sem alterar o tipo", async () => {
   const epic = item({ id: "epic", title: "Experiência de busca", kind: "epic" });
   const feature = item({ id: "feature", title: "Busca do catálogo", kind: "feature", parent_id: epic.id });

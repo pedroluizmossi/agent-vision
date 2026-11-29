@@ -48,9 +48,10 @@ test("comparar agents manda o mesmo pedido isolado para cada CLI e abre a compar
   const router = createAppRouter(createMemoryHistory());
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 
-  const trigger = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  const trigger = await screen.findByRole("button", { name: "Novo trabalho" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   const codex = await dialog.findByRole("checkbox", { name: "Codex" });
   expect(dialog.queryByRole("checkbox", { name: "Oh My Pi" })).toBeNull();

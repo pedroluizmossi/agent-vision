@@ -190,7 +190,7 @@ test("um agent encontra cada controle da tarefa e continua a conversa só com ap
   for (const label of [
     "Filtrar tarefas",
     "Tarefas — projeto",
-    "Delegar tarefa",
+    "Novo trabalho",
     "Reenviar como nova",
     "Mais",
     "Detalhes técnicos",
@@ -227,8 +227,8 @@ test("um agent delega uma tarefa pelo diálogo só com aprovação", async () =>
   await screen.findByText("conectado");
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...task, id: "novo", status: "queued" });
 
-  const opened = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press" }] });
-  expect(opened.ok, opened.error?.message).toBe(true);
+  fireEvent.click(await screen.findByRole("button", { name: "Novo trabalho" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const delegate = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   await delegate.findByRole("radio", { name: /Oh My Pi/ });
 
@@ -303,8 +303,8 @@ test("escolher um preset preenche a delegação e vai com a tarefa", async () =>
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...task, id: "novo", status: "queued", role: "Revisor" });
   approve = true;
   {
-    const opened = await agent.act({ steps: [{ ref: "Delegar tarefa", action: "press" }] });
-    expect(opened.ok, opened.error?.message).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Novo trabalho" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   }
   const delegate = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   await delegate.findByRole("radio", { name: /Codex/ });

@@ -67,7 +67,7 @@ test("editar e reenviar abre o Delegar com a tarefa de origem", async () => {
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 
   await screen.findByRole("button", { name: "Mais" });
-  await waitFor(() => expect(screen.getByRole("button", { name: /Delegar tarefa/ })).toHaveProperty("disabled", false));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Novo trabalho" })).toHaveProperty("disabled", false));
   await chooseMore("Editar e reenviar");
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   await waitFor(() =>

@@ -1,16 +1,17 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { PencilIcon, PlusIcon } from "lucide-react";
-import { api, type PlannedWorkFields, type PlannedWorkItem, type PlannedWorkKind } from "@/api";
-import { PARENT_KIND, WORK_KINDS } from "@/lib/planned-work";
+import { api, type PlannedWorkFields, type PlannedWorkItem, type PlannedWorkKind, type Project } from "@/api";
+import { PARENT_KIND, plannedWorkKey, usePlannedWork, WORK_KINDS } from "@/lib/planned-work";
 
 interface EditorProps {
   projectId: string;
@@ -41,6 +42,70 @@ export function PlannedWorkEditor(props: EditorProps) {
         }} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function CreatePlannedWorkDialog({ open, onOpenChange, projects, initialProjectId, finalFocus }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  projects: Project[];
+  initialProjectId?: string;
+  finalFocus: () => HTMLElement | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogBackdrop />
+      <DialogContent className="modal-sm" finalFocus={finalFocus}>
+        <DialogTitle>{t("plannedWork.create")}</DialogTitle>
+        <DialogDescription>{t("work.new.description")}</DialogDescription>
+        {open && <CreateInProject projects={projects} initialProjectId={initialProjectId}
+          onSaved={() => onOpenChange(false)} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CreateInProject({ projects, initialProjectId, onSaved }: {
+  projects: Project[];
+  initialProjectId?: string;
+  onSaved: () => void;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const query = useQueryClient();
+  const [projectId, setProjectId] = useState(() =>
+    projects.find((project) => project.id === initialProjectId)?.id ?? (projects.length === 1 ? projects[0].id : ""));
+  const project = projects.find((project) => project.id === projectId);
+  const backlog = usePlannedWork(projectId, !!project);
+  const options = projects.map((project) => ({ value: project.id, label: project.name }));
+  return (
+    <>
+      <Field>
+        <FieldLabel>{t("work.new.project")}</FieldLabel>
+        <Select value={project?.id ?? null} items={options} onValueChange={(value) => setProjectId(value ?? "")}>
+          <SelectTrigger className="w-full"><SelectValue placeholder={t("work.new.chooseProject")} /></SelectTrigger>
+          <SelectContent>
+            {options.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Field>
+      {project && backlog.data ? (
+        <EditorForm key={project.id} projectId={project.id} items={backlog.data} onSaved={(item) => {
+          query.setQueryData<PlannedWorkItem[]>(plannedWorkKey(project.id), (items) => [...(items ?? []), item]);
+          void query.invalidateQueries({ queryKey: plannedWorkKey(project.id) });
+          onSaved();
+          void navigate({ to: "/projects/$projectId/backlog", params: { projectId: project.id } });
+        }} />
+      ) : (
+        <>
+          {project && (backlog.isError
+            ? <p role="alert" className="text-failed text-sm">{backlog.error.message}</p>
+            : <p role="status" className="text-muted-fg text-sm">{t("plannedWork.loading")}</p>)}
+          <div className="flex justify-end"><DialogClose>{t("projects.cancel")}</DialogClose></div>
+        </>
+      )}
+    </>
   );
 }
 

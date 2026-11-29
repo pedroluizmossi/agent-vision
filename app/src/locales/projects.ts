@@ -1,5 +1,10 @@
 export const en = {
   "plannedWork.title": "Project backlog",
+  "work.new": "New work",
+  "work.new.noProject": "Add a project before creating work or delegating",
+  "work.new.description": "Add an epic, feature, or task to a project's backlog without starting an agent.",
+  "work.new.chooseProject": "Choose a project",
+  "work.new.project": "Work item project",
   "plannedWork.backToProject": "Project overview",
   "plannedWork.executionBoard": "Execution board",
   "plannedWork.hierarchy": "Work hierarchy",
@@ -776,6 +781,11 @@ export const en = {
 
 export const pt = {
   "plannedWork.title": "Backlog do projeto",
+  "work.new": "Novo trabalho",
+  "work.new.noProject": "Adicione um projeto antes de criar trabalho ou delegar",
+  "work.new.description": "Adicione um épico, uma feature ou uma tarefa ao backlog do projeto sem iniciar um agent.",
+  "work.new.chooseProject": "Escolha um projeto",
+  "work.new.project": "Projeto do item",
   "plannedWork.backToProject": "Visão do projeto",
   "plannedWork.executionBoard": "Quadro de execuções",
   "plannedWork.hierarchy": "Hierarquia do trabalho",

@@ -93,9 +93,10 @@ test("escolher um preset na lista do Delegar preenche só o nome e liga o preset
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
 
-  const open = await screen.findByRole("button", { name: /Delegar tarefa/ });
+  const open = await screen.findByRole("button", { name: "Novo trabalho" });
   await waitFor(() => expect(open).toHaveProperty("disabled", false));
   fireEvent.click(open);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   const role = dialog.getByRole<HTMLInputElement>("combobox", { name: "Preset ou função" });
   fireEvent.focus(role);

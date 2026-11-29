@@ -1,8 +1,10 @@
 # Delegar tarefa
 
 O diálogo **Delegar tarefa** monta e envia uma tarefa para uma CLI: projeto, agent, modelo, esforço,
-instruções e as opções de execução. Abre pelo botão do cabeçalho, por `N`, pela paleta ou por **Mais
-opções** no Delegar rápido da [visão geral](visao-geral.md).
+instruções e as opções de execução. No cabeçalho, escolha **Novo trabalho → Delegar tarefa**, ou abra
+direto por `N`, pela paleta ou por **Mais opções** no Delegar rápido da [visão geral](visao-geral.md).
+Para cadastrar um épico, uma feature ou uma tarefa sem abrir a CLI, escolha
+**Novo trabalho → Novo item de trabalho**.
 
 Os presets e modelos de tarefa estão em [Presets e modelos](../presets-e-modelos.md); escolher um item
 de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](../integracoes/azure-devops.md).
