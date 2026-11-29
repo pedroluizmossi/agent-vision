@@ -315,7 +315,7 @@ valor responde 400.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source}]`. `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. Com `source=sessions`, `tasks` conta sessões. |
+| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions`, `journal` ou `all`. Com `sessions`, `tasks` conta sessões; com `journal`, entradas do [diário](../guias/app/diario.md#gasto-do-diário) (sem os trechos), com `cwd` = pasta do projeto, `provider` = host da API ou `cli:<agent>` e `agent` nulo quando foi por API. |
 | GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
 | GET | `/api/stats/hours?days=&tz_offset=&source=` | Atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela. |
 | GET | `/api/stats/top-tasks?days=&tz_offset=&limit=` | As tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50. |

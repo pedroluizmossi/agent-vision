@@ -92,9 +92,18 @@ pub struct JournalEntry {
     pub provider: Option<String>,
     /// O conteúdo saiu da máquina (API fora do loopback).
     pub external: bool,
+    /// O que a entrada custou. No resumo, soma os trechos dele (que por isso ficam fora da tela de Uso e do
+    /// teto diário); no panorama, só a chamada dele (os resumos que ele gerou antes são entradas próprias).
+    /// Numa fala, inclui as chamadas sem fala desde a anterior.
     pub cost_usd: Option<f64>,
-    /// Tokens de entrada e saída somados, quando a API informa (ou a estimativa).
-    pub tokens: Option<u64>,
+    /// `cost_usd` foi calculado pelo preço do modelo, e não informado pela API ou pela CLI.
+    #[serde(default)]
+    pub cost_estimated: bool,
+    /// Tokens de entrada e de saída, quando a API ou a CLI informa.
+    #[serde(default)]
+    pub tokens_in: Option<u64>,
+    #[serde(default)]
+    pub tokens_out: Option<u64>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -113,7 +122,9 @@ impl JournalEntry {
             provider: None,
             external: false,
             cost_usd: None,
-            tokens: None,
+            cost_estimated: false,
+            tokens_in: None,
+            tokens_out: None,
             created_at: Utc::now(),
         }
     }

@@ -87,6 +87,19 @@ valor nunca vai para o banco, o log, o argv ou uma resposta da API.
 Os outros campos: **Limite da resposta** (tokens por chamada), **Tempo limite** (segundos por chamada) e
 **Evidência por chamada** (tokens; acima disso, trechos). O modelo em uso aparece na aba **Sistema**.
 
+## Gasto do diário
+
+Cada entrada guarda o que custou: os tokens de entrada e de saída que a API ou a CLI informou, e o custo
+informado pela CLI ou calculado pelo preço do modelo (marcado como estimado), quando ele é conhecido. O
+resumo soma os trechos dele; o panorama, só a chamada dele, porque os resumos que gerou antes são entradas
+próprias. Uma fala soma também as chamadas do narrador que não viraram fala desde a anterior na mesma janela
+do mural.
+
+Esse gasto aparece na tela [Uso](uso.md#origem-dos-dados), na origem **Diário** (e em **Tudo**), e entra nos
+tetos diários: o global (`AV_MAX_DAILY_COST`) e o do projeto
+([Custos e limites](../../conceitos/custos-e-limites.md#teto-diário)). Os trechos não entram, para não contar
+o mesmo gasto duas vezes.
+
 ## Falas gravadas
 
 Cada fala do narrador vira uma entrada do diário, com o modelo e o host que a geraram. O mural carrega as

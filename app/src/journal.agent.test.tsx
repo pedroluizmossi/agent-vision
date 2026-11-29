@@ -28,7 +28,7 @@ const estimate: SummaryEstimate = {
 const entry: JournalEntry = {
   id: "e1", level: "summary", target: { kind: "task", task_id: task.id }, project: "/projetos/meu app",
   text: "Pedido:\n- Migrar o banco", until: 9, version: 1, model: "beam-free", provider: "opencode.ai", external: true,
-  cost_usd: 0.01, tokens: 2000, created_at: "2026-11-24T10:06:00Z",
+  cost_usd: 0.01, cost_estimated: false, tokens_in: 1800, tokens_out: 200, created_at: "2026-11-24T10:06:00Z",
   data: {
     requested: [{ text: "Migrar o banco", sources: [1] }],
     done: [{ text: "Criei a migração 042", sources: [5, 7] }],

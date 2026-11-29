@@ -158,9 +158,9 @@ test("baixar CSV da tela de uso respeita o agrupamento e o separador escolhido",
   fireEvent.click(await screen.findByRole("menuitem", { name: "Detalhado" }));
   await waitFor(() => expect(blobs).toHaveLength(2));
   expect((await read(blobs[1])).split("\r\n")).toEqual([
-    "﻿day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s,tokens_in,tokens_out",
-    `${today()},claude_code,opus,meu app,/projetos/meu app,3,1,4.5,3600,12000,800`,
-    `${today(1)},codex,,,/tmp/avulso,1,0,0.5,1800,0,0`,
+    "﻿day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s,tokens_in,tokens_out,source,provider",
+    `${today()},claude_code,opus,meu app,/projetos/meu app,3,1,4.5,3600,12000,800,task,`,
+    `${today(1)},codex,,,/tmp/avulso,1,0,0.5,1800,0,0,task,`,
     "",
   ]);
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ csvSeparator: "comma" });

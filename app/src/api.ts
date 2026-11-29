@@ -607,7 +607,7 @@ export interface TerminalInfo extends TerminalTarget {
 }
 
 /** De onde vêm as linhas de uso (`?source=`). */
-export type UsageSource = "tasks" | "sessions" | "all";
+export type UsageSource = "tasks" | "sessions" | "journal" | "all";
 
 /** Token com escopo da API, para um sistema externo (`GET /tokens`; nunca traz o valor nem o hash).
  * Escrito à mão: o tipo do Rust (`av_core::store::ApiToken`) não é exportado pelo ts-rs. */

@@ -18,7 +18,9 @@
 //!   na conversa, e o esquema da resposta só aceita ids do lote atual. A conversa vive só na memória da
 //!   janela e nunca é gravada.
 //! - **Falas no diário** (decisão 0014): cada fala que chega ao mural é gravada como entrada `speech` do
-//!   diário, com o modelo e o host que a geraram; a conversa em si continua só na memória.
+//!   diário, com o modelo e o host que a geraram e o gasto (os tokens da `usage` e o custo pelo preço do
+//!   modelo, quando conhecido), somado ao das chamadas sem fala desde a anterior da mesma janela; esse gasto
+//!   entra na tela de Uso e no teto diário. A conversa em si continua só na memória.
 //! - Cada conversa manda um `x-opencode-session` próprio para a API externa (o OpenCode Go exige um ID
 //!   estável por conversa).
 
@@ -408,7 +410,7 @@ impl Narrator {
         mut events: Vec<Evidence>,
         language: Language,
         conversation: &mut Conversation,
-    ) -> anyhow::Result<Option<Notice>> {
+    ) -> anyhow::Result<(Option<Notice>, Option<Usage>)> {
         let settings = settings.validate()?;
         let local = endpoint(&settings.base_url).is_some_and(|url| is_loopback(&url));
         let incoming = (serde_json::to_string(&events)?.chars().count() as u64).div_ceil(CHARS_PER_TOKEN);
@@ -463,7 +465,7 @@ impl Narrator {
         let selection: Selection = serde_json::from_str(&content)?;
         // Só entra na conversa o que o modelo respondeu de forma válida.
         conversation.record(batch, content, result.usage);
-        selection.into_notice(&events, language)
+        Ok((selection.into_notice(&events, language)?, result.usage))
     }
 }
 
@@ -918,7 +920,7 @@ pub(crate) async fn test_settings(State(s): State<AppState>, Json(test): Json<Na
         kind: EventKind::Message { text: sample.into() },
     }).expect("mensagem de exemplo");
     let started = tokio::time::Instant::now();
-    let text = match s.narrator.narrate(settings, vec![event], test.language, &mut Conversation::new()).await {
+    let text = match s.narrator.narrate(settings, vec![event], test.language, &mut Conversation::new()).await.map(|(notice, _)| notice) {
         Ok(Some(Notice::Narration { text, .. })) => Some(text),
         Ok(_) => None,
         Err(error) => {
@@ -967,6 +969,8 @@ async fn stream(
     }
     let mut pending = VecDeque::new();
     let mut requests = JoinSet::new();
+    // Gasto das chamadas sem fala, que entra na próxima fala gravada desta janela.
+    let unbilled = Arc::new(Mutex::new(crate::journal::Spend::default()));
     let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -1002,10 +1006,19 @@ async fn stream(
                     let manager = manager.clone();
                     let batch = pending.drain(..).collect();
                     let conversation = conversation.clone();
+                    let unbilled = unbilled.clone();
                     requests.spawn(async move {
                         let settings = narrator.configuration(&manager).await?;
-                        let source = SpeechSource::of(&settings);
-                        let notice = narrator.narrate(settings, batch, language, &mut *conversation.lock().await).await?;
+                        let mut source = SpeechSource::of(&settings);
+                        let (notice, usage) = narrator.narrate(settings, batch, language, &mut *conversation.lock().await).await?;
+                        // Tokens que a API informou e o custo pelo preço do modelo, quando conhecido.
+                        let price = manager.model_price(av_core::AgentKind::Codex, &source.model).await;
+                        let call = crate::journal::Spend::priced(price, usage.and_then(|u| u.prompt_tokens), usage.and_then(|u| u.completion_tokens));
+                        let mut pending = unbilled.lock().unwrap();
+                        pending.add(call);
+                        if notice.is_some() {
+                            source.spend = std::mem::take(&mut *pending);
+                        }
                         Ok::<_, anyhow::Error>(notice.map(|notice| (notice, source)))
                     });
                 }
@@ -1041,6 +1054,8 @@ struct SpeechSource {
     model: String,
     host: Option<String>,
     external: bool,
+    /// O que a fala custou, com as chamadas sem fala desde a anterior.
+    spend: crate::journal::Spend,
 }
 
 impl SpeechSource {
@@ -1050,6 +1065,7 @@ impl SpeechSource {
             model: settings.model.clone(),
             host: url.as_ref().and_then(|url| url.host_str().map(str::to_owned)),
             external: url.as_ref().is_some_and(|url| !is_loopback(url)),
+            spend: crate::journal::Spend::default(),
         }
     }
 }
@@ -1067,6 +1083,7 @@ fn record_speech(manager: &Manager, notice: &Notice, source: SpeechSource) {
     entry.model = Some(source.model);
     entry.provider = source.host;
     entry.external = source.external;
+    source.spend.apply(&mut entry);
     let manager = manager.clone();
     tokio::task::spawn_blocking(move || {
         if let Err(error) = manager.add_journal(entry) {
@@ -1121,7 +1138,9 @@ mod tests {
         let mut settings = NarrationSettings::from_env();
         settings.base_url = "https://opencode.ai/inference/go/openai/v1".into();
         settings.model = "beam-free".into();
-        record_speech(&manager, &notice, SpeechSource::of(&settings));
+        let mut source = SpeechSource::of(&settings);
+        source.spend = crate::journal::Spend { cost_usd: Some(0.002), estimated: true, tokens_in: Some(1200), tokens_out: Some(30) };
+        record_speech(&manager, &notice, source);
         let filter = av_core::journal::JournalFilter { level: Some(JournalLevel::Speech), limit: 10, ..Default::default() };
         let entries = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
@@ -1136,6 +1155,8 @@ mod tests {
         assert_eq!(entry.target, JournalTarget::Task { task_id });
         assert_eq!(entry.until, Some(7));
         assert_eq!((entry.model.as_deref(), entry.provider.as_deref(), entry.external), (Some("beam-free"), Some("opencode.ai"), true));
+        // O gasto vai junto, para a tela de Uso e o teto diário.
+        assert_eq!((entry.cost_usd, entry.cost_estimated, entry.tokens_in, entry.tokens_out), (Some(0.002), true, Some(1200), Some(30)));
         // Ready e Unavailable não são falas.
         record_speech(&manager, &Notice::Ready, SpeechSource::of(&settings));
     }

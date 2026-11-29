@@ -620,11 +620,21 @@ provider: string | null,
 /**
  * O conteúdo saiu da máquina (API fora do loopback).
  */
-external: boolean, cost_usd: number | null, 
+external: boolean, 
 /**
- * Tokens de entrada e saída somados, quando a API informa (ou a estimativa).
+ * O que a entrada custou. No resumo, soma os trechos dele (que por isso ficam fora da tela de Uso e do
+ * teto diário); no panorama, só a chamada dele (os resumos que ele gerou antes são entradas próprias).
+ * Numa fala, inclui as chamadas sem fala desde a anterior.
  */
-tokens: number | null, created_at: string, };
+cost_usd: number | null, 
+/**
+ * `cost_usd` foi calculado pelo preço do modelo, e não informado pela API ou pela CLI.
+ */
+cost_estimated: boolean, 
+/**
+ * Tokens de entrada e de saída, quando a API ou a CLI informa.
+ */
+tokens_in: number | null, tokens_out: number | null, created_at: string, };
 
 /**
  * Nível de uma entrada do diário.
@@ -1789,13 +1799,18 @@ used_percent: number | null, resets_at: string | null, status: LimitStatus, };
 
 /**
  * Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
- * e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local.
+ * e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local. As linhas do diário
+ * (`source: journal`) somam as entradas com custo: falas, resumos e panoramas.
  */
 export type UsageRow = { 
 /**
  * Dia no fuso pedido, `AAAA-MM-DD`.
  */
-day: string, agent: AgentKind, model: string | null, cwd: string, tasks: number, failed: number, cost_usd: number, 
+day: string, 
+/**
+ * `None` numa linha do diário feita por API (sem CLI); aí quem gerou está em `provider`.
+ */
+agent: AgentKind | null, model: string | null, cwd: string, tasks: number, failed: number, cost_usd: number, 
 /**
  * Soma do tempo de execução das tarefas que já terminaram.
  */
@@ -1820,12 +1835,16 @@ source: UsageRowSource,
  * Tokens (entrada + saída) sem custo nem equivalente em API, porque o preço do modelo é
  * desconhecido. Só as sessões locais, cujo custo é calculado na consulta, preenchem.
  */
-unpriced_tokens: number, };
+unpriced_tokens: number, 
+/**
+ * Linhas do diário: o host da API ou `cli:<agent>` que gerou as entradas.
+ */
+provider?: string, };
 
 /**
  * Origem de uma linha de uso (`GET /api/stats/usage?source=`).
  */
-export type UsageRowSource = "task" | "session";
+export type UsageRowSource = "task" | "session" | "journal";
 
 /**
  * Motivo da espera de uma tarefa na fila.

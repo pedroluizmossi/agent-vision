@@ -81,6 +81,12 @@ impl Manager {
         Ok(self.inner.store.usage(usage_since(days, tz), tz)?)
     }
 
+    /// Gasto do diário (resumos, panoramas e falas) dos últimos `days` dias no fuso do cliente.
+    pub fn journal_usage(&self, days: u32, tz_offset_minutes: i32) -> Result<Vec<UsageRow>> {
+        let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);
+        Ok(self.inner.store.journal_usage(usage_since(days, tz), tz)?)
+    }
+
     /// Atividade por dia da semana e hora local nos últimos `days` dias, das tarefas e/ou das sessões.
     pub fn hour_activity(&self, days: u32, tz_offset_minutes: i32, tasks: bool, sessions: bool) -> Result<Vec<crate::model::HourActivity>> {
         let tz = tz_offset_minutes.clamp(-14 * 60, 14 * 60);

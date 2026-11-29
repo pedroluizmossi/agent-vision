@@ -1124,13 +1124,15 @@ pub struct TaskCounts {
 }
 
 /// Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
-/// e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local.
+/// e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local. As linhas do diário
+/// (`source: journal`) somam as entradas com custo: falas, resumos e panoramas.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct UsageRow {
     /// Dia no fuso pedido, `AAAA-MM-DD`.
     pub day: String,
-    pub agent: AgentKind,
+    /// `None` numa linha do diário feita por API (sem CLI); aí quem gerou está em `provider`.
+    pub agent: Option<AgentKind>,
     pub model: Option<String>,
     pub cwd: String,
     pub tasks: u64,
@@ -1156,6 +1158,10 @@ pub struct UsageRow {
     /// desconhecido. Só as sessões locais, cujo custo é calculado na consulta, preenchem.
     #[serde(default)]
     pub unpriced_tokens: u64,
+    /// Linhas do diário: o host da API ou `cli:<agent>` que gerou as entradas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provider: Option<String>,
 }
 
 /// Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
@@ -1177,6 +1183,8 @@ pub enum UsageSource {
     #[default]
     Task,
     Session,
+    /// Falas, resumos e panoramas do diário (decisão 0014).
+    Journal,
 }
 
 /// Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).

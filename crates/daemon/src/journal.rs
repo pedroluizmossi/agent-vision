@@ -225,8 +225,43 @@ impl SummarySettings {
 /// Resposta de uma chamada ao modelo.
 struct Reply {
     text: String,
-    tokens: Option<u64>,
-    cost_usd: Option<f64>,
+    spend: Spend,
+}
+
+/// O que uma ou mais chamadas gastaram: custo e tokens, quando a API ou a CLI informam.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Spend {
+    pub(crate) cost_usd: Option<f64>,
+    /// Alguma parte de `cost_usd` veio do preço do modelo, e não da API ou da CLI.
+    pub(crate) estimated: bool,
+    pub(crate) tokens_in: Option<u64>,
+    pub(crate) tokens_out: Option<u64>,
+}
+
+impl Spend {
+    /// O custo de `input` e `output` tokens pelo preço do modelo, quando ele é conhecido.
+    pub(crate) fn priced(price: Option<av_core::model::ModelPrice>, input: Option<u64>, output: Option<u64>) -> Self {
+        let cost_usd = price.and_then(|price| {
+            Some((input? as f64 * price.input + output.unwrap_or(0) as f64 * price.output) / 1_000_000.0)
+        });
+        Self { cost_usd, estimated: cost_usd.is_some(), tokens_in: input, tokens_out: output }
+    }
+
+    pub(crate) fn add(&mut self, other: Spend) {
+        let sum_f = |a: Option<f64>, b: Option<f64>| if a.is_none() && b.is_none() { None } else { Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)) };
+        let sum_u = |a: Option<u64>, b: Option<u64>| if a.is_none() && b.is_none() { None } else { Some(a.unwrap_or(0) + b.unwrap_or(0)) };
+        self.cost_usd = sum_f(self.cost_usd, other.cost_usd);
+        self.estimated |= other.estimated && other.cost_usd.is_some();
+        self.tokens_in = sum_u(self.tokens_in, other.tokens_in);
+        self.tokens_out = sum_u(self.tokens_out, other.tokens_out);
+    }
+
+    pub(crate) fn apply(&self, entry: &mut JournalEntry) {
+        entry.cost_usd = self.cost_usd;
+        entry.cost_estimated = self.estimated;
+        entry.tokens_in = self.tokens_in;
+        entry.tokens_out = self.tokens_out;
+    }
 }
 
 /// Idioma do resumo.
@@ -402,7 +437,7 @@ impl Summarizer {
                 let input = value["usage"]["prompt_tokens"].as_u64();
                 let output = value["usage"]["completion_tokens"].as_u64();
                 let price = manager.model_price(AgentKind::Codex, model).await;
-                Ok(Reply { text, tokens: sum(input, output), cost_usd: cost(price, input, output) })
+                Ok(Reply { text, spend: Spend::priced(price, input, output) })
             }
             SummaryProvider::Anthropic { model, credential } => {
                 let url = Url::parse(ANTHROPIC_URL)?;
@@ -433,7 +468,7 @@ impl Summarizer {
                 let input = value["usage"]["input_tokens"].as_u64();
                 let output = value["usage"]["output_tokens"].as_u64();
                 let price = manager.model_price(AgentKind::ClaudeCode, model).await;
-                Ok(Reply { text, tokens: sum(input, output), cost_usd: cost(price, input, output) })
+                Ok(Reply { text, spend: Spend::priced(price, input, output) })
             }
             SummaryProvider::Cli { agent, model } => self.run_cli(manager, *agent, model.as_deref(), settings.effort.as_deref(), system, user, timeout).await,
         }
@@ -472,7 +507,7 @@ impl Summarizer {
             use tokio::io::AsyncBufReadExt;
             let mut lines = tokio::io::BufReader::new(stdout).lines();
             let mut state = av_core::adapters::ParseState::default();
-            let (mut text, mut last_message, mut cost_usd, mut tokens, mut error) = (None, None, None, None, None);
+            let (mut text, mut last_message, mut cost_usd, mut tokens, mut error) = (None, None, None, None::<av_core::TokenUsage>, None);
             while let Some(line) = lines.next_line().await? {
                 for event in av_core::adapters::parse_line(agent, &line, &mut state) {
                     match event {
@@ -483,7 +518,7 @@ impl Summarizer {
                             }
                             text = result.or(text);
                             cost_usd = cost.or(cost_usd);
-                            tokens = used.map(|t| t.input + t.output).or(tokens);
+                            tokens = used.or(tokens);
                         }
                         EventKind::Error { message } => error = Some(message),
                         _ => {}
@@ -503,7 +538,18 @@ impl Summarizer {
             anyhow::bail!("a CLI do resumo falhou: {}", journal::clip(&error, 300));
         }
         let text = text.filter(|t| !t.trim().is_empty()).ok_or_else(|| anyhow::anyhow!("a CLI do resumo não respondeu"))?;
-        Ok(Reply { text, tokens, cost_usd })
+        // Custo que a CLI informou; sem ele, o do preço do modelo escolhido, se conhecido.
+        let spend = match cost_usd {
+            Some(cost) => Spend { cost_usd: Some(cost), estimated: false, tokens_in: tokens.map(|t| t.input), tokens_out: tokens.map(|t| t.output) },
+            None => {
+                let price = match model {
+                    Some(model) => manager.model_price(agent, model).await,
+                    None => None,
+                };
+                Spend::priced(price, tokens.map(|t| t.input), tokens.map(|t| t.output))
+            }
+        };
+        Ok(Reply { text, spend })
     }
 }
 
@@ -516,27 +562,9 @@ async fn read_json(mut response: reqwest::Response) -> anyhow::Result<Value> {
     serde_json::from_slice(&body).map_err(|_| anyhow::anyhow!("a resposta da API não é JSON"))
 }
 
-fn sum(a: Option<u64>, b: Option<u64>) -> Option<u64> {
-    match (a, b) {
-        (None, None) => None,
-        (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
-    }
-}
-
-fn cost(price: Option<av_core::model::ModelPrice>, input: Option<u64>, output: Option<u64>) -> Option<f64> {
-    let price = price?;
-    Some((input? as f64 * price.input + output.unwrap_or(0) as f64 * price.output) / 1_000_000.0)
-}
-
 fn add(total: &mut Option<f64>, value: Option<f64>) {
     if let Some(value) = value {
         *total = Some(total.unwrap_or(0.0) + value);
-    }
-}
-
-fn add_u(total: &mut Option<u64>, value: Option<u64>) {
-    if let Some(value) = value {
-        *total = Some(total.unwrap_or(0) + value);
     }
 }
 
@@ -681,7 +709,7 @@ async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTar
     }
     let previous_text = previous_summary.as_ref().map(|p| serde_json::to_string(p).unwrap_or_default());
     let chunks = evidence.chunks(settings.budget_chars());
-    let (mut total_cost, mut total_tokens) = (None, None);
+    let mut spend = Spend::default();
     let call_err = |e: anyhow::Error| ManagerError::Invalid(format!("O modelo de resumo falhou: {e}"));
 
     let summary = if chunks.len() == 1 {
@@ -695,16 +723,14 @@ async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTar
         user.push_str("Evidência:\n");
         user.push_str(&journal::render(&chunks[0]));
         let reply = s.summarizer.complete(&s.manager, settings, &system, &user, schema.clone()).await.map_err(call_err)?;
-        add(&mut total_cost, reply.cost_usd);
-        add_u(&mut total_tokens, reply.tokens);
+        spend.add(reply.spend);
         summary_from(&reply.text, &known).map_err(call_err)?
     } else {
         let mut partials = Vec::new();
         for (index, chunk) in chunks.iter().enumerate() {
             let user = format!("Trecho {} de {} da evidência:\n{}", index + 1, chunks.len(), journal::render(chunk));
             let reply = s.summarizer.complete(&s.manager, settings, &system, &user, schema.clone()).await.map_err(call_err)?;
-            add(&mut total_cost, reply.cost_usd);
-            add_u(&mut total_tokens, reply.tokens);
+            spend.add(reply.spend);
             let chunk_positions: BTreeSet<u64> = chunk.iter().map(|item| item.at).collect();
             let partial = summary_from(&reply.text, &chunk_positions).map_err(call_err)?;
             let mut entry = JournalEntry::new(JournalLevel::Chunk, target.clone(), partial.plain_text());
@@ -713,8 +739,7 @@ async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTar
             entry.model = info.model.clone();
             entry.provider = Some(info.name.clone());
             entry.external = info.external;
-            entry.cost_usd = reply.cost_usd;
-            entry.tokens = reply.tokens;
+            reply.spend.apply(&mut entry);
             let manager = s.manager.clone();
             crate::routes::blocking(&manager, move |m| m.add_journal(entry)).await?;
             partials.push(partial);
@@ -730,8 +755,7 @@ async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTar
         }
         user.push_str("\nJunte tudo num resumo só, sem repetir itens, mantendo as fontes de cada item.");
         let reply = s.summarizer.complete(&s.manager, settings, &system, &user, schema).await.map_err(call_err)?;
-        add(&mut total_cost, reply.cost_usd);
-        add_u(&mut total_tokens, reply.tokens);
+        spend.add(reply.spend);
         summary_from(&reply.text, &known).map_err(call_err)?
     };
     if summary.is_empty() {
@@ -749,8 +773,8 @@ async fn summarize(s: &AppState, settings: &SummarySettings, target: &JournalTar
     entry.model = info.model;
     entry.provider = Some(info.name);
     entry.external = info.external;
-    entry.cost_usd = total_cost;
-    entry.tokens = total_tokens;
+    // O total do resumo, com os trechos (que ficam fora da tela de Uso para não contar duas vezes).
+    spend.apply(&mut entry);
     crate::routes::blocking(&s.manager, move |m| m.add_journal(entry)).await
 }
 
@@ -922,15 +946,11 @@ async fn overview(s: &AppState, settings: &SummarySettings, request: OverviewReq
     if sources.is_empty() {
         return Err(invalid("Nenhuma tarefa nem sessão no período."));
     }
-    let (mut total_cost, mut total_tokens) = (None, None);
     if request.missing == Missing::Summarize {
         for source in sources.iter_mut().filter(|source| source.summary.is_none()).take(MAX_OVERVIEW_SUMMARIES) {
             match summarize(s, settings, &source.target, false, request.language).await {
-                Ok(entry) => {
-                    add(&mut total_cost, entry.cost_usd);
-                    add_u(&mut total_tokens, entry.tokens);
-                    source.summary = Some(entry);
-                }
+                // O resumo é uma entrada própria, com o custo dele: o panorama não soma de novo.
+                Ok(entry) => source.summary = Some(entry),
                 // Origem sem nada para resumir fica de fora; erro do modelo para tudo.
                 Err(ManagerError::Invalid(message)) if message.starts_with("Não há o que resumir") => {}
                 Err(error) => return Err(error),
@@ -977,8 +997,6 @@ async fn overview(s: &AppState, settings: &SummarySettings, request: OverviewReq
     );
     let reply = s.summarizer.complete(&s.manager, settings, &system, &user, None).await
         .map_err(|e| ManagerError::Invalid(format!("O modelo de resumo falhou: {e}")))?;
-    add(&mut total_cost, reply.cost_usd);
-    add_u(&mut total_tokens, reply.tokens);
     let text = journal::clip(reply.text.trim(), 40_000);
     let version = {
         let target = target.clone();
@@ -991,8 +1009,7 @@ async fn overview(s: &AppState, settings: &SummarySettings, request: OverviewReq
     entry.model = info.model;
     entry.provider = Some(info.name);
     entry.external = info.external;
-    entry.cost_usd = total_cost;
-    entry.tokens = total_tokens;
+    reply.spend.apply(&mut entry);
     crate::routes::blocking(&s.manager, move |m| m.add_journal(entry)).await
 }
 

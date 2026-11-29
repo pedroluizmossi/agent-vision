@@ -2144,6 +2144,16 @@ JSON
         let (_, again) = call(&app, Method::POST, "/api/journal/summaries", Some(target)).await;
         assert_eq!(again["version"], 2);
 
+        // O gasto dos resumos aparece na tela de Uso, na origem do diário, como da CLI do Claude Code.
+        let (status, usage) = call(&app, Method::GET, "/api/stats/usage?source=journal", None).await;
+        assert_eq!(status, StatusCode::OK, "{usage}");
+        let rows = usage.as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{usage}");
+        assert_eq!((rows[0]["source"].as_str(), rows[0]["agent"].as_str(), rows[0]["provider"].as_str()), (Some("journal"), Some("claude_code"), Some("cli:claude_code")));
+        assert_eq!((rows[0]["tasks"].as_u64(), rows[0]["cost_usd"].as_f64()), (Some(2), Some(0.02)));
+        let (_, tasks_only) = call(&app, Method::GET, "/api/stats/usage?source=tasks", None).await;
+        assert!(tasks_only.as_array().unwrap().iter().all(|row| row["source"] == "task"));
+
         let (status, _) = call(&app, Method::DELETE, &format!("/api/journal/{}", entry["id"].as_str().unwrap()), None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (_, list) = call(&app, Method::GET, &uri, None).await;

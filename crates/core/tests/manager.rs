@@ -2249,6 +2249,50 @@ async fn teto_diario_do_projeto_so_conta_as_tarefas_dele() {
 }
 
 #[tokio::test]
+async fn diario_entra_no_uso_e_nos_tetos_diarios_sem_contar_os_trechos() {
+    use av_core::journal::{JournalEntry, JournalLevel, JournalTarget};
+    let root = std::env::temp_dir().join(format!("av-teto-diario-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let app = root.canonicalize().unwrap().display().to_string();
+    let limits = av_core::Limits { max_daily_cost: Some(10.0), ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, fake_claude("true"))]), limits).unwrap();
+    let project = mgr.add_project(&app, None).unwrap();
+    let target = JournalTarget::Project { project_id: project.id, from: chrono::Utc::now(), to: chrono::Utc::now() };
+    let entry = |level, provider: &str, cost: f64| {
+        let mut entry = JournalEntry::new(level, target.clone(), "x".into());
+        entry.provider = Some(provider.into());
+        entry.model = Some("m".into());
+        entry.cost_usd = Some(cost);
+        entry.tokens_in = Some(100);
+        entry.tokens_out = Some(10);
+        entry
+    };
+    // O resumo já soma o trecho: o trecho fica de fora do uso e do teto.
+    mgr.add_journal(entry(JournalLevel::Chunk, "opencode.ai", 1.0)).unwrap();
+    mgr.add_journal(entry(JournalLevel::Summary, "opencode.ai", 1.5)).unwrap();
+    mgr.add_journal(entry(JournalLevel::Overview, "cli:claude_code", 0.5)).unwrap();
+    let usage = mgr.journal_usage(30, 0).unwrap();
+    assert!(usage.iter().all(|row| row.source == av_core::UsageSource::Journal && row.cwd == app));
+    let api = usage.iter().find(|row| row.provider.as_deref() == Some("opencode.ai")).unwrap();
+    assert_eq!((api.agent, api.tasks, api.cost_usd, api.tokens_in), (None, 1, 1.5, 100));
+    let cli = usage.iter().find(|row| row.provider.as_deref() == Some("cli:claude_code")).unwrap();
+    assert_eq!(cli.agent, Some(AgentKind::ClaudeCode));
+    assert!((mgr.project_spent_last_day(&project).unwrap() - 2.0).abs() < 1e-9);
+    assert!((mgr.spent_last_day().unwrap() - 2.0).abs() < 1e-9);
+    // O teto do projeto conta o gasto do diário.
+    let cap = |max: f64| av_core::ProjectDefaults { max_daily_cost: Some(max), ..Default::default() };
+    mgr.update_project(project.id, None, None, Some(cap(2.0))).unwrap();
+    let err = mgr.submit(TaskSpec { cwd: app.clone(), ..spec() }).unwrap_err().to_string();
+    assert!(err.contains("teto diário do projeto"), "{err}");
+    // E o teto geral também.
+    mgr.update_project(project.id, None, None, Some(av_core::ProjectDefaults::default())).unwrap();
+    mgr.add_journal(entry(JournalLevel::Speech, "opencode.ai", 8.0)).unwrap();
+    let err = mgr.submit(TaskSpec { cwd: app.clone(), ..spec() }).unwrap_err().to_string();
+    assert!(err.contains("teto de gasto diário"), "{err}");
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test]
 async fn atividade_lista_so_quem_esta_com_a_cli_aberta() {
     let mgr = manager(fake_claude("read prompt\nsleep 0.4"));
     let task = mgr.submit(spec()).unwrap();
@@ -2840,9 +2884,9 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
 
     let usage = mgr.session_usage(3650, 0).await.unwrap();
     assert!(usage.iter().all(|row| row.source == av_core::UsageSource::Session));
-    assert_eq!(usage.iter().filter(|r| r.agent == AgentKind::ClaudeCode).map(|r| r.tokens_in).sum::<u64>(), 201, "200 das duas primeiras respostas e 1 da que o laço quente leu");
-    assert!(usage.iter().any(|r| r.agent == AgentKind::Codex && (r.api_equivalent_usd - 1.48).abs() < 1e-9));
-    let omp_row = usage.iter().find(|r| r.agent == AgentKind::Omp).unwrap();
+    assert_eq!(usage.iter().filter(|r| r.agent == Some(AgentKind::ClaudeCode)).map(|r| r.tokens_in).sum::<u64>(), 201, "200 das duas primeiras respostas e 1 da que o laço quente leu");
+    assert!(usage.iter().any(|r| r.agent == Some(AgentKind::Codex) && (r.api_equivalent_usd - 1.48).abs() < 1e-9));
+    let omp_row = usage.iter().find(|r| r.agent == Some(AgentKind::Omp)).unwrap();
     assert_eq!((omp_row.cost_usd, omp_row.api_equivalent_usd, omp_row.estimated_usd), (0.0, 0.25, 0.0));
 
     let active = mgr.active_sessions(5).unwrap();

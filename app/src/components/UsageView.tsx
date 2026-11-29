@@ -93,7 +93,8 @@ export function UsageView() {
   const scan = useScanSessions();
   // Nas sessões, a contagem é de sessões ativas no dia; com as duas origens, soma tudo.
   const countLabel = t(`usage.count.${prefs.source}`);
-  const sessionsOnly = prefs.source === "sessions";
+  // Sessões e diário não têm falhas; só as tarefas abrem uma tela própria.
+  const sessionsOnly = prefs.source === "sessions" || prefs.source === "journal";
   const system = useSystem(true).data;
   const dailyMax = system?.limits.max_daily_cost ?? null;
   const spent = system?.spent_last_day ?? 0;
@@ -139,7 +140,7 @@ export function UsageView() {
           <Segmented label={t("usage.source")} value={prefs.source}
             options={USAGE_SOURCES.map((s) => [s, t(`usage.source.${s}`)])}
             onChange={(v) => set({ source: v as UsageSource })} />
-          {prefs.source !== "tasks" && (
+          {(prefs.source === "sessions" || prefs.source === "all") && (
             <Button onClick={() => scan.mutate()} disabled={scan.isPending}>
               <RefreshCwIcon aria-hidden className={cx(scan.isPending && "animate-spin")} /> {t("usage.scanSessions")}
             </Button>

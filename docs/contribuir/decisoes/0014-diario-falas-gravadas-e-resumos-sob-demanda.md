@@ -118,6 +118,9 @@ panoramas ficam até o usuário apagar.
 ## Consequências
 
 - O mural carrega as falas recentes ao abrir e deixa de perder o histórico ao recarregar.
+- **Gasto:** cada entrada guarda tokens e custo; o diário entra na tela de Uso (origem `journal`) e nos tetos
+  diários, global e do projeto, sem os trechos, cujo custo já está no resumo. Por isso `UsageRow.agent` é
+  opcional: uma linha do diário feita por API não tem agent, e quem a gerou vai em `provider`.
 - **Nenhum gasto sem pedido:** resumo e panorama só rodam por um clique (na tela da tarefa e na da sessão,
   e o panorama na do projeto), depois da estimativa. Não há trabalho em segundo plano novo.
 - A qualidade do resumo não depende do narrador: as falas podem faltar (mural fechado) sem buraco no

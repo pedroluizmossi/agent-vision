@@ -101,7 +101,33 @@ test("a tela de uso troca a origem entre tarefas, sessões e tudo e atualiza as 
   }
   await waitFor(() => expect(totals.getByText("~US$ 12,75")).toBeTruthy());
   expect(usage).toHaveBeenCalledWith(365, "all");
-  expect(totals.getByText("Tarefas e sessões")).toBeTruthy();
+  expect(totals.getByText("Tarefas, sessões e diário")).toBeTruthy();
+});
+
+test("a tela de uso mostra o gasto do diário, com o provedor no lugar do agent", async () => {
+  setup();
+  const journalRows: UsageRow[] = [
+    { ...usageRowDefaults, day: today(), agent: null, provider: "opencode.ai", model: "beam-free", cwd: "/projetos/meu app", tasks: 4, failed: 0, cost_usd: 0.4, duration_s: 0, source: "journal" },
+    { ...usageRowDefaults, day: today(), agent: "claude_code", provider: "cli:claude_code", model: null, cwd: "/projetos/meu app", tasks: 1, failed: 0, cost_usd: 0.1, duration_s: 0, source: "journal" },
+  ];
+  const usage = vi.spyOn(api, "usage").mockImplementation(async (_days, source = "tasks") => (source === "journal" ? journalRows : []));
+  localStorage.setItem("av.usage", JSON.stringify({ group: "agent" }));
+  renderAt("/usage");
+
+  const totals = within((await screen.findByText("Custo total")).closest("dl")!);
+  {
+    const result = await agent.act({ steps: [{ ref: "Origem", action: "setValue", args: ["Diário"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(totals.getByText("US$ 0,50")).toBeTruthy());
+  expect(usage).toHaveBeenCalledWith(365, "journal");
+  expect(totals.getByText("Resumos e falas")).toBeTruthy();
+  // Sem "Atualizar sessões": o diário não vem do indexador.
+  const view = within(screen.getByRole("heading", { name: "Uso e custo" }).closest("section")!);
+  expect(view.queryByRole("button", { name: "Atualizar sessões" })).toBeNull();
+  // Agrupado por agent, a linha da API aparece pelo provedor.
+  expect((await screen.findAllByText("opencode.ai")).length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Claude Code").length).toBeGreaterThan(0);
 });
 
 test("a sessão mostra modelos, custo estimado, equivalente em API, tokens e ferramentas", async () => {
