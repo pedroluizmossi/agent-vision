@@ -636,6 +636,14 @@ export interface TerminalInfo extends TerminalTarget {
 
 /** De onde vêm as linhas de uso (`?source=`). */
 export type UsageSource = "tasks" | "sessions" | "journal" | "all";
+export type UsageForecastParams = {
+  /** O diário não entra na projeção. */
+  source: Exclude<UsageSource, "journal">;
+  metric: ForecastMetric;
+  period: ForecastPeriod;
+  /** Orçamento do período, na unidade da métrica. */
+  budget?: number | null;
+};
 
 /** Token com escopo da API, para um sistema externo (`GET /tokens`; nunca traz o valor nem o hash).
  * Escrito à mão: o tipo do Rust (`av_core::store::ApiToken`) não é exportado pelo ts-rs. */
@@ -646,14 +654,6 @@ export interface ApiToken {
   created_at: string;
   last_used_at: string | null;
 }
-export type UsageForecastParams = {
-  /** O diário não entra na projeção. */
-  source: Exclude<UsageSource, "journal">;
-  metric: ForecastMetric;
-  period: ForecastPeriod;
-  /** Orçamento do período, na unidade da métrica. */
-  budget?: number | null;
-};
 
 /** Um escopo da API (`GET /scopes`), com a descrição do daemon. */
 export interface ApiScope {
@@ -1148,6 +1148,12 @@ export const api = {
     request<UsageRow[]>(
       `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}${source === "tasks" ? "" : `&source=${source}`}`,
     ),
+  /** Projeção do uso até o fim do período, no fuso do navegador (`crates/core/src/forecast.rs`). */
+  usageForecast: ({ source, metric, period, budget }: UsageForecastParams) => {
+    const params = new URLSearchParams({ source, metric, period, tz_offset: String(-new Date().getTimezoneOffset()) });
+    if (budget != null) params.set("budget", String(budget));
+    return request<UsageForecast>(`/stats/usage/forecast?${params}`);
+  },
   exportUsageHistory,
   usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>
     request<UsageHistorySummary>(`/stats/usage/history?${new URLSearchParams({ source, from, to, limit: "1" })}`),
@@ -1158,12 +1164,6 @@ export const api = {
   search: (q: string, limit = 50, signal?: AbortSignal) =>
     request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
   templates: () => request<TaskTemplate[]>("/templates"),
-  /** Projeção do uso até o fim do período, no fuso do navegador (`crates/core/src/forecast.rs`). */
-  usageForecast: ({ source, metric, period, budget }: UsageForecastParams) => {
-    const params = new URLSearchParams({ source, metric, period, tz_offset: String(-new Date().getTimezoneOffset()) });
-    if (budget != null) params.set("budget", String(budget));
-    return request<UsageForecast>(`/stats/usage/forecast?${params}`);
-  },
   createTemplate: (input: TemplateInput) =>
     request<TaskTemplate>("/templates", { method: "POST", body: JSON.stringify(input) }),
   updateTemplate: (id: string, input: TemplateInput) =>
