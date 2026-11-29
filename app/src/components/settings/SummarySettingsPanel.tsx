@@ -99,8 +99,11 @@ export function SummarySettingsPanel() {
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(toDraft(configuration.settings));
   const storedKey = configuration.key ?? null;
   const keyHost = value.kind === "anthropic" ? "api.anthropic.com" : hostOf(value.base_url);
+  // Sem chave própria para o host, o daemon usa a chave salva do narrador, se for do mesmo host.
+  const ownKey = storedKey !== null && storedKey.host === keyHost;
+  const narratorKey = !ownKey && keyHost !== null && configuration.narrator_key?.host === keyHost;
   const credentialFilled = value.cred === "none" ? value.kind !== "anthropic"
-    : value.cred === "stored" ? storedKey !== null && storedKey.host === keyHost
+    : value.cred === "stored" ? ownKey || narratorKey
       : value.cred === "env" ? value.credVar.trim() !== "" : value.credCommand.trim() !== "";
   const numbersValid = NUMBERS.every(({ key, min, max }) => {
     const n = Number(value[key]);
@@ -226,8 +229,12 @@ export function SummarySettingsPanel() {
                     {t("saveKey")}
                   </Button>
                 </div>
-                <FieldDescription>{storedKey ? t("keyStored", { host: storedKey.host }) : t("keyMissing")}</FieldDescription>
-                {storedKey && keyHost && storedKey.host !== keyHost && (
+                <FieldDescription>
+                  {ownKey ? t("keyStored", { host: storedKey.host })
+                    : narratorKey ? t("keyFromNarrator", { host: keyHost })
+                      : storedKey ? t("keyStored", { host: storedKey.host }) : t("keyMissing")}
+                </FieldDescription>
+                {storedKey && keyHost && storedKey.host !== keyHost && !narratorKey && (
                   <p role="alert" className="text-failed text-sm">{t("keyOtherHost", { host: storedKey.host })}</p>
                 )}
                 {storedKey && (

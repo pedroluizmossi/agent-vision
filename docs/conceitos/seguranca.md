@@ -189,7 +189,7 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em só cinco lugares:
   dos bundles), presa ao host em que foi salva e nunca devolvida pela API.
 - **Modelo de resumo do diário** (`crates/daemon/src/journal.rs`, decisão 0014): só por pedido do
   usuário, depois da estimativa. Usa as mesmas regras de endereço do narrador; a chave salva fica num
-  arquivo próprio (`secrets/summary.key`). A evidência passa por um filtro de segredos antes de ir a
+  arquivo próprio (`secrets/summary.key`) e, sem ela, vale a chave salva do narrador, só para o mesmo host. A evidência passa por um filtro de segredos antes de ir a
   qualquer modelo, e um projeto pode recusar provedor externo (`local_summaries`), que só o token mestre
   muda. O provedor CLI roda a CLI pelo adapter dela, só leitura e sem as ferramentas de orquestração, numa
   pasta de dados fora dos projetos. Todas as rotas `/api/journal*` são só do token mestre.

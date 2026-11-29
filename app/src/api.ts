@@ -717,6 +717,8 @@ export interface SummaryConfiguration {
   settings: SummarySettings;
   defaults: SummarySettings;
   key?: { host: string } | null;
+  /** A chave salva do narrador (só o host): o resumo usa quando não tem a dele para o mesmo host. */
+  narrator_key?: { host: string } | null;
   provider: SummaryProviderInfo;
 }
 

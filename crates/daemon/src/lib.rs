@@ -438,6 +438,10 @@ pub(crate) fn router_parts(
         std::time::Duration::from_secs(config.credential_ttl_secs),
         std::time::Duration::from_secs(config.stdio_idle_secs),
     ));
+    let narrator = std::sync::Arc::new(live_narration::Narrator::from_env(
+        std::time::Duration::from_secs(config.credential_ttl_secs),
+        &config.db_path,
+    ));
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
@@ -470,15 +474,13 @@ pub(crate) fn router_parts(
             started_at: chrono::Utc::now(),
         }),
         sessions,
-        narrator: std::sync::Arc::new(live_narration::Narrator::from_env(
-            std::time::Duration::from_secs(config.credential_ttl_secs),
-            &config.db_path,
-        )),
         summarizer: std::sync::Arc::new(journal::Summarizer::new(
             std::time::Duration::from_secs(config.credential_ttl_secs),
             &config.db_path,
             config.journal_speech_days,
+            narrator.keys(),
         )),
+        narrator,
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),

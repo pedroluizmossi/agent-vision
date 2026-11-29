@@ -88,7 +88,8 @@ Configuração própria, separada da do narrador, com três tipos:
 
 - A credencial tem as mesmas três formas do narrador: **referência** (variável do daemon ou comando), como
   nas conexões ([0013](0013-conexoes-e-skills-no-daemon.md)), ou a **chave salva** num arquivo 0600 em
-  `secrets/`, presa ao host, com arquivo próprio, separado da chave do narrador. O valor nunca vai para o
+  `secrets/`, presa ao host, com arquivo próprio, separado da chave do narrador. Sem chave própria para o
+  host, vale a do narrador, se for do mesmo host (a mesma conta do OpenCode Go serve aos dois). O valor nunca vai para o
   banco, o log, o argv ou uma resposta da API.
 - A chamada HTTP sai do daemon; o core continua sem rede.
 - Antes de rodar, o app mostra a estimativa de tokens e de custo (`catalog.rs`) e o usuário confirma.

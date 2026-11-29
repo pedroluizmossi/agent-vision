@@ -12,8 +12,9 @@
 //!   `x-opencode-session` por chamada), a API da Anthropic, ou uma CLI (Claude Code, Codex, Oh My Pi) pelo
 //!   adapter dela, só leitura, sem as ferramentas de orquestração, numa pasta de dados fora dos projetos.
 //! - **Credencial:** referência (variável ou comando, resolvida em [`Credentials`]) ou a chave salva pelo
-//!   app num arquivo próprio (`secrets/summary.key`, 0600, presa ao host). O valor vai só no cabeçalho e
-//!   nunca em log, banco, argv ou resposta.
+//!   app num arquivo próprio (`secrets/summary.key`, 0600, presa ao host). Sem chave própria para o host, a
+//!   chave salva do narrador serve, se for do mesmo host (a mesma conta do OpenCode Go, por exemplo). O
+//!   valor vai só no cabeçalho e nunca em log, banco, argv ou resposta.
 //! - **Projeto que recusa provedor externo** (`Project::local_summaries`): API fora do loopback é recusada
 //!   para as tarefas, sessões e o panorama dele; ficam o modelo local e a CLI.
 //! - Só o token mestre alcança estas rotas (sem linha em `scopes.rs`): o conteúdo pode sair da máquina e
@@ -263,6 +264,8 @@ pub(crate) struct Summarizer {
     remote: Client,
     credentials: Credentials,
     keys: KeyStore,
+    /// A chave salva do narrador, usada quando o resumo não tem a dele para o mesmo host.
+    narrator_keys: std::sync::Arc<KeyStore>,
     /// Origens com um resumo em andamento: um por vez em cada uma.
     running: Mutex<HashSet<String>>,
     pub(crate) speech_days: u32,
@@ -281,7 +284,7 @@ impl Drop for Running<'_> {
 }
 
 impl Summarizer {
-    pub(crate) fn new(credential_ttl: Duration, db: &Path, speech_days: u32) -> Self {
+    pub(crate) fn new(credential_ttl: Duration, db: &Path, speech_days: u32, narrator_keys: std::sync::Arc<KeyStore>) -> Self {
         let builder = || {
             Client::builder()
                 .user_agent(concat!("agent-vision/", env!("CARGO_PKG_VERSION")))
@@ -292,6 +295,7 @@ impl Summarizer {
             remote: builder().https_only(true).build().expect("cliente HTTP externo do resumo"),
             credentials: Credentials::new(credential_ttl),
             keys: KeyStore::new(db, KEY_FILE),
+            narrator_keys,
             running: Mutex::new(HashSet::new()),
             speech_days,
         }
@@ -310,6 +314,10 @@ impl Summarizer {
         self.keys.load().ok().flatten().map(|stored| KeyInfo { host: stored.host })
     }
 
+    fn narrator_key_info(&self) -> Option<KeyInfo> {
+        self.narrator_keys.load().ok().flatten().map(|stored| KeyInfo { host: stored.host })
+    }
+
     fn claim(&self, key: String) -> Result<Running<'_>, ManagerError> {
         if !self.running.lock().unwrap().insert(key.clone()) {
             return Err(ManagerError::Conflict("já há um resumo em andamento para esta origem".into()));
@@ -322,10 +330,19 @@ impl Summarizer {
         match credential.source() {
             Some(source) => self.credentials.get(&source).await.map(Some).map_err(|e| anyhow::anyhow!("credencial do resumo: {e}")),
             None => {
-                let stored = self.keys.load()?.ok_or_else(|| anyhow::anyhow!("nenhuma chave salva para o resumo"))?;
                 let host = url.host_str().unwrap_or_default();
-                anyhow::ensure!(stored.host == host, "a chave salva é de {}, não de {host}; salve a chave de novo", stored.host);
-                Ok(Some(stored.key))
+                let own = self.keys.load()?;
+                if let Some(stored) = own.as_ref().filter(|stored| stored.host == host) {
+                    return Ok(Some(stored.key.clone()));
+                }
+                // Sem chave própria para o host: a do narrador, se for do mesmo host.
+                if let Some(stored) = self.narrator_keys.load()?.filter(|stored| stored.host == host) {
+                    return Ok(Some(stored.key));
+                }
+                match own {
+                    Some(stored) => anyhow::bail!("a chave salva é de {}, não de {host}; salve a chave de novo", stored.host),
+                    None => anyhow::bail!("nenhuma chave salva para {host}, nem no resumo nem no narrador"),
+                }
             }
         }
     }
@@ -1033,12 +1050,16 @@ struct SettingsResponse {
     settings: SummarySettings,
     defaults: SummarySettings,
     key: Option<KeyInfo>,
+    /// A chave salva do narrador (só o host), que o resumo usa quando não tem a dele para o mesmo host.
+    narrator_key: Option<KeyInfo>,
     provider: ProviderInfo,
 }
 
 async fn get_settings(State(s): State<AppState>) -> Response {
     let key = s.summarizer.key_info();
+    let narrator_key = s.summarizer.narrator_key_info();
     crate::routes::respond(s.summarizer.settings(&s.manager).await.map(|settings| SettingsResponse {
+        narrator_key,
         provider: settings.info(),
         settings,
         defaults: SummarySettings::default(),
@@ -1052,9 +1073,10 @@ async fn save_settings(State(s): State<AppState>, Json(settings): Json<SummarySe
         Err(e) => return crate::routes::manager_error(e),
     };
     let key = s.summarizer.key_info();
+    let narrator_key = s.summarizer.narrator_key_info();
     crate::routes::respond(crate::routes::blocking(&s.manager, move |m| {
         m.save_setting(SETTINGS_KEY, &settings)?;
-        Ok(SettingsResponse { provider: settings.info(), settings, defaults: SummarySettings::default(), key })
+        Ok(SettingsResponse { provider: settings.info(), settings, defaults: SummarySettings::default(), key, narrator_key })
     }).await)
 }
 
@@ -1197,6 +1219,22 @@ mod tests {
             provider: SummaryProvider::Openai { base_url: base_url.into(), model: "beam-free".into(), credential: None },
             ..SummarySettings::default()
         }
+    }
+
+    #[tokio::test]
+    async fn sem_chave_propria_usa_a_do_narrador_do_mesmo_host() {
+        let narrator = std::sync::Arc::new(KeyStore::new(Path::new(""), "narrador.key"));
+        narrator.save(StoredKey { host: "opencode.ai".into(), key: "sk-narrador".into() }).unwrap();
+        let summarizer = Summarizer::new(Duration::from_secs(60), Path::new(""), 30, narrator.clone());
+        let stored = Some(&NarrationCredential::Stored);
+        let opencode = Url::parse("https://opencode.ai/inference/go/openai/v1").unwrap();
+        assert_eq!(summarizer.key(stored, &opencode).await.unwrap().as_deref(), Some("sk-narrador"));
+        // Outro host: a chave do narrador não vai.
+        let other = Url::parse("https://openrouter.ai/api/v1").unwrap();
+        assert!(summarizer.key(stored, &other).await.unwrap_err().to_string().contains("nenhuma chave salva para openrouter.ai"));
+        // Com chave própria do mesmo host, ela vale primeiro.
+        summarizer.keys.save(StoredKey { host: "opencode.ai".into(), key: "sk-resumo".into() }).unwrap();
+        assert_eq!(summarizer.key(stored, &opencode).await.unwrap().as_deref(), Some("sk-resumo"));
     }
 
     #[test]

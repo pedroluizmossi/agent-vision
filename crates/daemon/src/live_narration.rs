@@ -296,7 +296,8 @@ pub(crate) struct Narrator {
     /// Para APIs externas: segue o proxy do sistema.
     remote: Client,
     credentials: Credentials,
-    keys: KeyStore,
+    /// Compartilhada com o resumo do diário, que usa esta chave quando não tem a dele para o mesmo host.
+    keys: Arc<KeyStore>,
     slot: Semaphore,
 }
 
@@ -310,7 +311,7 @@ impl Narrator {
             local: builder().no_proxy().build().expect("cliente HTTP local do narrador"),
             remote: builder().https_only(true).build().expect("cliente HTTP externo do narrador"),
             credentials: Credentials::new(credential_ttl),
-            keys: KeyStore::new(db, KEY_FILE),
+            keys: Arc::new(KeyStore::new(db, KEY_FILE)),
             slot: Semaphore::new(1),
         }
     }
@@ -325,6 +326,11 @@ impl Narrator {
     pub(crate) async fn system_settings(&self, manager: &Manager) -> serde_json::Value {
         let settings = self.configuration(manager).await.unwrap_or_else(|_| self.defaults.clone());
         json!({ "base_url": endpoint(&settings.base_url).map(|url| url.to_string()), "model": settings.model })
+    }
+
+    /// A chave salva do narrador, para o resumo do diário reaproveitar (ver `journal.rs`).
+    pub(crate) fn keys(&self) -> Arc<KeyStore> {
+        self.keys.clone()
     }
 
     fn key_info(&self) -> Option<KeyInfo> {

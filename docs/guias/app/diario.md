@@ -76,7 +76,9 @@ Em **Configurações → Tarefas → Diário → Modelo de resumo**, separado do
 
 A chave é uma referência (variável do daemon ou comando, como nas [conexões](../conexoes.md#credencial))
 ou a **chave salva**, num arquivo próprio (`secrets/summary.key`, separado da chave do narrador), presa ao
-host em que foi salva. O valor nunca vai para o banco, o log, o argv ou uma resposta da API.
+host em que foi salva. Sem chave própria para o host, vale a chave salva do narrador, se for do mesmo host:
+com o narrador já no OpenCode Go, basta escolher **Chave salva** no resumo, sem colar a chave de novo. O
+valor nunca vai para o banco, o log, o argv ou uma resposta da API.
 
 Os outros campos: **Limite da resposta** (tokens por chamada), **Tempo limite** (segundos por chamada) e
 **Evidência por chamada** (tokens; acima disso, trechos). O modelo em uso aparece na aba **Sistema**.
