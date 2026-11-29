@@ -9,7 +9,11 @@ const SPENT: &str = "CASE WHEN json_type(o.data,'$.money.spent_reported_usd') <>
     OR json_type(o.data,'$.money.spent_estimated_usd') <> 'null' OR json_type(o.data,'$.money.legacy_spent_usd') <> 'null'
     THEN coalesce(json_extract(o.data,'$.money.spent_reported_usd'),0) + coalesce(json_extract(o.data,'$.money.spent_estimated_usd'),0)
          + coalesce(json_extract(o.data,'$.money.legacy_spent_usd'),0) END";
-const TOKENS: &str = "coalesce(json_extract(o.data,'$.tokens.input'),0) + coalesce(json_extract(o.data,'$.tokens.output'),0)";
+/// Duração medida; sem ela, as sessões raiz usam o intervalo observado no balde horário (como antes
+/// do histórico), e as subsessões ficam de fora para não somar tempo paralelo.
+const DURATION: &str = "coalesce(json_extract(o.data,'$.active_seconds'), CASE WHEN o.source = 'sessions' AND o.session_parent IS NULL
+    THEN max(0, (julianday(json_extract(o.data,'$.last_at')) - julianday(json_extract(o.data,'$.first_at'))) * 86400) END)";
+const TOKENS: &str ="coalesce(json_extract(o.data,'$.tokens.input'),0) + coalesce(json_extract(o.data,'$.tokens.output'),0)";
 const FILTER: &str = "(:source = 'all' OR o.source = :source) AND (:from IS NULL OR o.at >= :from)
     AND (:to IS NULL OR o.at < :to) AND (:project IS NULL OR o.project = :project)
     AND (:agent IS NULL OR o.agent = :agent) AND (:model IS NULL OR o.model = :model)
@@ -165,6 +169,7 @@ impl Store {
     }
 
     /// Agregação compartilhada pela API e CLI de uso. Valores ausentes são discriminados na consulta detalhada.
+    /// Tentativas sem uso medido (falhas na partida, por exemplo) entram só nas contagens, no dia delas.
     pub fn durable_usage(&self, filter: &HistoryFilter) -> anyhow::Result<Vec<UsageRow>> {
         let conn = self.read();
         let sql = HistorySql::new(filter);
@@ -176,14 +181,24 @@ impl Store {
                     coalesce(json_extract(o.data,'$.project.path'),'') AS cwd,
                     count(DISTINCT coalesce(o.session_root,o.session_parent,o.subject)),
                     count(DISTINCT CASE WHEN a.result = 'failed' THEN o.subject END),
-                    total({SPENT}), total(json_extract(o.data,'$.active_seconds')),
+                    total({SPENT}), total({DURATION}),
                     coalesce(sum(json_extract(o.data,'$.tokens.input')),0), coalesce(sum(json_extract(o.data,'$.tokens.output')),0),
                     total(json_extract(o.data,'$.money.api_equivalent_usd')), total(json_extract(o.data,'$.money.spent_estimated_usd')),
                     coalesce(sum({TOKENS}) FILTER (WHERE NOT ({MONEY})),0), json_extract(o.data,'$.provider') AS provider
                     , json_extract(o.data,'$.project') AS project_snapshot
              FROM usage_observations o LEFT JOIN usage_attempts a ON o.source = 'tasks' AND a.task_id = o.subject
              WHERE {FILTER} AND o.at IS NOT NULL
-             GROUP BY day, o.source, o.agent, o.model, project_snapshot, cwd, provider ORDER BY day"
+             GROUP BY day, o.source, o.agent, o.model, project_snapshot, cwd, provider
+             UNION ALL
+             SELECT date(a.at / 1000000.0,'unixepoch',:tz) AS day, 'tasks', a.agent, NULL,
+                    coalesce(json_extract(a.data,'$.project.path'),'') AS cwd,
+                    count(*), count(*) FILTER (WHERE a.result = 'failed'), 0.0, 0.0, 0, 0, 0.0, 0.0, 0, NULL,
+                    json_extract(a.data,'$.project') AS project_snapshot
+             FROM usage_attempts a
+             WHERE {ATTEMPT_FILTER} AND a.at IS NOT NULL AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
+               AND NOT EXISTS (SELECT 1 FROM usage_observations b WHERE b.source = 'tasks' AND b.subject = a.task_id)
+             GROUP BY day, a.agent, project_snapshot, cwd
+             ORDER BY day"
         ))?;
         let rows = stmt.query_map(args.as_slice(), |r| Ok(UsageRow {
             day: r.get(0)?, source: if r.get::<_, String>(1)? == "tasks" { UsageSource::Task } else { UsageSource::Session },

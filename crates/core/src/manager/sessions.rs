@@ -214,6 +214,8 @@ impl Manager {
     }
 
     /// Uso e custo vêm do histórico; contagens de mensagens e ferramentas vêm do índice descartável.
+    /// A lista é a das sessões do índice: o histórico guarda também as que saíram (conta removida,
+    /// arquivo apagado), que continuam só na aba Uso.
     pub async fn session_stats(&self, only: Option<(AgentKind, &str)>) -> Result<Vec<crate::session_stats::SessionStats>> {
         use crate::session_stats::SessionStats;
         let (totals, activity) = crate::store::off_runtime(|| -> anyhow::Result<_> {
@@ -236,7 +238,9 @@ impl Manager {
             stats.last_at = stats.last_at.max(row.last_at);
             if let Some(model) = row.model { models.push((model, row.tokens.input + row.tokens.output)); }
         }
+        let mut indexed = std::collections::HashSet::new();
         for row in activity {
+            indexed.insert((row.agent, row.id.clone()));
             let (stats, _) = by_session.entry((row.agent, row.id.clone())).or_insert_with(|| entry(row.agent, row.id));
             stats.messages += row.messages;
             stats.tool_calls += row.tool_calls;
@@ -246,8 +250,9 @@ impl Manager {
             stats.last_at = stats.last_at.max(row.last_at);
         }
         let mut list: Vec<_> = by_session
-            .into_values()
-            .map(|(mut stats, mut models)| {
+            .into_iter()
+            .filter(|(key, _)| indexed.contains(key))
+            .map(|(_, (mut stats, mut models))| {
                 models.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
                 stats.models = models.into_iter().map(|(m, _)| m).collect();
                 stats

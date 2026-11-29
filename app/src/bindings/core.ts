@@ -1844,6 +1844,8 @@ export type UsageObservation = { source: UsageRowSource, task_id: string | null,
 
 export type UsageProject = { id: string | null, label: string | null, path: string | null, reconstructed: boolean, };
 
+export type UsagePurged = { observations: number, attempts: number, };
+
 /**
  * Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
  * e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local. As linhas do diário

@@ -128,6 +128,8 @@ echo '{"type":"result","subtype":"success","result":"resposta"}'"#,
     assert!(mgr.report_work(failed.id, &token, None, Some(vec!["declaração atrasada".into()])).is_err());
     let token = mgr.issue_task_token_for_tests(success.id);
     mgr.report_work(success.id, &token, None, Some(vec!["teste passou".into()])).unwrap();
+    // A nota da própria execução depois da declaração não a descarta.
+    mgr.report_work(success.id, &token, Some(("resumo do que fiz".into(), false)), None).unwrap();
     std::fs::write(root.path().join("liberar"), "").unwrap();
     assert_eq!(wait_terminal(&mgr, success.id).await.status, TaskStatus::Completed);
     let accepted = mgr.work_item(project.id, item.id).unwrap();
@@ -135,6 +137,58 @@ echo '{"type":"result","subtype":"success","result":"resposta"}'"#,
     assert_eq!(accepted.evidence, ["teste passou"]);
     assert_eq!(accepted.execution_id, Some(success.id));
     assert_eq!(mgr.work_items(project.id).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn execucao_recusada_pelo_item_nao_deixa_worktree_nem_branch() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind};
+    let dir = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let project = mgr.add_project(dir.to_str().unwrap(), None).unwrap();
+    let item = mgr.create_work_item(project.id, WorkKind::Task, WorkFields { title: "Entrega".into(), ..Default::default() }).unwrap();
+    let item = mgr.transition_work_item(project.id, item.id, WorkAction::Accept, false).unwrap();
+    let err = mgr.submit_with(
+        TaskSpec { cwd: project.path.clone(), isolated: true, ..spec() },
+        av_core::SubmitOptions { work_id: Some(item.id), ..Default::default() },
+    );
+    assert!(err.is_err());
+    let repo = git2::Repository::open(&dir).unwrap();
+    assert_eq!(repo.branches(Some(git2::BranchType::Local)).unwrap().count(), 1, "só a main");
+    assert!(repo.worktrees().unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn projeto_sem_backlog_nao_liga_as_ferramentas_de_trabalho() {
+    use av_core::work::{WorkFields, WorkKind};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let task = mgr.submit(TaskSpec { cwd: project.path.clone(), ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    assert_eq!(mgr.work_tools_scope(&task).unwrap(), None);
+    mgr.create_work_item(project.id, WorkKind::Task, WorkFields { title: "Entrega".into(), ..Default::default() }).unwrap();
+    assert_eq!(mgr.work_tools_scope(&task).unwrap(), Some((project.id, false)));
+}
+
+#[tokio::test]
+async fn uso_do_turno_guarda_a_duracao() {
+    let filter = av_core::store::HistoryFilter { source: av_core::store::HistorySource::Tasks, ..Default::default() };
+    let duration = |result: &str| {
+        let mgr = manager(fake_claude(&format!(
+            "echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-d\",\"model\":\"fake\"}}'\nsleep 0.1\necho '{result}'"
+        )));
+        let filter = filter.clone();
+        async move {
+            let task = mgr.submit(spec()).unwrap();
+            wait_terminal(&mgr, task.id).await;
+            mgr.durable_usage(&filter).unwrap().iter().map(|r| r.duration_s).sum::<f64>()
+        }
+    };
+    let reported = duration(r#"{"type":"result","subtype":"success","result":"ok","total_cost_usd":0.5,"duration_ms":1200}"#).await;
+    assert_eq!(reported, 1.2, "a duração informada pela CLI");
+    let measured = duration(r#"{"type":"result","subtype":"success","result":"ok","total_cost_usd":0.5}"#).await;
+    assert!(measured >= 0.1, "sem duração informada, o turno medido pelo daemon: {measured}");
 }
 
 #[tokio::test]

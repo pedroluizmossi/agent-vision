@@ -692,6 +692,15 @@ fn index(
         let mut reset = previous.as_ref().is_none_or(|p| p.path != path || p.skipped != skipped || size < p.offset || p.parent != parent
             || (size == p.size && mtime != p.mtime) || (!history_valid && p.offset <= size && p.offset == history_offset)
             || (history_valid && p.offset > history_offset));
+        // Prefixo que não confere (log truncado ou reescrito): o que foi gravado fica, e o cursor
+        // recomeça do início com um piso de horário (`floor`), que vale para esta e as próximas leituras.
+        if !history_valid && cursor.is_some() {
+            store.rebase_history_session_cursor(session.agent, &session.id)?;
+            history_offset = 0;
+            history_valid = true;
+            legacy_baseline = None;
+            reject_legacy = false;
+        }
         // Reindexar uma sessão conhecida (por exemplo ao arquivá-la) não publica o histórico de novo.
         let publish = !skipped && (!reset || previous.is_none());
         let mut file = match previous {
@@ -1192,12 +1201,17 @@ mod historico_uso {
         let after = totals(&store).remove(0);
         assert_eq!(after.tokens.input, 30);
         assert_eq!(after.spent, Some(old_price), "reset e tarifa nova não recalculam o passado");
-        std::fs::write(path, original + &line("c", "2025-02-04T12:30:00Z", 5)).unwrap();
+        std::fs::write(&path, original.clone() + &line("c", "2025-02-04T12:30:00Z", 5)).unwrap();
         scan_all(&store);
         scan_all(&store);
         assert_eq!(tokens(&store), 35, "só o trecho novo aumenta o balde");
         let appended = totals(&store).remove(0);
         assert_eq!(appended.tokens.input, 35);
         assert_eq!(appended.spent, Some(old_price + 5.0));
+        // Log reescrito com outro conteúdo: o que já estava gravado fica, e o uso novo continua entrando.
+        std::fs::write(&path, original[..original.find('\n').unwrap() + 1].to_owned() + &line("e", "2025-02-05T09:00:00Z", 7)).unwrap();
+        scan_all(&store);
+        scan_all(&store);
+        assert_eq!(tokens(&store), 42, "a reescrita não para o histórico nem soma de novo o trecho antigo");
     }
 }

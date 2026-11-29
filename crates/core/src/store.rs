@@ -20,7 +20,7 @@ pub(crate) mod work;
 
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged};
 pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
-pub(crate) use usage::record_usage_acceptance;
+pub(crate) use usage::{clear_usage_acceptance, record_usage_acceptance};
 
 /// Concluída com a worktree ainda aberta: aguarda revisão e merge.
 const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";

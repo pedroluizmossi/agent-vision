@@ -77,13 +77,18 @@ fn historico_uso_migra_antes_do_reset_e_nao_duplica_ao_reabrir() {
         let reopened = Store::open(&db).unwrap();
         let history = reopened.usage_history(&HistoryFilter::default()).unwrap();
         assert_eq!(history.observations.len(), 2);
-        let session = &history.observations[0];
+        let session = history.observations.iter().find(|o| o.source == UsageSource::Session).unwrap();
         assert_eq!(session.money.api_equivalent_usd, Some(0.0));
         assert_eq!(session.tokens.unwrap().input, 100);
         assert!(!session.project.reconstructed || session.project.id.is_none());
-        let legacy = &history.observations[1];
+        let legacy = history.observations.iter().find(|o| o.source == UsageSource::Task).unwrap();
         assert_eq!(legacy.money.legacy_spent_usd, Some(2.0));
-        assert!(legacy.at.is_none() && legacy.legacy);
+        assert_eq!(legacy.at, old.finished_at, "o total legado fica no período original da tarefa");
+        assert_eq!(legacy.active_seconds, Some(30.0));
+        assert!(legacy.legacy);
+        let rows = reopened.durable_usage(&HistoryFilter { source: HistorySource::Tasks, ..Default::default() }).unwrap();
+        let [row] = &rows[..] else { panic!("{rows:?}") };
+        assert_eq!((row.cost_usd, row.duration_s, row.tasks), (2.0, 30.0, 1));
         assert!(reopened.session_file(AgentKind::Omp, "sessão").unwrap().is_none());
         reopened.save_task_with_turn(&mut old, 0, &[turn(at, Some(2.0))]).unwrap();
         assert_eq!(reopened.usage_history(&HistoryFilter::default()).unwrap().observations.len(), 2);
@@ -92,6 +97,111 @@ fn historico_uso_migra_antes_do_reset_e_nao_duplica_ao_reabrir() {
     old.turns += 1;
     reopened.save_task_with_turn(&mut old, 0, &[turn(at + Duration::days(1), Some(3.0))]).unwrap();
     assert_eq!(reopened.usage_history(&HistoryFilter::default()).unwrap().observations.len(), 3);
+}
+
+#[test]
+fn historico_uso_data_o_legado_de_bancos_migrados_sem_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("av.db");
+    let store = Store::open(&db).unwrap();
+    let at = date("2025-02-03T12:00:00Z");
+    let mut old = task(at, TaskStatus::Completed);
+    old.cost_usd = Some(1.5);
+    store.save_task(&old).unwrap();
+    store.conn().execute_batch("DELETE FROM usage_attempts; DELETE FROM settings WHERE key IN ('usage_history_v1','comms_index_version');").unwrap();
+    drop(store);
+    let store = Store::open(&db).unwrap();
+    // Como a migração anterior gravava: sem data na coluna nem no JSON.
+    store.conn().execute_batch("UPDATE usage_observations SET at = NULL, data = json_set(data,'$.at',NULL,'$.active_seconds',NULL);
+        DELETE FROM settings WHERE key = 'usage_history_legacy_at';").unwrap();
+    assert!(store.durable_usage(&HistoryFilter::default()).unwrap().is_empty());
+    drop(store);
+    let store = Store::open(&db).unwrap();
+    let rows = store.durable_usage(&HistoryFilter::default()).unwrap();
+    let [row] = &rows[..] else { panic!("{rows:?}") };
+    assert_eq!((row.day.as_str(), row.cost_usd, row.duration_s), ("2025-02-03", 1.5, 30.0));
+}
+
+#[test]
+fn historico_uso_migra_sessoes_de_quem_assina_como_equivalente() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("av.db");
+    let store = Store::open(&db).unwrap();
+    let at = date("2025-02-03T12:00:00Z");
+    let buckets = HashMap::from([(("2025-02-03T12".into(), "claude-opus-5-5".into()), crate::session_stats::UsageBucket {
+        tokens: TokenUsage { input: 1_000_000, ..Default::default() }, first_at: Some(at), last_at: Some(at), ..Default::default()
+    })]);
+    let file = super::super::SessionFile { path: "/ausente/transcript.jsonl".into(), size: 100, mtime: 0, offset: 100,
+        state: Default::default(), skipped: false, parent: None, root: None };
+    store.save_session_chunk(AgentKind::ClaudeCode, "sessão", Some("/proj"), None, &file, false, &buckets, &[]).unwrap();
+    let limits = serde_json::json!([{"agent": "claude_code", "limits": [], "updated_at": at}]);
+    store.conn().execute("INSERT INTO settings (key, data) VALUES ('usage_limits', ?1)", [limits.to_string()]).unwrap();
+    store.conn().execute_batch("DELETE FROM settings WHERE key IN ('usage_history_v1','comms_index_version');").unwrap();
+    drop(store);
+    let store = Store::open(&db).unwrap();
+    let history = store.usage_history(&HistoryFilter::default()).unwrap();
+    let [session] = &history.observations[..] else { panic!("{history:?}") };
+    assert_eq!(session.money.spent_estimated_usd, None, "assinatura não vira gasto estimado");
+    assert!(session.money.api_equivalent_usd.is_some_and(|usd| usd > 0.0));
+    assert_eq!(session.money.subscription, Some(true));
+}
+
+#[test]
+fn historico_uso_conta_tentativas_sem_uso_medido() {
+    let store = Store::in_memory().unwrap();
+    let at = date("2025-02-03T12:00:00Z");
+    let mut measured = task(at, TaskStatus::Completed);
+    store.save_task_with_turn(&mut measured, 0, &[turn(at, Some(1.0))]).unwrap();
+    for _ in 0..2 {
+        store.save_task(&task(at, TaskStatus::Failed)).unwrap();
+    }
+    let rows = store.durable_usage(&HistoryFilter { source: HistorySource::Tasks, ..Default::default() }).unwrap();
+    assert_eq!(rows.iter().map(|r| r.tasks).sum::<u64>(), 3);
+    assert_eq!(rows.iter().map(|r| r.failed).sum::<u64>(), 2);
+    assert_eq!(rows.iter().map(|r| r.cost_usd).sum::<f64>(), 1.0);
+    let model = HistoryFilter { source: HistorySource::Tasks, model: Some("modelo".into()), ..Default::default() };
+    assert_eq!(store.durable_usage(&model).unwrap().iter().map(|r| r.tasks).sum::<u64>(), 1);
+}
+
+#[test]
+fn historico_uso_cancelar_na_fila_nao_toma_o_uso_da_sessao_retomada() {
+    let store = Store::in_memory().unwrap();
+    let pricing = store.history_session_pricing().unwrap();
+    let at = hour(Utc::now()) - Duration::days(2);
+    let file = super::super::SessionFile { path: "/ausente/transcript.jsonl".into(), size: 100, mtime: 0, offset: 100,
+        state: Default::default(), skipped: false, parent: None, root: None };
+    let samples = [crate::session_stats::UsageSample { end: 100, at, model: Some("modelo".into()), provider: None,
+        plan: None, tokens: Some(TokenUsage { input: 7, ..Default::default() }), reported_usd: Some(0.1) }];
+    let update = SessionUpdate { expected_offset: 0, after_legacy: None, reject_legacy: false, chunk_at: 0,
+        fingerprint: "prefixo".into(), samples: &samples };
+    store.save_indexed_session_chunk(AgentKind::ClaudeCode, "sessão", None, None, &file, false, &HashMap::new(), &[], Some((&pricing, update))).unwrap();
+    let mut queued = task(Utc::now(), TaskStatus::Cancelled);
+    queued.started_at = None;
+    queued.session_id = Some("sessão".into());
+    store.save_task(&queued).unwrap();
+    let history = store.usage_history(&HistoryFilter { source: HistorySource::Sessions, ..Default::default() }).unwrap();
+    assert_eq!(history.observations.len(), 1, "{history:?}");
+}
+
+#[test]
+fn historico_uso_reabrir_tira_a_entrega_e_novo_aceite_atualiza_a_data() {
+    let store = Store::in_memory().unwrap();
+    let (item, project) = (Uuid::new_v4(), Uuid::new_v4());
+    let at = date("2025-02-03T12:00:00Z");
+    let mut work = task(at, TaskStatus::Completed);
+    let mut late = turn(at + Duration::days(2), Some(5.0));
+    late.attribution.work_item_id = Some(item);
+    let mut early = turn(at, Some(1.0));
+    early.attribution.work_item_id = Some(item);
+    store.save_task_with_turn(&mut work, 0, &[early, late]).unwrap();
+    let accepted = |store: &Store| store.usage_history(&HistoryFilter::default()).unwrap().deliveries;
+    record_usage_acceptance(&store.conn(), item, project, at + Duration::hours(1)).unwrap();
+    assert_eq!(accepted(&store).accepted_spent_usd, Some(1.0));
+    clear_usage_acceptance(&store.conn(), item).unwrap();
+    assert_eq!(accepted(&store).accepted_work_items, 0);
+    record_usage_acceptance(&store.conn(), item, project, at + Duration::days(3)).unwrap();
+    let deliveries = accepted(&store);
+    assert_eq!((deliveries.accepted_work_items, deliveries.accepted_spent_usd), (1, Some(6.0)));
 }
 
 #[test]

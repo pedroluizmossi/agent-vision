@@ -177,7 +177,9 @@ O [histórico durável](../contribuir/decisoes/0015-historico-duravel-de-uso.md)
 `usage_observations`, desfechos em `usage_attempts` e entregas em `usage_accepted`. Não depende do
 índice, do arquivo da CLI ou da existência da tarefa. O daemon migra dados do índice antes de
 reconstruí-lo; apagar métricas explicitamente conserva o corte que impede reimportar as mesmas
-observações.
+observações. Quando o log de uma sessão é truncado ou reescrito, o que já foi gravado fica, e a leitura
+recomeça com um piso de horário: só entra uso posterior ao último já registrado da sessão. Um item
+reaberto sai de `usage_accepted` até o próximo aceite, que vale como a data da entrega.
 
 O [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) guarda os itens
 em `work_items`, a associação com a fila em `work_executions` e os aceites em `work_acceptances`.

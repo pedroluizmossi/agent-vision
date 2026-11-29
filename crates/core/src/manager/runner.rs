@@ -389,6 +389,13 @@ impl Runner {
             if let Some(usd) = reported_usd { usage.reported_usd = Some(usage.reported_usd.unwrap_or_default() + usd); }
             usage.turns += u32::from(models.insert(model));
         }
+        // Sem duração informada pela CLI, o turno medido pelo daemon (da partida da CLI ao fechamento)
+        // fica numa parcela só, para as parcelas do mesmo turno não somarem o mesmo tempo.
+        if measurements.iter().all(|m| m.active_seconds.is_none())
+            && let (Some(started), Some(last)) = (self.task.started_at, measurements.last_mut())
+        {
+            last.active_seconds = Some((finished - started).num_milliseconds().max(0) as f64 / 1000.0);
+        }
         self.save_usage(0, &measurements);
     }
 
@@ -626,7 +633,7 @@ impl Runner {
                 }
                 changed = true;
             }
-            EventKind::Result { text, cost_usd, tokens, model, .. } => {
+            EventKind::Result { text, cost_usd, tokens, model, duration_ms, .. } => {
                 if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
                     self.task.model_used = Some(model.clone());
                 }
@@ -644,7 +651,8 @@ impl Runner {
                         agent, model: model.as_deref().unwrap_or_default(), tokens: &tokens.unwrap_or_default(),
                         reported_usd: *cost_usd, subscription: self.mgr.subscription(agent, None), price: None,
                     });
-                    measurement = Some(crate::store::TurnUsage { at, first_at: self.task.started_at, last_at: at, active_seconds: None,
+                    let active_seconds = duration_ms.map(|ms| ms as f64 / 1000.0);
+                    measurement = Some(crate::store::TurnUsage { at, first_at: self.task.started_at, last_at: at, active_seconds,
                         model, provider: None, plan: None, tokens: *tokens, money, attribution, partial: true });
                 }
                 if let Some(t) = text {

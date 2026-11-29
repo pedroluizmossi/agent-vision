@@ -71,7 +71,8 @@ pub struct UsagePurge {
     pub confirm: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct UsagePurged {
     pub observations: usize,
     pub attempts: usize,
@@ -248,11 +249,19 @@ fn hour(at: DateTime<Utc>) -> DateTime<Utc> {
     DateTime::from_timestamp(at.timestamp().div_euclid(3600) * 3600, 0).unwrap_or(at)
 }
 
+/// Um novo aceite substitui a data do anterior: o custo da entrega vai até o último aceite.
 pub(crate) fn record_usage_acceptance(conn: &Connection, item: Uuid, project: Uuid, at: DateTime<Utc>) -> anyhow::Result<()> {
     if !purged_by(conn, HistorySource::Tasks, Some(project), Some(at), None)? {
-        conn.execute("INSERT OR IGNORE INTO usage_accepted (item, project, at) VALUES (?1, ?2, ?3)",
+        conn.execute("INSERT INTO usage_accepted (item, project, at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(item) DO UPDATE SET project = excluded.project, at = excluded.at",
             params![item.to_string(), project.to_string(), at.timestamp_micros()])?;
     }
+    Ok(())
+}
+
+/// Item reaberto deixa de contar como entrega aceita até um novo aceite.
+pub(crate) fn clear_usage_acceptance(conn: &Connection, item: Uuid) -> anyhow::Result<()> {
+    conn.execute("DELETE FROM usage_accepted WHERE item = ?1", [item.to_string()])?;
     Ok(())
 }
 
@@ -300,14 +309,18 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              PRIMARY KEY (agent, id, at)
          );"
     )?;
+    if !conn.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('usage_session_cursors') WHERE name = 'floor')", [], |r| r.get::<_, bool>(0))? {
+        conn.execute("ALTER TABLE usage_session_cursors ADD COLUMN floor INTEGER", [])?;
+    }
     if conn.query_row("SELECT EXISTS (SELECT 1 FROM settings WHERE key = 'usage_history_v1')", [], |r| r.get::<_, bool>(0))? {
-        return Ok(());
+        return date_legacy_tasks(conn);
     }
     // A cópia e a marca são atômicas; depois dela, qualquer migração pode descartar o índice.
     let tx = conn.unchecked_transaction()?;
     migrate_tasks(&tx)?;
     migrate_sessions(&tx)?;
     tx.execute("INSERT INTO settings (key, data) VALUES ('usage_history_v1', 'true')", [])?;
+    tx.execute("INSERT OR IGNORE INTO settings (key, data) VALUES ('usage_history_legacy_at', 'true')", [])?;
     tx.commit()?;
     Ok(())
 }
@@ -384,8 +397,9 @@ pub(super) fn claim_session(conn: &Connection, task: &Task, new_session: bool) -
     let until = hour(if task.status == TaskStatus::Running && task.finished_at.is_none() { Utc::now() } else { end }).timestamp_micros();
     // Sessão retomada pode conter uso independente antes ou depois da execução. Só os baldes
     // intersectados são ambíguos; dão precedência ao runner sem atribuir o restante à tarefa.
+    // Tarefa que nunca começou (cancelada na fila) não consumiu nada da sessão que retomaria.
     let since = if new_session { i64::MIN } else if let Some(at) = task.started_at { hour(at).timestamp_micros().min(until) }
-        else if task.finished_at.is_some() { i64::MIN } else { return Ok(()) };
+        else { return Ok(()) };
     let agent = task.spec.agent.as_str();
     conn.execute("INSERT INTO usage_claimed_hours VALUES (?1, ?2, ?3, ?4)
         ON CONFLICT(agent,id,since) DO UPDATE SET until = max(until, excluded.until)", params![agent, id, since, until])?;
@@ -476,6 +490,39 @@ pub(super) fn task_saved(conn: &Connection, task: &Task) -> anyhow::Result<()> {
     claim_session(conn, task, false)
 }
 
+/// O total legado fica no período original da tarefa: o fim, ou o início quando ela não terminou.
+/// A duração é o tempo de parede que a tela de uso mostrava antes do histórico.
+fn legacy_period(row: &mut UsageObservation) {
+    row.at = row.last_at.or(row.first_at);
+    if row.active_seconds.is_none() && let (Some(first), Some(last)) = (row.first_at, row.last_at) {
+        row.active_seconds = Some(((last - first).num_milliseconds().max(0) as f64) / 1000.0);
+    }
+}
+
+/// Bancos migrados antes de [`legacy_period`] guardaram o total legado sem data, fora da série.
+fn date_legacy_tasks(conn: &Connection) -> anyhow::Result<()> {
+    if conn.query_row("SELECT EXISTS (SELECT 1 FROM settings WHERE key = 'usage_history_legacy_at')", [], |r| r.get::<_, bool>(0))? {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    let rows = {
+        let mut stmt = tx.prepare("SELECT agent, subject, data FROM usage_observations WHERE source = 'tasks' AND part = 'legacy' AND at IS NULL")?;
+        stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (agent, subject, data) in rows {
+        let mut row: UsageObservation = serde_json::from_str(&data)?;
+        legacy_period(&mut row);
+        if row.at.is_none() || purged_by(&tx, HistorySource::Tasks, row.project.id, row.at, None)? { continue }
+        tx.execute("UPDATE usage_observations SET at = ?1, data = ?2
+             WHERE source = 'tasks' AND agent = ?3 AND subject = ?4 AND unit = 0 AND part = 'legacy'",
+            params![timestamp(row.at), serde_json::to_string(&row)?, agent, subject])?;
+    }
+    tx.execute("INSERT INTO settings (key, data) VALUES ('usage_history_legacy_at', 'true')", [])?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn migrate_tasks(conn: &Connection) -> anyhow::Result<()> {
     // Registros mais antigos primeiro: os identificadores das cadeias independem da retenção futura.
     let mut stmt = conn.prepare("SELECT data FROM tasks ORDER BY created_at, id")?;
@@ -491,6 +538,7 @@ fn migrate_tasks(conn: &Connection) -> anyhow::Result<()> {
         row.partial = true;
         row.first_at = task.started_at;
         row.last_at = task.finished_at;
+        legacy_period(&mut row);
         row.tokens = task.tokens;
         row.money = UsageMoney {
             spent_reported_usd: task.cost_usd.filter(|_| !task.cost_estimated),
@@ -511,9 +559,15 @@ pub(crate) struct SessionPricing {
 }
 
 impl SessionPricing {
+    /// A assinatura do Claude Code vem dos limites gravados, como no `Manager` ao subir: a migração
+    /// roda antes dele e não pode classificar o uso de quem assina como gasto.
     pub(crate) fn from_store(conn: &Connection) -> anyhow::Result<Self> {
-        let custom: Option<String> = conn.query_row("SELECT data FROM settings WHERE key = 'model_prices'", [], |r| r.get(0)).optional()?;
-        Ok(Self { custom: custom.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default(), catalog: Vec::new(), claude_subscription: false })
+        let setting = |key: &str| conn.query_row("SELECT data FROM settings WHERE key = ?1", [key], |r| r.get::<_, String>(0)).optional();
+        let custom = setting("model_prices")?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let claude_subscription = setting("usage_limits")?
+            .and_then(|v| serde_json::from_str::<Vec<crate::model::AgentLimits>>(&v).ok())
+            .is_some_and(|limits| limits.iter().any(|l| l.agent == AgentKind::ClaudeCode));
+        Ok(Self { custom, catalog: Vec::new(), claude_subscription })
     }
 
     fn price(&self, agent: AgentKind, model: &str) -> Option<ModelPrice> {
@@ -549,17 +603,20 @@ pub(crate) struct SessionCursor {
     pub offset: u64,
     pub fingerprint: Option<String>,
     pub last_at: Option<DateTime<Utc>>,
+    /// Depois de um log truncado ou reescrito, só entra uso posterior a este horário.
+    pub floor: Option<DateTime<Utc>>,
     pub project: UsageProject,
 }
 
 fn session_cursor(conn: &Connection, agent: AgentKind, id: &str) -> anyhow::Result<Option<SessionCursor>> {
-    let row = conn.query_row("SELECT offset, fingerprint, last_at, project FROM usage_session_cursors WHERE agent = ?1 AND id = ?2",
-        params![agent.as_str(), id], |r| Ok((nonnegative(r, 0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?))).optional()?;
-    row.map(|(offset, fingerprint, last_at, project)| Ok(SessionCursor { offset, fingerprint, last_at: datetime(last_at), project: serde_json::from_str(&project)? })).transpose()
+    let row = conn.query_row("SELECT offset, fingerprint, last_at, project, floor FROM usage_session_cursors WHERE agent = ?1 AND id = ?2",
+        params![agent.as_str(), id], |r| Ok((nonnegative(r, 0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?, r.get(4)?))).optional()?;
+    row.map(|(offset, fingerprint, last_at, project, floor)| Ok(SessionCursor { offset, fingerprint, last_at: datetime(last_at),
+        floor: datetime(floor), project: serde_json::from_str(&project)? })).transpose()
 }
 
 fn save_cursor(conn: &Connection, agent: AgentKind, id: &str, cursor: &SessionCursor) -> anyhow::Result<()> {
-    conn.execute("INSERT INTO usage_session_cursors VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+    conn.execute("INSERT INTO usage_session_cursors (agent, id, offset, fingerprint, last_at, project) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(agent,id) DO UPDATE SET offset = excluded.offset, fingerprint = excluded.fingerprint, last_at = excluded.last_at",
         params![agent.as_str(), id, i64::try_from(cursor.offset)?, cursor.fingerprint, timestamp(cursor.last_at), serde_json::to_string(&cursor.project)?])?;
     Ok(())
@@ -584,7 +641,7 @@ fn migrate_sessions(conn: &Connection) -> anyhow::Result<()> {
         if current.as_ref().is_none_or(|(a, uid, _)| *a != agent || *uid != id) {
             if let Some((a, uid, cursor)) = current.take() { save_cursor(conn, a, &uid, &cursor)?; }
             let cwd: Option<String> = r.get(2)?;
-            current = Some((agent, id.clone(), SessionCursor { offset: nonnegative(r, 3)?, fingerprint: None, last_at: None,
+            current = Some((agent, id.clone(), SessionCursor { offset: nonnegative(r, 3)?, fingerprint: None, last_at: None, floor: None,
                 project: project_at(conn, cwd.as_deref(), true)? }));
         }
         let Some(hour_text) = r.get::<_, Option<String>>(7)? else { continue };
@@ -636,6 +693,16 @@ impl Store {
     pub(crate) fn history_session_pricing(&self) -> anyhow::Result<SessionPricing> {
         SessionPricing::from_store(&self.read())
     }
+
+    /// Log truncado ou reescrito: o trecho já gravado fica, e a leitura recomeça do início do
+    /// arquivo aceitando só o uso posterior ao último horário conhecido (sem ele, o de agora).
+    /// O piso fica no cursor: restaurar o log depois não soma de novo o que já estava gravado.
+    pub(crate) fn rebase_history_session_cursor(&self, agent: AgentKind, id: &str) -> anyhow::Result<()> {
+        self.conn().execute("UPDATE usage_session_cursors SET offset = 0, fingerprint = NULL,
+             floor = max(coalesce(floor, 0), coalesce(last_at, ?3)) WHERE agent = ?1 AND id = ?2",
+            params![agent.as_str(), id, Utc::now().timestamp_micros()])?;
+        Ok(())
+    }
 }
 
 pub(super) fn record_session_chunk(
@@ -644,13 +711,14 @@ pub(super) fn record_session_chunk(
 ) -> anyhow::Result<()> {
     let mut cursor = match session_cursor(conn, agent, id)? {
         Some(cursor) => cursor,
-        None => SessionCursor { offset: 0, fingerprint: None, last_at: None, project: project_at(conn, cwd, false)? },
+        None => SessionCursor { offset: 0, fingerprint: None, last_at: None, floor: None, project: project_at(conn, cwd, false)? },
     };
     if cursor.offset != update.expected_offset || file.offset < cursor.offset { return Ok(()) }
     let mut parts = HashMap::<(i64, String), UsageObservation>::new();
     for sample in update.samples {
         if update.chunk_at + sample.end <= cursor.offset
             || update.reject_legacy || update.after_legacy.is_some_and(|old| sample.at <= old)
+            || cursor.floor.is_some_and(|floor| sample.at <= floor)
         { continue }
         let at = hour(sample.at);
         cursor.last_at = cursor.last_at.max(Some(sample.at));

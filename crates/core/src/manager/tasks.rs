@@ -515,6 +515,10 @@ impl Manager {
         turn.resume = resume.clone();
         // Confere os anexos antes de criar a worktree; eles só mudam de pasta com a tarefa pronta.
         self.check_pending_attachments(&options.attachments)?;
+        // Item que recusaria a execução não chega a ganhar worktree nem anexos.
+        if let Some((project, work)) = &work {
+            self.check_work_execution(*project, work.id, work.revision, retry_of)?;
+        }
 
         let id = Uuid::new_v4();
         let worktree = if spec.isolated {
@@ -568,8 +572,16 @@ impl Manager {
             queue: Vec::new(),
         };
         turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;
-        if let Some((project, work)) = &work {
-            self.bind_work_execution(*project, work.id, work.revision, &task)?;
+        if let Some((project, work)) = &work
+            && let Err(e) = self.bind_work_execution(*project, work.id, work.revision, &task)
+        {
+            // O item mudou entre a conferência e o vínculo: a worktree criada para a tarefa não fica órfã.
+            if let Some(wt) = &task.worktree
+                && let Err(err) = git::remove_worktree(wt)
+            {
+                tracing::warn!(task = %task.id, "falha ao remover a worktree da execução recusada: {err:#}");
+            }
+            return Err(e);
         }
         Ok(self.start(task, program, turn, 0)?)
     }

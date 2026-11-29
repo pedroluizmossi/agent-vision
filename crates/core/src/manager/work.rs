@@ -59,6 +59,25 @@ fn ready(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
     Ok(true)
 }
 
+fn bindable(conn: &Connection, project: Uuid, id: Uuid, revision: i64, retry_of: Option<Uuid>) -> Result<WorkItem> {
+    let item = get(conn, project, id)?;
+    if item.revision != revision {
+        return Err(conflict("o item mudou enquanto a execução era preparada"));
+    }
+    if item.kind != WorkKind::Task || matches!(item.status, WorkStatus::Accepted | WorkStatus::InReview) {
+        return Err(conflict("este item não pode receber uma execução agora"));
+    }
+    if let Some(previous) = item.execution_id {
+        if retry_of.is_some_and(|id| id != previous) {
+            return Err(conflict("outra tentativa é responsável por este item"));
+        }
+        let active: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN ('queued','running'))",
+            [previous.to_string()], |row| row.get(0)).map_err(anyhow::Error::from)?;
+        if active { return Err(conflict("o item já tem uma execução ativa")); }
+    }
+    Ok(item)
+}
+
 fn accept(conn: &Connection, item: &mut WorkItem) -> anyhow::Result<()> {
     item.status = WorkStatus::Accepted;
     item.accepted_at = Some(Utc::now());
@@ -79,7 +98,7 @@ impl Manager {
 
     pub fn work_item(&self, project: Uuid, id: Uuid) -> Result<WorkItem> {
         self.check_work_project(project)?;
-        self.inner.store.read_work(|conn| Ok(db::get(conn, id)?))?
+        self.inner.store.read_work(|conn| db::get(conn, id))?
             .filter(|item| item.project_id == project).ok_or(ManagerError::NotFound(id))
     }
 
@@ -131,6 +150,7 @@ impl Manager {
                     item.status = WorkStatus::Open;
                     item.accepted_at = None;
                     item.revision += 1;
+                    db::clear_acceptance(conn, &item)?;
                 }
                 WorkAction::RequestChanges if item.status == WorkStatus::InReview => {
                     item.status = WorkStatus::InProgress;
@@ -147,24 +167,16 @@ impl Manager {
         Ok(self.inner.store.read_work(|conn| db::execution_item_id(conn, id))?)
     }
 
+    /// Confere, antes de criar worktree ou mover anexos, se o item aceitaria a execução agora.
+    /// O vínculo confere de novo, dentro da transação.
+    pub(super) fn check_work_execution(&self, project: Uuid, id: Uuid, revision: i64, retry_of: Option<Uuid>) -> Result<()> {
+        self.inner.store.read_work(|conn| Ok(bindable(conn, project, id, revision, retry_of)))?.map(drop)
+    }
+
     pub(super) fn bind_work_execution(&self, project: Uuid, id: Uuid, revision: i64, task: &Task) -> Result<()> {
         let _claim = self.inner.claims.lock(id);
         self.inner.store.write_work(|conn| {
-            let mut item = get(conn, project, id)?;
-            if item.revision != revision {
-                return Err(conflict("o item mudou enquanto a execução era preparada"));
-            }
-            if item.kind != WorkKind::Task || matches!(item.status, WorkStatus::Accepted | WorkStatus::InReview) {
-                return Err(conflict("este item não pode receber uma execução agora"));
-            }
-            if let Some(previous) = item.execution_id {
-                if task.retry_of.is_some_and(|id| id != previous) {
-                    return Err(conflict("outra tentativa é responsável por este item"));
-                }
-                let active: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN ('queued','running'))",
-                    [previous.to_string()], |row| row.get(0)).map_err(anyhow::Error::from)?;
-                if active { return Err(conflict("o item já tem uma execução ativa")); }
-            }
+            let mut item = bindable(conn, project, id, revision, task.retry_of)?;
             item.execution_id = Some(task.id);
             item.status = WorkStatus::InProgress;
             item.note = None;
@@ -205,7 +217,12 @@ impl Manager {
                 && !matches!(item.status, WorkStatus::Accepted | WorkStatus::InReview);
             return Ok(Some((item.project_id, assigned)));
         }
-        Ok(self.project_for(&task.spec.cwd)?.map(|project| (project.id, false)))
+        // Sem item associado, só a consulta ao backlog; projeto sem itens não liga o MCP do daemon
+        // (no Claude Code só leitura, isso trocaria o modo `plan` e esconderia os servidores do usuário).
+        let Some(project) = self.project_for(&task.spec.cwd)? else { return Ok(None) };
+        let planned = self.inner.store.read_work(|conn| Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM work_items WHERE project_id = ?1)", [project.id.to_string()], |r| r.get::<_, bool>(0))?))?;
+        Ok(planned.then_some((project.id, false)))
     }
 
     pub fn report_work(&self, execution: Uuid, token: &str, note: Option<(String, bool)>, evidence: Option<Vec<String>>) -> Result<WorkItem> {
@@ -223,8 +240,10 @@ impl Manager {
                 if note.trim().is_empty() || note.len() > 4096 { return Err(invalid("informe uma nota de até 4096 bytes")); }
                 item.note = Some(note);
                 item.status = if waiting { WorkStatus::Waiting } else { WorkStatus::InProgress };
+                let previous = item.revision;
                 item.revision += 1;
                 db::save(conn, &item)?;
+                db::carry_declaration(conn, &task, previous, (!waiting).then_some(item.revision))?;
             }
             if let Some(evidence) = evidence {
                 if evidence.is_empty() || evidence.len() < item.fields.criteria.len() || evidence.len() > 20
@@ -368,6 +387,7 @@ impl Manager {
                 }
                 accept(conn, &mut item)?;
             } else {
+                if item.status == WorkStatus::Accepted { db::clear_acceptance(conn, &item)?; }
                 item.status = status;
                 item.accepted_at = None;
                 item.revision += 1;

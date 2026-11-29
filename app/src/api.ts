@@ -16,6 +16,7 @@ import type {
   TaskPartial,
   BusMessage as CoreBusMessage,
   UsageHistory,
+  UsagePurged,
   PlannedWorkFields as CorePlannedWorkFields,
   PlannedWorkItem,
   PlannedWorkKind,
@@ -1131,7 +1132,7 @@ export const api = {
   usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>
     request<UsageHistorySummary>(`/stats/usage/history?${new URLSearchParams({ source, from, to, limit: "1" })}`),
   purgeUsageHistory: (scope: UsageHistoryScope) =>
-    request<{ observations: number; attempts: number }>("/stats/usage/purge", {
+    request<UsagePurged>("/stats/usage/purge", {
       method: "POST", body: JSON.stringify({ ...scope, confirm: true }),
     }),
   search: (q: string, limit = 50, signal?: AbortSignal) =>

@@ -66,6 +66,11 @@ pub(crate) fn record_acceptance(conn: &Connection, item: &WorkItem) -> anyhow::R
     Ok(())
 }
 
+/// Reabrir tira o item das entregas aceitas do histórico de uso; o registro do aceite fica.
+pub(crate) fn clear_acceptance(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
+    super::clear_usage_acceptance(conn, item.id)
+}
+
 pub(crate) fn execution_item_id(conn: &Connection, id: Uuid) -> anyhow::Result<Option<Uuid>> {
     let id = conn.query_row("SELECT item_id FROM work_executions WHERE execution_id = ?1", [id.to_string()], |r| r.get::<_, String>(0)).optional()?;
     Ok(id.map(|id| Uuid::parse_str(&id)).transpose()?)
@@ -83,6 +88,17 @@ pub(crate) fn declare(conn: &Connection, item: &WorkItem, task: &Task, evidence:
          ON CONFLICT(execution_id) DO UPDATE SET turn=excluded.turn, revision=excluded.revision, evidence=excluded.evidence",
         params![task.id.to_string(), task.turns, item.revision, serde_json::to_string(evidence)?],
     )?;
+    Ok(())
+}
+
+/// A nota da própria execução muda a revisão do item, mas não invalida a entrega que ela já
+/// declarou; `None` (a execução passou a esperar) descarta a declaração.
+pub(crate) fn carry_declaration(conn: &Connection, task: &Task, from: i64, to: Option<i64>) -> anyhow::Result<()> {
+    match to {
+        Some(to) => conn.execute("UPDATE work_declarations SET revision = ?3 WHERE execution_id = ?1 AND revision = ?2",
+            params![task.id.to_string(), from, to])?,
+        None => conn.execute("DELETE FROM work_declarations WHERE execution_id = ?1", [task.id.to_string()])?,
+    };
     Ok(())
 }
 
