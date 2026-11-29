@@ -8,13 +8,21 @@
 //!   hoje vale no mínimo o que já foi gasto (`max(realizado, previsto)`).
 //! - **Ausência não é zero antes do começo.** A série começa no primeiro dia com uso dentro da janela;
 //!   depois dele, dia sem linha conta como zero.
-//! - **Método pelo tamanho do histórico.** Menos de [`MIN_HISTORY_DAYS`]: sem projeção. Até
-//!   [`HW_MIN_HISTORY_DAYS`]: média do mesmo dia da semana nas últimas semanas. Daí em diante,
-//!   Holt-Winters aditivo amortecido sobre `ln(1 + valor)`, **só se errar menos** que a média por dia da
-//!   semana nos últimos [`BACKTEST_DAYS`] dias (erro de um passo); senão fica a média.
-//! - **Quantis por simulação.** [`PATHS`] caminhos sorteiam resíduos do próprio ajuste e os realimentam no
-//!   modelo; os quantis do total saem da soma de cada caminho (somar o p90 de cada dia exageraria). A
-//!   semente é fixa: a mesma série dá sempre a mesma resposta.
+//! - **Método pelo tamanho do histórico.** Menos de [`MIN_HISTORY_DAYS`]: sem projeção. Abaixo de
+//!   [`HW_MIN_HISTORY_DAYS`]: média do mesmo dia da semana nas últimas semanas. Daí em diante, o
+//!   Holt-Winters aditivo amortecido sobre `ln(1 + valor)` substitui a média **só se errar ao menos
+//!   [`HW_MARGIN`] menos** que ela; diferença menor é ruído, e fica o método simples.
+//! - **Avaliação fora da amostra, no horizonte da projeção** ([`evaluate`]). A partir de cada dia de origem
+//!   nos últimos [`BACKTEST_DAYS`] dias, os dois métodos usam só o passado (o Holt-Winters escolhe os
+//!   parâmetros de novo em cada origem) e preveem os `min(horizonte, EVAL_HORIZON)` dias seguintes; o erro é
+//!   o da **soma** desses dias, que é o que a tela mostra, dividido pelo número de dias. Medir o Holt-Winters
+//!   um passo à frente, com parâmetros escolhidos nos mesmos dias, o favorecia contra a média, que na
+//!   prática prevê uma semana à frente.
+//! - **Quantis por simulação.** [`PATHS`] caminhos sorteiam resíduos e os realimentam no modelo; os quantis
+//!   do total saem da soma de cada caminho (somar o p90 de cada dia exageraria). Os resíduos do Holt-Winters
+//!   são os erros de um passo fora da amostra da avaliação (os do ajuste final, escolhido sobre os mesmos
+//!   dias, estreitariam a faixa); os da média já são fora da amostra. A semente é fixa: a mesma série dá
+//!   sempre a mesma resposta.
 
 use std::collections::BTreeMap;
 
@@ -27,9 +35,17 @@ use crate::store::HistorySource;
 
 /// Dias completos mínimos para haver projeção.
 pub const MIN_HISTORY_DAYS: usize = 7;
-/// Dias completos mínimos para tentar o Holt-Winters.
-pub const HW_MIN_HISTORY_DAYS: usize = 21;
-/// Janela da comparação entre os métodos.
+/// Dias de treino mínimos do Holt-Winters em cada origem da avaliação.
+pub const HW_MIN_TRAIN_DAYS: usize = 21;
+/// Horizonte máximo da avaliação, em dias.
+pub const EVAL_HORIZON: usize = 7;
+/// Janelas completas mínimas para a avaliação do Holt-Winters valer.
+pub const MIN_EVAL_WINDOWS: usize = 7;
+/// Dias completos mínimos para tentar o Holt-Winters: treino mais as janelas de avaliação.
+pub const HW_MIN_HISTORY_DAYS: usize = HW_MIN_TRAIN_DAYS + MIN_EVAL_WINDOWS + EVAL_HORIZON - 1;
+/// Quanto o Holt-Winters precisa errar a menos que a média (fração do erro dela) para ser usado.
+pub const HW_MARGIN: f64 = 0.1;
+/// Janela das origens da avaliação.
 pub const BACKTEST_DAYS: usize = 28;
 /// Janela de histórico padrão e máxima (dias antes de hoje).
 pub const DEFAULT_HISTORY_DAYS: u32 = 90;
@@ -263,14 +279,12 @@ pub fn project(history: &[f64], today: f64, horizon: usize, budget_left: Option<
     }
     let history: Vec<f64> = history.iter().map(|v| if v.is_finite() { v.max(0.0) } else { 0.0 }).collect();
     let n = history.len();
-    let baseline_mae = backtest(&history, |t| seasonal_mean(&history, t));
-    let hw = (n >= HW_MIN_HISTORY_DAYS).then(|| HoltWinters::best(&history));
-    let model_mae = hw.as_ref().and_then(|hw| backtest(&history, |t| hw.preds[t].exp_m1().max(0.0)));
-    let use_hw = matches!((model_mae, baseline_mae), (Some(m), Some(b)) if m < b);
+    let Evaluation { model_mae, baseline_mae, model_residuals } = evaluate(&history, horizon);
+    let use_hw = matches!((model_mae, baseline_mae), (Some(m), Some(b)) if m < b * (1.0 - HW_MARGIN));
     let mut rng = XorShift(SEED);
     let paths: Vec<Vec<f64>> = if use_hw {
-        let hw = hw.as_ref().expect("avaliado acima");
-        (0..PATHS).map(|_| hw.simulate(n, horizon, &mut rng)).collect()
+        let hw = HoltWinters::best(&history);
+        (0..PATHS).map(|_| hw.simulate(n, horizon, &model_residuals, &mut rng)).collect()
     } else {
         let residuals: Vec<f64> = (SEASON..n).map(|t| history[t] - seasonal_mean(&history, t)).collect();
         (0..PATHS).map(|_| {
@@ -315,11 +329,60 @@ fn seasonal_mean(values: &[f64], t: usize) -> f64 {
     if recent.is_empty() { 0.0 } else { recent.iter().sum::<f64>() / recent.len() as f64 }
 }
 
-/// Erro absoluto médio de um passo nos últimos [`BACKTEST_DAYS`] dias.
-fn backtest(values: &[f64], predict: impl Fn(usize) -> f64) -> Option<f64> {
-    let from = SEASON.max(values.len().saturating_sub(BACKTEST_DAYS));
-    let errors: Vec<f64> = (from..values.len()).map(|t| (predict(t) - values[t]).abs()).collect();
-    (!errors.is_empty()).then(|| errors.iter().sum::<f64>() / errors.len() as f64)
+/// Previsão pontual dos `h` dias depois de `values` pela média por dia da semana, realimentando as
+/// próprias previsões quando o dado ainda não existiria.
+fn weekly_forecast(values: &[f64], h: usize) -> Vec<f64> {
+    let mut extended = values.to_vec();
+    for _ in 0..h {
+        let t = extended.len();
+        extended.push(seasonal_mean(&extended, t));
+    }
+    extended.split_off(values.len())
+}
+
+/// Resultado de [`evaluate`]: erro médio por dia da soma das janelas e os resíduos de um passo do
+/// Holt-Winters fora da amostra (em `ln(1 + valor)`), para a simulação.
+#[derive(Debug, Default)]
+struct Evaluation {
+    model_mae: Option<f64>,
+    baseline_mae: Option<f64>,
+    model_residuals: Vec<f64>,
+}
+
+/// Avaliação por origem móvel: em cada origem `o` dos últimos [`BACKTEST_DAYS`] dias, cada método vê só
+/// `values[..o]` e prevê os `h` dias seguintes; o erro é `|soma prevista − soma real| / h`. Com o
+/// Holt-Winters avaliável, os dois métodos são medidos nas mesmas janelas; sem ele, a média é medida em
+/// todas as origens com uma semana antes.
+fn evaluate(values: &[f64], horizon: usize) -> Evaluation {
+    let n = values.len();
+    let h = horizon.clamp(1, EVAL_HORIZON);
+    let error = |predicted: &[f64], o: usize| (predicted.iter().sum::<f64>() - values[o..o + h].iter().sum::<f64>()).abs() / h as f64;
+    let mean = |errors: &[f64]| (!errors.is_empty()).then(|| errors.iter().sum::<f64>() / errors.len() as f64);
+    let first = n.saturating_sub(BACKTEST_DAYS);
+    let last = n.checked_sub(h);
+    let baseline_at = |o: usize| error(&weekly_forecast(&values[..o], h), o);
+    let baseline_only = || Evaluation {
+        baseline_mae: last.and_then(|last| mean(&(first.max(SEASON)..=last).map(baseline_at).collect::<Vec<_>>())),
+        ..Default::default()
+    };
+    if n < HW_MIN_HISTORY_DAYS {
+        return baseline_only();
+    }
+    let (mut model, mut baseline, mut residuals) = (Vec::new(), Vec::new(), Vec::new());
+    for o in first.max(HW_MIN_TRAIN_DAYS)..n {
+        let fit = HoltWinters::best(&values[..o]);
+        let predicted = fit.forecast_log(o, h.min(n - o));
+        residuals.push(values[o].ln_1p() - predicted[0]);
+        if o + h <= n {
+            let predicted: Vec<f64> = predicted.iter().map(|v| v.exp_m1().max(0.0)).collect();
+            model.push(error(&predicted, o));
+            baseline.push(baseline_at(o));
+        }
+    }
+    if model.len() < MIN_EVAL_WINDOWS {
+        return baseline_only();
+    }
+    Evaluation { model_mae: mean(&model), baseline_mae: mean(&baseline), model_residuals: residuals }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -352,19 +415,17 @@ impl State {
 }
 
 /// Holt-Winters aditivo amortecido em `ln(1 + y)`, com os parâmetros escolhidos numa grade pequena.
-struct HoltWinters { params: Params, state: State, residuals: Vec<f64>, preds: Vec<f64> }
+struct HoltWinters { params: Params, state: State, residuals: Vec<f64> }
 
 impl HoltWinters {
     fn fit(y: &[f64], params: Params) -> Self {
         let mut state = State::init(y);
         let mut residuals = Vec::with_capacity(y.len());
-        let mut preds = vec![0.0; y.len()];
         for (t, &v) in y.iter().enumerate().skip(SEASON) {
-            preds[t] = state.predict(t);
-            residuals.push(v - preds[t]);
+            residuals.push(v - state.predict(t));
             state.update(t, v, params);
         }
-        Self { params, state, residuals, preds }
+        Self { params, state, residuals }
     }
 
     fn best(raw: &[f64]) -> Self {
@@ -382,12 +443,23 @@ impl HoltWinters {
         best.expect("grade não vazia").1
     }
 
-    /// Um caminho: previsão + resíduo sorteado, realimentado no modelo; volta fora do log, ≥ 0.
-    fn simulate(&self, n: usize, horizon: usize, rng: &mut XorShift) -> Vec<f64> {
+    /// Previsão pontual dos `h` dias depois do ajuste, em `ln(1 + valor)`: realimentar a própria previsão
+    /// mantém nível, tendência amortecida e sazonalidade, como a fórmula de `h` passos.
+    fn forecast_log(&self, n: usize, h: usize) -> Vec<f64> {
+        let mut state = self.state.clone();
+        (0..h).map(|k| {
+            let predicted = state.predict(n + k);
+            state.update(n + k, predicted, self.params);
+            predicted
+        }).collect()
+    }
+
+    /// Um caminho: previsão + resíduo sorteado de `residuals`, realimentado no modelo; volta fora do log, ≥ 0.
+    fn simulate(&self, n: usize, horizon: usize, residuals: &[f64], rng: &mut XorShift) -> Vec<f64> {
         let mut state = self.state.clone();
         (0..horizon).map(|h| {
             let t = n + h;
-            let noise = self.residuals.get(rng.below(self.residuals.len())).copied().unwrap_or(0.0);
+            let noise = residuals.get(rng.below(residuals.len())).copied().unwrap_or(0.0);
             let v = state.predict(t) + noise;
             state.update(t, v, self.params);
             v.exp_m1().max(0.0)
@@ -459,6 +531,63 @@ mod testes {
         let p = project(&weekly(2, 10.0), 0.0, 7, None).unwrap();
         assert_eq!(p.method, ForecastMethod::WeeklyMean);
         assert!(p.model_mae.is_none());
+    }
+
+    /// Ruído determinístico em [0, 1).
+    fn ruido(t: usize) -> f64 {
+        ((t as f64 * 12.9898).sin() * 43_758.545_3).fract().abs()
+    }
+
+    #[test]
+    fn ciclo_semanal_puro_fica_com_a_media() {
+        let p = project(&weekly(10, 10.0), 0.0, 30, None).unwrap();
+        assert_eq!(p.method, ForecastMethod::WeeklyMean);
+        assert_eq!(p.baseline_mae, Some(0.0));
+        assert!(p.model_mae.is_some(), "com 70 dias o Holt-Winters é avaliado");
+    }
+
+    #[test]
+    fn tendencia_sustentada_fica_com_o_holt_winters() {
+        let serie: Vec<f64> = (0..70).map(|t| (5.0 + 0.5 * t as f64) * if t % 7 < 5 { 1.0 } else { 0.3 }).collect();
+        let p = project(&serie, 0.0, 30, None).unwrap();
+        assert_eq!(p.method, ForecastMethod::HoltWinters, "{:?} {:?}", p.model_mae, p.baseline_mae);
+        assert!(p.model_mae.unwrap() < p.baseline_mae.unwrap() * (1.0 - HW_MARGIN));
+    }
+
+    #[test]
+    fn semana_de_pico_que_volta_ao_normal_fica_com_a_media() {
+        // Uma semana com 4× o uso e depois volta ao normal. Ajustado nesses mesmos dias e medido um passo à
+        // frente, o Holt-Winters errava menos que a média (5,05 contra 8,96 por dia) e era escolhido; fora da
+        // amostra e na soma da semana, ele carrega o pico para frente e erra mais.
+        let serie: Vec<f64> = (0..70)
+            .map(|t| (if (50..57).contains(&t) { 40.0 } else { 10.0 }) * if t % 7 < 5 { 1.0 } else { 0.3 } * (0.8 + 0.4 * ruido(t)))
+            .collect();
+        let p = project(&serie, 0.0, 30, None).unwrap();
+        assert_eq!(p.method, ForecastMethod::WeeklyMean, "{:?} {:?}", p.model_mae, p.baseline_mae);
+        assert!(p.model_mae.unwrap() > p.baseline_mae.unwrap());
+    }
+
+    #[test]
+    fn holt_winters_precisa_de_treino_e_janelas_de_avaliacao() {
+        let curta: Vec<f64> = (0..HW_MIN_HISTORY_DAYS - 1).map(|t| 5.0 + t as f64).collect();
+        let p = project(&curta, 0.0, 30, None).unwrap();
+        assert_eq!(p.method, ForecastMethod::WeeklyMean);
+        assert!(p.model_mae.is_none() && p.baseline_mae.is_some());
+        let longa: Vec<f64> = (0..HW_MIN_HISTORY_DAYS).map(|t| 5.0 + t as f64).collect();
+        assert!(project(&longa, 0.0, 30, None).unwrap().model_mae.is_some());
+    }
+
+    #[test]
+    fn avaliacao_mede_o_holt_winters_no_horizonte_da_projecao() {
+        // Passeio aleatório: um passo à frente o Holt-Winters acerta perto do último valor; na soma de uma
+        // semana o erro por dia cresce. A média semanal já prevê a partir de uma semana atrás, então o erro
+        // dela não muda até 7 dias: medir o Holt-Winters em um passo o comparava num cenário mais fácil.
+        let mut nivel = 20.0;
+        let serie: Vec<f64> = (0..60).map(|t| { nivel = (nivel + 6.0 * (ruido(t) - 0.5)).max(1.0); nivel }).collect();
+        let um = evaluate(&serie, 1);
+        let semana = evaluate(&serie, 7);
+        assert!(semana.model_mae.unwrap() > um.model_mae.unwrap(), "{um:?} {semana:?}");
+        assert_eq!(semana.model_residuals.len(), um.model_residuals.len(), "os resíduos são sempre de um passo");
     }
 
     #[test]
