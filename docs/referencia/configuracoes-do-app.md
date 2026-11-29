@@ -28,6 +28,8 @@ cliente.
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas rodando e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o custo das tarefas carregadas criadas hoje e das sessões locais das CLIs usadas hoje (fuso local) |
 | **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
+| **Projeção do uso** | Mês corrente, Próximos 30 dias | Mês corrente | até quando a tela **Uso** projeta o gasto pelo ritmo passado ([Custos e limites](../conceitos/custos-e-limites.md#projeção-do-uso)) |
+| **Orçamento do período (US$)** | número ou vazio | vazio | na [projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso), avisa quando o período pode passar do valor, no custo mostrado |
 | **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda** do assistente do [code-index](../guias/integracoes/code-index.md) (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Mostrar custo da árvore nos cartões** | Ligado, Desligado | Ligado | custo da árvore de delegação e barra de progresso no cartão de quem delegou ([Quadro](../guias/app/quadro.md#subtarefas)) |

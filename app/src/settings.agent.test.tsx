@@ -672,6 +672,24 @@ test("custo mostrado: equivalente em API por padrão, só gasto pela aba Geral e
   expect(loadUserSettings().costDisplay).toBe("equivalent");
 });
 
+test("projeção do uso: mês corrente e sem orçamento por padrão, mudam na aba Geral e são validados na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings()).toMatchObject({ forecastPeriod: "month", forecastBudgetUsd: null });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  {
+    const result = await agent.act({ steps: [{ ref: "Projeção do uso", action: "setValue", args: ["Próximos 30 dias"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().forecastPeriod).toBe("next30"));
+  fireEvent.change(dialog.getByRole("spinbutton", { name: "Orçamento do período (US$)" }), { target: { value: "250" } });
+  await waitFor(() => expect(loadUserSettings().forecastBudgetUsd).toBe(250));
+  localStorage.setItem("av.settings", JSON.stringify({ forecastPeriod: "ano", forecastBudgetUsd: -5 }));
+  expect(loadUserSettings()).toMatchObject({ forecastPeriod: "month", forecastBudgetUsd: null });
+});
+
 test("entrada do texto: suave e com cursor por padrão, muda na aba Aparência, vai para a raiz e é validada na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));

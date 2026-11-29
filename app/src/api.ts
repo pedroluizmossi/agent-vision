@@ -149,6 +149,8 @@ import type {
   WorktreeReport,
   WorktreeState,
 } from "@/bindings/core";
+import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast } from "@/bindings/core";
+export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 
 export type {
   AccountInfo,
@@ -634,6 +636,14 @@ export interface ApiToken {
   created_at: string;
   last_used_at: string | null;
 }
+export type UsageForecastParams = {
+  /** O diário não entra na projeção. */
+  source: Exclude<UsageSource, "journal">;
+  metric: ForecastMetric;
+  period: ForecastPeriod;
+  /** Orçamento do período, na unidade da métrica. */
+  budget?: number | null;
+};
 
 /** Um escopo da API (`GET /scopes`), com a descrição do daemon. */
 export interface ApiScope {
@@ -1138,6 +1148,12 @@ export const api = {
   search: (q: string, limit = 50, signal?: AbortSignal) =>
     request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
   templates: () => request<TaskTemplate[]>("/templates"),
+  /** Projeção do uso até o fim do período, no fuso do navegador (`crates/core/src/forecast.rs`). */
+  usageForecast: ({ source, metric, period, budget }: UsageForecastParams) => {
+    const params = new URLSearchParams({ source, metric, period, tz_offset: String(-new Date().getTimezoneOffset()) });
+    if (budget != null) params.set("budget", String(budget));
+    return request<UsageForecast>(`/stats/usage/forecast?${params}`);
+  },
   createTemplate: (input: TemplateInput) =>
     request<TaskTemplate>("/templates", { method: "POST", body: JSON.stringify(input) }),
   updateTemplate: (id: string, input: TemplateInput) =>

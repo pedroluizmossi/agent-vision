@@ -426,6 +426,20 @@ export type CredentialSource = { "from": "env", var: string, } | { "from": "comm
 export type CredentialTarget = { "to": "bearer" } | { "to": "header", name: string, } | { "to": "env", var: string, };
 
 /**
+ * Um dia previsto: o valor do dia e o acumulado do período até ele.
+ */
+export type DayForecast = { day: string, value: Quantiles, cumulative: Quantiles, };
+
+/**
+ * Um dia já medido (o de hoje, parcial).
+ */
+export type DayValue = { 
+/**
+ * `AAAA-MM-DD` no fuso pedido.
+ */
+day: string, value: number, };
+
+/**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
  */
 export type EstimateBasis = "preset" | "model" | "agent";
@@ -472,6 +486,21 @@ truncated: boolean,
  * Diff unificado do arquivo; vazio para binários.
  */
 patch: string, };
+
+/**
+ * Como a projeção saiu.
+ */
+export type ForecastMethod = "holt_winters" | "weekly_mean" | "insufficient";
+
+/**
+ * O que se projeta.
+ */
+export type ForecastMetric = "spent" | "equivalent" | "tokens";
+
+/**
+ * Até quando se projeta.
+ */
+export type ForecastPeriod = "month" | "next30";
 
 /**
  * De onde veio a linha.
@@ -957,6 +986,8 @@ subtasks: number,
  * Pularam por ainda ter subtarefa rodando.
  */
 skipped: number, dry_run: boolean, };
+
+export type Quantiles = { p10: number, p50: number, p90: number, };
 
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
@@ -1819,6 +1850,49 @@ export type UsageDeliveries = {
  * Êxito da cadeia de execução; não equivale a aceite de item de trabalho.
  */
 completed_executions: number, spent_usd: number | null, api_equivalent_usd: number | null, unpriced_observations: number, attempts_without_usage: number, failed_spent_usd: number | null, cancelled_spent_usd: number | null, retry_spent_usd: number | null, accepted_work_items: number, accepted_spent_usd: number | null, accepted_api_equivalent_usd: number | null, accepted_unpriced_observations: number, accepted_without_usage: number, };
+
+export type UsageForecast = { metric: ForecastMetric, method: ForecastMethod, 
+/**
+ * Primeiro dia do período, `AAAA-MM-DD`.
+ */
+period_start: string, 
+/**
+ * Dia seguinte ao último do período (fim exclusivo).
+ */
+period_end: string, today: string, 
+/**
+ * Dias completos usados no ajuste.
+ */
+history_days: number, 
+/**
+ * Já medido no período, hoje incluído.
+ */
+realized: number, 
+/**
+ * Total do período (realizado + previsto); `None` sem projeção.
+ */
+total: Quantiles | null, 
+/**
+ * Do começo do período (ou de [`RECENT_DAYS`] atrás, o que vier antes) até hoje.
+ */
+history: Array<DayValue>, 
+/**
+ * De hoje ao fim do período; vazio sem projeção.
+ */
+daily: Array<DayForecast>, 
+/**
+ * Erro absoluto médio de um passo (na unidade da métrica) do Holt-Winters e da média por dia da
+ * semana; `None` quando o método não pôde ser avaliado.
+ */
+model_mae: number | null, baseline_mae: number | null, 
+/**
+ * Fração dos caminhos em que o total passa de `budget`; só com orçamento e projeção.
+ */
+over_budget: number | null, 
+/**
+ * Tokens sem preço na janela: o valor em dinheiro fica subestimado.
+ */
+unpriced_tokens: number, };
 
 export type UsageHistory = { observations: Array<UsageObservation>, attempts: Array<UsageAttempt>, coverage: Array<UsageCoverage>, deliveries: UsageDeliveries, more_observations: boolean, more_attempts: boolean, };
 

@@ -18,6 +18,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/stats/usage", get(usage_stats))
         .route("/api/stats/usage/history", get(usage_history))
         .route("/api/stats/usage/export", get(usage_export))
+        .route("/api/stats/usage/forecast", get(usage_forecast))
         // Sem entrada em scopes::ROUTES: exportar ou apagar histórico requer o token mestre.
         .route("/api/stats/usage/purge", post(usage_purge))
         .route("/api/stats/tools", get(tool_stats))
@@ -109,6 +110,13 @@ async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> 
         }
         Ok(rows)
     }).await)
+}
+
+async fn usage_forecast(State(s): State<AppState>, Query(q): Query<av_core::forecast::ForecastQuery>) -> Response {
+    if q.budget.is_some_and(|b| !b.is_finite() || b < 0.0) {
+        return error(StatusCode::BAD_REQUEST, "orçamento inválido");
+    }
+    respond(blocking(&s.manager, move |m| m.usage_forecast(&q)).await)
 }
 
 fn usage_since(days: u32, tz_offset: i32) -> chrono::DateTime<chrono::Utc> {

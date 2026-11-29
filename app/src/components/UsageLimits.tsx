@@ -5,10 +5,11 @@ import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-s
 import { AGENT_LABEL, type AgentKind, type AgentLimits } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
 import { useAgents, useLimits } from "@/lib/daemon";
-import { dateTime, relative, timeOfDay } from "@/lib/format";
+import { dayMonth, relative, shortTime } from "@/lib/format";
 import { accountLabel, limitAlert, limitView, type LimitView } from "@/lib/limits";
 import { useUserSettings } from "@/lib/settings-context";
 import { useNow } from "@/hooks/use-now";
+import i18n from "@/lib/i18n";
 import { BrandDot } from "./StatusBadge";
 
 /** Nome da janela ("5 h", "Semanal"); janelas desconhecidas aparecem com o nome da CLI. */
@@ -16,10 +17,10 @@ function windowLabel(window: string, t: TFunction): string {
   return window === "five_hour" || window === "weekly" ? t(`limits.window.${window}`) : window;
 }
 
-/** Quando a janela renova: só a hora se for hoje, data e hora se depois. */
-function resetLabel(iso: string, now: number): string {
+/** Quando a janela renova: "hoje às 17:50" ou "em 1/12 às 05:00", sem segundos nem ano. */
+function resetLabel(iso: string, now: number, t: TFunction): string {
   const sameDay = new Date(iso).toDateString() === new Date(now).toDateString();
-  return sameDay ? timeOfDay(iso) : dateTime(iso);
+  return sameDay ? t("limits.when.today", { time: shortTime(iso) }) : t("limits.when.other", { date: dayMonth(iso), time: shortTime(iso) });
 }
 
 const LEVEL_CLASS = { ok: "bg-brand", warning: "bg-queued", blocked: "bg-failed" } as const;
@@ -59,6 +60,8 @@ function AgentLimitsRow({ entry, account, now }: { entry: AgentLimits; account: 
   const { t } = useTranslation();
   const warn = Number(useUserSettings().limitWarnPercent);
   const label = AGENT_LABEL[entry.agent];
+  const views = entry.limits.map((limit) => limitView(limit, warn, now));
+  const list = new Intl.ListFormat(i18n.resolvedLanguage, { type: "conjunction" });
   return (
     <li aria-label={account ? `${label} · ${account}` : label} className="border-line flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm">
       <div className="flex min-w-0 items-center gap-2">
@@ -70,8 +73,13 @@ function AgentLimitsRow({ entry, account, now }: { entry: AgentLimits; account: 
           {t("limits.updated", { when: relative(entry.updated_at, now) })}
         </span>
       </div>
-      {entry.limits.map((limit) => (
-        <LimitMeter key={limit.window} view={limitView(limit, warn, now)} agent={entry.agent} now={now} />
+      {/* Todas as janelas renovadas desde a última leitura: uma linha só, sem barras zeradas repetidas. */}
+      {views.length > 0 && views.every((view) => view.renewed) ? (
+        <p className="text-muted-fg text-xs">
+          {t("limits.allRenewed", { windows: list.format(views.map((view) => windowLabel(view.window, t))) })}
+        </p>
+      ) : views.map((view) => (
+        <LimitMeter key={view.window} view={view} agent={entry.agent} now={now} />
       ))}
     </li>
   );
@@ -83,9 +91,9 @@ function LimitMeter({ view, agent, now }: { view: LimitView; agent: AgentKind; n
   const detail = view.renewed
     ? t("limits.renewed")
     : view.level === "blocked" && view.resetsAt
-      ? t("limits.blockedUntil", { time: resetLabel(view.resetsAt, now) })
+      ? t("limits.blockedUntil", { time: resetLabel(view.resetsAt, now, t) })
       : view.resetsAt
-        ? t("limits.resets", { time: resetLabel(view.resetsAt, now) })
+        ? t("limits.resets", { time: resetLabel(view.resetsAt, now, t) })
         : null;
   return (
     <div className="flex flex-col gap-1">
@@ -127,7 +135,7 @@ export function LimitWarning({ agent }: { agent: AgentKind }) {
         ? t(`limits.name.${alert.window}`)
         : t("limits.name.other", { window: alert.window }),
     percent: alert.percent ?? 0,
-    time: alert.resetsAt ? resetLabel(alert.resetsAt, now) : "",
+    time: alert.resetsAt ? resetLabel(alert.resetsAt, now, t) : "",
   };
   const key =
     alert.level === "blocked"

@@ -939,6 +939,12 @@ JSON
         assert_eq!(call(&app, Method::GET, "/api/limits", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?source=all", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?source=x", None).await.0, StatusCode::BAD_REQUEST);
+        // Sem histórico, a projeção vem sem total, com o realizado zerado.
+        let (status, forecast) = call(&app, Method::GET, "/api/stats/usage/forecast?metric=spent&period=next30&budget=10&tz_offset=-180", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((forecast["method"].as_str(), forecast["total"].is_null(), forecast["realized"].as_f64()), (Some("insufficient"), true, Some(0.0)));
+        assert_eq!(call(&app, Method::GET, "/api/stats/usage/forecast?budget=-1", None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::GET, "/api/stats/usage/forecast?period=ano", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::GET, "/api/sessions/stats", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/sessions/active?minutes=5", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::POST, "/api/sessions/scan", None).await, (StatusCode::OK, json!({ "files": 0, "updated": 0 })));

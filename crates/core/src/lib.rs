@@ -12,6 +12,7 @@ pub mod connections;
 pub mod cost;
 pub mod estimate;
 pub mod export;
+pub mod forecast;
 pub mod formats;
 pub mod git;
 pub mod integrations;

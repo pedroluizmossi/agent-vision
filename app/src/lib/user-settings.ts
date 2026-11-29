@@ -31,6 +31,9 @@ export const SUMMARY_TIMES = ["off", "09:00", "12:00", "17:00", "18:00", "20:00"
 /** Custo mostrado: gasto mais equivalente em API das assinaturas, ou só o gasto real. */
 export const COST_DISPLAYS = ["equivalent", "spent"] as const;
 export type CostDisplay = (typeof COST_DISPLAYS)[number];
+/** Período da projeção do uso na tela Uso (`GET /api/stats/usage/forecast`). */
+export const FORECAST_PERIODS = ["month", "next30"] as const;
+export type ForecastPeriod = (typeof FORECAST_PERIODS)[number];
 export type SummaryTime = (typeof SUMMARY_TIMES)[number];
 /** Quantos dias para trás o aviso de mensagens entre agents pendentes olha. */
 /** Janela, em minutos, em que uma sessão local conta como ativa no Ao vivo. */
@@ -139,6 +142,10 @@ export type UserSettings = {
   costAlertUsd: number | null;
   /** O que entra no custo mostrado em todo o app (ver `lib/cost.ts`). */
   costDisplay: CostDisplay;
+  /** Até quando a tela Uso projeta o gasto. */
+  forecastPeriod: ForecastPeriod;
+  /** Orçamento do período da projeção, em dólares, no custo mostrado. `null`: sem orçamento. */
+  forecastBudgetUsd: number | null;
   /** Painel de arquivos aberto ao entrar numa tarefa ou sessão. */
   openFiles: boolean;
   editorSplit: EditorSplit;
@@ -215,6 +222,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifySound: false,
   costAlertUsd: null,
   costDisplay: "equivalent",
+  forecastPeriod: "month",
+  forecastBudgetUsd: null,
   openFiles: true,
   editorSplit: "horizontal",
   keyboardShortcuts: true,
@@ -316,6 +325,11 @@ export function loadUserSettings(): UserSettings {
         ? values.costAlertUsd
         : d.costAlertUsd,
     costDisplay: oneOf(COST_DISPLAYS, values.costDisplay, d.costDisplay),
+    forecastPeriod: oneOf(FORECAST_PERIODS, values.forecastPeriod, d.forecastPeriod),
+    forecastBudgetUsd:
+      typeof values.forecastBudgetUsd === "number" && Number.isFinite(values.forecastBudgetUsd) && values.forecastBudgetUsd > 0
+        ? values.forecastBudgetUsd
+        : d.forecastBudgetUsd,
     openFiles: bool(values.openFiles, d.openFiles),
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,

@@ -108,6 +108,24 @@ O **Delegar tarefa** mostra, abaixo do formulário, o custo e a duração típic
 - mostra a mediana (p50) e o p90 do custo gravado (`cost_usd`) e da duração, e a taxa de sucesso;
 - com menos de 3 tarefas, o app não mostra nada.
 
+## Projeção do uso
+
+A tela **Uso** mostra quanto o período deve fechar (`GET /api/stats/usage/forecast`,
+`crates/core/src/forecast.rs`), a partir do [histórico de uso](armazenamento.md) das tarefas e das sessões:
+
+- o período é o **mês corrente** ou os **próximos 30 dias** (**Configurações → Geral → Projeção do uso**);
+- a métrica segue o [custo mostrado](#custo-mostrado-no-app): gasto, ou gasto mais equivalente em API;
+- a série vai do primeiro dia com uso nos últimos 90 dias até ontem: hoje, incompleto, fica fora do ajuste
+  e conta no mínimo o que já foi gasto;
+- com menos de 7 dias de histórico não há projeção; até 20 dias, vale a média do mesmo dia da semana nas
+  últimas semanas; a partir de 21, o Holt-Winters amortecido (sobre `ln(1 + valor)`, com ciclo semanal)
+  substitui a média só se errar menos que ela nos últimos 28 dias;
+- a faixa provável (p10–p90) sai de 1000 cenários simulados com os erros do próprio ajuste, com semente
+  fixa; com **Orçamento do período**, a tela mostra a fração dos cenários que passam dele;
+- tokens sem preço deixam o valor subestimado, e a tela avisa.
+
+É uma projeção do ritmo passado, não um teto: nada é recusado por ela.
+
 ## Tetos de gasto
 
 | Teto | Onde se define | Vale para | O que faz |

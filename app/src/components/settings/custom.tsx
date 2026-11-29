@@ -209,6 +209,27 @@ function CostAlert({ settings, update, disabled, label, description }: CustomPro
   );
 }
 
+function ForecastBudget({ settings, update, disabled, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  return (
+    <InlineField label={label} description={description} disabled={disabled}>
+      <Input
+        type="number"
+        min={0}
+        step="10"
+        inputMode="decimal"
+        value={settings.forecastBudgetUsd != null ? String(settings.forecastBudgetUsd) : ""}
+        placeholder={t("settings.forecastBudgetOff")}
+        onChange={(e) => {
+          const value = Number.parseFloat(e.currentTarget.value);
+          update({ forecastBudgetUsd: Number.isFinite(value) && value > 0 ? value : null });
+        }}
+        className="w-32"
+      />
+    </InlineField>
+  );
+}
+
 function NotifyTest({ settings, label, description }: CustomProps) {
   const { t } = useTranslation();
   return (
@@ -236,6 +257,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   defaultModels: DefaultModels,
   notifyEvents: NotifyEvents,
   costAlert: CostAlert,
+  forecastBudget: ForecastBudget,
   notifyTest: NotifyTest,
   keymap: Keymap,
 };

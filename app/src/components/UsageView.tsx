@@ -51,6 +51,7 @@ import { HourHeatmap } from "./HourHeatmap";
 import { ToolUsagePanel } from "./ToolUsagePanel";
 import { UsageCalendar } from "./UsageCalendar";
 import { UsageChart } from "./UsageChart";
+import { UsageForecastPanel } from "./UsageForecastPanel";
 import { UsageHistoryActions } from "./UsageHistoryActions";
 import { UsageLimitsPanel } from "./UsageLimits";
 import { UsageTable } from "./UsageTable";
@@ -208,17 +209,26 @@ export function UsageView() {
         title={t(`usage.chart.${prefs.metric}`, { unit: countLabel })}
         controls={(
           <>
-            <Segmented label={t("usage.groupBy")} value={prefs.group}
-              options={USAGE_GROUPS.map((g) => [g, t(`usage.group.${g}`)])}
-              onChange={(v) => set({ group: v as UsageGroup })} />
-            <Segmented label={t("usage.metric")} value={prefs.metric}
-              options={USAGE_METRICS.map((m) => [m, m === "tasks" ? countLabel : t(`usage.metric.${m}`)])}
-              onChange={(v) => set({ metric: v as UsageMetric })} />
+            {/* Rótulo visível em cada controle: lado a lado, os dois pareciam um só. */}
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden className="text-muted-fg text-xs">{t("usage.groupBy")}</span>
+              <Segmented label={t("usage.groupBy")} value={prefs.group}
+                options={USAGE_GROUPS.map((g) => [g, t(`usage.group.${g}`)])}
+                onChange={(v) => set({ group: v as UsageGroup })} />
+            </span>
+            <span aria-hidden className="bg-line hidden h-5 w-px sm:block" />
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden className="text-muted-fg text-xs">{t("usage.metric")}</span>
+              <Segmented label={t("usage.metric")} value={prefs.metric}
+                options={USAGE_METRICS.map((m) => [m, m === "tasks" ? countLabel : t(`usage.metric.${m}`)])}
+                onChange={(v) => set({ metric: v as UsageMetric })} />
+            </span>
           </>
         )} />
 
       {/* Ao lado do gráfico em telas largas; embaixo dele nas estreitas. */}
       <aside aria-label={t("usage.budget")} className="flex min-w-0 flex-col gap-4">
+        <UsageForecastPanel source={prefs.source} dayLabel={dayLabel} />
         {dailyMax != null && (
           <div className="flex min-w-0 flex-col">
             <h2 className="text-sm font-semibold">{t("usage.dailyCapTitle")}</h2>
