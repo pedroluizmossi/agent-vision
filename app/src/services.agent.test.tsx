@@ -403,6 +403,36 @@ test("trocar de sugestão repreenche só o que o usuário não editou, e o aviso
   expect(field(dialog, "Pasta").value).toBe("api");
 });
 
+test("o diálogo agrupa sugestões por linguagem e preenche a execução escolhida", async () => {
+  vi.spyOn(api, "services").mockResolvedValue([service({ status: "stopped" })]);
+  const create = vi.spyOn(api, "createService").mockResolvedValue(service({ id: "s9", name: "API Go" }));
+  const choices = [
+    ["node", "Node.js", "Web", "pnpm run dev", "apps/web", "package.json"],
+    ["python", "Python", "API Python", "uv run --no-sync python -m uvicorn main:app", "api", "pyproject.toml"],
+    ["go", "Go", "API Go", "go run ./cmd/api", "backend", "go.mod"],
+  ] as const;
+  vi.mocked(api.serviceProfiles).mockResolvedValue(choices.map(([id, label]) => ({
+    id, label, log_lines: [], stack_frame: null,
+  })));
+  vi.mocked(api.serviceSuggestions).mockResolvedValue(choices.map(([profile, , name, command, cwd, source]) => ({
+    profile, name, command, cwd, source: cwd + "/" + source, env: {},
+  })));
+  renderApp();
+  const dialog = await openNewDialog();
+  expect(await dialog.findByRole("group", { name: "Execução" })).toBeTruthy();
+  expect(await dialog.findByText("Node.js")).toBeTruthy();
+  expect(dialog.getByText("Python")).toBeTruthy();
+  expect(dialog.getByText("Go")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: /^Usar API Python/ }));
+  expect(field(dialog, "Comando").value).toContain("uvicorn main:app");
+  fireEvent.click(dialog.getByRole("button", { name: /^Usar API Go/ }));
+  expect(field(dialog, "Pasta").value).toBe("backend");
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith("p1", expect.objectContaining({
+    name: "API Go", command: "go run ./cmd/api", cwd: "backend",
+  })));
+});
+
 test("o erro de campo obrigatório só aparece depois de tentar salvar e diz o que falta", async () => {
   vi.spyOn(api, "services").mockResolvedValue([service({ status: "stopped" })]);
   const create = vi.spyOn(api, "createService");

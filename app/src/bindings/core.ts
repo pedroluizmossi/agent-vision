@@ -1230,7 +1230,7 @@ hash: string, imported_at: string, };
 
 /**
  * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com
- * a flag `g`) com os grupos nomeados `symbol`, `file` e, opcional, `line`.
+ * a flag `g`) com o grupo nomeado `file` e os grupos opcionais `symbol` e `line`.
  */
 export type StackFramePattern = { pattern: string, 
 /**

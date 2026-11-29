@@ -483,7 +483,7 @@ function ServiceLog({
 }) {
   const { t } = useTranslation();
   const label = t("services.logOf", { name: service.name });
-  const links = useStackTraceLinks(service.project_id);
+  const links = useStackTraceLinks(service.project_id, service.cwd);
   const [term, setTerm] = useState<Terminal>();
   const [searching, setSearching] = useState(false);
   const search = useRef<HTMLInputElement>(null);
@@ -595,7 +595,7 @@ function ServiceLog({
 
 // Linhas de stack trace viram link pelos padrões dos perfis de linguagem. O daemon resolve o arquivo;
 // classe de biblioteca (404) não abre nada.
-function useStackTraceLinks(projectId: string) {
+function useStackTraceLinks(projectId: string, cwd: string) {
   const { t } = useTranslation();
   const profiles = useServiceProfiles().data;
   const store = useWorkspaceStore();
@@ -611,7 +611,7 @@ function useStackTraceLinks(projectId: string) {
         end: frame.end,
         activate: () => {
           api
-            .resolveSource(projectId, { profile: frame.profile, symbol: frame.symbol, file: frame.file })
+            .resolveSource(projectId, { profile: frame.profile, symbol: frame.symbol, file: frame.file, cwd })
             .then((found) => {
               if (!found) return;
               openProjectFile(store, projectId, found.path, frame.line ?? undefined);
@@ -620,7 +620,7 @@ function useStackTraceLinks(projectId: string) {
             .catch((e: Error) => toast.error(t("services.openSourceError", { file: frame.file, message: e.message })));
         },
       })),
-    [projectId, store, navigate, t],
+    [projectId, cwd, store, navigate, t],
   );
 }
 

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
   CheckIcon,
+  ChevronDownIcon,
   ClipboardPasteIcon,
   EyeIcon,
   EyeOffIcon,
@@ -10,6 +11,7 @@ import {
   PlusIcon,
   TrashIcon,
   TriangleAlertIcon,
+  XIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
@@ -30,7 +32,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import type { Project, Service, ServiceInput, ServiceSuggestion, SuggestionWarning } from "@/api";
 import { cx } from "@/lib/cx";
 import { looksLikeEnvList, parseEnvList } from "@/lib/env-paste";
-import { useCreateService, useServiceSuggestions, useUpdateService } from "@/lib/services";
+import { useCreateService, useServiceProfiles, useServiceSuggestions, useUpdateService } from "@/lib/services";
 
 interface EnvRow {
   key: number;
@@ -155,8 +157,15 @@ export function ServiceSuggestions({
 }) {
   const { t } = useTranslation();
   const suggestions = useServiceSuggestions(projectId);
+  const profiles = useServiceProfiles().data;
   if (!projectId) return null;
   const list = suggestions.data ?? [];
+  const groups = new Map<string, ServiceSuggestion[]>();
+  for (const suggestion of list) {
+    const group = groups.get(suggestion.profile) ?? [];
+    group.push(suggestion);
+    groups.set(suggestion.profile, group);
+  }
   return (
     <section aria-label={t("services.suggestions")} className="flex flex-col gap-1.5 text-start">
       <h3 className="text-muted-fg flex items-center gap-1.5 text-xs font-medium">
@@ -170,44 +179,57 @@ export function ServiceSuggestions({
         <p className="text-muted-fg text-xs">{t("services.suggestionsEmpty")}</p>
       ) : (
         <>
-          <ul className="flex flex-col gap-1">
-            {list.map((s) => {
-              const key = suggestionKey(s);
-              const active = selected === key;
-              return (
-                <li key={key}>
-                  <Button
-                    aria-label={t("services.suggestionUse", { name: s.name, command: s.command })}
-                    aria-pressed={selected === undefined ? undefined : active}
-                    onClick={() => onPick(s)}
-                    className={cx(
-                      "hover:bg-muted h-auto w-full flex-col items-start gap-0.5 px-2 py-1.5 text-start",
-                      active && "border-primary bg-muted",
-                    )}
-                  >
-                    <span className="flex items-center gap-1.5 text-sm font-medium">
-                      {active && <CheckIcon aria-hidden className="text-primary size-3.5" />}
-                      {s.name}
-                    </span>
-                    <code className="text-muted-fg max-w-full truncate font-mono text-xs">
-                      {s.cwd ? `${s.cwd}/ $ ` : "$ "}{s.command}
-                    </code>
-                    {s.prepare && (
-                      <code className="text-muted-fg max-w-full truncate font-mono text-xs">
-                        {t("services.suggestionPrepare", { command: s.prepare.command })}
-                      </code>
-                    )}
-                    <span className="text-muted-fg text-xs">{t("services.suggestionSource", { source: s.source })}</span>
-                    {s.warning && (
-                      <span className="text-cancelled flex items-start gap-1 text-xs">
-                        <TriangleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0" /> {warningText(t, s.warning)}
-                      </span>
-                    )}
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="border-line max-h-44 divide-y divide-line sm:max-h-52 overflow-y-auto rounded-lg border">
+            {Array.from(groups, ([profile, entries]) => (
+              <div key={profile}>
+                <p className="bg-muted/55 text-muted-fg px-3 py-1.5 text-xs font-medium">
+                  {profiles?.find((item) => item.id === profile)?.label ?? profile}
+                </p>
+                <ul className="divide-y divide-line">
+                  {entries.map((entry) => {
+                    const key = suggestionKey(entry);
+                    const active = selected === key;
+                    return (
+                      <li key={key}>
+                        <Button
+                          aria-label={t("services.suggestionUse", { name: entry.name, command: entry.command })}
+                          aria-pressed={selected === undefined ? undefined : active}
+                          onClick={() => onPick(entry)}
+                          className={cx(
+                            "hover:bg-muted h-auto w-full justify-start gap-2 rounded-none border-0 bg-transparent px-3 py-2 text-start shadow-none",
+                            active && "bg-muted",
+                          )}
+                        >
+                          <span className="grid size-4 shrink-0 place-items-center">
+                            {active && <CheckIcon aria-hidden className="text-primary size-3.5" />}
+                          </span>
+                          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="truncate text-sm font-medium">{entry.name}</span>
+                            <code className="text-muted-fg truncate text-xs" title={entry.command}>
+                              {entry.cwd ? `${entry.cwd}/ $ ` : "$ "}{entry.command}
+                            </code>
+                            <span className="text-muted-fg truncate text-xs">
+                              {t("services.suggestionSource", { source: entry.source })}
+                            </span>
+                            {entry.prepare && (
+                              <code className="text-muted-fg truncate text-xs">
+                                {t("services.suggestionPrepare", { command: entry.prepare.command })}
+                              </code>
+                            )}
+                            {entry.warning && !active && (
+                              <span className="text-cancelled flex items-start gap-1 whitespace-normal text-xs">
+                                <TriangleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0" /> {warningText(t, entry.warning)}
+                              </span>
+                            )}
+                          </span>
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
           <p className="text-muted-fg text-xs">{t("services.suggestionHint")}</p>
         </>
       )}
@@ -272,6 +294,14 @@ export function ServiceDialog({
     if (hasAdvanced(next)) setAdvancedOpen(true);
   };
   const applySuggestion = (s: ServiceSuggestion) => apply(draftOf(s, draft.projectId), s);
+  const changeProject = (projectId: string) => {
+    if (projectId === draft.projectId) return;
+    const next = draftOf(null, projectId);
+    next.name = projects.find((candidate) => candidate.id === projectId)?.name ?? "";
+    setDraft((current) => fill({ ...current, projectId }, next, edited));
+    setPicked(null);
+    setAutoFor(null);
+  };
 
   // Projeto novo (ao abrir ou ao trocar): a primeira sugestão dele preenche o que não foi editado; sem
   // sugestão, o nome do projeto vira o nome padrão.
@@ -327,262 +357,284 @@ export function ServiceDialog({
 
   const title = service ? t("services.editTitle", { name: service.name }) : t("services.newTitle");
   const mono = "font-mono text-xs";
+  const section = "border-line min-w-0 rounded-lg border p-3";
+  const legend = "px-1.5 text-sm font-medium";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
-      <DialogContent className="modal-md">
+      <DialogContent className="modal-lg h-[min(49rem,calc(100dvh-2rem))] max-w-[48rem] gap-0 overflow-clip p-0">
         <form
           noValidate
-          className="flex min-h-0 flex-col gap-4 overflow-y-auto"
+          className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto]"
           onSubmit={(e) => {
             e.preventDefault();
             void save();
           }}
         >
-          <div className="flex flex-col gap-1">
-            <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
-            <DialogDescription className="text-muted-fg text-sm">{t("services.formDescription")}</DialogDescription>
-          </div>
-          {service ? (
-            <p className="text-sm">
-              <span className="text-muted-fg">{t("services.form.projectLabel")}: </span>
-              <span title={project?.path}>{project?.name ?? t("services.unknownProject")}</span>
-            </p>
-          ) : (
-            <Field>
-              <FieldLabel>{t("services.form.projectLabel")}</FieldLabel>
-              <Select
-                value={draft.projectId}
-                onValueChange={(value) => typeof value === "string" && setDraft((d) => ({ ...d, projectId: value }))}
-                items={projects.map((p) => ({ value: p.id, label: p.name }))}
-                placeholder={t("services.form.chooseProject")}
-              >
-                <SelectTrigger className="min-w-0 justify-between">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {projects.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {project && <FieldDescription className={mono}>{project.path}</FieldDescription>}
-            </Field>
-          )}
-          {!service && (
-            <ServiceSuggestions
-              projectId={draft.projectId}
-              selected={picked ? suggestionKey(picked) : null}
-              onPick={applySuggestion}
-            />
-          )}
-          {picked && !service && (
-            <p role="status" className="border-line bg-muted flex flex-col gap-0.5 rounded-md border px-2 py-1.5 text-xs">
-              <span>{t("services.form.filledFrom", { name: picked.name, source: picked.source })}</span>
-              {picked.warning && <span className="text-cancelled">{warningText(t, picked.warning)}</span>}
-            </p>
-          )}
-          <Field invalid={attempted && (problem === "name" || problem === "required")}>
-            <FieldLabel>{t("services.form.name")}</FieldLabel>
-            <Input autoFocus value={draft.name} onValueChange={(name) => edit("name", { name })} placeholder="API" />
-          </Field>
-          <Field invalid={attempted && (problem === "command" || problem === "required")}>
-            <FieldLabel>{t("services.form.command")}</FieldLabel>
-            <Input
-              value={draft.command}
-              onValueChange={(command) => edit("command", { command })}
-              placeholder="mvn spring-boot:run"
-              spellCheck={false}
-              className={mono}
-            />
-            <FieldDescription>{t("services.form.commandHint")}</FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel>{t("services.form.cwd")}</FieldLabel>
-            <Input
-              value={draft.cwd}
-              onValueChange={(cwd) => edit("cwd", { cwd })}
-              placeholder={t("services.form.cwdPlaceholder")}
-              spellCheck={false}
-              className={mono}
-            />
-            <FieldDescription>{t("services.form.cwdHint")}</FieldDescription>
-          </Field>
-
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-1 text-sm font-medium">{t("services.form.env")}</legend>
-            {draft.env.length === 0 && <p className="text-muted-fg text-xs">{t("services.form.envEmpty")}</p>}
-            {draft.env.map((r, i) => (
-              <div key={r.key} className="flex items-center gap-2">
-                <Input
-                  aria-label={t("services.form.envName", { index: i + 1 })}
-                  value={r.name}
-                  onValueChange={(name) => setRow(r.key, { name })}
-                  onPaste={pasteIntoName}
-                  placeholder="NOME"
-                  spellCheck={false}
-                  className={cx("w-2/5 min-w-0", mono)}
-                />
-                <PasswordInput
-                  value={r.value}
-                  onValueChange={(value) => setRow(r.key, { value })}
-                  autoComplete="off"
-                  className="flex min-w-0 flex-1 items-center gap-1"
+          <header className="border-line flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3 sm:px-6">
+            <div className="min-w-0">
+              <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
+              <DialogDescription className="text-muted-fg mt-0.5 text-sm">{t("services.formDescription")}</DialogDescription>
+            </div>
+            <DialogClose
+              aria-label={t("settings.close")}
+              className="text-muted-fg border-transparent bg-transparent px-1.5 shadow-none"
+            >
+              <XIcon aria-hidden className="size-4" />
+            </DialogClose>
+          </header>
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-6 [&>*]:shrink-0">
+            {service ? (
+              <dl className="border-line grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 rounded-lg border p-3 text-sm">
+                <dt className="text-muted-fg">{t("services.form.projectLabel")}</dt>
+                <dd className="min-w-0 truncate" title={project?.path}>{project?.name ?? t("services.unknownProject")}</dd>
+              </dl>
+            ) : (
+              <Field>
+                <FieldLabel>{t("services.form.projectLabel")}</FieldLabel>
+                <Select
+                  value={draft.projectId}
+                  onValueChange={(value) => typeof value === "string" && changeProject(value)}
+                  items={projects.map((p) => ({ value: p.id, label: p.name }))}
+                  placeholder={t("services.form.chooseProject")}
                 >
-                  <PasswordInputControl
-                    aria-label={t("services.form.envValue", { index: i + 1 })}
-                    placeholder={t("services.form.envValuePlaceholder")}
+                  <SelectTrigger className="min-w-0 justify-between">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {projects.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {project && <FieldDescription className={mono}>{project.path}</FieldDescription>}
+              </Field>
+            )}
+            <fieldset className={cx(section, "grid gap-3 sm:grid-cols-2")}>
+              <legend className={legend}>{t("services.form.execution")}</legend>
+              <Field invalid={attempted && (problem === "name" || problem === "required")}>
+                <FieldLabel>{t("services.form.name")}</FieldLabel>
+                <Input autoFocus value={draft.name} onValueChange={(name) => edit("name", { name })} placeholder="API" />
+              </Field>
+              <Field>
+                <FieldLabel>{t("services.form.cwd")}</FieldLabel>
+                <Input
+                  value={draft.cwd}
+                  onValueChange={(cwd) => edit("cwd", { cwd })}
+                  placeholder={t("services.form.cwdPlaceholder")}
+                  spellCheck={false}
+                  className={mono}
+                />
+                <FieldDescription>{t("services.form.cwdHint")}</FieldDescription>
+              </Field>
+
+              <Field className="sm:col-span-2" invalid={attempted && (problem === "command" || problem === "required")}>
+                <FieldLabel>{t("services.form.command")}</FieldLabel>
+                <Textarea
+                  rows={2}
+                  value={draft.command}
+                  onValueChange={(command) => edit("command", { command })}
+                  placeholder={t("services.form.commandExample")}
+                  spellCheck={false}
+                  className={cx(mono, "min-h-14 resize-y break-all")}
+                />
+                <FieldDescription>{t("services.form.commandHint")}</FieldDescription>
+              </Field>
+            </fieldset>
+
+            {picked && !service && (
+              <p role="status" className="text-muted-fg flex flex-col gap-1 text-xs">
+                <span>{t("services.form.filledFrom", { name: picked.name, source: picked.source })}</span>
+                {picked.warning && (
+                  <span className="text-cancelled flex items-start gap-1.5">
+                    <TriangleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0" /> {warningText(t, picked.warning)}
+                  </span>
+                )}
+              </p>
+            )}
+            {!service && (
+              <ServiceSuggestions
+                projectId={draft.projectId}
+                selected={picked ? suggestionKey(picked) : null}
+                onPick={applySuggestion}
+              />
+            )}
+
+            <fieldset className={cx(section, "flex flex-col gap-2")}>
+              <legend className={legend}>{t("services.form.env")}</legend>
+              {draft.env.length === 0 && <p className="text-muted-fg text-xs">{t("services.form.envEmpty")}</p>}
+              {draft.env.map((r, i) => (
+                <div key={r.key} className="flex items-center gap-2">
+                  <Input
+                    aria-label={t("services.form.envName", { index: i + 1 })}
+                    value={r.name}
+                    onValueChange={(name) => setRow(r.key, { name })}
+                    onPaste={pasteIntoName}
+                    placeholder="NOME"
                     spellCheck={false}
-                    className={cx("min-w-0 flex-1", mono)}
+                    className={cx("w-2/5 min-w-0", mono)}
                   />
-                  <PasswordInputToggle
-                    aria-label={t("services.form.envShow", { index: i + 1 })}
-                    title={t("services.form.envShow", { index: i + 1 })}
+                  <PasswordInput
+                    value={r.value}
+                    onValueChange={(value) => setRow(r.key, { value })}
+                    autoComplete="off"
+                    className="flex min-w-0 flex-1 items-center gap-1"
+                  >
+                    <PasswordInputControl
+                      aria-label={t("services.form.envValue", { index: i + 1 })}
+                      placeholder={t("services.form.envValuePlaceholder")}
+                      spellCheck={false}
+                      className={cx("min-w-0 flex-1", mono)}
+                    />
+                    <PasswordInputToggle
+                      aria-label={t("services.form.envShow", { index: i + 1 })}
+                      title={t("services.form.envShow", { index: i + 1 })}
+                      className="text-muted-fg shrink-0 border-transparent bg-transparent px-1.5 shadow-none"
+                    >
+                      {(state) => (state.visible ? <EyeOffIcon aria-hidden className="size-4" /> : <EyeIcon aria-hidden className="size-4" />)}
+                    </PasswordInputToggle>
+                  </PasswordInput>
+                  <Button
+                    aria-label={t("services.form.envRemove", { index: i + 1 })}
+                    title={t("services.form.envRemove", { index: i + 1 })}
+                    onClick={() => edit("env", (d) => ({ env: d.env.filter((other) => other.key !== r.key) }))}
                     className="text-muted-fg shrink-0 border-transparent bg-transparent px-1.5 shadow-none"
                   >
-                    {(state) => (state.visible ? <EyeOffIcon aria-hidden className="size-4" /> : <EyeIcon aria-hidden className="size-4" />)}
-                  </PasswordInputToggle>
-                </PasswordInput>
-                <Button
-                  aria-label={t("services.form.envRemove", { index: i + 1 })}
-                  title={t("services.form.envRemove", { index: i + 1 })}
-                  onClick={() => edit("env", (d) => ({ env: d.env.filter((other) => other.key !== r.key) }))}
-                  className="text-muted-fg shrink-0 border-transparent bg-transparent px-1.5 shadow-none"
-                >
-                  <TrashIcon aria-hidden className="size-4" />
-                </Button>
-              </div>
-            ))}
-            {ignored.length > 0 && (
-              <p className="text-cancelled text-xs">{t("services.form.envPasteInvalid", { names: ignored.join(", ") })}</p>
-            )}
-            {parsedPaste && pasting !== null ? (
-              <div className="border-line flex flex-col gap-2 rounded-md border p-2">
-                <Field>
-                  <FieldLabel>{t("services.form.envPasteLabel")}</FieldLabel>
-                  <Textarea
-                    autoFocus
-                    rows={3}
-                    value={pasting}
-                    onValueChange={setPasting}
-                    spellCheck={false}
-                    placeholder="DB_URL=jdbc:postgresql://localhost/db;DB_USER=app"
-                    className={mono}
-                  />
-                  <FieldDescription>{t("services.form.envPasteHint")}</FieldDescription>
-                </Field>
-                <p role="status" className="text-xs">
-                  {t("services.form.envPasteCount", { count: parsedPaste.vars.length })}
-                  {parsedPaste.invalid.length > 0 && (
-                    <span className="text-cancelled"> {t("services.form.envPasteInvalid", { names: parsedPaste.invalid.join(", ") })}</span>
-                  )}
-                </p>
-                <div className="flex justify-end gap-2">
-                  <Button onClick={() => setPasting(null)} className="h-7 px-2 text-xs">{t("services.cancel")}</Button>
-                  <Button
-                    disabled={parsedPaste.vars.length === 0}
-                    onClick={() => {
-                      mergeVars(parsedPaste.vars, parsedPaste.invalid);
-                      setPasting(null);
-                    }}
-                    className="bg-primary text-primary-fg border-primary h-7 px-2 text-xs"
-                  >
-                    {t("services.form.envPasteApply")}
+                    <TrashIcon aria-hidden className="size-4" />
                   </Button>
                 </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => edit("env", (d) => ({ env: [...d.env, row()] }))} className="h-7 gap-1 px-2 text-xs">
-                  <PlusIcon aria-hidden className="size-3.5" /> <span>{t("services.form.envAdd")}</span>
-                </Button>
-                <Button onClick={() => setPasting("")} className="h-7 gap-1 px-2 text-xs">
-                  <ClipboardPasteIcon aria-hidden className="size-3.5" /> <span>{t("services.form.envPaste")}</span>
-                </Button>
-              </div>
-            )}
-            <p className="text-muted-fg text-xs">{t("services.form.envPlainText")}</p>
-          </fieldset>
-
-          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="border-line rounded-md border">
-            <CollapsibleTrigger className="h-auto w-full justify-start border-0 bg-transparent px-3 py-2 text-start text-sm font-medium">
-              {t("services.form.advanced")}
-            </CollapsibleTrigger>
-            <CollapsiblePanel className="flex flex-col gap-4 px-3 pb-3">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field>
-                  <FieldLabel>{t("services.form.envFile")}</FieldLabel>
-                  <Input
-                    value={draft.envFile}
-                    onValueChange={(envFile) => edit("envFile", { envFile })}
-                    placeholder=".env"
-                    spellCheck={false}
-                    className={mono}
-                  />
-                  <FieldDescription>{t("services.form.envFileHint")}</FieldDescription>
-                </Field>
-                <Field>
-                  <FieldLabel>{t("services.form.healthUrl")}</FieldLabel>
-                  <Input
-                    value={draft.healthUrl}
-                    onValueChange={(healthUrl) => edit("healthUrl", { healthUrl })}
-                    placeholder="http://localhost:8080/actuator/health"
-                    spellCheck={false}
-                    inputMode="url"
-                    className={mono}
-                  />
-                  <FieldDescription>{t("services.form.healthUrlHint")}</FieldDescription>
-                </Field>
-              </div>
-              <fieldset className="flex flex-col gap-3">
-                <legend className="mb-1 text-sm font-medium">{t("services.form.prepare")}</legend>
-                <p className="text-muted-fg text-xs">{t("services.form.prepareHint")}</p>
-                <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              ))}
+              {ignored.length > 0 && (
+                <p className="text-cancelled text-xs">{t("services.form.envPasteInvalid", { names: ignored.join(", ") })}</p>
+              )}
+              {parsedPaste && pasting !== null ? (
+                <div className="border-line flex flex-col gap-2 rounded-md border p-2">
                   <Field>
-                    <FieldLabel>{t("services.form.prepareCommand")}</FieldLabel>
+                    <FieldLabel>{t("services.form.envPasteLabel")}</FieldLabel>
+                    <Textarea
+                      autoFocus
+                      rows={3}
+                      value={pasting}
+                      onValueChange={setPasting}
+                      spellCheck={false}
+                      placeholder="DB_URL=jdbc:postgresql://localhost/db;DB_USER=app"
+                      className={mono}
+                    />
+                    <FieldDescription>{t("services.form.envPasteHint")}</FieldDescription>
+                  </Field>
+                  <p role="status" className="text-xs">
+                    {t("services.form.envPasteCount", { count: parsedPaste.vars.length })}
+                    {parsedPaste.invalid.length > 0 && (
+                      <span className="text-cancelled"> {t("services.form.envPasteInvalid", { names: parsedPaste.invalid.join(", ") })}</span>
+                    )}
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <Button onClick={() => setPasting(null)} className="h-7 px-2 text-xs">{t("services.cancel")}</Button>
+                    <Button
+                      disabled={parsedPaste.vars.length === 0}
+                      onClick={() => {
+                        mergeVars(parsedPaste.vars, parsedPaste.invalid);
+                        setPasting(null);
+                      }}
+                      className="bg-primary text-primary-fg border-primary h-7 px-2 text-xs"
+                    >
+                      {t("services.form.envPasteApply")}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={() => edit("env", (d) => ({ env: [...d.env, row()] }))} className="h-7 gap-1 px-2 text-xs">
+                    <PlusIcon aria-hidden className="size-3.5" /> <span>{t("services.form.envAdd")}</span>
+                  </Button>
+                  <Button onClick={() => setPasting("")} className="h-7 gap-1 px-2 text-xs">
+                    <ClipboardPasteIcon aria-hidden className="size-3.5" /> <span>{t("services.form.envPaste")}</span>
+                  </Button>
+                </div>
+              )}
+              <p className="text-muted-fg text-xs">{t("services.form.envPlainText")}</p>
+            </fieldset>
+
+            <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="border-line rounded-md border">
+              <CollapsibleTrigger className="hover:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-3 py-2 text-start text-sm font-medium shadow-none">
+                {t("services.form.advanced")}
+                <ChevronDownIcon aria-hidden className={cx("size-4 shrink-0 transition-transform", advancedOpen && "rotate-180")} />
+              </CollapsibleTrigger>
+              <CollapsiblePanel className="flex flex-col gap-4 px-3 pb-3">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel>{t("services.form.envFile")}</FieldLabel>
                     <Input
-                      value={draft.prepareCommand}
-                      onValueChange={(prepareCommand) => edit("prepare", { prepareCommand })}
-                      placeholder="mvn -q generate-sources"
+                      value={draft.envFile}
+                      onValueChange={(envFile) => edit("envFile", { envFile })}
+                      placeholder=".env"
                       spellCheck={false}
                       className={mono}
                     />
+                    <FieldDescription>{t("services.form.envFileHint")}</FieldDescription>
                   </Field>
                   <Field>
-                    <FieldLabel>{t("services.form.prepareCwd")}</FieldLabel>
+                    <FieldLabel>{t("services.form.healthUrl")}</FieldLabel>
                     <Input
-                      value={draft.prepareCwd}
-                      onValueChange={(prepareCwd) => edit("prepare", { prepareCwd })}
-                      placeholder={t("services.form.cwdPlaceholder")}
+                      value={draft.healthUrl}
+                      onValueChange={(healthUrl) => edit("healthUrl", { healthUrl })}
+                      placeholder="http://localhost:8080/health"
                       spellCheck={false}
+                      inputMode="url"
                       className={mono}
                     />
+                    <FieldDescription>{t("services.form.healthUrlHint")}</FieldDescription>
                   </Field>
                 </div>
-                <label data-slot="label" className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={draft.prepareEveryStart}
-                    onCheckedChange={(v) => edit("prepare", { prepareEveryStart: v === true })}
-                  >
-                    <CheckboxIndicator>
-                      <CheckIcon aria-hidden="true" />
-                    </CheckboxIndicator>
-                  </Checkbox>
-                  {t("services.form.prepareEveryStart")}
-                </label>
-                <p className="text-muted-fg -mt-2 text-xs">{t("services.form.prepareEveryStartHint")}</p>
-              </fieldset>
-            </CollapsiblePanel>
-          </Collapsible>
+                <fieldset className="flex flex-col gap-3">
+                  <legend className="mb-1 text-sm font-medium">{t("services.form.prepare")}</legend>
+                  <p className="text-muted-fg text-xs">{t("services.form.prepareHint")}</p>
+                  <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                    <Field>
+                      <FieldLabel>{t("services.form.prepareCommand")}</FieldLabel>
+                      <Input
+                        value={draft.prepareCommand}
+                        onValueChange={(prepareCommand) => edit("prepare", { prepareCommand })}
+                        spellCheck={false}
+                        className={mono}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel>{t("services.form.prepareCwd")}</FieldLabel>
+                      <Input
+                        value={draft.prepareCwd}
+                        onValueChange={(prepareCwd) => edit("prepare", { prepareCwd })}
+                        placeholder={t("services.form.cwdPlaceholder")}
+                        spellCheck={false}
+                        className={mono}
+                      />
+                    </Field>
+                  </div>
+                  <label data-slot="label" className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={draft.prepareEveryStart}
+                      onCheckedChange={(v) => edit("prepare", { prepareEveryStart: v === true })}
+                    >
+                      <CheckboxIndicator>
+                        <CheckIcon aria-hidden="true" />
+                      </CheckboxIndicator>
+                    </Checkbox>
+                    {t("services.form.prepareEveryStart")}
+                  </label>
+                  <p className="text-muted-fg -mt-2 text-xs">{t("services.form.prepareEveryStartHint")}</p>
+                </fieldset>
+              </CollapsiblePanel>
+            </Collapsible>
 
-          {error && <p role="alert" className="text-failed text-sm">{error}</p>}
-          <div className="flex justify-end gap-2">
+          </div>
+          <footer className="border-line flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-6">
+            {error && <p role="alert" className="text-failed me-auto text-sm">{error}</p>}
             <DialogClose>{t("services.cancel")}</DialogClose>
             <Button type="submit" disabled={pending} className="bg-primary text-primary-fg border-primary">
               {t(pending ? "services.saving" : "services.save")}
             </Button>
-          </div>
+          </footer>
         </form>
       </DialogContent>
     </Dialog>

@@ -125,6 +125,10 @@ impl LanguageProfile for JavaProfile {
         "Java / Maven"
     }
 
+    fn manifests(&self) -> &'static [&'static str] {
+        &["pom.xml"]
+    }
+
     fn suggest(&self, files: &ProjectFiles, ctx: &SuggestContext) -> Vec<ServiceSuggestion> {
         let poms: Vec<Pom> = files
             .find(&["pom.xml"], MAX_DEPTH, MAX_BUILD_FILES)
@@ -146,10 +150,6 @@ impl LanguageProfile for JavaProfile {
         }
         out.truncate(MAX_SUGGESTIONS);
         out
-    }
-
-    fn port_markers(&self) -> &'static [&'static str] {
-        &[]
     }
 
     // O formato do stack trace de Java e a resolução do arquivo já estão no `java-spring`, e o app

@@ -3,6 +3,7 @@
 //!
 //! # Regras
 //!
+//! - As rotas coordenam a leitura da configuração, o início e a exclusão em `lifecycle`.
 //! - **No máximo um processo por configuração.** O estado é só da memória: depois de reiniciar o
 //!   daemon todo serviço volta `stopped`. A configuração vem do banco (`Manager::service`).
 //! - **Estados** ([`ServiceStatus`]): `stopped` (nunca rodou neste daemon, ou o usuário parou),
@@ -136,7 +137,6 @@ enum Phase {
 
 /// Uma execução: o processo no PTY e a fase dele.
 struct Run {
-    project_id: Uuid,
     pty: Arc<Pty>,
     started_at: DateTime<Utc>,
     phase: Arc<Mutex<Phase>>,
@@ -190,6 +190,7 @@ struct Inner {
     stop_timeout: Duration,
     health_every: Duration,
     runs: Mutex<HashMap<Uuid, Arc<Run>>>,
+    lifecycle: tokio::sync::RwLock<()>,
     /// Última preparação bem-sucedida de cada serviço neste daemon (para `every_start` desligado).
     prepared: Arc<Mutex<HashMap<Uuid, ServicePrepare>>>,
     /// Um start/stop/restart por serviço de cada vez.
@@ -204,6 +205,7 @@ impl Services {
                 stop_timeout,
                 health_every: health_every.max(Duration::from_millis(100)),
                 runs: Mutex::default(),
+                lifecycle: tokio::sync::RwLock::default(),
                 prepared: Arc::default(),
                 ops: Mutex::default(),
             }),
@@ -257,7 +259,7 @@ impl Services {
     pub async fn restart(&self, config: &ServiceConfig, project_dir: &Path) -> Result<ServiceState, ServiceError> {
         let lock = self.op_lock(config.id);
         let _guard = lock.lock().await;
-        self.stop_locked(config.id).await;
+        self.stop_for_replacement(config.id).await?;
         self.start_locked(config, project_dir, Mode::Full).await
     }
 
@@ -269,32 +271,35 @@ impl Services {
         self.state(id)
     }
 
-    /// Para e esquece o serviço (apagado).
-    pub async fn remove(&self, id: Uuid) {
-        let lock = self.op_lock(id);
-        let _guard = lock.lock().await;
-        self.stop_locked(id).await;
+    pub(crate) fn lifecycle(&self) -> &tokio::sync::RwLock<()> {
+        &self.inner.lifecycle
+    }
+
+    /// Chamado sob o lock exclusivo, depois de parar e apagar a configuração.
+    pub fn forget(&self, id: Uuid) {
         self.inner.runs.lock().unwrap().remove(&id);
         self.inner.prepared.lock().unwrap().remove(&id);
         self.inner.ops.lock().unwrap().remove(&id);
     }
 
-    /// Para e esquece os serviços de um projeto removido.
-    pub async fn remove_project(&self, project_id: Uuid) {
-        let ids: Vec<Uuid> = self
-            .inner
-            .runs
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(_, run)| run.project_id == project_id)
-            .map(|(id, _)| *id)
-            .collect();
-        futures_util::future::join_all(ids.into_iter().map(|id| self.remove(id))).await;
+    /// A exclusão só pode esquecer o processo depois de o PTY e o grupo encerrarem.
+    pub async fn stop_for_delete(&self, id: Uuid) -> Result<(), ServiceError> {
+        let lock = self.op_lock(id);
+        let _guard = lock.lock().await;
+        self.stop_for_replacement(id).await
+    }
+
+    async fn stop_for_replacement(&self, id: Uuid) -> Result<(), ServiceError> {
+        if self.stop_locked(id).await {
+            Ok(())
+        } else {
+            Err(ServiceError::Conflict("o grupo de processos do serviço ainda está encerrando".into()))
+        }
     }
 
     /// Para todos os serviços (desligamento do daemon).
     pub async fn stop_all(&self) {
+        let _guard = self.lifecycle().write().await;
         let ids: Vec<Uuid> = self.inner.runs.lock().unwrap().keys().copied().collect();
         futures_util::future::join_all(ids.into_iter().map(|id| self.stop(id))).await;
     }
@@ -427,7 +432,7 @@ impl Services {
         let pty = tokio::task::spawn_blocking(move || Pty::spawn_observed(cmd, COLS, ROWS, &label, on_exit, Some(observe)))
             .await
             .map_err(|e| anyhow::anyhow!("falha ao abrir o serviço: {e}"))??;
-        let run = Arc::new(Run { project_id: config.project_id, pty, started_at: Utc::now(), phase, port });
+        let run = Arc::new(Run { pty, started_at: Utc::now(), phase, port });
         self.inner.runs.lock().unwrap().insert(config.id, run.clone());
         let state = run.state();
 
@@ -458,17 +463,17 @@ impl Services {
         Ok(state)
     }
 
-    async fn stop_locked(&self, id: Uuid) {
-        let Some(run) = self.run(id) else { return };
+    async fn stop_locked(&self, id: Uuid) -> bool {
+        let Some(run) = self.run(id) else { return true };
+        let pid = run.pty.pid();
         {
             let mut phase = run.phase.lock().unwrap();
             if matches!(*phase, Phase::Stopped(_) | Phase::Exited(_)) {
-                return;
+                return true;
             }
             *phase = Phase::Stopping;
         }
         self.inner.manager.notify_services_changed();
-        let pid = run.pty.pid();
         terminate(&run.pty, pid, false);
         let deadline = tokio::time::Instant::now() + self.inner.stop_timeout;
         while !(run.finished() && !group_alive(pid)) {
@@ -479,11 +484,15 @@ impl Services {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        // Depois do SIGKILL, só espera o leitor esvaziar e o fim ser anunciado.
+        // Depois do SIGKILL, espera o fim do grupo e o leitor esvaziar.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while !run.finished() && tokio::time::Instant::now() < deadline {
+        while !(run.finished() && !group_alive(pid)) {
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        true
     }
 }
 
@@ -530,6 +539,11 @@ async fn watch_health(run: Arc<Run>, url: String, every: Duration, manager: Mana
         }
     };
     while !run.finished() {
+        let phase = *run.phase.lock().unwrap();
+        if !matches!(phase, Phase::Starting | Phase::Running | Phase::Ready) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        }
         let healthy = probe(&client, &url).await;
         let changed = {
             let mut phase = run.phase.lock().unwrap();

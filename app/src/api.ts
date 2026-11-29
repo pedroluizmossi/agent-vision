@@ -1408,7 +1408,7 @@ export const api = {
   /** Perfis de linguagem: os padrões de stack trace que o log transforma em link. */
   serviceProfiles: () => request<ProfileInfo[]>("/service-profiles"),
   /** Arquivo do projeto para um símbolo de stack trace; `null` se não achar (classe de biblioteca). */
-  resolveSource: async (projectId: string, ref: { profile: string; symbol: string; file: string }) => {
+  resolveSource: async (projectId: string, ref: { profile: string; symbol: string; file: string; cwd: string }) => {
     const query = new URLSearchParams(ref).toString();
     try {
       return await request<{ path: string }>(`/projects/${projectId}/resolve-source?${query}`);

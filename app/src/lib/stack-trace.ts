@@ -38,8 +38,8 @@ export function findFrames(text: string, patterns: FramePattern[]): StackFrame[]
   for (const { profile, regex } of patterns) {
     regex.lastIndex = 0;
     for (const match of text.matchAll(regex)) {
-      const symbol = match.groups?.symbol;
       const file = match.groups?.file;
+      const symbol = match.groups?.symbol || file;
       if (!symbol || !file || match[0].length === 0) continue;
       const start = match.index;
       const end = start + match[0].length;
