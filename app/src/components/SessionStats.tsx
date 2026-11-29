@@ -21,7 +21,7 @@ export function SessionStatsPanel({ agent, sessionId }: { agent: AgentKind; sess
   const query = useSessionStat(agent, sessionId);
   const stats = query.data;
 
-  if (query.isPending) return <p role="status" className="text-muted-fg text-sm">{t("session.stats.loading")}</p>;
+  if (query.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("session.stats.loading")}</p>;
   if (query.isError) return <p role="alert" className="text-failed text-sm">{t("session.stats.error")}</p>;
   if (!stats) return <p role="status" className="text-muted-fg text-sm">{t("session.stats.notIndexed")}</p>;
 

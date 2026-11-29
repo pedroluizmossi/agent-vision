@@ -72,3 +72,17 @@ export function activityItems<L extends ActivityLine>(lines: ReadonlyArray<L>): 
   });
   return items;
 }
+
+/**
+ * Ordem fixa do mural: quem começou antes vem antes, e o empate (ou quem não tem início conhecido, que vai
+ * para o fim) se resolve pelo id. Nunca pela última atividade, senão os cartões trocam de lugar a cada linha
+ * de log de qualquer agent.
+ */
+export function byStart<T extends { id: string; started_at: string | null }>(a: T, b: T): number {
+  if (a.started_at !== b.started_at) {
+    if (a.started_at === null) return 1;
+    if (b.started_at === null) return -1;
+    return Date.parse(a.started_at) - Date.parse(b.started_at);
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}

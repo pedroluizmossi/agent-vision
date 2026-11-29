@@ -163,7 +163,7 @@ export function ServiceSuggestions({
         <LightbulbIcon aria-hidden className="size-3.5" /> {t("services.suggestions")}
       </h3>
       {suggestions.isPending ? (
-        <p role="status" className="text-muted-fg text-xs">{t("services.suggestionsLoading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-xs">{t("services.suggestionsLoading")}</p>
       ) : suggestions.isError ? (
         <p className="text-muted-fg text-xs">{t("services.suggestionsError", { message: suggestions.error.message })}</p>
       ) : list.length === 0 ? (

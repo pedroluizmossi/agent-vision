@@ -77,7 +77,7 @@ export function LiveNarrationPanel() {
   const configuration = saved.data;
 
   if (saved.isError) return <p role="alert" className="text-failed text-sm">{t("loadError")}</p>;
-  if (!configuration) return <p role="status" className="text-muted-fg text-sm">{t("loading")}</p>;
+  if (!configuration) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("loading")}</p>;
 
   const value = draft ?? toDraft(configuration.settings);
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(toDraft(configuration.settings));

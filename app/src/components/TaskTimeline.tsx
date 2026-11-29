@@ -107,7 +107,7 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
                 <span className="truncate font-mono text-xs" title={tool.name}>{tool.name}</span>
                 <span aria-hidden className="bg-muted h-1.5 overflow-hidden rounded-pill">
                   <span
-                    className="bg-primary block h-full rounded-pill"
+                    className="av-bar bg-primary block h-full rounded-pill"
                     style={{ width: `${(tool.total / busiest) * 100}%` }}
                   />
                 </span>

@@ -196,7 +196,7 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
             <p className="text-muted-fg text-sm">{"unavailable" in changes && changes.unavailable}</p>
           ) : (
             <>
-              {review.isPending && <p role="status">{t("review.loading")}</p>}
+              {review.isPending && <p role="status" className="av-shimmer">{t("review.loading")}</p>}
               {review.isError && <p role="alert" className="text-failed text-sm">{review.error.message}</p>}
               {review.data?.files.length === 0 && <p className="text-muted-fg text-sm">{"empty" in changes && changes.empty}</p>}
               <ul>
@@ -596,7 +596,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
 function Loading({ error }: { error?: Error | null }) {
   const { t } = useTranslation();
   if (error) return <p role="alert" className="text-failed p-3 text-sm">{error.message}</p>;
-  return <p role="status" className="text-muted-fg p-3 text-sm">{t("taskFiles.loading")}</p>;
+  return <p role="status" className="av-shimmer text-muted-fg p-3 text-sm">{t("taskFiles.loading")}</p>;
 }
 
 function FileTree({ scope, active, selected, onSelect }: {
@@ -620,7 +620,7 @@ function FileTree({ scope, active, selected, onSelect }: {
   const error = dirs.find((dir) => dir.isError)?.error;
   return (
     <>
-      {active && dirs.some((dir) => dir.isPending) && <p role="status">{t("taskFiles.loading")}</p>}
+      {active && dirs.some((dir) => dir.isPending) && <p role="status" className="av-shimmer">{t("taskFiles.loading")}</p>}
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {dirs.some((dir) => dir.data?.truncated) && <p className="text-muted-fg text-sm">{t("taskFiles.limited")}</p>}
       <Tree

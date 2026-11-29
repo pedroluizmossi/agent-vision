@@ -32,7 +32,7 @@ export function ToolUsagePanel({ days, source = "tasks" }: { days: number; sourc
                       </span>
                     </span>
                     <span aria-hidden className="bg-muted h-1 overflow-hidden rounded-pill">
-                      <span className="bg-primary block h-full" style={{ width: `${(tool.calls / max) * 100}%` }} />
+                      <span className="av-bar bg-primary block h-full" style={{ width: `${(tool.calls / max) * 100}%` }} />
                     </span>
                   </li>
                 ))}

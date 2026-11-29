@@ -7,7 +7,7 @@ import { AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, Chevro
 import { AGENT_LABEL, isTerminal, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
-import { activityItems, liveLines, minutesSince, type LiveLine } from "@/lib/live";
+import { activityItems, byStart, liveLines, minutesSince, type LiveLine } from "@/lib/live";
 import { logPatterns } from "@/lib/log-format";
 import { useServiceTail, type TailEntry } from "@/lib/service-live";
 import {
@@ -31,6 +31,7 @@ import { basename, duration, elapsed, relative, shortId } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
 import { cx } from "@/lib/cx";
+import { useFlip } from "@/lib/use-flip";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { CardNarration, NarratorButton, NarratorFeed, useLiveNarration } from "./LiveNarrator";
@@ -73,11 +74,15 @@ interface CardFrame {
  */
 export function LiveWall() {
   const { t } = useTranslation();
+  // Cartões que entram, saem e mudam de lugar conforme tarefas, sessões e serviços começam e terminam.
+  const flipServices = useFlip<HTMLUListElement>();
+  const flipAgents = useFlip<HTMLUListElement>();
   const tasks = useTasks().data ?? [];
   const minutes = Number(useUserSettings().liveSessionMinutes);
   const sessionsQuery = useActiveSessions(minutes);
-  // A sessão de uma tarefa do av já está no mural como a própria tarefa.
-  const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id);
+  // A sessão de uma tarefa do av já está no mural como a própria tarefa. O daemon manda da mais ativa para
+  // a menos; aqui a ordem é a do início, para o cartão não trocar de lugar a cada linha de log.
+  const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id).sort(byStart);
   // As subtarefas aparecem na faixa da tarefa mãe; ligado, ganham também um cartão próprio.
   const [subtaskCards, setSubtaskCards] = usePersistentState("av.live.subtaskCards", false);
   const running = tasks.filter((task) => !isTerminal(task.status));
@@ -203,7 +208,7 @@ export function LiveWall() {
                 <ServerIcon aria-hidden className="size-3.5" /> {t("live.services", { count: serviceCards.length })}
               </SectionTitle>
               {!collapsed.services && (
-                <ul aria-labelledby="live-services" className={SERVICE_GRID}>
+                <ul ref={flipServices} aria-labelledby="live-services" className={SERVICE_GRID}>
                   {serviceCards.map((card) => card.render(frame(card, serviceCards.length)))}
                 </ul>
               )}
@@ -218,7 +223,7 @@ export function LiveWall() {
                 </SectionTitle>
               )}
               {(serviceCards.length === 0 || !collapsed.agents) && (
-                <ul aria-label={t("live.title")} className={GRID}>
+                <ul ref={flipAgents} aria-label={t("live.title")} className={GRID}>
                   {agentCards.map((card) => card.render(frame(card, agentCards.length)))}
                 </ul>
               )}
@@ -387,7 +392,7 @@ function ServiceCard({
     toolWindows.show("services", { focus: true });
   };
   return (
-    <li aria-label={service.name} className={cx(CARD, cardSize(focused, roomy))}>
+    <li aria-label={service.name} data-flip-id={`service:${service.id}`} className={cx(CARD, cardSize(focused, roomy))}>
       <div className="border-line flex flex-col gap-1 border-b px-3 py-2">
         <div className="flex items-center gap-2">
           <ServerIcon role="img" aria-label={t("live.badgeService")} className="text-muted-fg size-4 shrink-0" />
@@ -487,6 +492,7 @@ function HelperDot({ state }: { state: HelperState }) {
 function HelperStrip({ label, states, children }: { label: string; states: HelperState[]; children: ReactNode }) {
   // Aberta por padrão: o que os ajudantes estão fazendo é o que se veio ver.
   const [open, setOpen] = useState(true);
+  const flip = useFlip<HTMLUListElement>();
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
   return (
     <div className="border-line border-b text-xs">
@@ -506,13 +512,15 @@ function HelperStrip({ label, states, children }: { label: string; states: Helpe
           {states.length > HELPER_DOTS && <span>+{states.length - HELPER_DOTS}</span>}
         </span>
       </button>
-      {open && <ul aria-label={label} className="max-h-32 overflow-y-auto pb-1.5">{children}</ul>}
+      {open && <ul ref={flip} aria-label={label} className="max-h-32 overflow-y-auto pb-1.5">{children}</ul>}
     </div>
   );
 }
 
 /** Um ajudante na faixa: estado, de quem é, a última coisa que fez e o tempo. */
-function HelperRow({ state, meta, title, last, time, children }: {
+function HelperRow({ flipId, state, meta, title, last, time, children }: {
+  /** Identidade do ajudante para a animação da faixa (`useFlip`). */
+  flipId: string;
   state: HelperState;
   meta?: string | null;
   title: string;
@@ -522,7 +530,7 @@ function HelperRow({ state, meta, title, last, time, children }: {
   children: (title: ReactNode) => ReactNode;
 }) {
   return (
-    <li aria-label={title} className={cx("flex min-w-0 items-center gap-2 px-3 py-0.5", state !== "active" && "text-muted-fg")}>
+    <li aria-label={title} data-flip-id={flipId} className={cx("flex min-w-0 items-center gap-2 px-3 py-0.5", state !== "active" && "text-muted-fg")}>
       <HelperDot state={state} />
       {children(<span className="truncate font-medium" title={title}>{title}</span>)}
       <span className="text-muted-fg min-w-0 flex-1 truncate" title={last}>{last}</span>
@@ -533,7 +541,8 @@ function HelperRow({ state, meta, title, last, time, children }: {
 }
 
 /** Um ajudante no modo foco: o cabeçalho dele e as próprias últimas linhas. */
-function HelperPanel({ state, meta, title, time, lines, empty, children }: {
+function HelperPanel({ flipId, state, meta, title, time, lines, empty, children }: {
+  flipId: string;
   state: HelperState;
   meta?: string | null;
   title: string;
@@ -543,7 +552,7 @@ function HelperPanel({ state, meta, title, time, lines, empty, children }: {
   children: (title: ReactNode) => ReactNode;
 }) {
   return (
-    <li aria-label={title} className="border-line flex flex-col rounded-md border">
+    <li aria-label={title} data-flip-id={flipId} className="border-line flex flex-col rounded-md border">
       <div className="border-line flex min-w-0 items-center gap-2 border-b px-2.5 py-1.5 text-xs">
         <HelperDot state={state} />
         {children(<span className="truncate font-medium" title={title}>{title}</span>)}
@@ -561,10 +570,11 @@ function HelperPanel({ state, meta, title, time, lines, empty, children }: {
 
 /** A coluna de ajudantes do modo foco, ao lado da atividade do cartão. */
 function HelperColumn({ label, children }: { label: string; children: ReactNode }) {
+  const flip = useFlip<HTMLUListElement>();
   return (
     <aside aria-label={label} className="border-line flex min-h-0 flex-col gap-2 overflow-y-auto border-t p-3 md:border-s md:border-t-0">
       <h3 className="text-muted-fg text-xs font-medium">{label}</h3>
-      <ul className="flex flex-col gap-2">{children}</ul>
+      <ul ref={flip} className="flex flex-col gap-2">{children}</ul>
     </aside>
   );
 }
@@ -589,7 +599,7 @@ function SubtaskHelper({ task, now, panel }: { task: Task; now: number; panel?: 
   const link = (label: ReactNode) => (
     <Link to="/tasks/$taskId" params={{ taskId: task.id }} className={helperLink}>{label}</Link>
   );
-  const shared = { state, title, meta: AGENT_LABEL[task.agent], time: duration(task, now) };
+  const shared = { flipId: task.id, state, title, meta: AGENT_LABEL[task.agent], time: duration(task, now) };
   return panel ? (
     <HelperPanel {...shared} lines={lines} empty={waitText(task, t) ?? t("live.waiting")}>{link}</HelperPanel>
   ) : (
@@ -607,7 +617,8 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
   const lines = focused ? recent : recent.slice(-Number(liveCardLines));
   const started = session.started_at ? Date.parse(session.started_at) : NaN;
   const list = useStickToEnd<HTMLOListElement>(`${lines.length}:${focused}`);
-  const children = (session.children ?? []).map((child) => {
+  // Subagentes também na ordem do início, e não da última atividade.
+  const children = [...(session.children ?? [])].sort(byStart).map((child) => {
     const childIdle = minutesSince(child.last_event_at, now);
     return {
       key: child.id,
@@ -625,7 +636,7 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
   });
   const helpersLabel = t("live.subagents", { count: children.length });
   return (
-    <li aria-label={title} className={cx(CARD, cardSize(focused, roomy))}>
+    <li aria-label={title} data-flip-id={`session:${session.agent}:${session.id}`} className={cx(CARD, cardSize(focused, roomy))}>
       <div className="border-line flex items-center gap-1 border-b pe-1.5">
         <Link
           to="/sessions/$agent/$sessionId"
@@ -650,7 +661,7 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
       {children.length > 0 && !focused && (
         <HelperStrip label={helpersLabel} states={children.map((c) => c.state)}>
           {children.map(({ key, lines: childLines, link, ...row }) => (
-            <HelperRow key={key} {...row} last={childLines.at(-1)?.text}>{link}</HelperRow>
+            <HelperRow key={key} flipId={key} {...row} last={childLines.at(-1)?.text}>{link}</HelperRow>
           ))}
         </HelperStrip>
       )}
@@ -667,7 +678,7 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
         {focused && children.length > 0 && (
           <HelperColumn label={helpersLabel}>
             {children.map(({ key, link, ...panel }) => (
-              <HelperPanel key={key} {...panel} empty={t("live.noLines")}>{link}</HelperPanel>
+              <HelperPanel key={key} flipId={key} {...panel} empty={t("live.noLines")}>{link}</HelperPanel>
             ))}
           </HelperColumn>
         )}
@@ -703,7 +714,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
   const helpersLabel = t("live.subtaskCount", { count: subtasks.length });
   const stateOf = (sub: Task): HelperState => (!isTerminal(sub.status) ? "active" : sub.status === "failed" ? "failed" : "done");
   return (
-    <li aria-label={taskTitle(task)} className={cx(CARD, cardSize(focused, roomy))}>
+    <li aria-label={taskTitle(task)} data-flip-id={`task:${task.id}`} className={cx(CARD, cardSize(focused, roomy))}>
       <div className="border-line flex flex-wrap items-center gap-2 border-b px-3 py-2">
         <AgentChip agent={task.agent} />
         <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="min-w-0 flex-1 truncate text-sm font-medium no-underline hover:underline">

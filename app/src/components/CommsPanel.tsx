@@ -81,7 +81,7 @@ export function CommsPanel({ node, taskAgents }: { node: NodeRef; taskAgents?: R
     };
   }, [sessions, taskAgents, node]);
 
-  if (view.isPending) return <p role="status" className="text-muted-fg text-sm">{t("comms.loading")}</p>;
+  if (view.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("comms.loading")}</p>;
   if (view.isError) {
     return (
       <div className="flex flex-wrap items-center gap-3">

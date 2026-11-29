@@ -101,7 +101,7 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
             const share = whole > 0 ? totalValue(g, metric, costMode) / whole : 0;
             return (
               <tr key={g.key} onMouseEnter={() => onFocus(g.series)}
-                className={cx("border-line border-b transition-opacity", focus != null && focus !== g.series && "opacity-50")}>
+                className={cx("border-line hover:bg-muted/40 border-b transition-[opacity,background-color]", focus != null && focus !== g.series && "opacity-50")}>
                 <td className="max-w-64 py-2">
                   <span className="flex items-center gap-2">
                     <span aria-hidden data-series={g.series} className="bg-series size-2.5 shrink-0 rounded-pill" />
@@ -133,7 +133,7 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
                 <td className="w-36 py-2 pl-4">
                   <span className="flex items-center gap-2">
                     <span aria-hidden className="bg-muted h-1.5 flex-1 overflow-hidden rounded-pill">
-                      <span data-series={g.series} className="bg-series block h-full" style={{ width: `${share * 100}%` }} />
+                      <span data-series={g.series} className="av-bar bg-series block h-full" style={{ width: `${share * 100}%` }} />
                     </span>
                     <span className="text-muted-fg w-9 text-right text-xs tabular-nums">{Math.round(share * 100)}%</span>
                   </span>

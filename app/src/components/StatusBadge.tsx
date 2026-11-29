@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AGENT_LABEL, type AgentKind, type TaskStatus } from "@/api";
 import { AGENT_BRAND, type Brand } from "@/lib/brands";
@@ -29,16 +30,52 @@ export function StatusBadge({ status, className }: { status: TaskStatus; classNa
         className,
       )}
     >
-      <span
-        aria-hidden
-        className={cx(
-          "size-2 rounded-pill",
-          STATUS_BG[status],
-          status === "running" && "animate-pulse motion-reduce:animate-none",
-        )}
-      />
+      <StatusDot status={status} />
       {t(`task.status.${status}`)}
     </span>
+  );
+}
+
+/** Fim de tarefa: a bolinha "pula" quando o estado chega a um destes. */
+const SETTLED: ReadonlySet<TaskStatus> = new Set(["completed", "failed", "cancelled"]);
+
+/**
+ * Bolinha decorativa na cor do estado: pulsa enquanto roda e dá um pulo curto quando o estado muda para
+ * um fim. Na montagem não pula, só numa mudança vista por este componente. O `key` novo remonta o span e
+ * reinicia a animação a cada mudança. O tamanho vem de `small`, não do `className` (o `cx` não resolve
+ * conflito de classes do Tailwind).
+ */
+export function StatusDot({
+  status,
+  small = false,
+  title,
+  className,
+}: {
+  status: TaskStatus;
+  small?: boolean;
+  title?: string;
+  className?: string;
+}) {
+  const [seen, setSeen] = useState(status);
+  const [pops, setPops] = useState(0);
+  if (seen !== status) {
+    setSeen(status);
+    if (SETTLED.has(status)) setPops(pops + 1);
+  }
+  return (
+    <span
+      key={pops}
+      aria-hidden
+      title={title}
+      className={cx(
+        small ? "size-1.5" : "size-2",
+        "shrink-0 rounded-pill transition-colors duration-300",
+        STATUS_BG[status],
+        status === "running" && "animate-pulse motion-reduce:animate-none",
+        pops > 0 && "av-status-pop",
+        className,
+      )}
+    />
   );
 }
 

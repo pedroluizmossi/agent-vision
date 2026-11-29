@@ -408,12 +408,14 @@
      Tailwind continua valendo. */
   :root[data-av-preset="glass3d"] :is([data-slot="button"], [data-slot="select-trigger"]) {
     box-shadow: var(--av-raised-shadow);
-    transition: box-shadow 0.12s, translate 0.12s;
+    transition: var(--av-control-transition), translate 0.12s;
   }
 
+  /* No Vidro 3D o botão afunda (translate) em vez de encolher. */
   :root[data-av-preset="glass3d"] :is([data-slot="button"], [data-slot="select-trigger"]):active:not(:disabled) {
     box-shadow: var(--av-pressed-shadow);
     translate: 0 1px;
+    scale: none;
   }
 
   :root[data-av-preset="glass3d"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="input-group"]) {
@@ -425,12 +427,269 @@
     box-shadow: var(--av-card-shadow);
   }
 
-  :root[data-av-preset="glass3d"] [data-task-card] {
-    transition: box-shadow 0.15s, translate 0.15s;
-  }
-
   :root[data-av-preset="glass3d"] [data-task-card]:hover:not([data-dragging]) {
     translate: 0 -2px;
+  }
+}
+
+/* Movimento dos componentes do ui-sdk, que vêm sem transição nenhuma. O ui-sdk marca o primeiro quadro
+   (`data-starting-style`) e a saída (`data-ending-style`) e só tira a peça do DOM quando a transição
+   acaba; aqui fica só o CSS. "Reduzir movimento" (`data-av-motion`, mais acima) zera as durações de tudo
+   isto. Só `opacity`, `scale` e `translate` (este só em peças que o layout não posiciona: o toast e a
+   bolinha do switch), para não brigar com o `transform` do layout. */
+:root {
+  --av-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* O `filter` com atraso é o "carregando" do ui-sdk (`data-pending`): quem redefine `transition` de um
+     botão precisa mantê-lo. */
+  --av-control-transition:
+    filter 0s linear 0.3s, color 0.15s, background-color 0.15s, border-color 0.15s, box-shadow 0.15s,
+    scale 0.1s var(--av-ease-out);
+}
+
+@layer components {
+  /* Botões: cor e sombra mudam suave, e o clique encolhe um pouco. */
+  :is([data-slot="button"], [data-slot="select-trigger"], [data-slot="toggle"], [data-slot="segmented-control-item"]) {
+    transition: var(--av-control-transition);
+  }
+
+  [data-slot="button"]:active:not(:disabled, [data-pending]) {
+    scale: 0.97;
+  }
+
+  /* Campos: a borda e o anel de foco acendem em vez de piscar. */
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="input-group"]) {
+    transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+  }
+
+  /* Diálogos: entram crescendo de leve e saem mais rápido; o fundo escurece junto. */
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+    transition: opacity 0.18s, scale 0.22s var(--av-ease-out);
+
+    &:is([data-starting-style], [data-ending-style]) {
+      opacity: 0;
+      scale: 0.96;
+    }
+
+    &[data-ending-style] {
+      transition-duration: 0.12s;
+    }
+  }
+
+  :is([data-slot="dialog-backdrop"], [data-slot="alert-dialog-backdrop"]) {
+    transition: opacity 0.18s;
+
+    &:is([data-starting-style], [data-ending-style]) {
+      opacity: 0;
+    }
+  }
+
+  /* Popups: abrem a partir do controle que os chamou (`--transform-origin`, posto pelo ui-sdk). */
+  :is(
+    [data-slot="menu-content"],
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="combobox-content"],
+    [data-slot="autocomplete-content"],
+    [data-slot="hover-card-content"],
+    [data-slot="date-picker-content"]
+  ) {
+    transform-origin: var(--transform-origin);
+    transition: opacity 0.12s, scale 0.15s var(--av-ease-out);
+
+    &:is([data-starting-style], [data-ending-style]) {
+      opacity: 0;
+      scale: 0.95;
+    }
+
+    &[data-ending-style] {
+      transition-duration: 0.1s;
+    }
+  }
+
+  [data-slot="tooltip-content"] {
+    transform-origin: var(--transform-origin);
+    transition: opacity 0.1s, scale 0.1s var(--av-ease-out);
+
+    &:is([data-starting-style], [data-ending-style]) {
+      opacity: 0;
+      scale: 0.97;
+    }
+  }
+
+  /* Toasts: sobem da borda, saem para o lado e seguem o dedo ao serem arrastados. */
+  [data-slot="toast"] {
+    translate: var(--toast-swipe-x, 0px) 0;
+    transition: opacity 0.2s, translate 0.25s var(--av-ease-out);
+
+    &[data-starting-style] {
+      opacity: 0;
+      translate: 0 0.75rem;
+    }
+
+    &[data-ending-style] {
+      opacity: 0;
+      translate: 1.5rem 0;
+      transition-duration: 0.15s;
+    }
+
+    &[data-ending-style][data-swipe-direction="left"] {
+      translate: -100% 0;
+    }
+
+    &[data-ending-style][data-swipe-direction="right"] {
+      translate: 100% 0;
+    }
+
+    &[data-swiping] {
+      transition: none;
+      user-select: none;
+    }
+  }
+
+  /* Painéis que abrem e fecham (blocos de ferramenta, seções): a altura medida pelo ui-sdk anima de 0 até
+     a do conteúdo. Um painel já aberto na primeira pintura não anima. O `clip` com margem corta o conteúdo
+     durante a animação sem cortar o anel de foco de quem está na borda. */
+  [data-slot="collapsible-panel"] {
+    height: var(--collapsible-panel-height);
+    overflow: clip;
+    overflow-clip-margin: 4px;
+    transition: height 0.2s var(--av-ease-out), opacity 0.2s;
+
+    &:is([data-starting-style], [data-ending-style]) {
+      height: 0;
+      opacity: 0;
+    }
+  }
+
+  /* O fundo do controle segmentado desliza até a opção escolhida; na primeira posição, não. */
+  [data-slot="segmented-control-indicator"] {
+    transition-property: top, left, width, height;
+    transition-duration: 0.2s;
+    transition-timing-function: var(--av-ease-out);
+
+    &[data-activation-direction="none"] {
+      transition: none;
+    }
+  }
+
+  /* Switch: a bolinha desliza em vez de pular (o ui-sdk a põe no fim com margem, que não anima). */
+  [data-slot="switch"] {
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+
+  [data-slot="switch-thumb"] {
+    transition: translate 0.18s var(--av-ease-out), background-color 0.15s;
+
+    &[data-checked] {
+      margin-inline-start: 0;
+      /* largura do switch - padding - borda - bolinha */
+      translate: calc(2rem - 4px - 2px - 0.75rem) 0;
+    }
+  }
+
+  /* Marca de checkbox e radio aparece com um zoom curto. */
+  :is([data-slot="checkbox-indicator"], [data-slot="radio-indicator"]) {
+    transition: scale 0.12s var(--av-ease-out);
+
+    @starting-style {
+      scale: 0.4;
+    }
+  }
+
+  /* Itens de lista e menu: o destaque do teclado e do mouse acende em vez de piscar. */
+  :is(
+    [data-slot="listbox-item"],
+    [data-slot="menu-item"],
+    [data-slot="select-item"],
+    [data-slot="combobox-item"],
+    [data-slot="autocomplete-item"],
+    [data-slot="command-item"],
+    [data-slot="tree-item"]
+  ) {
+    transition: background-color 0.1s, color 0.1s, border-color 0.15s, box-shadow 0.15s;
+  }
+
+  /* Barras de progresso do ui-sdk andam até o valor novo. */
+  :is([data-slot="progress-indicator"], [data-slot="meter-indicator"]) {
+    transition: width 0.4s var(--av-ease-out), inset-inline-end 0.4s var(--av-ease-out), background-color 0.2s;
+  }
+
+  /* Cartão do quadro: borda, fundo e (no Vidro 3D) relevo mudam suave. */
+  [data-task-card] {
+    transition: border-color 0.15s, background-color 0.15s, opacity 0.15s, box-shadow 0.15s, translate 0.15s;
+  }
+}
+
+/* Setas de abrir e fechar (`rotate-90` e afins do Tailwind) giram em vez de pular. */
+svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucide-chevron-up) {
+  transition: rotate 0.15s var(--av-ease-out);
+}
+
+/* Item que entra numa lista (tarefa na lateral, cartão no quadro): roda ao montar, então um item novo
+   aparece suave e a lista inteira, ao abrir, só faz um fade curto. É `animation`, e não `transition`,
+   para não trocar as transições de cor do item; `backwards` larga o `translate` no fim (o hover do Vidro 3D
+   usa). */
+@keyframes av-enter {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+.av-enter {
+  animation: av-enter 0.2s var(--av-ease-out) backwards;
+}
+
+/* Barra feita à mão (largura em `style`): cresce do início ao aparecer e anda até o valor novo. */
+@keyframes av-bar-grow {
+  from { scale: 0 1; }
+}
+
+.av-bar {
+  transform-origin: left;
+  transition: width 0.5s var(--av-ease-out);
+  animation: av-bar-grow 0.5s var(--av-ease-out) backwards;
+}
+
+/* Bolinha de estado que acabou de mudar (`StatusDot`): cresce e volta, uma vez. */
+@keyframes av-status-pop {
+  0% { scale: 0.4; }
+  55% { scale: 1.6; }
+  100% { scale: 1; }
+}
+
+.av-status-pop {
+  animation: av-status-pop 0.45s var(--av-ease-out);
+}
+
+/* Texto de "carregando": um brilho passa da esquerda para a direita. */
+@keyframes av-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+.av-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--ui-muted-foreground) 40%,
+    var(--ui-foreground) 50%,
+    var(--ui-muted-foreground) 60%
+  );
+  background-size: 300% 100%;
+  background-position: 0 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: av-shimmer 1.6s linear infinite;
+}
+
+/* Ícone que troca de estado (copiar → copiado): o novo entra com um zoom curto. */
+.av-icon-swap {
+  transition: scale 0.15s var(--av-ease-out), opacity 0.15s;
+
+  @starting-style {
+    scale: 0.5;
+    opacity: 0;
   }
 }
 

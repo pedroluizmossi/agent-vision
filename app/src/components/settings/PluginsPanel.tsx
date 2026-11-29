@@ -63,7 +63,7 @@ export function PluginsPanel() {
       {plugins.isError ? (
         <p role="alert" className="text-failed text-sm">{plugins.error.message || t("plugins.loadError")}</p>
       ) : plugins.isPending ? (
-        <p role="status" className="text-muted-fg text-sm">{t("plugins.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("plugins.loading")}</p>
       ) : list.length === 0 ? (
         <EmptyPlugins />
       ) : (
@@ -376,7 +376,7 @@ function PluginConfigForm({ id, name }: { id: string; name: string }) {
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
 
   if (config.isError) return <p role="alert" className="text-failed text-sm">{config.error.message}</p>;
-  if (!config.data) return <p role="status" className="text-muted-fg text-sm">{t("plugins.loading")}</p>;
+  if (!config.data) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("plugins.loading")}</p>;
 
   const set = (key: string, value: unknown) => {
     setDraft({ ...values, [key]: value });

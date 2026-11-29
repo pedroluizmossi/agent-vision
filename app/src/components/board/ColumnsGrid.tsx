@@ -8,6 +8,7 @@ import { COLUMNS, DROP_HINT, dropAction, rootsWithSubtasks, type Column } from "
 import { useUserSettings } from "@/lib/settings-context";
 import { useBoardSubtasks, useProjects } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
+import { useFlip } from "@/lib/use-flip";
 import { count } from "@/lib/format";
 import { taskTitle, useTaskActions } from "@/lib/task-actions";
 import { ReviewDialog } from "@/components/ReviewDialog";
@@ -47,6 +48,8 @@ export function ColumnsGrid({
   const actions = useTaskActions();
   const now = useNow();
   const [reviewing, setReviewing] = useState<Task | null>(null);
+  // Uma referência só para as colunas todas: o cartão que muda de coluna desliza até a nova.
+  const flip = useFlip<HTMLDivElement>({ enter: false });
 
   const source = useId();
   const register = selection?.register;
@@ -64,6 +67,7 @@ export function ColumnsGrid({
   return (
     <>
       <BoardRoot
+        ref={flip}
         aria-label={t("board.label")}
         data-board-root=""
         lists={lists}

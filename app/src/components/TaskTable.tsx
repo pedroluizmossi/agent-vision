@@ -22,6 +22,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
+import { useFlip } from "@/lib/use-flip";
 
 const COLUMNS: SortKey[] = ["created", "status", "agent", "duration", "cost"];
 const ALL = "__all";
@@ -37,6 +38,8 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
   const { t, i18n } = useTranslation();
   const query = useTasks();
   const projects = useProjects().data ?? [];
+  // As linhas deslizam ao reordenar (pela coluna escolhida ou por uma tarefa que muda).
+  const flip = useFlip<HTMLTableSectionElement>({ enter: false });
   const [sort, setSort] = usePersistentState<Sort>("av.taskTable", { key: "created", dir: "desc" });
   const [withSubtasks, setWithSubtasks] = useState(false);
   const [text, setText] = useState(filters.text);
@@ -196,9 +199,9 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={flip}>
           {rows.map((task) => (
-            <tr key={task.id} className="border-line border-b">
+            <tr key={task.id} data-flip-id={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
               <td className="max-w-80 py-1.5">
                 <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="block truncate">{taskTitle(task)}</Link>
                 <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>

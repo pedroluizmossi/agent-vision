@@ -84,7 +84,7 @@ export function SkillsPanel() {
       {skills.isError ? (
         <p role="alert" className="text-failed text-sm">{skills.error.message}</p>
       ) : skills.isPending ? (
-        <p role="status" className="text-muted-fg text-sm">{t("skills.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("skills.loading")}</p>
       ) : list.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("skills.empty")}</p>
       ) : (
@@ -421,7 +421,7 @@ function ImportSkillsDialog({ open, onClose }: { open: boolean; onClose: () => v
           <DialogTitle className="text-lg font-semibold">{t("skills.importTitle")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">{t("skills.importDescription")}</DialogDescription>
         </div>
-        {candidates.isPending && <p role="status" className="text-muted-fg text-sm">{t("skills.loading")}</p>}
+        {candidates.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("skills.loading")}</p>}
         {candidates.isError && <p role="alert" className="text-failed text-sm">{candidates.error.message}</p>}
         {candidates.isSuccess && all.length === 0 && <p className="text-muted-fg text-sm">{t("skills.importNone")}</p>}
         {groupByOrigin(all, (c) => c.origin).map((group) => {
