@@ -1,7 +1,9 @@
 # 0017. Operações longas como jobs do daemon, e uma tela de Atividade
 
-- **Estado:** aceita
-- **Data:** 2026-11-29 (antes da implementação)
+- **Estado:** aceita e implementada (branch `feat/jobs-e-atividade`: `crates/core/src/jobs.rs`,
+  `crates/daemon/src/routes/jobs.rs`, `app/src/lib/jobs.ts`; uso em [Atividade](../../guias/app/atividade.md))
+- **Data:** 2026-11-29 (antes da implementação); revista no mesmo dia, na implementação: as travas que
+  ficam, quem cancela, a conferência antes do job e as configurações do app
 
 ## Contexto
 
@@ -69,8 +71,15 @@ síncronos. Se algum deles passar a demorar, vira job sem precisar de outra deci
   custo até o momento, a mensagem de erro e **uma referência ao resultado** (o id da entrada do diário, por
   exemplo). O resultado continua onde sempre esteve (diário, cache dos benchmarks, histórico de uso), e o job só aponta
   para ele.
+- **A rota confere o pedido antes de abrir o job.** O erro comum (nada a resumir, projeto que recusa o
+  provedor, chave dos benchmarks não configurada) volta na hora, como `400`, em vez de virar um job que
+  falha logo. O que só se descobre rodando (o modelo caiu, a API recusou a chave) fica no `error` do job.
 - **No máximo um job por `kind` e `target` em andamento.** Pedir de novo devolve o job que já está rodando
-  em vez de erro. Essa regra substitui `Summarizer.running`, `scan_lock` e `refreshing`.
+  em vez de erro (o resumo respondia `409`). Essa regra substitui a trava dos benchmarks (`refreshing`).
+  Duas travas continuam, porque protegem caminhos que não passam pela rota:
+  - `Inner.scan_lock`, que o indexador automático das sessões também usa;
+  - `Summarizer.running`, que impede um resumo pedido à parte de rodar junto com o mesmo resumo feito
+    dentro de um panorama (que não abre um job para cada origem).
 - **Cancelar é cooperativo.** O job recebe um sinal de cancelamento e para no próximo ponto seguro que o
   `kind` define (o resumo para entre trechos, e os trechos prontos ficam guardados). Um `kind` sem ponto
   seguro não aceita cancelamento, e a API diz isso.
@@ -87,10 +96,12 @@ síncronos. Se algum deles passar a demorar, vira job sem precisar de outra deci
   cancela.
 - O barramento ganha `JobChanged(Job)`, publicado a cada mudança de estado ou de progresso, com um
   intervalo mínimo entre as mensagens de progresso de um mesmo job.
-- **Cada `kind` declara o escopo exigido para vê-lo e cancelá-lo.** `GET /api/jobs` e o barramento filtram
-  por ele. Os jobs do diário ficam só com o token mestre, como as rotas do diário hoje. As rotas de jobs
-  entram na tabela de escopos com esse filtro, e um plugin nunca vê um job que a rota de origem não
-  deixaria ele iniciar.
+- **Cada job leva o escopo exigido para vê-lo** (`Job::scope`, fora do JSON; vazio é só do token mestre).
+  `GET /api/jobs`, `GET /api/jobs/{id}` e o barramento filtram por ele: as duas rotas entram na tabela de
+  escopos com `events:read`, e um token ou plugin nunca vê um job que a rota de origem não deixaria ele
+  iniciar. Os jobs de hoje (diário, benchmarks, sessões, uso) são todos só do token mestre.
+- **Cancelar é só do token mestre** (`POST /api/jobs/{id}/cancel` fica fora da tabela de escopos). Abrir o
+  cancelamento a outros tokens fica para quando houver um job iniciado por eles.
 
 ### No app
 
@@ -100,23 +111,33 @@ síncronos. Se algum deles passar a demorar, vira job sem precisar de outra deci
   serviços ativos e os terminais abertos. Cada seção lê a consulta que já existe para aquela fonte: a
   Atividade não guarda estado próprio e não copia tarefas nem serviços para dentro dos jobs. Um item leva à
   tela dele (a tarefa, a janela Serviços, a entrada do diário).
-- Um indicador na barra mostra quantos itens estão rodando e abre a Atividade.
+- Um botão no cabeçalho mostra quantos itens estão rodando (jobs, tarefas e serviços) e abre a Atividade.
 - **O aviso de término sai do cache, não do componente que pediu.** A transição de um job para `done` ou
   `failed` no cache dispara o toast, esteja a tela de origem aberta ou não.
 - Um componente que mostra o andamento de um job (o `SummaryPanel`, por exemplo) procura o job em
   andamento para o seu alvo no cache, em vez de depender do `isPending` da mutação. Assim, ao voltar
-  para a tela, ele ainda mostra que o resumo está rodando.
+  para a tela, ele ainda mostra que o resumo está rodando, e mostra o motivo se o último falhou.
+- **Configurações**, todas preferências do app:
+
+  | Opção | Padrão |
+  | --- | --- |
+  | Botão de atividade no cabeçalho | ligado |
+  | Jobs em segundo plano no mural Ao vivo (uma faixa acima dos cartões) | ligado |
+  | Jobs em segundo plano na barra lateral (acima dos projetos, só enquanto rodam) | desligado |
+  | Avisar quando um job em segundo plano terminar (concluído ou com falha, pelo canal das notificações) | ligado |
+
+  A janela Atividade continua disponível pela paleta e por `Alt+6` com o botão desligado.
 
 ## Consequências
 
 - Fechar o app ou trocar de tela não interrompe mais um resumo, e o usuário vê o que está rodando, o
   progresso, o custo e o que falhou num lugar só.
-- As três travas improvisadas saem, e uma operação longa nova não precisa inventar a quarta: basta
-  registrar um `kind`.
+- Uma operação longa nova não precisa inventar trava própria: basta abrir um job com um `kind`. A trava dos
+  benchmarks saiu; as do indexador de sessões e do resumo ficam pelos motivos acima.
 - **Muda o contrato das rotas migradas.** `POST /api/journal/summaries`, `/overviews`,
   `/api/benchmarks/refresh`, `/api/sessions/scan` e `/api/stats/usage/recalculate` passam a responder
-  `202` com o job. O app, a CLI e os testes do daemon que esperam o resultado na resposta mudam junto, e o
-  `docs/referencia/api-rest.md` também.
+  `202` com o job. O app e os testes do daemon que esperavam o resultado na resposta mudaram junto (a CLI
+  não usa essas rotas), e o `docs/referencia/api-rest.md` também.
 - A [0014](0014-diario-falas-gravadas-e-resumos-sob-demanda.md) continua valendo: resumo e panorama só
   rodam por pedido, depois da estimativa. Virar job muda só quem segura a execução (o daemon, e não a
   conexão), sem criar trabalho que o usuário não pediu.

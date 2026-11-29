@@ -22,6 +22,7 @@ import { DelegateDialog } from "@/components/DelegateDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { ActivityButton } from "@/components/ActivityButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
@@ -33,7 +34,6 @@ import {
   useTask,
   useTaskCounts,
   useTaskEvents,
-  useTasks,
   type Connection,
 } from "@/lib/daemon";
 import { compareIds } from "@/lib/compare";
@@ -62,6 +62,7 @@ const BottomPanel = lazy(() => import("@/components/BottomPanel").then((m) => ({
 // A janela Serviços também puxa o xterm (o log de cada serviço).
 const ServicesPanel = lazy(() => import("@/components/ServicesPanel").then((m) => ({ default: m.ServicesPanel })));
 // O painel de ajuda puxa o chat (transcript, markdown); só carrega quando abre.
+const ActivityPanel = lazy(() => import("@/components/ActivityPanel").then((m) => ({ default: m.ActivityPanel })));
 const WorkItemsPanel = lazy(() => import("@/components/WorkItemsPanel").then((m) => ({ default: m.WorkItemsPanel })));
 const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
@@ -197,6 +198,7 @@ function AppShell() {
           >
             <PanelBottomIcon aria-hidden />
           </Button>
+          {settings.showActivityButton && <ActivityButton countSubtasks={settings.countSubtasks} />}
           <DndButton />
           <CommandPalette />
           <SettingsDialog settings={settings} onChange={updateSettings} />
@@ -223,7 +225,7 @@ function AppShell() {
         <UpdateUserSettingsContext value={updateSettings}>
         <TaskWorkspaceProvider>
           <Workbench
-            available={settings.helpBot ? ["projects", "console", "services", "workItems", "help"] : ["projects", "console", "services", "workItems"]}
+            available={settings.helpBot ? ["projects", "console", "services", "workItems", "activity", "help"] : ["projects", "console", "services", "workItems", "activity"]}
             stripes={settings.toolWindowStripes}
             contents={{
               projects: (
@@ -236,6 +238,7 @@ function AppShell() {
               console: <Suspense fallback={null}><BottomPanel /></Suspense>,
               services: <Suspense fallback={null}><ServicesPanel /></Suspense>,
               workItems: <Suspense fallback={null}><WorkItemsPanel /></Suspense>,
+              activity: <Suspense fallback={null}><ActivityPanel /></Suspense>,
               help: <Suspense fallback={null}><HelpPanel onClose={() => toolWindows.hide("help")} /></Suspense>,
             }}
           >
@@ -253,13 +256,12 @@ function AppShell() {
 const NAV_LINK =
   "text-muted-fg no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
 
-/** Gasto do dia a partir das tarefas já carregadas; some enquanto nenhuma de hoje tem custo. */
+/** Gasto do dia pelo uso agregado do daemon (como a tela Uso); some enquanto nada de hoje tem custo. */
 function CostToday() {
   const { t } = useTranslation();
-  const tasks = useTasks().data;
   // A virada do dia não precisa de precisão de segundos.
   const now = useNow(60_000);
-  const { total } = useCostToday(tasks, now);
+  const { total } = useCostToday(now);
   if (total == null) return null;
   return (
     <span title={t("router.costTodayTitle")} className="tabular-nums">
@@ -423,9 +425,13 @@ const projectRoute = createRoute({
 const projectBacklogRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects/$projectId/backlog",
+  // `item` abre o backlog com um item escolhido (links da lateral, da execução e da paleta).
+  validateSearch: (search: Record<string, unknown>): { item?: string } =>
+    typeof search.item === "string" && search.item ? { item: search.item } : {},
   component: () => {
     const { projectId } = projectBacklogRoute.useParams();
-    return <ProjectBacklog key={projectId} projectId={projectId} />;
+    const { item } = projectBacklogRoute.useSearch();
+    return <ProjectBacklog key={projectId} projectId={projectId} itemId={item} />;
   },
 });
 

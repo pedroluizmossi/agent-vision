@@ -1104,6 +1104,98 @@ impl Homes {
     }
 }
 
+/// Arquivo da sessão `id` da CLI: no Claude Code, `<pasta da conta>/projects/<pasta>/<id>.jsonl` (na conta
+/// `claude_home`, ou em qualquer uma); no Codex, `sessions/AAAA/MM/DD/rollout-...-<id>.jsonl`; no Oh My Pi,
+/// `sessions/<pasta>/<data>_<id>.jsonl`. Só lê nomes de pastas; `None` se não achar.
+pub fn session_file(homes: &Homes, agent: Agent, id: &str, claude_home: Option<&Path>) -> Option<PathBuf> {
+    if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
+        return None;
+    }
+    // Procura até `depth` níveis abaixo de `root`, das pastas mais novas para as mais antigas pelo nome.
+    fn find(root: &Path, depth: u8, matches: &dyn Fn(&str) -> bool) -> Option<PathBuf> {
+        let mut entries: Vec<_> = fs::read_dir(root).ok()?.flatten().collect();
+        entries.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
+        for entry in entries {
+            let path = entry.path();
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if path.is_dir() {
+                if depth > 0 && let Some(found) = find(&path, depth - 1, matches) {
+                    return Some(found);
+                }
+            } else if matches(name) {
+                return Some(path);
+            }
+        }
+        None
+    }
+    match agent {
+        Agent::ClaudeCode => {
+            let wanted = format!("{id}.jsonl");
+            let homes: Vec<&Path> = match claude_home {
+                Some(home) => vec![home],
+                None => homes.claude.iter().map(PathBuf::as_path).collect(),
+            };
+            homes.into_iter().find_map(|home| find(&home.join("projects"), 1, &|n| n == wanted))
+        }
+        Agent::Codex => {
+            let suffix = format!("-{id}.jsonl");
+            find(&homes.codex.join("sessions"), 3, &|n| n.starts_with("rollout-") && n.ends_with(&suffix))
+        }
+        Agent::Omp => {
+            let suffix = format!("_{id}.jsonl");
+            find(&homes.omp.join("sessions"), 1, &|n| n.ends_with(&suffix))
+        }
+    }
+}
+
+/// Eventos de um trecho da sessão `id`, para a conversa da tarefa aberta no terminal. Os comandos locais
+/// da CLI (`/mcp`, `/clear`) são gravados como mensagens do usuário e ficam de fora.
+pub(crate) fn chunk_events(agent: Agent, id: &str, text: &str) -> Vec<ConversationEvent> {
+    let mut events = parse_conversation(io::Cursor::new(text.as_bytes()), agent, id, false).unwrap_or_default();
+    events.retain(|e| !matches!(&e.kind, ConversationKind::UserMessage { text }
+        if ["<command-name>", "<command-message>", "<local-command-"].iter().any(|p| text.trim_start().starts_with(p))));
+    events
+}
+
+/// Sessão que o processo `pid` da CLI usa agora (o `/clear` troca). Claude Code: `sessions/<pid>.json` da
+/// conta; Codex e Oh My Pi: o arquivo de sessão que o processo, ou um filho dele, mantém aberto. Nunca
+/// deduz pelo arquivo mais novo da pasta, que pode ser de outra sessão do usuário.
+pub(crate) fn process_session(homes: &Homes, agent: Agent, pid: u32, claude_home: Option<&Path>) -> Option<String> {
+    if agent == Agent::ClaudeCode {
+        let home = claude_home.or(homes.claude.first().map(PathBuf::as_path))?;
+        let row: Value = serde_json::from_slice(&fs::read(home.join("sessions").join(format!("{pid}.json"))).ok()?).ok()?;
+        return (row["pid"] == pid).then(|| row["sessionId"].as_str().map(str::to_owned)).flatten();
+    }
+    let root = fs::canonicalize(if agent == Agent::Codex { homes.codex.join("sessions") } else { homes.omp.join("sessions") }).ok()?;
+    let mut pids = vec![pid];
+    let mut i = 0;
+    while i < pids.len() && i < 64 {
+        let pid = pids[i];
+        i += 1;
+        for fd in fs::read_dir(format!("/proc/{pid}/fd")).into_iter().flatten().flatten() {
+            let Ok(path) = fs::read_link(fd.path()) else { continue };
+            let Some(stem) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".jsonl")) else { continue };
+            if !path.starts_with(&root) { continue }
+            let id = if agent == Agent::Codex { stem.len().checked_sub(36).and_then(|at| stem.get(at..)) } else { stem.rsplit_once('_').map(|(_, id)| id) };
+            if let Some(id) = id { return Some(id.to_owned()) }
+        }
+        let children = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).unwrap_or_default();
+        pids.extend(children.split_whitespace().filter_map(|p| p.parse::<u32>().ok()));
+    }
+    None
+}
+
+/// O `CLAUDE_CONFIG_DIR` que faz o Claude Code usar a pasta de conta `dir`. `None` é a pasta padrão
+/// (`~/.claude`), escolhida **tirando** a variável: com ela definida, a CLI lê o `.claude.json` de dentro
+/// da pasta e não o `~/.claude.json`, onde ficam os servidores MCP e as preferências do usuário.
+pub fn claude_config_env(dir: &Path) -> Option<&Path> {
+    match std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        Some(home) if dir == Path::new(&home).join(".claude") => None,
+        _ => Some(dir),
+    }
+}
+
 /// Pastas das CLIs compartilhadas entre o [`crate::Manager`] e o [`SessionReader`] do daemon.
 pub type SharedHomes = std::sync::Arc<std::sync::RwLock<Option<Homes>>>;
 

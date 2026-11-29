@@ -4,11 +4,11 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type AgentInfo, type Project, type Task, type TaskCounts, type TaskFilter, type TaskWorktree } from "@/api";
+import { api, type AgentInfo, type Project, type Task, type TaskCounts, type TaskFilter, type TaskWorktree, type UsageRow } from "@/api";
 import { inReview } from "@/lib/board";
 import { projectOf } from "@/lib/projects";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 
@@ -116,6 +116,18 @@ class FakeSocket {
 
 let socket: FakeSocket;
 let approve = false;
+
+// Uso das tarefas por dia local, como `GET /stats/usage` devolve: o custo de hoje sai daqui, não das tarefas.
+const day = (offset: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const usageRow = (offset: number, tasks: number, cost_usd: number): UsageRow => ({
+  ...usageRowDefaults, day: day(offset), agent: "claude_code", model: "opus", cwd: project.path, tasks, failed: 0, cost_usd, duration_s: 0,
+});
+const initialUsage = [usageRow(-1, 3, 9), usageRow(0, 2, 0.75)];
+let usageRows = initialUsage;
 const agent = createAgent({ allow: (step) => !step.confirm || approve });
 
 beforeEach(() => {
@@ -123,6 +135,7 @@ beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   approve = false;
   tasks = initialTasks;
+  usageRows = initialUsage;
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "tasks").mockImplementation((_limit, _before, filter = {}) =>
@@ -142,6 +155,7 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue(agents);
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "usage").mockImplementation(async (_days, source = "tasks") => (source === "tasks" ? usageRows : []));
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -171,7 +185,8 @@ test("a tela inicial resume o dia e separa o que está rodando do que precisa de
   expect(stat("Concluídas hoje").getByText("4")).toBeTruthy();
   expect(stat("Concluídas hoje").getByText("9 no total")).toBeTruthy();
   expect(stat("Falhas hoje").getByText("2")).toBeTruthy();
-  expect(stat("Custo hoje").getByText("em 2 tarefas")).toBeTruthy();
+  // O custo de hoje vem do uso agregado de hoje (a linha de ontem fica de fora).
+  expect(await stat("Custo hoje").findByText("em 2 tarefas")).toBeTruthy();
   expect(stat("Custo hoje").getByText(/0,75/)).toBeTruthy();
 
   const active = within(screen.getByRole("region", { name: "Em andamento" }));
@@ -183,8 +198,10 @@ test("a tela inicial resume o dia e separa o que está rodando do que precisa de
   expect(stop.querySelector("svg.lucide-square")).toBeNull();
 
   const attention = within(screen.getByRole("region", { name: "Precisa de atenção" }));
-  expect(attention.getAllByRole("listitem")).toHaveLength(1);
+  // A falha não reenviada e a concluída com a worktree aberta, à espera de revisão.
+  expect(attention.getAllByRole("listitem")).toHaveLength(2);
   expect(attention.getByText("Limite de uso atingido. os testes quebraram")).toBeTruthy();
+  expect(attention.getByRole("button", { name: "Revisar mudanças de isolada" })).toBeTruthy();
   expect(attention.queryByText("antiga")).toBeNull();
 
   const recent = within(screen.getByRole("region", { name: "Concluídas recentemente" }));
@@ -197,6 +214,30 @@ test("a tela inicial resume o dia e separa o que está rodando do que precisa de
   fireEvent.click(within(screen.getByRole("region", { name: "Projetos" })).getByRole("link", { name: "Quadro de projeto" }));
   await screen.findByRole("heading", { name: "Quadro" });
   expect(router.state.location.pathname).toBe("/board/p1");
+});
+
+test("o custo de hoje conta o consumo de hoje, mesmo de tarefa criada ontem, e acompanha a conversa ao vivo", async () => {
+  // Criada ontem e retomada hoje: antes ficava fora do custo de hoje porque só valia a data de criação.
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+  const resumed = makeTask("retomada", "running", { created_at: yesterday, started_at: yesterday, cost_usd: 2 });
+  tasks = [...initialTasks, resumed];
+  renderApp("/");
+  const stats = within(await screen.findByRole("region", { name: "Resumo" }));
+  const stat = (label: string) => within(stats.getByText(label).parentElement!);
+  expect(await stat("Custo hoje").findByText("em 2 tarefas")).toBeTruthy();
+  await screen.findByText("conectado");
+  // Só a consulta do dia (o desempenho dos agents também relê o uso das tarefas, com outro período).
+  const calls = () => vi.mocked(api.usage).mock.calls.filter(([days, source]) => days === 1 && (!source || source === "tasks")).length;
+  const before = calls();
+
+  // Um evento que não muda o custo (por exemplo, o título) não relê o uso.
+  act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: { ...resumed, title: "renomeada" } }) }));
+  // O turno de hoje grava US$ 1 de uso e o daemon publica a tarefa com o custo novo.
+  usageRows = [...initialUsage, usageRow(0, 1, 1)];
+  act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: { ...resumed, title: "renomeada", cost_usd: 3 } }) }));
+  expect(await stat("Custo hoje").findByText("em 3 tarefas")).toBeTruthy();
+  expect(stat("Custo hoje").getByText(/1,75/)).toBeTruthy();
+  expect(calls()).toBe(before + 1);
 });
 
 test("um agent reenvia uma falha pela tela inicial e só cancela com aprovação", async () => {

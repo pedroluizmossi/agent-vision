@@ -11,7 +11,10 @@ e `get_work_item` (`id`). A execução atribuída a uma tarefa planejada também
 `update_work_item` (`note`, `waiting?`) para informar progresso ou pedir informação e
 `finish_work_item` (`evidence`, uma entrada por critério) para declarar a entrega pronta. A declaração
 só produz uma transição se o turno acabar com sucesso e a atribuição continuar válida. Ela não concede
-permissão para administrar outros itens ou alterar o provedor remoto. No Oh My Pi, consulte `av_tools`
+permissão para administrar outros itens ou alterar o provedor remoto. A execução que coordena uma feature ou
+um épico delega as tarefas dele com `delegate` e `work_item`, e cada subtarefa passa a responder pela sua
+tarefa (ver [Executar uma feature](app/backlog.md#executar-uma-feature)). A tarefa aberta no terminal recebe
+as mesmas ferramentas ([Terminal de uma tarefa](app/terminais.md#terminal-de-uma-tarefa)). No Oh My Pi, consulte `av_tools`
 e invoque essas ferramentas por `av_call`. Ver [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md).
 A sequência inteira, com links para o código, está no
 [diagrama de delegação](../diagramas/delegacao-entre-agents.html) (abra no navegador a partir de um clone).
@@ -39,7 +42,7 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 | Ferramenta    | O que faz                                                                  |
 | ------------- | -------------------------------------------------------------------------- |
 | `list_agents` | lista os presets liberados para a tarefa e os agents instalados             |
-| `delegate`    | cria uma subtarefa e devolve o id na hora                                   |
+| `delegate`    | cria uma subtarefa e devolve o id na hora; com `review`, ela roda só leitura na worktree de outra subtarefa parada e recebe `changes`, que devolve o diff |
 | `wait`        | espera subtarefas terminarem e devolve o estado de cada uma                 |
 | `result`      | devolve a resposta final da subtarefa e, se isolada, o diff da worktree     |
 | `send`        | manda uma nova instrução para uma subtarefa parada                          |

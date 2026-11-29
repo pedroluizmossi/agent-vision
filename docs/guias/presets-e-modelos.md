@@ -18,11 +18,29 @@ Um preset é um agent já configurado para um papel:
 - teto de custo.
 
 Ficam no banco do daemon (tabela `presets`) e são editados no app, no botão **Presets de agent** do
-cabeçalho. Um banco novo já vem com cinco exemplos editáveis: Tech lead, Implementador, Revisor,
-Investigador e Assistente code-index. No diálogo, **Duplicar** cria uma cópia editável do preset aberto e
+cabeçalho. Um banco novo já vem com quatro presets padrão: Tech lead, Implementador, Revisor e
+Investigador (ver [Presets padrão](#presets-padrão)). No diálogo, **Duplicar** cria uma cópia editável do preset aberto e
 **Usar agora** abre o Delegar com ele escolhido.
 
 O nome é único, sem diferenciar maiúsculas, e não pode ser o de um agent (`claude`, `codex`, `omp`).
+
+### Presets padrão
+
+Os presets que vêm com o agent-vision aparecem com o selo **Padrão**. A marca (`builtin`) é do daemon: ela
+fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar** não a leva.
+
+- **Atualização**: quando uma versão do agent-vision muda um preset padrão, a subida do daemon troca a
+  descrição, as instruções, a autonomia, a worktree, o teto de custo e o acesso ao code-index, **inclusive se
+  você os editou**. Continuam os seus: nome, modelo, esforço, conexões, skills, plugins, acesso ao ai-memory e
+  os presets que você acrescentou em **Pode delegar para**. Para uma versão só sua, duplique. Um padrão
+  apagado não volta.
+- **CLI**: é a primeira instalada na ordem de preferência do preset (o Implementador prefere o Codex; os
+  outros, o Claude Code). Numa atualização, a CLI só troca se a atual não estiver instalada.
+- **Teto de custo**: Tech lead US$ 10, Implementador US$ 5, Revisor e Investigador US$ 2, Assistente US$ 1.
+- **Referências**: nas instruções, `{{preset:<id>}}` cita outro preset e vira o nome atual dele no envio, então
+  renomear não quebra o texto. Num bundle a referência vai pelo nome e volta a ser id ao importar.
+- **Revisão**: o Tech lead delega ao Revisor com `review`, e ele acha o diff sozinho (ver
+  [Orquestração](orquestracao.md)).
 
 ### Onde usar
 
@@ -47,8 +65,8 @@ O nome é único, sem diferenciar maiúsculas, e não pode ser o de um agent (`c
   delegação. Com presets marcados, só delegam para eles. Uma tarefa sem preset continua livre para
   delegar a qualquer preset ou agent.
 - **Consulta o code-index**: as tarefas do preset recebem as ferramentas de busca do code-index pelo MCP
-  do daemon (ver [code-index](integracoes/code-index.md)). Um banco novo também traz o **Assistente
-  code-index**, usado pelo botão de ajuda.
+  do daemon (ver [code-index](integracoes/code-index.md)). O **Assistente
+  code-index**, usado pelo botão de ajuda, é criado na primeira vez, com o code-index configurado.
 - **Consulta o ai-memory**: as tarefas do preset recebem as ferramentas `memory_*` do ai-memory pelo MCP do
   daemon, presas ao projeto da tarefa; as que gravam na memória só quando o preset não é só leitura (ver
   [ai-memory](integracoes/ai-memory.md)).

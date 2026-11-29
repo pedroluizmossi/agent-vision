@@ -23,6 +23,10 @@ export interface TurnMetadata {
 export interface TranscriptMetadata {
   turn?: TurnMetadata;
   attachments?: Attachment[];
+  /** A mensagem veio da tarefa aberta no terminal, não da conversa do app. */
+  terminal?: boolean;
+  /** Primeira mensagem depois de a conversa trocar de lugar: a tela põe um divisor antes dela. */
+  section?: "terminal" | "app";
   /** Resposta parcial do agent, mostrada no fim da mensagem até a completa chegar. */
   streaming?: { thinking: boolean; text: string };
 }
@@ -48,6 +52,9 @@ export function createTranscript() {
   let turn: TurnMetadata | null = null;
   let pendingWithoutId: ToolCallPart[] = [];
   let decided = false;
+  let terminal = false;
+  // A troca só aparece se houver mensagem depois dela: abrir e fechar o terminal sem usar não deixa rastro.
+  let shownIn: "terminal" | "app" = "app";
   const touched = new Set<TranscriptMessage>();
 
   const reset = () => {
@@ -59,10 +66,17 @@ export function createTranscript() {
     turn = null;
     pendingWithoutId = [];
     decided = false;
+    terminal = false;
+    shownIn = "app";
     touched.clear();
   };
 
   const push = (message: TranscriptMessage) => {
+    const place = terminal ? "terminal" : "app";
+    if (terminal || place !== shownIn) {
+      message.metadata = { ...message.metadata, ...(terminal && { terminal }), ...(place !== shownIn && { section: place }) };
+      shownIn = place;
+    }
     messages.push(message);
     touched.add(message);
   };
@@ -90,6 +104,12 @@ export function createTranscript() {
           createdAt: new Date(e.ts),
           ...(e.attachments?.length ? { metadata: { attachments: e.attachments } } : {}),
         });
+        break;
+      case "terminal":
+        terminal = e.open;
+        assistant = null;
+        turn = null;
+        pendingWithoutId = [];
         break;
       case "message":
         ensureAssistant(e).message.parts.push({ type: "text", content: e.text });
@@ -177,7 +197,7 @@ export function createTranscript() {
       if (events.length === processed && published.length) return published;
       for (let i = processed; i < events.length; i++) {
         const e = events[i];
-        if (!decided && e.type !== "status") {
+        if (!decided && e.type !== "status" && e.type !== "terminal") {
           decided = true;
           if (e.type !== "user_message" && initialPrompt) {
             apply({ type: "user_message", text: initialPrompt.text, seq: 0, ts: initialPrompt.ts });

@@ -599,6 +599,9 @@ pub fn event(ev: &TaskEvent) {
                 println!("{t}");
             }
         }
+        EventKind::Terminal { open } => {
+            println!("{time} {}", if *open { "── continuado no terminal ──" } else { "── de volta à conversa ──" }.dimmed());
+        }
         EventKind::Stderr { line } => println!("{time} {}", line.yellow()),
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),
@@ -1618,6 +1621,7 @@ mod cli_tests {
             cwd: cwd.into(),
             tasks,
             failed,
+            cancelled: 0,
             cost_usd: cost,
             duration_s: secs,
             tokens_in: 0,

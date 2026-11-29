@@ -164,7 +164,12 @@ async fn usage_recalculate(State(s): State<AppState>, Json(body): Json<UsageReca
     if !body.confirm {
         return error(StatusCode::BAD_REQUEST, "confirme o recálculo do histórico de uso");
     }
-    respond(blocking(&s.manager, |m| m.recalculate_usage()).await)
+    // Num job (`usage.recalculate`, decisão 0017): reprecifica o histórico inteiro.
+    let manager = s.manager.clone();
+    super::jobs::accepted(s.manager.start_job(av_core::jobs::JobSpec::new("usage.recalculate", ""), move |_| async move {
+        let result = blocking(&manager, |m| m.recalculate_usage()).await?;
+        Ok(serde_json::to_value(result).ok())
+    }))
 }
 
 /// Parâmetros de `GET /api/stats/estimate`; vazios não filtram.

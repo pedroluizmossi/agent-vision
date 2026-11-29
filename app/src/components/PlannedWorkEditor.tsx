@@ -11,10 +11,11 @@ import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, 
 import { Textarea } from "@ui-sdk/react/textarea";
 import { PencilIcon, PlusIcon } from "lucide-react";
 import { api, type PlannedWorkChildInput, type PlannedWorkFields, type PlannedWorkItem, type PlannedWorkKind, type Project } from "@/api";
-import { PARENT_KIND, plannedWorkKey, usePlannedWork, WORK_KINDS } from "@/lib/planned-work";
+import { invalidatePlannedWork, PARENT_KIND, plannedWorkKey, usePlannedWork, WORK_KINDS } from "@/lib/planned-work";
 import { criteriaLines, MAX_NEW_WORK_ITEMS, type WorkProposal } from "@/lib/planned-work-assistant";
 import { PlannedWorkAssistant } from "./PlannedWorkAssistant";
 import { PlannedWorkChildren, type WorkChildDraft } from "./PlannedWorkChildren";
+import { WorkItemInsights } from "./WorkItemInsights";
 
 interface EditorProps {
   projectId: string;
@@ -39,7 +40,7 @@ export function PlannedWorkEditor(props: EditorProps) {
       <DialogBackdrop />
       <DialogContent className="modal-xl lg:overflow-clip">
         <DialogTitle>{title}</DialogTitle>
-        <EditorForm key={session} {...props} onSaved={(item) => {
+        <EditorForm key={session} {...props} open={open} onSaved={(item) => {
           props.onSaved(item);
           setOpen(false);
         }} />
@@ -94,9 +95,9 @@ function CreateInProject({ projects, initialProjectId, onSaved }: {
         </Select>
       </Field>
       {project && backlog.data ? (
-        <EditorForm key={project.id} projectId={project.id} items={backlog.data} onSaved={(item) => {
+        <EditorForm key={project.id} projectId={project.id} items={backlog.data} open onSaved={(item) => {
           query.setQueryData<PlannedWorkItem[]>(plannedWorkKey(project.id), (items) => [...(items ?? []), item]);
-          void query.invalidateQueries({ queryKey: plannedWorkKey(project.id) });
+          void invalidatePlannedWork(query);
           onSaved();
           void navigate({ to: "/projects/$projectId/backlog", params: { projectId: project.id } });
         }} />
@@ -124,7 +125,7 @@ function childPayload(items: WorkChildDraft[]): { children: PlannedWorkChildInpu
   return { children, count, complete };
 }
 
-function EditorForm({ projectId, item, items, onSaved }: EditorProps) {
+function EditorForm({ projectId, item, items, open, onSaved }: EditorProps & { open: boolean }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<PlannedWorkKind>(item?.kind ?? "task");
   const [title, setTitle] = useState(item?.title ?? "");
@@ -172,8 +173,13 @@ function EditorForm({ projectId, item, items, onSaved }: EditorProps) {
       case "children": setChildren(proposal.value.map(loadChild)); break;
     }
   };
+  const draft = useMemo(() => ({
+    kind, title, description, parent_id: parent === "none" ? null : parent, criteria,
+    dependencies: kind === "task" ? dependencies : [], review_required: review, integration_required: integration, children,
+  }), [kind, title, description, parent, criteria, dependencies, review, integration, children]);
   const fields = (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:p-1">
+      {open && <WorkItemInsights draft={draft} backlog={items} itemId={item?.id} />}
       <Field>
         <FieldLabel>{t("plannedWork.itemTitle")}</FieldLabel>
         <Input required value={title} onValueChange={setTitle} />
@@ -269,9 +275,7 @@ function EditorForm({ projectId, item, items, onSaved }: EditorProps) {
   return (
     <div className="grid gap-4 lg:h-[min(70dvh,44rem)] lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]">
       {form}
-      <PlannedWorkAssistant projectId={projectId} itemId={item?.id} items={items} apply={apply}
-        draft={{ kind, title, description, parent_id: parent === "none" ? null : parent, criteria,
-          dependencies: kind === "task" ? dependencies : [], review_required: review, integration_required: integration, children }} />
+      <PlannedWorkAssistant open={open} projectId={projectId} itemId={item?.id} items={items} apply={apply} draft={draft} />
     </div>
   );
 }

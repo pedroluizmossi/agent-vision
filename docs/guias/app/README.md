@@ -15,7 +15,8 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Visão geral](visao-geral.md) | a tela inicial (`#/`): blocos, Delegar rápido, limites do plano, Resumo, Personalizar |
 | [Delegar tarefa](delegar.md) | o diálogo de envio: modelo, esforço, agenda, encadeamento, tentativas, comparação |
 | [Quadro](quadro.md) | colunas por estado, seleção em massa, filtros, faixas, board de work items, teclado |
-| [Itens de trabalho](../../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) | planejamento por projeto, execução vinculada, revisão e integração com backlog externo |
+| [Backlog do projeto](backlog.md) | épicos, features e tarefas; delegar uma tarefa, executar uma feature com um coordenador, revisão e aceite |
+| [Planejamento no app](planejamento.md) | onde épicos, features e tarefas aparecem fora do backlog: lateral, execução, quadro, paleta, visão geral e uso |
 | [Tela da tarefa](tarefa.md) | conversa, linha do tempo, detalhes, revisão do diff, mesclar, falhas, exportar |
 | [Comunicação entre agents](comunicacao.md) | a aba **Comunicação** e as mensagens entre agents na conversa |
 | [Todas as tarefas, Busca e Comparar](tarefas.md) | `#/tasks`, `#/search` e `#/compare` |
@@ -27,6 +28,7 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Terminais](terminais.md) | a TUI do agent e o shell num PTY do daemon, efeitos do terminal |
 | [Painel inferior](painel-inferior.md) | a janela **Chats e terminais** |
 | [Contas do Claude Code](contas.md) | várias pastas de configuração do Claude Code e os limites de cada uma |
+| [Atividade](atividade.md) | a janela **Atividade**: jobs em segundo plano, tarefas, serviços e terminais rodando |
 | [Notificações](notificacoes.md) | avisos de fim de tarefa, alerta de custo, resumo do dia, **Não perturbe** |
 | [Manutenção](manutencao.md) | apagar tarefas antigas, exportar/importar configuração, worktrees abertas |
 | [Atalhos e paleta de comandos](atalhos-e-paleta.md) | a paleta, os atalhos de uma tecla e como mudá-los |
@@ -85,9 +87,10 @@ O que a lateral mostra se ajusta em **Configurações → Lateral** (ver
 - O título da janela mostra quantas tarefas rodam e quantas falharam desde a última vez que você
   olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision` (desligue em **Configurações → Geral → Contagem no
   título da janela**).
-- O cabeçalho soma o custo das tarefas carregadas criadas hoje e das sessões locais das CLIs usadas
-  hoje (fuso local), conforme **Configurações → Geral → Custo mostrado**, por exemplo
-  `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
+- O cabeçalho soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
+  momento de cada turno, como a tela **Uso**: uma tarefa criada ontem e retomada hoje entra com o que
+  gastou hoje. O valor se atualiza a cada turno que muda o custo de uma tarefa e segue
+  **Configurações → Geral → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
 - O sino é o **Não perturbe** (ver [Notificações](notificacoes.md#não-perturbe)).
 - Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos), o botão do painel
   inferior e **Chats e terminais**.

@@ -16,6 +16,7 @@ import {
   CircleCheckIcon,
   EyeIcon,
   EyeOffIcon,
+  GitBranchIcon,
   GripVerticalIcon,
   LayoutDashboardIcon,
   RotateCcwIcon,
@@ -30,6 +31,7 @@ import { agentStats, type AgentStat } from "@/lib/agent-stats";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useCostToday } from "@/lib/cost-today";
 import { UsageLimitsPanel } from "./UsageLimits";
+import { PlannedWorkPanel } from "./PlannedWorkPanel";
 import { CommsPendingPanel } from "./CommsPending";
 import { RepoStatusBlock } from "./RepoStatusBlock";
 import { modelBrand } from "@/lib/brands";
@@ -42,7 +44,10 @@ import { cost, count, duration, elapsed, money, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
 import { taskTitle, useTaskActions } from "@/lib/task-actions";
+import { inReview } from "@/lib/board";
+import type { DelegatePrefill } from "@/lib/ask-agent";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
+import { ReviewDialog } from "./ReviewDialog";
 import { GitSummary } from "./ProjectSidebar";
 import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
 
@@ -74,14 +79,24 @@ export function Dashboard() {
   const completedToday = finishedToday.filter((task) => task.status === "completed").length;
   const failedToday = finishedToday.filter((task) => task.status === "failed").length;
   const costMode = useCostDisplay();
-  // Tarefas carregadas mais as sessões locais das CLIs de hoje.
-  const today = useCostToday(list, now);
+  // Uso de hoje das tarefas e das sessões locais das CLIs, pelo momento do consumo (como a tela Uso).
+  const today = useCostToday(now);
 
   const active = list
     .filter((task) => !isTerminal(task.status))
     .sort((a, b) => Number(b.status === "running") - Number(a.status === "running"));
   const retried = new Set(list.map((task) => task.retry_of));
-  const attention = list.filter((task) => task.status === "failed" && !retried.has(task.id));
+  // Falhas não reenviadas e concluídas à espera de revisão (a mesma regra da coluna do quadro).
+  // As falhas vêm antes, para uma fila de revisões não escondê-las; cada grupo, mais recente primeiro.
+  const finishedAt = (task: Task) => Date.parse(task.finished_at ?? task.created_at);
+  const newest = (a: Task, b: Task) => finishedAt(b) - finishedAt(a);
+  const attention = [
+    ...list.filter((task) => task.status === "failed" && !retried.has(task.id)).sort(newest),
+    ...list.filter(inReview).sort(newest),
+  ];
+  // Tarefa cuja revisão está aberta; a versão do cache vale enquanto o diálogo fica aberto.
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const reviewing = reviewingId ? list.find((task) => task.id === reviewingId) : undefined;
   const recent = list.filter((task) => task.status === "completed");
   const activeIn = (project: Project) =>
     active.filter((task) => projectOf(task.cwd, projects)?.id === project.id).length;
@@ -123,6 +138,7 @@ export function Dashboard() {
     agentStats: <AgentPerformance />,
     limits: <UsageLimitsPanel />,
     commsPending: <CommsPendingPanel />,
+    plannedWork: <PlannedWorkPanel />,
     repoStatus: <RepoStatusBlock />,
     active: (
       <Panel title={t("home.active")} total={active.length} empty={t("home.activeEmpty")}>
@@ -149,31 +165,62 @@ export function Dashboard() {
       </Panel>
     ),
     attention: (
-      <Panel
-        title={t("home.attention")}
-        hint={t("home.attentionHint")}
-        total={attention.length}
-        empty={t("home.attentionEmpty")}
-      >
-        {attention.slice(0, ROWS).map((task) => (
-          <TaskRow
-            key={task.id}
-            task={task}
-            projects={projects}
-            line={task.failure ? `${t(`failure.${task.failure}.title`)} ${task.summary ?? ""}`.trim() : task.summary ?? (task.role ? task.prompt : null)}
-            time={relative(task.finished_at ?? task.created_at, now)}
-            action={
-              <Button
-                aria-label={t("home.retry", { title: taskTitle(task) })}
-                title={t("task.retry")}
-                onClick={() => actions.retry(task)}
-              >
-                <RotateCcwIcon aria-hidden />
-              </Button>
-            }
+      <>
+        <Panel
+          title={t("home.attention")}
+          hint={t("home.attentionHint")}
+          total={attention.length}
+          empty={t("home.attentionEmpty")}
+        >
+          {attention.slice(0, ROWS).map((task) =>
+            inReview(task) ? (
+              <TaskRow
+                key={task.id}
+                task={task}
+                projects={projects}
+                reason={<span className="text-primary font-medium">{t("home.attentionReason.review")}</span>}
+                line={task.summary ?? (task.role ? task.prompt : null)}
+                time={relative(task.finished_at ?? task.created_at, now)}
+                action={
+                  <Button
+                    aria-label={t("home.review", { title: taskTitle(task) })}
+                    title={t("review.open")}
+                    onClick={() => setReviewingId(task.id)}
+                  >
+                    <GitBranchIcon aria-hidden />
+                  </Button>
+                }
+              />
+            ) : (
+              <TaskRow
+                key={task.id}
+                task={task}
+                projects={projects}
+                reason={<span className="text-failed font-medium">{t("home.attentionReason.failed")}</span>}
+                line={task.failure ? `${t(`failure.${task.failure}.title`)} ${task.summary ?? ""}`.trim() : task.summary ?? (task.role ? task.prompt : null)}
+                time={relative(task.finished_at ?? task.created_at, now)}
+                action={
+                  <Button
+                    aria-label={t("home.retry", { title: taskTitle(task) })}
+                    title={t("task.retry")}
+                    onClick={() => actions.retry(task)}
+                  >
+                    <RotateCcwIcon aria-hidden />
+                  </Button>
+                }
+              />
+            ),
+          )}
+        </Panel>
+        {reviewing?.worktree && (
+          <ReviewDialog
+            task={reviewing}
+            worktree={reviewing.worktree}
+            open
+            onOpenChange={(open) => !open && setReviewingId(null)}
           />
-        ))}
-      </Panel>
+        )}
+      </>
     ),
     recent: (
       <Panel title={t("home.recent")} empty={t("home.recentEmpty")}>
@@ -251,6 +298,7 @@ export function Dashboard() {
     agentStats: t("home.perf"),
     limits: t("limits.title"),
     commsPending: t("home.commsPending"),
+    plannedWork: t("home.plannedWork"),
     repoStatus: t("home.repoStatus"),
     active: t("home.active"),
     attention: t("home.attention"),
@@ -454,6 +502,14 @@ function QuickDelegate({ projects, offline }: { projects: Project[]; offline: bo
     }
   };
 
+  // O texto e o projeto seguem para o Delegar completo (e saem daqui, para não ficarem em dois lugares).
+  // A autonomia total não vai junto: ela vale só para o envio rápido.
+  const moreOptions = () => {
+    const prefill: DelegatePrefill = { kind: "prefill", prompt: prompt.trim() ? prompt : "", cwd: project?.path ?? "" };
+    runCommand("delegate", prefill);
+    setPrompt("");
+  };
+
   const hint = offline
     ? t("home.quick.offline")
     : projects.length === 0
@@ -522,7 +578,7 @@ function QuickDelegate({ projects, offline }: { projects: Project[]; offline: bo
             {t("delegate.autonomy.full")}
           </label>
           <div className="ml-auto flex items-center gap-2">
-            <Button type="button" disabled={disabled} onClick={() => runCommand("delegate")}>
+            <Button type="button" disabled={disabled} onClick={moreOptions}>
               <SlidersHorizontalIcon aria-hidden /> {t("home.quick.more")}
             </Button>
             <Button type="submit" disabled={!canSubmit} className="bg-primary text-primary-fg border-primary">
@@ -537,7 +593,7 @@ function QuickDelegate({ projects, offline }: { projects: Project[]; offline: bo
 
 const PERF_DAYS = 30;
 
-/** Taxa de sucesso, custo e duração médios por agent e pelos modelos mais usados no último mês. */
+/** Taxa sem falha (canceladas fora), custo e duração médios por agent e pelos modelos mais usados no último mês. */
 function AgentPerformance() {
   const { t } = useTranslation();
   const usage = useUsage(PERF_DAYS);
@@ -600,14 +656,20 @@ function PerfRow({ stat, label, agent }: { stat: AgentStat; label: string; agent
         <div
           data-brand={brand}
           className="av-bar bg-brand h-full rounded-pill"
-          style={{ width: `${Math.round(stat.successRate * 100)}%` }}
+          style={{ width: `${Math.round((stat.noFailureRate ?? 0) * 100)}%` }}
         />
       </div>
       <dl className="text-muted-fg grid grid-cols-3 gap-2 text-xs">
-        <PerfFigure label={t("home.perf.success")} value={t("home.perf.rate", { rate: stat.successRate })} />
+        <PerfFigure
+          label={t("home.perf.noFailures")}
+          value={stat.noFailureRate == null ? "—" : t("home.perf.rate", { rate: stat.noFailureRate })}
+        />
         <PerfFigure label={t("home.perf.avgCost")} value={cost(stat.avgCostUsd) ?? "—"} />
         <PerfFigure label={t("home.perf.avgDuration")} value={elapsed(stat.avgDurationS * 1000)} />
       </dl>
+      {stat.cancelled > 0 && (
+        <p className="text-muted-fg text-xs">{t("home.perf.cancelled", { count: stat.cancelled })}</p>
+      )}
     </li>
   );
 }
@@ -675,12 +737,15 @@ function TaskRow({
   line,
   time,
   action,
+  reason,
 }: {
   task: Task;
   projects: Project[];
   line: string | null;
   time: string;
   action: ReactNode;
+  /** Por que a linha está ali (ex.: falhou, aguardando revisão); no lugar do estado só para leitor de tela. */
+  reason?: ReactNode;
 }) {
   const { t } = useTranslation();
   const project = projectOf(task.cwd, projects);
@@ -701,7 +766,11 @@ function TaskRow({
         <p className="text-muted-fg mt-1 flex items-center gap-2 text-xs">
           <AgentChip agent={task.agent} />
           {project && <span className="truncate">{project.name}</span>}
-          <span className="sr-only">{t(`task.status.${task.status}`)}</span>
+          {reason ? (
+            <span className="shrink-0">{reason}</span>
+          ) : (
+            <span className="sr-only">{t(`task.status.${task.status}`)}</span>
+          )}
           <span className="ml-auto shrink-0 tabular-nums">{time}</span>
         </p>
       </div>

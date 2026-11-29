@@ -1100,6 +1100,7 @@ impl Store {
                     json_extract(data, '$.cwd') AS cwd,
                     COUNT(*),
                     SUM(status = 'failed'),
+                    SUM(status = 'cancelled'),
                     TOTAL(json_extract(data, '$.cost_usd')),
                     TOTAL(MAX(0, (julianday(json_extract(data, '$.finished_at'))
                                 - julianday(json_extract(data, '$.started_at'))) * 86400)),
@@ -1121,17 +1122,18 @@ impl Store {
                 r.get::<_, String>(3)?,
                 r.get::<_, i64>(4)?,
                 r.get::<_, i64>(5)?,
-                r.get::<_, f64>(6)?,
+                r.get::<_, i64>(6)?,
                 r.get::<_, f64>(7)?,
                 r.get::<_, f64>(8)?,
                 r.get::<_, f64>(9)?,
                 r.get::<_, f64>(10)?,
                 r.get::<_, f64>(11)?,
+                r.get::<_, f64>(12)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (day, agent, model, cwd, tasks, failed, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd) = row?;
+            let (day, agent, model, cwd, tasks, failed, cancelled, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd) = row?;
             // Agent desconhecido (banco de uma versão mais nova): fica de fora.
             let Ok(agent) = serde_json::from_value::<AgentKind>(serde_json::Value::String(agent)) else {
                 continue;
@@ -1143,6 +1145,7 @@ impl Store {
                 cwd,
                 tasks: tasks as u64,
                 failed: failed as u64,
+                cancelled: cancelled as u64,
                 cost_usd,
                 duration_s,
                 tokens_in: tokens_in as u64,
@@ -1207,6 +1210,7 @@ impl Store {
                 cwd,
                 tasks: entries as u64,
                 failed: 0,
+                cancelled: 0,
                 cost_usd,
                 duration_s: 0.0,
                 tokens_in: tokens_in as u64,

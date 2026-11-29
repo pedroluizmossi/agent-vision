@@ -285,3 +285,22 @@ test("o preset escolhe conexões e skills pelo nome", async () => {
   await waitFor(() => expect(update).toHaveBeenCalled());
   expect(update.mock.calls[0][1]).toMatchObject({ connections: ["docs"], skills: ["revisar"] });
 });
+
+test("o uso das conexões mostra as chamadas vindas do terminal e a última chamada", async () => {
+  setupDaemon();
+  vi.spyOn(api, "connections").mockResolvedValue([docs]);
+  vi.spyOn(api, "cliLinks").mockResolvedValue(links);
+  vi.spyOn(api, "connectionUsage").mockResolvedValue({
+    days: 7,
+    running: [],
+    usage: [{ source: "docs", tool: "search", calls: 12, errors: 1, avg_ms: 340, last_at: now, terminal_calls: 5 }],
+  });
+  const dialog = await openSection("Conexões");
+
+  fireEvent.click(await within(dialog).findByText("Uso das ferramentas nos últimos 7 dias"));
+  const row = within(within(dialog).getByText("docs · search").closest("tr")!);
+  expect(row.getByText("12")).toBeTruthy();
+  expect(row.getByText("5")).toBeTruthy();
+  expect(within(dialog).getByRole("columnheader", { name: "Do terminal" })).toBeTruthy();
+  expect(within(dialog).getByRole("columnheader", { name: "Última chamada" })).toBeTruthy();
+});

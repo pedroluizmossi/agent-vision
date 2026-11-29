@@ -8,19 +8,21 @@ export const terminalsQuery = queryOptions({
   staleTime: 0,
 });
 
-// Reaproveita o terminal vivo da mesma sessão; senão abre outro e navega até ele.
+// Reaproveita o terminal vivo da mesma tarefa (ou da mesma sessão); senão abre outro e navega até ele.
 export function useOpenTerminal() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   return useMutation({
     mutationFn: async (target: TerminalTarget) => {
       const open = await api.terminals();
-      const existing = target.session_id
-        ? open.find(
-            (t) =>
-              t.exit_code == null && t.agent === target.agent && t.session_id === target.session_id,
-          )
-        : undefined;
+      const existing = target.task_id
+        ? open.find((t) => t.exit_code == null && t.task_id === target.task_id)
+        : target.session_id
+          ? open.find(
+              (t) =>
+                t.exit_code == null && t.agent === target.agent && t.session_id === target.session_id,
+            )
+          : undefined;
       // O tamanho real chega pelo resize assim que a tela conecta.
       return existing ?? api.openTerminal({ ...target, cols: 120, rows: 32 });
     },

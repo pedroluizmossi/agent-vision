@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import i18n from "@/lib/i18n";
 import { api, type BenchmarkSnapshot } from "@/api";
+import { finishedJob } from "@/test/fixtures";
 import { ModelFields } from "@/components/ModelFields";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { UsageHistoryActions } from "@/components/UsageHistoryActions";
@@ -38,6 +39,8 @@ const CACHED_SNAPSHOT: BenchmarkSnapshot = {
         intelligence_index: 61,
         engineering_index: 58.2,
         index_cost_usd: 3000,
+        index_cost_per_task_usd: 1.25,
+        finance_index: 47.5,
         tokens_per_second: 92,
         ttft_seconds: 1.1,
         ttfa_seconds: 27.2,
@@ -81,7 +84,7 @@ test("o painel do Artificial Analysis salva a chave, atualiza o cache e mostra a
   });
   const refresh = vi.spyOn(api, "refreshBenchmarks").mockImplementation(async () => {
     state = CACHED_SNAPSHOT;
-    return state;
+    return finishedJob("benchmarks.refresh", { models: CACHED_SNAPSHOT.cache?.models.length ?? 0 });
   });
 
   renderWithProviders(<BenchmarksPanel />);
@@ -104,6 +107,10 @@ test("o painel do Artificial Analysis salva a chave, atualiza o cache e mostra a
   expect(screen.getByText("61,0")).toBeTruthy();
   expect(screen.getByText("58,2")).toBeTruthy();
   expect(screen.getByText(/3\.000,00/)).toBeTruthy();
+  // Custo por tarefa, tempo até o primeiro token e índices por área.
+  expect(screen.getByText(/1,25/)).toBeTruthy();
+  expect(screen.getByText("1,1 s")).toBeTruthy();
+  expect(screen.getAllByText("Finanças 47,5").length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Artificial Analysis" })).toBeTruthy();
 });
 
@@ -193,6 +200,7 @@ test("a tabela de uso por modelo mostra a coluna Inteligência, sugere o modelo 
 test("recalcular histórico pede confirmação antes de chamar o daemon e mostra o resumo", async () => {
   vi.spyOn(api, "usageHistorySummary").mockResolvedValue({
     coverage: [],
+    work: [],
     deliveries: {
       completed_executions: 0, spent_usd: null, api_equivalent_usd: null,
       unpriced_observations: 0, attempts_without_usage: 0,
@@ -201,11 +209,11 @@ test("recalcular histórico pede confirmação antes de chamar o daemon e mostra
       accepted_without_usage: 0, accepted_unpriced_observations: 0,
     },
   });
-  const recalc = vi.spyOn(api, "recalculateUsageHistory").mockResolvedValue({
+  const recalc = vi.spyOn(api, "recalculateUsageHistory").mockResolvedValue(finishedJob("usage.recalculate", {
     updated: 12,
     reclassified: 10,
     repriced: 2,
-  });
+  }));
 
   renderWithProviders(<UsageHistoryActions source="all" days={30} />);
 

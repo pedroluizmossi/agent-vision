@@ -68,6 +68,23 @@ pub struct WorkItem {
     pub revision: i64,
 }
 
+/// Uma execução e o item de trabalho a que ela foi atribuída. Auxiliares não têm linha própria: valem
+/// pela execução raiz (`Task::root_id`).
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "PlannedWorkExecution")]
+pub struct WorkExecution {
+    pub execution_id: Uuid,
+    pub item_id: Uuid,
+}
+
+/// O planejamento de todos os projetos, para as telas que mostram o trabalho fora do backlog.
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "PlannedWorkOverview")]
+pub struct WorkOverview {
+    pub items: Vec<WorkItem>,
+    pub executions: Vec<WorkExecution>,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts", rename = "PlannedWorkAction")]
 #[serde(rename_all = "snake_case")]

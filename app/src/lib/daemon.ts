@@ -36,6 +36,7 @@ import {
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { JOURNAL_KEY } from "@/lib/journal";
+import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { SERVICES_KEY } from "@/lib/services";
 import { useUserSettings } from "@/lib/settings-context";
@@ -128,8 +129,8 @@ function flatten(data: TaskPages): Task[] {
 export const eventsQuery = (id: string) =>
   queryOptions({ queryKey: keys.events(id), queryFn: () => api.events(id) });
 
-export function useTasks() {
-  return useInfiniteQuery({ ...tasksQuery, select: flatten });
+export function useTasks(enabled = true) {
+  return useInfiniteQuery({ ...tasksQuery, select: flatten, enabled });
 }
 
 function cachedTask(qc: QueryClient, id: string) {
@@ -502,7 +503,17 @@ function upsertTask(qc: QueryClient, task: Task) {
     void qc.invalidateQueries({ queryKey: ["git"] });
     void qc.invalidateQueries({ queryKey: ["usage"] });
     void qc.invalidateQueries({ queryKey: ["costliest-tasks"] });
+  } else if (costChanged(before, task)) {
+    // O daemon grava o uso a cada turno (`Runner::save_usage`) e publica a tarefa com o custo novo: só
+    // então o uso das tarefas (o custo de hoje, a tela Uso) relê, não a cada evento da conversa.
+    void qc.invalidateQueries({ queryKey: ["usage"], predicate: (q) => q.queryKey[2] === "tasks" });
   }
+}
+
+/** O custo da tarefa mudou em relação ao cache; sem a anterior no cache, vale ter algum custo. */
+function costChanged(before: Task | null | undefined, task: Task): boolean {
+  if (!before) return task.cost_usd != null || task.api_equivalent_usd != null;
+  return before.cost_usd !== task.cost_usd || before.api_equivalent_usd !== task.api_equivalent_usd;
 }
 
 /** Troca a tarefa nas listas por item de origem; se ela é nova num item listado, a lista relê. */
@@ -677,6 +688,7 @@ export type Connection = "connecting" | "online" | "offline";
 export function useDaemonSync(): Connection {
   const qc = useQueryClient();
   const [connection, setConnection] = useState<Connection>("connecting");
+  useJobTransitions();
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -733,6 +745,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
         else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
         else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
+        else if (bus.kind === "job_changed") upsertJob(qc, bus.data);
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
         // Resposta ao `watch`: o que foi gravado antes de o daemon passar a mandar estas tarefas.
         else if (bus.kind === "watching") {

@@ -17,12 +17,15 @@ import { toast } from "@ui-sdk/react/toast";
 import { AlertTriangleIcon, ClipboardCopyIcon, FileTextIcon, RefreshCwIcon, SparklesIcon, Trash2Icon } from "lucide-react";
 import { api, type JournalEntry, type JournalTarget, type SummaryEstimate, type SummaryProviderInfo } from "@/api";
 import { count, dateTime, money } from "@/lib/format";
+import { JobStatusLine } from "./JobStatusLine";
+import { isRunning, useLatestJob } from "@/lib/jobs";
 import {
   SUMMARY_SECTIONS,
   commitDraft,
   prDraft,
   summaryMarkdown,
   summaryOf,
+  targetKey,
   targetQuery,
   useCreateSummary,
   useDeleteJournal,
@@ -161,6 +164,8 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
   const titles = useSectionTitles();
   const versions = useJournal({ ...targetQuery(target), level: "summary", limit: 50 });
   const create = useCreateSummary();
+  const job = useLatestJob("journal.summary", targetKey(target));
+  const running = create.isPending || (job !== undefined && isRunning(job));
   const remove = useDeleteJournal();
   const [controller] = useState(newController);
   const [action, setAction] = useState<Action | null>(null);
@@ -173,12 +178,10 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
     setAction({ update });
     controller.open();
   };
+  // O fim chega pelo cache dos jobs, que relê o diário e avisa: a tela pode já ter fechado.
   const run = ({ update }: Action) => {
     create.mutate({ target, update }, {
-      onSuccess: (created) => {
-        setSelected(created.id);
-        toast.success(t("taskSummary.done"));
-      },
+      onSuccess: () => setSelected(null),
       onError: (error) => toast.error(t("taskSummary.error"), { description: error.message }),
     });
   };
@@ -198,10 +201,10 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
       <div className="flex flex-wrap items-center gap-2">
         {entry ? (
           <>
-            <Button onClick={() => ask(true)} disabled={create.isPending}>
+            <Button onClick={() => ask(true)} disabled={running}>
               <RefreshCwIcon aria-hidden /> {t("taskSummary.update")}
             </Button>
-            <Button onClick={() => ask(false)} disabled={create.isPending}>
+            <Button onClick={() => ask(false)} disabled={running}>
               <SparklesIcon aria-hidden /> {t("taskSummary.regenerate")}
             </Button>
             <Menu onAction={(value) => void copy(value as "markdown" | "pr" | "commit")}>
@@ -237,14 +240,16 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
             </Button>
           </>
         ) : (
-          <Button onClick={() => ask(false)} disabled={create.isPending} className="bg-primary text-primary-fg border-primary">
+          <Button onClick={() => ask(false)} disabled={running} className="bg-primary text-primary-fg border-primary">
             <SparklesIcon aria-hidden /> {t("taskSummary.generate")}
           </Button>
         )}
       </div>
-      {create.isPending && <p role="status" className="text-muted-fg text-sm">{t("taskSummary.running")}</p>}
+      {running ? <JobStatusLine job={job} text={t("taskSummary.running")} /> : job?.status === "failed" && (
+        <p role="alert" className="text-failed text-sm [overflow-wrap:anywhere]">{t("taskSummary.failed", { error: job.error ?? "" })}</p>
+      )}
       {versions.isError && <p role="alert" className="text-failed text-sm">{versions.error.message}</p>}
-      {!entry && versions.isSuccess && !create.isPending && <p className="text-muted-fg text-sm">{t("taskSummary.empty")}</p>}
+      {!entry && versions.isSuccess && !running && <p className="text-muted-fg text-sm">{t("taskSummary.empty")}</p>}
       {entry && (
         <>
           <p className="text-muted-fg text-xs">

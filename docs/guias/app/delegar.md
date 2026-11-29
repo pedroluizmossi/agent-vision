@@ -6,10 +6,16 @@ direto por `N`, pela paleta ou por **Mais opções** no Delegar rápido da [vis�
 Para cadastrar um épico, uma feature ou uma tarefa sem abrir a CLI, escolha
 **Novo trabalho → Novo item de trabalho**.
 
+Na criação e na edição, o painel **Insights do item** acima dos campos acompanha o rascunho e mostra
+lacunas, vínculos, títulos parecidos, andamento dos filhos e totais das execuções disponíveis, conforme o tipo do item.
+
 No formulário do item, **Assistente de planejamento** permite conversar com um agent em modo só
-leitura. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com as edições manuais
-feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para a caixa de
-mensagem ou cole uma imagem para dar contexto ao agent.
+leitura. Escolha o agent, o modelo e o esforço antes da primeira mensagem. O campo de modelo começa
+com o padrão do agent em **Configurações → Tarefas** ou usa o padrão da CLI se a configuração estiver
+vazia. Trocar de agent restaura o modelo padrão e limpa o esforço. Após o envio, o cabeçalho exibe o
+agent e o modelo da conversa. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com
+as edições manuais feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para
+a caixa de mensagem ou cole uma imagem para dar contexto ao agent.
 
 Em uma tarefa, o agent sugere mudanças para a própria tarefa. Em uma feature, pode propor várias
 tarefas; em um épico, pode propor features com suas tarefas. Em **Novos itens filhos**, adicione,
@@ -76,6 +82,9 @@ de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](..
 - Se o prompt repete uma tarefa do mesmo projeto que está na fila, rodando ou foi concluída nas
   últimas 24 h, um aviso com link para ela aparece acima do botão, sem impedir o envio. Desligue em
   **Configurações → Tarefas → Avisar de pedido repetido no Delegar**.
+- Com o [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) (o que o app subiu e
+  termina com ele), uma linha no rodapé lembra que fechar o app para as tarefas. Desligue em
+  **Configurações → Tarefas → Avisar no Delegar quando as tarefas param com o app**.
 - O Delegar avisa quando o agent escolhido passou da porcentagem de **Avisar dos limites do plano**
   (Configurações → Tarefas; padrão 80%) ou já está bloqueado.
 - **O que o agent vai receber**, no fim do Delegar, pede ao daemon a prévia do envio sem criar nada: as

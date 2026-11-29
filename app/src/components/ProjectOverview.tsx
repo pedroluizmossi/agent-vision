@@ -15,11 +15,13 @@ import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { toast } from "@ui-sdk/react/toast";
-import { ClipboardCopyIcon, NewspaperIcon, Trash2Icon } from "lucide-react";
-import { api, type OverviewFormat, type OverviewRequest, type Project } from "@/api";
+import { AlertTriangleIcon, ClipboardCopyIcon, NewspaperIcon, Trash2Icon } from "lucide-react";
+import { api, type JournalEntry, type OverviewData, type OverviewFormat, type OverviewRequest, type Project } from "@/api";
 import { useUpdateProject } from "@/lib/daemon";
 import { dateTime, money } from "@/lib/format";
+import { isRunning, useLatestJob } from "@/lib/jobs";
 import { useCreateOverview, useDeleteJournal, useJournal } from "@/lib/journal";
+import { JobStatusLine } from "./JobStatusLine";
 import { Markdown } from "./Content";
 import { EstimateDetails } from "./SummaryPanel";
 
@@ -49,6 +51,8 @@ export function ProjectOverview({ project }: { project: Project }) {
   const [selected, setSelected] = useState<string | null>(null);
   const overviews = useJournal({ project: project.id, level: "overview", limit: 20 });
   const create = useCreateOverview();
+  const job = useLatestJob("journal.overview", `project:${project.id}`);
+  const running = create.isPending || (job !== undefined && isRunning(job));
   const remove = useDeleteJournal();
   const update = useUpdateProject();
   const estimate = useQuery({
@@ -68,10 +72,7 @@ export function ProjectOverview({ project }: { project: Project }) {
   };
   const run = (body: OverviewRequest) => {
     create.mutate(body, {
-      onSuccess: (created) => {
-        setSelected(created.id);
-        toast.success(t("overview.done"));
-      },
+      onSuccess: () => setSelected(null),
       onError: (error) => toast.error(t("overview.error"), { description: error.message }),
     });
   };
@@ -111,7 +112,7 @@ export function ProjectOverview({ project }: { project: Project }) {
           <Switch checked={summarizeMissing} onCheckedChange={setSummarizeMissing}><SwitchThumb /></Switch>
           {t("overview.summarizeMissing")}
         </label>
-        <Button onClick={ask} disabled={create.isPending} className="bg-primary text-primary-fg border-primary mb-0.5">
+        <Button onClick={ask} disabled={running} className="bg-primary text-primary-fg border-primary mb-0.5">
           <NewspaperIcon aria-hidden /> {t("overview.generate")}
         </Button>
       </div>
@@ -124,7 +125,9 @@ export function ProjectOverview({ project }: { project: Project }) {
         </Switch>
         {t("overview.localOnly")}
       </label>
-      {create.isPending && <p role="status" className="text-muted-fg text-sm">{t("overview.running")}</p>}
+      {running ? <JobStatusLine job={job} text={t("overview.running")} /> : job?.status === "failed" && (
+        <p role="alert" className="text-failed text-sm [overflow-wrap:anywhere]">{t("overview.failed", { error: job.error ?? "" })}</p>
+      )}
       {entry && (
         <article aria-label={t("overview.result")} className="border-line flex flex-col gap-2 rounded-lg border p-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -153,6 +156,7 @@ export function ProjectOverview({ project }: { project: Project }) {
               <Trash2Icon aria-hidden className="size-3.5" />
             </Button>
           </div>
+          <FailedSources entry={entry} />
           <Markdown text={entry.text} className="text-sm" />
         </article>
       )}
@@ -181,5 +185,27 @@ export function ProjectOverview({ project }: { project: Project }) {
         </AlertDialogContent>
       </AlertDialog>
     </section>
+  );
+}
+
+/** As origens cujo resumo falhou ao gerar o panorama: entraram pela evidência encurtada. */
+function FailedSources({ entry }: { entry: JournalEntry }) {
+  const { t } = useTranslation();
+  const failed = (entry.data as OverviewData | null)?.failed ?? [];
+  if (failed.length === 0) return null;
+  return (
+    <div role="note" className="border-line bg-muted/40 flex flex-col gap-1 rounded-md border p-2 text-xs">
+      <p className="flex items-center gap-1.5 font-medium">
+        <AlertTriangleIcon aria-hidden className="text-failed size-3.5 shrink-0" />
+        {t("overview.failedSources", { count: failed.length })}
+      </p>
+      <ul className="text-muted-fg flex flex-col gap-0.5">
+        {failed.map((item) => (
+          <li key={JSON.stringify(item.target)} className="[overflow-wrap:anywhere]">
+            <span className="text-fg">{item.title}</span>: {item.error}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

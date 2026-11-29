@@ -12,6 +12,7 @@ use crate::AppState;
 
 pub(super) mod changes;
 pub(super) mod connections;
+pub(super) mod jobs;
 pub(super) mod plugins;
 pub(super) mod presets;
 pub(super) mod projects;
@@ -67,6 +68,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::PresetNotFound(_)
         | ManagerError::TemplateNotFound(_)
         | ManagerError::ServiceNotFound(_)
+        | ManagerError::JobNotFound(_)
         | ManagerError::ConnectionNotFound(_)
         | ManagerError::SkillNotFound(_) => {
             StatusCode::NOT_FOUND

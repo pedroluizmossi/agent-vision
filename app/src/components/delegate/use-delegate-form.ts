@@ -300,6 +300,8 @@ export function useDelegateForm(defaults: UserSettings) {
         ...projectDefaultsPatch(projects.find((p) => p.id === target.projectId), presets, defaults.defaultModels),
       },
     });
+    const chosen = presets.find((p) => p.id === target.preset);
+    if (chosen) dispatch({ type: "role", value: chosen.name, presets });
   };
 
   // Trocar o projeto ou o preset muda as camadas: a escolha avulsa recomeça delas.

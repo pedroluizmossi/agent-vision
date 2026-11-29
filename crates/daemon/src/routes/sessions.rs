@@ -193,9 +193,14 @@ async fn active_sessions(State(s): State<AppState>, Query(q): Query<ActiveQuery>
     respond(blocking(&s.manager, move |m| m.active_sessions(q.minutes.unwrap_or(5))).await)
 }
 
-/// Indexa as sessões locais agora, sem esperar a próxima passada.
+/// Indexa as sessões locais agora, sem esperar a próxima passada, num job (`sessions.scan`, decisão
+/// 0017): a primeira passada num histórico grande demora. O resultado é o `ScanReport`.
 async fn scan_sessions(State(s): State<AppState>) -> Response {
-    respond(s.manager.scan_sessions().await)
+    let manager = s.manager.clone();
+    super::jobs::accepted(s.manager.start_job(av_core::jobs::JobSpec::new("sessions.scan", ""), move |_| async move {
+        let report = manager.scan_sessions().await?;
+        Ok(serde_json::to_value(report).ok())
+    }))
 }
 
 async fn session_conversation(
@@ -279,6 +284,7 @@ async fn continue_session(
         repeat_daily: false,
         auto_retry: 0,
         review_with: None,
+        review_of: None,
         criteria: Vec::new(),
         timeout_secs: None,
         chat: body.chat,

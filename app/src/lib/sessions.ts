@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ApiError, api, type AgentKind, type SessionStats } from "@/api";
 import { useProjects } from "@/lib/daemon";
+import { isRunning, useLatestJob, useStartJob } from "@/lib/jobs";
 import { transcriptMessages } from "@/lib/transcript";
 
 // Tipos gerados de `crates/core/src/sessions.rs` (ver `app/src/bindings/core.ts`).
@@ -130,15 +131,12 @@ export function useActiveSessions(minutes = 5) {
   });
 }
 
-/** Pede ao daemon para reindexar as sessões agora e revalida o que depende delas. */
+/**
+ * Pede ao daemon para reindexar as sessões agora, num job (`sessions.scan`). O fim dele revalida o que
+ * depende das sessões (`lib/jobs.ts`); `running` diz se há uma varredura em andamento.
+ */
 export function useScanSessions() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: api.scanSessions,
-    onSuccess: () => {
-      for (const key of ["usage", "hour-activity", "tool-usage", "session-stats", "session-stat", "local-sessions", "active-sessions", "comms"]) {
-        void qc.invalidateQueries({ queryKey: [key] });
-      }
-    },
-  });
+  const start = useStartJob(() => api.scanSessions());
+  const latest = useLatestJob("sessions.scan", "");
+  return { start, running: start.isPending || (latest !== undefined && isRunning(latest)), failed: start.isError || latest?.status === "failed" };
 }

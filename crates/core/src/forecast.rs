@@ -489,7 +489,7 @@ mod testes {
 
     fn row(day: &str, cost: f64, api: f64) -> UsageRow {
         UsageRow {
-            day: day.into(), agent: Some(AgentKind::ClaudeCode), model: None, cwd: String::new(), tasks: 1, failed: 0,
+            day: day.into(), agent: Some(AgentKind::ClaudeCode), model: None, cwd: String::new(), tasks: 1, failed: 0, cancelled: 0,
             cost_usd: cost, duration_s: 0.0, tokens_in: 10, tokens_out: 5, api_equivalent_usd: api, estimated_usd: 0.0,
             source: Default::default(), unpriced_tokens: 0, provider: None, project: None,
         }

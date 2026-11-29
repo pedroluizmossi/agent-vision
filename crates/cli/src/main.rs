@@ -663,6 +663,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 repeat_daily: daily,
                 auto_retry: 0,
                 review_with: None,
+                review_of: None,
                 criteria: Vec::new(),
                 timeout_secs: timeout,
                 chat: false,

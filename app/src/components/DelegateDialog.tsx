@@ -28,6 +28,7 @@ import { useDelegateForm } from "./delegate/use-delegate-form";
 import { AgentSection } from "./delegate/AgentSection";
 import { CriteriaField } from "./delegate/CriteriaField";
 import { DuplicateNotice } from "./delegate/DuplicateNotice";
+import { EmbeddedDaemonHint } from "./delegate/EmbeddedDaemonHint";
 import { LimitsSection } from "./delegate/LimitsSection";
 import { ProjectField } from "./delegate/ProjectField";
 import { PromptField } from "./delegate/PromptField";
@@ -190,6 +191,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           </div>
 
           <footer className="border-line flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t px-6 py-3">
+            <EmbeddedDaemonHint enabled={defaults.embeddedDaemonHint} />
             {!form.planned && <SaveTemplatePopover prompt={prompt} template={form.templateFor} />}
             <div className="ms-auto flex min-w-0 flex-col items-end">
               <MemoEstimateHint enabled={open} timeoutSecs={fields.timeout * 60} query={form.estimateQuery} />

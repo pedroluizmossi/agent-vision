@@ -186,7 +186,13 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
   await run(option("Sessões locais na lateral", "30 dias"));
   await check("Sessões das tarefas do av", true);
+  await check("Manter itens aceitos na barra lateral", true);
+  await check("Backlog na barra lateral", false);
   openTab("Tarefas");
+  await run(option("Item planejado na tela da tarefa", "Feature › tarefa"));
+  await check("Feature nos cartões", false);
+  await check("Itens planejados na paleta", false);
+  await check("Gasto por item planejado", false);
   await run(option("Agent padrão", "Oh My Pi"));
   await run(option("Autonomia padrão", "Somente leitura"));
   await run(option("Tempo máximo padrão", "2 h"));
@@ -198,6 +204,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
   await check("Avisar de pedido repetido no Delegar", false);
+  await check("Avisar no Delegar quando as tarefas param com o app", false);
   await run(option("Mensagens pendentes entre agents", "30 dias"));
   await check("Mostrar mensagens inferidas", false);
   openTab("Integrações");
@@ -215,6 +222,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   expect(JSON.parse(localStorage.getItem("av.settings")!).editorSplit).toBe("vertical");
   expect(JSON.parse(localStorage.getItem("av.settings")!).keyboardShortcuts).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).warnDuplicatePrompt).toBe(false);
+  expect(JSON.parse(localStorage.getItem("av.settings")!).embeddedDaemonHint).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).showModelBenchmarks).toBe(false);
   expect(JSON.parse(localStorage.getItem("av.settings")!).commsPendingDays).toBe("30");
   expect(JSON.parse(localStorage.getItem("av.settings")!).commsShowInferred).toBe(false);
@@ -224,6 +232,10 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   expect(JSON.parse(localStorage.getItem("av.settings")!).countSubtasks).toBe(true);
   expect(JSON.parse(localStorage.getItem("av.settings")!).boardSubtasks).toBe(true);
   expect(JSON.parse(localStorage.getItem("av.settings")!).showTaskSessions).toBe(true);
+  expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({
+    sidebarBacklog: false, sidebarBacklogAccepted: true, workTrail: "parent",
+    workOnCards: false, workInPalette: false, workInUsage: false,
+  });
   const appearance = {
     "data-av-theme": "dark",
     "data-av-preset": "contrast",
@@ -514,6 +526,8 @@ test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", a
   expect(rows[0]!.textContent).toContain("Saída das tarefas · 0 desconhecidas de 120 linhas");
   expect(rows[1]!.textContent).toContain("Sessões locais · 497 desconhecidas de 4.000 linhas");
   expect(rows[1]!.textContent).toContain("model_usage ×497");
+  expect(rows[1]!.textContent).toContain("última desconhecida em");
+  expect(rows[0]!.textContent).not.toContain("última desconhecida");
 });
 
 test("a aba Sistema avisa quando o daemon não responde", async () => {
@@ -543,12 +557,15 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   const box = (name: string) => within(dialog.getByRole("group", { name: "Avisar quando uma tarefa" })).getByRole("checkbox", { name });
   const toggle = (name: string) => dialog.getByRole("switch", { name });
   const subtasks = "Avisar também de subtarefas delegadas por outros agents";
+  const jobs = "Avisar quando um job em segundo plano terminar";
+  expect(toggle(jobs).getAttribute("aria-checked")).toBe("true");
   expect(box("Termina").getAttribute("aria-checked")).toBe("true");
   expect(box("É cancelada").getAttribute("aria-checked")).toBe("false");
   expect(toggle(subtasks).getAttribute("aria-checked")).toBe("false");
   fireEvent.click(box("É cancelada"));
   fireEvent.click(box("Termina"));
   fireEvent.click(toggle(subtasks));
+  fireEvent.click(toggle(jobs));
   fireEvent.click(toggle("Tocar um som curto"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Onde avisar" })).getByRole("radio", { name: "Só no app" }));
   {
@@ -567,6 +584,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
     notifyCancelled: true,
     notifyReview: true,
     notifySubtasks: true,
+    notifyJobs: false,
     notifyChannel: "app",
     notifySound: true,
     costAlertUsd: 2.5,
@@ -577,6 +595,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   fireEvent.click(toggle("Avisar quando uma tarefa termina"));
   expect(box("Termina").hasAttribute("data-disabled")).toBe(true);
   expect(toggle(subtasks).hasAttribute("data-disabled")).toBe(true);
+  expect(toggle(jobs).hasAttribute("data-disabled")).toBe(true);
 });
 
 test("contagem no título da janela segue a preferência", async () => {
@@ -743,6 +762,32 @@ test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Tar
   expect(loadUserSettings().toolGroups).toBe("collapsed");
 });
 
+test("preset que executa features: Tech lead por padrão, escolhido entre os presets na aba Tarefas e validado na leitura", async () => {
+  setupDaemon();
+  const preset = (id: string, name: string) => ({
+    id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "edit" as const,
+    isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, ai_memory: false,
+    mcp_servers: [], plugin_tools: [], connections: [], skills: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
+  });
+  vi.spyOn(api, "presets").mockResolvedValue([{ ...preset("lead", "Tech lead"), builtin: "tech_lead" }, preset("0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55", "Coordenador")]);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().coordinatorPreset).toBe("builtin:tech_lead");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await screen.findByRole("dialog", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Preset que executa features", action: "setValue", args: ["0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().coordinatorPreset).toBe("0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55"));
+  localStorage.setItem("av.settings", JSON.stringify({ coordinatorPreset: "Tech lead" }));
+  expect(loadUserSettings().coordinatorPreset).toBe("builtin:tech_lead");
+});
+
 test("logs dos serviços: valor inválido guardado volta ao padrão", () => {
   localStorage.setItem("av.settings", JSON.stringify({ serviceLogColors: "sim", serviceLogCompact: 1 }));
   expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });
@@ -774,7 +819,7 @@ test("a busca acha configurações de qualquer seção, sem acento, e edita ali 
 
 test("o modelo de resumo do diário troca da CLI para o OpenCode Go com a chave salva à parte", async () => {
   setupDaemon();
-  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000 };
+  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 12000, timeout_secs: 900, budget_tokens: 72000 };
   const info = { kind: "cli" as const, name: "cli:claude_code", model: null, external: false };
   let key: { host: string } | null = null;
   vi.spyOn(api, "summarySettings").mockImplementation(async () => ({ settings: defaults, defaults, key, provider: info }));
@@ -810,14 +855,14 @@ test("o modelo de resumo do diário troca da CLI para o OpenCode Go com a chave 
   fireEvent.click(submit);
   await waitFor(() => expect(save).toHaveBeenCalledWith({
     provider: { kind: "openai", base_url: "https://opencode.ai/inference/go/openai/v1", model: "glm-5.3", credential: { from: "stored" } },
-    max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000, effort: "high",
+    max_tokens: 12000, timeout_secs: 900, budget_tokens: 72000, effort: "high",
   }));
   expect(JSON.stringify(save.mock.calls)).not.toContain("sk-resumo");
 });
 
 test("o modelo de resumo usa a chave do OpenCode Go já salva no narrador", async () => {
   setupDaemon();
-  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000 };
+  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 12000, timeout_secs: 900, budget_tokens: 72000 };
   vi.spyOn(api, "summarySettings").mockResolvedValue({
     settings: defaults, defaults, key: null, narrator_key: { host: "opencode.ai" },
     provider: { kind: "cli", name: "cli:claude_code", model: null, external: false },

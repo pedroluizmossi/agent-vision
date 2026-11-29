@@ -99,3 +99,66 @@ test("os detalhes marcam o custo estimado do Codex e o equivalente em API da ass
   expect(details.getByText("Equivalente em API")).toBeTruthy();
   expect(details.getByText("~US$ 2,50 (plano por assinatura, não é gasto)")).toBeTruthy();
 });
+
+test("o detalhe da tarefa mostra tokens, turnos, cache e custo informado de cada modelo", async () => {
+  renderTask([], {
+    ...task,
+    usage_by_model: [
+      { model: "claude-opus-5-5", tokens: { input: 1200, output: 300, cached: 800, cache_write: 50 }, turns: 3, reported_usd: 0.42 },
+      { model: "", tokens: { input: 10, output: 5 }, turns: 1, reported_usd: null },
+    ],
+  });
+  const label = await screen.findByText("Por modelo");
+  const block = within(label.parentElement!);
+  expect(block.getByText("claude-opus-5-5")).toBeTruthy();
+  expect(block.getByText(/3 turnos/)).toBeTruthy();
+  expect(block.getByText(/800 do cache · 50 gravados no cache/)).toBeTruthy();
+  expect(block.getByTitle("Custo que a CLI informou para este modelo").textContent).toMatch(/0,42/);
+  expect(block.getByText("Modelo não informado")).toBeTruthy();
+  expect(block.getByText(/1 turno$/)).toBeTruthy();
+});
+
+test("abrir no terminal manda a tarefa ao daemon e, com o turno aberto lá, a tela avisa da fila", async () => {
+  vi.spyOn(api, "terminals").mockResolvedValue([]);
+  const open = vi.spyOn(api, "openTerminal").mockResolvedValue({
+    id: "t1", agent: "claude_code", cwd: task.cwd, session_id: "s1", exit_code: null, task_id: task.id,
+  });
+  renderTask([event(1, { type: "user_message", text: task.prompt })]);
+  fireEvent.click(await screen.findByRole("button", { name: "Abrir no terminal" }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith(expect.objectContaining({ task_id: task.id, session_id: "s1" })));
+});
+
+test("tarefa rodando no terminal mostra o aviso e o atalho para voltar a ele", async () => {
+  vi.spyOn(api, "terminals").mockResolvedValue([
+    { id: "t1", agent: "claude_code", cwd: task.cwd, session_id: "s1", exit_code: null, task_id: task.id },
+  ]);
+  renderTask([event(1, { type: "user_message", text: task.prompt })], { ...task, status: "running", finished_at: null });
+  expect(await screen.findByText(/Aberta no terminal\. As mensagens enviadas aqui esperam na fila/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Abrir no terminal" })).toBeTruthy();
+});
+
+test("a conversa separa o que veio do terminal do que veio do app", async () => {
+  vi.spyOn(api, "terminals").mockResolvedValue([]);
+  renderTask([
+    event(1, { type: "user_message", text: "pedido do app" }),
+    event(2, { type: "message", text: "resposta no app" }),
+    event(3, { type: "terminal", open: true }),
+    event(4, { type: "user_message", text: "pedido do terminal" }),
+    event(5, { type: "message", text: "resposta no terminal" }),
+    event(6, { type: "terminal", open: false }),
+    event(7, { type: "user_message", text: "de novo no app" }),
+    // Abriu e fechou sem usar: não deixa divisor.
+    event(8, { type: "terminal", open: true }),
+    event(9, { type: "terminal", open: false }),
+    event(10, { type: "message", text: "última do app" }),
+  ], { ...task, summary: null });
+  const list = within(await screen.findByRole("list", { name: "Conversa com o agent" }));
+  await list.findByText("última do app");
+  expect(list.getAllByRole("separator").map((s) => s.getAttribute("aria-label")))
+    .toEqual(["Continuado no terminal", "De volta à conversa do app"]);
+  const row = (text: string) => list.getByText(text).closest("li")!;
+  expect(within(row("pedido do terminal")).getByRole("separator")).toBeTruthy();
+  expect(row("resposta no terminal").className).toContain("border-s-2");
+  expect(row("de novo no app").className).not.toContain("border-s-2");
+  expect(row("última do app").className).not.toContain("border-s-2");
+});

@@ -1,4 +1,4 @@
-import type { ActiveSession, IntegrationInfo, Task, UsageRow, WorkItem } from "@/api";
+import type { ActiveSession, IntegrationInfo, Job, Task, UsageRow, WorkItem } from "@/api";
 import type { LocalSession } from "@/lib/sessions";
 
 // Valores padrão dos campos que o daemon sempre envia (os tipos vêm do Rust, `app/src/bindings/core.ts`).
@@ -37,6 +37,7 @@ export const integrationInfoDefaults = {
 
 /** Campos de `UsageRow` que a maioria dos testes não usa. */
 export const usageRowDefaults = {
+  cancelled: 0,
   tokens_in: 0,
   tokens_out: 0,
   api_equivalent_usd: 0,
@@ -58,3 +59,19 @@ export const activeSessionDefaults = {
 export const sessionDefaults = {
   task_id: null,
 } satisfies Partial<LocalSession>;
+
+/** Um job como a rota que o inicia devolve, já terminado: o app segue sem esperar o WebSocket. */
+export function finishedJob(kind: string, result: unknown, target = ""): Job {
+  const now = new Date().toISOString();
+  return {
+    id: `job-${kind}-${Math.random().toString(36).slice(2)}`,
+    kind,
+    target,
+    status: "done",
+    started_at: now,
+    finished_at: now,
+    result,
+    cancellable: false,
+    cancel_requested: false,
+  };
+}

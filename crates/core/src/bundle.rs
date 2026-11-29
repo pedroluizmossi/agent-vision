@@ -145,7 +145,8 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                     effort: p.effort.clone(),
                     autonomy: p.autonomy,
                     isolated: p.isolated,
-                    instructions: p.instructions.clone(),
+                    // Ids não valem em outro banco: no arquivo, a referência a outro preset vai pelo nome.
+                    instructions: crate::presets::swap_refs(&p.instructions, &presets, false),
                     delegates_to: Vec::new(),
                     max_cost_usd: p.max_cost_usd,
                     code_index: p.code_index,
@@ -305,11 +306,13 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     }
     let all = mgr.presets()?;
     for preset in &bundle.presets {
-        if preset.delegates_to_names.is_empty() {
+        let Some(target) = all.iter().find(|p| same(&p.name, &preset.input.name)) else { continue };
+        // As referências a outros presets nas instruções voltam a ser por id, agora que todos existem.
+        let instructions = crate::presets::swap_refs(&target.instructions, &all, true);
+        if preset.delegates_to_names.is_empty() && instructions == target.instructions {
             continue;
         }
-        let Some(target) = all.iter().find(|p| same(&p.name, &preset.input.name)) else { continue };
-        let mut ids = Vec::new();
+        let mut ids = if preset.delegates_to_names.is_empty() { target.delegates_to.clone() } else { Vec::new() };
         for name in &preset.delegates_to_names {
             match all.iter().find(|p| same(&p.name, name)) {
                 Some(p) => ids.push(p.id),
@@ -324,7 +327,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             effort: target.effort.clone(),
             autonomy: target.autonomy,
             isolated: target.isolated,
-            instructions: target.instructions.clone(),
+            instructions,
             delegates_to: ids,
             max_cost_usd: target.max_cost_usd,
             code_index: target.code_index,

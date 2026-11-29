@@ -1,6 +1,7 @@
 # 0016. Itens de trabalho, execuções e conclusão explícita
 
-- **Estado:** aceita, ainda não implementada
+- **Estado:** aceita; emendada pela [0018](0018-feature-executada-por-um-coordenador.md) (feature e épico
+  recebem uma execução coordenadora, e o pai acompanha os filhos)
 - **Data:** 2026-11-29
 
 ## Contexto

@@ -52,7 +52,10 @@ import { ToolUsagePanel } from "./ToolUsagePanel";
 import { UsageCalendar } from "./UsageCalendar";
 import { UsageChart } from "./UsageChart";
 import { UsageForecastPanel } from "./UsageForecastPanel";
+import { UsageAttemptsPanel } from "./UsageAttemptsPanel";
 import { UsageHistoryActions } from "./UsageHistoryActions";
+import { UsageWorkPanel } from "./UsageWorkPanel";
+import { useUserSettings } from "@/lib/settings-context";
 import { UsageLimitsPanel } from "./UsageLimits";
 import { UsageTable } from "./UsageTable";
 import i18n from "@/lib/i18n";
@@ -81,6 +84,7 @@ export function UsageView() {
   const { t } = useTranslation();
   const [saved, setSaved] = usePersistentState<Partial<UsagePrefs>>("av.usage", DEFAULT_PREFS);
   const prefs = validPrefs(saved ?? {});
+  const settings = useUserSettings();
   // Séries escondidas e em destaque pela legenda; valem para o agrupamento atual.
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
   const [focus, setFocus] = useState<number | null>(null);
@@ -143,8 +147,8 @@ export function UsageView() {
             options={USAGE_SOURCES.map((s) => [s, t(`usage.source.${s}`)])}
             onChange={(v) => set({ source: v as UsageSource })} />
           {(prefs.source === "sessions" || prefs.source === "all") && (
-            <Button onClick={() => scan.mutate()} disabled={scan.isPending}>
-              <RefreshCwIcon aria-hidden className={cx(scan.isPending && "animate-spin")} /> {t("usage.scanSessions")}
+            <Button onClick={() => scan.start.mutate(undefined)} disabled={scan.running}>
+              <RefreshCwIcon aria-hidden className={cx(scan.running && "animate-spin")} /> {t("usage.scanSessions")}
             </Button>
           )}
           <Segmented label={t("usage.period")} value={String(prefs.period)}
@@ -157,7 +161,7 @@ export function UsageView() {
       </header>
 
       {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
-      {scan.isError && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}
+      {scan.failed && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}
 
       {totals.unpricedTokens > 0 && (
         <p role="status" className="border-line bg-muted flex items-start gap-2 rounded-md border px-3 py-2 text-sm">
@@ -270,7 +274,14 @@ export function UsageView() {
         </div>
       )}
 
+      {/* O planejamento só recebe gasto das tarefas; as sessões locais não têm item. */}
+      {settings.workInUsage && prefs.source !== "journal" && prefs.source !== "sessions" && (
+        <UsageWorkPanel source={prefs.source} days={prefs.period} />
+      )}
+
       {/* Cobertura, entregas e exportar/limpar o histórico: detalhe e manutenção, no fim da página. */}
+      {/* As tentativas são só das tarefas; as sessões locais não têm tentativa. */}
+      {prefs.source !== "journal" && prefs.source !== "sessions" && <UsageAttemptsPanel source={prefs.source} days={prefs.period} />}
       {prefs.source !== "journal" && <UsageHistoryActions source={prefs.source} days={prefs.period} />}
     </section>
   );

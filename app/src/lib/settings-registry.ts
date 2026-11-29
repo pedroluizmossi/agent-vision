@@ -29,6 +29,7 @@ import {
   SUMMARY_TIMES,
   TASK_TIMEOUTS,
   THEMES,
+  WORK_TRAILS,
   type UserSettings,
 } from "@/lib/user-settings";
 
@@ -123,6 +124,7 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   onOff("titleCounts", { section: "general", block: "window", label: "settings.titleCounts", description: "settings.titleCountsDescription" }),
   onOff("showCostToday", { section: "general", block: "window", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
+  onOff("showActivityButton", { section: "general", block: "window", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription" }),
   onOff("countSubtasks", { section: "general", block: "window", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
   onOff("helpBot", { section: "general", block: "window", label: "settings.helpBot", description: "settings.helpBotDescription" }),
   choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
@@ -185,6 +187,12 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "sidebar", block: "sidebar", label: "settings.sessionMaxAge", description: "settings.sessionMaxAgeDescription",
   }),
   onOff("showTaskSessions", { section: "sidebar", block: "sidebar", label: "settings.showTaskSessions", description: "settings.showTaskSessionsDescription" }),
+  onOff("sidebarBacklog", { section: "sidebar", block: "sidebar", label: "settings.sidebarBacklog", description: "settings.sidebarBacklogDescription" }),
+  onOff("sidebarBacklogAccepted", {
+    section: "sidebar", block: "sidebar", label: "settings.sidebarBacklogAccepted", description: "settings.sidebarBacklogAcceptedDescription",
+    disabledWhen: (s) => !s.sidebarBacklog,
+  }),
+  onOff("sidebarJobs", { section: "sidebar", block: "sidebar", label: "settings.sidebarJobs", description: "settings.sidebarJobsDescription" }),
   choice("sessionActivity", SESSION_ACTIVITY, (v, t) => t(`settings.sessionActivity.${v}`), {
     section: "sidebar", block: "sidebar", label: "settings.sessionActivity", description: "settings.sessionActivityDescription",
   }),
@@ -198,6 +206,9 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "notifications", block: "tasks", label: "settings.notifyEvents", disabledWhen: notificationsOff,
   },
   onOff("notifySubtasks", { section: "notifications", block: "tasks", label: "settings.notifySubtasks", disabledWhen: notificationsOff }),
+  onOff("notifyJobs", {
+    section: "notifications", block: "tasks", label: "settings.notifyJobs", description: "settings.notifyJobsDescription", disabledWhen: notificationsOff,
+  }),
   choice("notifyChannel", NOTIFY_CHANNELS, (v, t) => t(`settings.notifyChannel.${v}`), {
     section: "notifications", block: "tasks", label: "settings.notifyChannel", description: "settings.notifyChannelDescription",
   }),
@@ -229,16 +240,22 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
     section: "tasks", block: "delegate", label: "settings.defaultModels", description: "settings.defaultModelsHint",
   },
+  {
+    id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",
+    section: "tasks", block: "delegate", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",
+  },
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
     section: "tasks", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
   }, "select"),
   onOff("warnDuplicatePrompt", { section: "tasks", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
+  onOff("embeddedDaemonHint", { section: "tasks", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
   choice("stallMinutes", STALL_MINUTES, (v, t) => (v === "0" ? t("settings.stallOff") : minutes(v, t)), {
     section: "tasks", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
   }, "select"),
   choice("liveCardLines", LIVE_CARD_LINES, (v, t) => t("settings.liveCardLinesValue", { count: Number(v) }), {
     section: "tasks", block: "monitoring", label: "settings.liveCardLines", description: "settings.liveCardLinesDescription",
   }),
+  onOff("liveJobs", { section: "tasks", block: "monitoring", label: "settings.liveJobs", description: "settings.liveJobsDescription" }),
   choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
     section: "tasks", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
   }, "select"),
@@ -249,6 +266,12 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "tasks", block: "monitoring", label: "live.narrator.interval", disabledWhen: (s) => s.liveNarrationMode === "off",
   }),
   { id: "liveNarration", kind: "panel", section: "tasks", block: "monitoring", label: "live.narrator.config.title", description: "live.narrator.config.description" },
+  choice("workTrail", WORK_TRAILS, (v, t) => t(`settings.workTrail.${v}`), {
+    section: "tasks", block: "planning", label: "settings.workTrail", description: "settings.workTrailDescription",
+  }),
+  onOff("workOnCards", { section: "tasks", block: "planning", label: "settings.workOnCards", description: "settings.workOnCardsDescription" }),
+  onOff("workInPalette", { section: "tasks", block: "planning", label: "settings.workInPalette", description: "settings.workInPaletteDescription" }),
+  onOff("workInUsage", { section: "tasks", block: "planning", label: "settings.workInUsage", description: "settings.workInUsageDescription" }),
   { id: "journalSummary", kind: "panel", section: "tasks", block: "journal", label: "journal.config.title", description: "journal.config.description" },
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "tasks", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",

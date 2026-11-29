@@ -1,7 +1,9 @@
 # Mural ao vivo
 
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, o que está rodando agora:
-tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebSocket.
+tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebSocket. Acima deles, uma faixa
+mostra os jobs em segundo plano (resumos, panoramas e as outras operações da [Atividade](atividade.md)),
+que dá para desligar em **Configurações → Tarefas**.
 
 Os cartões não trocam de lugar com a atividade: tarefas vêm da mais nova para a mais antiga, e sessões,
 serviços e os subagentes dentro de uma sessão, na ordem em que começaram. Um cartão novo entra sem
@@ -140,5 +142,5 @@ serviços** desliga a memória e a CPU. A janela Serviços em si está em [Servi
 
 - O botão de **foco** de qualquer cartão (serviço, tarefa ou sessão) o mostra na área inteira; o mesmo
   botão ou `Esc` volta ao mural.
-- O título de cada faixa (serviços; tarefas e sessões) recolhe ou mostra os cartões dela, e a escolha
+- O título de cada faixa (jobs; serviços; tarefas e sessões) recolhe ou mostra os cartões dela, e a escolha
   fica em `av.live.collapsed`.

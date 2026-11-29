@@ -2,7 +2,7 @@
 // vai para o daemon. O estado mora em `useDelegateForm` (`components/delegate/use-delegate-form.ts`).
 import { isTerminal, type AgentKind, type Autonomy, type Preset, type Project, type Task, type TaskSpecInput, type TaskTemplate, type TemplateInput, type WorkItemRef } from "@/api";
 import { projectOf } from "@/lib/projects";
-import type { UserSettings } from "@/lib/user-settings";
+import { DEFAULT_COORDINATOR, type UserSettings } from "@/lib/user-settings";
 
 /** Agendar: horário local (`datetime-local`) e se repete todo dia. */
 export type Schedule = { at: string; daily: boolean };
@@ -128,6 +128,11 @@ export const SUBMITTED_PATCH: Partial<DelegateFields> = {
 
 export function findPreset(presets: Preset[], role: string): Preset | undefined {
   return presets.find((p) => p.name.toLowerCase() === role.trim().toLowerCase());
+}
+
+/** O preset de "Executar feature": um id ou `DEFAULT_COORDINATOR` (o padrão marcado como `tech_lead`). */
+export function coordinatorPreset(presets: Preset[], choice: string): Preset | undefined {
+  return presets.find((p) => (choice === DEFAULT_COORDINATOR ? p.builtin === "tech_lead" : p.id === choice));
 }
 
 /** Escolher um preset preenche o formulário; ainda dá para ajustar antes de enviar. */

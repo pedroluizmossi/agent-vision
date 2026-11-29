@@ -21,6 +21,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
+import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { useAddProject, useLabels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
@@ -38,6 +39,8 @@ import { sessionKey, useProjectSessions, useSessionStatsMap, type LocalSession }
 import { SessionCost } from "@/components/SessionStats";
 import { recentSessions } from "@/lib/sidebar-sessions";
 import { useUserSettings } from "@/lib/settings-context";
+import { isRunning, useJobs } from "@/lib/jobs";
+import { JobItem } from "./JobItem";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
@@ -290,6 +293,7 @@ export function ProjectSidebar({
         {list.length === 0 && !noProjects && !sessions.isLoading && (
           <p className="text-muted-fg p-4 text-center text-sm">{t("sidebar.noMatchingProjects")}</p>
         )}
+        {settings.sidebarJobs && <SidebarJobs />}
         {list.map((group) => (
           <ProjectGroup
             key={group.key}
@@ -492,6 +496,22 @@ function useLimited<T>(items: T[], selectedIndex: number) {
   };
 }
 
+/** Os jobs rodando, acima dos projetos (Configurações → Barra lateral). Some quando nada roda. */
+function SidebarJobs() {
+  const { t } = useTranslation();
+  const jobs = (useJobs().data ?? []).filter(isRunning);
+  if (jobs.length === 0) return null;
+  return (
+    <section aria-label={t("sidebar.jobs")}>
+      <Section title={t("sidebar.jobs")} stateKey="jobs" reveal={false}>
+        <ul className="border-line rounded-lg border">
+          {jobs.map((job) => <JobItem key={job.id} job={job} className="px-2" />)}
+        </ul>
+      </Section>
+    </section>
+  );
+}
+
 function Section({ title, stateKey, reveal, children }: { title: string; stateKey: string; reveal: boolean; children: ReactNode }) {
   const collapsed = useSidebarState((s) => !!s.collapsed[stateKey]);
   useEffect(() => {
@@ -532,8 +552,30 @@ function GroupItems({ group, filtered, label }: { group: Group; filtered: boolea
   return (
     <>
       <TaskItems tasks={group.tasks} filtered={filtered} label={label} stateKey={`${group.key}:tasks`} />
+      {project && <BacklogItems project={project} label={label} stateKey={`${group.key}:backlog`} />}
       {project && <SessionItems sessions={group.sessions} label={label} stateKey={`${group.key}:sessions`} />}
     </>
+  );
+}
+
+/** Épicos, features e tarefas planejadas do projeto; some sem planejamento ou com a opção desligada. */
+function BacklogItems({ project, label, stateKey }: { project: Project; label: string; stateKey: string }) {
+  const { t } = useTranslation();
+  const enabled = useUserSettings().sidebarBacklog;
+  const { nodes, open } = useSidebarBacklog(project.id);
+  if (!enabled || nodes.length === 0) return null;
+  return (
+    <Section title={t("sidebar.backlogCount", { count: open })} stateKey={stateKey} reveal={false}>
+      <SidebarBacklogTree projectId={project.id} nodes={nodes} label={label} />
+      <Link
+        to="/projects/$projectId/backlog"
+        params={{ projectId: project.id }}
+        search={(s) => s}
+        className="text-primary block px-1 text-xs underline-offset-2 hover:underline"
+      >
+        {t("sidebar.openBacklog")}
+      </Link>
+    </Section>
   );
 }
 
@@ -625,9 +667,11 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
       label={taskName(t)}
       data-flip-id={t.id}
       className={cx(
-        "av-enter group flex w-full flex-col gap-1 rounded-lg border border-line px-2.5 py-2 text-left",
+        // Sem largura fixa: a lista é uma coluna que estica os itens, e a margem da subtarefa
+        // encolhe o cartão em vez de empurrá-lo para fora (w-full + ms-4 passava da borda).
+        "av-enter group flex min-w-0 flex-col gap-1 self-stretch rounded-lg border border-line px-2.5 py-2 text-left",
         "data-highlighted:bg-muted data-selected:border-primary data-selected:ring-1 data-selected:ring-primary",
-        nested && "ms-4 w-[calc(100%-1rem)]",
+        nested && "ms-4",
       )}
     >
       <span className="flex items-start gap-2">
@@ -647,10 +691,11 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
       {t.status === "failed" && t.failure && (
         <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
       )}
-      <span className="text-muted-fg flex items-center gap-2 ps-4 text-xs">
+      <span className="text-muted-fg flex min-w-0 items-center gap-2 ps-4 text-xs">
         <span className="shrink-0">{AGENT_LABEL[t.agent]}</span>{" "}
         {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
-        {t.parent_id && (
+        {/* Aninhada, a subtarefa já está sob a linha "↳ N subtarefas"; o selo só vale solta (filtros). */}
+        {t.parent_id && !nested && (
           <span className="inline-flex shrink-0 items-center gap-1">
             <CornerDownRightIcon aria-hidden className="size-3" />
             {translate("sidebar.subtask")}

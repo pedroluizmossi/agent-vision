@@ -208,6 +208,42 @@ fn stream_name(agent: AgentKind, v: &Value) -> String {
     }
 }
 
+/// Argumentos e variáveis que levam o MCP da tarefa a uma CLI **interativa** (o terminal da tarefa,
+/// ADR 0019): o mesmo servidor do modo não interativo, sem tocar no modo de permissão nem no modelo,
+/// que ficam com quem digita. Os argumentos vão antes do `--resume`/`resume` da sessão. O token vai só
+/// pela variável [`MCP_TOKEN_ENV`].
+pub fn interactive_tools(agent: AgentKind, orchestration: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
+    let o = orchestration;
+    let token = (MCP_TOKEN_ENV.to_owned(), o.token.clone());
+    match agent {
+        AgentKind::ClaudeCode => {
+            let config = json!({ "mcpServers": { MCP_SERVER: {
+                "type": "http",
+                "url": o.url,
+                "headers": { "Authorization": format!("Bearer ${{{MCP_TOKEN_ENV}}}") },
+            } } });
+            (vec!["--mcp-config".into(), config.to_string(), "--allowedTools".into(), format!("mcp__{MCP_SERVER}")], vec![token])
+        }
+        AgentKind::Codex => (
+            vec![
+                "-c".into(), format!("mcp_servers.{MCP_SERVER}.url=\"{}\"", o.url),
+                "-c".into(), format!("mcp_servers.{MCP_SERVER}.bearer_token_env_var=\"{MCP_TOKEN_ENV}\""),
+                "-c".into(), format!("mcp_servers.{MCP_SERVER}.tool_timeout_sec=600"),
+                "-c".into(), format!("mcp_servers.{MCP_SERVER}.default_tools_approval_mode=\"approve\""),
+            ],
+            vec![token],
+        ),
+        AgentKind::Omp => {
+            let Some(extension) = &o.omp_extension else { return (Vec::new(), Vec::new()) };
+            let mut env = vec![(crate::orchestration::OMP_URL_ENV.to_owned(), o.url.clone()), token];
+            if o.delegate {
+                env.push((crate::orchestration::OMP_DELEGATE_ENV.to_owned(), "1".to_owned()));
+            }
+            (vec![format!("--extension={}", extension.display())], env)
+        }
+    }
+}
+
 // ---------------------------------------------------------------- Claude Code
 
 fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
@@ -790,7 +826,7 @@ fn content_to_string(v: &Value) -> String {
     }
 }
 
-fn truncate(s: &str) -> String {
+pub(crate) fn truncate(s: &str) -> String {
     if s.chars().count() <= MAX_TOOL_OUTPUT {
         return s.to_string();
     }
@@ -801,6 +837,21 @@ fn truncate(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_recebe_o_mcp_da_tarefa_com_o_token_so_no_ambiente() {
+        let o = Orchestration { url: "http://127.0.0.1:7317/mcp/abc".into(), omp_extension: Some("/x/ext.ts".into()),
+            token: "segredo".into(), delegate: true };
+        for agent in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp] {
+            let (args, env) = interactive_tools(agent, &o);
+            assert!(!args.is_empty(), "{agent:?}");
+            assert!(args.iter().all(|a| !a.contains("segredo")), "token no argv de {agent:?}");
+            assert!(env.contains(&(MCP_TOKEN_ENV.to_owned(), "segredo".to_owned())), "{agent:?}");
+        }
+        let (claude, _) = interactive_tools(AgentKind::ClaudeCode, &o);
+        assert!(claude.iter().any(|a| a.contains("/mcp/abc")));
+        assert!(!claude.iter().any(|a| a == "--strict-mcp-config" || a == "-p"), "o terminal mantém os MCP do usuário");
+    }
 
     pub(super) fn spec(agent: AgentKind) -> TaskSpec {
         TaskSpec {
@@ -822,6 +873,7 @@ mod tests {
             repeat_daily: false,
             auto_retry: 0,
             review_with: None,
+            review_of: None,
             criteria: Vec::new(),
             timeout_secs: None,
             chat: false,

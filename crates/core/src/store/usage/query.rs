@@ -145,6 +145,31 @@ fn history_deliveries(conn: &Connection, sql: &HistorySql<'_>) -> anyhow::Result
     Ok(deliveries)
 }
 
+fn history_work(conn: &Connection, sql: &HistorySql<'_>) -> anyhow::Result<Vec<UsageWorkSpend>> {
+    use crate::work::WorkKind;
+    let levels = [("task", "work_item_id"), ("feature", "feature_id"), ("epic", "epic_id")]
+        .map(|(kind, field)| format!("SELECT '{kind}' AS kind, json_extract(o.data,'$.attribution.{field}') AS item, o.data AS data
+            FROM usage_observations o WHERE {FILTER} AND o.source = 'tasks'"))
+        .join(" UNION ALL ");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT o.kind, o.item, sum({SPENT}), sum(json_extract(o.data,'$.money.api_equivalent_usd')), count(*),
+                count(*) FILTER (WHERE NOT ({MONEY}))
+         FROM ({levels}) o WHERE o.item IS NOT NULL GROUP BY o.kind, o.item
+         ORDER BY sum({SPENT}) DESC NULLS LAST, count(*) DESC"
+    ))?;
+    let rows = stmt.query_map(sql.params().as_slice(), |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, nonnegative(r, 4)?, nonnegative(r, 5)?))
+    })?;
+    let mut work = Vec::new();
+    for row in rows {
+        let (kind, id, spent_usd, api_equivalent_usd, observations, unpriced_observations) = row?;
+        let kind = match kind.as_str() { "epic" => WorkKind::Epic, "feature" => WorkKind::Feature, _ => WorkKind::Task };
+        let Ok(id) = Uuid::parse_str(&id) else { continue };
+        work.push(UsageWorkSpend { kind, id, spent_usd, api_equivalent_usd, observations, unpriced_observations });
+    }
+    Ok(work)
+}
+
 impl Store {
     /// Consulta paginada de observações e tentativas; cobertura e análises consideram todo o filtro.
     pub fn usage_history(&self, filter: &HistoryFilter) -> anyhow::Result<UsageHistory> {
@@ -165,7 +190,8 @@ impl Store {
         ), &sql, limit, offset)?;
         let coverage = history_coverage(&tx, filter, &sql)?;
         let deliveries = history_deliveries(&tx, &sql)?;
-        Ok(UsageHistory { observations, attempts, coverage, deliveries, more_observations, more_attempts })
+        let work = history_work(&tx, &sql)?;
+        Ok(UsageHistory { observations, attempts, coverage, deliveries, work, more_observations, more_attempts })
     }
 
     /// Agregação compartilhada pela API e CLI de uso. Valores ausentes são discriminados na consulta detalhada.
@@ -181,6 +207,7 @@ impl Store {
                     coalesce(json_extract(o.data,'$.project.path'),'') AS cwd,
                     count(DISTINCT coalesce(o.session_root,o.session_parent,o.subject)),
                     count(DISTINCT CASE WHEN a.result = 'failed' THEN o.subject END),
+                    count(DISTINCT CASE WHEN a.result = 'cancelled' THEN o.subject END),
                     total({SPENT}), total({DURATION}),
                     coalesce(sum(json_extract(o.data,'$.tokens.input')),0), coalesce(sum(json_extract(o.data,'$.tokens.output')),0),
                     total(json_extract(o.data,'$.money.api_equivalent_usd')), total(json_extract(o.data,'$.money.spent_estimated_usd')),
@@ -192,7 +219,7 @@ impl Store {
              UNION ALL
              SELECT date(a.at / 1000000.0,'unixepoch',:tz) AS day, 'tasks', a.agent, NULL,
                     coalesce(json_extract(a.data,'$.project.path'),'') AS cwd,
-                    count(*), count(*) FILTER (WHERE a.result = 'failed'), 0.0, 0.0, 0, 0, 0.0, 0.0, 0, NULL,
+                    count(*), count(*) FILTER (WHERE a.result = 'failed'), count(*) FILTER (WHERE a.result = 'cancelled'), 0.0, 0.0, 0, 0, 0.0, 0.0, 0, NULL,
                     json_extract(a.data,'$.project') AS project_snapshot
              FROM usage_attempts a
              WHERE {ATTEMPT_FILTER} AND a.at IS NOT NULL AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
@@ -203,10 +230,10 @@ impl Store {
         let rows = stmt.query_map(args.as_slice(), |r| Ok(UsageRow {
             day: r.get(0)?, source: if r.get::<_, String>(1)? == "tasks" { UsageSource::Task } else { UsageSource::Session },
             agent: agent_of(&r.get::<_, String>(2)?), model: r.get(3)?, cwd: r.get(4)?, tasks: nonnegative(r, 5)?, failed: nonnegative(r, 6)?,
-            cost_usd: r.get(7)?, duration_s: r.get(8)?, tokens_in: nonnegative(r, 9)?, tokens_out: nonnegative(r, 10)?,
-            api_equivalent_usd: r.get(11)?, estimated_usd: r.get(12)?, unpriced_tokens: nonnegative(r, 13)?, provider: r.get(14)?,
-            project: r.get::<_, Option<String>>(15)?.map(|raw| serde_json::from_str(&raw)
-                .map_err(|err| rusqlite::Error::FromSqlConversionFailure(15, rusqlite::types::Type::Text, Box::new(err)))).transpose()?,
+            cancelled: nonnegative(r, 7)?, cost_usd: r.get(8)?, duration_s: r.get(9)?, tokens_in: nonnegative(r, 10)?, tokens_out: nonnegative(r, 11)?,
+            api_equivalent_usd: r.get(12)?, estimated_usd: r.get(13)?, unpriced_tokens: nonnegative(r, 14)?, provider: r.get(15)?,
+            project: r.get::<_, Option<String>>(16)?.map(|raw| serde_json::from_str(&raw)
+                .map_err(|err| rusqlite::Error::FromSqlConversionFailure(16, rusqlite::types::Type::Text, Box::new(err)))).transpose()?,
         }))?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }

@@ -4,9 +4,10 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Input, InputClear, InputGroup } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { CheckIcon, ClipboardListIcon, ListChecksIcon, Rows3Icon, SearchIcon, TagIcon, XIcon } from "lucide-react";
-import { AGENT_LABEL, isAgentKind, type AgentKind, type Task } from "@/api";
+import { AGENT_LABEL, isAgentKind, type AgentKind, type PlannedWorkKind, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import {
   COLUMNS,
@@ -23,6 +24,7 @@ import { useActionHandler, type ActionContext } from "@/lib/actions";
 import { useUserSettings } from "@/lib/settings-context";
 import { BOARD_PAGE, useLabels, useProjects } from "@/lib/daemon";
 import { pruneSelection, rangeIds } from "@/lib/bulk";
+import { WORK_KINDS } from "@/lib/planned-work";
 import { BoardColumns } from "./board/BoardColumns";
 import { BulkBar } from "./board/BulkBar";
 import { ItemsSplit } from "./board/ItemsSplit";
@@ -30,6 +32,7 @@ import type { ItemsLayout } from "./board/ItemsSplit";
 import type { LinkMode } from "./board/LinkOverlay";
 import { WorkItemsBoard } from "./board/WorkItemsBoard";
 import { LabelLanes } from "./board/LabelLanes";
+import { PlannedBoard } from "./board/PlannedBoard";
 import { ProjectLane } from "./board/ProjectLane";
 import type { Selection } from "./board/board-view";
 
@@ -41,6 +44,10 @@ interface BoardPrefs {
   period: Period;
   /** Faixas por projeto, por etiqueta ou nenhuma. */
   groupBy: Grouping;
+  /** O que as colunas mostram: as execuções ou os itens planejados (épicos, features e tarefas). */
+  content: BoardContent;
+  /** Nível do planejamento no quadro de itens planejados. */
+  plannedKind: PlannedWorkKind;
   /** Colunas recolhidas. */
   collapsed: Column[];
   /** Faixas recolhidas: id do projeto, `none`, ou `label:<etiqueta>` e `nolabel` por etiqueta. */
@@ -56,9 +63,14 @@ interface BoardPrefs {
 }
 
 const LINK_MODES: readonly LinkMode[] = ["active", "all", "none"];
+const BOARD_CONTENTS = ["executions", "planned"] as const;
+type BoardContent = (typeof BOARD_CONTENTS)[number];
+
 const DEFAULT_PREFS: BoardPrefs = {
   period: "week",
   groupBy: "none",
+  content: "executions",
+  plannedKind: "task",
   collapsed: [],
   closedLanes: [],
   items: false,
@@ -76,6 +88,8 @@ function readPrefs(raw: (Partial<BoardPrefs> & { grouped?: unknown }) | null): B
     agent: isAgentKind(raw?.agent) ? raw.agent : undefined,
     period: PERIODS.find((p) => p === raw?.period) ?? DEFAULT_PREFS.period,
     groupBy: GROUPINGS.find((g) => g === raw?.groupBy) ?? (raw?.grouped === true ? "project" : DEFAULT_PREFS.groupBy),
+    content: BOARD_CONTENTS.find((c) => c === raw?.content) ?? DEFAULT_PREFS.content,
+    plannedKind: WORK_KINDS.find((k) => k === raw?.plannedKind) ?? DEFAULT_PREFS.plannedKind,
     collapsed: list(raw?.collapsed, (v): v is Column => COLUMNS.includes(v as Column)),
     closedLanes: list(raw?.closedLanes, (v): v is string => typeof v === "string"),
     items: raw?.items === true,
@@ -142,9 +156,18 @@ export function Board({ projectId }: { projectId?: string }) {
     onCursor: setCursor,
   };
 
+  const planned = prefs.content === "planned";
   const tasksArea = (
     <div ref={area} className="flex min-h-0 flex-1 flex-col">
-      {groupBy === "project" ? (
+      {planned ? (
+        <PlannedBoard
+          projectId={projectId}
+          q={q || undefined}
+          kind={prefs.plannedKind}
+          onKindChange={(plannedKind) => update({ plannedKind })}
+          className="p-4 md:px-8"
+        />
+      ) : groupBy === "project" ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:px-8">
           {[...projects.map((p) => ({ id: p.id, name: p.name })), { id: "none", name: t("board.noProject") }].map(
             (project) => (
@@ -177,7 +200,24 @@ export function Board({ projectId }: { projectId?: string }) {
       <header className="border-line flex flex-wrap items-end justify-between gap-3 border-b px-4 py-4 md:px-8">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold">{t("board.title")}</h1>
-          <p className="text-muted-fg mt-1 text-sm">{t("board.subtitle")}</p>
+          <p className="text-muted-fg mt-1 text-sm">{t(planned ? "board.planned.subtitle" : "board.subtitle")}</p>
+          <SegmentedControl
+            aria-label={t("board.content")}
+            value={prefs.content}
+            onValueChange={(value) => {
+              const content = BOARD_CONTENTS.find((c) => c === value);
+              if (content) {
+                if (content === "planned") selection.stop();
+                update({ content });
+              }
+            }}
+            className="mt-2"
+          >
+            <SegmentedControlIndicator />
+            {BOARD_CONTENTS.map((c) => (
+              <SegmentedControlItem key={c} value={c}>{t(`board.content.${c}`)}</SegmentedControlItem>
+            ))}
+          </SegmentedControl>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div role="search" aria-label={t("board.filters")} className="flex flex-wrap items-center gap-2">
@@ -187,7 +227,7 @@ export function Board({ projectId }: { projectId?: string }) {
                 value={search}
                 onValueChange={setSearch}
                 aria-label={t("board.search")}
-                placeholder={t("board.searchPlaceholder")}
+                placeholder={t(planned ? "board.planned.searchPlaceholder" : "board.searchPlaceholder")}
                 className="min-w-0 flex-1"
               />
               {search && (
@@ -215,6 +255,8 @@ export function Board({ projectId }: { projectId?: string }) {
                 ))}
               </SelectContent>
             </Select>
+            {!planned && (
+              <>
             <Select
               value={prefs.agent ?? ALL}
               onValueChange={(value) => update({ agent: isAgentKind(value) ? value : undefined })}
@@ -286,6 +328,8 @@ export function Board({ projectId }: { projectId?: string }) {
                 ))}
               </SelectContent>
             </Select>
+              </>
+            )}
           </div>
           <Toggle
             pressed={prefs.items}
@@ -297,10 +341,12 @@ export function Board({ projectId }: { projectId?: string }) {
             <ClipboardListIcon aria-hidden className="size-4" />
             <span className="hidden min-[1440px]:inline">{t("board.workItems")}</span>
           </Toggle>
-          <Button onClick={selection.active ? selection.stop : selection.start}>
-            {selection.active ? <CheckIcon aria-hidden /> : <ListChecksIcon aria-hidden />}
-            {t(selection.active ? "board.selectDone" : "board.select")}
-          </Button>
+          {!planned && (
+            <Button onClick={selection.active ? selection.stop : selection.start}>
+              {selection.active ? <CheckIcon aria-hidden /> : <ListChecksIcon aria-hidden />}
+              {t(selection.active ? "board.selectDone" : "board.select")}
+            </Button>
+          )}
         </div>
       </header>
 

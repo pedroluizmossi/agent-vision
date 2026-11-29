@@ -26,7 +26,7 @@ cliente.
 | --- | --- | --- | --- |
 | **Idioma** | Inglês, Português (Brasil), Sistema | Inglês | idioma da interface; **Sistema** segue o idioma do navegador (português se for `pt*`, senão inglês) |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas rodando e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
-| **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o custo das tarefas carregadas criadas hoje e das sessões locais das CLIs usadas hoje (fuso local) |
+| **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
 | **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
 | **Projeção do uso** | Mês corrente, Próximos 30 dias | Mês corrente | até quando a tela **Uso** projeta o gasto pelo ritmo passado ([Custos e limites](../conceitos/custos-e-limites.md#projeção-do-uso)) |
 | **Orçamento do período (US$)** | número ou vazio | vazio | na [projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso), avisa quando o período pode passar do valor, no custo mostrado |
@@ -67,6 +67,8 @@ painéis.
 | **Atividade ao lado dos projetos** | Número com cor, Apenas indicador | Número com cor | como a lateral mostra as tarefas ativas (na fila ou rodando) de cada projeto |
 | **Sessões locais na lateral** | Todas, 7, 30 ou 90 dias | Todas | esconde as sessões sem uso há mais tempo; a aberta continua e a busca ainda as encontra |
 | **Sessões das tarefas do av** | Ligado, Desligado | Desligado | lista também as sessões das CLIs que pertencem a uma tarefa do av, com o selo **Tarefa** |
+| **Backlog na barra lateral** | Ligado, Desligado | Ligado | a seção **Backlog** de cada projeto com planejamento ([Planejamento](../guias/app/planejamento.md)) |
+| **Manter itens aceitos na barra lateral** | Ligado, Desligado | Desligado | desligado, itens aceitos saem da seção, a não ser que tenham filhos em aberto |
 | **Sessões ativas** | Terminal aberto ou uso recente, Só terminal aberto | Terminal aberto ou uso recente | uso recente conta também as sessões com histórico alterado nos últimos 5 minutos |
 
 Ver [Sessões locais](../guias/app/sessoes.md#na-lateral).
@@ -86,15 +88,20 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo |
 | **Narrador Spark** | Desligado, Texto, Texto e voz | Texto | mostra no mural falas do modelo local sobre eventos novos de tarefas, chats e sessões locais |
 | **Intervalo da narração** | 5, 15, 30 s | 15 s | intervalo entre lotes de eventos novos do [narrador](../guias/app/ao-vivo.md#narração) |
-| **Modelo de resumo** (bloco **Diário**) | CLI (Claude Code, Codex, Oh My Pi), API compatível com OpenAI (atalhos Local e OpenCode Go) ou API da Anthropic; modelo, esforço, chave, limite da resposta, tempo limite, evidência por chamada | CLI do Claude Code, modelo padrão da CLI, 4000 tokens, 300 s, 24 000 tokens | o modelo que escreve os resumos e panoramas do [diário](../guias/app/diario.md#modelo-de-resumo), separado do narrador. Guardado no daemon |
+| **Modelo de resumo** (bloco **Diário**) | CLI (Claude Code, Codex, Oh My Pi), API compatível com OpenAI (atalhos Local e OpenCode Go) ou API da Anthropic; modelo, esforço, chave, limite da resposta, tempo limite, evidência por chamada | CLI do Claude Code, modelo padrão da CLI, 12 000 tokens, 900 s, 72 000 tokens | o modelo que escreve os resumos e panoramas do [diário](../guias/app/diario.md#modelo-de-resumo), separado do narrador. Guardado no daemon |
 | **Modelo e prompt da narração** | Provedor, endereço da API (HTTP local ou HTTPS), modelo, esforço, chave, temperatura, tokens, tempo limite, duração e limite da conversa, prompt | Spark no llama-swap, sem chave, 0,1, 380 tokens, 15 s, conversa de 10 min ou 16 000 tokens | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões ([provedor](../guias/app/ao-vivo.md#provedor-do-modelo)) |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
 | **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Aberto | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
 | **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |
+| **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
 | **Mensagens pendentes entre agents** | 1, 3, 7, 30 dias | 7 dias | até quantos dias atrás a visão geral procura mensagens entre agents que falharam ou não chegaram |
 | **Mostrar mensagens inferidas** | Ligado, Desligado | Ligado | na aba **Comunicação**, mensagens ligadas por texto e horário parecidos, sem a chave da CLI |
+| **Item planejado na tela da tarefa** | Épico › feature › tarefa, Feature › tarefa, Esconder | Épico › feature › tarefa | o caminho do item planejado acima do título da execução ([Planejamento](../guias/app/planejamento.md)) |
+| **Feature nos cartões** | Ligado, Desligado | Ligado | os cartões do quadro e do Ao vivo mostram a feature da execução |
+| **Itens planejados na paleta** | Ligado, Desligado | Ligado | a paleta de comandos acha épicos, features e tarefas planejadas |
+| **Gasto por item planejado** | Ligado, Desligado | Ligado | a tela Uso mostra o gasto de cada épico, feature e tarefa planejada no período |
 | **Etiquetas automáticas** **(daemon)** | regras com etiqueta, **Prompt contém**, **Projeto**, **Agent** | nenhuma | etiquetam as tarefas no envio, até 50 regras, gravadas com **Salvar regras** ([Delegar](../guias/app/delegar.md#etiquetas-automáticas)) |
 
 ## Atalhos

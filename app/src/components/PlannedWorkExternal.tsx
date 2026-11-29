@@ -15,7 +15,7 @@ import { api, type PlannedWorkItem, type PlannedWorkPolicy, type PlannedWorkStat
 import { useProjectIntegrations } from "@/lib/daemon";
 import { dateTime } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
-import { plannedWorkKey } from "@/lib/planned-work";
+import { invalidatePlannedWork } from "@/lib/planned-work";
 import { itemNumber, sourceName } from "@/lib/work-item-sources";
 
 const STATUSES: PlannedWorkStatus[] = ["open", "in_progress", "waiting", "in_review", "accepted"];
@@ -183,7 +183,7 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
     onSuccess: (value, operation) => {
       client.setQueryData(key, value);
       if (operation === "link") setRemoteId("");
-      if (operation === "inbound") void client.invalidateQueries({ queryKey: plannedWorkKey(projectId) });
+      if (operation === "inbound") void invalidatePlannedWork(client);
       if (!value?.error) toast.success(t(`plannedWork.external.done.${operation}`));
     },
     onSettled: () => void client.invalidateQueries({ queryKey: key }),

@@ -41,6 +41,9 @@ export const LIVE_SESSION_MINUTES = ["1", "2", "5", "10", "15", "30", "60"] as c
 export type LiveSessionMinutes = (typeof LIVE_SESSION_MINUTES)[number];
 /** Quantas linhas de atividade cada cartão do mural mostra fora do foco (no foco cabe mais). */
 export const LIVE_CARD_LINES = ["12", "24", "40"] as const;
+/** Quanto do caminho épico › feature › tarefa aparece junto de uma execução. */
+export const WORK_TRAILS = ["full", "parent", "off"] as const;
+export type WorkTrail = (typeof WORK_TRAILS)[number];
 export type LiveCardLines = (typeof LIVE_CARD_LINES)[number];
 export const NARRATION_MODES = ["off", "text", "voice"] as const;
 export type NarrationMode = (typeof NARRATION_MODES)[number];
@@ -59,6 +62,15 @@ export const EDITOR_SPLITS = ["vertical", "horizontal"] as const;
 export const NOTIFY_CHANNELS = ["both", "app", "system"] as const;
 
 export type Theme = (typeof THEMES)[number];
+/** O preset padrão marcado pelo daemon como `tech_lead`, qualquer que seja o id ou o nome dele. */
+export const DEFAULT_COORDINATOR = "builtin:tech_lead";
+
+/** Vazio, o padrão ou um id. Um nome (formato antigo) não vale e volta ao padrão. */
+function isPresetChoice(value: unknown): value is string {
+  return value === "" || value === DEFAULT_COORDINATOR ||
+    (typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value));
+}
+
 export type Preset = (typeof PRESETS)[number];
 export type Accent = (typeof ACCENTS)[number];
 export type AccentBlocks = (typeof ACCENT_BLOCKS)[number];
@@ -136,6 +148,8 @@ export type UserSettings = {
   notifyReview: boolean;
   /** Subtarefas delegadas por outros agents. */
   notifySubtasks: boolean;
+  /** Fim de um job em segundo plano (resumo, panorama, benchmarks...), concluído ou com falha. */
+  notifyJobs: boolean;
   notifyChannel: NotifyChannel;
   notifySound: boolean;
   /** Avisa quando uma tarefa rodando passa deste custo, em dólares. `null`: desligado. */
@@ -157,6 +171,12 @@ export type UserSettings = {
   titleCounts: boolean;
   /** Gasto das tarefas criadas hoje no cabeçalho, ao lado das contagens. */
   showCostToday: boolean;
+  /** Botão da janela Atividade no cabeçalho, com a contagem do que roda. */
+  showActivityButton: boolean;
+  /** Jobs em segundo plano rodando, numa faixa do mural Ao vivo. */
+  liveJobs: boolean;
+  /** Jobs em segundo plano rodando, no topo da barra lateral. */
+  sidebarJobs: boolean;
   /** Custo e progresso da árvore de delegação nos cartões do quadro. */
   boardTreeCost: boolean;
   /** Subtarefas viram cartões próprios no quadro; desligado, ficam resumidas no cartão da mãe. */
@@ -165,8 +185,22 @@ export type UserSettings = {
   countSubtasks: boolean;
   /** Sessões locais que pertencem a uma tarefa do av aparecem na lista de sessões da lateral. */
   showTaskSessions: boolean;
+  /** Seção Backlog (épicos, features e tarefas planejadas) em cada projeto da lateral. */
+  sidebarBacklog: boolean;
+  /** Itens já aceitos continuam na seção Backlog da lateral. */
+  sidebarBacklogAccepted: boolean;
+  /** Caminho do item planejado no topo da tela de uma execução. */
+  workTrail: WorkTrail;
+  /** Nome da feature (ou da tarefa planejada) nos cartões do quadro e do mural Ao vivo. */
+  workOnCards: boolean;
+  /** Épicos, features e tarefas planejadas na busca da paleta de comandos. */
+  workInPalette: boolean;
+  /** Gasto por épico, feature e tarefa planejada na tela Uso. */
+  workInUsage: boolean;
   /** Aviso no Delegar quando já há tarefa parecida no mesmo projeto. */
   warnDuplicatePrompt: boolean;
+  /** Dica no Delegar de que as tarefas param ao fechar o app, quando o daemon é o embutido. */
+  embeddedDaemonHint: boolean;
   /** Mostra índices de benchmark do Artificial Analysis no seletor de modelos e na tela Uso. */
   showModelBenchmarks: boolean;
   language: LanguagePreference;
@@ -174,6 +208,8 @@ export type UserSettings = {
   autonomy: DefaultAutonomy;
   /** Modelo que o Delegar escolhe para cada agent; ausente: o padrão da CLI. */
   defaultModels: Partial<Record<AgentKind, string>>;
+  /** Id do preset que "Executar feature" escolhe no Delegar; `DEFAULT_COORDINATOR`: o Tech lead padrão; vazio: escolha no diálogo. */
+  coordinatorPreset: string;
 };
 
 const KEY = "av.settings";
@@ -220,6 +256,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifyCancelled: false,
   notifyReview: true,
   notifySubtasks: false,
+  notifyJobs: true,
   notifyChannel: "both",
   notifySound: false,
   costAlertUsd: null,
@@ -232,16 +269,27 @@ export const DEFAULT_SETTINGS: UserSettings = {
   keymap: {},
   titleCounts: true,
   showCostToday: true,
+  showActivityButton: true,
+  liveJobs: true,
+  sidebarJobs: false,
   boardTreeCost: true,
   boardSubtasks: false,
   countSubtasks: false,
   showTaskSessions: false,
+  sidebarBacklog: true,
+  sidebarBacklogAccepted: false,
+  workTrail: "full",
+  workOnCards: true,
+  workInPalette: true,
+  workInUsage: true,
   warnDuplicatePrompt: true,
+  embeddedDaemonHint: true,
   showModelBenchmarks: true,
   language: "en",
   agent: "claude_code",
   autonomy: "edit",
   defaultModels: {},
+  coordinatorPreset: DEFAULT_COORDINATOR,
 };
 
 export function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
@@ -321,6 +369,7 @@ export function loadUserSettings(): UserSettings {
     notifyCancelled: bool(values.notifyCancelled, d.notifyCancelled),
     notifyReview: bool(values.notifyReview, d.notifyReview),
     notifySubtasks: bool(values.notifySubtasks, d.notifySubtasks),
+    notifyJobs: bool(values.notifyJobs, d.notifyJobs),
     notifyChannel: oneOf(NOTIFY_CHANNELS, values.notifyChannel, d.notifyChannel),
     notifySound: bool(values.notifySound, d.notifySound),
     costAlertUsd:
@@ -339,15 +388,26 @@ export function loadUserSettings(): UserSettings {
     keymap: readKeymap(values.keymap),
     titleCounts: bool(values.titleCounts, d.titleCounts),
     showCostToday: bool(values.showCostToday, d.showCostToday),
+    showActivityButton: bool(values.showActivityButton, d.showActivityButton),
+    liveJobs: bool(values.liveJobs, d.liveJobs),
+    sidebarJobs: bool(values.sidebarJobs, d.sidebarJobs),
     boardTreeCost: bool(values.boardTreeCost, d.boardTreeCost),
     boardSubtasks: bool(values.boardSubtasks, d.boardSubtasks),
     countSubtasks: bool(values.countSubtasks, d.countSubtasks),
     showTaskSessions: bool(values.showTaskSessions, d.showTaskSessions),
+    sidebarBacklog: bool(values.sidebarBacklog, d.sidebarBacklog),
+    sidebarBacklogAccepted: bool(values.sidebarBacklogAccepted, d.sidebarBacklogAccepted),
+    workTrail: oneOf(WORK_TRAILS, values.workTrail, d.workTrail),
+    workOnCards: bool(values.workOnCards, d.workOnCards),
+    workInPalette: bool(values.workInPalette, d.workInPalette),
+    workInUsage: bool(values.workInUsage, d.workInUsage),
     warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
+    embeddedDaemonHint: bool(values.embeddedDaemonHint, d.embeddedDaemonHint),
     showModelBenchmarks: bool(values.showModelBenchmarks, d.showModelBenchmarks),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),
+    coordinatorPreset: isPresetChoice(values.coordinatorPreset) ? values.coordinatorPreset : d.coordinatorPreset,
   };
 }
 

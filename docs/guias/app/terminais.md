@@ -18,7 +18,26 @@ mesmo diretório, retomando a conversa:
 - O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
 - Clicar de novo na mesma sessão reaproveita o terminal aberto.
 - **Fechar terminal** encerra o processo.
-- Uma sessão do Claude Code abre com a conta dela (ver [Contas do Claude Code](contas.md)).
+- Uma sessão do Claude Code abre com a conta dela (ver [Contas do Claude Code](contas.md)); a conta
+  padrão (`~/.claude`) abre sem `CLAUDE_CONFIG_DIR`, para a CLI achar os servidores MCP do `~/.claude.json`.
+
+### Terminal de uma tarefa
+
+O terminal de uma tarefa roda como um **turno** dela
+([ADR 0019](../../contribuir/decisoes/0019-terminal-da-tarefa-abre-um-turno.md)):
+
+- A CLI recebe o mesmo MCP do chat: delegar, `wait`, `send`, `merge`, o backlog, as conexões, as skills e o
+  code-index, além dos servidores MCP do seu usuário. O token da tarefa vai só pela variável `AV_MCP_TOKEN`.
+- Enquanto o terminal está aberto, a tarefa aparece como **rodando**. A conversa no app mostra o aviso e põe
+  as mensagens na fila, que sai quando o terminal fecha; **Abrir no terminal** volta para ele.
+- A conversa do app acompanha o terminal: o que foi escrito lá aparece entre os divisores **Continuado no
+  terminal** e **De volta à conversa do app**, com uma linha na lateral. O custo e o resultado acompanham
+  (custo estimado pelos preços do catálogo). Comandos locais como `/mcp` não entram.
+- Depois de um `/clear`, o chat continua na sessão nova.
+- Fechar o terminal fecha o turno: a declaração do item planejado vale e as subtarefas com `notify` acordam
+  a tarefa pela conversa. No terminal, use `wait`, porque o aviso não chega a uma sessão interativa.
+- Cancelar a tarefa fecha o terminal.
+- Tarefa cuja worktree foi encerrada abre só a sessão, sem turno.
 
 O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
 

@@ -1,4 +1,5 @@
 import {
+  ActivityIcon,
   BotIcon,
   ChartColumnIcon,
   ClipboardListIcon,
@@ -154,6 +155,16 @@ export const APP_ACTIONS: ActionDef[] = [
     keys: ["alt+5"],
     allowIn: ["input", "editor", "terminal"],
     run: () => toolWindows.toggle("workItems", { focus: true }),
+  },
+  {
+    id: "view.toggleActivity",
+    title: "activity.toggle",
+    icon: ActivityIcon,
+    category: "window",
+    keywords: ["activity", "atividade", "jobs", "background", "segundo plano", "rodando", "running"],
+    keys: ["alt+6"],
+    allowIn: ["input", "editor", "terminal"],
+    run: () => toolWindows.toggle("activity", { focus: true }),
   },
   {
     id: "window.hideAll",

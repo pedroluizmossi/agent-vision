@@ -14,6 +14,7 @@ ou um aviso dentro do app se você estiver em outra tela. Em **Configurações �
 | **Avisar quando uma tarefa termina**: liga ou desliga tudo | ligado |
 | **Avisar quando uma tarefa**: **Termina**, **Falha**, **É cancelada**, **Fica pronta para revisar** (worktree aguardando merge) | todas menos **É cancelada** |
 | **Avisar também de subtarefas delegadas por outros agents** | desligado |
+| **Avisar quando um job em segundo plano terminar**: resumo, panorama, benchmarks e as outras operações da [Atividade](atividade.md), quando terminam ou falham (não quando você cancela) | ligado |
 | **Onde avisar**: **Sistema + app**, **Só no app** ou **Só do sistema** | **Sistema + app** |
 | **Tocar um som curto** (um bipe) | desligado |
 

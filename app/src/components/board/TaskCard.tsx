@@ -33,6 +33,7 @@ import { WorkItemLink } from "@/components/WorkItems";
 import { sourceKey } from "@/lib/work-items";
 import { LabelList } from "@/components/TaskLabels";
 import { AgentChip } from "@/components/StatusBadge";
+import { TaskWorkChip } from "@/components/WorkTrail";
 import { WaitReason } from "@/components/WaitReason";
 import { BoardCard } from "./board-parts";
 import { SubtaskSummary } from "./SubtaskSummary";
@@ -183,6 +184,8 @@ export function TaskCard({
       </div>
 
       {task.role && <p className="text-muted-fg line-clamp-2 text-xs leading-snug">{task.prompt}</p>}
+
+      <TaskWorkChip task={task} className="max-w-full" />
 
       {!!task.labels?.length && (
         <p className="relative z-1 flex min-w-0">

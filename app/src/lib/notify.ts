@@ -2,7 +2,7 @@ import i18next from "i18next";
 import { costText, taskCost, taskParts } from "@/lib/cost";
 import { dndUntil } from "@/lib/dnd";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, type Task } from "@/api";
+import { AGENT_LABEL, type Job, type Task } from "@/api";
 import { money } from "@/lib/format";
 import { loadUserSettings, type UserSettings } from "@/lib/user-settings";
 
@@ -169,4 +169,30 @@ export function notifySummary(title: string, body: string) {
     toast: channel === "app" || (channel === "both" && focused),
     sound: settings.notifySound,
   }, title, body);
+}
+
+/**
+ * Decide se e como avisar do fim de um job (decisão 0017). Só concluído ou com falha: quem cancelou
+ * já sabe. Pura, como `planNotification`.
+ */
+export function planJobNotification(job: Pick<Job, "status">, settings: UserSettings, focused: boolean): Delivery | null {
+  if (!settings.notifications || !settings.notifyJobs) return null;
+  if (job.status !== "done" && job.status !== "failed") return null;
+  const channel = settings.notifyChannel;
+  return {
+    event: job.status === "done" ? "completed" : "failed",
+    system: channel === "system" || (channel === "both" && !focused),
+    toast: channel === "app" || (channel === "both" && focused),
+    sound: settings.notifySound,
+  };
+}
+
+/** Avisa que um job terminou; `label` é o tipo dele já traduzido. */
+export function notifyJobFinished(job: Job, label: string) {
+  if (dndUntil()) return;
+  const delivery = planJobNotification(job, loadUserSettings(), document.hasFocus());
+  if (!delivery) return;
+  const title = i18next.t(job.status === "done" ? "notify.jobDone" : "notify.jobFailed", { job: label });
+  const body = [job.subject, job.status === "failed" ? job.error : undefined].filter(Boolean).join(" · ");
+  deliver(delivery, title, body);
 }

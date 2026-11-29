@@ -1,15 +1,6 @@
-import type { Task, UsageRow } from "@/api";
-import { rowCost, taskCost, useCostDisplay, type CostDisplay } from "@/lib/cost";
+import type { UsageRow } from "@/api";
+import { rowCost, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { useUsage } from "@/lib/daemon";
-
-/** Início e fim (exclusivo) do dia de `now` no fuso local; o dia pode ter 23 ou 25 h no horário de verão. */
-function localDay(now: number): [number, number] {
-  const day = new Date(now);
-  day.setHours(0, 0, 0, 0);
-  const start = day.getTime();
-  day.setDate(day.getDate() + 1);
-  return [start, day.getTime()];
-}
 
 /** Dia local `AAAA-MM-DD` de `now`, como o daemon devolve as linhas de uso. */
 function localDayKey(now: number): string {
@@ -17,29 +8,14 @@ function localDayKey(now: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** As tarefas criadas hoje (fuso local) que têm custo no modo escolhido. */
-function paidToday(tasks: readonly Task[], now: number, mode: CostDisplay): Task[] {
-  const [start, end] = localDay(now);
-  return tasks.filter((task) => {
-    const created = Date.parse(task.created_at);
-    return taskCost(task, mode) != null && created >= start && created < end;
-  });
-}
-
 /**
- * Soma o custo mostrado (ver `lib/cost.ts`) das tarefas criadas hoje (fuso local). `null` quando nenhuma
- * delas tem custo, para o cabeçalho não mostrar "US$ 0,00" antes de haver gasto.
+ * Custo de hoje das linhas de `GET /stats/usage` (tarefas ou sessões locais das CLIs), pelo momento do
+ * consumo, como a tela Uso: uma tarefa criada ontem e retomada hoje entra com o que gastou hoje.
+ * `total` é `null` quando nada de hoje tem custo. `count` soma `row.tasks` das linhas com custo, como os
+ * totais da tela Uso: cada linha conta as tarefas (ou sessões) distintas de um agent, modelo e projeto,
+ * então uma tarefa que usou dois modelos no dia conta duas vezes.
  */
-export function costToday(tasks: readonly Task[], now: number = Date.now(), mode: CostDisplay = "equivalent"): number | null {
-  const paid = paidToday(tasks, now, mode);
-  return paid.length ? paid.reduce((sum, task) => sum + (taskCost(task, mode) ?? 0), 0) : null;
-}
-
-/**
- * Custo das sessões locais das CLIs com uso hoje, das linhas de `GET /stats/usage?source=sessions`.
- * `total` é `null` quando nenhuma sessão de hoje tem custo; `count` são as sessões que entraram.
- */
-export function sessionCostToday(
+export function usageCostToday(
   rows: readonly UsageRow[], now: number, mode: CostDisplay = "equivalent",
 ): { total: number | null; count: number } {
   const day = localDayKey(now);
@@ -56,14 +32,14 @@ export function sessionCostToday(
 }
 
 /**
- * Custo de hoje da visão geral e do cabeçalho: as tarefas carregadas (ao vivo pelo WebSocket) mais as
- * sessões locais das CLIs (do uso agregado pelo daemon), no custo mostrado.
+ * Custo de hoje da visão geral e do cabeçalho: o uso agregado pelo daemon das tarefas e das sessões locais
+ * das CLIs, no custo mostrado. A consulta de uso das tarefas é relida quando o custo de uma tarefa muda
+ * (`upsertTask` em `lib/daemon.ts`), então acompanha a conversa ao vivo.
  */
-export function useCostToday(tasks: readonly Task[] | undefined, now: number) {
+export function useCostToday(now: number) {
   const mode = useCostDisplay();
-  const rows = useUsage(1, "sessions").data;
-  const fromTasks = costToday(tasks ?? [], now, mode);
-  const sessions = sessionCostToday(rows ?? [], now, mode);
-  const total = fromTasks == null && sessions.total == null ? null : (fromTasks ?? 0) + (sessions.total ?? 0);
-  return { total, tasks: paidToday(tasks ?? [], now, mode).length, sessions: sessions.count };
+  const tasks = usageCostToday(useUsage(1).data ?? [], now, mode);
+  const sessions = usageCostToday(useUsage(1, "sessions").data ?? [], now, mode);
+  const total = tasks.total == null && sessions.total == null ? null : (tasks.total ?? 0) + (sessions.total ?? 0);
+  return { total, tasks: tasks.count, sessions: sessions.count };
 }

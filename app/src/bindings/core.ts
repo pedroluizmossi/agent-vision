@@ -208,7 +208,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job };
 
 /**
  * Uma candidata comparada com a biblioteca.
@@ -474,7 +474,7 @@ export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "u
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -640,6 +640,42 @@ export type IntegrationProvider = string;
  * Configuração das integrações, guardada pelo daemon e editada na tela de configurações.
  */
 export type IntegrationSettings = { github: GithubSettings, azure_devops: AzureSettings, };
+
+/**
+ * Uma operação em segundo plano.
+ */
+export type Job = { id: string, 
+/**
+ * O que é, com o assunto antes do ponto: `journal.summary`, `benchmarks.refresh`...
+ */
+kind: string, 
+/**
+ * Sobre o que é, em texto (a chave da origem do diário, por exemplo). Vazio quando a operação é única.
+ */
+target: string, 
+/**
+ * Nome legível do alvo (título da tarefa, nome do projeto), quando quem iniciou sabe.
+ */
+subject?: string, status: JobStatus, started_at: string, finished_at?: string, progress?: JobProgress, 
+/**
+ * Custo em dólares até agora.
+ */
+cost_usd?: number, error?: string, 
+/**
+ * Referência ao efeito (id da entrada do diário) ou um resumo pequeno dele.
+ */
+result?: unknown, cancellable: boolean, 
+/**
+ * O usuário pediu para cancelar e o trabalho ainda não chegou a um ponto seguro.
+ */
+cancel_requested: boolean, };
+
+/**
+ * Andamento de um job: o passo atual de um total conhecido e um rótulo curto (dado, não texto de tela).
+ */
+export type JobProgress = { step: number, total: number, label?: string, };
+
+export type JobStatus = "running" | "done" | "failed" | "cancelled";
 
 /**
  * Uma entrada do diário.
@@ -895,7 +931,17 @@ summarized: Array<JournalTarget>,
 /**
  * As origens sem resumo que entraram pela evidência encurtada.
  */
-from_evidence: Array<JournalTarget>, };
+from_evidence: Array<JournalTarget>, 
+/**
+ * As origens cujo resumo falhou ao rodar o panorama (`missing: summarize`): entram pela evidência
+ * encurtada, e o panorama segue.
+ */
+failed?: Array<OverviewFailure>, };
+
+/**
+ * Uma origem que o panorama tentou resumir e não conseguiu.
+ */
+export type OverviewFailure = { target: JournalTarget, title: string, error: string, };
 
 /**
  * Formato do panorama de um projeto.
@@ -904,6 +950,12 @@ export type OverviewFormat = "standup" | "changelog" | "report";
 
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
+/**
+ * Uma execução e o item de trabalho a que ela foi atribuída. Auxiliares não têm linha própria: valem
+ * pela execução raiz (`Task::root_id`).
+ */
+export type PlannedWorkExecution = { execution_id: string, item_id: string, };
+
 export type PlannedWorkExternalLink = { provider: IntegrationProvider, item: string, url: string, remote_state: string | null, synced_at: string | null, error: string | null, local_status: PlannedWorkStatus, };
 
 export type PlannedWorkFields = { title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
@@ -911,6 +963,11 @@ export type PlannedWorkFields = { title: string, description: string, parent_id:
 export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
 
 export type PlannedWorkKind = "epic" | "feature" | "task";
+
+/**
+ * O planejamento de todos os projetos, para as telas que mostram o trabalho fora do backlog.
+ */
+export type PlannedWorkOverview = { items: Array<PlannedWorkItem>, executions: Array<PlannedWorkExecution>, };
 
 export type PlannedWorkPolicy = { provider: IntegrationProvider, mode: PlannedWorkSyncMode, direction: PlannedWorkSyncDirection, authority: PlannedWorkSyncAuthority, states: { [key in PlannedWorkStatus]?: string }, };
 
@@ -966,7 +1023,12 @@ connections?: Array<string>,
 /**
  * Skills das tarefas do preset (ver [`TaskSpec::skills`]).
  */
-skills?: Array<string>, created_at: string, updated_at: string, };
+skills?: Array<string>, 
+/**
+ * Preset que veio pronto com o agent-vision: a chave dele em [`crate::presets::BUILTIN`]. É por ela
+ * que uma versão nova do app o atualiza; editar o preset não tira a marca, duplicar não a copia.
+ */
+builtin?: string | null, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
@@ -1535,6 +1597,11 @@ auto_retry?: number,
  */
 review_with?: string | null, 
 /**
+ * Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+ * que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
+ */
+review_of?: string | null, 
+/**
  * Critérios de aceite: vão para as instruções do agent e para a revisão automática.
  */
 criteria?: Array<string>, 
@@ -1644,7 +1711,7 @@ export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1761,6 +1828,11 @@ auto_retry?: number,
  * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
  */
 review_with?: string | null, 
+/**
+ * Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+ * que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
+ */
+review_of?: string | null, 
 /**
  * Critérios de aceite: vão para as instruções do agent e para a revisão automática.
  */
@@ -1970,7 +2042,11 @@ over_budget: number | null,
  */
 unpriced_tokens: number, };
 
-export type UsageHistory = { observations: Array<UsageObservation>, attempts: Array<UsageAttempt>, coverage: Array<UsageCoverage>, deliveries: UsageDeliveries, more_observations: boolean, more_attempts: boolean, };
+export type UsageHistory = { observations: Array<UsageObservation>, attempts: Array<UsageAttempt>, coverage: Array<UsageCoverage>, deliveries: UsageDeliveries, 
+/**
+ * Gasto atribuído a cada épico, feature e tarefa planejada no filtro, do maior para o menor.
+ */
+work: Array<UsageWorkSpend>, more_observations: boolean, more_attempts: boolean, };
 
 /**
  * Uma janela de limite de um plano por assinatura (ex.: 5 horas, semanal).
@@ -2015,7 +2091,11 @@ day: string,
 /**
  * `None` numa linha do diário feita por API (sem CLI); aí quem gerou está em `provider`.
  */
-agent: AgentKind | null, model: string | null, cwd: string, tasks: number, failed: number, cost_usd: number, 
+agent: AgentKind | null, model: string | null, cwd: string, tasks: number, failed: number, 
+/**
+ * Tarefas canceladas (já contadas em `tasks`, nunca em `failed`). Sessões locais e diário ficam em 0.
+ */
+cancelled: number, cost_usd: number, 
 /**
  * Soma do tempo de execução das tarefas que já terminaram.
  */
@@ -2054,6 +2134,12 @@ project?: UsageProject, };
  * Origem de uma linha de uso (`GET /api/stats/usage?source=`).
  */
 export type UsageRowSource = "task" | "session" | "journal";
+
+/**
+ * Soma das observações atribuídas a um item planejado. Uma observação conta para a tarefa, para a
+ * feature e para o épico dela; os níveis não se somam entre si.
+ */
+export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: number | null, api_equivalent_usd: number | null, observations: number, unpriced_observations: number, };
 
 /**
  * Motivo da espera de uma tarefa na fila.

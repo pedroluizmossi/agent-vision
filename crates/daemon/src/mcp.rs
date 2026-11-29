@@ -4,6 +4,7 @@
 //! só deixa passar o token daquela tarefa, criado quando o turno abre ([`Manager::task_token_matches`];
 //! o token mestre é recusado aqui). As ferramentas vêm das fontes da tarefa ([`crate::tool_sources`]):
 //! - as de orquestração, se pode delegar (`Manager::can_delegate`);
+//! - a `changes`, se a tarefa revisa a worktree de outra (`Manager::uses_review`);
 //! - as do code-index, se o preset liga o acesso (`Manager::uses_code_index`) e a integração está
 //!   configurada. O daemon repassa a chamada ao MCP do code-index com o token, que nunca chega à CLI;
 //! - as do ai-memory, se o preset liga o acesso (`Manager::uses_ai_memory`). O daemon as chama pela CLI
@@ -34,7 +35,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::ai_memory::AiMemorySource;
 use crate::connections::{ConnectionSource, SkillsSource};
-use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, PluginTools, Skipped, ToolSource, Toolbox, text_result};
+use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, PluginTools, ReviewSource, Skipped, ToolSource, Toolbox, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -87,10 +88,11 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
     let found = tokio::task::spawn_blocking(move || {
         let task = manager.get_task(id).ok()?;
         let work_scope = manager.work_tools_scope(&task).ok().flatten();
-        Some((task, work_scope))
+        let coordinates = manager.work_coordinated(task.id).ok().flatten();
+        Some((task, work_scope, coordinates))
     }).await.ok().flatten();
     let orchestration = || Box::new(Orchestration { manager: s.manager.clone(), task: id }) as Box<dyn ToolSource>;
-    let Some((task, work_scope)) = found else {
+    let Some((task, work_scope, coordinates)) = found else {
         return Assembled { sources: vec![orchestration()], delegate: true, skipped: Vec::new() };
     };
     let delegate = s.manager.can_delegate(&task);
@@ -101,7 +103,11 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
     if let Some((project, assigned)) = work_scope {
         out.sources.push(Box::new(crate::routes::work::WorkTools {
             manager: s.manager.clone(), task: id, project, assigned, token,
+            coordinates: coordinates.filter(|_| assigned && delegate).map(|item| item.id),
         }));
+    }
+    if Manager::uses_review(&task) {
+        out.sources.push(Box::new(ReviewSource { manager: s.manager.clone(), task: id }));
     }
     if Manager::uses_code_index(&task) {
         match s.code_index.tools_target(&s.manager) {

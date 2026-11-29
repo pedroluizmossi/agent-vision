@@ -44,6 +44,11 @@ Quando a evidência passa do orçamento por chamada (**Evidência por chamada**,
 dividida por turno do usuário: cada trecho vira um resumo parcial, guardado no diário, e um passo final
 junta tudo.
 
+O resumo roda em segundo plano, como um job: a vista mostra o passo, o custo até agora e **Cancelar**, e
+dá para sair da tela ou fechar o app enquanto ele roda (com o
+[daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app), fechar o app o interrompe). O andamento de todos os resumos e panoramas fica
+na janela [Atividade](atividade.md). Se o último resumo falhou, a vista mostra o motivo.
+
 ## Panorama do projeto
 
 Na visão do projeto, o bloco **Panorama** junta os resumos das tarefas e sessões de um período (últimas
@@ -55,7 +60,9 @@ Na visão do projeto, o bloco **Panorama** junta os resumos das tarefas e sessõ
 
 A confirmação diz quantas tarefas e sessões há no período e quantas não têm resumo. Com **Resumir antes o
 que não tem resumo**, o app gera esses resumos primeiro (até 30, já somados na estimativa); sem ele, elas
-entram pela evidência encurtada. As sessões que são de tarefas do app entram pela tarefa.
+entram pela evidência encurtada. Se o resumo de uma delas falhar (o modelo devolveu uma resposta vazia ou cortada,
+por exemplo), ela também entra pela evidência encurtada e o panorama segue; o resultado lista essas
+origens com o motivo. As sessões que são de tarefas do app entram pela tarefa.
 
 ### Recusar provedor externo
 
@@ -86,6 +93,11 @@ valor nunca vai para o banco, o log, o argv ou uma resposta da API.
 
 Os outros campos: **Limite da resposta** (tokens por chamada), **Tempo limite** (segundos por chamada) e
 **Evidência por chamada** (tokens; acima disso, trechos). O modelo em uso aparece na aba **Sistema**.
+
+Num modelo que raciocina, os tokens de raciocínio contam dentro do **Limite da resposta**. Com muita
+evidência por chamada, ele pode gastar o limite inteiro pensando e devolver o resumo vazio ou pela metade;
+o resumo falha com "a resposta parou no limite de N tokens", e a chamada é cobrada mesmo assim. Aumente o
+limite (16 000 ou mais com esforço médio), baixe o **Esforço** ou diminua a **Evidência por chamada**.
 
 ## Gasto do diário
 

@@ -18,7 +18,7 @@ import {
   useSetCliLink,
 } from "@/lib/connections";
 import { cx } from "@/lib/cx";
-import { count } from "@/lib/format";
+import { count, dateTime, relative } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 
 const USAGE_DAYS = 7;
@@ -203,6 +203,7 @@ function CliLinksBlock() {
 
 function UsageBlock({ usage }: { usage: ConnectionToolUsage[] }) {
   const { t } = useTranslation();
+  const now = Date.now();
   if (usage.length === 0) return null;
   return (
     <details className="border-line rounded-lg border p-3">
@@ -214,6 +215,8 @@ function UsageBlock({ usage }: { usage: ConnectionToolUsage[] }) {
             <th className="py-1 text-right font-normal">{t("connections.usageCalls")}</th>
             <th className="py-1 text-right font-normal">{t("connections.usageErrorsHead")}</th>
             <th className="py-1 text-right font-normal">{t("connections.usageMs")}</th>
+            <th className="py-1 text-right font-normal">{t("connections.usageTerminal")}</th>
+            <th className="py-1 text-right font-normal">{t("connections.usageLast")}</th>
           </tr>
         </thead>
         <tbody>
@@ -223,6 +226,8 @@ function UsageBlock({ usage }: { usage: ConnectionToolUsage[] }) {
               <td className="py-1 text-right tabular-nums">{count(u.calls)}</td>
               <td className={cx("py-1 text-right tabular-nums", u.errors > 0 && "text-failed")}>{count(u.errors)}</td>
               <td className="py-1 text-right tabular-nums">{count(u.avg_ms)}</td>
+              <td className="py-1 text-right tabular-nums">{count(u.terminal_calls)}</td>
+              <td className="py-1 text-right whitespace-nowrap tabular-nums" title={dateTime(u.last_at)}>{relative(u.last_at, now)}</td>
             </tr>
           ))}
         </tbody>

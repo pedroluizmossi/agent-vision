@@ -6,7 +6,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -175,13 +175,25 @@ test("texto que não parece id não oferece abrir tarefa", async () => {
   expect(palette.queryByRole("option", { name: /^Abrir tarefa/ })).toBeNull();
 });
 
-test("cabeçalho mostra o gasto das tarefas criadas hoje", async () => {
+/** Uso das tarefas (`GET /stats/usage`) com uma linha de ontem e uma de hoje, pelo dia local do consumo. */
+function mockUsage() {
+  const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const row = (day: string, tasks: number, cost_usd: number) => ({
+    ...usageRowDefaults, day, agent: "codex" as const, model: null, cwd: "/projetos/meu app", tasks, failed: 0, cost_usd, duration_s: 0,
+  });
+  return vi.spyOn(api, "usage").mockImplementation(async (_days, source = "tasks") =>
+    source === "tasks" ? [row(key(new Date(yesterday)), 1, 5), row(key(today), 2, 1.23)] : []);
+}
+
+test("cabeçalho mostra o gasto de hoje pelo uso agregado, sem o consumo de ontem", async () => {
+  mockUsage();
   renderApp();
   expect(await screen.findByText(/^US\$\s?1,23 hoje$/)).toBeTruthy();
 });
 
 test("gasto de hoje some com a opção desligada", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", showCostToday: false }));
+  mockUsage();
   renderApp();
   await screen.findByRole("button", { name: "Paleta de comandos" });
   await waitFor(() => expect(api.tasks).toHaveBeenCalled());

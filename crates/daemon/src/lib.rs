@@ -533,6 +533,7 @@ pub(crate) fn router_parts(
         .merge(routes::terminals::routes())
         .merge(routes::services::routes())
         .merge(routes::ws::routes())
+        .merge(routes::jobs::routes())
         .merge(routes::work::routes())
         .route("/api/live/narration", get(live_narration::upgrade))
         .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
@@ -717,6 +718,24 @@ mod tests {
 
     async fn call(app: &Router, method: Method, uri: &str, body: Option<serde_json::Value>) -> (StatusCode, serde_json::Value) {
         call_with(app, method, uri, body, Some(TEST_TOKEN)).await
+    }
+
+    /// Inicia um job pela rota (que responde `202`) e espera ele terminar por `GET /api/jobs/{id}`.
+    async fn run_job(app: &Router, method: Method, uri: &str, body: Option<serde_json::Value>) -> serde_json::Value {
+        let (status, job) = call(app, method, uri, body).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+        let id = job["id"].as_str().unwrap().to_owned();
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let (_, job) = call(app, Method::GET, &format!("/api/jobs/{id}"), None).await;
+                if job["status"] != "running" {
+                    return job;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("o job não terminou")
     }
 
     /// Como [`call`], com outro token (ou nenhum).
@@ -960,7 +979,9 @@ JSON
         assert_eq!(call(&app, Method::GET, "/api/stats/usage/forecast?period=ano", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::GET, "/api/sessions/stats", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/sessions/active?minutes=5", None).await, (StatusCode::OK, json!([])));
-        assert_eq!(call(&app, Method::POST, "/api/sessions/scan", None).await, (StatusCode::OK, json!({ "files": 0, "updated": 0 })));
+        let scan = run_job(&app, Method::POST, "/api/sessions/scan", None).await;
+        assert_eq!((scan["kind"].as_str(), scan["status"].as_str()), (Some("sessions.scan"), Some("done")));
+        assert_eq!(scan["result"], json!({ "files": 0, "updated": 0 }));
         assert_eq!(call(&app, Method::GET, "/api/sessions/codex/x/stats", None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
@@ -1383,6 +1404,11 @@ JSON
         // O code-index desligado: a tarefa existe, mas sem ferramentas de leitura nem de delegação.
         let (status, _) = call(&app, Method::POST, "/api/code-index", Some(json!({ "enabled": false, "url": "" }))).await;
         assert_eq!(status, StatusCode::OK);
+        // Sem o code-index configurado a ajuda não cria o preset; o que já existe continua valendo.
+        let (status, _) = call(&app, Method::POST, "/api/code-index/assistant", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(!manager.has_code_index_assistant().unwrap());
+        manager.ensure_code_index_assistant().unwrap();
         let (status, body) = call(&app, Method::POST, "/api/code-index/assistant", None).await;
         assert_eq!(status, StatusCode::OK);
         let preset = &body["preset"];
@@ -2255,6 +2281,58 @@ JSON
     }
 
     #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn terminal_da_tarefa_recebe_o_mcp_dela_e_fecha_o_turno_ao_sair() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("claude");
+        // No terminal (com `--resume`), grava os argumentos e o token; na tarefa, responde como a CLI.
+        std::fs::write(&bin, format!(
+            "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) printf '%s' \"$*\" > '{0}/args'; printf '%s' \"$AV_MCP_TOKEN\" > '{0}/token'; exit 0;; esac\n\
+             cat >/dev/null\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s9\",\"model\":\"fake\"}}'\n\
+             echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
+            dir.path().display()))
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+        manager.enable_orchestration("http://127.0.0.1:7317/mcp");
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec: av_core::TaskSpec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit"
+        }))
+        .unwrap();
+        let task = manager.submit(spec).unwrap();
+        let wait = |done: fn(&av_core::Task) -> bool| {
+            let manager = manager.clone();
+            async move {
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    while !done(&manager.get_task(task.id).unwrap()) { tokio::time::sleep(std::time::Duration::from_millis(20)).await; }
+                }).await.expect("a tarefa não chegou ao estado esperado");
+            }
+        };
+        wait(|t| t.status.is_terminal()).await;
+        let before = manager.get_task(task.id).unwrap().turns;
+
+        // O cliente só diz a tarefa: agent, pasta e sessão vêm dela.
+        let body = json!({ "task_id": task.id, "cwd": "/", "session_id": "--outra", "cols": 80, "rows": 24 });
+        let (status, info) = call(&app, Method::POST, "/api/terminals", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{info}");
+        assert_eq!(info["task_id"], json!(task.id));
+        wait(|t| t.status == av_core::TaskStatus::Completed && t.finished_at.is_some_and(|f| f > t.started_at.unwrap_or_default())).await;
+        let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
+        let token = std::fs::read_to_string(dir.path().join("token")).unwrap();
+        assert!(args.contains(&format!("/mcp/{}", task.id)) && args.contains("--resume s9"), "{args}");
+        assert_eq!(token.len(), 64);
+        assert!(!args.contains(&token), "o token não vai no argv");
+        let closed = manager.get_task(task.id).unwrap();
+        assert_eq!(closed.turns, before + 1);
+        // O turno acabou com o processo: o token não vale mais.
+        let ping = Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }));
+        let (status, _) = call_with(&app, Method::POST, &format!("/mcp/{}", task.id), ping, Some(&token)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn resumo_da_tarefa_pela_cli_estima_grava_versao_e_recusa_atualizar_sem_novidade() {
         use std::os::unix::fs::PermissionsExt;
@@ -2292,8 +2370,16 @@ JSON
         assert_eq!(estimate["calls"], 1);
         assert!(estimate["blocked"].is_null(), "{estimate}");
 
-        let (status, entry) = call(&app, Method::POST, "/api/journal/summaries", Some(target.clone())).await;
-        assert_eq!(status, StatusCode::OK, "{entry}");
+        let job = run_job(&app, Method::POST, "/api/journal/summaries", Some(target.clone())).await;
+        assert_eq!((job["kind"].as_str(), job["status"].as_str()), (Some("journal.summary"), Some("done")), "{job}");
+        assert_eq!(job["subject"], "Pedido de teste");
+        assert_eq!(job["cost_usd"], 0.01);
+        assert_eq!(job["progress"], json!({ "step": 1, "total": 1 }));
+        let uri = format!("/api/journal?task={}&level=summary", task.id);
+        let entry_of = |job: serde_json::Value, list: serde_json::Value| {
+            list.as_array().unwrap().iter().find(|e| e["id"] == job["result"]["entry_id"]).cloned().expect("a entrada do job")
+        };
+        let entry = entry_of(job, call(&app, Method::GET, &uri, None).await.1);
         assert_eq!(entry["level"], "summary");
         assert_eq!(entry["version"], 1);
         assert_eq!(entry["cost_usd"], 0.01);
@@ -2301,7 +2387,6 @@ JSON
         // A fonte que não estava na evidência sai.
         assert_eq!(entry["data"]["requested"][0]["sources"], json!([1]));
 
-        let uri = format!("/api/journal?task={}&level=summary", task.id);
         let (_, list) = call(&app, Method::GET, &uri, None).await;
         assert_eq!(list.as_array().unwrap().len(), 1);
 
@@ -2309,7 +2394,8 @@ JSON
         let update = json!({ "target": { "kind": "task", "task_id": task.id }, "update": true });
         let (status, body) = call(&app, Method::POST, "/api/journal/summaries", Some(update)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        let (_, again) = call(&app, Method::POST, "/api/journal/summaries", Some(target)).await;
+        let again = run_job(&app, Method::POST, "/api/journal/summaries", Some(target)).await;
+        let again = entry_of(again, call(&app, Method::GET, &uri, None).await.1);
         assert_eq!(again["version"], 2);
 
         // O gasto dos resumos aparece na tela de Uso, na origem do diário, como da CLI do Claude Code.
@@ -2326,6 +2412,51 @@ JSON
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (_, list) = call(&app, Method::GET, &uri, None).await;
         assert_eq!(list.as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn panorama_segue_pela_evidencia_quando_o_resumo_de_uma_origem_falha() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let bin = root.join("claude");
+        // A CLI falsa responde texto sem JSON: serve à tarefa e ao panorama, mas o resumo da origem falha.
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\ncat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Feito: migração\",\"total_cost_usd\":0.01}'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+        let project = manager.add_project(root.to_str().unwrap(), None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let spec: av_core::TaskSpec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "Migrar o banco", "cwd": root, "autonomy": "read_only"
+        }))
+        .unwrap();
+        let task = manager.submit(spec).unwrap();
+        let mut bus = manager.subscribe();
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !manager.get_task(task.id).unwrap().status.is_terminal() {
+                let _ = bus.recv().await;
+            }
+        })
+        .await
+        .expect("a tarefa não terminou");
+
+        let now = chrono::Utc::now();
+        let request = json!({ "project_id": project.id, "from": now - chrono::Duration::days(1), "to": now + chrono::Duration::minutes(1), "missing": "summarize" });
+        let job = run_job(&app, Method::POST, "/api/journal/overviews", Some(request)).await;
+        assert_eq!(job["status"], "done", "{job}");
+        let (_, list) = call(&app, Method::GET, &format!("/api/journal?project={}&level=overview", project.id), None).await;
+        let overview = &list[0];
+        assert_eq!(overview["text"], "Feito: migração");
+        let failed = overview["data"]["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{overview}");
+        assert_eq!(failed[0]["target"]["task_id"], task.id.to_string());
+        assert_eq!(failed[0]["title"], "Migrar o banco");
+        assert!(failed[0]["error"].as_str().unwrap().contains("não tem JSON"));
+        assert_eq!(overview["data"]["from_evidence"][0]["task_id"], task.id.to_string());
     }
 
     #[tokio::test]
@@ -2394,6 +2525,51 @@ JSON
         let (status, body) = call(app, Method::POST, "/api/tokens", Some(json!({ "name": "ci", "scopes": scopes }))).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         (body["id"].as_str().unwrap().to_owned(), body["token"].as_str().unwrap().to_owned())
+    }
+
+    #[tokio::test]
+    async fn jobs_listam_cancelam_e_ficam_fora_do_alcance_de_token_sem_o_escopo() {
+        use av_core::jobs::JobSpec;
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let job = manager.start_job(JobSpec::new("teste.espera", "x").cancellable(), |handle| async move {
+            while !handle.is_cancelled() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            handle.check_cancelled()?;
+            Ok(None)
+        });
+        let (status, list) = call(&app, Method::GET, "/api/jobs", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(list[0]["id"], job.id.to_string());
+        assert_eq!(list[0]["status"], "running");
+
+        // Job sem escopo é só do mestre: o token com `events:read` não o vê nem o cancela.
+        let (_, token) = scoped_token(&app, &["events:read"]).await;
+        let (status, list) = call_with(&app, Method::GET, "/api/jobs", None, Some(&token)).await;
+        assert_eq!((status, list), (StatusCode::OK, json!([])));
+        let detail = format!("/api/jobs/{}", job.id);
+        assert_eq!(call_with(&app, Method::GET, &detail, None, Some(&token)).await.0, StatusCode::NOT_FOUND);
+        let cancel = format!("/api/jobs/{}/cancel", job.id);
+        assert_eq!(call_with(&app, Method::POST, &cancel, None, Some(&token)).await.0, StatusCode::FORBIDDEN);
+
+        let (status, asked) = call(&app, Method::POST, &cancel, None).await;
+        assert_eq!(status, StatusCode::OK, "{asked}");
+        assert_eq!(asked["cancel_requested"], true);
+        let finished = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let (_, job) = call(&app, Method::GET, &detail, None).await;
+                if job["status"] != "running" {
+                    return job;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(finished["status"], "cancelled");
+        assert_eq!(call(&app, Method::POST, &cancel, None).await.0, StatusCode::CONFLICT);
+        assert_eq!(call(&app, Method::GET, &format!("/api/jobs/{}", uuid::Uuid::new_v4()), None).await.1["code"], "job_not_found");
     }
 
     #[tokio::test]
