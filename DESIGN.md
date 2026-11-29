@@ -276,6 +276,13 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
 
 - Pouco e funcional: pulso no estado `running`, tracejado andando na linha de um work item até a tarefa
   que roda (`.link-flow`), transições curtas (120 a 150 ms) de hover e de relevo.
+- Os componentes do ui-sdk animam pelo `index.css` (bloco "Movimento dos componentes do ui-sdk"), com
+  seletores por `data-slot` e os estados `data-starting-style`/`data-ending-style` que o ui-sdk põe:
+  diálogos e popups entram com opacidade e `scale` (popups a partir de `--transform-origin`), toasts
+  deslizam, collapsibles animam a altura, o indicador do controle segmentado e a bolinha do switch
+  deslizam, e o botão encolhe a 0,97 no clique (no Vidro 3D ele afunda). Entrada de 150 a 220 ms com
+  `--av-ease-out`, saída mais curta. Só `opacity`, `scale` e `translate`: `transform` fica para o layout.
+  Não repita essas transições com classes no componente; ajuste o bloco.
 - A preferência **Reduzir animações** (`data-av-motion`: seguir o sistema, sempre, nunca) zera
   animações e transições no app inteiro, inclusive os efeitos do terminal. Toda animação nova usa CSS
   (`animation`/`transition`) para cair nessa regra, ou confere `motion-reduce:`.
