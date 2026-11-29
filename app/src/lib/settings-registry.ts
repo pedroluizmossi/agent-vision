@@ -230,6 +230,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "tasks", block: "monitoring", label: "live.narrator.interval", disabledWhen: (s) => s.liveNarrationMode === "off",
   }),
   { id: "liveNarration", kind: "panel", section: "tasks", block: "monitoring", label: "live.narrator.config.title", description: "live.narrator.config.description" },
+  { id: "journalSummary", kind: "panel", section: "tasks", block: "journal", label: "journal.config.title", description: "journal.config.description" },
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "tasks", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
   }, "select"),

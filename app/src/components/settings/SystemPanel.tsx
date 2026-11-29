@@ -127,6 +127,18 @@ export function SystemPanel({ active }: { active: boolean }) {
                   : t("settings.system.off")}
               </Row>
             )}
+            {info.journal && (
+              <>
+                <Row label={t("settings.system.journalProvider")}>
+                  {info.journal.provider.model ? `${info.journal.provider.name} · ${info.journal.provider.model}` : info.journal.provider.name}
+                </Row>
+                <Row label={t("settings.system.journalSpeechDays")}>
+                  {info.journal.speech_days === 0
+                    ? t("settings.system.journalSpeechForever")
+                    : t("settings.system.journalSpeechDaysValue", { count: info.journal.speech_days })}
+                </Row>
+              </>
+            )}
             {info.service_health_secs != null && (
               <Row label={t("settings.system.serviceHealth")}>
                 {t("settings.system.sessionScanEvery", { count: info.service_health_secs })}

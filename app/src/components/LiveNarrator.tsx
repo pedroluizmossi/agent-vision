@@ -159,6 +159,22 @@ export function useLiveNarration(): NarrationState {
       return;
     }
     let disposed = false;
+    // As falas gravadas no diário: o mural não começa vazio ao recarregar. As que chegam ao vivo ficam na frente.
+    void api.journal({ level: "speech", limit: historyLimit }).then((entries) => {
+      if (disposed) return;
+      const seed: NarrationEntry[] = entries.map((entry, index) => ({
+        id: -(index + 1),
+        text: entry.text,
+        receivedAt: entry.created_at,
+        taskId: entry.target.kind === "task" ? entry.target.task_id : undefined,
+        session: entry.target.kind === "session" ? { agent: entry.target.agent, id: entry.target.session_id } : undefined,
+      }));
+      client.setQueryData<NarrationEntry[]>(historyKey, (previous = []) => {
+        const oldest = previous.at(-1)?.receivedAt;
+        const older = oldest ? seed.filter((entry) => entry.receivedAt < oldest) : seed;
+        return [...previous, ...older].slice(0, historyLimit);
+      });
+    }, () => {});
     let retry = 1000;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let socket: WebSocket | undefined;

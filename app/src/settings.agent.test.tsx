@@ -695,3 +695,41 @@ test("a busca acha configurações de qualquer seção, sem acento, e edita ali 
   fireEvent.change(search, { target: { value: "nada disso existe" } });
   expect(dialog.getByText("Nenhuma configuração encontrada para “nada disso existe”.")).toBeTruthy();
 });
+
+test("o modelo de resumo do diário troca da CLI para o OpenCode Go com a chave salva à parte", async () => {
+  setupDaemon();
+  const defaults = { provider: { kind: "cli" as const, agent: "claude_code" as const, model: null }, max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000 };
+  const info = { kind: "cli" as const, name: "cli:claude_code", model: null, external: false };
+  let key: { host: string } | null = null;
+  vi.spyOn(api, "summarySettings").mockImplementation(async () => ({ settings: defaults, defaults, key, provider: info }));
+  const saveKey = vi.spyOn(api, "saveSummaryKey").mockImplementation(async () => (key = { host: "opencode.ai" }));
+  const save = vi.spyOn(api, "saveSummarySettings").mockImplementation(async (settings) => ({
+    settings, defaults, key: { host: "opencode.ai" }, provider: { kind: "openai", name: "opencode.ai", model: "glm-5.3", external: true },
+  }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  const panel = within((await screen.findByRole("heading", { name: "Modelo de resumo" })).closest("section")!);
+  expect(panel.getByText(/Roda a CLI com o login que você já tem/)).toBeTruthy();
+  fireEvent.click(panel.getByRole("radio", { name: "API compatível com OpenAI" }));
+  fireEvent.click(panel.getByRole("button", { name: "OpenCode Go" }));
+  expect((panel.getByRole("textbox", { name: "Endereço da API" }) as HTMLInputElement).value).toBe("https://opencode.ai/inference/go/openai/v1");
+  fireEvent.change(panel.getByRole("textbox", { name: "Modelo" }), { target: { value: "glm-5.3" } });
+  // Sem chave salva para o host, não dá para salvar.
+  expect((panel.getByRole("button", { name: "Salvar modelo de resumo" }) as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.change(panel.getByLabelText("Cole a chave"), { target: { value: "sk-resumo" } });
+  fireEvent.click(panel.getByRole("button", { name: "Salvar chave" }));
+  expect((await panel.findByRole("status")).textContent).toBe("Chave salva para opencode.ai.");
+  expect(saveKey).toHaveBeenCalledWith("sk-resumo", "https://opencode.ai/inference/go/openai/v1");
+  const submit = panel.getByRole("button", { name: "Salvar modelo de resumo" }) as HTMLButtonElement;
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(save).toHaveBeenCalledWith({
+    provider: { kind: "openai", base_url: "https://opencode.ai/inference/go/openai/v1", model: "glm-5.3", credential: { from: "stored" } },
+    max_tokens: 4000, timeout_secs: 300, budget_tokens: 24000,
+  }));
+  expect(JSON.stringify(save.mock.calls)).not.toContain("sk-resumo");
+});

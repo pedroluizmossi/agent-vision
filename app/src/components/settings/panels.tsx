@@ -11,6 +11,7 @@ import { WebhookSettings } from "@/components/WebhookSettings";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { LiveNarrationPanel } from "@/components/settings/LiveNarrationPanel";
+import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
@@ -82,6 +83,7 @@ function IntegrationsPanel() {
 export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   webhook: () => <WebhookSettings />,
   liveNarration: () => <LiveNarrationPanel />,
+  journalSummary: () => <SummarySettingsPanel />,
   labelRules: () => <LabelRulesSettings />,
   claudeAccounts: () => <ClaudeAccountsSettings />,
   connections: () => <ConnectionsPanel />,

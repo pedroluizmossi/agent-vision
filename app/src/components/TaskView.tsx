@@ -85,11 +85,13 @@ import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { TaskTimeline } from "./TaskTimeline";
+import { SummaryPanel } from "./SummaryPanel";
+import { taskTitle } from "@/lib/task-actions";
 import { CommsPanel } from "./CommsPanel";
 import { pluginOrigin } from "@/lib/task-origin";
 
-type TaskViewMode = "conversation" | "timeline" | "comms";
-const VIEW_MODES: readonly TaskViewMode[] = ["conversation", "timeline", "comms"];
+type TaskViewMode = "conversation" | "timeline" | "comms" | "summary";
+const VIEW_MODES: readonly TaskViewMode[] = ["conversation", "timeline", "comms", "summary"];
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
@@ -292,6 +294,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                     <SegmentedControlItem value="conversation">{t("task.view.conversation")}</SegmentedControlItem>
                     <SegmentedControlItem value="timeline">{t("task.view.timeline")}</SegmentedControlItem>
                     <SegmentedControlItem value="comms">{t("task.view.comms")}</SegmentedControlItem>
+                    <SegmentedControlItem value="summary">{t("task.view.summary")}</SegmentedControlItem>
                   </SegmentedControl>
                   {view === "conversation" && (
                     <label className="text-muted-fg flex items-center gap-2 text-xs">
@@ -303,7 +306,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   )}
                 </div>
                 <Separator decorative />
-                {view === "comms" ? (
+                {view === "summary" ? (
+                  <SummaryPanel target={{ kind: "task", task_id: task.id }} title={taskTitle(task)} />
+                ) : view === "comms" ? (
                   <CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} />
                 ) : view === "timeline" ? (
                   <TaskTimeline task={task} events={events} />

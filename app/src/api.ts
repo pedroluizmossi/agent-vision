@@ -5,6 +5,13 @@ import { tauri } from "@/lib/tauri";
 // rode `cargo test -p av-core export_bindings`; o CI confere se o arquivo gerado está em dia.
 import type {
   Attachment,
+  JournalEntry,
+  JournalLevel,
+  JournalTarget,
+  OverviewData,
+  OverviewFormat,
+  Summary,
+  SummaryItem,
   QueuedMessage,
   TaskPartial,
   BusMessage as CoreBusMessage,
@@ -135,6 +142,13 @@ import type {
 
 export type {
   AccountInfo,
+  JournalEntry,
+  JournalLevel,
+  JournalTarget,
+  OverviewData,
+  OverviewFormat,
+  Summary,
+  SummaryItem,
   Attachment,
   QueuedMessage,
   TaskPartial,
@@ -371,6 +385,8 @@ export interface SystemInfo {
   session_watch_secs?: number;
   /** Modelo local e endereço aceito pelo daemon para a narração do mural. */
   live_narration?: { base_url: string | null; model: string };
+  /** Modelo de resumo do diário e retenção das falas (`AV_JOURNAL_SPEECH_DAYS`; 0 guarda para sempre). */
+  journal?: { provider: SummaryProviderInfo; speech_days: number };
   /** Prazo entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`AV_SERVICE_STOP_SECS`). */
   service_stop_secs?: number;
   /** Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`). */
@@ -667,6 +683,91 @@ export interface LiveNarrationConfiguration {
   defaults: LiveNarrationSettings;
   /** A chave salva no daemon (só o host a que ela pertence). */
   key?: { host: string } | null;
+}
+
+/** De onde vem a chave de uma API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
+export type ApiCredential = CredentialSource | { from: "stored" };
+
+/** Provedor do modelo de resumo do diário (decisão 0014). */
+export type SummaryProvider =
+  | { kind: "openai"; base_url: string; model: string; credential?: ApiCredential | null }
+  | { kind: "anthropic"; model: string; credential?: ApiCredential | null }
+  | { kind: "cli"; agent: AgentKind; model?: string | null };
+
+export interface SummarySettings {
+  provider: SummaryProvider;
+  /** Limite da resposta de cada chamada. */
+  max_tokens: number;
+  timeout_secs: number;
+  /** Tamanho máximo da evidência por chamada, em tokens; acima disso, trechos. */
+  budget_tokens: number;
+}
+
+/** De onde a chamada do resumo sai. */
+export interface SummaryProviderInfo {
+  kind: "openai" | "anthropic" | "cli";
+  /** O host da API ou `cli:<agent>`. */
+  name: string;
+  model: string | null;
+  /** O conteúdo sai da máquina. */
+  external: boolean;
+}
+
+export interface SummaryConfiguration {
+  settings: SummarySettings;
+  defaults: SummarySettings;
+  key?: { host: string } | null;
+  provider: SummaryProviderInfo;
+}
+
+/** Estimativa de um resumo antes de rodar. */
+export interface SummaryEstimate {
+  provider: SummaryProviderInfo;
+  items: number;
+  chars: number;
+  chunks: number;
+  calls: number;
+  input_tokens: number;
+  /** Teto: o limite da resposta por chamada. */
+  output_tokens: number;
+  cost_usd: number | null;
+  /** Há um resumo anterior e o pedido lê só o que veio depois. */
+  update: boolean;
+  since: number | null;
+  /** Por que não dá para rodar. */
+  blocked: string | null;
+}
+
+export interface OverviewRequest {
+  project_id: string;
+  from: string;
+  to: string;
+  format: OverviewFormat;
+  /** Origens sem resumo: resumir antes ou usar a evidência encurtada. */
+  missing: "summarize" | "evidence";
+  language?: "pt-BR" | "en";
+}
+
+export interface OverviewEstimate {
+  provider: SummaryProviderInfo;
+  sources: { target: JournalTarget; title: string; at: string; summarized: boolean }[];
+  missing: number;
+  summaries: SummaryEstimate | null;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number | null;
+  blocked: string | null;
+}
+
+/** Filtro de `GET /api/journal`. */
+export interface JournalQuery {
+  level?: JournalLevel;
+  task?: string;
+  agent?: AgentKind;
+  session?: string;
+  project?: string;
+  q?: string;
+  limit?: number;
 }
 
 export interface LiveNarrationModel {
@@ -1092,6 +1193,29 @@ export const api = {
   saveLiveNarrationKey: (key: string, baseUrl: string) =>
     request<{ host: string }>("/live/narration/key", { method: "PUT", body: JSON.stringify({ key, base_url: baseUrl }) }),
   deleteLiveNarrationKey: () => request<void>("/live/narration/key", { method: "DELETE" }),
+  journal: (query: JournalQuery) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== "") params.set(key, String(value));
+    return request<JournalEntry[]>(`/journal?${params}`);
+  },
+  deleteJournal: (id: string) => request<void>(`/journal/${id}`, { method: "DELETE" }),
+  summarySettings: () => request<SummaryConfiguration>("/journal/settings"),
+  saveSummarySettings: (settings: SummarySettings) =>
+    request<SummaryConfiguration>("/journal/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  /** Salva a chave do resumo; sem endereço, ela é da API da Anthropic. */
+  saveSummaryKey: (key: string, baseUrl?: string) =>
+    request<{ host: string }>("/journal/key", { method: "PUT", body: JSON.stringify({ key, base_url: baseUrl }) }),
+  deleteSummaryKey: () => request<void>("/journal/key", { method: "DELETE" }),
+  summaryModels: (settings: SummarySettings) =>
+    request<{ models: LiveNarrationModel[] }>("/journal/models", { method: "POST", body: JSON.stringify({ settings }) }),
+  estimateSummary: (target: JournalTarget, update: boolean) =>
+    request<SummaryEstimate>("/journal/summaries/estimate", { method: "POST", body: JSON.stringify({ target, update }) }),
+  createSummary: (target: JournalTarget, update: boolean, language: "pt-BR" | "en") =>
+    request<JournalEntry>("/journal/summaries", { method: "POST", body: JSON.stringify({ target, update, language }) }),
+  estimateOverview: (request_: OverviewRequest) =>
+    request<OverviewEstimate>("/journal/overviews/estimate", { method: "POST", body: JSON.stringify(request_) }),
+  createOverview: (request_: OverviewRequest) =>
+    request<JournalEntry>("/journal/overviews", { method: "POST", body: JSON.stringify(request_) }),
   liveNarrationModels: (settings: LiveNarrationSettings) =>
     request<{ models: LiveNarrationModel[] }>("/live/narration/models", { method: "POST", body: JSON.stringify({ settings }) }),
   saveCodeIndex: (settings: CodeIndexSettings) =>
@@ -1134,7 +1258,7 @@ export const api = {
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
   updateProject: (
     id: string,
-    body: { name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[] },
+    body: { name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[]; local_summaries?: boolean },
   ) =>
     request<Project>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   pauseProject: (id: string, paused: boolean) =>

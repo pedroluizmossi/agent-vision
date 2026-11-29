@@ -13,6 +13,7 @@ import { OpenTerminalButton } from "@/components/OpenTerminalButton";
 import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { SessionExport } from "@/components/SessionExport";
 import { SessionStatsPanel } from "@/components/SessionStats";
+import { SummaryPanel } from "@/components/SummaryPanel";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
 import { agentLinks, useCommsView } from "@/lib/comms";
@@ -26,7 +27,7 @@ export function projectOfDir(projects: Project[] | undefined, cwd: string | null
   return projects.filter((p) => inside(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
 }
 
-type SessionViewMode = "conversation" | "comms";
+type SessionViewMode = "conversation" | "comms" | "summary";
 
 export function SessionView({ agent, sessionId }: { agent: string; sessionId: string }) {
   const { t, i18n } = useTranslation();
@@ -40,7 +41,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const { workspace: { filesOpen }, update } = files;
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const [storedView, setView] = usePersistentState<SessionViewMode>("av.sessionView", "conversation");
-  const view: SessionViewMode = storedView === "comms" ? "comms" : "conversation";
+  const view: SessionViewMode = storedView === "comms" || storedView === "summary" ? storedView : "conversation";
   // Os nomes de agents na conversa (`delta`, `team-lead`) viram link pela comunicação da sessão.
   const comms = useCommsView({ kind: "session", agent: (session?.agent ?? agent) as AgentKind, id: sessionId });
   const agentLink = useMemo(() => agentLinks(comms.data), [comms.data]);
@@ -71,9 +72,12 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           <SegmentedControlIndicator />
           <SegmentedControlItem value="conversation">{t("session.view.conversation")}</SegmentedControlItem>
           <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
+          <SegmentedControlItem value="summary">{t("session.view.summary")}</SegmentedControlItem>
         </SegmentedControl>
         <Separator decorative />
-        {view === "comms" ? (
+        {view === "summary" ? (
+          <SummaryPanel target={{ kind: "session", agent: session.agent, session_id: session.id }} title={session.title || t("session.untitled")} />
+        ) : view === "comms" ? (
           <CommsPanel node={{ kind: "session", agent: session.agent, id: session.id }} />
         ) : <>
         {conversation.isPending && <p role="status" className="text-muted-fg text-sm">{t("session.conversationLoading")}</p>}

@@ -33,6 +33,7 @@ import {
 } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
+import { JOURNAL_KEY } from "@/lib/journal";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { SERVICES_KEY } from "@/lib/services";
 import { useUserSettings } from "@/lib/settings-context";
@@ -710,6 +711,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
         else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
+        else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
         else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs);
         // Resposta ao `watch`: o que foi gravado antes de o daemon passar a mandar estas tarefas.
         else if (bus.kind === "watching") {
@@ -1021,7 +1023,7 @@ export function useAddProject() {
 export function useUpdateProject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[] }) =>
+    mutationFn: ({ id, ...body }: { id: string; name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[]; local_summaries?: boolean }) =>
       api.updateProject(id, body),
     onSuccess: () => invalidateProjects(qc),
   });
