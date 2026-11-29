@@ -145,7 +145,7 @@ export function ProjectOverview({ project }: { project: Project }) {
               {entry.provider}{entry.model && ` · ${entry.model}`}{entry.cost_usd !== null && ` · ${money(entry.cost_usd)}`}
             </span>
             <Button className="ms-auto h-7 px-2" aria-label={t("overview.copy")} title={t("overview.copy")}
-              onClick={() => void navigator.clipboard.writeText(entry.text).then(() => toast.success(t("summary.copied")))}>
+              onClick={() => void navigator.clipboard.writeText(entry.text).then(() => toast.success(t("taskSummary.copied")))}>
               <ClipboardCopyIcon aria-hidden className="size-3.5" />
             </Button>
             <Button className="h-7 px-2" aria-label={t("overview.delete")} title={t("overview.delete")} disabled={remove.isPending}
@@ -163,7 +163,7 @@ export function ProjectOverview({ project }: { project: Project }) {
         <AlertDialogContent className="modal-confirm">
           <AlertDialogTitle className="text-lg font-semibold">{t("overview.confirmTitle")}</AlertDialogTitle>
           <AlertDialogDescription className="text-muted-fg text-sm">
-            {data ? t("overview.confirmDescription", { count: data.sources.length, missing: data.missing }) : t("summary.estimate.loading")}
+            {data ? t("overview.confirmDescription", { count: data.sources.length, missing: data.missing }) : t("taskSummary.estimate.loading")}
           </AlertDialogDescription>
           {estimate.isError && <p role="alert" className="text-failed text-sm">{estimate.error.message}</p>}
           {total && <EstimateDetails estimate={total} />}
@@ -173,9 +173,9 @@ export function ProjectOverview({ project }: { project: Project }) {
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <AlertDialogClose>{t("summary.cancel")}</AlertDialogClose>
+            <AlertDialogClose>{t("taskSummary.cancel")}</AlertDialogClose>
             <AlertDialogClose value="confirm" disabled={!data || !!data.blocked} className="bg-primary text-primary-fg border-primary">
-              {t("summary.confirm.run")}
+              {t("taskSummary.confirm.run")}
             </AlertDialogClose>
           </div>
         </AlertDialogContent>

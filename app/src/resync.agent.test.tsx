@@ -41,6 +41,7 @@ class FakeSocket {
   close() {}
 }
 
+// Sem a animação do texto que chega (`textAnimation`): ela parte a frase em palavras e o teste procura a frase.
 afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
@@ -60,7 +61,7 @@ test("depois de perder atualizações, a conversa busca só os eventos que falta
       : [event(3, { type: "message", text: "Criei a migração." }), event(4, { type: "message", text: "Rodei os testes." })],
   );
   vi.stubGlobal("WebSocket", FakeSocket);
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, textAnimation: "off" }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -94,7 +95,7 @@ test("a tarefa que terminou durante o atraso também busca o fim da conversa", a
       : [event(3, { type: "message", text: "Migração pronta." })],
   );
   vi.stubGlobal("WebSocket", FakeSocket);
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, textAnimation: "off" }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
