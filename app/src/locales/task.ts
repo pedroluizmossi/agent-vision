@@ -522,6 +522,9 @@ export const en = {
   "content.markdown.viewFullscreen": "View fullscreen",
   "content.markdown.zoomIn": "Zoom in",
   "content.markdown.zoomOut": "Zoom out",
+  "workTrail.label": "Planned work",
+  "workTrail.viaRoot": "(through the main task)",
+  "workTrail.chipTitle": "{{kind}}: {{title}}",
 };
 
 // O português tem a forma `_many` nos plurais, que o inglês não usa.
@@ -1069,4 +1072,7 @@ export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, stri
   "content.markdown.viewFullscreen": "Ver em tela cheia",
   "content.markdown.zoomIn": "Ampliar",
   "content.markdown.zoomOut": "Reduzir",
+  "workTrail.label": "Item planejado",
+  "workTrail.viaRoot": "(pela tarefa principal)",
+  "workTrail.chipTitle": "{{kind}}: {{title}}",
 };

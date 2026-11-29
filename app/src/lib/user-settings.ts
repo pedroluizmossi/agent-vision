@@ -41,6 +41,9 @@ export const LIVE_SESSION_MINUTES = ["1", "2", "5", "10", "15", "30", "60"] as c
 export type LiveSessionMinutes = (typeof LIVE_SESSION_MINUTES)[number];
 /** Quantas linhas de atividade cada cartão do mural mostra fora do foco (no foco cabe mais). */
 export const LIVE_CARD_LINES = ["12", "24", "40"] as const;
+/** Quanto do caminho épico › feature › tarefa aparece junto de uma execução. */
+export const WORK_TRAILS = ["full", "parent", "off"] as const;
+export type WorkTrail = (typeof WORK_TRAILS)[number];
 export type LiveCardLines = (typeof LIVE_CARD_LINES)[number];
 export const NARRATION_MODES = ["off", "text", "voice"] as const;
 export type NarrationMode = (typeof NARRATION_MODES)[number];
@@ -173,6 +176,18 @@ export type UserSettings = {
   countSubtasks: boolean;
   /** Sessões locais que pertencem a uma tarefa do av aparecem na lista de sessões da lateral. */
   showTaskSessions: boolean;
+  /** Seção Backlog (épicos, features e tarefas planejadas) em cada projeto da lateral. */
+  sidebarBacklog: boolean;
+  /** Itens já aceitos continuam na seção Backlog da lateral. */
+  sidebarBacklogAccepted: boolean;
+  /** Caminho do item planejado no topo da tela de uma execução. */
+  workTrail: WorkTrail;
+  /** Nome da feature (ou da tarefa planejada) nos cartões do quadro e do mural Ao vivo. */
+  workOnCards: boolean;
+  /** Épicos, features e tarefas planejadas na busca da paleta de comandos. */
+  workInPalette: boolean;
+  /** Gasto por épico, feature e tarefa planejada na tela Uso. */
+  workInUsage: boolean;
   /** Aviso no Delegar quando já há tarefa parecida no mesmo projeto. */
   warnDuplicatePrompt: boolean;
   /** Dica no Delegar de que as tarefas param ao fechar o app, quando o daemon é o embutido. */
@@ -184,6 +199,8 @@ export type UserSettings = {
   autonomy: DefaultAutonomy;
   /** Modelo que o Delegar escolhe para cada agent; ausente: o padrão da CLI. */
   defaultModels: Partial<Record<AgentKind, string>>;
+  /** Nome do preset que "Executar feature" escolhe no Delegar; vazio: a escolha fica no diálogo. */
+  coordinatorPreset: string;
 };
 
 const KEY = "av.settings";
@@ -250,6 +267,12 @@ export const DEFAULT_SETTINGS: UserSettings = {
   boardSubtasks: false,
   countSubtasks: false,
   showTaskSessions: false,
+  sidebarBacklog: true,
+  sidebarBacklogAccepted: false,
+  workTrail: "full",
+  workOnCards: true,
+  workInPalette: true,
+  workInUsage: true,
   warnDuplicatePrompt: true,
   embeddedDaemonHint: true,
   showModelBenchmarks: true,
@@ -257,6 +280,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   agent: "claude_code",
   autonomy: "edit",
   defaultModels: {},
+  coordinatorPreset: "Tech lead",
 };
 
 export function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
@@ -362,12 +386,19 @@ export function loadUserSettings(): UserSettings {
     boardSubtasks: bool(values.boardSubtasks, d.boardSubtasks),
     countSubtasks: bool(values.countSubtasks, d.countSubtasks),
     showTaskSessions: bool(values.showTaskSessions, d.showTaskSessions),
+    sidebarBacklog: bool(values.sidebarBacklog, d.sidebarBacklog),
+    sidebarBacklogAccepted: bool(values.sidebarBacklogAccepted, d.sidebarBacklogAccepted),
+    workTrail: oneOf(WORK_TRAILS, values.workTrail, d.workTrail),
+    workOnCards: bool(values.workOnCards, d.workOnCards),
+    workInPalette: bool(values.workInPalette, d.workInPalette),
+    workInUsage: bool(values.workInUsage, d.workInUsage),
     warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
     embeddedDaemonHint: bool(values.embeddedDaemonHint, d.embeddedDaemonHint),
     showModelBenchmarks: bool(values.showModelBenchmarks, d.showModelBenchmarks),
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),
+    coordinatorPreset: typeof values.coordinatorPreset === "string" ? values.coordinatorPreset.slice(0, 200) : d.coordinatorPreset,
   };
 }
 

@@ -23,6 +23,8 @@ escondidos.
   entra. Com todas canceladas, a taxa fica em traço.
 - **Limites do plano**: ver abaixo.
 - **Mensagens pendentes entre agents**: ver abaixo.
+- **Planejamento esperando você**: itens planejados em revisão ou esperando uma decisão
+  ([Planejamento](planejamento.md)).
 - **Repositórios**: o estado do GitHub dos projetos (ver abaixo).
 - **Primeiros passos**, na primeira abertura (ver [App desktop](README.md#primeiros-passos)).
 

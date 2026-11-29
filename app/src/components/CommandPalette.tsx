@@ -33,6 +33,10 @@ import { AGENT_LABEL, api, isTerminal, type Task } from "@/api";
 import { taskName } from "@/lib/task-name";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
+import { useWorkIndex } from "@/lib/planned-work";
+import { useUserSettings } from "@/lib/settings-context";
+import { cx } from "@/lib/cx";
+import { WORK_KIND_ICON, WORK_STATUS_TEXT } from "@/components/WorkTrail";
 import { TemplatesDialog, useLaunchTemplate } from "@/components/TemplatesDialog";
 import { StopAllButton } from "@/components/StopAllButton";
 import { runCommand, useCommand } from "@/lib/commands";
@@ -85,6 +89,8 @@ export function CommandPalette() {
   const projects = useProjects().data ?? [];
   const tasks = useTasks().data ?? [];
   const templates = useTemplates().data ?? [];
+  const showWork = useUserSettings().workInPalette;
+  const work = useWorkIndex(showWork && open).items;
   const { launch } = useLaunchTemplate();
   const idQuery = taskIdQuery(query);
   const recent = useMemo(() => tasks.filter((task) => !task.parent_id).slice(0, RECENT_TASKS), [tasks]);
@@ -108,6 +114,10 @@ export function CommandPalette() {
       setTimeout(() => runAction(id), 0);
     } else if (kind === "project") void navigate({ to: "/projects/$projectId", params: { projectId: id } });
     else if (kind === "task") void navigate({ to: "/tasks/$taskId", params: { taskId: id } });
+    else if (kind === "work") {
+      const [projectId, item] = id.split("/");
+      if (projectId && item) void navigate({ to: "/projects/$projectId/backlog", params: { projectId }, search: (s) => ({ ...s, item }) });
+    }
     else if (kind === "template") {
       const template = templates.find((tpl) => tpl.id === id);
       if (template) void launch(template);
@@ -219,6 +229,26 @@ export function CommandPalette() {
                       <StatusBadge status={task.status} />
                     </CommandItem>
                   ))}
+                </CommandGroup>
+              )}
+              {/* Itens planejados só com texto digitado, como as configurações: a lista pode ser longa. */}
+              {query.trim() && work.length > 0 && <CommandSeparator />}
+              {query.trim() && work.length > 0 && (
+                <CommandGroup>
+                  <CommandGroupLabel>{t("palette.group.plannedWork")}</CommandGroupLabel>
+                  {work.map((entry) => {
+                    const Icon = WORK_KIND_ICON[entry.kind];
+                    const project = projects.find((p) => p.id === entry.project_id);
+                    return (
+                      <CommandItem key={entry.id} value={`work:${entry.project_id}/${entry.id}`} label={entry.title}
+                        keywords={[t(`plannedWork.kind.${entry.kind}`), project?.name ?? "", entry.description].filter(Boolean)}>
+                        <CommandItemIcon><Icon aria-hidden /></CommandItemIcon>
+                        <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                        {project && <span className="text-muted-fg truncate text-xs">{project.name}</span>}
+                        <span className={cx("shrink-0 text-xs", WORK_STATUS_TEXT[entry.status])}>{t(`plannedWork.status.${entry.status}`)}</span>
+                      </CommandItem>
+                    );
+                  })}
                 </CommandGroup>
               )}
               {/* Só com texto digitado: são dezenas de linhas, que encheriam a paleta vazia. */}

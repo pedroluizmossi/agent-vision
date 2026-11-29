@@ -129,8 +129,8 @@ function flatten(data: TaskPages): Task[] {
 export const eventsQuery = (id: string) =>
   queryOptions({ queryKey: keys.events(id), queryFn: () => api.events(id) });
 
-export function useTasks() {
-  return useInfiniteQuery({ ...tasksQuery, select: flatten });
+export function useTasks(enabled = true) {
+  return useInfiniteQuery({ ...tasksQuery, select: flatten, enabled });
 }
 
 function cachedTask(qc: QueryClient, id: string) {

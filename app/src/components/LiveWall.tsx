@@ -36,6 +36,7 @@ import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { TaskWorkChip } from "./WorkTrail";
 import { CardNarration, NarratorButton, NarratorFeed, useLiveNarration } from "./LiveNarrator";
 import { waitText } from "./WaitReason";
 import { StallBadge } from "./StallBadge";
@@ -740,6 +741,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
         <StatusBadge status={task.status} />
         <StallBadge task={task} />
         <FocusButton name={taskTitle(task)} focused={focused} onFocus={onFocus} />
+        <TaskWorkChip task={task} className="basis-full" />
       </div>
       <CardNarration keys={narration} />
       {subtasks.length > 0 && !focused && (

@@ -3,11 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { FileTextIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, isTerminal, type AgentKind, type Attachment, type PlannedWorkChildInput, type PlannedWorkItem } from "@/api";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
-import { eventsQuery, useAgents, useProjects, useSendMessage, useSubmitTask, useTask, useTaskPartial } from "@/lib/daemon";
+import { eventsQuery, useAgents, useModels, useProjects, useSendMessage, useSubmitTask, useTask, useTaskPartial } from "@/lib/daemon";
 import {
   ASSISTANT_INSTRUCTIONS, assistantPrompt, assistantReplies, liveReplyText, parseAssistantReply,
   sameDraftValue, validProposal, type WorkDraft, type WorkProposal,
@@ -15,6 +15,7 @@ import {
 import { useUserSettings } from "@/lib/settings-context";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { Markdown } from "./Content";
+import { ModelFields } from "./ModelFields";
 
 interface Exchange {
   question: string;
@@ -24,7 +25,8 @@ interface Exchange {
   turn: number;
 }
 
-export function PlannedWorkAssistant({ projectId, itemId, items, draft, apply }: {
+export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, apply }: {
+  open: boolean;
   projectId: string;
   itemId?: string;
   items: PlannedWorkItem[];
@@ -38,7 +40,7 @@ export function PlannedWorkAssistant({ projectId, itemId, items, draft, apply }:
   const agentsQuery = useAgents();
   const agents = (agentsQuery.data ?? []).filter((agent) => agent.available);
   const preferred = project?.defaults?.agent ?? settings.agent;
-  const [choice, setChoice] = useState<AgentKind>();
+  const [selection, setSelection] = useState<{ agent: AgentKind; model?: string | null; effort?: string | null }>();
   const [question, setQuestion] = useState("");
   const [taskId, setTaskId] = useState("");
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
@@ -52,7 +54,19 @@ export function PlannedWorkAssistant({ projectId, itemId, items, draft, apply }:
   const events = eventsQueryResult.data;
   const partial = useTaskPartial(taskId);
   const replies = useMemo(() => assistantReplies(events ?? []), [events]);
-  const agent = task?.agent ?? agents.find(({ kind }) => kind === (choice ?? preferred))?.kind ?? agents[0]?.kind;
+  const conversation = task ?? submit.data;
+  const agent = conversation?.agent ?? agents.find(({ kind }) => kind === (selection?.agent ?? preferred))?.kind ?? agents[0]?.kind;
+  const choices = selection?.agent === agent ? selection : undefined;
+  const model = choices?.model !== undefined ? choices.model : (agent && settings.defaultModels[agent]) || null;
+  const effort = choices?.effort ?? null;
+  const { data: catalog } = useModels(agent ?? preferred, false);
+  const usedModel = conversation?.model_used ?? conversation?.model;
+  const modelName = usedModel
+    ? catalog?.find(({ id }) => id === usedModel)?.name ?? usedModel
+    : catalog?.find(({ default: isDefault }) => isDefault)?.name ?? t("delegate.defaultModel");
+  const sessionLabel = conversation && t("plannedWork.assistant.session", {
+    agent: AGENT_LABEL[conversation.agent], model: modelName,
+  });
   const current = exchanges.at(-1);
   const terminal = !!current && (!!replies.get(current.prompt)?.status ||
     (!!task && task.turns === current.turn && isTerminal(task.status)));
@@ -88,7 +102,8 @@ export function PlannedWorkAssistant({ projectId, itemId, items, draft, apply }:
     try {
       const response = taskId ? await send.mutateAsync({ id: taskId, text: prompt, ...files }) : await submit.mutateAsync({
         agent,
-        model: settings.defaultModels[agent] || null,
+        model,
+        effort,
         cwd: project.path,
         chat: true,
         autonomy: "read_only",
@@ -117,12 +132,26 @@ export function PlannedWorkAssistant({ projectId, itemId, items, draft, apply }:
     <section aria-labelledby={heading} className="border-line bg-muted/30 flex h-110 min-w-0 flex-col gap-3 rounded-lg border p-3 lg:h-full lg:min-h-0">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={heading} className="text-sm font-semibold">{t("plannedWork.assistant.title")}</h3>
-        {task ? <span className="text-muted-fg text-xs">{AGENT_LABEL[task.agent]}</span> : agent && (
-          <Select value={agent} items={agents.map(({ kind, label }) => ({ value: kind, label }))}
-            disabled={requestPending} onValueChange={(value) => { if (value) setChoice(value); }}>
-            <SelectTrigger aria-label={t("plannedWork.assistant.agent")}><SelectValue /></SelectTrigger>
-            <SelectContent>{agents.map(({ kind, label }) => <SelectItem key={kind} value={kind}>{label}</SelectItem>)}</SelectContent>
-          </Select>
+        {taskId ? (
+          <span className="text-muted-fg min-w-0 truncate text-xs" title={sessionLabel}>{sessionLabel}</span>
+        ) : agent && (
+          <fieldset disabled={requestPending} className="grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2">
+            <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
+              <Select value={agent} items={agents.map(({ kind, label }) => ({ value: kind, label }))}
+                onValueChange={(value) => { if (value && value !== agent) setSelection({ agent: value }); }}>
+                <SelectLabel>{t("plannedWork.assistant.agent")}</SelectLabel>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{agents.map(({ kind, label }) => <SelectItem key={kind} value={kind}>{label}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <ModelFields agent={agent} enabled={open && agents.some(({ kind }) => kind === agent)} model={model} effort={effort}
+              onModelChange={(value) => setSelection((previous) => ({
+                agent, effort: previous?.agent === agent ? previous.effort : null, model: value,
+              }))}
+              onEffortChange={(value) => setSelection((previous) => ({
+                agent, model: previous?.agent === agent ? previous.model : undefined, effort: value,
+              }))} />
+          </fieldset>
         )}
       </header>
       <div ref={log} tabIndex={0} role="log" aria-labelledby={heading} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"

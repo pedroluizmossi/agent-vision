@@ -140,6 +140,189 @@ echo '{"type":"result","subtype":"success","result":"resposta"}'"#,
 }
 
 #[tokio::test]
+async fn coordenadora_da_feature_delega_as_tarefas_e_o_pai_acompanha_os_filhos() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind, WorkStatus};
+    let dir = git_project();
+    // Cada execução espera o `liberar` da própria pasta: a raiz para a coordenadora, a worktree para as subtarefas.
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let project = mgr.add_project(dir.to_str().unwrap(), None).unwrap();
+    let new = |kind, title: &str, parent, dependencies| mgr.create_work_item(project.id, kind, WorkFields {
+        title: title.into(), parent_id: parent, dependencies, criteria: vec!["feito".into()], ..Default::default()
+    }).unwrap();
+    let feature = new(WorkKind::Feature, "Feature", None, vec![]);
+    let first = new(WorkKind::Task, "Primeira", Some(feature.id), vec![]);
+    let second = new(WorkKind::Task, "Segunda", Some(feature.id), vec![first.id]);
+    let status = |id| mgr.work_item(project.id, id).unwrap().status;
+    let running = |id| {
+        let mgr = mgr.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while mgr.get_task(id).unwrap().status != TaskStatus::Running { tokio::time::sleep(Duration::from_millis(10)).await; }
+            }).await.unwrap();
+        }
+    };
+    let feature = mgr.work_item(project.id, feature.id).unwrap();
+    let lead = mgr.submit_with(
+        TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() },
+    ).unwrap().0;
+    running(lead.id).await;
+    assert_eq!(status(feature.id), WorkStatus::InProgress);
+    let to = |item: Uuid| av_core::Delegation { work_item: Some(item), isolated: Some(true), ..delegation("implemente") };
+    assert!(mgr.delegate(lead.id, to(second.id)).is_err(), "a segunda depende da primeira, ainda sem aceite");
+
+    // Cada tarefa delegada responde pelo próprio item e o aceite libera a seguinte.
+    for item in [first.id, second.id] {
+        let child = mgr.delegate(lead.id, to(item)).unwrap();
+        assert_eq!(mgr.work_item(project.id, item).unwrap().execution_id, Some(child.id));
+        running(child.id).await;
+        let token = mgr.issue_task_token_for_tests(child.id);
+        mgr.report_work(child.id, &token, None, Some(vec!["teste passou".into()])).unwrap();
+        std::fs::write(PathBuf::from(&child.worktree.as_ref().unwrap().dir).join("liberar"), "").unwrap();
+        assert_eq!(wait_terminal(&mgr, child.id).await.status, TaskStatus::Completed);
+        assert_eq!(status(item), WorkStatus::Accepted);
+    }
+    // A coordenadora ainda roda: é ela quem leva a feature à revisão, no fim do turno.
+    assert_eq!(status(feature.id), WorkStatus::InProgress);
+    std::fs::write(dir.join("liberar"), "").unwrap();
+    assert_eq!(wait_terminal(&mgr, lead.id).await.status, TaskStatus::Completed);
+    assert_eq!(status(feature.id), WorkStatus::InReview);
+
+    // Reabrir uma tarefa tira a feature da revisão.
+    mgr.transition_work_item(project.id, second.id, WorkAction::Reopen, false).unwrap();
+    assert_eq!(status(feature.id), WorkStatus::InProgress);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Coordenadora rodando numa feature do projeto git `dir`; cada execução espera o `liberar` da própria pasta.
+async fn coordinating(dir: &std::path::Path, review: bool, titles: &[&str]) -> (Manager, Uuid, Uuid, Vec<Uuid>, av_core::Task) {
+    use av_core::work::{WorkFields, WorkKind};
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let project = mgr.add_project(dir.to_str().unwrap(), None).unwrap();
+    let feature = mgr.create_work_item(project.id, WorkKind::Feature, WorkFields { title: "Feature".into(), ..Default::default() }).unwrap();
+    let tasks = titles.iter().map(|title| mgr.create_work_item(project.id, WorkKind::Task, WorkFields {
+        title: (*title).into(), parent_id: Some(feature.id), criteria: vec!["feito".into()], review_required: review, ..Default::default()
+    }).unwrap().id).collect();
+    let lead = mgr.submit_with(
+        TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() },
+    ).unwrap().0;
+    running(&mgr, lead.id).await;
+    (mgr, project.id, feature.id, tasks, lead)
+}
+
+async fn running(mgr: &Manager, id: Uuid) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(id).unwrap().status != TaskStatus::Running { tokio::time::sleep(Duration::from_millis(10)).await; }
+    }).await.unwrap();
+}
+
+/// Delega a tarefa `item`, declara a entrega e solta a subtarefa.
+async fn deliver(mgr: &Manager, lead: Uuid, item: Uuid) -> av_core::Task {
+    let child = mgr.delegate(lead, av_core::Delegation { work_item: Some(item), isolated: Some(true), ..delegation("implemente") }).unwrap();
+    running(mgr, child.id).await;
+    let token = mgr.issue_task_token_for_tests(child.id);
+    mgr.report_work(child.id, &token, None, Some(vec!["teste passou".into()])).unwrap();
+    std::fs::write(PathBuf::from(&child.worktree.as_ref().unwrap().dir).join("liberar"), "").unwrap();
+    assert_eq!(wait_terminal(mgr, child.id).await.status, TaskStatus::Completed);
+    mgr.get_task(child.id).unwrap()
+}
+
+#[tokio::test]
+async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
+    use av_core::work::WorkStatus;
+    let dir = git_project();
+    let (mgr, project, feature, tasks, lead) = coordinating(&dir, false, &["Regras"]).await;
+    let child = deliver(&mgr, lead.id, tasks[0]).await;
+    assert_eq!(mgr.work_item(project, tasks[0]).unwrap().status, WorkStatus::Accepted, "sem revisão exigida, aceita sozinha");
+    let child = mgr.merge_worktree(child.id).await.unwrap();
+
+    let again = mgr.send_to_child(lead.id, &child, "títulos parecidos também contam como duplicados".into()).unwrap();
+    assert_ne!(again.id, child.id, "a worktree foi mesclada: nova tentativa");
+    assert_eq!(again.retry_of, Some(child.id));
+    assert_eq!(again.parent_id, Some(lead.id));
+    assert!(again.spec.prompt.contains("títulos parecidos"));
+    let item = mgr.work_item(project, tasks[0]).unwrap();
+    assert_eq!((item.status, item.execution_id), (WorkStatus::InProgress, Some(again.id)));
+    assert!(item.note.unwrap().starts_with("Devolvido pela coordenadora"));
+    assert_eq!(mgr.work_item(project, feature).unwrap().status, WorkStatus::InProgress);
+    // O merge levou o `liberar` da subtarefa para a raiz: a coordenadora e a nova tentativa terminam.
+    wait_terminal(&mgr, again.id).await;
+    wait_terminal(&mgr, lead.id).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn coordenadora_devolve_tarefa_em_revisao_mas_nao_desfaz_aceite_do_usuario() {
+    use av_core::work::{WorkAction, WorkStatus};
+    let dir = git_project();
+    let (mgr, project, _, tasks, lead) = coordinating(&dir, true, &["Primeira", "Segunda"]).await;
+    let first = deliver(&mgr, lead.id, tasks[0]).await;
+    let second = deliver(&mgr, lead.id, tasks[1]).await;
+    assert_eq!(mgr.work_item(project, tasks[0]).unwrap().status, WorkStatus::InReview);
+
+    // Em revisão, com a worktree ativa: a mesma conversa continua.
+    let resumed = mgr.send_to_child(lead.id, &first, "ajuste".into()).unwrap();
+    assert_eq!(resumed.id, first.id);
+    assert_eq!(mgr.work_item(project, tasks[0]).unwrap().status, WorkStatus::InProgress);
+    wait_terminal(&mgr, first.id).await;
+
+    mgr.transition_work_item(project, tasks[1], WorkAction::Accept, false).unwrap();
+    assert!(mgr.send_to_child(lead.id, &second, "ajuste".into()).is_err(), "aceite do usuário só ele desfaz");
+    assert_eq!(mgr.work_item(project, tasks[1]).unwrap().status, WorkStatus::Accepted);
+    std::fs::write(dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, lead.id).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn subtarefa_comum_nao_recebe_item_planejado() {
+    use av_core::work::{WorkFields, WorkKind};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let item = mgr.create_work_item(project.id, WorkKind::Task, WorkFields { title: "Entrega".into(), ..Default::default() }).unwrap();
+    let parent = mgr.submit(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(parent.id).unwrap().status != TaskStatus::Running { tokio::time::sleep(Duration::from_millis(10)).await; }
+    }).await.unwrap();
+    let err = mgr.delegate(parent.id, av_core::Delegation { work_item: Some(item.id), isolated: Some(false), ..delegation("x") });
+    assert!(err.is_err(), "só quem coordena a feature delega itens planejados");
+    assert_eq!(mgr.work_item(project.id, item.id).unwrap().execution_id, None);
+    std::fs::write(root.path().join("liberar"), "").unwrap();
+    wait_terminal(&mgr, parent.id).await;
+}
+
+#[tokio::test]
+async fn feature_sem_coordenadora_vai_para_revisao_e_reabre_com_filho_novo() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind, WorkStatus};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let new = |kind, title: &str, parent| mgr.create_work_item(project.id, kind, WorkFields {
+        title: title.into(), parent_id: parent, ..Default::default()
+    }).unwrap();
+    let feature = new(WorkKind::Feature, "Feature", None);
+    let task = new(WorkKind::Task, "Tarefa", Some(feature.id));
+    let status = |id| mgr.work_item(project.id, id).unwrap().status;
+    mgr.transition_work_item(project.id, task.id, WorkAction::Accept, false).unwrap();
+    assert_eq!(status(feature.id), WorkStatus::InReview, "todos os filhos aceitos");
+    mgr.transition_work_item(project.id, feature.id, WorkAction::Accept, false).unwrap();
+    assert_eq!(status(feature.id), WorkStatus::Accepted);
+    new(WorkKind::Task, "Outra", Some(feature.id));
+    assert_eq!(status(feature.id), WorkStatus::InProgress, "filho novo reabre o conjunto");
+}
+
+#[tokio::test]
 async fn execucao_recusada_pelo_item_nao_deixa_worktree_nem_branch() {
     use av_core::work::{WorkAction, WorkFields, WorkKind};
     let dir = git_project();
@@ -621,6 +804,7 @@ fn delegation(prompt: &str) -> av_core::Delegation {
         effort: None,
         autonomy: None,
         isolated: None,
+        work_item: None,
     }
 }
 
@@ -3841,4 +4025,25 @@ async fn job_cancelado_para_no_ponto_seguro_e_panico_vira_falha() {
     let failed = job_finished(&mut rx, panics.id).await;
     assert_eq!(failed.status, JobStatus::Failed);
     assert!(failed.error.unwrap().contains("parou sem terminar"));
+}
+
+#[tokio::test]
+async fn panorama_do_planejamento_liga_a_execucao_ao_item() {
+    use av_core::work::{WorkFields, WorkKind};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let feature = mgr.create_work_item(project.id, WorkKind::Feature, WorkFields { title: "Busca".into(), ..Default::default() }).unwrap();
+    let item = mgr.create_work_item(project.id, WorkKind::Task,
+        WorkFields { title: "Índice".into(), parent_id: Some(feature.id), ..Default::default() }).unwrap();
+    let avulsa = mgr.submit(TaskSpec { cwd: project.path.clone(), ..spec() }).unwrap();
+    let (execucao, _) = mgr.submit_with(TaskSpec { cwd: project.path.clone(), ..spec() },
+        av_core::SubmitOptions { work_id: Some(item.id), ..Default::default() }).unwrap();
+    wait_terminal(&mgr, avulsa.id).await;
+    wait_terminal(&mgr, execucao.id).await;
+
+    let overview = mgr.work_overview().unwrap();
+    assert_eq!(overview.items.iter().map(|i| i.id).collect::<Vec<_>>(), [feature.id, item.id]);
+    assert_eq!(overview.executions.len(), 1, "a execução avulsa não tem item");
+    assert_eq!((overview.executions[0].execution_id, overview.executions[0].item_id), (execucao.id, item.id));
 }

@@ -1,5 +1,11 @@
 //! O estado do trabalho não é derivado do resultado da CLI. Uma execução responsável pode
 //! declarar prontidão, mas só o fechamento do turno aplica a política do item.
+//!
+//! Feature e épico podem receber uma execução coordenadora (ADR 0018): ela não implementa, delega
+//! as tarefas descendentes com `delegate` + `work_item`, e cada subtarefa vira a execução
+//! responsável pela sua tarefa. O pai acompanha os filhos: começa quando um filho começa, vai para
+//! revisão quando todos são aceitos (o aceite do conjunto continua explícito) e volta a andar quando
+//! um filho é reaberto.
 
 use chrono::Utc;
 use rusqlite::{Connection, Transaction};
@@ -94,25 +100,110 @@ fn bindable(conn: &Connection, project: Uuid, id: Uuid, revision: i64, retry_of:
     if item.revision != revision {
         return Err(conflict("o item mudou enquanto a execução era preparada"));
     }
-    if item.kind != WorkKind::Task || matches!(item.status, WorkStatus::Accepted | WorkStatus::InReview) {
+    if matches!(item.status, WorkStatus::Accepted | WorkStatus::InReview) {
         return Err(conflict("este item não pode receber uma execução agora"));
     }
     if let Some(previous) = item.execution_id {
         if retry_of.is_some_and(|id| id != previous) {
             return Err(conflict("outra tentativa é responsável por este item"));
         }
-        let active: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN ('queued','running'))",
-            [previous.to_string()], |row| row.get(0)).map_err(anyhow::Error::from)?;
-        if active { return Err(conflict("o item já tem uma execução ativa")); }
+        if active(conn, previous)? { return Err(conflict("o item já tem uma execução ativa")); }
     }
     Ok(item)
+}
+
+fn coordinated(conn: &Connection, execution: Uuid) -> anyhow::Result<Option<WorkItem>> {
+    let Some(id) = db::execution_item_id(conn, execution)? else { return Ok(None) };
+    Ok(db::get(conn, id)?.filter(|item| item.kind != WorkKind::Task && item.execution_id == Some(execution)))
+}
+
+fn active(conn: &Connection, execution: Uuid) -> anyhow::Result<bool> {
+    Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN ('queued','running'))",
+        [execution.to_string()], |row| row.get(0))?)
+}
+
+/// `id` fica abaixo de `ancestor` na hierarquia.
+fn descends(items: &[WorkItem], id: Uuid, ancestor: Uuid) -> bool {
+    let mut current = items.iter().find(|i| i.id == id).and_then(|i| i.fields.parent_id);
+    for _ in 0..items.len() {
+        match current {
+            Some(parent) if parent == ancestor => return true,
+            Some(parent) => current = items.iter().find(|i| i.id == parent).and_then(|i| i.fields.parent_id),
+            None => return false,
+        }
+    }
+    false
+}
+
+fn ancestors(conn: &Connection, item: &WorkItem) -> anyhow::Result<Vec<WorkItem>> {
+    let mut out = Vec::new();
+    let mut next = item.fields.parent_id;
+    // Épico → feature → tarefa: no máximo dois níveis acima.
+    while let Some(id) = next.filter(|_| out.len() < 2) {
+        let Some(parent) = db::get(conn, id)? else { break };
+        next = parent.fields.parent_id;
+        out.push(parent);
+    }
+    Ok(out)
+}
+
+/// Um filho começou: o pai aberto passa a andar.
+fn start_ancestors(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
+    for mut parent in ancestors(conn, item)? {
+        if parent.status == WorkStatus::Open {
+            parent.status = WorkStatus::InProgress;
+            parent.revision += 1;
+            db::save(conn, &parent)?;
+        }
+    }
+    Ok(())
+}
+
+/// Um filho deixou de estar aceito: o pai aceito ou em revisão volta a andar.
+fn reopen_ancestors(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
+    for mut parent in ancestors(conn, item)? {
+        match parent.status {
+            WorkStatus::Accepted => db::clear_acceptance(conn, &parent)?,
+            WorkStatus::InReview => {}
+            _ => continue,
+        }
+        parent.status = WorkStatus::InProgress;
+        parent.accepted_at = None;
+        parent.evidence.clear();
+        parent.revision += 1;
+        db::save(conn, &parent)?;
+    }
+    Ok(())
 }
 
 fn accept(conn: &Connection, item: &mut WorkItem) -> anyhow::Result<()> {
     item.status = WorkStatus::Accepted;
     item.accepted_at = Some(Utc::now());
     item.revision += 1;
-    db::record_acceptance(conn, item)
+    db::record_acceptance(conn, item)?;
+    settle_parent(conn, item)
+}
+
+/// Todos os filhos aceitos põem o pai em revisão, a não ser que uma execução coordenadora ainda
+/// rode nele: ela fecha o pai no fim do turno ([`Manager::finish_work`]).
+fn settle_parent(conn: &Connection, item: &WorkItem) -> anyhow::Result<()> {
+    let Some(mut parent) = item.fields.parent_id.map(|id| db::get(conn, id)).transpose()?.flatten() else { return Ok(()) };
+    if !matches!(parent.status, WorkStatus::Open | WorkStatus::InProgress)
+        || parent.execution_id.map(|e| active(conn, e)).transpose()?.unwrap_or(false)
+        || !children_accepted(conn, &parent, Some(item))?
+    {
+        return Ok(());
+    }
+    parent.status = WorkStatus::InReview;
+    parent.revision += 1;
+    db::save(conn, &parent)
+}
+
+/// Todos os filhos de `item` estão aceitos; `changed` é um filho ainda não gravado com o estado novo.
+fn children_accepted(conn: &Connection, item: &WorkItem, changed: Option<&WorkItem>) -> anyhow::Result<bool> {
+    let children: Vec<_> = db::list(conn, item.project_id)?.into_iter().filter(|c| c.fields.parent_id == Some(item.id)).collect();
+    let status = |c: &WorkItem| changed.filter(|n| n.id == c.id).map_or(c.status, |n| n.status);
+    Ok(!children.is_empty() && children.iter().all(|c| status(c) == WorkStatus::Accepted))
 }
 
 impl Manager {
@@ -124,6 +215,13 @@ impl Manager {
     pub fn work_items(&self, project: Uuid) -> Result<Vec<WorkItem>> {
         self.check_work_project(project)?;
         Ok(self.inner.store.read_work(|conn| db::list(conn, project))?)
+    }
+
+    /// O planejamento de todos os projetos cadastrados, com o vínculo de cada execução ao item dela.
+    pub fn work_overview(&self) -> Result<crate::work::WorkOverview> {
+        let projects: Vec<Uuid> = self.projects()?.into_iter().map(|p| p.id).collect();
+        let (items, executions) = self.inner.store.read_work(|conn| db::overview(conn, &projects))?;
+        Ok(crate::work::WorkOverview { items, executions })
     }
 
     pub fn work_item(&self, project: Uuid, id: Uuid) -> Result<WorkItem> {
@@ -141,6 +239,8 @@ impl Manager {
         self.inner.store.write_work(|tx| {
             let item = new_item(project, kind, fields);
             save_tree(tx, &item, children)?;
+            // Filho novo num pai aceito: o conjunto deixou de estar entregue.
+            reopen_ancestors(tx, &item)?;
             Ok(item)
         })
     }
@@ -161,6 +261,7 @@ impl Manager {
                 item.evidence.clear();
             }
             save_tree(tx, &item, children)?;
+            reopen_ancestors(tx, &item)?;
             Ok(item)
         })
     }
@@ -176,6 +277,9 @@ impl Manager {
                     if item.kind == WorkKind::Task && item.execution_id.is_some() && item.status != WorkStatus::InReview {
                         return Err(conflict("a execução ainda não declarou a entrega pronta"));
                     }
+                    if item.execution_id.map(|e| active(conn, e)).transpose()?.unwrap_or(false) {
+                        return Err(conflict("o item tem execução ativa"));
+                    }
                     if !ready(conn, &item)? || db::list(conn, project)?.iter().any(|child| child.fields.parent_id == Some(id) && child.status != WorkStatus::Accepted) {
                         return Err(conflict("há dependências ou itens filhos sem aceite"));
                     }
@@ -186,6 +290,7 @@ impl Manager {
                     item.accepted_at = None;
                     item.revision += 1;
                     db::clear_acceptance(conn, &item)?;
+                    reopen_ancestors(conn, &item)?;
                 }
                 WorkAction::RequestChanges if item.status == WorkStatus::InReview => {
                     item.status = WorkStatus::InProgress;
@@ -212,14 +317,90 @@ impl Manager {
         let _claim = self.inner.claims.lock(id);
         self.inner.store.write_work(|conn| {
             let mut item = bindable(conn, project, id, revision, task.retry_of)?;
+            if let Some(parent) = task.parent_id {
+                // Subtarefa ligada a um item: só a coordenadora de um ancestral delega, e só o que já pode começar.
+                let lead = coordinated(conn, parent)?.ok_or_else(|| conflict("só a execução que coordena a feature delega os itens dela"))?;
+                if lead.project_id != project || item.kind != WorkKind::Task || !descends(&db::list(conn, project)?, item.id, lead.id) {
+                    return Err(invalid("o item não é uma tarefa da feature ou do épico que você coordena"));
+                }
+                if !ready(conn, &item)? {
+                    return Err(conflict("a tarefa depende de itens ainda sem aceite"));
+                }
+            }
             item.execution_id = Some(task.id);
             item.status = WorkStatus::InProgress;
             item.note = None;
             item.evidence.clear();
             item.revision += 1;
             db::bind(conn, &item, task)?;
+            start_ancestors(conn, &item)?;
             Ok(())
         })
+    }
+
+    /// `send` de quem delegou. Se `child` responde por uma tarefa de uma feature que `caller` coordena,
+    /// a tarefa é devolvida antes: em revisão volta a andar; aceita sozinha (sem revisão nem integração
+    /// exigidas) é reaberta; aceita pelo usuário é recusada. A conversa continua na mesma sessão ou, com
+    /// a worktree já mesclada, numa nova tentativa do mesmo item, a partir do código atual.
+    pub fn send_to_child(&self, caller: Uuid, child: &Task, message: String) -> Result<Task> {
+        let item = self.work_for_execution(child.id)?;
+        let (Some(item), Some(_)) = (item, self.work_coordinated(caller)?) else {
+            return self.send_message(child.id, message);
+        };
+        let reason: String = message.chars().take(1_000).collect();
+        let note = format!("Devolvido pela coordenadora: {reason}");
+        {
+            let _claim = self.inner.claims.lock(item);
+            self.inner.store.write_work(|conn| {
+                let Some(mut work) = db::get(conn, item)? else { return Err(ManagerError::NotFound(item)) };
+                if work.execution_id != Some(child.id) {
+                    return Err(conflict("outra execução já responde por este item"));
+                }
+                match work.status {
+                    WorkStatus::InReview => {}
+                    WorkStatus::Accepted if work.fields.review_required || work.fields.integration_required || child.spec.review_with.is_some() => {
+                        return Err(conflict("o usuário aceitou este item; peça a ele para reabrir antes de devolver"));
+                    }
+                    WorkStatus::Accepted => db::clear_acceptance(conn, &work)?,
+                    _ => return Ok(()),
+                }
+                work.status = WorkStatus::InProgress;
+                work.accepted_at = None;
+                work.evidence.clear();
+                work.note = Some(note.clone());
+                work.revision += 1;
+                db::save(conn, &work)?;
+                reopen_ancestors(conn, &work)?;
+                Ok(())
+            })?;
+        }
+        let merged = child.worktree.as_ref().is_some_and(|w| w.state != crate::model::WorktreeState::Active);
+        if !merged {
+            return self.send_message(child.id, message);
+        }
+        // A worktree foi mesclada e removida: uma nova tentativa do mesmo item, que já parte do código mesclado.
+        let summary: String = child.summary.as_deref().unwrap_or_default().chars().take(2_000).collect();
+        let prompt = format!(
+            "{}\n\n---\nAjuste pedido por quem coordena. A tentativa anterior ({}) já foi mesclada: o código dela está \
+             na pasta. Faça só o ajuste abaixo e declare de novo a entrega com finish_work_item.\n\n{message}\n\n\
+             Resumo da tentativa anterior:\n{summary}",
+            child.spec.prompt, &child.id.simple().to_string()[..8],
+        );
+        let again = self.retry_inner(child.id, false, std::collections::BTreeMap::new(), Some(prompt))?;
+        // O vínculo da nova tentativa limpa a nota: o motivo da devolução volta para ela.
+        self.inner.store.write_work(|conn| {
+            if let Some(mut work) = db::get(conn, item)?.filter(|w| w.execution_id == Some(again.id) && w.note.is_none()) {
+                work.note = Some(note);
+                db::save(conn, &work)?;
+            }
+            Ok(())
+        })?;
+        Ok(again)
+    }
+
+    /// O item que a execução `task` coordena: uma feature ou um épico pelo qual ela responde.
+    pub fn work_coordinated(&self, task: Uuid) -> Result<Option<WorkItem>> {
+        Ok(self.inner.store.read_work(|conn| coordinated(conn, task))?)
     }
 
     pub(super) fn ensure_work_resumable(&self, execution: Uuid) -> Result<()> {
@@ -311,6 +492,19 @@ impl Manager {
             let Some(mut item) = db::get(conn, id)? else { return Ok(false); };
             let evidence = db::take_declaration(conn, task, item.revision)?;
             if item.execution_id != Some(task.id) || status != TaskStatus::Completed { return Ok(false); }
+            if item.kind != WorkKind::Task {
+                // A coordenadora não precisa declarar: o conjunto vai para revisão quando todas as
+                // tarefas foram aceitas; com alguma pendente (à espera de revisão, por exemplo), segue andando.
+                if !matches!(item.status, WorkStatus::Open | WorkStatus::InProgress | WorkStatus::Waiting) || !children_accepted(conn, &item, None)? {
+                    return Ok(false);
+                }
+                item.evidence = evidence.unwrap_or_default();
+                item.note = None;
+                item.status = WorkStatus::InReview;
+                item.revision += 1;
+                db::save(conn, &item)?;
+                return Ok(true);
+            }
             let Some(evidence) = evidence else { return Ok(false); };
             if !ready(conn, &item)? { return Ok(false); }
             item.evidence = evidence;
@@ -426,6 +620,7 @@ impl Manager {
                 item.status = status;
                 item.accepted_at = None;
                 item.revision += 1;
+                reopen_ancestors(conn, &item)?;
             }
             db::save(conn, &item)?;
             Ok(item)

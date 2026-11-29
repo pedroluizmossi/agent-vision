@@ -10,12 +10,17 @@ use super::{blocking, respond};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/work", get(overview))
         .route("/api/projects/{project_id}/work", get(list).post(create))
         .route("/api/projects/{project_id}/work/policies", get(super::work_sync::policies).put(super::work_sync::update_policies))
         .route("/api/projects/{project_id}/work/{id}", get(detail).put(update))
         .route("/api/projects/{project_id}/work/{id}/transition", post(transition))
         .route("/api/projects/{project_id}/work/{id}/external", get(super::work_sync::get_link)
             .put(super::work_sync::bind).delete(super::work_sync::unlink).post(super::work_sync::sync))
+}
+
+async fn overview(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.work_overview()).await)
 }
 
 async fn list(State(s): State<AppState>, Path(project): Path<Uuid>) -> Response {
@@ -66,6 +71,23 @@ pub(crate) struct WorkTools {
     pub project: Uuid,
     pub assigned: bool,
     pub token: Option<String>,
+    /// A feature ou o épico que a tarefa coordena, quando ela pode delegar.
+    pub coordinates: Option<Uuid>,
+}
+
+/// Orientação da execução coordenadora (ADR 0018).
+fn coordinator_instructions(item: Uuid) -> String {
+    format!("Você coordena o item planejado {item} (feature ou épico): não implemente você mesmo. \
+Veja as tarefas descendentes com list_work_items e get_work_item. Para cada tarefa aberta cujas dependências \
+já foram aceitas, chame delegate com work_item = id da tarefa e um prompt completo (título, descrição e \
+critérios): a subtarefa responde pelo item e declara a entrega com finish_work_item. Delegue em paralelo o \
+que não depende entre si, espere com wait ou notify, traga o trabalho das isoladas com merge e, a cada \
+aceite, delegue as tarefas que ficaram liberadas. Para pedir um ajuste numa tarefa já entregue (em revisão ou \
+aceita sem revisão exigida), use send na subtarefa que respondeu por ela: a tarefa volta a andar, e se a worktree \
+já foi mesclada o agent-vision abre uma nova tentativa do mesmo item. Não junte o ajuste a outra tarefa. \
+Uma tarefa em revisão espera o usuário; se só restarem \
+tarefas assim, encerre o turno dizendo o que falta. Quando todas forem aceitas, encerre: o item vai para \
+a revisão do usuário.")
 }
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -90,7 +112,11 @@ impl ToolSource for WorkTools {
             }
             Ok(SourceCatalog {
                 tools,
-                instructions: self.assigned.then(|| "O fim do turno não conclui o item planejado. Use finish_work_item só quando os critérios estiverem satisfeitos; se precisar de informação, registre a espera em update_work_item.".into()),
+                instructions: match (self.coordinates, self.assigned) {
+                    (Some(item), _) => Some(coordinator_instructions(item)),
+                    (None, true) => Some("O fim do turno não conclui o item planejado. Use finish_work_item só quando os critérios estiverem satisfeitos; se precisar de informação, registre a espera em update_work_item.".into()),
+                    (None, false) => None,
+                },
                 ..Default::default()
             })
         })
@@ -110,7 +136,8 @@ impl ToolSource for WorkTools {
                         let items = manager.work_items(project)?;
                         let total = items.len();
                         let items: Vec<_> = items.into_iter().skip(offset).take(25)
-                            .map(|i| json!({"id":i.id,"title":i.fields.title,"kind":i.kind,"status":i.status,"parent_id":i.fields.parent_id}))
+                            .map(|i| json!({"id":i.id,"title":i.fields.title,"kind":i.kind,"status":i.status,"parent_id":i.fields.parent_id,
+                                "dependencies":i.fields.dependencies,"execution_id":i.execution_id}))
                             .collect();
                         let next = offset.saturating_add(items.len());
                         Ok(json!({"items":items,"next_offset":(next < total).then_some(next)}))

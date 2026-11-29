@@ -1,12 +1,14 @@
 import { expect, test } from "vitest";
+import type { Task } from "@/api";
 import { workItemInsights, type WorkItemInsightBacklogEntry, type WorkItemInsightDraft } from "@/lib/work-item-insights";
+import { taskDefaults } from "@/test/fixtures";
 
 function draft(fields: Partial<WorkItemInsightDraft> = {}): WorkItemInsightDraft {
   return { kind: "task", title: "Publicar relatório", criteria: "Relatório disponível", dependencies: [], children: [], ...fields };
 }
 
 function item(id: string, fields: Partial<WorkItemInsightBacklogEntry> = {}): WorkItemInsightBacklogEntry {
-  return { id, title: id, kind: "task", status: "open", parent_id: null, dependencies: [], ...fields };
+  return { id, title: id, kind: "task", status: "open", parent_id: null, dependencies: [], execution_id: null, ...fields };
 }
 
 test("aponta a lacuna quando os critérios só têm espaços e quebras de linha", () => {
@@ -23,7 +25,10 @@ test.each([
   expect(workItemInsights({ draft: draft({ kind }), backlog, itemId: "pai" })).toEqual([
     { kind: "missing_children", childKind },
   ]);
-  expect(workItemInsights({ draft: draft({ kind, children: [{ kind: childKind }] }), backlog })).toEqual([]);
+  expect(workItemInsights({ draft: draft({ kind, children: [{ kind: childKind, title: " \n\t " }] }), backlog })).toEqual([
+    { kind: "missing_children", childKind },
+  ]);
+  expect(workItemInsights({ draft: draft({ kind, children: [{ kind: childKind, title: "Novo filho" }] }), backlog })).toEqual([]);
   expect(workItemInsights({ draft: draft({ kind }), backlog: [...backlog, item("filho", { kind: childKind, parent_id: "pai" })], itemId: "pai" })).toEqual([
     { kind: "children_progress", children: { open: 1 }, grandchildren: {} },
   ]);
@@ -58,7 +63,7 @@ test("conta filhos e netos do épico por status e omite os vínculos reservados 
     item("tarefa-3", { parent_id: "feature-2", status: "accepted" }),
     item("tarefa-4", { parent_id: "outra-feature" }),
   ];
-  expect(workItemInsights({ draft: draft({ kind: "epic", dependencies: ["tarefa-1"], children: [{ kind: "feature" }] }), backlog, itemId: "epico" })).toEqual([
+  expect(workItemInsights({ draft: draft({ kind: "epic", dependencies: ["tarefa-1"], children: [{ kind: "feature", title: "Nova feature" }] }), backlog, itemId: "epico" })).toEqual([
     { kind: "children_progress", children: { in_progress: 1, accepted: 1 }, grandchildren: { waiting: 2, accepted: 1 } },
   ]);
   expect(workItemInsights({ draft: draft({ kind: "feature", dependencies: ["tarefa-4"] }), backlog, itemId: "feature-1" })).toEqual([
@@ -71,14 +76,95 @@ test("aponta títulos equivalentes do mesmo tipo ignorando o próprio item, acen
     item("atual", { title: "Publicar relatório" }),
     item("duplicado", { title: " PUBLICAR  RELATORIO " }),
     item("feature", { kind: "feature", title: "Publicar relatório" }),
-    item("outro", { title: "Publicar relatório mensal" }),
+    item("outro", { title: "Revisar relatório mensal" }),
   ];
   expect(workItemInsights({ draft: draft(), backlog, itemId: "atual" })).toEqual([
     { kind: "possible_duplicates", items: [{ id: "duplicado", title: " PUBLICAR  RELATORIO " }] },
   ]);
 });
 
+test.each([
+  { title: "Publicar relatório", candidate: "Publicar relatório mensal" },
+  { title: "Publicar o relatório mensal", candidate: "Publicar relatório mensal" },
+  { title: "Login: OAuth.", candidate: "Login OAuth" },
+  { title: "Deploy the version 123 and notify", candidate: "Notify version 123 deploy" },
+  { title: "Publicar relatório mensal vendas Brasil", candidate: "relatório vendas mensal Publicar Portugal" },
+])("aponta \"$title\" e \"$candidate\" como possíveis duplicados", ({ title, candidate }) => {
+  expect(workItemInsights({ draft: draft({ title }), backlog: [item("candidato", { title: candidate })] })).toEqual([
+    { kind: "possible_duplicates", items: [{ id: "candidato", title: candidate }] },
+  ]);
+});
+
+test.each([
+  { title: "Publicar API", candidate: "Documentar API" },
+  { title: "Login", candidate: "Login OAuth" },
+  { title: "Publicar relatório mensal vendas", candidate: "Publicar relatório mensal estoque" },
+  { title: "o de", candidate: "um para" },
+  { title: "Corrigir bug 42", candidate: "Corrigir bug 7" },
+  { title: "Ajustar UI", candidate: "Ajustar UX" },
+])("ignora \"$candidate\" ao procurar duplicados de \"$title\"", ({ title, candidate }) => {
+  expect(workItemInsights({ draft: draft({ title }), backlog: [item("candidato", { title: candidate })] })).toEqual([]);
+});
+
 test("devolve lista vazia sem insights e evita duplicados de título vazio", () => {
   expect(workItemInsights({ draft: draft(), backlog: [] })).toEqual([]);
   expect(workItemInsights({ draft: draft({ title: "  \t" }), backlog: [item("vazio", { title: "" })] })).toEqual([]);
+});
+
+const startedAt = "2026-11-29T12:00:00.000Z";
+const now = Date.parse("2026-11-29T12:00:04.000Z");
+
+function execution(id: string, fields: Partial<Task> = {}): Task {
+  return {
+    ...taskDefaults,
+    id, agent: "codex", prompt: id, cwd: "/projeto", autonomy: "edit", status: "completed",
+    created_at: startedAt, started_at: startedAt, finished_at: "2026-11-29T12:00:01.001Z",
+    exit_code: 0, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
+    ...fields,
+  };
+}
+
+test.each([
+  { kind: "task", itemId: "tarefa", costUsd: 1.25, durationMs: 1001, count: 1 },
+  { kind: "feature", itemId: "feature", costUsd: 3.25, durationMs: 5001, count: 2 },
+  { kind: "epic", itemId: "epico", costUsd: 7.25, durationMs: 7001, count: 3 },
+] as const)("soma custo e duração das execuções para $kind", ({ kind, itemId, costUsd, durationMs, count }) => {
+  const backlog = [
+    item("epico", { kind: "epic", execution_id: "exec-epico" }),
+    item("feature", { kind: "feature", parent_id: "epico", execution_id: "exec-feature" }),
+    item("tarefa", { parent_id: "feature", execution_id: "exec-tarefa" }),
+    item("removida", { parent_id: "feature", execution_id: "exec-removida" }),
+    item("avulsa", { execution_id: "exec-avulsa" }),
+  ];
+  const byId = new Map([
+    execution("exec-tarefa", { cost_usd: 1, api_equivalent_usd: 0.25 }),
+    execution("exec-feature", { status: "running", finished_at: null, api_equivalent_usd: 2 }),
+    execution("exec-epico", { cost_usd: 4, finished_at: "2026-11-29T12:00:02.000Z" }),
+    execution("exec-avulsa", { cost_usd: 10 }),
+  ].map((task) => [task.id, task]));
+  expect(workItemInsights({ draft: draft({ kind }), backlog, itemId, executions: { byId, now } }).find((insight) => insight.kind === "runs"))
+    .toEqual({ kind: "runs", costUsd, durationMs, count });
+});
+
+test("segue descendentes sem execução própria e soma uma única vez cada execução disponível", () => {
+  const task = execution("exec-tarefa", { cost_usd: 1, api_equivalent_usd: 2 });
+  const backlog = [
+    item("epico", { kind: "epic" }),
+    item("feature", { kind: "feature", parent_id: "epico" }),
+    item("tarefa", { parent_id: "feature", execution_id: task.id }),
+    item("mesma-execucao", { parent_id: "feature", execution_id: task.id }),
+  ];
+  const insights = workItemInsights({
+    draft: draft({ kind: "epic" }), backlog, itemId: "epico",
+    executions: { byId: new Map([[task.id, task]]), now, costMode: "spent" },
+  });
+  expect(insights).toContainEqual({ kind: "runs", costUsd: 1, durationMs: 1001, count: 1 });
+});
+
+test.each([null, "exec-removida"])("omite o insight de execuções quando o único vínculo é %s", (execution_id) => {
+  const task = execution("exec-avulsa", { cost_usd: 3 });
+  const backlog = [item("tarefa", { execution_id }), item("avulsa", { execution_id: task.id })];
+  expect(workItemInsights({
+    draft: draft(), backlog, itemId: "tarefa", executions: { byId: new Map([[task.id, task]]), now },
+  })).toEqual([]);
 });

@@ -59,6 +59,7 @@ import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
 import { modelBrand, type Brand } from "@/lib/brands";
 import { AgentChip, BrandDot, StatusBadge } from "./StatusBadge";
+import { TaskWorkTrail } from "./WorkTrail";
 import { WorkItemLink } from "./WorkItems";
 import { CopyButton } from "./CopyButton";
 import { EXPORT_ITEMS, ExportMenu, useTaskExport } from "./TaskExport";
@@ -155,6 +156,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       <header className="border-line flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-y-contain border-b px-4 py-3 md:px-8">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
+            <TaskWorkTrail task={task} />
             <div className="flex flex-wrap items-center gap-3">
               <h1 title={task.prompt} className="line-clamp-2 max-w-full min-w-0 text-xl font-semibold break-words">
                 {task.title ? taskName(task) : task.prompt}

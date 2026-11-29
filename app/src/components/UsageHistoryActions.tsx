@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { DownloadIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { api, type UsageHistoryScope, type UsageRecalculated } from "@/api";
 import { count, money } from "@/lib/format";
 import { trackStartedJob, waitForJob } from "@/lib/jobs";
+import { useUsageHistorySummary } from "@/lib/usage-history";
 
 export function UsageHistoryActions({ source, days }: { source: UsageHistoryScope["source"]; days: number }) {
   const { t } = useTranslation();
@@ -15,16 +16,7 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
   const [status, setStatus] = useState<{ kind: "cleared" | "error" } | { kind: "recalculated"; result: UsageRecalculated } | null>(null);
   const [scope, setScope] = useState<UsageHistoryScope | null>(null);
   const [confirmRecalc, setConfirmRecalc] = useState(false);
-  const now = new Date();
-  const start = new Date(now);
-  start.setDate(start.getDate() - (days - 1));
-  start.setHours(0, 0, 0, 0);
-  const from = start.toISOString();
-  const range = (): UsageHistoryScope => ({ source, from, to: new Date().toISOString() });
-  const history = useQuery({
-    queryKey: ["usage-history", source, from],
-    queryFn: () => api.usageHistorySummary(range()),
-  });
+  const { query: history, range } = useUsageHistorySummary(source, days);
   const deliveries = history.data?.deliveries;
   const partial = history.data?.coverage.some((coverage) => coverage.partial > 0 || coverage.undated > 0);
   const covered = history.data?.coverage.some((coverage) => coverage.measured > 0);

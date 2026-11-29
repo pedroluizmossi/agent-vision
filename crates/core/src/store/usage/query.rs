@@ -145,6 +145,31 @@ fn history_deliveries(conn: &Connection, sql: &HistorySql<'_>) -> anyhow::Result
     Ok(deliveries)
 }
 
+fn history_work(conn: &Connection, sql: &HistorySql<'_>) -> anyhow::Result<Vec<UsageWorkSpend>> {
+    use crate::work::WorkKind;
+    let levels = [("task", "work_item_id"), ("feature", "feature_id"), ("epic", "epic_id")]
+        .map(|(kind, field)| format!("SELECT '{kind}' AS kind, json_extract(o.data,'$.attribution.{field}') AS item, o.data AS data
+            FROM usage_observations o WHERE {FILTER} AND o.source = 'tasks'"))
+        .join(" UNION ALL ");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT o.kind, o.item, sum({SPENT}), sum(json_extract(o.data,'$.money.api_equivalent_usd')), count(*),
+                count(*) FILTER (WHERE NOT ({MONEY}))
+         FROM ({levels}) o WHERE o.item IS NOT NULL GROUP BY o.kind, o.item
+         ORDER BY sum({SPENT}) DESC NULLS LAST, count(*) DESC"
+    ))?;
+    let rows = stmt.query_map(sql.params().as_slice(), |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, nonnegative(r, 4)?, nonnegative(r, 5)?))
+    })?;
+    let mut work = Vec::new();
+    for row in rows {
+        let (kind, id, spent_usd, api_equivalent_usd, observations, unpriced_observations) = row?;
+        let kind = match kind.as_str() { "epic" => WorkKind::Epic, "feature" => WorkKind::Feature, _ => WorkKind::Task };
+        let Ok(id) = Uuid::parse_str(&id) else { continue };
+        work.push(UsageWorkSpend { kind, id, spent_usd, api_equivalent_usd, observations, unpriced_observations });
+    }
+    Ok(work)
+}
+
 impl Store {
     /// Consulta paginada de observações e tentativas; cobertura e análises consideram todo o filtro.
     pub fn usage_history(&self, filter: &HistoryFilter) -> anyhow::Result<UsageHistory> {
@@ -165,7 +190,8 @@ impl Store {
         ), &sql, limit, offset)?;
         let coverage = history_coverage(&tx, filter, &sql)?;
         let deliveries = history_deliveries(&tx, &sql)?;
-        Ok(UsageHistory { observations, attempts, coverage, deliveries, more_observations, more_attempts })
+        let work = history_work(&tx, &sql)?;
+        Ok(UsageHistory { observations, attempts, coverage, deliveries, work, more_observations, more_attempts })
     }
 
     /// Agregação compartilhada pela API e CLI de uso. Valores ausentes são discriminados na consulta detalhada.

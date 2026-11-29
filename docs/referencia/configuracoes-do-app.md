@@ -67,6 +67,8 @@ painéis.
 | **Atividade ao lado dos projetos** | Número com cor, Apenas indicador | Número com cor | como a lateral mostra as tarefas ativas (na fila ou rodando) de cada projeto |
 | **Sessões locais na lateral** | Todas, 7, 30 ou 90 dias | Todas | esconde as sessões sem uso há mais tempo; a aberta continua e a busca ainda as encontra |
 | **Sessões das tarefas do av** | Ligado, Desligado | Desligado | lista também as sessões das CLIs que pertencem a uma tarefa do av, com o selo **Tarefa** |
+| **Backlog na barra lateral** | Ligado, Desligado | Ligado | a seção **Backlog** de cada projeto com planejamento ([Planejamento](../guias/app/planejamento.md)) |
+| **Manter itens aceitos na barra lateral** | Ligado, Desligado | Desligado | desligado, itens aceitos saem da seção, a não ser que tenham filhos em aberto |
 | **Sessões ativas** | Terminal aberto ou uso recente, Só terminal aberto | Terminal aberto ou uso recente | uso recente conta também as sessões com histórico alterado nos últimos 5 minutos |
 
 Ver [Sessões locais](../guias/app/sessoes.md#na-lateral).
@@ -96,6 +98,10 @@ Os padrões desta aba podem ser mudados ao delegar cada tarefa.
 | **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
 | **Mensagens pendentes entre agents** | 1, 3, 7, 30 dias | 7 dias | até quantos dias atrás a visão geral procura mensagens entre agents que falharam ou não chegaram |
 | **Mostrar mensagens inferidas** | Ligado, Desligado | Ligado | na aba **Comunicação**, mensagens ligadas por texto e horário parecidos, sem a chave da CLI |
+| **Item planejado na tela da tarefa** | Épico › feature › tarefa, Feature › tarefa, Esconder | Épico › feature › tarefa | o caminho do item planejado acima do título da execução ([Planejamento](../guias/app/planejamento.md)) |
+| **Feature nos cartões** | Ligado, Desligado | Ligado | os cartões do quadro e do Ao vivo mostram a feature da execução |
+| **Itens planejados na paleta** | Ligado, Desligado | Ligado | a paleta de comandos acha épicos, features e tarefas planejadas |
+| **Gasto por item planejado** | Ligado, Desligado | Ligado | a tela Uso mostra o gasto de cada épico, feature e tarefa planejada no período |
 | **Etiquetas automáticas** **(daemon)** | regras com etiqueta, **Prompt contém**, **Projeto**, **Agent** | nenhuma | etiquetam as tarefas no envio, até 50 regras, gravadas com **Salvar regras** ([Delegar](../guias/app/delegar.md#etiquetas-automáticas)) |
 
 ## Atalhos

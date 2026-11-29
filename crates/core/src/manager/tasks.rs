@@ -110,18 +110,22 @@ impl Manager {
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
     pub fn retry(&self, id: Uuid) -> Result<Task> {
-        self.retry_inner(id, false, BTreeMap::new())
+        self.retry_inner(id, false, BTreeMap::new(), None)
     }
 
     /// Como [`Manager::retry`], acrescentando `extra` ao `meta` copiado da original (o daemon marca ali
     /// o reenvio pedido por um plugin).
     pub fn retry_with(&self, id: Uuid, extra: BTreeMap<String, String>) -> Result<Task> {
-        self.retry_inner(id, false, extra)
+        self.retry_inner(id, false, extra, None)
     }
 
-    /// Reenvio automático de uma tarefa que falhou: gasta uma das tentativas que ela tinha.
-    fn retry_inner(&self, id: Uuid, automatic: bool, extra: BTreeMap<String, String>) -> Result<Task> {
+    /// Reenvio automático de uma tarefa que falhou: gasta uma das tentativas que ela tinha. `prompt`
+    /// troca as instruções (a nova tentativa de um item devolvido pela coordenadora).
+    pub(super) fn retry_inner(&self, id: Uuid, automatic: bool, extra: BTreeMap<String, String>, prompt: Option<String>) -> Result<Task> {
         let mut original = self.get_task(id)?;
+        if let Some(prompt) = prompt {
+            original.spec.prompt = prompt;
+        }
         if automatic {
             original.spec.auto_retry = original.spec.auto_retry.saturating_sub(1);
         }
@@ -226,7 +230,7 @@ impl Manager {
         let id = task.id;
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
-            if let Err(e) = mgr.retry_inner(id, true, BTreeMap::new()) {
+            if let Err(e) = mgr.retry_inner(id, true, BTreeMap::new(), None) {
                 tracing::warn!(task = %id, "a tentativa automática não começou: {e}");
             }
         });
@@ -430,8 +434,9 @@ impl Manager {
     }
 
     /// [`Manager::submit_inner`] com `meta` e `client_ref` (já validados por quem chama). Só o envio
-    /// do cliente e o reenvio passam algo aqui: repetição diária, revisão e subtarefas nascem sem.
-    fn submit_inner_with(
+    /// do cliente, o reenvio e a delegação de um item planejado passam algo aqui: repetição diária,
+    /// revisão e as outras subtarefas nascem sem.
+    pub(super) fn submit_inner_with(
         &self,
         spec: TaskSpec,
         retry_of: Option<Uuid>,
@@ -446,16 +451,24 @@ impl Manager {
             (None, None) => None,
         };
         let work = if let Some(id) = work_id {
-            let cwd = expand_home(&spec.cwd);
-            let path = cwd.canonicalize().map_err(anyhow::Error::from)?;
-            let project = self.project_for(&path.to_string_lossy())?
-                .ok_or_else(|| ManagerError::Invalid("o item exige uma pasta de projeto cadastrada".into()))?;
-            let work = self.work_item(project.id, id)?;
-            if spec.repeat_daily || parent.is_some() || spec.after.is_some() {
-                return Err(ManagerError::Invalid("execuções planejadas usam as dependências do item e não podem ser auxiliares ou recorrentes".into()));
+            if spec.repeat_daily || spec.after.is_some() {
+                return Err(ManagerError::Invalid("execuções planejadas usam as dependências do item e não podem ser recorrentes".into()));
             }
+            // Subtarefa: o projeto é o do item que o pai coordena (o pai pode estar numa worktree).
+            let project = match parent {
+                Some(parent) => self.work_coordinated(parent.id)?
+                    .ok_or_else(|| ManagerError::Invalid("só a execução que coordena uma feature ou um épico delega itens planejados".into()))?
+                    .project_id,
+                None => {
+                    let cwd = expand_home(&spec.cwd);
+                    let path = cwd.canonicalize().map_err(anyhow::Error::from)?;
+                    self.project_for(&path.to_string_lossy())?
+                        .ok_or_else(|| ManagerError::Invalid("o item exige uma pasta de projeto cadastrada".into()))?.id
+                }
+            };
+            let work = self.work_item(project, id)?;
             spec.criteria.clone_from(&work.fields.criteria);
-            Some((project.id, work))
+            Some((project, work))
         } else { None };
         let spec = self.prepare_spec(spec)?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.

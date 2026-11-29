@@ -950,6 +950,12 @@ export type OverviewFormat = "standup" | "changelog" | "report";
 
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
+/**
+ * Uma execução e o item de trabalho a que ela foi atribuída. Auxiliares não têm linha própria: valem
+ * pela execução raiz (`Task::root_id`).
+ */
+export type PlannedWorkExecution = { execution_id: string, item_id: string, };
+
 export type PlannedWorkExternalLink = { provider: IntegrationProvider, item: string, url: string, remote_state: string | null, synced_at: string | null, error: string | null, local_status: PlannedWorkStatus, };
 
 export type PlannedWorkFields = { title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
@@ -957,6 +963,11 @@ export type PlannedWorkFields = { title: string, description: string, parent_id:
 export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, evidence: Array<string>, accepted_at: string | null, revision: number, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, };
 
 export type PlannedWorkKind = "epic" | "feature" | "task";
+
+/**
+ * O planejamento de todos os projetos, para as telas que mostram o trabalho fora do backlog.
+ */
+export type PlannedWorkOverview = { items: Array<PlannedWorkItem>, executions: Array<PlannedWorkExecution>, };
 
 export type PlannedWorkPolicy = { provider: IntegrationProvider, mode: PlannedWorkSyncMode, direction: PlannedWorkSyncDirection, authority: PlannedWorkSyncAuthority, states: { [key in PlannedWorkStatus]?: string }, };
 
@@ -2016,7 +2027,11 @@ over_budget: number | null,
  */
 unpriced_tokens: number, };
 
-export type UsageHistory = { observations: Array<UsageObservation>, attempts: Array<UsageAttempt>, coverage: Array<UsageCoverage>, deliveries: UsageDeliveries, more_observations: boolean, more_attempts: boolean, };
+export type UsageHistory = { observations: Array<UsageObservation>, attempts: Array<UsageAttempt>, coverage: Array<UsageCoverage>, deliveries: UsageDeliveries, 
+/**
+ * Gasto atribuído a cada épico, feature e tarefa planejada no filtro, do maior para o menor.
+ */
+work: Array<UsageWorkSpend>, more_observations: boolean, more_attempts: boolean, };
 
 /**
  * Uma janela de limite de um plano por assinatura (ex.: 5 horas, semanal).
@@ -2104,6 +2119,12 @@ project?: UsageProject, };
  * Origem de uma linha de uso (`GET /api/stats/usage?source=`).
  */
 export type UsageRowSource = "task" | "session" | "journal";
+
+/**
+ * Soma das observações atribuídas a um item planejado. Uma observação conta para a tarefa, para a
+ * feature e para o épico dela; os níveis não se somam entre si.
+ */
+export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: number | null, api_equivalent_usd: number | null, observations: number, unpriced_observations: number, };
 
 /**
  * Motivo da espera de uma tarefa na fila.

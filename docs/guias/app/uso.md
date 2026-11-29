@@ -52,6 +52,8 @@ falhas, às que falharam).
   tarefas ou sessões, conforme a origem escolhida. Os nomes do Codex nas sessões são trocados pelos das
   tarefas: `exec` vira `shell` e `apply_patch` vira `file_change`. Este bloco conta as últimas N × 24 h
   a partir de agora (os outros usam o dia local).
+- **Gasto por item planejado**: com origem Tarefas ou Tudo, o que cada épico, feature ou tarefa
+  planejada custou no período ([Planejamento](planejamento.md#gasto-por-item)).
 
 ## Baixar CSV
 

@@ -11,7 +11,9 @@ e `get_work_item` (`id`). A execução atribuída a uma tarefa planejada também
 `update_work_item` (`note`, `waiting?`) para informar progresso ou pedir informação e
 `finish_work_item` (`evidence`, uma entrada por critério) para declarar a entrega pronta. A declaração
 só produz uma transição se o turno acabar com sucesso e a atribuição continuar válida. Ela não concede
-permissão para administrar outros itens ou alterar o provedor remoto. No Oh My Pi, consulte `av_tools`
+permissão para administrar outros itens ou alterar o provedor remoto. A execução que coordena uma feature ou
+um épico delega as tarefas dele com `delegate` e `work_item`, e cada subtarefa passa a responder pela sua
+tarefa (ver [Executar uma feature](app/backlog.md#executar-uma-feature)). No Oh My Pi, consulte `av_tools`
 e invoque essas ferramentas por `av_call`. Ver [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md).
 A sequência inteira, com links para o código, está no
 [diagrama de delegação](../diagramas/delegacao-entre-agents.html) (abra no navegador a partir de um clone).

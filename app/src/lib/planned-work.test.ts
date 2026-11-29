@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import type { PlannedWorkItem } from "@/api";
+import { cardWork, childProgress, indexWork, matchWork, needsAttention, plannedColumns, trimTrail, workOf, workPath, workTree } from "./planned-work";
+
+const item = (over: Partial<PlannedWorkItem> & Pick<PlannedWorkItem, "id" | "kind">): PlannedWorkItem => ({
+  project_id: "p", title: over.id, description: "", parent_id: null, criteria: [], dependencies: [],
+  review_required: false, integration_required: false, status: "open", execution_id: null, note: null,
+  evidence: [], accepted_at: null, revision: 1, ...over,
+});
+
+const epic = item({ id: "epic", kind: "epic", title: "Busca" });
+const feature = item({ id: "feature", kind: "feature", parent_id: "epic", title: "Índice" });
+const task = item({ id: "task", kind: "task", parent_id: "feature", title: "Criar índice" });
+const index = indexWork({ items: [epic, feature, task], executions: [{ execution_id: "run", item_id: "task" }] });
+
+describe("planejamento fora do backlog", () => {
+  it("acha o item da execução e o do auxiliar pela raiz", () => {
+    expect(workOf(index, { id: "run" })?.id).toBe("task");
+    expect(workOf(index, { id: "ajudante", root_id: "run" })?.id).toBe("task");
+    expect(workOf(index, { id: "avulsa", root_id: null })).toBeUndefined();
+  });
+
+  it("monta o caminho do épico ao item e corta conforme a configuração", () => {
+    const path = workPath(index, task);
+    expect(path.map((w) => w.id)).toEqual(["epic", "feature", "task"]);
+    expect(trimTrail(path, "parent").map((w) => w.id)).toEqual(["feature", "task"]);
+    expect(trimTrail(path, "off")).toEqual([]);
+  });
+
+  it("não se perde num ciclo de pais", () => {
+    const a = item({ id: "a", kind: "feature", parent_id: "b" });
+    const b = item({ id: "b", kind: "epic", parent_id: "a" });
+    expect(workPath(indexWork({ items: [a, b], executions: [] }), a).map((w) => w.id)).toEqual(["b", "a"]);
+  });
+
+  it("o cartão mostra a feature da tarefa planejada", () => {
+    expect(cardWork(index, task).id).toBe("feature");
+    expect(cardWork(index, feature).id).toBe("feature");
+  });
+
+  it("esconde aceitos sem filho em aberto, mas guarda o pai de um filho aberto", () => {
+    const accepted = [{ ...epic, status: "accepted" as const }, feature, { ...task, status: "accepted" as const }];
+    const tree = workTree(accepted, "p", { accepted: false });
+    expect(tree.map((n) => n.item.id)).toEqual(["epic"]);
+    expect(tree[0]!.children.map((n) => n.item.id)).toEqual(["feature"]);
+    expect(tree[0]!.children[0]!.children).toEqual([]);
+    expect(workTree(accepted, "p", { accepted: true })[0]!.children[0]!.children).toHaveLength(1);
+    expect(workTree(accepted, "outro", { accepted: true })).toEqual([]);
+  });
+
+  it("separa o que espera alguém e busca sem acento", () => {
+    expect(needsAttention([task, { ...feature, status: "in_review" }]).map((w) => w.id)).toEqual(["feature"]);
+    expect(matchWork([epic, feature, task], "indice criar").map((w) => w.id)).toEqual(["task"]);
+    expect(matchWork([epic], "  ")).toEqual([]);
+  });
+});
+
+describe("quadro do planejamento", () => {
+  it("separa um nível por estado, com projeto e busca", () => {
+    const other = item({ id: "outra", kind: "task", project_id: "q", status: "in_review" });
+    const done = item({ id: "feita", kind: "task", parent_id: "feature", status: "accepted", title: "Documentar" });
+    const all = [epic, feature, task, done, other];
+    const columns = plannedColumns(all, { kind: "task" });
+    expect(columns.open.map((w) => w.id)).toEqual(["task"]);
+    expect(columns.in_review.map((w) => w.id)).toEqual(["outra"]);
+    expect(plannedColumns(all, { kind: "task", projectId: "p" }).in_review).toEqual([]);
+    expect(plannedColumns(all, { kind: "task", q: "document" }).accepted.map((w) => w.id)).toEqual(["feita"]);
+    expect(plannedColumns(all, { kind: "feature" }).open.map((w) => w.id)).toEqual(["feature"]);
+    expect(childProgress(all, "feature")).toEqual({ accepted: 1, total: 2 });
+  });
+});

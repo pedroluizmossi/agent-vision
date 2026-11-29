@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::adapters::Orchestration;
 use crate::model::{AgentKind, Autonomy, Preset, Task, TaskSpec};
 
-use super::{Delegation, Manager, ManagerError, Result};
+use super::{Delegation, Manager, ManagerError, Result, SubmitOptions};
 
 impl Manager {
     /// Liga as ferramentas de orquestração: daqui em diante as tarefas que podem escrever
@@ -144,14 +144,17 @@ impl Manager {
             // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
             account: parent.spec.account.clone().filter(|_| agent == AgentKind::ClaudeCode && parent.spec.agent == AgentKind::ClaudeCode),
         };
+        // Uma tarefa planejada: a subtarefa responde por ela (`bind_work_execution` confere a coordenação).
+        let submit = |isolated| self.submit_inner_with(spec(isolated), None, Some(&parent), None,
+            SubmitOptions { work_id: request.work_item, ..SubmitOptions::default() });
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false));
         match isolated {
-            Some(isolated) => self.submit_inner(spec(isolated), None, Some(&parent), None),
-            None if autonomy == Autonomy::ReadOnly => self.submit_inner(spec(false), None, Some(&parent), None),
+            Some(isolated) => submit(isolated),
+            None if autonomy == Autonomy::ReadOnly => submit(false),
             // Fora de um repositório git não há worktree; a subtarefa roda na própria pasta.
-            None => match self.submit_inner(spec(true), None, Some(&parent), None) {
-                Err(ManagerError::Invalid(_)) => self.submit_inner(spec(false), None, Some(&parent), None),
+            None => match submit(true) {
+                Err(ManagerError::Invalid(_)) => submit(false),
                 other => other,
             },
         }

@@ -347,3 +347,29 @@ fn recalcula_historico_reclassifica_assinatura_claude_e_preenche_precos_de_bench
     assert_eq!(novo_after.money.spent_estimated_usd, None);
     assert_eq!(novo_after.money.api_equivalent_usd, Some(3.0));
 }
+
+#[test]
+fn historico_uso_soma_o_gasto_por_tarefa_feature_e_epico() {
+    let store = Store::in_memory().unwrap();
+    let at = date("2025-02-03T12:00:00Z");
+    let (epic, feature, first_item, second_item) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let mut a = task(at, TaskStatus::Completed);
+    let mut b = task(at, TaskStatus::Completed);
+    let mut avulsa = task(at, TaskStatus::Completed);
+    let mut first = turn(at, Some(2.0));
+    first.attribution = UsageAttribution { work_item_id: Some(first_item), feature_id: Some(feature), epic_id: Some(epic) };
+    let mut second = turn(at, Some(3.0));
+    second.attribution = UsageAttribution { work_item_id: Some(second_item), feature_id: Some(feature), epic_id: Some(epic) };
+    store.save_task_with_turn(&mut a, 0, &[first]).unwrap();
+    store.save_task_with_turn(&mut b, 0, &[second]).unwrap();
+    store.save_task_with_turn(&mut avulsa, 0, &[turn(at, Some(7.0))]).unwrap();
+
+    let work = store.usage_history(&HistoryFilter::default()).unwrap().work;
+    let spent = |id: Uuid| work.iter().find(|w| w.id == id).map(|w| (w.kind, w.spent_usd, w.observations));
+    use crate::work::WorkKind;
+    assert_eq!(spent(epic), Some((WorkKind::Epic, Some(5.0), 2)));
+    assert_eq!(spent(feature), Some((WorkKind::Feature, Some(5.0), 2)));
+    assert_eq!(spent(second_item), Some((WorkKind::Task, Some(3.0), 1)));
+    assert_eq!(work.len(), 4, "a execução avulsa não entra no planejamento");
+    assert_eq!(work.last().map(|w| w.spent_usd), Some(Some(2.0)), "do maior gasto para o menor");
+}

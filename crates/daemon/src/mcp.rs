@@ -87,10 +87,11 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
     let found = tokio::task::spawn_blocking(move || {
         let task = manager.get_task(id).ok()?;
         let work_scope = manager.work_tools_scope(&task).ok().flatten();
-        Some((task, work_scope))
+        let coordinates = manager.work_coordinated(task.id).ok().flatten();
+        Some((task, work_scope, coordinates))
     }).await.ok().flatten();
     let orchestration = || Box::new(Orchestration { manager: s.manager.clone(), task: id }) as Box<dyn ToolSource>;
-    let Some((task, work_scope)) = found else {
+    let Some((task, work_scope, coordinates)) = found else {
         return Assembled { sources: vec![orchestration()], delegate: true, skipped: Vec::new() };
     };
     let delegate = s.manager.can_delegate(&task);
@@ -101,6 +102,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
     if let Some((project, assigned)) = work_scope {
         out.sources.push(Box::new(crate::routes::work::WorkTools {
             manager: s.manager.clone(), task: id, project, assigned, token,
+            coordinates: coordinates.filter(|_| assigned && delegate).map(|item| item.id),
         }));
     }
     if Manager::uses_code_index(&task) {

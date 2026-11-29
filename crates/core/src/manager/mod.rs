@@ -407,6 +407,8 @@ pub struct Delegation {
     pub autonomy: Option<Autonomy>,
     /// `None`: isola numa worktree se a subtarefa puder escrever e a pasta for um repositório.
     pub isolated: Option<bool>,
+    /// Tarefa planejada que a subtarefa vai atender; só quem coordena a feature ou o épico dela passa.
+    pub work_item: Option<Uuid>,
 }
 
 const MODELS_TTL: Duration = Duration::from_secs(10 * 60);

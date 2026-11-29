@@ -3,6 +3,10 @@
 O **Quadro** (`#/board`, ou `#/board/<projeto>` para um projeto) mostra as tarefas em colunas por
 estado. Arrastar um cartão pede uma ação ao daemon, e o cartão muda de coluna quando o daemon avisa.
 
+No alto, **Execuções** e **Planejamento** trocam o que as colunas mostram. Esta página trata das
+execuções; o quadro dos itens planejados (épicos, features e tarefas pelo estado do item) está em
+[Planejamento](planejamento.md).
+
 ## Colunas e ações
 
 As tarefas isoladas que terminaram e ainda não foram mescladas ficam em **Em revisão**, com o resumo do

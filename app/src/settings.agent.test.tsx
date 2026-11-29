@@ -186,7 +186,13 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
   await run(option("Sessões locais na lateral", "30 dias"));
   await check("Sessões das tarefas do av", true);
+  await check("Manter itens aceitos na barra lateral", true);
+  await check("Backlog na barra lateral", false);
   openTab("Tarefas");
+  await run(option("Item planejado na tela da tarefa", "Feature › tarefa"));
+  await check("Feature nos cartões", false);
+  await check("Itens planejados na paleta", false);
+  await check("Gasto por item planejado", false);
   await run(option("Agent padrão", "Oh My Pi"));
   await run(option("Autonomia padrão", "Somente leitura"));
   await run(option("Tempo máximo padrão", "2 h"));
@@ -226,6 +232,10 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   expect(JSON.parse(localStorage.getItem("av.settings")!).countSubtasks).toBe(true);
   expect(JSON.parse(localStorage.getItem("av.settings")!).boardSubtasks).toBe(true);
   expect(JSON.parse(localStorage.getItem("av.settings")!).showTaskSessions).toBe(true);
+  expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({
+    sidebarBacklog: false, sidebarBacklogAccepted: true, workTrail: "parent",
+    workOnCards: false, workInPalette: false, workInUsage: false,
+  });
   const appearance = {
     "data-av-theme": "dark",
     "data-av-preset": "contrast",
@@ -748,6 +758,32 @@ test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Tar
   await waitFor(() => expect(loadUserSettings().toolGroups).toBe("expanded"));
   localStorage.setItem("av.settings", JSON.stringify({ toolGroups: "sim" }));
   expect(loadUserSettings().toolGroups).toBe("collapsed");
+});
+
+test("preset que executa features: Tech lead por padrão, escolhido entre os presets na aba Tarefas e validado na leitura", async () => {
+  setupDaemon();
+  const preset = (id: string, name: string) => ({
+    id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "edit" as const,
+    isolated: false, instructions: "", delegates_to: [], max_cost_usd: null, code_index: false, ai_memory: false,
+    mcp_servers: [], plugin_tools: [], connections: [], skills: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
+  });
+  vi.spyOn(api, "presets").mockResolvedValue([preset("lead", "Tech lead"), preset("coord", "Coordenador")]);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().coordinatorPreset).toBe("Tech lead");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await screen.findByRole("dialog", { name: "Configurações" });
+  {
+    const result = await agent.act({ steps: [{ ref: "Preset que executa features", action: "setValue", args: ["Coordenador"] }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(loadUserSettings().coordinatorPreset).toBe("Coordenador"));
+  localStorage.setItem("av.settings", JSON.stringify({ coordinatorPreset: 42 }));
+  expect(loadUserSettings().coordinatorPreset).toBe("Tech lead");
 });
 
 test("logs dos serviços: valor inválido guardado volta ao padrão", () => {

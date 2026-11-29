@@ -425,9 +425,13 @@ const projectRoute = createRoute({
 const projectBacklogRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects/$projectId/backlog",
+  // `item` abre o backlog com um item escolhido (links da lateral, da execução e da paleta).
+  validateSearch: (search: Record<string, unknown>): { item?: string } =>
+    typeof search.item === "string" && search.item ? { item: search.item } : {},
   component: () => {
     const { projectId } = projectBacklogRoute.useParams();
-    return <ProjectBacklog key={projectId} projectId={projectId} />;
+    const { item } = projectBacklogRoute.useSearch();
+    return <ProjectBacklog key={projectId} projectId={projectId} itemId={item} />;
   },
 });
 

@@ -260,6 +260,7 @@ integrações. Ver [ADR 0016](../contribuir/decisoes/0016-planejamento-e-execuca
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
+| GET | `/api/work` | Planejamento de todos os projetos: `{items, executions}`, com `executions` em `[{execution_id, item_id}]` (auxiliares valem pela execução raiz). Alimenta o caminho épico › feature › tarefa nas telas fora do backlog. |
 | GET, POST | `/api/projects/{project_id}/work` | Lista ou cria item (`kind`: `epic`, `feature` ou `task`; `title`, `description?`, `parent_id?`, `criteria?`, `dependencies?`, `review_required?`, `integration_required?`). O item tem `status`, `execution_id`, `note`, `evidence`, `accepted_at` e `revision`. |
 | GET, PUT | `/api/projects/{project_id}/work/{id}` | Lê ou substitui os campos editáveis do item, sem mudar o tipo. Em `POST /api/tasks`, `work_id` atribui a execução a uma tarefa planejada (só token mestre). |
 | POST | `/api/projects/{project_id}/work/{id}/transition` | Envia `{action, integrated?}`; ação `accept`, `reopen` ou `request_changes`. |

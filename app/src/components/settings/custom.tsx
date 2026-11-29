@@ -6,9 +6,11 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { AGENT_LABEL, type AgentKind } from "@/api";
 import { KeymapSettings } from "@/components/KeymapSettings";
 import { TerminalEffectsField } from "@/components/TerminalEffectsField";
+import { usePresets } from "@/lib/daemon";
 import { notifyTest } from "@/lib/notify";
 import { ACCENTS, PRESETS, isOneOf, type UserSettings } from "@/lib/user-settings";
 
@@ -165,6 +167,26 @@ function DefaultModels({ settings, update, label, description }: CustomProps) {
   );
 }
 
+/** Preset de "Executar feature": a lista vem do daemon; um nome salvo que sumiu continua visível. */
+function CoordinatorPreset({ settings, update, disabled, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  const presets = usePresets().data ?? [];
+  const names = presets.map((preset) => preset.name);
+  if (settings.coordinatorPreset && !names.includes(settings.coordinatorPreset)) names.push(settings.coordinatorPreset);
+  const options = [["", t("settings.coordinatorPresetNone")], ...names.map((name) => [name, name])];
+  return (
+    <InlineField label={label} description={description} disabled={disabled}>
+      <Select value={settings.coordinatorPreset} onValueChange={(value) => typeof value === "string" && update({ coordinatorPreset: value })}
+        items={options.map(([value, text]) => ({ value, label: text }))}>
+        <SelectTrigger className="min-w-48 justify-between"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {options.map(([value, text]) => <SelectItem key={value || "none"} value={value}>{text}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </InlineField>
+  );
+}
+
 const NOTIFY_EVENTS = ["notifyCompleted", "notifyFailed", "notifyCancelled", "notifyReview"] as const;
 
 function NotifyEvents({ settings, update, disabled, label }: CustomProps) {
@@ -265,6 +287,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   accent: Accent,
   terminalEffects: TerminalEffects,
   defaultModels: DefaultModels,
+  coordinatorPreset: CoordinatorPreset,
   notifyEvents: NotifyEvents,
   costAlert: CostAlert,
   forecastBudget: ForecastBudget,

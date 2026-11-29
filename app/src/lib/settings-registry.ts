@@ -29,6 +29,7 @@ import {
   SUMMARY_TIMES,
   TASK_TIMEOUTS,
   THEMES,
+  WORK_TRAILS,
   type UserSettings,
 } from "@/lib/user-settings";
 
@@ -186,6 +187,11 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "sidebar", block: "sidebar", label: "settings.sessionMaxAge", description: "settings.sessionMaxAgeDescription",
   }),
   onOff("showTaskSessions", { section: "sidebar", block: "sidebar", label: "settings.showTaskSessions", description: "settings.showTaskSessionsDescription" }),
+  onOff("sidebarBacklog", { section: "sidebar", block: "sidebar", label: "settings.sidebarBacklog", description: "settings.sidebarBacklogDescription" }),
+  onOff("sidebarBacklogAccepted", {
+    section: "sidebar", block: "sidebar", label: "settings.sidebarBacklogAccepted", description: "settings.sidebarBacklogAcceptedDescription",
+    disabledWhen: (s) => !s.sidebarBacklog,
+  }),
   onOff("sidebarJobs", { section: "sidebar", block: "sidebar", label: "settings.sidebarJobs", description: "settings.sidebarJobsDescription" }),
   choice("sessionActivity", SESSION_ACTIVITY, (v, t) => t(`settings.sessionActivity.${v}`), {
     section: "sidebar", block: "sidebar", label: "settings.sessionActivity", description: "settings.sessionActivityDescription",
@@ -234,6 +240,10 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
     section: "tasks", block: "delegate", label: "settings.defaultModels", description: "settings.defaultModelsHint",
   },
+  {
+    id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",
+    section: "tasks", block: "delegate", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",
+  },
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
     section: "tasks", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
   }, "select"),
@@ -256,6 +266,12 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "tasks", block: "monitoring", label: "live.narrator.interval", disabledWhen: (s) => s.liveNarrationMode === "off",
   }),
   { id: "liveNarration", kind: "panel", section: "tasks", block: "monitoring", label: "live.narrator.config.title", description: "live.narrator.config.description" },
+  choice("workTrail", WORK_TRAILS, (v, t) => t(`settings.workTrail.${v}`), {
+    section: "tasks", block: "planning", label: "settings.workTrail", description: "settings.workTrailDescription",
+  }),
+  onOff("workOnCards", { section: "tasks", block: "planning", label: "settings.workOnCards", description: "settings.workOnCardsDescription" }),
+  onOff("workInPalette", { section: "tasks", block: "planning", label: "settings.workInPalette", description: "settings.workInPaletteDescription" }),
+  onOff("workInUsage", { section: "tasks", block: "planning", label: "settings.workInUsage", description: "settings.workInUsageDescription" }),
   { id: "journalSummary", kind: "panel", section: "tasks", block: "journal", label: "journal.config.title", description: "journal.config.description" },
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "tasks", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",

@@ -53,6 +53,8 @@ import { UsageCalendar } from "./UsageCalendar";
 import { UsageChart } from "./UsageChart";
 import { UsageForecastPanel } from "./UsageForecastPanel";
 import { UsageHistoryActions } from "./UsageHistoryActions";
+import { UsageWorkPanel } from "./UsageWorkPanel";
+import { useUserSettings } from "@/lib/settings-context";
 import { UsageLimitsPanel } from "./UsageLimits";
 import { UsageTable } from "./UsageTable";
 import i18n from "@/lib/i18n";
@@ -81,6 +83,7 @@ export function UsageView() {
   const { t } = useTranslation();
   const [saved, setSaved] = usePersistentState<Partial<UsagePrefs>>("av.usage", DEFAULT_PREFS);
   const prefs = validPrefs(saved ?? {});
+  const settings = useUserSettings();
   // Séries escondidas e em destaque pela legenda; valem para o agrupamento atual.
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
   const [focus, setFocus] = useState<number | null>(null);
@@ -268,6 +271,11 @@ export function UsageView() {
           <CostliestTasks days={prefs.period} source={prefs.source} />
           <ToolUsagePanel days={prefs.period} source={prefs.source} />
         </div>
+      )}
+
+      {/* O planejamento só recebe gasto das tarefas; as sessões locais não têm item. */}
+      {settings.workInUsage && prefs.source !== "journal" && prefs.source !== "sessions" && (
+        <UsageWorkPanel source={prefs.source} days={prefs.period} />
       )}
 
       {/* Cobertura, entregas e exportar/limpar o histórico: detalhe e manutenção, no fim da página. */}

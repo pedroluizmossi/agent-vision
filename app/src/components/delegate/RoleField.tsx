@@ -22,7 +22,8 @@ export const RoleField = memo(function RoleField({ role, preset, presets, onChan
   return (
     // A raiz do Autocomplete não renderiza elemento; o div imita o layout do Field.
     <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
-      <Autocomplete value={role} onValueChange={onChange} openOnFocus>
+      {/* Com um preset já escolhido, o texto é o nome dele: a lista mostra todos para dar para trocar. */}
+      <Autocomplete value={role} onValueChange={onChange} openOnFocus filter={preset ? false : undefined}>
         <AutocompleteLabel>{t("delegate.role")}</AutocompleteLabel>
         <AutocompleteInput placeholder={t("delegate.roleExample")} className="w-full" />
         <AutocompleteContent>

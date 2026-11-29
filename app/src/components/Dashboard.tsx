@@ -31,6 +31,7 @@ import { agentStats, type AgentStat } from "@/lib/agent-stats";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useCostToday } from "@/lib/cost-today";
 import { UsageLimitsPanel } from "./UsageLimits";
+import { PlannedWorkPanel } from "./PlannedWorkPanel";
 import { CommsPendingPanel } from "./CommsPending";
 import { RepoStatusBlock } from "./RepoStatusBlock";
 import { modelBrand } from "@/lib/brands";
@@ -137,6 +138,7 @@ export function Dashboard() {
     agentStats: <AgentPerformance />,
     limits: <UsageLimitsPanel />,
     commsPending: <CommsPendingPanel />,
+    plannedWork: <PlannedWorkPanel />,
     repoStatus: <RepoStatusBlock />,
     active: (
       <Panel title={t("home.active")} total={active.length} empty={t("home.activeEmpty")}>
@@ -296,6 +298,7 @@ export function Dashboard() {
     agentStats: t("home.perf"),
     limits: t("limits.title"),
     commsPending: t("home.commsPending"),
+    plannedWork: t("home.plannedWork"),
     repoStatus: t("home.repoStatus"),
     active: t("home.active"),
     attention: t("home.attention"),

@@ -107,6 +107,14 @@ pub const TOOLS: &[Tool] = &[
                 "Rodar numa worktree própria. Padrão: sim quando a subtarefa pode escrever e a pasta \
                  é um repositório git.",
             ),
+            param(
+                "work_item",
+                ParamKind::Text,
+                false,
+                "Id de uma tarefa planejada da feature ou do épico que você coordena. A subtarefa passa a \
+                 responder por ela e declara a entrega com `finish_work_item`; só tarefas com as \
+                 dependências aceitas podem ser delegadas.",
+            ),
             NOTIFY,
         ],
     },
@@ -126,7 +134,10 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "send",
-        doc: "Manda uma nova instrução para uma subtarefa parada, que continua a mesma conversa.",
+        doc: "Manda uma nova instrução para uma subtarefa parada, que continua a mesma conversa. Numa subtarefa \
+              que responde por uma tarefa da feature que você coordena, devolve a tarefa: em revisão ou aceita \
+              sozinha, ela volta a andar (aceita pelo usuário, é recusada). Se a worktree já foi mesclada, abre \
+              uma nova tentativa do mesmo item, a partir do código atual, e devolve o id dela.",
         params: &[ID, param("message", ParamKind::Text, true, "A instrução."), NOTIFY],
     },
     Tool { name: "cancel", doc: "Cancela uma subtarefa em execução (e as que ela delegou).", params: &[ID] },
@@ -258,6 +269,8 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
                     effort: text("effort").map(str::to_owned),
                     autonomy: parse(text("autonomy"))?,
                     isolated: args["isolated"].as_bool(),
+                    work_item: text("work_item").map(|id| id.parse()).transpose()
+                        .map_err(|_| ManagerError::Invalid("`work_item` precisa ser o id de um item planejado".into()))?,
                 },
             )?;
             pretty(&with_notice(mgr, caller, &task, args)?)
@@ -315,7 +328,7 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
             out
         }
         "send" => {
-            let task = mgr.send_message(child()?.id, required("message")?.to_owned())?;
+            let task = mgr.send_to_child(caller, &child()?, required("message")?.to_owned())?;
             pretty(&with_notice(mgr, caller, &task, args)?)
         }
         "cancel" => {

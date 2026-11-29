@@ -194,6 +194,7 @@ test("a tabela de uso por modelo mostra a coluna Inteligência, sugere o modelo 
 test("recalcular histórico pede confirmação antes de chamar o daemon e mostra o resumo", async () => {
   vi.spyOn(api, "usageHistorySummary").mockResolvedValue({
     coverage: [],
+    work: [],
     deliveries: {
       completed_executions: 0, spent_usd: null, api_equivalent_usd: null,
       unpriced_observations: 0, attempts_without_usage: 0,

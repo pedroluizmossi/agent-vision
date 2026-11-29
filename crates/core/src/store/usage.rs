@@ -216,8 +216,23 @@ pub struct UsageHistory {
     pub attempts: Vec<UsageAttempt>,
     pub coverage: Vec<UsageCoverage>,
     pub deliveries: UsageDeliveries,
+    /// Gasto atribuído a cada épico, feature e tarefa planejada no filtro, do maior para o menor.
+    pub work: Vec<UsageWorkSpend>,
     pub more_observations: bool,
     pub more_attempts: bool,
+}
+
+/// Soma das observações atribuídas a um item planejado. Uma observação conta para a tarefa, para a
+/// feature e para o épico dela; os níveis não se somam entre si.
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct UsageWorkSpend {
+    pub kind: crate::work::WorkKind,
+    pub id: Uuid,
+    pub spent_usd: Option<f64>,
+    pub api_equivalent_usd: Option<f64>,
+    pub observations: u64,
+    pub unpriced_observations: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]

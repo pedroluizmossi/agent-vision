@@ -21,6 +21,7 @@ import type {
   PlannedWorkFields as CorePlannedWorkFields,
   PlannedWorkItem,
   PlannedWorkKind,
+  PlannedWorkOverview,
   PlannedWorkStatus,
   PlannedWorkAction,
   PlannedWorkPolicy,
@@ -300,7 +301,7 @@ export type {
 export type TaskSpecInput = Pick<TaskSpec, "agent" | "prompt" | "cwd"> & Partial<TaskSpec>;
 export type TaskSubmission = TaskSpecInput & { attachments?: string[]; work_id?: string };
 
-export type { PlannedWorkItem, PlannedWorkKind, PlannedWorkStatus, PlannedWorkAction, PlannedWorkPolicy };
+export type { PlannedWorkItem, PlannedWorkOverview, PlannedWorkKind, PlannedWorkStatus, PlannedWorkAction, PlannedWorkPolicy };
 export interface PlannedWorkChildInput {
   kind: "feature" | "task";
   title: string;
@@ -1064,7 +1065,7 @@ export interface UsageHistoryScope {
   to: string;
 }
 
-export type UsageHistorySummary = Pick<UsageHistory, "deliveries" | "coverage">;
+export type UsageHistorySummary = Pick<UsageHistory, "deliveries" | "coverage" | "work">;
 
 async function exportUsageHistory(scope: UsageHistoryScope): Promise<string> {
   const { source, from, to } = scope;
@@ -1398,6 +1399,7 @@ export const api = {
   githubStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
+  plannedWorkOverview: (signal?: AbortSignal) => request<PlannedWorkOverview>("/work", { signal }),
   plannedWork: (projectId: string, signal?: AbortSignal) =>
     request<PlannedWorkItem[]>(`/projects/${projectId}/work`, { signal }),
   createPlannedWork: (projectId: string, body: PlannedWorkFields & { kind: PlannedWorkKind }) =>

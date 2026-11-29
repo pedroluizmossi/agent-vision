@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{Store, UsageAttribution, upsert_task};
 use crate::{ManagerError, Task};
-use crate::work::WorkItem;
+use crate::work::{WorkExecution, WorkItem, WorkKind};
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
@@ -39,6 +39,23 @@ pub(crate) fn list(conn: &Connection, project: Uuid) -> anyhow::Result<Vec<WorkI
     stmt.query_map([project.to_string()], |r| r.get::<_, String>(0))?
         .map(|row| Ok(serde_json::from_str(&row?)?))
         .collect()
+}
+
+/// Itens dos projetos pedidos e as execuções atribuídas a eles, na ordem de criação.
+pub(crate) fn overview(conn: &Connection, projects: &[Uuid]) -> anyhow::Result<(Vec<WorkItem>, Vec<WorkExecution>)> {
+    let mut items = Vec::new();
+    for project in projects { items.extend(list(conn, *project)?); }
+    let known: std::collections::HashSet<Uuid> = items.iter().map(|i| i.id).collect();
+    let mut stmt = conn.prepare("SELECT execution_id, item_id FROM work_executions ORDER BY rowid")?;
+    let executions = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .filter_map(|row| {
+            let (execution, item) = row.ok()?;
+            let execution = Uuid::parse_str(&execution).ok()?;
+            let item = Uuid::parse_str(&item).ok().filter(|id| known.contains(id))?;
+            Some(WorkExecution { execution_id: execution, item_id: item })
+        })
+        .collect();
+    Ok((items, executions))
 }
 
 pub(crate) fn get(conn: &Connection, id: Uuid) -> anyhow::Result<Option<WorkItem>> {
@@ -136,11 +153,19 @@ impl Store {
             let Some(item) = id.map(|id| get(conn, id)).transpose()?.flatten() else {
                 return Ok(UsageAttribution::default());
             };
-            let feature = item.fields.parent_id.map(|id| get(conn, id)).transpose()?.flatten();
-            Ok(UsageAttribution {
-                work_item_id: Some(item.id),
-                feature_id: feature.as_ref().map(|f| f.id),
-                epic_id: feature.and_then(|f| f.fields.parent_id),
+            // A execução coordenadora responde pela própria feature ou pelo épico.
+            let parent = item.fields.parent_id;
+            Ok(match item.kind {
+                WorkKind::Epic => UsageAttribution { work_item_id: Some(item.id), feature_id: None, epic_id: Some(item.id) },
+                WorkKind::Feature => UsageAttribution { work_item_id: Some(item.id), feature_id: Some(item.id), epic_id: parent },
+                WorkKind::Task => {
+                    let feature = parent.map(|id| get(conn, id)).transpose()?.flatten();
+                    UsageAttribution {
+                        work_item_id: Some(item.id),
+                        feature_id: feature.as_ref().map(|f| f.id),
+                        epic_id: feature.and_then(|f| f.fields.parent_id),
+                    }
+                }
             })
         })
     }

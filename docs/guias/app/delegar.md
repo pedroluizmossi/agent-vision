@@ -6,10 +6,16 @@ direto por `N`, pela paleta ou por **Mais opções** no Delegar rápido da [vis�
 Para cadastrar um épico, uma feature ou uma tarefa sem abrir a CLI, escolha
 **Novo trabalho → Novo item de trabalho**.
 
+Na criação e na edição, o painel **Insights do item** acima dos campos acompanha o rascunho e mostra
+lacunas, vínculos, títulos parecidos, andamento dos filhos e totais das execuções disponíveis, conforme o tipo do item.
+
 No formulário do item, **Assistente de planejamento** permite conversar com um agent em modo só
-leitura. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com as edições manuais
-feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para a caixa de
-mensagem ou cole uma imagem para dar contexto ao agent.
+leitura. Escolha o agent, o modelo e o esforço antes da primeira mensagem. O campo de modelo começa
+com o padrão do agent em **Configurações → Tarefas** ou usa o padrão da CLI se a configuração estiver
+vazia. Trocar de agent restaura o modelo padrão e limpa o esforço. Após o envio, o cabeçalho exibe o
+agent e o modelo da conversa. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com
+as edições manuais feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para
+a caixa de mensagem ou cole uma imagem para dar contexto ao agent.
 
 Em uma tarefa, o agent sugere mudanças para a própria tarefa. Em uma feature, pode propor várias
 tarefas; em um épico, pode propor features com suas tarefas. Em **Novos itens filhos**, adicione,
