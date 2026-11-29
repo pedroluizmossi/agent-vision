@@ -155,7 +155,6 @@ export function UsageView() {
             onSeparatorChange={(csvSeparator) => set({ csvSeparator })} />
         </div>
       </header>
-      {prefs.source !== "journal" && <UsageHistoryActions source={prefs.source} days={prefs.period} />}
 
       {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
       {scan.isError && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}
@@ -267,6 +266,9 @@ export function UsageView() {
         <CostliestTasks days={prefs.period} source={prefs.source} />
         <ToolUsagePanel days={prefs.period} source={prefs.source} />
       </div>
+
+      {/* Cobertura, entregas e exportar/limpar o histórico: detalhe e manutenção, no fim da página. */}
+      {prefs.source !== "journal" && <UsageHistoryActions source={prefs.source} days={prefs.period} />}
     </section>
   );
 }
