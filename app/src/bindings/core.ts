@@ -185,7 +185,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } };
 
 /**
  * Uma candidata comparada com a biblioteca.
@@ -590,6 +590,53 @@ export type IntegrationProvider = string;
 export type IntegrationSettings = { github: GithubSettings, azure_devops: AzureSettings, };
 
 /**
+ * Uma entrada do diário.
+ */
+export type JournalEntry = { id: string, level: JournalLevel, target: JournalTarget, 
+/**
+ * Caminho do projeto cadastrado da origem, quando há.
+ */
+project: string | null, 
+/**
+ * O texto (a fala, o panorama em Markdown, ou o resumo em texto corrido para a busca).
+ */
+text: string, 
+/**
+ * O resumo estruturado ([`Summary`]) ou os dados do panorama ([`OverviewData`]).
+ */
+data: unknown, 
+/**
+ * Até onde a evidência foi lida (o maior `at`): **Atualizar** lê só o que veio depois.
+ */
+until: number | null, 
+/**
+ * Versão do resumo ou panorama da mesma origem (1, 2...); 0 nas falas e trechos.
+ */
+version: number, model: string | null, 
+/**
+ * Quem gerou: o host da API ou `cli:<agent>`.
+ */
+provider: string | null, 
+/**
+ * O conteúdo saiu da máquina (API fora do loopback).
+ */
+external: boolean, cost_usd: number | null, 
+/**
+ * Tokens de entrada e saída somados, quando a API informa (ou a estimativa).
+ */
+tokens: number | null, created_at: string, };
+
+/**
+ * Nível de uma entrada do diário.
+ */
+export type JournalLevel = "speech" | "chunk" | "summary" | "overview";
+
+/**
+ * De que trata uma entrada.
+ */
+export type JournalTarget = { "kind": "task", task_id: string, } | { "kind": "session", agent: AgentKind, session_id: string, } | { "kind": "project", project_id: string, from: string, to: string, };
+
+/**
  * Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).
  */
 export type LabelCount = { label: string, count: number, };
@@ -723,6 +770,24 @@ size_bytes: number | null,
 size_partial: boolean, };
 
 /**
+ * O que o panorama guarda em `data`: o formato e as origens que entraram.
+ */
+export type OverviewData = { format: OverviewFormat, 
+/**
+ * As origens com resumo usadas.
+ */
+summarized: Array<JournalTarget>, 
+/**
+ * As origens sem resumo que entraram pela evidência encurtada.
+ */
+from_evidence: Array<JournalTarget>, };
+
+/**
+ * Formato do panorama de um projeto.
+ */
+export type OverviewFormat = "standup" | "changelog" | "report";
+
+/**
  * Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
  * pelo app, pela CLI ou por outro agent.
  */
@@ -820,7 +885,12 @@ connections?: Array<string>,
 /**
  * Skills que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele.
  */
-skills?: Array<string>, };
+skills?: Array<string>, 
+/**
+ * Recusa provedor externo no diário (decisão 0014): só modelo local ou CLI resumem as tarefas e
+ * sessões do projeto e geram o panorama dele.
+ */
+local_summaries?: boolean, };
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -1168,6 +1238,16 @@ export type StatuslineState = "none" | "other" | "installed";
  * Aviso de uma sugestão; o app traduz pelo `kind`.
  */
 export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
+
+/**
+ * O resumo de uma tarefa ou sessão (o `data` da entrada do diário).
+ */
+export type Summary = { requested: Array<SummaryItem>, done: Array<SummaryItem>, decisions: Array<SummaryItem>, pending: Array<SummaryItem>, files: Array<SummaryItem>, tests: Array<SummaryItem>, risks: Array<SummaryItem>, };
+
+/**
+ * Um item do resumo, com as posições da evidência de onde saiu.
+ */
+export type SummaryItem = { text: string, sources: Array<number>, };
 
 export type Task = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, exit_code: number | null, 
 /**

@@ -212,6 +212,34 @@ pub fn fts_query(text: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" "))
 }
 
+/// Diário (decisão 0014): falas, trechos, resumos e panoramas, com o texto no índice `journal_search`.
+fn init_journal(conn: &Connection) -> anyhow::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS journal (
+             id         TEXT PRIMARY KEY,
+             level      TEXT NOT NULL,
+             target     TEXT NOT NULL,
+             project    TEXT,
+             created_at TEXT NOT NULL,
+             data       TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS journal_target ON journal(target, level, created_at);
+         CREATE INDEX IF NOT EXISTS journal_project ON journal(project, level, created_at);
+         CREATE INDEX IF NOT EXISTS journal_level ON journal(level, created_at);
+         CREATE VIRTUAL TABLE IF NOT EXISTS journal_search USING fts5(
+             id UNINDEXED, text,
+             tokenize = 'unicode61 remove_diacritics 2'
+         );
+         CREATE TRIGGER IF NOT EXISTS journal_search_insert AFTER INSERT ON journal BEGIN
+             INSERT INTO journal_search (id, text) VALUES (NEW.id, json_extract(NEW.data, '$.text'));
+         END;
+         CREATE TRIGGER IF NOT EXISTS journal_search_delete AFTER DELETE ON journal BEGIN
+             DELETE FROM journal_search WHERE id = OLD.id;
+         END;",
+    )?;
+    Ok(())
+}
+
 /// Marcadores do trecho encontrado em [`SearchHit::snippet`]: o app destaca o que fica entre eles.
 pub const MARK_START: char = '\u{2}';
 pub const MARK_END: char = '\u{3}';
@@ -665,6 +693,7 @@ impl Store {
             )?;
         }
         init_search(&conn)?;
+        init_journal(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
@@ -1403,6 +1432,94 @@ impl Store {
 
     pub fn delete_connection(&self, name: &str) -> anyhow::Result<bool> {
         Ok(self.conn().execute("DELETE FROM connections WHERE name = ?1", [name])? > 0)
+    }
+
+    // ---- Diário (decisão 0014) ----
+
+    pub fn insert_journal(&self, entry: &crate::journal::JournalEntry) -> anyhow::Result<()> {
+        self.conn().execute(
+            "INSERT INTO journal (id, level, target, project, created_at, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                entry.id.to_string(),
+                entry.level.as_str(),
+                entry.target.key(),
+                entry.project,
+                entry.created_at.to_rfc3339(),
+                serde_json::to_string(entry)?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Entradas do diário, das mais novas para as mais antigas.
+    pub fn journal(&self, filter: &crate::journal::JournalFilter) -> anyhow::Result<Vec<crate::journal::JournalEntry>> {
+        let mut sql = String::from("SELECT j.data FROM journal j WHERE 1 = 1");
+        let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+        let mut arg = |sql: &mut String, clause: &str, value: Box<dyn rusqlite::ToSql>| {
+            args.push(value);
+            sql.push_str(&clause.replace('?', &format!("?{}", args.len())));
+        };
+        if let Some(level) = filter.level {
+            arg(&mut sql, " AND j.level = ?", Box::new(level.as_str()));
+        }
+        if let Some(target) = &filter.target {
+            arg(&mut sql, " AND j.target = ?", Box::new(target.clone()));
+        }
+        if let Some(project) = &filter.project {
+            arg(&mut sql, " AND j.project = ?", Box::new(project.clone()));
+        }
+        if let Some(since) = filter.since {
+            arg(&mut sql, " AND j.created_at >= ?", Box::new(since.to_rfc3339()));
+        }
+        if let Some(until) = filter.until {
+            arg(&mut sql, " AND j.created_at < ?", Box::new(until.to_rfc3339()));
+        }
+        if let Some(query) = filter.query.as_deref().and_then(fts_query) {
+            arg(&mut sql, " AND j.id IN (SELECT id FROM journal_search WHERE journal_search MATCH ?)", Box::new(query));
+        }
+        let limit = filter.limit.clamp(1, 1000);
+        sql.push_str(&format!(" ORDER BY j.created_at DESC, j.rowid DESC LIMIT {limit}"));
+        let conn = self.read();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter().map(|a| a.as_ref())), |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            match serde_json::from_str(&row?) {
+                Ok(entry) => out.push(entry),
+                Err(e) => tracing::warn!("entrada do diário ilegível: {e}"),
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn journal_entry(&self, id: Uuid) -> anyhow::Result<Option<crate::journal::JournalEntry>> {
+        let data: Option<String> = self
+            .read()
+            .query_row("SELECT data FROM journal WHERE id = ?1", [id.to_string()], |r| r.get(0))
+            .optional()?;
+        Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
+    }
+
+    pub fn delete_journal(&self, id: Uuid) -> anyhow::Result<bool> {
+        Ok(self.conn().execute("DELETE FROM journal WHERE id = ?1", [id.to_string()])? > 0)
+    }
+
+    /// Apaga as falas mais antigas que `before`. Resumos e panoramas ficam até o usuário apagar.
+    pub fn prune_journal_speeches(&self, before: DateTime<Utc>) -> anyhow::Result<usize> {
+        Ok(self.conn().execute(
+            "DELETE FROM journal WHERE level = 'speech' AND created_at < ?1",
+            [before.to_rfc3339()],
+        )?)
+    }
+
+    /// A maior versão de um nível numa origem (0 se não há nenhuma).
+    pub fn journal_version(&self, target: &str, level: crate::journal::JournalLevel) -> anyhow::Result<u32> {
+        let version: Option<i64> = self.read().query_row(
+            "SELECT MAX(json_extract(data, '$.version')) FROM journal WHERE target = ?1 AND level = ?2",
+            params![target, level.as_str()],
+            |r| r.get(0),
+        )?;
+        Ok(version.unwrap_or(0) as u32)
     }
 
     /// Guarda uma chamada de ferramenta e, de vez em quando, apaga as mais antigas que `keep_days`.

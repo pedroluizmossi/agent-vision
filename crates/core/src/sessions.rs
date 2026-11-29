@@ -50,6 +50,34 @@ pub struct Session {
     parent: Option<String>,
 }
 
+impl Session {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn agent(&self) -> Agent {
+        self.agent
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    pub fn cwd(&self) -> Option<&str> {
+        self.cwd.as_deref()
+    }
+
+    /// Última mudança no arquivo da sessão.
+    pub fn updated_at(&self) -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp_millis(self.updated_at_ms as i64).unwrap_or_default()
+    }
+
+    /// A sessão é de uma tarefa do av (a evidência dela já está na tarefa).
+    pub fn task_id(&self) -> Option<&str> {
+        self.task_id.as_deref()
+    }
+}
+
 #[derive(Default, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct SessionList {
@@ -60,6 +88,12 @@ pub struct SessionList {
     children: Vec<Session>,
 }
 
+impl SessionList {
+    pub fn sessions(&self) -> &[Session] {
+        &self.sessions
+    }
+}
+
 type SessionPaths = HashMap<(Agent, String), PathBuf>;
 
 #[derive(Serialize, ts_rs::TS)]
@@ -68,6 +102,17 @@ pub struct ConversationEvent {
     ts: Option<String>,
     #[serde(flatten)]
     kind: ConversationKind,
+}
+
+impl ConversationEvent {
+    pub fn kind(&self) -> &ConversationKind {
+        &self.kind
+    }
+
+    /// Horário do evento, quando a CLI grava.
+    pub fn at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.ts.as_deref()?.parse().ok()
+    }
 }
 
 #[derive(Clone, Serialize, ts_rs::TS)]

@@ -111,6 +111,7 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "session_scan_secs": s.system.session_scan_secs,
         "session_watch_secs": s.system.session_watch_secs,
         "live_narration": s.narrator.system_settings(&s.manager).await,
+        "journal": s.summarizer.system_settings(&s.manager).await,
         "service_stop_secs": s.system.service_stop_secs,
         "service_health_secs": s.system.service_health_secs,
         // Conexões (decisão 0013): validade da credencial por comando e ociosidade dos servidores stdio.

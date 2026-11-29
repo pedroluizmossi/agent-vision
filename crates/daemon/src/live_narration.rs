@@ -17,6 +17,8 @@
 //!   idioma mudam; `context_minutes = 0` faz de cada lote um chat novo. Os ids dos eventos não se repetem
 //!   na conversa, e o esquema da resposta só aceita ids do lote atual. A conversa vive só na memória da
 //!   janela e nunca é gravada.
+//! - **Falas no diário** (decisão 0014): cada fala que chega ao mural é gravada como entrada `speech` do
+//!   diário, com o modelo e o host que a geraram; a conversa em si continua só na memória.
 //! - Cada conversa manda um `x-opencode-session` próprio para a API externa (o OpenCode Go exige um ID
 //!   estável por conversa).
 
@@ -27,6 +29,7 @@ use std::time::Duration;
 
 use av_core::{BusMessage, EventKind, Manager, ManagerError, TaskEvent, TaskStatus};
 use av_core::connections::{CredentialSource, validate_credential_source};
+use av_core::journal::{JournalEntry, JournalLevel, JournalTarget};
 use av_core::model::SessionRef;
 use av_core::sessions::{ConversationKind, LocalSessionEvent};
 use chrono::{DateTime, Utc};
@@ -86,7 +89,7 @@ pub(crate) struct NarrationSettings {
 /// De onde vem a chave. O JSON de `env` e `command` é o mesmo de [`CredentialSource`].
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "from", rename_all = "snake_case")]
-enum NarrationCredential {
+pub(crate) enum NarrationCredential {
     /// A chave salva pelo app ([`KeyStore`]).
     Stored,
     Env { var: String },
@@ -94,7 +97,7 @@ enum NarrationCredential {
 }
 
 impl NarrationCredential {
-    fn source(&self) -> Option<CredentialSource> {
+    pub(crate) fn source(&self) -> Option<CredentialSource> {
         match self {
             Self::Stored => None,
             Self::Env { var } => Some(CredentialSource::Env { var: var.clone() }),
@@ -102,7 +105,7 @@ impl NarrationCredential {
         }
     }
 
-    fn validate(self) -> Result<Self, String> {
+    pub(crate) fn validate(self) -> Result<Self, String> {
         Ok(match self.source().map(|source| validate_credential_source(&source)).transpose()? {
             None => Self::Stored,
             Some(CredentialSource::Env { var }) => Self::Env { var },
@@ -113,29 +116,30 @@ impl NarrationCredential {
 
 /// A chave colada no app, com o host a que pertence.
 #[derive(Clone, Deserialize, Serialize)]
-struct StoredKey {
-    host: String,
-    key: String,
+pub(crate) struct StoredKey {
+    pub(crate) host: String,
+    pub(crate) key: String,
 }
 
 /// Onde a chave colada no app fica: arquivo 0600 numa pasta 0700, ao lado do banco. Banco em memória (testes)
 /// guarda só em memória.
-struct KeyStore {
+pub(crate) struct KeyStore {
     path: Option<PathBuf>,
     /// O que está no arquivo, lido na primeira vez.
     cache: Mutex<Option<Option<StoredKey>>>,
 }
 
 const KEY_FILE: &str = "live-narration.key";
-const MAX_KEY_CHARS: usize = 4096;
+pub(crate) const MAX_KEY_CHARS: usize = 4096;
 
 impl KeyStore {
-    fn new(db: &Path) -> Self {
-        let path = crate::token::path_for(db).map(|token| token.with_file_name("secrets").join(KEY_FILE));
+    /// `file`: o nome do arquivo em `secrets/` (um por uso: narrador, resumo).
+    pub(crate) fn new(db: &Path, file: &str) -> Self {
+        let path = crate::token::path_for(db).map(|token| token.with_file_name("secrets").join(file));
         Self { path, cache: Mutex::new(None) }
     }
 
-    fn load(&self) -> anyhow::Result<Option<StoredKey>> {
+    pub(crate) fn load(&self) -> anyhow::Result<Option<StoredKey>> {
         if let Some(cached) = self.cache.lock().unwrap().clone() {
             return Ok(cached);
         }
@@ -143,14 +147,14 @@ impl KeyStore {
             Some(path) => crate::token::read_file(path)?
                 .map(|text| serde_json::from_str::<StoredKey>(&text))
                 .transpose()
-                .map_err(|_| anyhow::anyhow!("o arquivo da chave do narrador está corrompido; salve a chave de novo"))?,
+                .map_err(|_| anyhow::anyhow!("o arquivo da chave salva está corrompido; salve a chave de novo"))?,
             None => None,
         };
         *self.cache.lock().unwrap() = Some(stored.clone());
         Ok(stored)
     }
 
-    fn save(&self, stored: StoredKey) -> anyhow::Result<()> {
+    pub(crate) fn save(&self, stored: StoredKey) -> anyhow::Result<()> {
         if let Some(path) = &self.path {
             let dir = path.parent().expect("pasta dos segredos");
             std::fs::create_dir_all(dir)?;
@@ -169,7 +173,7 @@ impl KeyStore {
         Ok(())
     }
 
-    fn delete(&self) -> anyhow::Result<()> {
+    pub(crate) fn delete(&self) -> anyhow::Result<()> {
         if let Some(path) = &self.path {
             match std::fs::remove_file(path) {
                 Ok(()) => {}
@@ -184,8 +188,8 @@ impl KeyStore {
 
 /// O que o app vê da chave salva: só o host.
 #[derive(Serialize)]
-struct KeyInfo {
-    host: String,
+pub(crate) struct KeyInfo {
+    pub(crate) host: String,
 }
 
 impl NarrationSettings {
@@ -306,7 +310,7 @@ impl Narrator {
             local: builder().no_proxy().build().expect("cliente HTTP local do narrador"),
             remote: builder().https_only(true).build().expect("cliente HTTP externo do narrador"),
             credentials: Credentials::new(credential_ttl),
-            keys: KeyStore::new(db),
+            keys: KeyStore::new(db, KEY_FILE),
             slot: Semaphore::new(1),
         }
     }
@@ -445,12 +449,12 @@ impl Narrator {
     }
 }
 
-const MAX_MODELS_BYTES: usize = 4 << 20;
+pub(crate) const MAX_MODELS_BYTES: usize = 4 << 20;
 const MAX_MODELS: usize = 1000;
 
 /// Um modelo da lista da API.
 #[derive(Debug, PartialEq, Serialize)]
-struct ModelOption {
+pub(crate) struct ModelOption {
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
@@ -461,7 +465,7 @@ struct ModelOption {
 
 /// Lê `{data: [{id, name?, type?, capabilities?}]}` (formato da OpenAI). Fica só o que é de chat, quando a
 /// API diz o tipo. A lista é conteúdo de fora: textos curtos, sem caracteres de controle.
-fn parse_models(body: &[u8]) -> anyhow::Result<Vec<ModelOption>> {
+pub(crate) fn parse_models(body: &[u8]) -> anyhow::Result<Vec<ModelOption>> {
     let value: serde_json::Value = serde_json::from_slice(body).map_err(|_| anyhow::anyhow!("a lista de modelos não é JSON"))?;
     let data = value["data"].as_array().ok_or_else(|| anyhow::anyhow!("a lista de modelos não tem o campo data"))?;
     let clean = |text: &str| -> Option<String> {
@@ -482,13 +486,13 @@ fn parse_models(body: &[u8]) -> anyhow::Result<Vec<ModelOption>> {
     Ok(models)
 }
 
-fn is_loopback(url: &Url) -> bool {
+pub(crate) fn is_loopback(url: &Url) -> bool {
     url.host_str().is_some_and(|host| host == "localhost"
         || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()))
 }
 
 /// O endereço da API: `http://` só em loopback; fora dele, só `https://`.
-fn endpoint(raw: &str) -> Option<Url> {
+pub(crate) fn endpoint(raw: &str) -> Option<Url> {
     if raw.len() > 2048 {
         return None;
     }
@@ -982,7 +986,9 @@ async fn stream(
                     let conversation = conversation.clone();
                     requests.spawn(async move {
                         let settings = narrator.configuration(&manager).await?;
-                        narrator.narrate(settings, batch, language, &mut *conversation.lock().await).await
+                        let source = SpeechSource::of(&settings);
+                        let notice = narrator.narrate(settings, batch, language, &mut *conversation.lock().await).await?;
+                        Ok::<_, anyhow::Error>(notice.map(|notice| (notice, source)))
                     });
                 }
             }
@@ -992,7 +998,11 @@ async fn stream(
                     tracing::debug!(%error, "falha na narração local");
                 }
                 let notice = match result {
-                    Ok(Some(notice)) => { unavailable = false; Some(notice) }
+                    Ok(Some((notice, source))) => {
+                        unavailable = false;
+                        record_speech(&manager, &notice, source);
+                        Some(notice)
+                    }
                     Ok(None) if unavailable => { unavailable = false; Some(Notice::Ready) }
                     Ok(None) => None,
                     _ if unavailable => None,
@@ -1008,12 +1018,78 @@ async fn stream(
     }
 }
 
+/// Modelo e provedor de uma fala, para a entrada do diário.
+struct SpeechSource {
+    model: String,
+    host: Option<String>,
+    external: bool,
+}
+
+impl SpeechSource {
+    fn of(settings: &NarrationSettings) -> Self {
+        let url = endpoint(&settings.base_url);
+        Self {
+            model: settings.model.clone(),
+            host: url.as_ref().and_then(|url| url.host_str().map(str::to_owned)),
+            external: url.as_ref().is_some_and(|url| !is_loopback(url)),
+        }
+    }
+}
+
+/// Grava a fala no diário (decisão 0014), sem segurar o laço: a retenção fica com
+/// `AV_JOURNAL_SPEECH_DAYS`.
+fn record_speech(manager: &Manager, notice: &Notice, source: SpeechSource) {
+    let Notice::Narration { origin, text } = notice else { return };
+    let (target, until) = match origin {
+        Origin::Task { task_id, seq } => (JournalTarget::Task { task_id: *task_id }, Some(*seq)),
+        Origin::Session { session } => (JournalTarget::Session { agent: session.agent, session_id: session.id.clone() }, None),
+    };
+    let mut entry = JournalEntry::new(JournalLevel::Speech, target, text.clone());
+    entry.until = until;
+    entry.model = Some(source.model);
+    entry.provider = source.host;
+    entry.external = source.external;
+    let manager = manager.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Err(error) = manager.add_journal(entry) {
+            tracing::warn!(%error, "não deu para gravar a fala no diário");
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn event(kind: EventKind, seq: u64) -> TaskEvent {
         TaskEvent { task_id: Uuid::nil(), seq, ts: chrono::Utc::now(), kind }
+    }
+
+    #[tokio::test]
+    async fn fala_vai_para_o_diario_com_modelo_e_provedor() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let task_id = Uuid::new_v4();
+        let notice = Notice::Narration { origin: Origin::Task { task_id, seq: 7 }, text: "O agente informou: pronto".into() };
+        let mut settings = NarrationSettings::from_env();
+        settings.base_url = "https://opencode.ai/inference/go/openai/v1".into();
+        settings.model = "beam-free".into();
+        record_speech(&manager, &notice, SpeechSource::of(&settings));
+        let filter = av_core::journal::JournalFilter { level: Some(JournalLevel::Speech), limit: 10, ..Default::default() };
+        let entries = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let entries = manager.journal(&filter).unwrap();
+                if !entries.is_empty() {
+                    return entries;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("a fala não foi gravada");
+        let entry = &entries[0];
+        assert_eq!(entry.target, JournalTarget::Task { task_id });
+        assert_eq!(entry.until, Some(7));
+        assert_eq!((entry.model.as_deref(), entry.provider.as_deref(), entry.external), (Some("beam-free"), Some("opencode.ai"), true));
+        // Ready e Unavailable não são falas.
+        record_speech(&manager, &Notice::Ready, SpeechSource::of(&settings));
     }
 
     #[test]

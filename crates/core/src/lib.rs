@@ -15,6 +15,7 @@ pub mod export;
 pub mod formats;
 pub mod git;
 pub mod integrations;
+pub mod journal;
 pub mod manager;
 pub mod model;
 pub mod orchestration;

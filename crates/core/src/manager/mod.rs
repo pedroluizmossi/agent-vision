@@ -69,6 +69,7 @@ mod chat;
 mod api_tokens;
 mod connections;
 mod delegation;
+mod journal;
 mod limits;
 mod presets;
 mod projects;

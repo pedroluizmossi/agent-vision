@@ -338,6 +338,7 @@ impl Manager {
             paused: false,
             connections: Vec::new(),
             skills: Vec::new(),
+            local_summaries: false,
         };
         if !self.inner.store.insert_project(&project)? {
             return Err(ManagerError::Conflict(format!(

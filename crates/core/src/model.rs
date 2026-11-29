@@ -1041,6 +1041,9 @@ pub enum BusMessage {
     /// Os plugins mudaram: estado de execução (subiu, caiu, parou) ou ligar e desligar. O cliente relê
     /// a lista (`GET /api/plugins`). O daemon avisa por [`crate::Manager::notify_plugins_changed`].
     PluginsChanged,
+    /// O diário de uma origem ganhou ou perdeu uma entrada (decisão 0014). `target` é a chave da origem
+    /// ([`crate::journal::JournalTarget::key`]); o cliente relê o diário dela.
+    JournalChanged { target: String, level: crate::journal::JournalLevel },
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.
@@ -1078,6 +1081,10 @@ pub struct Project {
     /// Skills que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// Recusa provedor externo no diário (decisão 0014): só modelo local ou CLI resumem as tarefas e
+    /// sessões do projeto e geram o panorama dele.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_summaries: bool,
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
