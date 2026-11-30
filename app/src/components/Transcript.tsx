@@ -532,7 +532,8 @@ const AssistantMessage = memo(function AssistantMessage({
         <p
           className={cx(
             "flex items-center gap-2 text-sm",
-            turn.outcome.isError ? "text-failed" : "text-completed",
+            // No cartão de turno, o verde fica para o resultado da tarefa.
+            turn.outcome.isError ? "text-failed" : turnCard ? "text-muted-fg" : "text-completed",
           )}
         >
           {turn.outcome.isError ? (

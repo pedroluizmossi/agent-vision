@@ -681,3 +681,20 @@ async fn cli_muda_confirma_no_fim_e_nao_abre_turno_atras_de_turno() {
     assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 2);
     assert_eq!(s.states(parent.id), [(a, Delivered)]);
 }
+
+#[tokio::test]
+async fn turno_de_entrega_nao_refaz_a_espera_pela_tarefa_anterior() {
+    let s = Scene::new();
+    s.go("antes");
+    let before = s.mgr.submit(s.spec("antes")).unwrap();
+    s.until(before.id, |t| t.status == TaskStatus::Completed).await;
+    let parent = s.submit_spec(TaskSpec { after: Some(before.id), ..s.spec("pai") }).await;
+    let a = s.delegate(parent.id, "a");
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    // Apagada: numa mensagem do usuário, a espera refeita cancelaria o turno.
+    s.mgr.delete_task(before.id).unwrap();
+    s.go("a");
+    s.at(parent.id, 2, TaskStatus::Completed).await;
+    assert_eq!(s.states(parent.id), [(a, Delivered)]);
+}

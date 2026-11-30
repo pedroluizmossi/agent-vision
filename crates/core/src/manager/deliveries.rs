@@ -423,6 +423,53 @@ mod tests {
         assert_eq!(ended, 1);
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn entregar_delegar_e_mandar_esperam_a_trava_do_pai() {
+        let mgr = manager();
+        // O pai não é a raiz: a trava dele não é a da árvore.
+        let (root, parent) = family(&mgr);
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        mgr.inner.running.lock().unwrap().insert(parent.id, tx);
+        let mut child = task(TaskStatus::Review, Some(parent.id));
+        child.root_id = Some(root.id);
+        mgr.inner.store.start_turn(&mut child, &TurnStart { invoked_by: Some(parent.id), ..Default::default() }).unwrap();
+
+        let request = || crate::Delegation {
+            preset: None, agent: Some(AgentKind::Codex), prompt: "p".into(), role: None, model: None, effort: None,
+            autonomy: None, isolated: Some(false), work_item: None, review: None,
+        };
+        type Call = Box<dyn Fn(&Manager) + Send + Sync>;
+        let calls: [(&str, Call); 2] = [
+            ("delegate", Box::new(move |m: &Manager| drop(m.delegate(parent.id, request())))),
+            ("send", Box::new(move |m: &Manager| drop(m.send_invoked(parent.id, child.id, "ajuste".into())))),
+        ];
+        for (name, call) in calls {
+            let before = mgr.deliveries(parent.id).unwrap().len();
+            let claim = mgr.inner.claims.lock(parent.id);
+            let other = mgr.clone();
+            let running = tokio::task::spawn_blocking(move || call(&other));
+            std::thread::sleep(Duration::from_millis(150));
+            assert_eq!(mgr.deliveries(parent.id).unwrap().len(), before, "{name} não esperou");
+            drop(claim);
+            running.await.unwrap();
+            assert_eq!(mgr.deliveries(parent.id).unwrap().len(), before + 1, "{name}");
+        }
+
+        // Entregar: nada abre enquanto outro decide sobre o pai.
+        let mgr = manager();
+        let (parent, mut child) = family(&mgr);
+        child.status = TaskStatus::Completed;
+        mgr.inner.store.save_task_state(&mut child).unwrap();
+        let claim = mgr.inner.claims.lock(parent.id);
+        let other = mgr.clone();
+        let running = tokio::task::spawn_blocking(move || other.deliver(parent.id));
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(mgr.get_task(parent.id).unwrap().turns, 1);
+        drop(claim);
+        running.await.unwrap();
+        assert_eq!(mgr.get_task(parent.id).unwrap().turns, 2);
+    }
+
     fn with_worktree(mgr: &Manager) -> Task {
         let mut task = task(TaskStatus::Review, None);
         task.worktree = serde_json::from_value(serde_json::json!({

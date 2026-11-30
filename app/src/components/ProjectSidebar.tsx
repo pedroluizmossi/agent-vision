@@ -225,11 +225,11 @@ export function ProjectSidebar({
           onValueChange={(value) =>
             value && navigate({ to: ".", search: (s) => ({ ...s, filter: value as Filter }) })
           }
-          className="w-full"
+          className="h-auto w-full flex-wrap"
         >
           <SegmentedControlIndicator />
           {FILTERS.map((f) => (
-            <SegmentedControlItem key={f} value={f} className="flex-1 gap-1.5">
+            <SegmentedControlItem key={f} value={f} className="flex-auto gap-1 px-1 text-xs">
               {t(`sidebar.taskFilter.${f}`)}
               <span aria-hidden className="text-muted-fg tabular-nums">
                 {/* As contagens do daemon não conhecem fixadas e etiquetas: com eles, conta o que já veio. */}
