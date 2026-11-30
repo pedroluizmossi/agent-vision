@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Task } from "@/api";
 import { aggregateStatus, branchIds, buildTaskTree, countStatuses, nestSubtasks, summarizeTree } from "./task-tree";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
   id: "raiz",
@@ -68,7 +68,7 @@ describe("buildTaskTree", () => {
 describe("countStatuses e branchIds", () => {
   test("conta os estados do ramo e lista os nós com filhos", () => {
     const tree = buildTaskTree([root, a, b, a1], root);
-    expect(countStatuses(tree)).toEqual({ queued: 0, running: 1, completed: 2, failed: 1, cancelled: 0 });
+    expect(countStatuses(tree)).toEqual({ ...taskCountsDefaults, running: 1, completed: 2, failed: 1 });
     expect(branchIds(tree)).toEqual(["raiz", "a"]);
   });
 });
@@ -79,7 +79,7 @@ describe("summarizeTree", () => {
     expect(summary?.cost).toBeCloseTo(0.6);
     expect(summary?.total).toBe(3);
     expect(summary?.done).toBe(2);
-    expect(summary?.counts).toEqual({ queued: 0, running: 0, completed: 2, failed: 1, cancelled: 0 });
+    expect(summary?.counts).toEqual({ ...taskCountsDefaults, completed: 2, failed: 1 });
   });
 
   test("sem subtarefas, ou para uma subtarefa, não há resumo", () => {
@@ -100,6 +100,9 @@ describe("aggregateStatus", () => {
     expect(aggregateStatus([a, b, make("q", { status: "queued" })])).toBe("running");
     expect(aggregateStatus([a, b])).toBe("failed");
     expect(aggregateStatus([a, a1])).toBe("completed");
+    expect(aggregateStatus([a, make("v", { status: "review" })])).toBe("review");
+    expect(aggregateStatus([b, make("w", { status: "waiting" })])).toBe("waiting");
+    expect(aggregateStatus([make("w", { status: "waiting" }), make("k", { status: "blocked" })])).toBe("blocked");
     expect(aggregateStatus([a, make("c", { status: "cancelled" })])).toBe("cancelled");
   });
 });

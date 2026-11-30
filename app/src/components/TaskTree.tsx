@@ -11,10 +11,13 @@ import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { branchIds, buildTaskTree, countStatuses, type TaskTreeNode } from "@/lib/task-tree";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 
-const SUMMARY_ORDER: TaskStatus[] = ["running", "queued", "completed", "failed", "cancelled"];
+const SUMMARY_ORDER: TaskStatus[] = ["running", "queued", "waiting", "blocked", "review", "completed", "failed", "cancelled"];
 const SUMMARY_TEXT: Record<TaskStatus, string> = {
   queued: "text-queued",
   running: "text-running",
+  waiting: "text-waiting",
+  blocked: "text-blocked",
+  review: "text-review",
   completed: "text-completed",
   failed: "text-failed",
   cancelled: "text-cancelled",

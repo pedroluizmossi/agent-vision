@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
   id: "11111111-2222-3333-4444-555555555555",
@@ -74,7 +74,7 @@ beforeEach(() => {
   localStorage.removeItem("av.workspace");
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "events").mockResolvedValue(events);

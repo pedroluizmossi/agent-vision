@@ -52,6 +52,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`) são gravados só por `Store::update_task`;
     quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
     `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
+  - `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (CLI fechada) e `is_settled`
+    (trabalho acabou), e use `succeeded` em vez de comparar com `Completed`.
   - O `Runner` é uma task assíncrona: banco ali só por `store::off_runtime`.
   - Quem confere o estado de uma tarefa e depois age (`send_message`, `delegate`) segura `Inner.claims`
     entre as duas coisas.

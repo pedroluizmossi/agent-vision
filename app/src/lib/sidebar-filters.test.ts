@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 import type { Task, TaskStatus } from "@/api";
-import { applyFilter, isFiltered } from "@/components/ProjectSidebar";
+import { applyFilter, filterCount, isFiltered } from "@/components/ProjectSidebar";
 import { taskLink } from "@/components/TaskExport";
 import { documentTitle, unseenFailures } from "@/hooks/use-document-title";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 function task(id: string, status: TaskStatus, extra: Partial<Task> = {}): Task {
   return { ...taskDefaults,
@@ -40,6 +40,14 @@ test("filtro de estado sozinho continua como antes", () => {
   expect(ids(applyFilter(tasks, "all"))).toEqual(["a", "b", "c", "d"]);
   expect(ids(applyFilter(tasks, "active"))).toEqual(["a"]);
   expect(ids(applyFilter(tasks, "failed"))).toEqual(["b", "d"]);
+});
+
+test("Ativas inclui aguardando subtarefas e entrega retida, nas tarefas e na contagem", () => {
+  const list = [task("w", "waiting"), task("k", "blocked"), task("v", "review"), task("q", "queued")];
+  expect(ids(applyFilter(list, "active"))).toEqual(["w", "k", "q"]);
+  const counts = { ...taskCountsDefaults, queued: 1, waiting: 2, blocked: 3, review: 4, completed: 5 };
+  expect(filterCount(counts, "active")).toBe(6);
+  expect(filterCount(counts, "all")).toBe(15);
 });
 
 test("só fixadas e etiqueta combinam com o estado e entre si", () => {

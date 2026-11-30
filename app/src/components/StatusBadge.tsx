@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AGENT_LABEL, type AgentKind, type TaskStatus } from "@/api";
+import { AGENT_LABEL, isSettled, type AgentKind, type TaskStatus } from "@/api";
 import { AGENT_BRAND, type Brand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 
 const TEXT: Record<TaskStatus, string> = {
   queued: "text-queued",
   running: "text-running",
+  waiting: "text-waiting",
+  blocked: "text-blocked",
+  review: "text-review",
   completed: "text-completed",
   failed: "text-failed",
   cancelled: "text-cancelled",
@@ -15,6 +18,9 @@ const TEXT: Record<TaskStatus, string> = {
 export const STATUS_BG: Record<TaskStatus, string> = {
   queued: "bg-queued",
   running: "bg-running",
+  waiting: "bg-waiting",
+  blocked: "bg-blocked",
+  review: "bg-review",
   completed: "bg-completed",
   failed: "bg-failed",
   cancelled: "bg-cancelled",
@@ -35,9 +41,6 @@ export function StatusBadge({ status, className }: { status: TaskStatus; classNa
     </span>
   );
 }
-
-/** Fim de tarefa: a bolinha "pula" quando o estado chega a um destes. */
-const SETTLED: ReadonlySet<TaskStatus> = new Set(["completed", "failed", "cancelled"]);
 
 /**
  * Bolinha decorativa na cor do estado: pulsa enquanto roda e dá um pulo curto quando o estado muda para
@@ -60,7 +63,7 @@ export function StatusDot({
   const [pops, setPops] = useState(0);
   if (seen !== status) {
     setSeen(status);
-    if (SETTLED.has(status)) setPops(pops + 1);
+    if (isSettled(status)) setPops(pops + 1);
   }
   return (
     <span

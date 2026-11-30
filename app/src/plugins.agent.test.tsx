@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, api, type PluginInfo, type PluginManifest } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -17,7 +18,7 @@ function renderApp() {
 function setupDaemon() {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });

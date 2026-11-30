@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type IntegrationInfo, type IntegrationSettings, type Project, type Task, type WorkItem } from "@/api";
 import { createAppRouter } from "@/router";
-import { integrationInfoDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
+import { integrationInfoDefaults, taskDefaults, workItemDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "projeto", path: "/home/dev/projeto", created_at: "2026-11-24T00:00:00Z" };
 const claude = { kind: "claude_code" as const, label: "Claude Code", binary: "claude", path: "/bin/claude", available: true };
@@ -66,7 +66,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "agents").mockResolvedValue([claude]);

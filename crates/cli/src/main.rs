@@ -889,7 +889,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             };
             let tasks: Vec<_> = tasks
                 .into_iter()
-                .filter(|t| all || !t.status.is_terminal())
+                .filter(|t| all || !t.status.is_settled())
                 .take(limit)
                 .collect();
             if csv {
@@ -934,7 +934,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let tasks = loop {
                 let left = deadline.map(|d| d.saturating_duration_since(std::time::Instant::now()).as_secs());
                 let tasks = client.wait(&resolved, left.unwrap_or(60).clamp(1, 60)).await?;
-                if tasks.iter().all(|t| t.status.is_terminal()) || left.is_some_and(|l| l <= 1) {
+                if tasks.iter().all(|t| t.status.is_settled()) || left.is_some_and(|l| l <= 1) {
                     break tasks;
                 }
             };
@@ -1493,10 +1493,7 @@ fn project_in<'a>(projects: &'a [Project], dir: &str) -> anyhow::Result<&'a Proj
 }
 
 fn exit_for(status: TaskStatus) -> ExitCode {
-    match status {
-        TaskStatus::Completed => ExitCode::SUCCESS,
-        _ => ExitCode::FAILURE,
-    }
+    if status.succeeded() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 fn csv_separator(value: &str) -> Result<char, String> {

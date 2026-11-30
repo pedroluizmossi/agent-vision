@@ -5,6 +5,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskCountsDefaults } from "@/test/fixtures";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -23,7 +24,7 @@ test("no horário escolhido o app avisa uma vez com o resumo do dia", async () =
     session_id: null, cost_usd: 0.5, summary: null, retry_of: null,
   } as unknown as Task;
   vi.spyOn(api, "tasks").mockResolvedValue([today]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });

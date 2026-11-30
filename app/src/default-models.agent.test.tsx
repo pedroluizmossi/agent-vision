@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
 import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
+import { taskCountsDefaults } from "@/test/fixtures";
 
 afterEach(() => {
   localStorage.clear();
@@ -19,7 +20,7 @@ test("modelos padrão por agent são validados ao ler", () => {
 
 test("modelo padrão do agent é gravado na hora e preenchido no Delegar", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "templates").mockResolvedValue([]);

@@ -88,7 +88,7 @@ impl Watch {
     async fn load(&mut self, client: &Client) -> anyhow::Result<()> {
         let tasks = client.tasks(if self.all { self.limit } else { 1000 }).await?;
         for task in tasks {
-            if !task.status.is_terminal() && !self.activity.contains_key(&task.id) {
+            if !task.status.is_idle() && !self.activity.contains_key(&task.id) {
                 let events = client.events(task.id, None).await.unwrap_or_default();
                 if let Some(a) = events.iter().rev().find_map(|ev| render::activity(&ev.kind)) {
                     self.activity.insert(task.id, a);
@@ -137,7 +137,7 @@ impl Watch {
                     }
                     _ => {}
                 }
-                if task.status.is_terminal() {
+                if task.status.is_idle() {
                     self.activity.remove(&task.id);
                 }
                 self.tasks.insert(task.id, task);
@@ -165,7 +165,7 @@ impl Watch {
             return;
         }
         let mut done: Vec<(chrono::DateTime<Utc>, Uuid)> =
-            self.tasks.values().filter(|t| t.status.is_terminal()).map(|t| (t.created_at, t.id)).collect();
+            self.tasks.values().filter(|t| t.status.is_settled()).map(|t| (t.created_at, t.id)).collect();
         done.sort();
         let extra = self.tasks.len() - keep;
         for (_, id) in done.into_iter().take(extra) {

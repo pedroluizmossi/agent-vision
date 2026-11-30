@@ -476,9 +476,9 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             let secs = args["timeout_seconds"].as_f64().map_or(default, |s| s.max(0.0) as u64);
             // Quem não quer segurar o turno aqui pede o aviso (`notify`) e encerra o turno.
             let tasks = mgr.wait_tasks(&ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
-            let pending = tasks.iter().filter(|t| !t.status.is_terminal()).count();
+            let pending = tasks.iter().filter(|t| !t.status.is_settled()).count();
             // O que terminou já está sendo lido agora: não precisa acordar o pai por isso depois.
-            let seen: Vec<Uuid> = tasks.iter().filter(|t| t.status.is_terminal()).map(|t| t.id).collect();
+            let seen: Vec<Uuid> = tasks.iter().filter(|t| t.status.is_settled()).map(|t| t.id).collect();
             mgr.notices_seen(&seen)?;
             pretty(&json!({
                 "done": pending == 0,
@@ -488,7 +488,7 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
         }
         "result" => {
             let task = child()?;
-            if task.status.is_terminal() {
+            if task.status.is_settled() {
                 mgr.notices_seen(&[task.id])?;
             }
             let mut out = pretty(&brief(&task, usize::MAX));

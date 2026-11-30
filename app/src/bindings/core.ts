@@ -1702,11 +1702,7 @@ next: number,
  */
 reset: boolean, };
 
-export type TaskCounts = { queued: number, running: number, completed: number, failed: number, cancelled: number, 
-/**
- * Concluídas com a worktree ainda aberta, à espera de merge. Já entram em `completed`.
- */
-review: number, };
+export type TaskCounts = { queued: number, running: number, waiting: number, blocked: number, review: number, completed: number, failed: number, cancelled: number, };
 
 /**
  * Custo e duração típicos. Os valores são `None` quando nenhuma tarefa da conta os informa.
@@ -1903,7 +1899,10 @@ skills?: Array<string> | null,
  */
 account?: string | null, };
 
-export type TaskStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+/**
+ * Estado do trabalho da tarefa, e não só da CLI dela: o turno pode ter acabado e o trabalho não.
+ */
+export type TaskStatus = "queued" | "running" | "waiting" | "blocked" | "review" | "completed" | "failed" | "cancelled";
 
 /**
  * Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo

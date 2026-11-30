@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "@ui-sdk/react/toast";
 import { ApiError, api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555", agent: "codex", prompt: "corrigir o login", cwd: "/projetos/meu app", role: null,
@@ -25,7 +25,7 @@ test("abrir no editor pede ao daemon e mostra o erro quando o editor não existe
   vi.spyOn(api, "task").mockResolvedValue(task);
   vi.spyOn(api, "events").mockResolvedValue([]);
   vi.spyOn(api, "taskTree").mockResolvedValue([task]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   const open = vi.spyOn(api, "openTaskInEditor")

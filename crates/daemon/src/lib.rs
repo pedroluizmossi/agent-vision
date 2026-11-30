@@ -1278,12 +1278,12 @@ JSON
         assert_eq!(counts["review"], 0);
 
         // Filtros do quadro: válidos respondem, inválidos dão 400 e projeto desconhecido 404.
-        let filtered = "/api/tasks?limit=5&project=none&agent=codex&status=completed&review=false&q=x&since=2026-01-01T00:00:00Z";
+        let filtered = "/api/tasks?limit=5&project=none&agent=codex&status=review&q=x&since=2026-01-01T00:00:00Z";
         let (status, list) = call(&app, Method::GET, filtered, None).await;
         assert_eq!(status, StatusCode::OK, "{list}");
         assert_eq!(list, json!([]));
         assert_eq!(call(&app, Method::GET, "/api/tasks/counts?project=none&q=x", None).await.0, StatusCode::OK);
-        for bad in ["agent=gpt", "status=parada", "review=talvez", "since=ontem", "project=abc"] {
+        for bad in ["agent=gpt", "status=parada", "since=ontem", "project=abc"] {
             let (status, body) = call(&app, Method::GET, &format!("/api/tasks?{bad}"), None).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
             assert!(body["error"].is_string());
@@ -2301,7 +2301,7 @@ JSON
         let task = manager.submit(spec).unwrap();
         let mut bus = manager.subscribe();
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !manager.get_task(task.id).unwrap().status.is_terminal() {
+            while !manager.get_task(task.id).unwrap().status.is_settled() {
                 let _ = bus.recv().await;
             }
         })
@@ -2353,7 +2353,7 @@ JSON
                 }).await.expect("a tarefa não chegou ao estado esperado");
             }
         };
-        wait(|t| t.status.is_terminal()).await;
+        wait(|t| t.status.is_settled()).await;
         let before = manager.get_task(task.id).unwrap().turns;
 
         // O cliente só diz a tarefa: agent, pasta e sessão vêm dela.
@@ -2398,7 +2398,7 @@ JSON
         let task = manager.submit(spec).unwrap();
         let mut bus = manager.subscribe();
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !manager.get_task(task.id).unwrap().status.is_terminal() {
+            while !manager.get_task(task.id).unwrap().status.is_settled() {
                 let _ = bus.recv().await;
             }
         })
@@ -2480,7 +2480,7 @@ JSON
         let task = manager.submit(spec).unwrap();
         let mut bus = manager.subscribe();
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !manager.get_task(task.id).unwrap().status.is_terminal() {
+            while !manager.get_task(task.id).unwrap().status.is_settled() {
                 let _ = bus.recv().await;
             }
         })

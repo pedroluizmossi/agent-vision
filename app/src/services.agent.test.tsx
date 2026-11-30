@@ -8,6 +8,7 @@ import { createAppRouter } from "@/router";
 import { serviceInput } from "@/components/ServiceDialog";
 import { serviceControls } from "@/lib/services";
 import { loadUserSettings } from "@/lib/user-settings";
+import { taskCountsDefaults } from "@/test/fixtures";
 
 // O xterm não roda no jsdom: o log vira um marcador com o rótulo e o endereço do WebSocket.
 vi.mock("@/components/TerminalView", () => ({
@@ -51,7 +52,7 @@ beforeEach(() => {
     close() {}
   });
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "agents").mockResolvedValue([]);

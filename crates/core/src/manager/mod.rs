@@ -43,8 +43,13 @@
 //! - **Eventos:** `Runner::emit` junta em `pending` e `flush_events` grava numa transação e só depois
 //!   publica no bus; as linhas já prontas no stdout (até `EVENT_BATCH`) entram na mesma transação, e `save`
 //!   grava os pendentes antes.
+//! - **Estado:** `Task.status` é o estado do trabalho, e não da CLI (ADR 0021). `is_idle` (a CLI está fechada)
+//!   decide o que mexe na conversa; `is_settled` (o trabalho acabou), o que depende do fim: `after`, revisão,
+//!   `wait`, avisos, webhook, mesclar e descartar; `succeeded`, quem terminou bem. Todo fim de turno grava
+//!   `Task::settled_as` (`review` com a worktree própria aberta), e mesclar ou descartar grava a worktree e o
+//!   `completed` juntos (`close_worktree`). Vagas (`max_active`) contam só `queued` e `running`.
 //! - **Fim do turno:** `failure_kind` classifica a falha (`FailureKind::classify`); `timeout_secs` encerra
-//!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`). Concluída com worktree aberta e `review_with`,
+//!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`). Em `review` e com `review_with`,
 //!   `start_review` cria a subtarefa de revisão só leitura com o diff. Falha no primeiro turno com
 //!   `auto_retry` chama `schedule_auto_retry` (espera `retry_delay_secs` × tentativa e reenvia com uma
 //!   tentativa a menos).
@@ -483,7 +488,7 @@ impl Manager {
                 store.append_event(&crate::model::TaskEvent {
                     task_id: task.id, seq, ts: Utc::now(), kind: crate::model::EventKind::Terminal { open: false },
                 })?;
-                task.status = TaskStatus::Completed;
+                task.status = task.settled_as(TaskStatus::Completed);
                 task.finished_at = Some(Utc::now());
                 store.save_task(&task)?;
                 continue;

@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
-import { AGENT_LABEL, isTerminal, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
+import { AGENT_LABEL, isSettled, succeeded, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
 import { activityItems, byStart, liveLines, minutesSince, type LiveLine } from "@/lib/live";
@@ -88,7 +88,7 @@ export function LiveWall() {
   const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id).sort(byStart);
   // As subtarefas aparecem na faixa da tarefa mãe; ligado, ganham também um cartão próprio.
   const [subtaskCards, setSubtaskCards] = usePersistentState("av.live.subtaskCards", false);
-  const running = tasks.filter((task) => !isTerminal(task.status));
+  const running = tasks.filter((task) => !isSettled(task.status));
   const onWall = (id: string | null | undefined) => !!id && running.some((task) => task.id === id);
   // Sem a mãe no mural (já terminou), a subtarefa não tem onde aparecer: vira cartão.
   const active = running.filter((task) => subtaskCards || !onWall(task.parent_id));
@@ -97,7 +97,7 @@ export function LiveWall() {
     tasks.filter(
       (task) =>
         task.parent_id === parent.id &&
-        (!isTerminal(task.status) || (!!task.finished_at && Date.now() - Date.parse(task.finished_at) < SUBTASK_LINGER_MS)),
+        (!isSettled(task.status) || (!!task.finished_at && Date.now() - Date.parse(task.finished_at) < SUBTASK_LINGER_MS)),
     );
   const projects = useProjects().data ?? [];
   const services = (useServices().data ?? [])
@@ -299,7 +299,7 @@ function LiveEmpty({ tasks }: { tasks: Task[] }) {
   const { t } = useTranslation();
   const now = Date.now();
   const recent = tasks
-    .filter((task) => task.status === "completed" || task.status === "failed")
+    .filter((task) => succeeded(task.status) || task.status === "failed")
     .sort((a, b) => (b.finished_at ?? b.created_at).localeCompare(a.finished_at ?? a.created_at))
     .slice(0, RECENT_LIMIT);
   return (
@@ -608,7 +608,7 @@ const helperLink = "flex max-w-[45%] min-w-0 shrink-0 no-underline hover:underli
 /** Uma subtarefa como ajudante da tarefa mãe: na faixa (linha) ou no foco (painel com as linhas dela). */
 function SubtaskHelper({ task, now, panel }: { task: Task; now: number; panel?: boolean }) {
   const { t } = useTranslation();
-  const live = !isTerminal(task.status);
+  const live = !isSettled(task.status);
   const events = useTaskActivity(task.id, true).data ?? [];
   const lines = liveLines(events, panel ? 12 : 1);
   const state: HelperState = live ? "active" : task.status === "failed" ? "failed" : "done";
@@ -734,7 +734,7 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, onFocus }: {
   const lines = liveLines(events, focused ? 80 : Number(liveCardLines));
   const list = useStickToEnd<HTMLOListElement>(`${lines.length}:${focused}`);
   const helpersLabel = t("live.subtaskCount", { count: subtasks.length });
-  const stateOf = (sub: Task): HelperState => (!isTerminal(sub.status) ? "active" : sub.status === "failed" ? "failed" : "done");
+  const stateOf = (sub: Task): HelperState => (!isSettled(sub.status) ? "active" : sub.status === "failed" ? "failed" : "done");
   return (
     <li aria-label={taskTitle(task)} data-flip-id={`task:${task.id}`} className={cx(CARD, cardSize(focused, roomy))}>
       <div className="border-line flex flex-wrap items-center gap-2 border-b px-3 py-2">

@@ -565,29 +565,48 @@ pub struct TaskWorktree {
     pub state: WorktreeState,
 }
 
+/// Estado do trabalho da tarefa, e não só da CLI dela: o turno pode ter acabado e o trabalho não.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum TaskStatus {
     Queued,
     Running,
+    /// O turno acabou bem e há entregas de subtarefas em aberto.
+    Waiting,
+    /// Há entrega de subtarefa retida.
+    Blocked,
+    /// Terminou bem e a worktree própria continua aberta, à espera de mesclar ou descartar.
+    Review,
+    /// Terminou bem e sem worktree própria aberta.
     Completed,
     Failed,
     Cancelled,
 }
 
 impl TaskStatus {
-    pub fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Cancelled
-        )
+    /// A CLI está fechada: dá para mandar mensagem ou abrir o terminal da tarefa.
+    pub fn is_idle(self) -> bool {
+        !matches!(self, TaskStatus::Queued | TaskStatus::Running)
+    }
+
+    /// O trabalho acabou, bem ou mal.
+    pub fn is_settled(self) -> bool {
+        self.succeeded() || matches!(self, TaskStatus::Failed | TaskStatus::Cancelled)
+    }
+
+    /// O trabalho acabou bem, com ou sem worktree para revisar.
+    pub fn succeeded(self) -> bool {
+        matches!(self, TaskStatus::Review | TaskStatus::Completed)
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
             TaskStatus::Queued => "queued",
             TaskStatus::Running => "running",
+            TaskStatus::Waiting => "waiting",
+            TaskStatus::Blocked => "blocked",
+            TaskStatus::Review => "review",
             TaskStatus::Completed => "completed",
             TaskStatus::Failed => "failed",
             TaskStatus::Cancelled => "cancelled",
@@ -602,6 +621,9 @@ impl std::str::FromStr for TaskStatus {
         Ok(match s {
             "queued" => TaskStatus::Queued,
             "running" => TaskStatus::Running,
+            "waiting" => TaskStatus::Waiting,
+            "blocked" => TaskStatus::Blocked,
+            "review" => TaskStatus::Review,
             "completed" => TaskStatus::Completed,
             "failed" => TaskStatus::Failed,
             "cancelled" => TaskStatus::Cancelled,
@@ -720,6 +742,21 @@ impl Task {
     /// assinatura. Assim um teto continua limitando quem usa plano por assinatura.
     pub fn consumed_usd(&self) -> f64 {
         self.cost_usd.unwrap_or(0.0) + self.api_equivalent_usd.unwrap_or(0.0)
+    }
+
+    /// A worktree da própria tarefa ainda está aberta (a de quem só revisa é de outra tarefa).
+    pub fn has_open_worktree(&self) -> bool {
+        self.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active)
+    }
+
+    /// O estado que a tarefa grava ao terminar em `status`: quem terminou bem fica em revisão enquanto
+    /// a worktree própria estiver aberta e conclui quando ela é mesclada ou descartada.
+    pub fn settled_as(&self, status: TaskStatus) -> TaskStatus {
+        match status {
+            s if !s.succeeded() => s,
+            _ if self.has_open_worktree() => TaskStatus::Review,
+            _ => TaskStatus::Completed,
+        }
     }
 
     /// Raiz da árvore de delegação a que a tarefa pertence.
@@ -1145,12 +1182,12 @@ impl ProjectDefaults {
 pub struct TaskCounts {
     pub queued: u64,
     pub running: u64,
+    pub waiting: u64,
+    pub blocked: u64,
+    pub review: u64,
     pub completed: u64,
     pub failed: u64,
     pub cancelled: u64,
-    /// Concluídas com a worktree ainda aberta, à espera de merge. Já entram em `completed`.
-    #[serde(default)]
-    pub review: u64,
 }
 
 /// Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
@@ -1518,12 +1555,10 @@ pub struct TaskFilter {
     pub project: Option<ProjectScope>,
     pub agent: Option<AgentKind>,
     pub status: Option<TaskStatus>,
-    /// `true`: só as que aguardam revisão (concluídas com worktree aberta); `false`: sem elas.
-    pub review: Option<bool>,
     /// Trecho do prompt ou da função, sem diferenciar maiúsculas.
     pub text: Option<String>,
-    /// Esconde as tarefas paradas que terminaram antes disso. As ativas e as que aguardam
-    /// revisão aparecem sempre.
+    /// Esconde as tarefas que terminaram antes disso. As que não assentaram e as em revisão
+    /// aparecem sempre.
     pub since: Option<DateTime<Utc>>,
     /// Só tarefas com esta etiqueta (normalizada como em [`normalize_label`]).
     pub label: Option<String>,
@@ -1662,6 +1697,26 @@ pub struct ClaudeAccount {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn predicados_do_estado() {
+        use TaskStatus::*;
+        // (estado, CLI fechada, trabalho acabou, terminou bem)
+        for (status, idle, settled, succeeded) in [
+            (Queued, false, false, false),
+            (Running, false, false, false),
+            (Waiting, true, false, false),
+            (Blocked, true, false, false),
+            (Review, true, true, true),
+            (Completed, true, true, true),
+            (Failed, true, true, false),
+            (Cancelled, true, true, false),
+        ] {
+            assert_eq!((status.is_idle(), status.is_settled(), status.succeeded()), (idle, settled, succeeded), "{status:?}");
+            assert_eq!(status.as_str().parse::<TaskStatus>(), Ok(status));
+            assert_eq!(serde_json::to_value(status).unwrap(), status.as_str());
+        }
+    }
 
     #[test]
     fn etiquetas_sao_normalizadas() {

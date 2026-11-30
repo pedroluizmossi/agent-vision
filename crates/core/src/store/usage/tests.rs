@@ -380,3 +380,18 @@ fn historico_uso_soma_o_gasto_por_tarefa_feature_e_epico() {
     assert_eq!(work.len(), 4, "a execução avulsa não entra no planejamento");
     assert_eq!(work.last().map(|w| w.spent_usd), Some(Some(2.0)), "do maior gasto para o menor");
 }
+
+#[test]
+fn mesclar_depois_nao_muda_o_resultado_da_execucao() {
+    let store = Store::in_memory().unwrap();
+    let mut work = task(Utc::now(), TaskStatus::Review);
+    let filter = HistoryFilter { source: HistorySource::Tasks, ..Default::default() };
+    for status in [TaskStatus::Review, TaskStatus::Completed] {
+        work.status = status;
+        store.save_task(&work).unwrap();
+        for result in [TaskStatus::Review, TaskStatus::Completed] {
+            let history = store.usage_history(&HistoryFilter { result: Some(result), ..filter.clone() }).unwrap();
+            assert_eq!(history.deliveries.completed_executions, 1, "{status:?} filtrado por {result:?}");
+        }
+    }
+}

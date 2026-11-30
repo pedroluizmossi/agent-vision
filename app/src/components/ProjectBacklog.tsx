@@ -11,7 +11,7 @@ import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { toast } from "@ui-sdk/react/toast";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { FolderIcon, PlayIcon, SquareKanbanIcon } from "lucide-react";
-import { api, isTerminal, type PlannedWorkAction, type PlannedWorkItem, type Project } from "@/api";
+import { api, isSettled, type PlannedWorkAction, type PlannedWorkItem, type Project } from "@/api";
 import { PlannedWorkEditor } from "@/components/PlannedWorkEditor";
 import { PlannedWorkExternal, PlannedWorkPolicies } from "@/components/PlannedWorkExternal";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -363,7 +363,7 @@ function WorkExecution({ item, items, blocked }: { item: PlannedWorkItem; items:
   const tasks = coordinates ? descendantTasks(item, items) : [];
   const pending = tasks.some((work) => work.status !== "accepted");
   const canDelegate = !blocked && item.status !== "accepted" && item.status !== "in_review" && (!coordinates || pending) &&
-    (!item.execution_id || (execution.isSuccess && (!execution.data || isTerminal(execution.data.status))));
+    (!item.execution_id || (execution.isSuccess && (!execution.data || isSettled(execution.data.status))));
   const titles = new Map(items.map((work) => [work.id, work.title]));
   const criteria = item.criteria.length > 0 ?
     `${t("plannedWork.criteria")}:\n${item.criteria.map((criterion) => `- ${criterion}`).join("\n")}` : "";

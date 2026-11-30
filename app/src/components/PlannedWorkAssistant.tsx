@@ -5,7 +5,7 @@ import { FileTextIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { AGENT_LABEL, api, isTerminal, type AgentKind, type Attachment, type PlannedWorkChildInput, type PlannedWorkItem } from "@/api";
+import { AGENT_LABEL, api, isIdle, type AgentKind, type Attachment, type PlannedWorkChildInput, type PlannedWorkItem } from "@/api";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { eventsQuery, useAgents, useModels, useProjects, useSendMessage, useSubmitTask, useTask, useTaskPartial } from "@/lib/daemon";
 import {
@@ -69,7 +69,7 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
   });
   const current = exchanges.at(-1);
   const terminal = !!current && (!!replies.get(current.prompt)?.status ||
-    (!!task && task.turns === current.turn && isTerminal(task.status)));
+    (!!task && task.turns === current.turn && isIdle(task.status)));
   const pending = !!current && !terminal && task !== null && !taskQuery.isError;
   const restart = !!taskId && (task === null || (terminal && !task?.session_id));
   const [requestPending, setRequestPending] = useState(false);
@@ -164,11 +164,13 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
           const reply = replies.get(exchange.prompt);
           const isCurrent = exchange === current;
           const status = reply?.status ?? (isCurrent && terminal ? task?.status : undefined);
-          const raw = reply?.result ?? (reply?.messages.length ? reply.messages.join("\n\n") : undefined) ??
-            (status === "completed" && isCurrent ? task?.summary : undefined) ?? "";
-          const { text, proposals } = status === "completed" ? parseAssistantReply(raw)
-            : { text: liveReplyText(raw), proposals: [] };
           const failure = status === "failed" || status === "cancelled";
+          // O turno acabou bem, mesmo que a tarefa ainda espere subtarefas ou revisão.
+          const answered = !!status && isIdle(status) && !failure;
+          const raw = reply?.result ?? (reply?.messages.length ? reply.messages.join("\n\n") : undefined) ??
+            (answered && isCurrent ? task?.summary : undefined) ?? "";
+          const { text, proposals } = answered ? parseAssistantReply(raw)
+            : { text: liveReplyText(raw), proposals: [] };
           return (
             <div key={exchange.prompt} className="flex flex-col gap-2">
               <div className="bg-muted max-w-full self-end rounded-lg px-3 py-2 text-sm">
@@ -186,7 +188,7 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
                 <Proposal key={proposal.field} proposal={proposal} draft={draft} base={exchange.draft} items={items} apply={apply} />
               ))}
               {failure && <p className="text-failed text-sm">{reply?.error ?? (isCurrent ? task?.summary : null) ?? t("plannedWork.assistant.failed")}</p>}
-              {status === "completed" && !text && proposals.length === 0 && <p className="text-muted-fg text-sm">{t("plannedWork.assistant.noAnswer")}</p>}
+              {answered && !text && proposals.length === 0 && <p className="text-muted-fg text-sm">{t("plannedWork.assistant.noAnswer")}</p>}
             </div>
           );
         })}

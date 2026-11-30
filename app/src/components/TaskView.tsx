@@ -45,7 +45,7 @@ import {
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { AGENT_LABEL, isTerminal, type Task, type TaskEvent } from "@/api";
+import { AGENT_LABEL, isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
@@ -123,7 +123,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   // Recolher os detalhes deixa mais espaço para a conversa; vale para todas as tarefas.
   const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
   const modelName = useModelName(task.agent, task.model);
-  const running = !isTerminal(task.status);
+  const running = !isIdle(task.status);
+  const settled = isSettled(task.status);
   // Turno aberto no terminal (ADR 0019): a tarefa roda pela CLI interativa, e a conversa entra na fila.
   const terminals = useQuery({ ...terminalsQuery, enabled: running, refetchInterval: running ? 5_000 : false });
   const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
@@ -144,8 +145,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     : task.cost_estimated ? t("task.costEstimated", { cost: cost(task.cost_usd) }) : cost(task.cost_usd);
   const split = costMode === "equivalent" && task.cost_usd != null && task.api_equivalent_usd != null;
 
-  const result: TaskResult | null = isTerminal(task.status) && task.summary
-    ? { text: task.summary, failed: task.status !== "completed" }
+  const result: TaskResult | null = settled && task.summary
+    ? { text: task.summary, failed: !succeeded(task.status) }
     : null;
   const showResult = () => {
     if (view !== "conversation") setView("conversation");
@@ -154,6 +155,19 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       document.getElementById(RESULT_ID)?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }),
     );
   };
+  const cancelButton = (
+    <Button
+      className="text-failed"
+      data-agent-confirm={t("task.cancelConfirm")}
+      onClick={() =>
+        cancel.mutateAsync(task.id).catch((e: Error) =>
+          toast.error(t("task.cancelError"), { description: e.message }),
+        )
+      }
+    >
+      <SquareIcon /> {t("task.cancel")}
+    </Button>
+  );
   const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none";
 
   return (
@@ -264,17 +278,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               )}
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
               <ExportMenu task={task} />
-              <Button
-                className="text-failed"
-                data-agent-confirm={t("task.cancelConfirm")}
-                onClick={() =>
-                  cancel.mutateAsync(task.id).catch((e: Error) =>
-                    toast.error(t("task.cancelError"), { description: e.message }),
-                  )
-                }
-              >
-                <SquareIcon /> {t("task.cancel")}
-              </Button>
+              {cancelButton}
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -284,20 +288,22 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
                 />
               )}
-              <Button
-                onClick={() =>
-                  retry
-                    .mutateAsync(task.id)
-                    .then((t) =>
-                      navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }),
-                    )
-                    .catch((e: Error) =>
-                      toast.error(t("task.retryError"), { description: e.message }),
-                    )
-                }
-              >
-                <RotateCcwIcon /> {t("task.retry")}
-              </Button>
+              {settled ? (
+                <Button
+                  onClick={() =>
+                    retry
+                      .mutateAsync(task.id)
+                      .then((t) =>
+                        navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }),
+                      )
+                      .catch((e: Error) =>
+                        toast.error(t("task.retryError"), { description: e.message }),
+                      )
+                  }
+                >
+                  <RotateCcwIcon /> {t("task.retry")}
+                </Button>
+              ) : cancelButton}
               <FollowUpButton task={task} />
               <MoreActions task={task} compareWith={compareWith} subtasks={below.length} />
             </div>

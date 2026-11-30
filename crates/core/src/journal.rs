@@ -488,8 +488,8 @@ pub fn task_evidence(ctx: &TaskContext, after: u64) -> Evidence {
         builder.file(last, path);
     }
     let task = ctx.task;
-    let terminal = task.status.is_terminal();
-    if terminal && ctx.events.iter().any(|event| event.seq > after) {
+    let settled = task.status.is_settled();
+    if settled && ctx.events.iter().any(|event| event.seq > after) {
         let mut parts = vec![format!("estado {}", task.status.as_str())];
         if let Some(cost) = task.cost_usd {
             parts.push(format!("custo total US$ {cost:.4}"));

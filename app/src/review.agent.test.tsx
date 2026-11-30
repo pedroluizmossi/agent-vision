@@ -5,7 +5,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, ApiError, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const worktree: TaskWorktree = {
   repo: "/home/dev/projeto",
@@ -27,7 +27,7 @@ const task: Task = { ...taskDefaults,
   model: null,
   autonomy: "edit",
   isolated: true,
-  status: "completed",
+  status: "review",
   created_at: "2026-11-24T00:00:00Z",
   started_at: "2026-11-24T00:00:00Z",
   finished_at: "2026-11-24T00:00:05Z",
@@ -82,7 +82,7 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "tasks").mockResolvedValue([task]);
   vi.spyOn(api, "task").mockResolvedValue(task);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "events").mockResolvedValue([]);
@@ -106,7 +106,7 @@ test("revisa o diff da worktree e mescla só depois de confirmar", async () => {
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   const merge = vi
     .spyOn(api, "mergeWorktree")
-    .mockResolvedValue({ ...task, worktree: { ...worktree, state: "merged", commit: "def" } });
+    .mockResolvedValue({ ...task, status: "completed", worktree: { ...worktree, state: "merged", commit: "def" } });
   renderApp();
   await screen.findByRole("heading", { name: "troque o título" });
   expect(screen.getByText("av/av-11111111")).toBeTruthy();
@@ -165,7 +165,7 @@ test("descartar pede confirmação e não oferece merge sem arquivos alterados",
   vi.spyOn(api, "taskReview").mockResolvedValue({ ...review, files: [], additions: 0, deletions: 0 });
   const discard = vi
     .spyOn(api, "discardWorktree")
-    .mockResolvedValue({ ...task, worktree: { ...worktree, state: "discarded" } });
+    .mockResolvedValue({ ...task, status: "completed", worktree: { ...worktree, state: "discarded" } });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Revisar mudanças" }));
   const dialog = await screen.findByRole("dialog", { name: "Mudanças desta tarefa" });

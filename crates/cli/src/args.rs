@@ -164,12 +164,11 @@ pub fn keep_event(ev: &av_core::TaskEvent, since: Option<chrono::DateTime<chrono
     only.contains(&kind)
 }
 
-/// Código de saída do `av wait`: 0 todas concluídas, 1 alguma falhou ou foi cancelada, 2 ainda rodando.
+/// Código de saída do `av wait`: 0 todas terminaram bem, 1 alguma falhou ou foi cancelada, 2 alguma não terminou.
 pub fn wait_code(tasks: &[av_core::Task]) -> i32 {
-    use av_core::TaskStatus::*;
-    if tasks.iter().any(|t| !t.status.is_terminal()) {
+    if tasks.iter().any(|t| !t.status.is_settled()) {
         2
-    } else if tasks.iter().all(|t| t.status == Completed) {
+    } else if tasks.iter().all(|t| t.status.succeeded()) {
         0
     } else {
         1
@@ -394,6 +393,9 @@ mod tests {
         assert_eq!(wait_code(&[task("completed"), task("failed")]), 1);
         assert_eq!(wait_code(&[task("cancelled")]), 1);
         assert_eq!(wait_code(&[task("completed"), task("running")]), 2);
+        assert_eq!(wait_code(&[task("completed"), task("review")]), 0);
+        assert_eq!(wait_code(&[task("review"), task("waiting")]), 2);
+        assert_eq!(wait_code(&[task("blocked")]), 2);
     }
 
     #[test]

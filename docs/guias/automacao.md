@@ -92,7 +92,7 @@ O laço do cliente:
    linhas) ou é de outro banco. Releia as listas que importam e siga a partir do `next` devolvido.
 
 O feed não tem linha para o fim de um turno: uma tarefa continuada volta por `queued` e `running`, e a
-volta a `completed` aparece como mudança de estado.
+volta a `review` ou `completed` aparece como mudança de estado.
 
 ## Quem coordena
 

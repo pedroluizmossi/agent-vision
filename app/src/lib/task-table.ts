@@ -53,7 +53,7 @@ export function filterTasks(tasks: Task[], text: string, period: TablePeriod, no
 /** Fora de todos os projetos cadastrados (mesmo valor que o daemon aceita em `?project=`). */
 export const NO_PROJECT = "none";
 
-export const TABLE_STATUSES: readonly TaskStatus[] = ["queued", "running", "completed", "failed", "cancelled"];
+export const TABLE_STATUSES: readonly TaskStatus[] = ["queued", "running", "waiting", "blocked", "review", "completed", "failed", "cancelled"];
 export const TABLE_AGENTS: readonly AgentKind[] = ["claude_code", "codex", "omp"];
 
 /** Recorte da tela Tarefas; listas vazias e campos ausentes não filtram. */

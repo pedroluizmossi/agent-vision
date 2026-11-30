@@ -1,11 +1,11 @@
-import type { Task } from "@/api";
+import { isIdle, isSettled, type Task } from "@/api";
 import { columnOf } from "@/lib/board";
 
 /** Ações do modo de seleção do quadro, na ordem da barra. */
 export const BULK_ACTIONS = ["cancel", "retry", "merge", "delete"] as const;
 export type BulkAction = (typeof BULK_ACTIONS)[number];
 
-const active = (task: Task) => task.status === "queued" || task.status === "running";
+const active = (task: Task) => !isSettled(task.status);
 
 /** Se a ação faz sentido para a tarefa: as outras ficam de fora em vez de falhar no daemon. */
 export function bulkApplies(action: BulkAction, task: Task): boolean {
@@ -15,16 +15,17 @@ export function bulkApplies(action: BulkAction, task: Task): boolean {
     case "merge":
       return columnOf(task) === "review";
     case "retry":
-    case "delete":
       return !active(task);
+    case "delete":
+      return isIdle(task.status);
   }
 }
 
 export const bulkTargets = (action: BulkAction, tasks: Task[]) => tasks.filter((task) => bulkApplies(action, task));
 
-/** Tarefas que aceitam uma nova mensagem: paradas, com sessão e com a worktree (se houver) aberta. */
+/** Tarefas que aceitam uma nova mensagem: com a CLI fechada, com sessão e com a worktree (se houver) aberta. */
 export const canMessage = (task: Task) =>
-  !active(task) && task.session_id != null && (!task.worktree || task.worktree.state === "active");
+  isIdle(task.status) && task.session_id != null && (!task.worktree || task.worktree.state === "active");
 
 /**
  * Os ids entre `anchor` e `target` (inclusive) na ordem da coluna, para o Shift+clique.

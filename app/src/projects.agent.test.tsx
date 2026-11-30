@@ -9,7 +9,7 @@ import { SIDEBAR_PAGE } from "@/components/ProjectSidebar";
 import { TASK_PAGE } from "@/lib/daemon";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const project: Project = { id: "p1", name: "app", path: "/home/dev/app", created_at: "2026-11-24T00:00:00Z" };
 
@@ -51,7 +51,7 @@ beforeEach(() => {
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
   ]);
   vi.spyOn(api, "events").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
 });
 
 afterEach(() => {

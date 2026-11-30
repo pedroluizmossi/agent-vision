@@ -6,7 +6,7 @@ import { api, type Project, type Task, type TaskCounts } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import type { LocalSession } from "@/lib/sessions";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const app: Project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
 const now = new Date().toISOString();
@@ -36,8 +36,8 @@ beforeEach(() => {
   vi.spyOn(api, "tasks").mockResolvedValue([mother, codex, omp, orphan]);
   vi.spyOn(api, "taskCounts").mockImplementation(async (filter = {}): Promise<TaskCounts> =>
     filter.roots
-      ? { queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 }
-      : { queued: 0, running: 1, completed: 3, failed: 0, cancelled: 0, review: 0 },
+      ? { ...taskCountsDefaults, completed: 1 }
+      : { ...taskCountsDefaults, running: 1, completed: 3 },
   );
   vi.spyOn(api, "labels").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([app]);

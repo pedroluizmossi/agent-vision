@@ -4,9 +4,8 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task, type TaskFilter } from "@/api";
-import { inReview } from "@/lib/board";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 const project: Project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
@@ -42,7 +41,6 @@ let tasks: Task[] = [];
 // O daemon de mentira filtra por etiqueta como o de verdade.
 const matches = (task: Task, filter: TaskFilter) =>
   (!filter.status || task.status === filter.status) &&
-  (filter.review === undefined || inReview(task) === filter.review) &&
   (!filter.label || !!task.labels?.includes(filter.label));
 
 beforeEach(() => {
@@ -51,7 +49,7 @@ beforeEach(() => {
   vi.spyOn(api, "tasks").mockImplementation((_limit, _before, filter = {}) =>
     Promise.resolve(tasks.filter((task) => matches(task, filter))),
   );
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 2, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 2 });
   vi.spyOn(api, "labels").mockResolvedValue([
     { label: "bug", count: 1 },
     { label: "sprint-12", count: 1 },

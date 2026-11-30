@@ -641,7 +641,7 @@ impl Client {
             on_event(&ev);
         }
         let task = self.task(id).await?;
-        if task.status.is_terminal() {
+        if task.status.is_settled() {
             return Ok(task.status);
         }
 
@@ -662,7 +662,7 @@ impl Client {
                 last_seq = ev.seq;
                 on_event(&ev);
                 if let EventKind::Status { status } = ev.kind
-                    && status.is_terminal()
+                    && status.is_settled()
                 {
                     return Ok(status);
                 }

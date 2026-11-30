@@ -173,9 +173,9 @@
     {
       "id": "concluida",
       "type": "success",
-      "label": "Concluída",
-      "sublabel": "completed",
-      "tag": "completed",
+      "label": "Terminou bem",
+      "sublabel": "review ou completed",
+      "tag": "review · completed",
       "sources": [
         {
           "path": "crates/core/src/manager/runner.rs",
@@ -492,19 +492,20 @@
       "title": "Envio recusado e fim do turno",
       "items": [
         "submit_inner recusa (sem criar Task): teto diário global ou do projeto atingido (só envios sem pai), after já failed ou cancelled, preset de review_with inexistente, start_at fora dos próximos 31 dias, mais de 3 auto_retry",
-        "Fim do turno: exit 0 sem result de erro vira completed; exit ≠ 0, result com is_error ou falha ao abrir a CLI vira failed",
+        "Fim do turno: exit 0 sem result de erro vira review com a worktree própria aberta, senão completed; exit ≠ 0, result com is_error ou falha ao abrir a CLI vira failed",
+        "Mesclar ou descartar a worktree leva review a completed, na mesma gravação; failed e cancelled não mudam",
         "timeout_secs encerra o grupo de processos (SIGTERM, SIGKILL após 5 s) com TIMEOUT_MARK na mensagem",
         "failure_kind lê stderr, erros e result do turno e grava failure: timeout, rate_limit, auth, context ou network",
-        "Cancelar (cancel) também cancela todas as subtarefas que ainda rodam abaixo dela"
+        "Cancelar (cancel) também cancela tudo o que não terminou abaixo dela; waiting e blocked (reservados às entregas de subtarefas) viram cancelled na hora"
       ]
     },
     {
       "dot": "cyan",
       "title": "Continuar, revisar e tentar de novo",
       "items": [
-        "send_message só aceita tarefa em estado final e fora do running; recusa sem session_id, com worktree já encerrada ou com o teto de custo da tarefa atingido",
+        "send_message só aceita tarefa com a CLI fechada (is_idle) e fora do running; recusa sem session_id, com worktree já encerrada ou com o teto de custo da tarefa atingido",
         "A continuação volta a queued com turns + 1 e reabre a CLI retomando a sessão; passa de novo pelas esperas (o horário já passou; a dependência é conferida outra vez)",
-        "Revisão automática: concluída com review_with e worktree ativa, start_review cria uma subtarefa só leitura na worktree, com o diff (até 40 mil caracteres) e os critérios de aceite",
+        "Revisão automática: em review e com review_with, start_review cria uma subtarefa só leitura na worktree, com o diff (até 40 mil caracteres) e os critérios de aceite",
         "Tentativa automática: failed (não cancelled) no primeiro turno com auto_retry > 0 espera AV_RETRY_DELAY × número da tentativa e reenvia como Task nova com retry_of e uma tentativa a menos; start_at, after e repeat_daily são limpos",
         "A tarefa original não muda de estado na revisão nem na tentativa: as duas passam por um envio novo (submit_inner)"
       ]

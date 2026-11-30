@@ -591,15 +591,19 @@ impl Language {
         }
     }
 
-    fn status(self, status: &str) -> &'static str {
-        match (self, status) {
-            (Self::Portuguese, "completed") => "O turno terminou.",
-            (Self::Portuguese, "failed") => "O turno falhou.",
-            (Self::Portuguese, _) => "O turno foi cancelado.",
-            (Self::English, "completed") => "The turn finished.",
-            (Self::English, "failed") => "The turn failed.",
-            (Self::English, _) => "The turn was cancelled.",
-        }
+    /// A frase do fim do turno. `None` para um estado em que o turno não acabou.
+    fn status(self, status: &str) -> Option<&'static str> {
+        use TaskStatus::*;
+        Some(match (status.parse().ok()?, self) {
+            (Queued | Running, _) => return None,
+            // O turno acabou bem, mesmo que o trabalho ainda espere subtarefas.
+            (Waiting | Blocked | Review | Completed, Self::Portuguese) => "O turno terminou.",
+            (Waiting | Blocked | Review | Completed, Self::English) => "The turn finished.",
+            (Failed, Self::Portuguese) => "O turno falhou.",
+            (Failed, Self::English) => "The turn failed.",
+            (Cancelled, Self::Portuguese) => "O turno foi cancelado.",
+            (Cancelled, Self::English) => "The turn was cancelled.",
+        })
     }
 
     fn test_summary(self, passed: u64, failed: u64) -> String {
@@ -664,7 +668,7 @@ impl Evidence {
                 (if *is_error { Source::ToolError } else { Source::ToolOk }, output.as_str())
             }
             EventKind::Error { message } => (Source::Error, message.as_str()),
-            EventKind::Status { status } if status.is_terminal() => (Source::Status, status.as_str()),
+            EventKind::Status { status } if status.is_idle() => (Source::Status, status.as_str()),
             // O Result repete o texto do agente. Ele não é um ToolResult.
             _ => return None,
         };
@@ -755,7 +759,10 @@ impl Selection {
             return Ok(None);
         }
         let text = if source.kind == Source::Status {
-            language.status(&source.text).to_owned()
+            match language.status(&source.text) {
+                Some(text) => text.to_owned(),
+                None => return Ok(None),
+            }
         } else if let Some((passed, failed)) = test_counts(source) {
             language.test_summary(passed, failed)
         } else if let Some(path) = missing_path(source) {
@@ -1095,6 +1102,34 @@ fn record_speech(manager: &Manager, notice: &Notice, source: SpeechSource) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fim_do_turno_e_narrado_pelo_estado_nos_dois_idiomas() {
+        use TaskStatus::*;
+        let notice = |status, language| {
+            let mut source = Evidence::from_event(event(EventKind::Status { status }, 1))?;
+            source.eligible = true;
+            let selection = Selection { event: Some(source.id), text: "resumo do modelo".into() };
+            match selection.into_notice(&[source], language).unwrap()? {
+                Notice::Narration { text, .. } => Some(text),
+                _ => panic!("o fim do turno sai como narração"),
+            }
+        };
+        for (status, pt, en) in [
+            (Waiting, "O turno terminou.", "The turn finished."),
+            (Blocked, "O turno terminou.", "The turn finished."),
+            (Review, "O turno terminou.", "The turn finished."),
+            (Completed, "O turno terminou.", "The turn finished."),
+            (Failed, "O turno falhou.", "The turn failed."),
+            (Cancelled, "O turno foi cancelado.", "The turn was cancelled."),
+        ] {
+            assert_eq!(notice(status, Language::Portuguese), Some(format!("Agent Vision: {pt}")), "{status:?}");
+            assert_eq!(notice(status, Language::English), Some(format!("Agent Vision: {en}")), "{status:?}");
+        }
+        for status in [Queued, Running] {
+            assert!(notice(status, Language::Portuguese).is_none(), "{status:?}");
+        }
+    }
 
     fn event(kind: EventKind, seq: u64) -> TaskEvent {
         TaskEvent { task_id: Uuid::nil(), seq, ts: chrono::Utc::now(), kind }

@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { taskCost, type CostDisplay } from "@/lib/cost";
-import { AGENT_LABEL, type Project, type Task } from "@/api";
+import { AGENT_LABEL, succeeded, type Project, type Task } from "@/api";
 import { money } from "@/lib/format";
 import { projectOf } from "@/lib/usage";
 import { taskTitle } from "@/lib/task-actions";
@@ -28,7 +28,7 @@ export function dailySummary(
   const lines = [`## ${t(`summary.heading.${period}`)}`, ""];
   if (inRange.length === 0) return [...lines, t("summary.none")].join("\n");
   const total = inRange.reduce((sum, task) => sum + (taskCost(task, mode) ?? 0), 0);
-  const done = inRange.filter((task) => task.status === "completed").length;
+  const done = inRange.filter((task) => succeeded(task.status)).length;
   const failed = inRange.filter((task) => task.status === "failed").length;
   lines.push(t("summary.totals", { count: inRange.length, done, failed, cost: money(total) }), "");
   const groups = new Map<string, Task[]>();
@@ -39,8 +39,8 @@ export function dailySummary(
   for (const [name, list] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     lines.push(`### ${name}`, "");
     for (const task of list) {
-      const mark = task.status === "completed" ? "x" : " ";
-      const state = task.status === "completed" ? "" : ` _(${t(`task.status.${task.status}`)})_`;
+      const mark = succeeded(task.status) ? "x" : " ";
+      const state = succeeded(task.status) ? "" : ` _(${t(`task.status.${task.status}`)})_`;
       const result = task.summary?.trim().split("\n", 1)[0].slice(0, 160);
       lines.push(`- [${mark}] ${taskTitle(task).split("\n", 1)[0]} — ${AGENT_LABEL[task.agent]}${state}${result ? `: ${result}` : ""}`);
     }

@@ -22,8 +22,10 @@ pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, Us
 pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
 pub(crate) use usage::{clear_usage_acceptance, record_usage_acceptance};
 
-/// Concluída com a worktree ainda aberta: aguarda revisão e merge.
-const IN_REVIEW: &str = "(status = 'completed' AND json_extract(data, '$.worktree.state') IS 'active')";
+/// Os estados em que o trabalho não acabou (o contrário de [`TaskStatus::is_settled`]), para um `IN` no SQL.
+pub(crate) const UNSETTLED: &str = "('queued', 'running', 'waiting', 'blocked')";
+/// Os estados de quem terminou bem ([`TaskStatus::succeeded`]), para um `IN` no SQL.
+const SUCCEEDED: &str = "('review', 'completed')";
 
 /// [`crate::TaskFilter`] com os projetos já traduzidos em caminhos.
 #[derive(Debug, Clone, Default)]
@@ -34,7 +36,6 @@ pub struct StoreFilter {
     pub exclude: Vec<String>,
     pub agent: Option<AgentKind>,
     pub status: Option<TaskStatus>,
-    pub review: Option<bool>,
     pub text: Option<String>,
     pub since: Option<DateTime<Utc>>,
     /// Só tarefas com esta etiqueta (já normalizada).
@@ -53,7 +54,7 @@ pub struct StoreFilter {
 }
 
 impl StoreFilter {
-    /// Acrescenta as condições como `AND ...`. `columns` inclui `status` e `review`.
+    /// Acrescenta as condições como `AND ...`. `columns` inclui `status`.
     fn push_where(&self, sql: &mut String, args: &mut Vec<Value>, columns: bool) {
         // `cwd` igual à pasta ou dentro dela, sem LIKE (caminhos podem ter `%` e `_`). O intervalo
         // [`pasta/`, `pasta0`) é tudo que começa com `pasta/` ('0' vem logo depois de '/'), e
@@ -130,7 +131,7 @@ impl StoreFilter {
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(
-                " AND (status IN ('queued', 'running') OR {IN_REVIEW}
+                " AND (status IN {UNSETTLED} OR status = 'review'
                        OR julianday(json_extract(data, '$.finished_at')) >= julianday(?))"
             ));
             args.push(since.to_rfc3339().into());
@@ -141,11 +142,6 @@ impl StoreFilter {
         if let Some(status) = self.status {
             sql.push_str(" AND status = ?");
             args.push(status.as_str().to_owned().into());
-        }
-        match self.review {
-            Some(true) => sql.push_str(&format!(" AND {IN_REVIEW}")),
-            Some(false) => sql.push_str(&format!(" AND NOT {IN_REVIEW}")),
-            None => {}
         }
     }
 }
@@ -328,6 +324,17 @@ fn record_change(
             to.map(TaskStatus::as_str),
             change_time(Utc::now())
         ],
+    )?;
+    Ok(())
+}
+
+/// Bancos de antes do estado `review`: a concluída com a worktree aberta passa para ele, na coluna e no
+/// JSON. Não passa por [`upsert_task`] porque nada aconteceu com a tarefa: o feed não ganha linha.
+fn migrate_review(conn: &Connection) -> anyhow::Result<()> {
+    conn.execute(
+        "UPDATE tasks SET status = 'review', data = json_set(data, '$.status', 'review')
+         WHERE status = 'completed' AND json_extract(data, '$.worktree.state') = 'active'",
+        [],
     )?;
     Ok(())
 }
@@ -710,6 +717,7 @@ impl Store {
         init_search(&conn)?;
         init_journal(&conn)?;
         work::init(&conn)?;
+        migrate_review(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
@@ -844,7 +852,7 @@ impl Store {
             let rows = stmt.query_map([parent.to_string()], |r| r.get::<_, String>(0))?;
             rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<anyhow::Result<_>>()?
         };
-        if tasks.is_empty() || tasks.iter().any(|t| !t.status.is_terminal()) {
+        if tasks.is_empty() || tasks.iter().any(|t| !t.status.is_settled()) {
             return Ok(Vec::new());
         }
         tx.execute("DELETE FROM task_notices WHERE parent = ?1", [parent.to_string()])?;
@@ -906,7 +914,7 @@ impl Store {
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
-    /// Contagem por status do que o filtro deixa passar; `status` e `review` do filtro são ignorados.
+    /// Contagem por status do que o filtro deixa passar; o `status` do filtro é ignorado.
     /// Chamadas de ferramenta por agent nas tarefas criadas a partir de `since`, das mais usadas.
     pub fn tool_usage(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<ToolUsage>> {
         let conn = self.read();
@@ -1042,14 +1050,14 @@ impl Store {
         limit: usize,
     ) -> anyhow::Result<Vec<EstimateSample>> {
         let conn = self.read();
-        let mut sql = String::from(
-            "SELECT status = 'completed',
+        let mut sql = format!(
+            "SELECT status IN {SUCCEEDED},
                     json_extract(data, '$.cost_usd'),
                     CASE WHEN json_extract(data, '$.cost_usd') IS NULL AND json_extract(data, '$.api_equivalent_usd') IS NULL THEN NULL
                          ELSE COALESCE(json_extract(data, '$.cost_usd'), 0) + COALESCE(json_extract(data, '$.api_equivalent_usd'), 0) END,
                     (julianday(json_extract(data, '$.finished_at')) - julianday(json_extract(data, '$.started_at'))) * 86400
              FROM tasks
-             WHERE status IN ('completed', 'failed')
+             WHERE (status IN {SUCCEEDED} OR status = 'failed')
                AND julianday(json_extract(data, '$.finished_at')) >= julianday(?)",
         );
         let mut args: Vec<Value> = vec![since.to_rfc3339().into()];
@@ -1273,25 +1281,25 @@ impl Store {
 
     pub fn task_counts(&self, filter: &StoreFilter) -> anyhow::Result<TaskCounts> {
         let conn = self.read();
-        let mut sql = format!("SELECT status, COUNT(*), TOTAL({IN_REVIEW}) FROM tasks WHERE 1");
+        let mut sql = String::from("SELECT status, COUNT(*) FROM tasks WHERE 1");
         let mut args = Vec::new();
         filter.push_where(&mut sql, &mut args, false);
         sql.push_str(" GROUP BY status");
         let mut stmt = conn.prepare(&sql)?;
         let mut counts = TaskCounts::default();
         let rows = stmt.query_map(params_from_iter(args), |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, f64>(2)?))
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
         })?;
         for row in rows {
-            let (status, n, review) = row?;
+            let (status, n) = row?;
             let n = n as u64;
             match status.parse::<TaskStatus>() {
                 Ok(TaskStatus::Queued) => counts.queued = n,
                 Ok(TaskStatus::Running) => counts.running = n,
-                Ok(TaskStatus::Completed) => {
-                    counts.completed = n;
-                    counts.review = review as u64;
-                }
+                Ok(TaskStatus::Waiting) => counts.waiting = n,
+                Ok(TaskStatus::Blocked) => counts.blocked = n,
+                Ok(TaskStatus::Review) => counts.review = n,
+                Ok(TaskStatus::Completed) => counts.completed = n,
                 Ok(TaskStatus::Failed) => counts.failed = n,
                 Ok(TaskStatus::Cancelled) => counts.cancelled = n,
                 Err(_) => {}
@@ -1317,12 +1325,12 @@ impl Store {
     /// entram com `include_review`.
     pub fn prune_candidates(&self, before: DateTime<Utc>, include_review: bool) -> anyhow::Result<Vec<Task>> {
         let conn = self.read();
-        let review = if include_review { String::new() } else { format!(" AND NOT {IN_REVIEW}") };
+        let review = if include_review { ", 'review'" } else { "" };
         let mut stmt = conn.prepare(&format!(
             "SELECT data FROM tasks
-             WHERE status IN ('completed', 'failed', 'cancelled')
+             WHERE status IN ('completed', 'failed', 'cancelled'{review})
                AND json_extract(data, '$.parent_id') IS NULL
-               AND julianday(ifnull(json_extract(data, '$.finished_at'), created_at)) < julianday(?1){review}
+               AND julianday(ifnull(json_extract(data, '$.finished_at'), created_at)) < julianday(?1)
              ORDER BY created_at"
         ))?;
         let rows = stmt.query_map([before.to_rfc3339()], |r| r.get::<_, String>(0))?;
@@ -2939,6 +2947,66 @@ mod tests {
         store.delete_task(a.id).unwrap();
         assert!(store.search("argon2", 10).unwrap().is_empty());
         assert!(store.search("  \"*  ", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn listas_de_estado_do_sql_seguem_os_predicados() {
+        use TaskStatus::*;
+        for status in [Queued, Running, Waiting, Blocked, Review, Completed, Failed, Cancelled] {
+            let quoted = format!("'{}'", status.as_str());
+            assert_eq!(UNSETTLED.contains(&quoted), !status.is_settled(), "{status:?}");
+            assert_eq!(SUCCEEDED.contains(&quoted), status.succeeded(), "{status:?}");
+        }
+    }
+
+    #[test]
+    fn concluidas_com_worktree_aberta_de_um_banco_antigo_passam_para_revisao() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("av.db");
+        let old = |status: &str, worktree: Option<&str>| {
+            let mut data = serde_json::to_value(task("2026-11-24T10:00:00Z", "codex", None, status, 0.1)).unwrap();
+            if let Some(state) = worktree {
+                data["worktree"] = serde_json::json!({
+                    "repo": "/p", "name": "x", "path": "/w", "dir": "/w", "branch": "av/x", "base": "a", "state": state
+                });
+            }
+            data
+        };
+        let rows = [
+            (old("completed", Some("active")), "review"),
+            (old("completed", Some("merged")), "completed"),
+            (old("completed", None), "completed"),
+            (old("failed", Some("active")), "failed"),
+        ];
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL);",
+        )
+        .unwrap();
+        for (data, _) in &rows {
+            conn.execute(
+                "INSERT INTO tasks VALUES (?1, ?2, ?3, ?4)",
+                params![data["id"].as_str(), data["status"].as_str(), data["created_at"].as_str(), data.to_string()],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        // Na segunda abertura nada muda.
+        for _ in 0..2 {
+            let store = Store::open(&path).unwrap();
+            for (before, expected) in &rows {
+                let (status, data): (String, String) = store
+                    .read()
+                    .query_row("SELECT status, data FROM tasks WHERE id = ?1", [before["id"].as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .unwrap();
+                assert_eq!(&status, expected);
+                let mut want = before.clone();
+                want["status"] = (*expected).into();
+                assert_eq!(serde_json::from_str::<serde_json::Value>(&data).unwrap(), want, "só o estado muda");
+            }
+            assert_eq!(store.last_change_seq().unwrap(), 0, "a migração não é uma mudança da tarefa");
+            assert_eq!(store.search("p", 10).unwrap().len(), rows.len());
+        }
     }
 
     #[test]

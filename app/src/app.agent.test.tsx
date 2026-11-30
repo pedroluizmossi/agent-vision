@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type ModelInfo, type Preset, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 import { sessionDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
@@ -89,7 +89,7 @@ beforeEach(() => {
     if (id === task.id) return task;
     throw new ApiError("tarefa não encontrada", 404);
   });
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "taskTree").mockResolvedValue([task]);
   vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
   vi.spyOn(api, "projects").mockResolvedValue([project]);

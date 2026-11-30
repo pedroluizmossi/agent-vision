@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, api, type SessionStats, type UsageRow } from "@/api";
 import { createAppRouter } from "@/router";
-import { activeSessionDefaults, finishedJob, usageRowDefaults } from "@/test/fixtures";
+import { activeSessionDefaults, finishedJob, usageRowDefaults, taskCountsDefaults } from "@/test/fixtures";
 import { sessionDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
@@ -26,7 +26,7 @@ const stats: SessionStats = {
 
 function setup({ projects = [project] }: { projects?: (typeof project)[] } = {}) {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue(projects);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);

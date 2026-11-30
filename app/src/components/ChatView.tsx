@@ -10,7 +10,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from "@ui-sdk/react/scroll-area";
-import { isTerminal, type Task } from "@/api";
+import { isIdle, type Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useCancelTask, useTaskEvents } from "@/lib/daemon";
@@ -38,7 +38,7 @@ export function ChatView({ task, compact = false }: { task: Task; compact?: bool
   const chat = useTaskChat(task, events);
   const cancel = useCancelTask();
   const { workspace: { message }, update } = useTaskWorkspace(task);
-  const running = !isTerminal(task.status);
+  const running = !isIdle(task.status);
   const spent = costText(taskParts(task), useCostDisplay());
   const closed = task.worktree != null && task.worktree.state !== "active";
 

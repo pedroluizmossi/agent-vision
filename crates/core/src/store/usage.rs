@@ -372,6 +372,10 @@ fn attempt(conn: &Connection, task: &Task) -> anyhow::Result<Option<UsageAttempt
     Ok(data.map(|data| serde_json::from_str::<UsageAttempt>(&data)).transpose()?)
 }
 
+fn usage_result(status: TaskStatus) -> TaskStatus {
+    if status.succeeded() { TaskStatus::Completed } else { status }
+}
+
 fn attempt_context(conn: &Connection, task: &Task, reconstructed: bool) -> anyhow::Result<UsageAttempt> {
     if let Some(a) = attempt(conn, task)? { return Ok(a) }
     let previous = task.root_id.or(task.retry_of);
@@ -383,7 +387,7 @@ fn attempt_context(conn: &Connection, task: &Task, reconstructed: bool) -> anyho
         task_id: task.id, retry_of: task.retry_of, parent_id: task.parent_id, logical_id: logical,
         project: project_at(conn, Some(&task.spec.cwd), reconstructed)?, agent: task.spec.agent,
         preset_id: task.spec.preset_id, preset_label: task.spec.preset_id.and(task.spec.role.clone()),
-        result: task.status, started_at: task.started_at, finished_at: task.finished_at, partial: task.interrupted,
+        result: usage_result(task.status), started_at: task.started_at, finished_at: task.finished_at, partial: task.interrupted,
     })
 }
 
@@ -400,7 +404,8 @@ fn purged_by(conn: &Connection, source: HistorySource, project: Option<Uuid>, at
 
 pub(super) fn record_attempt(conn: &Connection, task: &Task, reconstructed: bool) -> anyhow::Result<UsageAttempt> {
     let mut a = attempt_context(conn, task, reconstructed)?;
-    a.result = task.status;
+    // O histórico guarda como a execução terminou: mesclar ou descartar depois não é outro resultado.
+    a.result = usage_result(task.status);
     a.started_at = task.started_at;
     a.finished_at = task.finished_at;
     a.partial = task.interrupted;

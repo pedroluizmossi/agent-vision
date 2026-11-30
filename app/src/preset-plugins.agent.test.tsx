@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type PluginInfo, type Preset } from "@/api";
 import { createAppRouter } from "@/router";
+import { taskCountsDefaults } from "@/test/fixtures";
 
 const reviewer: Preset = {
   id: "rev", name: "Revisor", description: "", agent: "claude_code", model: null, effort: null, autonomy: "read_only",
@@ -35,7 +36,7 @@ afterEach(() => {
 
 test("o preset escolhe os plugins ligados que oferecem ferramentas", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
   vi.spyOn(api, "templates").mockResolvedValue([]);

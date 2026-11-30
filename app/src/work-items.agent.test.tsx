@@ -6,7 +6,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type IntegrationInfo, type Task, type WorkItem } from "@/api";
 import { createAppRouter } from "@/router";
-import { integrationInfoDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
+import { integrationInfoDefaults, taskDefaults, workItemDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 const setPrompt = (value: string) =>
@@ -64,7 +64,7 @@ beforeEach(() => {
   vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter = {}) =>
     filter.source ? [linked] : [],
   );
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "agents").mockResolvedValue([]);

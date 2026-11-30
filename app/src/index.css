@@ -19,6 +19,10 @@
   --completed: light-dark(oklch(0.5 0.13 155), oklch(0.77 0.15 158));
   --failed: light-dark(oklch(0.53 0.2 25), oklch(0.72 0.17 22));
   --cancelled: light-dark(oklch(0.55 0.13 70), oklch(0.82 0.14 85));
+  --waiting: light-dark(oklch(0.5 0.08 225), oklch(0.77 0.1 225));
+  --blocked: light-dark(oklch(0.52 0.2 320), oklch(0.76 0.16 320));
+  /* Para revisar usa o destaque do tema. */
+  --review: var(--ui-primary);
   --queued: light-dark(oklch(0.52 0.01 260), oklch(0.7 0.01 260));
   --preparing: light-dark(oklch(0.5 0.2 300), oklch(0.76 0.14 300));
 
@@ -858,6 +862,9 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   --color-completed: var(--completed);
   --color-failed: var(--failed);
   --color-cancelled: var(--cancelled);
+  --color-waiting: var(--waiting);
+  --color-blocked: var(--blocked);
+  --color-review: var(--review);
   --color-queued: var(--queued);
   --color-preparing: var(--preparing);
   --color-claude: var(--claude);

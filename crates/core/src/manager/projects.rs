@@ -127,7 +127,7 @@ impl Manager {
 
     /// Leva o trabalho da tarefa para a branch atual do projeto e remove a worktree.
     pub async fn merge_worktree(&self, id: Uuid) -> Result<Task> {
-        let (mut task, mut wt) = self.idle_worktree(id)?;
+        let (task, mut wt) = self.idle_worktree(id)?;
         let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
         let summary: String = summary.chars().take(72).collect();
         wt = blocking(move || {
@@ -138,21 +138,19 @@ impl Manager {
             Ok(wt)
         })
         .await?;
-        task.worktree = Some(wt);
-        self.save_and_publish(task)
+        self.close_worktree(task, wt)
     }
 
     /// Joga fora a worktree e a branch da tarefa.
     pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
-        let (mut task, mut wt) = self.idle_worktree(id)?;
+        let (task, mut wt) = self.idle_worktree(id)?;
         wt = blocking(move || {
             git::remove_worktree(&wt)?;
             wt.state = WorktreeState::Discarded;
             Ok(wt)
         })
         .await?;
-        task.worktree = Some(wt);
-        self.save_and_publish(task)
+        self.close_worktree(task, wt)
     }
 
     fn worktree_of(&self, task: &Task) -> Result<TaskWorktree> {
@@ -161,11 +159,16 @@ impl Manager {
             .ok_or_else(|| ManagerError::Invalid("a tarefa não rodou numa worktree".into()))
     }
 
-    /// Tarefa parada com a worktree ainda de pé.
+    /// Tarefa que já terminou, com a worktree ainda de pé.
     fn idle_worktree(&self, id: Uuid) -> Result<(Task, TaskWorktree)> {
         let task = self.get_task(id)?;
-        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
+        if !task.status.is_idle() || self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::Busy(id));
+        }
+        if !task.status.is_settled() {
+            return Err(ManagerError::Invalid(
+                "a tarefa ainda tem entregas de subtarefas em aberto; a worktree só pode ser mesclada ou descartada quando ela terminar".into(),
+            ));
         }
         let wt = self.worktree_of(&task)?;
         if wt.state != WorktreeState::Active {
@@ -174,7 +177,10 @@ impl Manager {
         Ok((task, wt))
     }
 
-    fn save_and_publish(&self, mut task: Task) -> Result<Task> {
+    /// Grava a worktree mesclada ou descartada e, na mesma gravação, o estado: a tarefa em revisão conclui.
+    fn close_worktree(&self, mut task: Task, wt: TaskWorktree) -> Result<Task> {
+        task.worktree = Some(wt);
+        task.status = task.settled_as(task.status);
         // A tarefa foi lida antes de uma operação de git demorada: o que o usuário anotou nesse meio
         // tempo fica.
         self.inner.store.save_task_state(&mut task)?;

@@ -2,7 +2,7 @@
 // mais a preferência `av.workItems`. Os textos traduzidos chegam prontos em `labels`; nada aqui fala
 // com o daemon.
 import { useSyncExternalStore } from "react";
-import { isTerminal, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
+import { isSettled, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
 import { PROVIDER_ID } from "./work-item-sources";
 
 /** Um grupo da lista: a coluna do board (Azure Boards) ou, sem ela, o estado do item. */
@@ -52,7 +52,7 @@ export const sourceKey = (provider: string, id: string) => `${provider}:${id}`;
 /** O que as tarefas de um item dizem, para o selo da lista. */
 export interface SourceTasksSummary {
   count: number;
-  /** Na fila ou rodando agora. */
+  /** As que ainda não acabaram. */
   active: number;
   /** Estado que o selo mostra: rodando se alguma está ativa, senão o da mais recente. */
   status: TaskStatus;
@@ -73,7 +73,7 @@ export function summarizeSourceTasks(tasks: readonly Task[]): Map<string, Source
   const out = new Map<string, SourceTasksSummary>();
   for (const [id, list] of byItem) {
     const sorted = [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const active = sorted.filter((t) => !isTerminal(t.status));
+    const active = sorted.filter((t) => !isSettled(t.status));
     out.set(id, {
       count: sorted.length,
       active: active.length,

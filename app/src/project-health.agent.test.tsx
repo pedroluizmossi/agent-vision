@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type UsageRow } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
+import { taskDefaults, usageRowDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-01-01T00:00:00Z" };
 
@@ -43,7 +43,7 @@ afterEach(() => {
 
 function setup(tasks: Task[], usage: UsageRow[]) {
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "templates").mockResolvedValue([]);

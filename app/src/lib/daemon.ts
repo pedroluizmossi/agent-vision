@@ -14,7 +14,8 @@ import { notifyCostAlert, notifyTaskFinished } from "@/lib/notify";
 import {
   ApiError,
   api,
-  isTerminal,
+  isIdle,
+  isSettled,
   type AgentKind,
   type AnnotateBody,
   type Autonomy,
@@ -498,8 +499,8 @@ function upsertTask(qc: QueryClient, task: Task) {
   }
   if (task.source) syncSourceTasks(qc, task);
   void qc.invalidateQueries({ queryKey: keys.counts });
-  // Uma tarefa que terminou provavelmente mexeu nos arquivos.
-  if (isTerminal(task.status)) {
+  // Um turno que terminou provavelmente mexeu nos arquivos.
+  if (isIdle(task.status)) {
     void qc.invalidateQueries({ queryKey: ["git"] });
     void qc.invalidateQueries({ queryKey: ["usage"] });
     void qc.invalidateQueries({ queryKey: ["costliest-tasks"] });
@@ -640,7 +641,7 @@ function resync(qc: QueryClient, seqs: Record<string, number>) {
     const id = key[1] as string;
     if (id in seqs) continue;
     const task = qc.getQueryData<Task | null>(keys.task(id)) ?? cachedTask(qc, id);
-    if (!task || !isTerminal(task.status)) finished.push(id);
+    if (!task || !isIdle(task.status)) finished.push(id);
   }
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
   catchUp(qc, [
@@ -726,9 +727,9 @@ export function useDaemonSync(): Connection {
         if (bus.kind === "task_updated") {
           const before = qc.getQueryData<Task | null>(keys.task(bus.data.id)) ?? cachedTask(qc, bus.data.id);
           upsertTask(qc, bus.data);
-          if (isTerminal(bus.data.status)) clearPartial(qc, bus.data.id);
+          if (isIdle(bus.data.status)) clearPartial(qc, bus.data.id);
           // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
-          if (before && !isTerminal(before.status)) notifyTaskFinished(bus.data);
+          if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
           if (before) notifyCostAlert(bus.data, before);
         }
         else if (bus.kind === "task_event") appendEvent(qc, bus.data);

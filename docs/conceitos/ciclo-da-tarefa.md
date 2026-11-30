@@ -10,19 +10,32 @@ as tarefas que rodavam quando ele parou e como continuar uma conversa. As regras
 > Versão interativa, com links para o código: [ciclo da tarefa](../diagramas/ciclo-da-tarefa.html)
 > (abra no navegador a partir de um clone; todos os diagramas em [`docs/diagramas`](../diagramas/README.md)).
 
-Uma tarefa tem um de cinco estados (`TaskStatus`):
+O estado (`TaskStatus`) é o do **trabalho**, e não só o da CLI: o turno pode ter acabado e o trabalho não
+([ADR 0021](../contribuir/decisoes/0021-status-e-o-estado-do-trabalho.md)). São oito:
 
 | Estado | Quando |
 | ------ | ------ |
 | `queued` | Criada e ainda sem a CLI aberta: esperando horário, dependência, pausa do projeto ou vaga. Também é o estado de uma tarefa que recebeu uma mensagem nova e vai abrir a CLI de novo. |
 | `running` | A CLI do agent está aberta. |
-| `completed` | A CLI terminou com sucesso e o resultado não veio marcado como erro. |
+| `waiting` | O turno acabou bem e há entregas de subtarefas em aberto. Reservado: nada o grava ainda. |
+| `blocked` | Há uma entrega de subtarefa retida. Reservado: nada o grava ainda. |
+| `review` | A tarefa terminou bem e a [worktree](worktrees.md) própria continua aberta, para mesclar ou descartar. |
+| `completed` | A tarefa terminou bem e não tem worktree própria aberta. |
 | `failed` | A CLI terminou com erro, passou do tempo máximo, não abriu, ou o daemon caiu com ela rodando. |
 | `cancelled` | O usuário cancelou, ou a dependência dela não terminou bem. |
 
-`completed`, `failed` e `cancelled` são finais: a tarefa só sai deles se você continuar a conversa.
-**Aguardando revisão** não é um estado à parte: é uma tarefa `completed` com a
-[worktree](worktrees.md) ainda aberta.
+Cada regra olha um de dois grupos:
+
+| Grupo | Estados | Decide |
+| ----- | ------- | ------ |
+| CLI fechada (`is_idle`) | todos, menos `queued` e `running` | mandar mensagem, abrir o terminal, apagar |
+| trabalho acabado (`is_settled`) | `review`, `completed`, `failed`, `cancelled` | `after`, revisão automática, `wait`, avisos, webhook, limpeza, mesclar e descartar |
+
+Quem **terminou bem** (`succeeded`) está em `review` ou `completed`. Dos estados de trabalho acabado a tarefa
+só sai se você continuar a conversa, com uma exceção: mesclar ou descartar a worktree leva `review` a
+`completed`, na mesma gravação. Uma tarefa `failed` ou `cancelled` que perde a worktree continua como estava.
+
+Só `queued` e `running` contam nos limites de subtarefas simultâneas.
 
 ```mermaid
 stateDiagram-v2
@@ -30,12 +43,16 @@ stateDiagram-v2
     queued --> running: CLI aberta
     queued --> cancelled: cancelada esperando<br/>ou dependência falhou
     queued --> failed: daemon reiniciou
-    running --> completed: saiu bem
+    running --> review: saiu bem,<br/>worktree aberta
+    running --> completed: saiu bem,<br/>sem worktree aberta
+    review --> completed: mesclada ou descartada
     running --> failed: erro, tempo máximo<br/>ou daemon reiniciou
     running --> cancelled: cancelada
+    review --> queued: nova mensagem
     completed --> queued: nova mensagem
     failed --> queued: nova mensagem
     cancelled --> queued: nova mensagem
+    review --> [*]
     completed --> [*]
     failed --> [*]
     cancelled --> [*]
@@ -101,7 +118,8 @@ flowchart LR
 1. **Horário** (`start_at`): a tarefa agendada espera o horário relendo o relógio a cada minuto (por
    causa de suspensões da máquina). Com **Repetir todo dia** (`repeat_daily`), ao começar ela já cria a
    próxima para o mesmo horário do dia seguinte.
-2. **Dependência** (`after`): só começa quando a outra tarefa concluir com sucesso. O daemon confere a
+2. **Dependência** (`after`): só começa quando a outra tarefa terminar bem (`review` ou
+   `completed`). O daemon confere a
    cada aviso do barramento e a cada 2 s. Se a anterior falhar, for cancelada ou apagada, esta é
    cancelada sem abrir a CLI, com o motivo no resumo.
 3. **Pausa do projeto** (`Project.paused`): enquanto o projeto mais específico da pasta estiver pausado,
@@ -124,15 +142,16 @@ turno decide o estado:
 
 | Como terminou | Estado |
 | ------------- | ------ |
-| Processo saiu com sucesso e o `result` não veio com erro | `completed` |
+| Processo saiu com sucesso e o `result` não veio com erro | `review` com a worktree própria aberta; senão, `completed` |
 | Processo saiu com sucesso, mas o `result` veio com erro | `failed` |
 | Processo saiu com código diferente de zero | `failed` ("processo terminou com ...") |
 | Passou do **tempo máximo** (`timeout_secs`) | `failed`: a CLI é encerrada e o motivo começa com "tempo máximo de" |
 | Cancelada | `cancelled` |
 
 Para encerrar a CLI (cancelamento ou tempo máximo), o daemon manda `SIGTERM` ao grupo de processos e,
-se ela não sair em 5 s, `SIGKILL`. Cancelar uma tarefa cancela junto todas as subtarefas que ainda rodam
-abaixo dela.
+se ela não sair em 5 s, `SIGKILL`. Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
+dela. As que estão em `waiting` ou `blocked` não têm CLI aberta: passam a `cancelled` na hora, antes de as
+subtarefas serem encerradas, e o fim de uma filha não abre turno num pai cancelado.
 
 Quando o daemon desliga (`Ctrl+C`, `SIGTERM`, `SIGHUP` ou o app fechando o embutido), ele encerra do
 mesmo jeito as CLIs de todas as tarefas em andamento, mas não muda o estado delas: ficam `running` no
@@ -212,7 +231,7 @@ A mensagem pode levar:
 - uma **nova autonomia**, um **novo modelo** ou um **novo esforço**, que ficam no `spec` e valem desse turno em diante.
 
 **Fila.** Com a tarefa rodando, `queue: true` guarda a mensagem em `queue` (campo do usuário, até 20)
-em vez de recusar. No fim de um turno **concluído** o daemon manda a primeira da fila (depois dos
+em vez de recusar. No fim de um turno que acabou **bem** o daemon manda a primeira da fila (depois dos
 avisos de subtarefas, se houver), uma por turno. Turno que falha ou é cancelado segura a fila; uma
 mensagem enviada na hora destrava, e a fila volta a andar quando esse turno concluir.
 
@@ -269,7 +288,7 @@ continuação, mas fica fora do quadro, das listas, das contagens e do CSV, a me
 Apagar uma tarefa parada apaga junto as subtarefas, o histórico e a worktree que ainda estiver aberta
 (o que não foi mesclado se perde). Tarefas rodando nunca são apagadas. A limpeza por idade
 (**Configurações → Manutenção**, `av prune`, ou sozinha com `AV_PRUNE_DAYS`) apaga as tarefas do usuário
-encerradas há mais de N dias; as que aguardam revisão só entram se você pedir (a automática nunca as
+encerradas há mais de N dias; as em `review` só entram se você pedir (a automática nunca as
 apaga). Depois de apagar, a limpeza [devolve o espaço ao disco](armazenamento.md#espaço-em-disco). Ver
 [Worktrees](worktrees.md#limpeza).
 

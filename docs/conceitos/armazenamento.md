@@ -125,7 +125,7 @@ reinício do daemon.
 - **Ordem.** `seq` é `AUTOINCREMENT` e só a conexão de escrita grava, então `seq` segue a ordem em que as
   transações terminaram, sem buracos (fora os que a retenção abre no começo).
 - **Fim de turno.** Não tem linha própria: continuar uma tarefa parada sempre a leva por `queued` e
-  `running`, e a volta a `completed` aparece como mudança de estado. O número do turno está em `turns`.
+  `running`, e a volta a `review` ou `completed` aparece como mudança de estado. O número do turno está em `turns`.
 - **Leitura** por cursor (`Store::changes_after`, `Manager::changes`): as mudanças depois de `after`
   (0 é o começo do que existe), o próximo cursor e `reset` quando o cursor ficou para trás do que a
   retenção guardou ou não é deste banco. Com `reset`, o cliente relê as listas e segue pelo novo cursor.

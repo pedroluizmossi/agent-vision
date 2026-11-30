@@ -15,10 +15,10 @@ export type Delivery = { event: NotifyEvent | "cost"; system: boolean; toast: bo
 /** Onde o usuário está: janela em foco e se a tela aberta é a da própria tarefa. */
 export type ViewState = { focused: boolean; viewing: boolean };
 
-export function taskEvent(task: Pick<Task, "status" | "worktree">): NotifyEvent | null {
+export function taskEvent(task: Pick<Task, "status">): NotifyEvent | null {
   switch (task.status) {
+    case "review":
     case "completed":
-      return task.worktree?.state === "active" ? "review" : "completed";
     case "failed":
     case "cancelled":
       return task.status;
@@ -36,7 +36,7 @@ const EVENT_SETTING = {
 
 /** Decide se e como avisar do fim de uma tarefa. Pura: não lê o DOM nem as configurações salvas. */
 export function planNotification(
-  task: Pick<Task, "status" | "worktree" | "parent_id">,
+  task: Pick<Task, "status" | "parent_id">,
   settings: UserSettings,
   view: ViewState,
 ): Delivery | null {

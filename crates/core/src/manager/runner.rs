@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, ParseState, Turn};
 use crate::process::{CappedLines, Line};
-use crate::model::{AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason, WorktreeState};
+use crate::model::{AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason};
 
 use super::Manager;
 use crate::store::off_runtime;
@@ -145,7 +145,7 @@ impl Runner {
         if let Some(o) = &self.turn.orchestration {
             self.mgr.drop_task_token(self.task.id, &o.token);
         }
-        if self.mgr.stopping() || !self.task.status.is_terminal() {
+        if self.mgr.stopping() || !self.task.status.is_idle() {
             return;
         }
         let (mgr, id, parent) = (&self.mgr, self.task.id, self.task.parent_id);
@@ -305,6 +305,7 @@ impl Runner {
             Ok(o) => o,
             Err(e) => (TaskStatus::Failed, None, Some(format!("{e:#}"))),
         };
+        let status = self.task.settled_as(status);
         if let Some(message) = failure {
             self.emit(EventKind::Error {
                 message: message.clone(),
@@ -326,11 +327,7 @@ impl Runner {
         });
         self.set_status(status);
         // Revisão automática: concluída numa worktree, chama o preset revisor sobre o diff.
-        if status == TaskStatus::Completed
-            && ready_for_review
-            && self.task.spec.review_with.is_some()
-            && self.task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active)
-        {
+        if status == TaskStatus::Review && ready_for_review && self.task.spec.review_with.is_some() {
             self.mgr.start_review(&self.task);
         }
         // Falha (não cancelamento) com tentativas sobrando: reenvia sozinha depois de esperar.
@@ -413,7 +410,7 @@ impl Runner {
         self.mgr.publish(BusMessage::TaskUpdated(self.task.clone()));
     }
 
-    /// Espera `dep` concluir. `Err` com o motivo se ela falhar, sumir ou esta for cancelada.
+    /// Espera `dep` terminar bem. `Err` com o motivo se ela falhar, sumir ou esta for cancelada.
     async fn wait_dependency(&self, dep: Uuid, cancel: &mut oneshot::Receiver<()>) -> std::result::Result<(), String> {
         let mut bus = self.mgr.subscribe();
         let short = &dep.simple().to_string()[..8];
@@ -423,11 +420,11 @@ impl Runner {
             }
             match off_runtime(|| self.mgr.inner.store.get_task(dep)) {
                 Ok(Some(task)) => match task.status {
-                    TaskStatus::Completed => return Ok(()),
+                    TaskStatus::Review | TaskStatus::Completed => return Ok(()),
                     TaskStatus::Failed | TaskStatus::Cancelled => {
                         return Err(format!("não rodou: a tarefa anterior {short} não terminou com sucesso"));
                     }
-                    TaskStatus::Queued | TaskStatus::Running => {}
+                    TaskStatus::Queued | TaskStatus::Running | TaskStatus::Waiting | TaskStatus::Blocked => {}
                 },
                 Ok(None) => return Err(format!("não rodou: a tarefa anterior {short} foi apagada")),
                 Err(e) => tracing::warn!("falha ao ler a tarefa anterior {dep}: {e:#}"),

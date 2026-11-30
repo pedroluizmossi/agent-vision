@@ -5,7 +5,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TaskReview } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults } from "@/test/fixtures";
+import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const wt = (id: string) => ({ repo: "/p", name: id, path: `/w/${id}`, dir: `/w/${id}`, branch: `av/${id}`, base: "abc", commit: null, state: "active" as const });
 const first: Task = { ...taskDefaults,
@@ -16,7 +16,7 @@ const first: Task = { ...taskDefaults,
   role: null,
   model: "opus",
   autonomy: "edit",
-  status: "completed",
+  status: "review",
   created_at: "2026-11-24T00:00:00Z",
   started_at: "2026-11-24T00:00:00Z",
   finished_at: "2026-11-24T00:02:00Z",
@@ -43,7 +43,7 @@ test("compara duas tentativas lado a lado a partir da tarefa", async () => {
   vi.spyOn(api, "task").mockImplementation(async (id) => (id === first.id ? first : second));
   vi.spyOn(api, "events").mockResolvedValue([]);
   vi.spyOn(api, "taskTree").mockImplementation(async (id) => [id === first.id ? first : second]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 2, failed: 0, cancelled: 0, review: 2 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 0, review: 2 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "taskReview").mockImplementation(async (id) =>
@@ -83,7 +83,7 @@ test("compara três tarefas, adiciona e remove colunas, mescla uma e descarta as
   vi.spyOn(api, "tasks").mockResolvedValue(all);
   vi.spyOn(api, "task").mockImplementation(async (id) => all.find((x) => x.id === id)!);
   vi.spyOn(api, "events").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 4, failed: 0, cancelled: 0, review: 3 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1, review: 3 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "taskReview").mockImplementation(async (id) =>
@@ -91,11 +91,11 @@ test("compara três tarefas, adiciona e remove colunas, mescla uma e descarta as
   );
   const merge = vi.spyOn(api, "mergeWorktree").mockImplementation(async (id) => {
     const task = all.find((x) => x.id === id)!;
-    return { ...task, worktree: { ...task.worktree!, state: "merged" } };
+    return { ...task, status: task.status === "review" ? "completed" : task.status, worktree: { ...task.worktree!, state: "merged" } };
   });
   const discard = vi.spyOn(api, "discardWorktree").mockImplementation(async (id) => {
     const task = all.find((x) => x.id === id)!;
-    return { ...task, worktree: { ...task.worktree!, state: "discarded" } };
+    return { ...task, status: task.status === "review" ? "completed" : task.status, worktree: { ...task.worktree!, state: "discarded" } };
   });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;

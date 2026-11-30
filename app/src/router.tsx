@@ -131,7 +131,7 @@ function AppShell() {
     [settings.keymap, settings.keyboardShortcuts],
   );
   useShortcutDispatcher();
-  const completed = counts?.completed ?? 0;
+  const completed = (counts?.completed ?? 0) + (counts?.review ?? 0);
   const failed = counts?.failed ?? 0;
 
   return (

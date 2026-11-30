@@ -356,14 +356,12 @@ export type BusMessage =
   /** Resposta ao `watch`: o último evento gravado das tarefas que o cliente passou a acompanhar. */
   | { kind: "watching"; data: { seqs: Record<string, number> } };
 
-/** Recorte de `GET /tasks` e `GET /tasks/counts` (`status` e `review` só valem na lista). */
+/** Recorte de `GET /tasks` e `GET /tasks/counts` (`status` só vale na lista). */
 export interface TaskFilter {
   /** Id do projeto, ou `"none"` para as tarefas fora de todos os projetos. */
   project?: string;
   agent?: AgentKind;
   status?: TaskStatus;
-  /** `true`: só as que aguardam revisão; `false`: sem elas. */
-  review?: boolean;
   q?: string;
   /** ISO 8601: esconde as tarefas paradas que terminaram antes. */
   since?: string;
@@ -1614,6 +1612,16 @@ export function isAgentKind(value: unknown): value is AgentKind {
   return typeof value === "string" && Object.hasOwn(AGENT_LABEL, value);
 }
 
-export const isTerminal = (s: TaskStatus) =>
-  s === "completed" || s === "failed" || s === "cancelled";
+/** Tarefas ativas nas contagens do daemon: as que ainda não acabaram. */
+export const activeCount = (counts: TaskCounts | undefined) =>
+  counts ? counts.queued + counts.running + counts.waiting + counts.blocked : 0;
+
+/** A CLI está fechada: dá para mandar mensagem. */
+export const isIdle = (s: TaskStatus) => s !== "queued" && s !== "running";
+
+/** O trabalho acabou (esperando subtarefas ou com entrega retida, ainda não). */
+export const isSettled = (s: TaskStatus) => succeeded(s) || s === "failed" || s === "cancelled";
+
+/** O trabalho acabou bem, mesclado ou ainda por revisar. */
+export const succeeded = (s: TaskStatus) => s === "review" || s === "completed";
 

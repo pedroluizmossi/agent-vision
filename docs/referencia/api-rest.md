@@ -105,7 +105,7 @@ Arquivo: `crates/daemon/src/routes/tasks.rs` (mais as rotas de arquivos, editor 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/tasks?limit=&before=` | Tarefas, mais recentes primeiro. `limit` padrão 200, máximo 1000; `before` é o id da última tarefa da página anterior (paginação por cursor). Aceita os [filtros](#filtros-de-tarefas). |
-| GET | `/api/tasks/counts` | Quantidade por status (`queued`, `running`, `completed`, `failed`, `cancelled`), mais `review` (concluídas aguardando merge, já contadas em `completed`). Aceita os filtros, exceto `status` e `review`. |
+| GET | `/api/tasks/counts` | Quantidade por status (`queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed`, `cancelled`); cada tarefa conta num só. Aceita os filtros, exceto `status`. |
 | GET | `/api/tasks/export.csv?sep=&limit=` | As tarefas do filtro (os mesmos de `/api/tasks`, até 5000) em CSV com BOM. `sep` é `,` (padrão) ou `;` (com vírgula decimal); outro valor responde 400. |
 | GET | `/api/tasks/activity` | `[{id, last_event_at}]` das tarefas com a CLI aberta agora. |
 | GET | `/api/search?q=&limit=&project=` | Busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003`. `limit` padrão 50; `project` restringe a um projeto. |
@@ -118,11 +118,11 @@ inválido responde 400.
 - `project`: id de um projeto (sem as tarefas de projetos cadastrados dentro dele) ou `none` para
   as tarefas fora de todos os projetos.
 - `agent`: `claude_code`, `codex` ou `omp`.
-- `status`: `queued`, `running`, `completed`, `failed` ou `cancelled`.
-- `review`: `true` só as concluídas com worktree aberta; `false` sem elas.
+- `status`: `queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed` ou `cancelled`
+  ([Estados](../conceitos/ciclo-da-tarefa.md#estados)).
 - `q`: trecho do prompt ou da função, sem diferenciar maiúsculas.
-- `since`: data RFC 3339; esconde as tarefas paradas que terminaram antes (as ativas e as que
-  aguardam revisão sempre aparecem).
+- `since`: data RFC 3339; esconde as tarefas que terminaram antes (as que não terminaram e as em
+  `review` sempre aparecem).
 - `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
 - `chat`: os chats do painel inferior ficam de fora sem o parâmetro (ou com `false`); `true` traz só
   os chats, `all` traz chats e tarefas.
@@ -144,12 +144,12 @@ inválido responde 400.
 | GET | `/api/tasks/{id}/tree` | A tarefa do usuário e todas as subtarefas delegadas a partir dela (`parent_id`, `root_id`). |
 | GET | `/api/tasks/{id}/events?after=&tail=` | Eventos normalizados (ver [`EventKind`](websocket.md#task_event)); `after` traz só os depois deste `seq`; `tail=N` traz só os últimos N (até 1000). |
 | GET | `/api/tasks/{id}/export?tools=&thinking=` | A conversa em Markdown (`text/markdown`, anexo `tarefa-<id>.md`): metadados, mensagens, ferramentas (padrão sim) e raciocínio (padrão não). |
-| POST | `/api/tasks/{id}/messages` | Continua a conversa `{text, attachments?, autonomy?, model?, effort?, queue?}`: 202 com a tarefa, de volta na fila; 409 se ela ainda não terminou (rodando ou na fila). `attachments` são os `name` devolvidos por `POST /api/tasks/{id}/attachments`. `autonomy`, `model` e `effort` valem do turno em diante (`model` vazio volta ao padrão da CLI; `effort` vazio, ao padrão do modelo); numa subtarefa a autonomia não passa da do pai. Com `queue: true`, uma tarefa rodando guarda a mensagem na fila (`queue` da tarefa, até 20) e o daemon a manda no fim do próximo turno **concluído**, uma por turno; com a tarefa parada e a fila vazia ela vai na hora. Turno que falha ou é cancelado segura a fila. `autonomy`, `model` e `effort` não valem com `queue` (400). |
+| POST | `/api/tasks/{id}/messages` | Continua a conversa `{text, attachments?, autonomy?, model?, effort?, queue?}`: 202 com a tarefa, de volta na fila; 409 se ela ainda não terminou (rodando ou na fila). `attachments` são os `name` devolvidos por `POST /api/tasks/{id}/attachments`. `autonomy`, `model` e `effort` valem do turno em diante (`model` vazio volta ao padrão da CLI; `effort` vazio, ao padrão do modelo); numa subtarefa a autonomia não passa da do pai. Com `queue: true`, uma tarefa rodando guarda a mensagem na fila (`queue` da tarefa, até 20) e o daemon a manda no fim do próximo turno que acabar **bem**, uma por turno; com a tarefa parada e a fila vazia ela vai na hora. Turno que falha ou é cancelado segura a fila. `autonomy`, `model` e `effort` não valem com `queue` (400). |
 | DELETE | `/api/tasks/{id}/queue/{item}` | Tira uma mensagem da fila sem enviá-la e devolve a tarefa. |
 | POST | `/api/tasks/{id}/attachments?name=` | Guarda um arquivo para anexar a uma mensagem: o corpo é o arquivo e `name`, o nome dele no cliente. Aceita imagem (PNG, JPEG, GIF, WebP), PDF e texto (código, logs, dados: UTF-8 sem byte nulo), até 10 MB; o tipo sai da extensão e do conteúdo, não do `Content-Type`. Responde 201 com `{name, path, mime}`. O arquivo fica em `<dados>/attachments/<tarefa>/` com o nome `<32 hex>-<nome limpo>` (só letras e números ASCII, `.`, `_` e `-`, sem pasta) e some quando a tarefa é apagada. Só o token mestre. |
 | GET | `/api/tasks/{id}/attachments/{name}` | O arquivo de um anexo da tarefa; texto sai como `text/plain`, com `nosniff`. Só o token mestre. |
 | POST | `/api/attachments?name=` | Como `POST /api/tasks/{id}/attachments`, para a primeira mensagem de uma tarefa que ainda vai ser enviada: o `POST /api/tasks` cita o `name` em `attachments`. Fica em `<dados>/attachments/pending/` e some em 24 horas se ninguém usar. Só o token mestre. |
-| POST | `/api/tasks/{id}/cancel` | Cancela a tarefa e as subtarefas (`SIGTERM` no grupo, `SIGKILL` após 5 s). |
+| POST | `/api/tasks/{id}/cancel` | Cancela a tarefa e as subtarefas (`SIGTERM` no grupo, `SIGKILL` após 5 s); as em `waiting` e `blocked`, na hora. 409 se nada da árvore estava ativo. |
 | POST | `/api/tasks/{id}/start-now` | Tarefa na fila começa já, sem esperar horário, tarefa anterior, pausa ou vaga (204). |
 | POST | `/api/tasks/{id}/retry` | Reenvia como nova tarefa. |
 | POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
@@ -158,7 +158,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/source/comment` | Comenta `{body}` na issue ou work item de onde a tarefa saiu (pelo `gh`/`az`). |
 | POST | `/api/tasks/{id}/open-editor` | Abre a pasta da tarefa (a worktree, se houver) no editor `AV_EDITOR`. |
 | POST | `/api/tasks/wait` | `{ids, timeout_secs}` (de 1 a 100 ids; `timeout_secs` padrão 30, até 300): segura a resposta até as tarefas pararem ou o prazo acabar e devolve o estado delas. O `av wait` repete até acabar. |
-| POST | `/api/tasks/cancel-all` | Cancela as tarefas ativas do usuário `{project?}` (com subtarefas) → `{cancelled}`. |
+| POST | `/api/tasks/cancel-all` | Cancela as tarefas do usuário que não terminaram (`queued`, `running`, `waiting` e `blocked`) `{project?}` (com subtarefas) → `{cancelled}`. |
 | POST | `/api/tasks/prune` | Apaga as tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees. Corpo `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}`. |
 
 #### Corpo de `POST /api/tasks`
@@ -196,7 +196,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `source` | Issue ou work item de onde a tarefa saiu. |
 | `preset_id` | Com ele, a função, as instruções, os presets para os quais pode delegar e o teto de gasto vêm do preset, copiados no envio. |
 | `instructions`, `delegates_to`, `max_cost_usd` | Instruções de sistema, presets para os quais pode delegar (ausente: livre; lista vazia: não delega) e teto de gasto em dólares somando os turnos. Normalmente vêm do preset. |
-| `after` | Só começa quando aquela tarefa concluir; é cancelada se ela falhar ou for cancelada. |
+| `after` | Só começa quando aquela tarefa terminar bem (`review` ou `completed`); é cancelada se ela falhar ou for cancelada. |
 | `start_at` | RFC 3339, até 31 dias à frente: espera na fila até o horário. |
 | `repeat_daily` | Com `start_at`: ao começar, agenda a próxima para o mesmo horário do dia seguinte. |
 | `auto_retry` | Quantas vezes reenviar sozinha se falhar (até 3). |
@@ -340,7 +340,7 @@ valor responde 400.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cancelled, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `failed` e `cancelled` contam as tarefas que falharam e as canceladas (as duas já entram em `tasks`; nas sessões e no diário ficam em 0). `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions`, `journal` ou `all`. Com `sessions`, `tasks` conta sessões; com `journal`, entradas do [diário](../guias/app/diario.md#gasto-do-diário) (sem os trechos), com `cwd` = pasta do projeto, `provider` = host da API ou `cli:<agent>` e `agent` nulo quando foi por API. |
-| GET | `/api/stats/usage/history` | Observações persistentes, tentativas, entregas e cobertura. `source`: `tasks`, `sessions` ou `all`. Outros filtros: `from` e `to` em RFC 3339 (fim exclusivo), `project`, `agent`, `model`, `preset`, `result`, `tz_offset`, `limit` e `offset`. |
+| GET | `/api/stats/usage/history` | Observações persistentes, tentativas, entregas e cobertura. `source`: `tasks`, `sessions` ou `all`. Outros filtros: `from` e `to` em RFC 3339 (fim exclusivo), `project`, `agent`, `model`, `preset`, `result` (o histórico grava `review` como `completed`), `tz_offset`, `limit` e `offset`. |
 | GET | `/api/stats/usage/export` | CSV do histórico de uso, com os mesmos filtros. |
 | GET | `/api/stats/usage/forecast` | [Projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso) até o fim do período: `{metric, method, period_start, period_end, today, history_days, realized, total?: {p10, p50, p90}, history: [{day, value}], daily: [{day, value, cumulative}], model_mae, baseline_mae, over_budget, unpriced_tokens}`. `metric`: `equivalent` (padrão), `spent` ou `tokens`. `period`: `month` (padrão) ou `next30`. `budget`: orçamento do período, na unidade da métrica (devolve em `over_budget` a fração dos cenários acima dele). `history_days`: janela do ajuste (padrão 90, máximo 366). Filtros `source` (`all` por padrão), `project`, `agent`, `model`, `preset` e `tz_offset` como no histórico. |
 | POST | `/api/stats/usage/purge` | Apaga métricas do intervalo solicitado, sem apagar tarefas nem conversas. Corpo `{source, from, to, project?, include_undated?, confirm: true}`. Só o token mestre. |

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, TaskSpec, TaskStatus, WorktreeState};
 
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions, expand_home};
 
@@ -296,7 +296,7 @@ impl Manager {
             None => None,
         };
         let mut cancelled = 0;
-        let active: Vec<Task> = [TaskStatus::Queued, TaskStatus::Running]
+        let active: Vec<Task> = [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked]
             .into_iter()
             .map(|status| self.inner.store.tasks_with_status(status))
             .collect::<anyhow::Result<Vec<_>>>()?
@@ -333,20 +333,54 @@ impl Manager {
         Ok(())
     }
 
-    /// Cancela a tarefa e, junto, todas as subtarefas que ainda rodam abaixo dela.
+    /// Cancela a tarefa e, junto, tudo o que ainda não terminou abaixo dela. As paradas (`waiting` e
+    /// `blocked`) vão primeiro, de cima para baixo: o fim de uma filha não acorda um pai já cancelado.
     pub fn cancel(&self, id: Uuid) -> Result<()> {
         let task = self.get_task(id)?;
         let mut targets: Vec<Uuid> = self.descendants(&task)?.into_iter().map(|t| t.id).collect();
         targets.push(id);
+        let mut parked = 0;
+        for target in targets.iter().rev() {
+            parked += usize::from(self.cancel_parked(*target)?);
+        }
         let mut running = self.inner.running.lock().unwrap();
         let senders: Vec<_> = targets.into_iter().filter_map(|id| running.remove(&id)).collect();
-        if senders.is_empty() {
+        if senders.is_empty() && parked == 0 {
             return Err(ManagerError::NotRunning(id));
         }
         for tx in senders {
             let _ = tx.send(());
         }
         Ok(())
+    }
+
+    /// Cancela uma tarefa parada que ainda não terminou: não há CLI a encerrar, então o fim é gravado aqui.
+    /// `false` se ela não está em `waiting` nem `blocked`. Quem abre um turno também segura `claims` até
+    /// gravar o estado, então ou o turno já aparece aqui, ou encontra a tarefa cancelada.
+    fn cancel_parked(&self, id: Uuid) -> Result<bool> {
+        let _claim = self.inner.claims.lock(id);
+        // Apagada entre a listagem e aqui: não há o que cancelar.
+        let Some(mut task) = self.inner.store.get_task(id)? else { return Ok(false) };
+        if !task.status.is_idle() || task.status.is_settled() {
+            return Ok(false);
+        }
+        task.finished_at = Some(Utc::now());
+        // Solta a declaração do item planejado que esperava a tarefa assentar.
+        if let Err(error) = self.finish_work(&task, TaskStatus::Cancelled) {
+            tracing::error!(task = %id, %error, "não foi possível finalizar o item de trabalho da tarefa cancelada");
+        }
+        task.status = TaskStatus::Cancelled;
+        let event = TaskEvent {
+            task_id: id,
+            seq: self.inner.store.last_seq(id)? + 1,
+            ts: Utc::now(),
+            kind: EventKind::Status { status: task.status },
+        };
+        self.inner.store.append_events(std::slice::from_ref(&event))?;
+        self.publish(BusMessage::TaskEvent(event));
+        self.inner.store.save_task_state(&mut task)?;
+        self.publish(BusMessage::TaskUpdated(task));
+        Ok(true)
     }
 
     /// O que o envio faz com o pedido antes de abrir a CLI: copia o preset, acrescenta critérios

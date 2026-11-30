@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type ActiveSession, type Service, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
-import { activeSessionDefaults, taskDefaults } from "@/test/fixtures";
+import { activeSessionDefaults, taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar o banco", cwd: "/p", role: null, model: null,
@@ -17,7 +17,7 @@ const ev = (task: string, seq: number, e: object) => ({ task_id: task, seq, ts: 
 
 function setup(tasks: Task[], sessions: ActiveSession[] = []) {
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "activeSessions").mockResolvedValue([]);
@@ -155,7 +155,7 @@ test("o mural mantém as falas recentes em ordem e permite expandir o histórico
 
 test("o mural mostra a atividade das tarefas ativas e esconde subtarefas se pedir", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([base, sub, done]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 2, completed: 1, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, running: 2, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "activity").mockResolvedValue([{ id: base.id, last_event_at: new Date(Date.now() - 25 * 60_000).toISOString() }]);

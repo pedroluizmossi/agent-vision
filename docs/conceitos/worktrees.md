@@ -48,7 +48,8 @@ O pai leva o trabalho da subtarefa para a pasta dele com as ferramentas `merge` 
 
 ## Revisar, mesclar e descartar
 
-Uma tarefa concluída com a worktree aberta fica **aguardando revisão**. Em **Revisar mudanças**, no app,
+Uma tarefa que termina bem com a worktree aberta fica em `review` (**para revisar**); mesclar ou descartar a
+leva a `completed`. Em **Revisar mudanças**, no app,
 ou com `av diff`:
 
 - **Diff:** compara o commit de partida com o estado atual da worktree, incluindo arquivos novos e

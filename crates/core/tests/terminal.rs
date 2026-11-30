@@ -60,11 +60,11 @@ async fn setup(agent: AgentKind, store: Store) -> Setup {
     })).unwrap();
     let task = mgr.continue_session(spec, id.into()).unwrap();
     for _ in 0..500 {
-        if mgr.get_task(task.id).unwrap().status.is_terminal() { break }
+        if mgr.get_task(task.id).unwrap().status.is_settled() { break }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     let task = mgr.get_task(task.id).unwrap();
-    assert!(task.status.is_terminal());
+    assert!(task.status.is_settled());
     Setup { mgr, task, root, file }
 }
 

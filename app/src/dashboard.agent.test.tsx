@@ -5,7 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Project, type Task, type UsageRow } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskDefaults, usageRowDefaults } from "@/test/fixtures";
+import { taskDefaults, usageRowDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
@@ -60,7 +60,7 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "task").mockResolvedValue(created);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue(projects);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "agents").mockResolvedValue([
@@ -256,7 +256,7 @@ test("precisa de atenção mostra falhas e revisões pendentes com o motivo e a 
     id: "22222222-0000-0000-0000-000000000002",
     prompt: "ajuste o layout",
     cwd: "/home/dev/lib",
-    status: "completed",
+    status: "review",
     isolated: true,
     session_id: "s1",
     created_at: "2026-11-24T09:00:00Z",
@@ -264,7 +264,7 @@ test("precisa de atenção mostra falhas e revisões pendentes com o motivo e a 
     worktree: { repo: "/home/dev/lib", name: "av-2222", path: "/tmp/wt", dir: "/tmp/wt", branch: "av/2222", base: "abc", commit: null, state: "active" },
   };
   // Concluída e já mesclada: não precisa de nada.
-  const merged: Task = { ...review, id: "33333333-0000-0000-0000-000000000003", prompt: "já mesclada", worktree: { ...review.worktree!, state: "merged" } };
+  const merged: Task = { ...review, id: "33333333-0000-0000-0000-000000000003", prompt: "já mesclada", status: "completed", worktree: { ...review.worktree!, state: "merged" } };
   vi.spyOn(api, "tasks").mockResolvedValue([merged, review, failed]);
   const reviewSpy = vi.spyOn(api, "taskReview").mockResolvedValue({ files: [], omitted: 0 } as never);
   const retry = vi.spyOn(api, "retry").mockResolvedValue(created);

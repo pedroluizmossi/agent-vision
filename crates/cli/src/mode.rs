@@ -91,7 +91,7 @@ pub fn busy_folder<'a>(spec: &TaskSpec, tasks: &'a [Task], now: chrono::DateTime
     let cwd = real(&spec.cwd);
     tasks.iter().find(|t| {
         let dir = real(&t.spec.cwd);
-        !t.status.is_terminal()
+        !t.status.is_settled()
             && t.worktree.is_none()
             && t.spec.autonomy != Autonomy::ReadOnly
             && spec.after != Some(t.id)

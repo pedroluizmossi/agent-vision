@@ -8,7 +8,7 @@ import { cost } from "@/lib/format";
 export function TreeProgress({ summary, hideDone = false }: { summary: TreeSummary; hideDone?: boolean }) {
   const { t } = useTranslation();
   const total = cost(summary.cost);
-  const { queued, running, completed, failed, cancelled } = summary.counts;
+  const { queued, running, waiting, blocked, review, completed, failed, cancelled } = summary.counts;
   const done = t("board.tree.done", { count: summary.total, done: summary.done });
   return (
     <div className="flex flex-col gap-1">
@@ -25,6 +25,9 @@ export function TreeProgress({ summary, hideDone = false }: { summary: TreeSumma
         <TooltipContent>
           {[
             queued > 0 && t("board.tree.queued", { queued }),
+            waiting > 0 && t("board.tree.waiting", { waiting }),
+            blocked > 0 && t("board.tree.blocked", { blocked }),
+            review > 0 && t("board.tree.review", { review }),
             t("board.tree.counts", { running, completed, failed, cancelled }),
           ]
             .filter(Boolean)

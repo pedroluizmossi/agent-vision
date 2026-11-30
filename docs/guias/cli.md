@@ -161,7 +161,7 @@ combina com `-f`. Se uma das cópias falhar no envio, as outras seguem e o `av` 
 ## Acompanhar
 
 ```sh
-av ps                               # tarefas ativas
+av ps                               # tarefas ativas (as que não terminaram)
 av ps -a                            # todas, inclusive as encerradas
 av ps -a -n 100                     # até 100 (padrão: 30)
 av show 1f81                        # detalhes de uma tarefa
@@ -216,9 +216,9 @@ Espera as tarefas terminarem e imprime o status de cada uma. Código de saída:
 
 | Código | Quando |
 | ------ | ------ |
-| 0 | todas concluídas |
+| 0 | todas terminaram bem (`review` ou `completed`) |
 | 1 | alguma falhou ou foi cancelada |
-| 2 | o tempo acabou com alguma ainda rodando |
+| 2 | o tempo acabou com alguma sem terminar (na fila, rodando, aguardando subtarefas ou com entrega retida) |
 
 Serve para scripts: `av wait 1f81 && av merge 1f81`.
 

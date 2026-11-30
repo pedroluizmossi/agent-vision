@@ -3,7 +3,7 @@
 //!
 //! Regras:
 //! - **A fila é do daemon.** Uma mensagem enviada com a tarefa rodando entra em `Task.queue` (campo do
-//!   usuário, gravado só por `Store::update_task`) e sai no fim de um turno **concluído**, uma por turno,
+//!   usuário, gravado só por `Store::update_task`) e sai no fim de um turno que acabou **bem**, uma por turno,
 //!   na ordem ([`Manager::deliver_queued`], chamado pelo `Runner`). Turno que falha ou é cancelado
 //!   segura a fila: o usuário decide (enviar outra mensagem, que destrava, ou tirar da fila).
 //! - Conferir o estado e agir acontece sob `Inner.claims`, como no `send_message`.
@@ -298,7 +298,7 @@ impl Manager {
     pub(super) fn send_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
         validate_message(&text, &options.attachments)?;
         let mut task = self.get_task(id)?;
-        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
+        if !task.status.is_idle() || self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::Busy(id));
         }
         let _work_claim = self.work_for_execution(id)?.map(|work| self.inner.claims.lock(work));
@@ -362,7 +362,7 @@ impl Manager {
         validate_message(&text, &attachments)?;
         let _claim = self.inner.claims.lock(id);
         let task = self.get_task(id)?;
-        let busy = !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id);
+        let busy = !task.status.is_idle() || self.inner.running.lock().unwrap().contains_key(&id);
         if !busy && task.queue.is_empty() {
             return self.send_locked(id, text, MessageOptions { attachments, ..Default::default() });
         }
@@ -412,7 +412,9 @@ impl Manager {
         let _claim = self.inner.claims.lock(id);
         let Ok(task) = self.get_task(id) else { return };
         let Some(next) = task.queue.first().cloned() else { return };
-        if task.status != TaskStatus::Completed || self.inner.running.lock().unwrap().contains_key(&id) {
+        // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila.
+        let held = !task.status.is_idle() || matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
+        if held || self.inner.running.lock().unwrap().contains_key(&id) {
             return;
         }
         match self.send_locked(id, next.text.clone(), MessageOptions { attachments: next.attachments.clone(), ..Default::default() }) {
@@ -466,6 +468,33 @@ fn validate_message(text: &str, attachments: &[Attachment]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn fila_sai_com_a_tarefa_esperando_mas_nao_depois_de_falha() {
+        use crate::model::AgentKind;
+        use crate::store::Store;
+        let bin = std::collections::HashMap::from([(AgentKind::Codex, PathBuf::from("/bin/true"))]);
+        for (status, sent) in [
+            (TaskStatus::Waiting, true),
+            (TaskStatus::Blocked, true),
+            (TaskStatus::Review, true),
+            (TaskStatus::Completed, true),
+            (TaskStatus::Failed, false),
+            (TaskStatus::Cancelled, false),
+        ] {
+            let mgr = Manager::with_limits(Store::in_memory().unwrap(), bin.clone(), Default::default()).unwrap();
+            let task: Task = serde_json::from_value(serde_json::json!({
+                "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/tmp", "status": status,
+                "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+                "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+                "queue": [{ "id": Uuid::new_v4(), "text": "segue", "created_at": "2026-11-24T10:00:00Z" }],
+            })).unwrap();
+            mgr.inner.store.save_task(&task).unwrap();
+            mgr.deliver_queued(task.id);
+            let after = mgr.get_task(task.id).unwrap();
+            assert_eq!((after.turns, after.queue.len()), if sent { (2, 0) } else { (1, 1) }, "{status:?}");
+        }
+    }
 
     #[test]
     fn nome_do_cliente_vira_um_nome_limpo_sem_pasta() {

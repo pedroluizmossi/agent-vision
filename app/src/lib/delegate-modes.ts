@@ -1,6 +1,6 @@
 // Modos do Delegar: um atalho que preenche campos. O modo mostrado sai sempre dos
 // campos (`deriveMode`); nada dele vai para a API.
-import { isTerminal, type Preset, type Project, type Task } from "@/api";
+import { isSettled, type Preset, type Project, type Task } from "@/api";
 import { compareTargets, coordinatorPreset, findPreset, type DelegateDefaults, type DelegateFields } from "@/lib/delegate-form";
 import { DEFAULT_COORDINATOR } from "@/lib/user-settings";
 
@@ -112,7 +112,7 @@ export function folderConflict(
 ): Task | null {
   if (!cwd || isolated || fields.autonomy === "read_only" || fields.schedule) return null;
   return tasks.find((task) =>
-    !isTerminal(task.status) && task.autonomy !== "read_only" && !task.isolated && !task.worktree &&
+    !isSettled(task.status) && task.autonomy !== "read_only" && !task.isolated && !task.worktree &&
     task.id !== fields.after && overlaps(task.cwd, cwd) &&
     (task.started_at != null || !task.start_at || Date.parse(task.start_at) <= now)) ?? null;
 }

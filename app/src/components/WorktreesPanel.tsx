@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { RefreshCwIcon, Trash2Icon } from "lucide-react";
-import { api, isTerminal } from "@/api";
+import { api, isIdle, isSettled } from "@/api";
 import { useDiscardWorktree } from "@/lib/daemon";
 import { bytes, relative } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
@@ -77,8 +77,8 @@ export function WorktreesPanel() {
                     </Button>
                   ) : (
                     <Button
-                      disabled={!isTerminal(task.status) || discard.isPending}
-                      title={isTerminal(task.status) ? undefined : t("review.running")}
+                      disabled={!isSettled(task.status) || discard.isPending}
+                      title={isSettled(task.status) ? undefined : t(isIdle(task.status) ? "review.unsettled" : "review.running")}
                       aria-label={t("worktrees.discard", { branch: task.worktree?.branch })}
                       onClick={() => setConfirming(task.id)}
                       className="text-failed"

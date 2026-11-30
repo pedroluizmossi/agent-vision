@@ -42,15 +42,16 @@ const running = task("r", "running");
 const failed = task("f", "failed");
 const cancelled = task("c", "cancelled");
 const done = task("d", "completed");
-const review = task("v", "completed", { worktree: worktree("active") });
+const review = task("v", "review", { worktree: worktree("active") });
 const merged = task("m", "completed", { worktree: worktree("merged") });
-const all = [queued, running, failed, cancelled, done, review, merged];
+const waiting = task("w", "waiting");
+const all = [queued, running, waiting, failed, cancelled, done, review, merged];
 
 test("cada ação em massa só vale para as tarefas certas", () => {
   const ids = (action: Parameters<typeof bulkTargets>[0]) => bulkTargets(action, all).map((t) => t.id);
-  expect(ids("cancel")).toEqual(["q", "r"]);
+  expect(ids("cancel")).toEqual(["q", "r", "w"]);
   expect(ids("retry")).toEqual(["f", "c", "d", "v", "m"]);
-  expect(ids("delete")).toEqual(["f", "c", "d", "v", "m"]);
+  expect(ids("delete")).toEqual(["w", "f", "c", "d", "v", "m"]);
   expect(ids("merge")).toEqual(["v"]);
   expect(bulkApplies("merge", merged)).toBe(false);
 });
@@ -106,6 +107,7 @@ test("só tarefas paradas com sessão e worktree aberta aceitam mensagem", async
   const base = { status: "completed", session_id: "s", worktree: null } as unknown as Parameters<typeof canMessage>[0];
   expect(canMessage(base)).toBe(true);
   expect(canMessage({ ...base, session_id: null })).toBe(false);
+  expect(canMessage({ ...base, status: "waiting" })).toBe(true);
   expect(canMessage({ ...base, status: "running" })).toBe(false);
   expect(canMessage({ ...base, worktree: { state: "merged" } } as never)).toBe(false);
 });

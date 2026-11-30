@@ -27,7 +27,8 @@ Em **Configurações → Notificações → Webhook**:
 
 ## Quando avisa
 
-O aviso sai só na transição para um estado final. Uma atualização de uma tarefa que já tinha terminado
+O aviso sai só quando o trabalho acaba; uma tarefa em `waiting` ou `blocked` não avisa, e mesclar a que estava
+em `review` também não. Uma atualização de uma tarefa que já tinha terminado
 (uma anotação, por exemplo) não avisa de novo.
 
 O daemon decide o que avisar pelo [feed de mudanças](../../conceitos/armazenamento.md#feed-de-mudanças),

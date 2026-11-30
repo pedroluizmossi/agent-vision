@@ -71,10 +71,8 @@ struct FilterQuery {
     project: Option<String>,
     agent: Option<String>,
     status: Option<String>,
-    /// `true`: só as que aguardam revisão; `false`: sem elas.
-    review: Option<String>,
     q: Option<String>,
-    /// Data RFC 3339: esconde as tarefas paradas que terminaram antes dela.
+    /// Data RFC 3339: esconde as tarefas que terminaram antes dela.
     since: Option<String>,
     /// Só tarefas com esta etiqueta.
     label: Option<String>,
@@ -104,9 +102,6 @@ impl FilterQuery {
             project,
             agent: parse(self.agent).map(|a| a.parse()).transpose().map_err(ManagerError::Invalid)?,
             status: parse(self.status).map(|s| s.parse()).transpose().map_err(ManagerError::Invalid)?,
-            review: parse(self.review)
-                .map(|r| r.parse::<bool>().map_err(|_| invalid("review", &r)))
-                .transpose()?,
             text: parse(self.q),
             since: parse(self.since)
                 .map(|d| {

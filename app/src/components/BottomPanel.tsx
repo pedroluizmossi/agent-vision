@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, api, isTerminal, type AgentKind, type Autonomy, type Task } from "@/api";
+import { AGENT_LABEL, api, isIdle, type AgentKind, type Autonomy, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { panel, usePanel, type PanelTab } from "@/lib/bottom-panel";
 import { cx } from "@/lib/cx";
@@ -167,7 +167,7 @@ function TabLabel({ tab }: { tab: PanelTab }) {
     <>
       <MessageSquareIcon aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate">{task ? chatTitle(task) : t("panel.newChat")}</span>
-      {task && !isTerminal(task.status) && <span aria-hidden className="bg-running size-1.5 shrink-0 rounded-pill" />}
+      {task && !isIdle(task.status) && <span aria-hidden className="bg-running size-1.5 shrink-0 rounded-pill" />}
     </>
   );
 }

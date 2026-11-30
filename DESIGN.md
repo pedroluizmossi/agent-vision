@@ -18,6 +18,9 @@ colors:
     queued: { light: "#66696f", dark: "#9b9fa5" }
     preparing: { light: "#773ac1", dark: "#bf9bfc" }
     running: { light: "#006ac5", dark: "#60b0ff" }
+    waiting: { light: "#246d85", dark: "#66c2e4" }
+    blocked: { light: "#9832ae", dark: "#dd8df0" }
+    review: { light: "#101215", dark: "#f1f2f4" } # o destaque (primary) do tema
     completed: { light: "#007840", dark: "#4cd18f" }
     failed: { light: "#c51d28", dark: "#fd7273" }
     cancelled: { light: "#a16100", dark: "#eebc4a" }
@@ -80,7 +83,7 @@ contraste.
 | `text-muted-fg` | `--ui-muted-foreground` | texto secundário: metadados, rótulos, contagens |
 | `border-line` | `--ui-border` | bordas e divisórias |
 | `border-input` | `--ui-input` | borda de campo |
-| `text-primary`, `bg-primary` | `--ui-primary` | destaque: botão principal, seleção, coluna Revisão |
+| `text-primary`, `bg-primary` | `--ui-primary` | destaque: botão principal, seleção, estado Para revisar (`review`) |
 | `text-danger` | `--ui-destructive` | ação destrutiva |
 
 O `text-muted-fg` é o texto mais comum do app (mais usado que o próprio `text-fg`). Hierarquia vem do
@@ -89,7 +92,8 @@ tom e do peso, não de tamanhos grandes.
 ### Estados das tarefas
 
 Cada estado tem um matiz próprio e fixo, igual em todos os temas: `queued` (cinza), `preparing` (violeta
-300), `running` (azul 250), `completed` (verde 155), `failed` (vermelho 25), `cancelled` (âmbar 70).
+300), `running` (azul 250), `waiting` (azul-petróleo 225), `blocked` (magenta 320), `completed`
+(verde 155), `failed` (vermelho 25), `cancelled` (âmbar 70). A exceção é `review`, que usa o destaque do tema.
 Classes `text-<estado>` e `bg-<estado>`. O `StatusBadge` é o jeito padrão de mostrar um estado: bolinha
 `size-2 rounded-pill` + texto `text-xs font-medium` na cor do estado; a bolinha de `running` pulsa
 (`animate-pulse motion-reduce:animate-none`).
@@ -169,7 +173,7 @@ Ao mexer numa cor de estado, de marca ou num tema, refaça essa conta nos dois m
   ajuda...) se encaixam em volta em painéis redimensionáveis, como numa IDE. A tela atual nunca muda de
   lugar na árvore; janelas podem flutuar ou ocupar a tela cheia.
 - **Barra lateral** com projetos, tarefas e sessões; o conteúdo principal ocupa o resto.
-- **Quadro** em colunas pelo estado da tarefa (mais a coluna Revisão), com raias opcionais por projeto ou
+- **Quadro** com uma coluna por estado da tarefa, com raias opcionais por projeto ou
   etiqueta. A coluna de um cartão é decidida pelo daemon, não pelo app.
 - **Espaçamento** na unidade de `0.25rem` (`--spacing`, `--ui-spacing`), que vira `0.2rem` na densidade
   compacta. Use a escala do Tailwind: `gap-2` é o padrão entre peças, `gap-1` dentro de uma linha
@@ -240,8 +244,8 @@ Regras gerais:
 ### Peças do app em detalhe
 
 - **`TaskCard`:** fundo `bg-bg` (o cartão fica sobre a coluna), `border-line` que vira `border-input` no
-  hover, `py-2.5 pr-2 pl-4`. Uma faixa de 4px à esquerda leva a cor da coluna (`bg-<estado>`, e `bg-primary`
-  na Revisão). Título `text-sm font-medium` em até duas linhas, e o link cobre o cartão inteiro. Atividade
+  hover, `py-2.5 pr-2 pl-4`. Uma faixa de 4px à esquerda leva a cor da coluna (`bg-<estado>`, incluindo
+  `bg-review`). Título `text-sm font-medium` em até duas linhas, e o link cobre o cartão inteiro. Atividade
   atual em `text-xs` com ícone (`WrenchIcon` ferramenta, `BrainIcon` pensando, `MessageSquareIcon` texto);
   metadados em `text-xs tabular-nums`. Selecionado: `border-primary bg-primary/5`; foco do teclado: contorno
   de 2px em `primary`. O menu `…` é fantasma, e "Cancelar" nele fica em `text-failed` e pede confirmação.

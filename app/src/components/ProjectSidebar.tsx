@@ -22,7 +22,7 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
-import { AGENT_LABEL, AGENT_SHORT_LABEL, isTerminal, type Project, type Task, type TaskCounts } from "@/api";
+import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type Project, type Task, type TaskCounts } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { useAddProject, useLabels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
@@ -51,7 +51,7 @@ export type TaskListFilter = { pinnedOnly?: boolean; label?: string | null };
 
 export function applyFilter(tasks: Task[], filter: Filter, { pinnedOnly, label }: TaskListFilter = {}): Task[] {
   return tasks.filter((t) =>
-    (filter === "active" ? !isTerminal(t.status) : filter !== "failed" || t.status === "failed") &&
+    (filter === "active" ? !isSettled(t.status) : filter !== "failed" || t.status === "failed") &&
     (!pinnedOnly || !!t.pinned) &&
     (!label || !!t.labels?.includes(label)),
   );
@@ -63,7 +63,7 @@ export function isFiltered(filter: Filter, { pinnedOnly, label }: TaskListFilter
 
 export function filterCount(counts: TaskCounts | undefined, filter: Filter): number | undefined {
   if (!counts) return undefined;
-  if (filter === "active") return counts.queued + counts.running;
+  if (filter === "active") return activeCount(counts);
   if (filter === "failed") return counts.failed;
   return Object.values(counts).reduce((sum, n) => sum + n, 0);
 }
@@ -106,7 +106,7 @@ function groups(
       if (!target) outside.set(cwd, (target = group(`cwd:${cwd}`, cwd)));
     }
     if (shown.has(task)) target.tasks.push(task);
-    if (!isTerminal(task.status)) target.activeTasks++;
+    if (!isSettled(task.status)) target.activeTasks++;
   }
   for (const session of sessions) {
     const project = projectOf(session.cwd, projects);
@@ -708,7 +708,7 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
         )}{" "}
         {t.turns > 1 && <span className="shrink-0 tabular-nums">{translate("sidebar.turnCount", { count: t.turns })}</span>}{" "}
         <span className="ml-auto shrink-0 tabular-nums">
-          {isTerminal(t.status) ? relative(t.created_at, now) : duration(t, now)}
+          {isSettled(t.status) ? relative(t.created_at, now) : duration(t, now)}
         </span>
       </span>
     </ListboxItem>

@@ -5,7 +5,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type IntegrationInfo, type WorkItem } from "@/api";
 import { createAppRouter } from "@/router";
-import { integrationInfoDefaults, workItemDefaults } from "@/test/fixtures";
+import { integrationInfoDefaults, workItemDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 // Uma fonte de plugin (id `jira`) e a mudança de estado de um item, na janela Work Items e no board ao lado
 // do quadro. Nenhuma chave de i18n crua pode aparecer para um provedor que o app não conhece.
@@ -68,7 +68,7 @@ beforeEach(() => {
     close() {}
   });
   vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, review: 0 });
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "agents").mockResolvedValue([]);

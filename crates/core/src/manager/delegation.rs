@@ -71,10 +71,10 @@ impl Manager {
                 limits.max_depth
             )));
         }
-        let active = tree.iter().filter(|t| t.parent_id.is_some() && !t.status.is_terminal()).count();
+        let active = tree.iter().filter(|t| t.parent_id.is_some() && !t.status.is_idle()).count();
         if active >= limits.max_active {
             return Err(ManagerError::Invalid(format!(
-                "já há {active} subtarefas rodando (limite {}); espere alguma terminar",
+                "já há {active} subtarefas na fila ou rodando (limite {}); espere alguma terminar",
                 limits.max_active
             )));
         }
@@ -194,7 +194,7 @@ impl Manager {
             return;
         }
         let Ok(task) = self.get_task(parent) else { return };
-        if task.status != crate::model::TaskStatus::Completed || self.inner.running.lock().unwrap().contains_key(&parent) {
+        if !task.status.succeeded() || self.inner.running.lock().unwrap().contains_key(&parent) {
             return;
         }
         let done = match self.inner.store.take_ready_notices(parent) {

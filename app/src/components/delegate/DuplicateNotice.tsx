@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { CopyIcon } from "lucide-react";
-import type { Task } from "@/api";
+import { succeeded, type Task } from "@/api";
 import { relative, shortId } from "@/lib/format";
 
 /** Aviso de pedido repetido, com o link para a tarefa parecida. */
@@ -10,7 +10,7 @@ export function DuplicateNotice({ duplicate, onOpen }: { duplicate: Task; onOpen
     <p role="status" className="text-muted-fg flex items-center gap-1.5 text-xs">
       <CopyIcon aria-hidden className="text-queued size-3.5 shrink-0" />
       <span>
-        {duplicate.status === "completed"
+        {succeeded(duplicate.status)
           ? t("delegate.duplicate.completed", { when: relative(duplicate.finished_at ?? duplicate.created_at, Date.now()) })
           : t(`delegate.duplicate.${duplicate.status}`)}
       </span>

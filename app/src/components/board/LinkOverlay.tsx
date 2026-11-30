@@ -1,9 +1,9 @@
 import { useEffect, useState, type RefObject } from "react";
-import { isTerminal, type TaskStatus } from "@/api";
+import { isSettled, type TaskStatus } from "@/api";
 import { cx } from "@/lib/cx";
 import { boxOf, linkPath, visibleBox, type Box } from "@/lib/link-geometry";
 
-/** Quais vínculos viram linha: só tarefas na fila ou rodando, todas, ou nenhuma. */
+/** Quais vínculos viram linha: só tarefas ativas (ainda não acabaram), todas, ou nenhuma. */
 export type LinkMode = "active" | "all" | "none";
 
 interface Link {
@@ -19,6 +19,9 @@ interface Link {
 const STROKE: Record<TaskStatus, string> = {
   queued: "text-queued",
   running: "text-running",
+  waiting: "text-waiting",
+  blocked: "text-blocked",
+  review: "text-review",
   completed: "text-completed",
   failed: "text-failed",
   cancelled: "text-cancelled",
@@ -47,7 +50,7 @@ function measure(root: HTMLElement, mode: LinkMode): Link[] {
     const status = card.dataset.status as TaskStatus | undefined;
     const key = card.dataset.source!;
     const item = items.get(key);
-    if (!item || !status || (mode === "active" && isTerminal(status))) continue;
+    if (!item || !status || (mode === "active" && isSettled(status))) continue;
     const ends = [item, card].map((el) =>
       visibleBox(boxOf(el.getBoundingClientRect(), origin), clipsOf(el, root, origin)),
     );
@@ -122,7 +125,7 @@ export function LinkOverlay({ area, mode, focus }: {
             data-link={link.key}
             data-task={link.task}
             data-status={link.status}
-            className={cx(STROKE[link.status], "transition-opacity", dim ? "opacity-15" : isTerminal(link.status) && !strong ? "opacity-40" : "opacity-90")}
+            className={cx(STROKE[link.status], "transition-opacity", dim ? "opacity-15" : isSettled(link.status) && !strong ? "opacity-40" : "opacity-90")}
           >
             <path
               d={link.path}

@@ -109,10 +109,10 @@ impl Manager {
         // Da contagem até a gravação: chamadas em paralelo não furam o limite.
         let _claim = self.inner.claims.lock(caller.origin.project);
         let all = self.inner.store.terminal_tasks(&caller.origin.project.to_string())?;
-        let active = all.iter().filter(|t| !t.status.is_terminal()).count();
+        let active = all.iter().filter(|t| !t.status.is_idle()).count();
         if active >= limits.max_active {
             return invalid(format!(
-                "já há {active} tarefas de terminais neste projeto (limite {}); espere alguma terminar",
+                "já há {active} tarefas de terminais na fila ou rodando neste projeto (limite {}); espere alguma terminar",
                 limits.max_active
             ));
         }

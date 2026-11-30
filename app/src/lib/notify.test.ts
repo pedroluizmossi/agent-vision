@@ -4,14 +4,12 @@ import type { Task } from "@/api";
 import { beep, notifyTest, planJobNotification, planNotification, planTestNotification, taskEvent } from "@/lib/notify";
 import { DEFAULT_SETTINGS, loadUserSettings, type UserSettings } from "@/lib/user-settings";
 
-type Finished = Pick<Task, "status" | "worktree" | "parent_id">;
+type Finished = Pick<Task, "status" | "parent_id">;
 
-const completed: Finished = { status: "completed", worktree: null, parent_id: null };
+const completed: Finished = { status: "completed", parent_id: null };
 const away = { focused: false, viewing: false };
 const elsewhere = { focused: true, viewing: false };
 const settings = (patch: Partial<UserSettings> = {}): UserSettings => ({ ...DEFAULT_SETTINGS, ...patch });
-const withWorktree = (state: string): Finished =>
-  ({ ...completed, worktree: { state } as unknown as Task["worktree"] });
 
 afterEach(() => {
   localStorage.clear();
@@ -20,13 +18,14 @@ afterEach(() => {
 });
 
 describe("taskEvent", () => {
-  test("concluída com worktree aberta vira revisão; só estados finais geram evento", () => {
+  test("para revisar tem evento próprio; só estado final gera evento", () => {
     expect(taskEvent(completed)).toBe("completed");
-    expect(taskEvent(withWorktree("active"))).toBe("review");
-    expect(taskEvent(withWorktree("merged"))).toBe("completed");
-    expect(taskEvent({ status: "failed", worktree: null })).toBe("failed");
-    expect(taskEvent({ status: "cancelled", worktree: null })).toBe("cancelled");
-    expect(taskEvent({ status: "running", worktree: null })).toBeNull();
+    expect(taskEvent({ status: "review" })).toBe("review");
+    expect(taskEvent({ status: "waiting" })).toBeNull();
+    expect(taskEvent({ status: "blocked" })).toBeNull();
+    expect(taskEvent({ status: "failed" })).toBe("failed");
+    expect(taskEvent({ status: "cancelled" })).toBe("cancelled");
+    expect(taskEvent({ status: "running" })).toBeNull();
   });
 });
 
@@ -46,7 +45,7 @@ describe("planNotification", () => {
   });
 
   test("worktree aguardando revisão tem escolha própria, independente de concluída", () => {
-    const review = withWorktree("active");
+    const review: Finished = { ...completed, status: "review" };
     expect(planNotification(review, settings({ notifyCompleted: false }), away)?.event).toBe("review");
     expect(planNotification(review, settings({ notifyReview: false }), away)).toBeNull();
   });

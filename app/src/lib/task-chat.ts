@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { isTerminal, type Attachment, type Autonomy, type Task, type TaskEvent } from "@/api";
+import { isIdle, type Attachment, type Autonomy, type Task, type TaskEvent } from "@/api";
 import { useSendMessage, useTaskPartial } from "@/lib/daemon";
 import { createTranscript, messageText, metadataOf, updateTranscript, userHistory, withPartial, type TranscriptMessage } from "@/lib/transcript";
 
@@ -48,7 +48,7 @@ export interface LastRequest {
  * tarefa rodando põe a mensagem na fila do daemon; parada, manda na hora com as opções do turno.
  */
 export function useTaskChat(task: Task, events: TaskEvent[]) {
-  const running = !isTerminal(task.status);
+  const running = !isIdle(task.status);
   // Um montador por tarefa; ele recomeça sozinho se a lista de eventos não continuar a anterior.
   const transcript = useMemo(() => createTranscript(), [task.id]);
   const base = useMemo(

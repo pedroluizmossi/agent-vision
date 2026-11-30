@@ -118,7 +118,7 @@ impl Manager {
     pub fn begin_terminal_turn(&self, id: Uuid) -> Result<Option<TerminalTurn>> {
         let _claim = self.inner.claims.lock(id);
         let mut task = self.get_task(id)?;
-        if !task.status.is_terminal() || self.inner.running.lock().unwrap().contains_key(&id) {
+        if !task.status.is_idle() || self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::Busy(id));
         }
         let Some(session) = task.session_id.clone() else { return Ok(None) };
@@ -300,7 +300,7 @@ impl Manager {
         self.flush_terminal(&mut mark);
         // Só agora a tarefa deixa de contar como rodando: um turno do chat não numera eventos junto.
         let finish = self.get_task(id).map(|mut task| {
-            let status = if cancelled { TaskStatus::Cancelled } else { TaskStatus::Completed };
+            let status = task.settled_as(if cancelled { TaskStatus::Cancelled } else { TaskStatus::Completed });
             task.finished_at = Some(Utc::now());
             task.exit_code = exit_code;
             if let Err(error) = self.finish_work(&task, status) {

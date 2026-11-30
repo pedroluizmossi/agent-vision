@@ -44,6 +44,9 @@ fn status_text(s: TaskStatus) -> &'static str {
     match s {
         TaskStatus::Queued => "na fila",
         TaskStatus::Running => "rodando",
+        TaskStatus::Waiting => "aguardando subtarefas",
+        TaskStatus::Blocked => "entrega retida",
+        TaskStatus::Review => "para revisar",
         TaskStatus::Completed => "concluída",
         TaskStatus::Failed => "falhou",
         TaskStatus::Cancelled => "cancelada",
@@ -55,6 +58,9 @@ fn status_paint(s: TaskStatus, text: &str) -> String {
     match s {
         TaskStatus::Queued => text.dimmed().to_string(),
         TaskStatus::Running => text.blue().to_string(),
+        TaskStatus::Waiting => text.cyan().to_string(),
+        TaskStatus::Blocked => text.yellow().to_string(),
+        TaskStatus::Review => text.magenta().to_string(),
         TaskStatus::Completed => text.green().to_string(),
         TaskStatus::Failed => text.red().to_string(),
         TaskStatus::Cancelled => text.yellow().to_string(),
@@ -112,14 +118,14 @@ pub fn task_table(tasks: &[Task], all: bool) {
     println!(
         "{}",
         format!(
-            "{:<8}  {:<11}  {:<14}  {:<10}  {:>7}  {}",
+            "{:<8}  {:<11}  {:<14}  {:<21}  {:>7}  {}",
             "ID", "AGENT", "FUNÇÃO", "STATUS", "TEMPO", "PROMPT"
         )
         .bold()
     );
     for t in tasks {
         // Pad antes de colorir para manter o alinhamento.
-        let status = status_paint(t.status, &format!("{:<10}", status_text(t.status)));
+        let status = status_paint(t.status, &format!("{:<21}", status_text(t.status)));
         println!(
             "{:<8}  {:<11}  {:<14}  {}  {:>7}  {}",
             short(t.id),
@@ -669,7 +675,7 @@ fn tree_node(out: &mut String, tasks: &[Task], task: &Task, prefix: &str, last: 
     } else {
         id
     };
-    let status = format!("{:<10}", status_text(task.status));
+    let status = format!("{:<21}", status_text(task.status));
     let status = if color { status_paint(task.status, &status) } else { status };
     let role = task
         .spec
@@ -1299,7 +1305,7 @@ fn table(header: &[(&str, bool)], rows: &[Vec<String>], color: bool) -> String {
 
 /// Tarefas que o `av watch` mostra: as ativas, ou as `limit` mais recentes com `all`.
 pub fn watch_select<'a>(tasks: impl IntoIterator<Item = &'a Task>, all: bool, limit: usize) -> Vec<&'a Task> {
-    let mut list: Vec<&Task> = tasks.into_iter().filter(|t| all || !t.status.is_terminal()).collect();
+    let mut list: Vec<&Task> = tasks.into_iter().filter(|t| all || !t.status.is_settled()).collect();
     list.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
     list.truncate(limit);
     list
@@ -1344,7 +1350,7 @@ pub fn watch_frame(
     now: DateTime<Utc>,
     color: bool,
 ) -> String {
-    let running = tasks.iter().filter(|t| !t.status.is_terminal()).count();
+    let running = tasks.iter().filter(|t| !t.status.is_settled()).count();
     let cost = tasks.iter().filter_map(|t| t.cost_usd).fold(0.0, |a, b| a + b);
     let clock = now.with_timezone(&Local).format("%H:%M:%S");
     let head = if all {
@@ -1363,13 +1369,13 @@ pub fn watch_frame(
         return out;
     }
     let header = format!(
-        "{:<8}  {:<10}  {:<11}  {:>7}  {:>10}  {:<WATCH_ACTIVITY$}  PROMPT",
+        "{:<8}  {:<21}  {:<11}  {:>7}  {:>10}  {:<WATCH_ACTIVITY$}  PROMPT",
         "ID", "STATUS", "AGENT", "TEMPO", "CUSTO", "ATIVIDADE"
     );
     out.push_str(&paint(color, &header, |s| s.bold().to_string()));
     out.push('\n');
     for (t, depth) in family_order(tasks) {
-        let status = format!("{:<10}", status_text(t.status));
+        let status = format!("{:<21}", status_text(t.status));
         let status = if color { status_paint(t.status, &status) } else { status };
         let doing = activity.get(&t.id).map(|a| one_line(a, WATCH_ACTIVITY)).unwrap_or_default();
         let doing = format!("{doing:<WATCH_ACTIVITY$}");
@@ -1404,7 +1410,7 @@ pub fn screen(frame: &str) -> String {
 /// Uma linha por mudança de status, para quando a saída não é um terminal (logs, `tee`).
 pub fn watch_status_line(t: &Task, now: DateTime<Utc>) -> String {
     format!(
-        "{} {} {:<10} {:<11} {:>7} {:>10} {}{}",
+        "{} {} {:<21} {:<11} {:>7} {:>10} {}{}",
         now.with_timezone(&Local).format("%H:%M:%S"),
         short(t.id),
         status_text(t.status),
@@ -1711,7 +1717,7 @@ mod cli_tests {
         let mut t = task(0xabcdef12 << 96, Some(1), TaskStatus::Failed, "quebrou\ntudo", 0);
         t.cost_usd = Some(0.1);
         let line = watch_status_line(&t, Utc::now());
-        assert!(line.contains(" abcdef12 falhou     Claude Code ") && line.ends_with("US$ 0.1000 ↳ quebrou tudo"), "{line}");
+        assert!(line.contains(&format!(" abcdef12 {:<21} Claude Code ", "falhou")) && line.ends_with("US$ 0.1000 ↳ quebrou tudo"), "{line}");
     }
 
     #[test]
