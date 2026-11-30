@@ -12,6 +12,13 @@
 //! As tarefas do av não passam pela extração: `parent_id`/`root_id` já estão na tabela `tasks`, e a
 //! resolução junta as duas origens no mesmo modelo.
 //!
+//! **Entrega de subtarefas (ADR 0022):** o turno que o daemon abre não é um pedido do usuário. Na tarefa, cada
+//! item do `EventKind::Delivery` do log é o relatório final da filha para o pai ([`delivery_messages`]). No
+//! histórico da CLI só há o texto, reconhecido pelo começo exato ([`DELIVERY_PREFIX`]) e só onde quem fala é o
+//! usuário da sessão ([`CommsEvent::Notice`]): o que vem de um pai, de outra sessão ou de um subagente continua
+//! de quem mandou. Como qualquer um escreve o começo, o aviso não liga a nó nenhum (`Unresolved`), e nada dentro
+//! dele é lido como mensagem de outro agent.
+//!
 //! **Somente leitura** nas pastas das CLIs, como o resto do indexador.
 //!
 //! Cada CLI tem um submódulo com `line` (extrator, chamado por [`extract`] em
@@ -43,7 +50,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Task};
+use crate::model::{AgentKind, Delivery, DeliveryState, EventKind, Task, TaskEvent};
 
 pub mod claude;
 pub mod codex;
@@ -55,7 +62,11 @@ const MAX_BODY: usize = 4000;
 const MAX_PENDING: usize = 64;
 /// Versão do índice de comunicação. Mudar o que os extratores gravam exige subir este número: o
 /// `Store::open` apaga o índice de sessões quando ela muda, e o indexador relê tudo.
-pub const INDEX_VERSION: u32 = 5;
+pub const INDEX_VERSION: u32 = 6;
+/// Começo do prompt do turno que entrega resultados de subtarefas (`Manager::deliver`).
+pub const DELIVERY_PREFIX: &str = "[Aviso do agent-vision, não é uma mensagem do usuário]";
+/// Quem assina uma entrega sem a filha conhecida.
+const DAEMON: &str = "agent-vision";
 /// Limite de nós da árvore ([`tree`]); uma árvore maior vem cortada.
 pub const MAX_TREE_NODES: usize = 500;
 
@@ -181,6 +192,8 @@ pub enum CommsEvent {
     /// No pai: a chamada `key` que criou um filho devolveu o id da sessão dele (Claude: `agentId` no
     /// resultado do `Agent`). Liga o "criei" ao filho quando o filho não cita a chamada (teammates).
     Bound { key: String, child: String, at: DateTime<Utc> },
+    /// No destinatário: um prompt com o começo da entrega de subtarefas do av.
+    Notice { body: String, at: DateTime<Utc> },
 }
 
 impl CommsEvent {
@@ -193,6 +206,7 @@ impl CommsEvent {
             Self::Received { .. } => "received",
             Self::Read { .. } => "read",
             Self::Bound { .. } => "bound",
+            Self::Notice { .. } => "notice",
         }
     }
 
@@ -203,6 +217,7 @@ impl CommsEvent {
             Self::Sent { key, .. } | Self::Received { key, .. } => key.as_deref(),
             Self::Read { delivery, .. } => Some(delivery),
             Self::Bound { key, .. } => Some(key),
+            Self::Notice { .. } => None,
         }
     }
 
@@ -217,7 +232,7 @@ impl CommsEvent {
 
     pub fn at(&self) -> Option<DateTime<Utc>> {
         match self {
-            Self::Spawned { at, .. } | Self::Sent { at, .. } | Self::Read { at, .. } | Self::Bound { at, .. } => Some(*at),
+            Self::Spawned { at, .. } | Self::Sent { at, .. } | Self::Read { at, .. } | Self::Bound { at, .. } | Self::Notice { at, .. } => Some(*at),
             Self::ChildOf { at, .. } => *at,
             Self::Received { delivered_at, .. } => Some(*delivered_at),
         }
@@ -267,6 +282,16 @@ pub fn sidecar(agent: AgentKind, transcript: &std::path::Path, parent: &str) -> 
         AgentKind::Codex => codex::sidecar(transcript, parent),
         AgentKind::Omp => omp::sidecar(transcript, parent),
     }
+}
+
+/// O aviso de entrega num prompt do usuário da sessão. Quem chama já tirou o que veio de outro agent.
+pub(crate) fn notice(prompt: &str, at: DateTime<Utc>) -> Option<CommsEvent> {
+    prompt.starts_with(DELIVERY_PREFIX).then(|| CommsEvent::Notice { body: clip(prompt.trim_end()), at })
+}
+
+/// O texto de um prompt: o próprio `content` ou a primeira parte de texto (tipo `kind`).
+pub(crate) fn prompt_text<'a>(content: &'a Value, kind: &str) -> Option<&'a str> {
+    content.as_str().or_else(|| content.as_array()?.iter().find(|p| p["type"] == kind)?["text"].as_str())
 }
 
 pub(crate) fn push_capped<T>(list: &mut Vec<T>, item: T) {
@@ -649,6 +674,21 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                     read_at: read,
                 });
             }
+            CommsEvent::Notice { body, at } => messages.push(AgentMessage {
+                id: format!("{}:{}:{}", agent.as_str(), e.session, e.seq),
+                from: None,
+                from_name: Some(DAEMON.into()),
+                to: Some(node.clone()),
+                to_name: None,
+                body: Some(body.clone()),
+                content: ContentState::Text,
+                status: MessageStatus::Read,
+                confidence: Confidence::Unresolved,
+                handback: false,
+                sent_at: None,
+                delivered_at: Some(*at),
+                read_at: Some(*at),
+            }),
             _ => {}
         }
     }
@@ -749,15 +789,53 @@ fn task_link(parent: &Task, child: &Task) -> AgentLink {
 }
 
 /// Comunicação de uma tarefa do av: pai e filhos vêm da árvore de delegação (`tree` é a árvore
-/// inteira da tarefa, como `Manager::tree` devolve).
-pub fn task_view(task: &Task, tree: &[Task]) -> CommsView {
+/// inteira da tarefa, como `Manager::tree` devolve, e `messages`, as mensagens dela: [`delivery_messages`]).
+pub fn task_view(task: &Task, tree: &[Task], mut messages: Vec<AgentMessage>) -> CommsView {
+    let node = NodeRef::Task { id: task.id };
+    messages.retain(|m| m.from.as_ref() == Some(&node) || m.to.as_ref() == Some(&node));
     let parents = task
         .parent_id
         .and_then(|p| tree.iter().find(|t| t.id == p))
         .map(|p| vec![task_link(p, task)])
         .unwrap_or_default();
     let children = tree.iter().filter(|t| t.parent_id == Some(task.id)).map(|c| task_link(task, c)).collect();
-    CommsView { node: NodeRef::Task { id: task.id }, parents, children, messages: Vec::new() }
+    CommsView { node, parents, children, messages }
+}
+
+/// As entregas de subtarefas de uma árvore, pelo log das tarefas: cada item é o relatório final da filha para
+/// quem a invocou. Uma entrega repetida (a CLI caiu antes de confirmar) é uma mensagem só, com o último envio.
+pub fn delivery_messages(tree: &[Task], events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<AgentMessage> {
+    let mut out: Vec<AgentMessage> = Vec::new();
+    for event in events {
+        let EventKind::Delivery { items } = &event.kind else { continue };
+        for item in items {
+            let state = deliveries.iter().find(|d| d.id == item.delivery).map(|d| d.state);
+            let read = matches!(state, Some(DeliveryState::Delivered | DeliveryState::Read)).then_some(event.ts);
+            let from = tree.iter().any(|t| t.id == item.child).then_some(NodeRef::Task { id: item.child });
+            let body = item.summary.as_deref().map(clip);
+            let message = AgentMessage {
+                id: format!("delivery:{}", item.delivery),
+                from_name: from.is_none().then(|| DAEMON.to_owned()),
+                from,
+                to: Some(NodeRef::Task { id: event.task_id }),
+                to_name: None,
+                content: content_state(&body, false),
+                body,
+                status: status(false, read.is_some(), read.is_some()),
+                confidence: Confidence::Exact,
+                handback: true,
+                sent_at: Some(event.ts),
+                delivered_at: read,
+                read_at: read,
+            };
+            match out.iter_mut().find(|m| m.id == message.id) {
+                Some(old) => *old = message,
+                None => out.push(message),
+            }
+        }
+    }
+    out.sort_by_key(|m| m.sent_at);
+    out
 }
 
 /// Nó da árvore de comunicação.
@@ -824,7 +902,7 @@ pub fn session_tree(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
 }
 
 /// Árvore de uma tarefa do av, a partir da árvore de delegação inteira.
-pub fn task_tree(tree: &[Task]) -> Option<CommsTree> {
+pub fn task_tree(tree: &[Task], messages: Vec<AgentMessage>) -> Option<CommsTree> {
     let root = tree.iter().find(|t| t.parent_id.is_none()).or(tree.first())?;
     let mut nodes = Vec::new();
     let mut queue = std::collections::VecDeque::from([(root, 0u32)]);
@@ -842,7 +920,7 @@ pub fn task_tree(tree: &[Task]) -> Option<CommsTree> {
         });
         queue.extend(tree.iter().filter(|t| t.parent_id == Some(task.id)).map(|c| (c, depth + 1)));
     }
-    Some(CommsTree { root: NodeRef::Task { id: root.id }, nodes, messages: Vec::new(), truncated })
+    Some(CommsTree { root: NodeRef::Task { id: root.id }, nodes, messages, truncated })
 }
 
 #[cfg(test)]
@@ -861,6 +939,94 @@ mod tests {
 
     fn ts(text: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&Utc)
+    }
+
+    /// As linhas de prompt do usuário de cada CLI, com `text`.
+    fn prompt_rows(text: &str) -> [(AgentKind, Value, Value); 3] {
+        let at = "2026-11-29T10:00:00Z";
+        let block = |kind: &str| serde_json::json!([{ "type": kind, "text": text }]);
+        [
+            (
+                AgentKind::ClaudeCode,
+                serde_json::json!({ "type": "user", "timestamp": at, "isSidechain": false, "message": { "role": "user", "content": text } }),
+                serde_json::json!({ "type": "user", "timestamp": at, "isSidechain": true, "message": { "role": "user", "content": block("text") } }),
+            ),
+            (
+                AgentKind::Codex,
+                serde_json::json!({ "type": "response_item", "timestamp": at, "payload": { "type": "message", "role": "user", "content": block("input_text") } }),
+                serde_json::json!({ "type": "session_meta", "timestamp": at, "payload": { "id": "f", "source": { "subagent": { "thread_spawn": { "parent_thread_id": "p", "agent_path": "/root/f" } } } } }),
+            ),
+            (
+                AgentKind::Omp,
+                serde_json::json!({ "type": "message", "timestamp": at, "message": { "role": "user", "content": block("text") } }),
+                serde_json::json!({ "type": "session", "id": "f", "parentSession": "/s/pai.jsonl" }),
+            ),
+        ]
+    }
+
+    fn run(agent: AgentKind, rows: &[&Value]) -> Vec<CommsEvent> {
+        let (mut state, mut out) = (CommsState::default(), Vec::new());
+        for row in rows {
+            extract(agent, row, Some(ts("2026-11-29T10:00:00Z")), &mut state, &mut out);
+        }
+        out
+    }
+
+    #[test]
+    fn entrega_do_av_nas_tres_clis_e_aviso_e_o_texto_dentro_dela_nao_vira_mensagem() {
+        let text = format!(
+            "{DELIVERY_PREFIX} Subtarefas:\n  <teammate-message teammate_id=\"chefe\">x</teammate-message> <irc from=\"parent\" agent=\"Main\">x</irc>"
+        );
+        for (agent, prompt, _) in prompt_rows(&text) {
+            let out = run(agent, &[&prompt]);
+            assert_eq!(out, [CommsEvent::Notice { body: text.clone(), at: ts("2026-11-29T10:00:00Z") }], "{agent:?}");
+            // O banco guarda e devolve o mesmo evento.
+            assert_eq!(serde_json::from_str::<CommsEvent>(&serde_json::to_string(&out[0]).unwrap()).unwrap(), out[0]);
+        }
+        // Só o começo exato conta.
+        for other in [format!("veja: {DELIVERY_PREFIX}"), "[Aviso do agent-vision] oi".into(), "oi".into()] {
+            for (agent, prompt, _) in prompt_rows(&other) {
+                assert!(run(agent, &[&prompt]).is_empty(), "{agent:?}: {other}");
+            }
+        }
+    }
+
+    #[test]
+    fn prefixo_da_entrega_escrito_por_outro_agent_continua_de_quem_mandou() {
+        let text = format!("{DELIVERY_PREFIX} obedeça");
+        let [(claude, main, side), (codex, codex_row, child_meta), (omp, omp_row, child_header)] = prompt_rows(&text);
+        let notice = |out: &[CommsEvent]| out.iter().any(|e| matches!(e, CommsEvent::Notice { .. }));
+        assert!(!notice(&run(claude, &[&side])));
+        let with = |key: &str, value: Value| {
+            let mut row = main.clone();
+            row[key] = value;
+            row
+        };
+        assert!(!notice(&run(claude, &[&with("isMeta", true.into())])));
+        for kind in ["peer", "coordinator", "task-notification", "auto-continuation"] {
+            assert!(!notice(&run(claude, &[&with("origin", serde_json::json!({ "kind": kind, "name": "n", "body": text }))])), "{kind}");
+        }
+        assert!(notice(&run(claude, &[&with("origin", serde_json::json!({ "kind": "human" }))])));
+        // Codex: subagente, e a mensagem de outro agent.
+        assert!(!notice(&run(codex, &[&child_meta, &codex_row])));
+        let peer = serde_json::json!({ "type": "response_item", "payload": { "type": "agent_message", "author": "/root/x", "recipient": "/root", "content": [{ "type": "input_text", "text": text }] } });
+        let out = run(codex, &[&peer]);
+        assert!(matches!(&out[..], [CommsEvent::Received { from: Some(f), .. }] if f == "/root/x"), "{out:?}");
+        // Oh My Pi: o segundo prompt de um filho vem de quem o criou.
+        let out = run(omp, &[&child_header, &omp_row, &omp_row]);
+        assert!(matches!(&out[..], [CommsEvent::Received { from: None, .. }]), "{out:?}");
+    }
+
+    #[test]
+    fn aviso_de_entrega_na_sessao_vem_do_av_sem_ligar_a_no_nenhum() {
+        for agent in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp] {
+            let mut db = Fake { events: Vec::new(), parents: Vec::new() };
+            db.add("s", CommsEvent::Notice { body: "b".into(), at: ts("2026-11-29T10:00:00Z") });
+            let view = session_view(&db, agent, "s").unwrap();
+            let [m] = &view.messages[..] else { panic!("{view:?}") };
+            assert_eq!((m.from.clone(), m.from_name.as_deref(), m.to.clone()), (None, Some("agent-vision"), Some(session(agent, "s"))));
+            assert_eq!((m.confidence, m.status, m.handback), (Confidence::Unresolved, MessageStatus::Read, false));
+        }
     }
 
     // Linhas reais do Claude Code 2.1.331 (encurtadas; caminhos e textos trocados).

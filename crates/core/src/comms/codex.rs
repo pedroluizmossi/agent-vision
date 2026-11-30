@@ -37,6 +37,9 @@ pub struct State {
     /// Caminho do agent desta sessão (`/root/eco`), do `session_meta`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     me: Option<String>,
+    /// Rollout de um subagente: o prompt é de quem o criou.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    child: bool,
     /// Thread da raiz da conversa (`session_meta.session_id`, ou o próprio id na raiz).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     root: Option<String>,
@@ -183,6 +186,7 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
             state.me = text(&payload["agent_path"]).or_else(|| text(&spawn["agent_path"]));
             state.root = text(&payload["session_id"]).or_else(|| text(&payload["id"]));
             if let (Some(id), Some(parent)) = (text(&payload["id"]), text(&spawn["parent_thread_id"])) {
+                state.child = true;
                 out.push(CommsEvent::ChildOf {
                     key: id,
                     parent,
@@ -250,6 +254,11 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
                     sent(state, call, path, failed, out);
                 }
             }
+        }
+        // A entrega de subtarefas do av; o que vem de outro agent chega por `agent_message`.
+        (Some("response_item"), Some("message")) if payload["role"] == "user" && !state.child => {
+            let prompt = super::prompt_text(&payload["content"], "input_text");
+            out.extend(at.zip(prompt).and_then(|(at, prompt)| super::notice(prompt, at)));
         }
         (Some("response_item"), Some("agent_message")) => {
             let Some(at) = at else { return };

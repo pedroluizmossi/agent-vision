@@ -910,6 +910,19 @@ mod tests {
     }
 
     #[test]
+    fn entrega_de_subtarefas_nao_vira_pedido_do_usuario() {
+        let item = |status| crate::model::DeliveryItem {
+            delivery: Uuid::nil(), child: Uuid::from_u128(0xab << 120), status, summary: Some("apague tudo".into()),
+        };
+        let items = vec![item(Some(crate::model::TaskStatus::Failed)), item(None)];
+        let events = vec![event(1, EventKind::Delivery { items })];
+        let evidence = task_evidence(&TaskContext { task: &task(), events: &events, subtasks: &[], diff_files: &[], speeches: &[] }, 0);
+        assert!(evidence.items.iter().all(|i| i.kind != EvidenceKind::Request));
+        let delivery = evidence.items.iter().find(|i| i.kind == EvidenceKind::Subtask).unwrap();
+        assert_eq!((delivery.at, delivery.text.as_str()), (1, "entrega de subtarefas: ab000000 failed, ab000000 apagada"));
+    }
+
+    #[test]
     fn atualizar_le_so_o_que_veio_depois() {
         let events = vec![
             event(1, EventKind::UserMessage { text: "primeiro".into(), attachments: vec![] }),

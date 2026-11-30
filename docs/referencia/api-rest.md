@@ -160,7 +160,7 @@ inválido responde 400.
 | POST | `/api/tasks/wait` | `{ids, timeout_secs}` (de 1 a 100 ids; `timeout_secs` padrão 30, até 300): segura a resposta até as tarefas pararem ou o prazo acabar e devolve o estado delas. O `av wait` repete até acabar. |
 | GET | `/api/tasks/{id}/deliveries` | As [entregas de subtarefas](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas) para a tarefa, da mais antiga à mais nova: `[{id, parent, child, child_turn, state, reason, sent_turn, cancelled_by_user, created_at, updated_at}]`. |
 | POST | `/api/tasks/{id}/deliveries/retry` | Solta as entregas retidas (`held`), tenta de novo e devolve a lista; 409 com a CLI aberta. Só o token mestre. |
-| POST | `/api/tasks/cancel-all` | Cancela as tarefas do usuário que não terminaram (`queued`, `running`, `waiting` e `blocked`) `{project?}` (com subtarefas) → `{cancelled}`. |
+| POST | `/api/tasks/cancel-all` | Cancela tudo o que não terminou (`queued`, `running`, `waiting` e `blocked`) `{project?}`, inclusive as subtarefas de uma tarefa que já terminou, que fica como está. O projeto de uma subtarefa é o da raiz. → `{cancelled}`, em quantas árvores algo parou. |
 | POST | `/api/tasks/prune` | Apaga as tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees. Corpo `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}`. |
 
 #### Corpo de `POST /api/tasks`
@@ -293,7 +293,7 @@ lidas, e sempre só leitura.
 | GET | `/api/sessions/{agent}/{id}/info` | Dados de uma sessão indexada no formato da lista, com `parent`. Abre as sessões filhas (subagents, teammates, workers), que `/api/sessions` não mostra; 404 se ainda não foi indexada. |
 | POST | `/api/sessions/{agent}/{id}/continue` | Continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?, chat?}`, retomando a sessão no primeiro turno. `chat: true` vira chat do painel inferior. |
 | GET | `/api/sessions/{agent}/{id}/comms` | Comunicação da sessão. Formato [abaixo](#comunicação). |
-| GET | `/api/tasks/{id}/comms` | A mesma visão para uma tarefa do av (pai e subtarefas da árvore de delegação). |
+| GET | `/api/tasks/{id}/comms` | A mesma visão para uma tarefa do av (pai, subtarefas da árvore de delegação e as entregas entre elas). |
 | GET | `/api/comms/tree?agent=&id=` ou `?task=` | Árvore inteira do nó (sobe até a raiz e desce pelos filhos): `{root, nodes: [{node, parent, label, depth}], messages, truncated}`, até 500 nós. |
 | GET | `/api/comms/pending?days=` | Mensagens entre agents dos últimos N dias (padrão 7) que falharam, não chegaram ou chegaram e não foram lidas, da mais nova à mais velha (`status` `failed`, `sent` ou `delivered`). |
 
@@ -318,6 +318,9 @@ Uma sessão que recebeu um evento pode aparecer antes da indexação do históri
 - `parents` e `children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`.
 - `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`,
   com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved`.
+- A [entrega de subtarefas](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas) não conta como mensagem do usuário:
+  numa tarefa, é o relatório final (`handback`) da subtarefa para quem a invocou; no histórico de uma sessão sem
+  tarefa, um aviso de `agent-vision` reconhecido só pelo começo do texto (`from` nulo, `unresolved`).
 
 ## Presets e modelos de tarefa
 

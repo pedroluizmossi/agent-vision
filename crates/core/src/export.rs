@@ -197,6 +197,22 @@ mod tests {
     }
 
     #[test]
+    fn entrega_de_subtarefas_tem_secao_propria_e_nao_fala_pelo_usuario() {
+        let mut events = events();
+        let delivery = |status: Option<&str>, summary: Option<&str>| serde_json::json!({
+            "delivery": uuid::Uuid::nil(), "child": "ab000000-0000-0000-0000-000000000000", "status": status, "summary": summary,
+        });
+        let event = serde_json::json!({
+            "task_id": "11111111-2222-3333-4444-555555555555", "seq": 7, "ts": "2026-11-24T00:00:01Z", "type": "delivery",
+            "items": [delivery(Some("completed"), Some("um\ndois")), delivery(None, None)],
+        });
+        events.push(serde_json::from_value(event).unwrap());
+        let md = task_markdown(&task(), &events, ExportOptions { tools: false, thinking: false });
+        assert!(md.contains("## Entrega de subtarefas\n\n- `ab000000`: completed\n  um\n  dois\n- `ab000000`: apagada\n"), "{md}");
+        assert_eq!(md.matches("## Você").count(), 1);
+    }
+
+    #[test]
     fn sem_ferramentas_fica_so_a_conversa() {
         let md = task_markdown(&task(), &events(), ExportOptions { tools: false, thinking: true });
         assert!(!md.contains("Ferramenta"));

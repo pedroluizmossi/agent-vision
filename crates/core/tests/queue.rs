@@ -413,3 +413,87 @@ async fn terminal_espera_na_fila_do_projeto_e_o_total_e_por_sessao() {
     s.go("c");
     running(&s, a).await;
 }
+
+#[tokio::test]
+async fn parar_tudo_alcanca_as_filhas_de_um_pai_que_falhou() {
+    use DeliveryState::*;
+    let s = Scene::with(limit(1));
+    let parent = s.submit("pai").await;
+    let done = s.delegate(parent.id, "pronta");
+    s.go("pronta");
+    s.until(done, |t| t.status == TaskStatus::Completed).await;
+    let a = s.delegate(parent.id, "a");
+    let b = s.delegate(parent.id, "b");
+    running(&s, a).await;
+    in_queue(&s, b).await;
+    s.mark("falha-pai");
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Failed).await;
+    s.until(done, |_| s.states(parent.id)[0].1 == Held).await;
+    assert_eq!(s.mgr.cancel_all(None).unwrap(), 1, "uma árvore");
+    for id in [a, b] {
+        s.until(id, |t| t.status == TaskStatus::Cancelled).await;
+    }
+    s.quiet().await;
+    s.at(parent.id, 1, TaskStatus::Failed).await;
+    assert!(s.mgr.get_task(b).unwrap().started_at.is_none(), "a da fila não chegou a abrir");
+    // O resultado da que terminou antes continua esperando o pai; as que pararam não voltam.
+    assert_eq!(s.states(parent.id), [(done, Held), (a, Dropped), (b, Dropped)]);
+    assert_eq!(s.mgr.cancel_all(None).unwrap(), 0);
+    s.go("siga");
+    s.mgr.send_message(parent.id, "siga".into()).unwrap();
+    s.at(parent.id, 3, TaskStatus::Completed).await;
+    assert_eq!(s.delivered(parent.id), [vec![done]]);
+}
+
+#[tokio::test]
+async fn parar_tudo_de_um_projeto_vale_pela_raiz_e_nao_mexe_em_quem_assentou() {
+    let s = Scene::new();
+    s.git();
+    let cwd = s.dir.path().join("cwd").canonicalize().unwrap().display().to_string();
+    let other = s.dir.path().join("outro");
+    std::fs::create_dir(&other).unwrap();
+    let project = s.mgr.add_project(&cwd, None).unwrap();
+    let outside = s.mgr.add_project(&other.display().to_string(), None).unwrap();
+    let loose = s.submit_spec(av_core::TaskSpec { cwd: outside.path.clone(), ..s.spec("solta") }).await;
+
+    // O pai termina em revisão e o usuário volta a falar com a filha, que roda na worktree dele.
+    let parent = s.submit_spec(av_core::TaskSpec { cwd: cwd.clone(), isolated: true, ..s.spec("pai") }).await;
+    let child = s.delegate(parent.id, "a");
+    s.go("a");
+    s.until(child, |t| t.status == TaskStatus::Completed).await;
+    s.go("pai");
+    s.at(parent.id, 2, TaskStatus::Review).await;
+    s.mgr.send_message(child, "mais".into()).unwrap();
+    s.at(child, 2, TaskStatus::Running).await;
+    let dir = s.mgr.get_task(child).unwrap().spec.cwd;
+    assert!(dir != cwd && !dir.starts_with(&format!("{cwd}/")), "{dir}");
+
+    assert_eq!(s.mgr.cancel_all(Some(project.id)).unwrap(), 1);
+    s.at(child, 2, TaskStatus::Cancelled).await;
+    s.quiet().await;
+    s.at(parent.id, 2, TaskStatus::Review).await;
+    assert_eq!(status(&s.mgr, loose.id), TaskStatus::Running);
+    assert_eq!(s.mgr.cancel_all(Some(project.id)).unwrap(), 0);
+    assert_eq!(s.mgr.cancel_all(Some(outside.id)).unwrap(), 1);
+    s.until(loose.id, |t| t.status == TaskStatus::Cancelled).await;
+}
+
+#[tokio::test]
+async fn parar_tudo_conta_cada_arvore_uma_vez_e_nada_acorda() {
+    let s = Scene::with(limit(1));
+    let (one, two) = (s.submit("pai").await, s.submit("outra").await);
+    let a = s.delegate(one.id, "a");
+    running(&s, a).await;
+    let b = s.delegate(one.id, "b");
+    s.go("pai");
+    s.at(one.id, 1, TaskStatus::Waiting).await;
+    assert_eq!(s.mgr.cancel_all(None).unwrap(), 2);
+    for id in [one.id, two.id, a, b] {
+        s.until(id, |t| t.status == TaskStatus::Cancelled).await;
+    }
+    s.quiet().await;
+    s.at(one.id, 1, TaskStatus::Cancelled).await;
+    assert!(s.delivered(one.id).is_empty());
+    assert!(s.states(one.id).iter().all(|(_, state)| *state == DeliveryState::Dropped));
+}

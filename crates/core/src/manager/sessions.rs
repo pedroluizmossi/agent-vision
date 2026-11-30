@@ -320,7 +320,13 @@ impl Manager {
     pub fn task_comms(&self, id: Uuid) -> Result<crate::comms::CommsView> {
         let task = self.get_task(id)?;
         let tree = self.inner.store.tree(task.root())?;
-        Ok(crate::comms::task_view(&task, &tree))
+        let messages = self.delivery_messages(&tree)?;
+        Ok(crate::comms::task_view(&task, &tree, messages))
+    }
+
+    fn delivery_messages(&self, tree: &[crate::model::Task]) -> Result<Vec<crate::comms::AgentMessage>> {
+        let (events, deliveries) = self.inner.store.delivery_log(tree)?;
+        Ok(crate::comms::delivery_messages(tree, &events, &deliveries))
     }
 
     /// Árvore inteira de um nó (da raiz para baixo), com o título das sessões nos nós.
@@ -329,7 +335,7 @@ impl Manager {
         match node {
             NodeRef::Task { id } => {
                 let tree = self.tree(*id)?;
-                crate::comms::task_tree(&tree).ok_or(ManagerError::NotFound(*id))
+                crate::comms::task_tree(&tree, self.delivery_messages(&tree)?).ok_or(ManagerError::NotFound(*id))
             }
             NodeRef::Session { agent, id } => {
                 let mut tree = crate::comms::session_tree(&self.inner.store, *agent, id)?;

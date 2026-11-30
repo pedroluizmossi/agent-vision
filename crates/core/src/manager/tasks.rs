@@ -292,10 +292,11 @@ impl Manager {
         self.send_message_with(id, text, super::MessageOptions::default())
     }
 
-    /// Cancela todas as tarefas ativas do usuário (com as subtarefas), de um projeto ou de todos.
-    /// Devolve quantas tarefas do usuário foram canceladas.
+    /// Cancela tudo o que não assentou, de um projeto ou de todos, inclusive as subtarefas de quem já assentou,
+    /// que fica como está. O projeto de uma subtarefa é o da raiz: a pasta dela pode ser uma worktree. Devolve
+    /// em quantas árvores algo parou.
     pub fn cancel_all(&self, project: Option<Uuid>) -> Result<usize> {
-        let root = match project {
+        let dir = match project {
             Some(id) => Some(
                 self.projects()?
                     .into_iter()
@@ -305,30 +306,32 @@ impl Manager {
             ),
             None => None,
         };
-        let mut cancelled = 0;
-        let active: Vec<Task> = [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked]
-            .into_iter()
-            .map(|status| self.inner.store.tasks_with_status(status))
-            .collect::<anyhow::Result<Vec<_>>>()?
-            .into_iter()
-            .flatten()
-            .filter(|t| t.parent_id.is_none())
-            .filter(|t| {
-                root.as_deref().is_none_or(|r| {
-                    let r = r.trim_end_matches('/');
-                    t.spec.cwd == r || t.spec.cwd.starts_with(&format!("{r}/"))
-                })
+        let inside = |cwd: &str| {
+            dir.as_deref().is_none_or(|d| {
+                let d = d.trim_end_matches('/');
+                cwd == d || cwd.starts_with(&format!("{d}/"))
             })
-            .collect();
-        for task in active {
-            match self.cancel(task.id) {
-                Ok(()) => cancelled += 1,
-                // Terminou entre a leitura e o pedido.
-                Err(ManagerError::NotRunning(_)) => {}
-                Err(e) => return Err(e),
+        };
+        let mut roots = std::collections::HashSet::new();
+        for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked] {
+            roots.extend(self.inner.store.tasks_with_status(status)?.iter().map(Task::root));
+        }
+        let mut targets = Vec::new();
+        for root in roots {
+            let tree = self.inner.store.tree(root)?;
+            // Se a raiz foi apagada, vale a pasta da mais antiga que sobrou.
+            let Some(first) = tree.iter().find(|t| t.id == root).or(tree.first()) else { continue };
+            if !inside(&first.spec.cwd) {
+                continue;
+            }
+            for top in tree.iter().filter(|t| t.parent_id.is_none_or(|p| !tree.iter().any(|o| o.id == p))) {
+                targets.extend(self.with_descendants(top)?);
             }
         }
-        Ok(cancelled)
+        // Todas as árvores numa passada: a vaga que uma solta não abre a fila de outra.
+        let stopped = self.cancel_targets(&targets)?;
+        let trees: std::collections::HashSet<Uuid> = targets.iter().filter(|t| stopped.contains(&t.id)).map(Task::root).collect();
+        Ok(trees.len())
     }
 
     /// Faz uma tarefa na fila começar já: ignora o horário, a tarefa anterior, a pausa do projeto e a
@@ -343,29 +346,49 @@ impl Manager {
         Ok(())
     }
 
-    /// Cancela a tarefa e, junto, tudo o que ainda não terminou abaixo dela. As paradas (`waiting` e
-    /// `blocked`) são gravadas aqui, e tudo vai de cima para baixo: as entregas de uma tarefa caem, sob a trava
-    /// dela, antes de qualquer filha parar, então o fim de uma filha não acorda um pai já cancelado.
+    /// Cancela a tarefa e, junto, tudo o que ainda não terminou abaixo dela.
     pub fn cancel(&self, id: Uuid) -> Result<()> {
         let task = self.get_task(id)?;
-        let mut targets: Vec<Uuid> = self.descendants(&task)?.into_iter().map(|t| t.id).collect();
-        targets.push(id);
+        if self.cancel_targets(&self.with_descendants(&task)?)?.is_empty() {
+            return Err(ManagerError::NotRunning(id));
+        }
+        Ok(())
+    }
+
+    /// A tarefa e tudo abaixo dela, de cima para baixo.
+    fn with_descendants(&self, task: &Task) -> Result<Vec<Task>> {
+        let mut out = self.descendants(task)?;
+        out.push(task.clone());
+        out.reverse();
+        Ok(out)
+    }
+
+    /// Cancela, das tarefas em `targets`, as que não assentaram, e devolve quais. As paradas (`waiting` e
+    /// `blocked`) são gravadas aqui, e tudo vai de cima para baixo: as entregas de uma tarefa caem, sob a trava
+    /// dela, antes de qualquer filha parar, então o fim de uma filha não acorda um pai já cancelado. De um pai já
+    /// assentado caem só as das filhas que param agora: o resultado das que terminaram continua com ele.
+    fn cancel_targets(&self, targets: &[Task]) -> Result<std::collections::HashSet<Uuid>> {
+        let ids: std::collections::HashSet<Uuid> = targets.iter().map(|t| t.id).collect();
+        let mut stopped = std::collections::HashSet::new();
         let mut parked = Vec::new();
         let mut senders = Vec::new();
-        for target in targets.iter().rev() {
-            let _claim = self.inner.claims.lock(*target);
-            if self.inner.store.get_task(*target)?.is_some_and(|t| !t.status.is_settled()) {
-                self.inner.store.mark_cancelled_by_user(*target)?;
+        for target in targets.iter().map(|t| t.id) {
+            let _claim = self.inner.claims.lock(target);
+            if self.inner.store.get_task(target)?.is_some_and(|t| !t.status.is_settled()) {
+                self.inner.store.mark_cancelled_by_user(target)?;
             }
-            if let Some(task) = self.cancel_parked(*target)? {
+            if let Some(task) = self.cancel_parked(target)? {
+                stopped.insert(target);
                 parked.push(task);
-            } else if let Some(sender) = self.inner.running.lock().unwrap().remove(target) {
-                self.inner.store.drop_deliveries(*target)?;
+            } else if let Some(sender) = self.inner.running.lock().unwrap().remove(&target) {
+                self.inner.store.drop_deliveries(target)?;
+                stopped.insert(target);
                 senders.push(sender);
+            } else {
+                for delivery in self.inner.store.deliveries(target)?.iter().filter(|d| ids.contains(&d.child)) {
+                    self.inner.store.drop_stopped_child(target, delivery.child)?;
+                }
             }
-        }
-        if senders.is_empty() && parked.is_empty() {
-            return Err(ManagerError::NotRunning(id));
         }
         for tx in senders {
             let _ = tx.send(());
@@ -374,7 +397,7 @@ impl Manager {
         for task in parked {
             self.settled(&task, false);
         }
-        Ok(())
+        Ok(stopped)
     }
 
     /// Cancela uma tarefa parada que ainda não terminou: não há CLI a encerrar, então o fim é gravado aqui.

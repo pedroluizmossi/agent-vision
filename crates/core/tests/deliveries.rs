@@ -558,3 +558,73 @@ async fn cancelamento_do_usuario_nao_gruda_no_turno_seguinte() {
     assert!(!s.mgr.deliveries(parent.id).unwrap()[0].cancelled_by_user);
     s.mgr.cancel(parent.id).unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn doze_prontas_com_o_pai_ocupado_chegam_em_dois_turnos() {
+    let s = Scene::with(Limits { max_active: 12, ..Limits::default() });
+    let parent = s.submit("pai").await;
+    let ids: Vec<Uuid> = (0..12).map(|i| s.delegate(parent.id, &format!("t{i}"))).collect();
+    for (i, id) in ids.iter().enumerate() {
+        s.go(&format!("t{i}"));
+        s.until(*id, |t| t.status == TaskStatus::Completed).await;
+    }
+    assert!(s.states(parent.id).iter().all(|(_, state)| *state == Ready));
+    s.go("pai");
+    s.at(parent.id, 3, TaskStatus::Completed).await;
+    s.quiet().await;
+    let turns = s.delivered(parent.id);
+    assert_eq!(turns.iter().map(Vec::len).collect::<Vec<_>>(), [10, 2]);
+    // Na ordem em que terminaram, sem perder nem repetir.
+    assert_eq!(turns.concat(), ids);
+    assert!(s.states(parent.id).iter().all(|(_, state)| *state == Delivered));
+    assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn entrega_com_o_terminal_aberto_espera_ele_fechar() {
+    let s = Scene::new();
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    let _turn = s.mgr.begin_terminal_turn(parent.id).unwrap().expect("turno no terminal");
+    s.go("a");
+    s.until(a, |t| t.status == TaskStatus::Completed).await;
+    s.quiet().await;
+    s.at(parent.id, 2, TaskStatus::Running).await;
+    assert_eq!(s.states(parent.id), [(a, Ready)]);
+    assert!(s.delivered(parent.id).is_empty(), "uma segunda CLI abriria na mesma sessão");
+    s.mgr.end_terminal_turn(parent.id, Some(0), false).await;
+    s.at(parent.id, 3, TaskStatus::Completed).await;
+    s.quiet().await;
+    assert_eq!((s.delivered(parent.id), s.states(parent.id)), (vec![vec![a]], vec![(a, Delivered)]));
+    assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 3);
+}
+
+#[tokio::test]
+async fn comunicacao_mostra_a_entrega_como_relatorio_da_filha() {
+    use av_core::comms::{Confidence, MessageStatus, NodeRef};
+    let s = Scene::new();
+    s.mark("mudo-aviso");
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    let quiet = s.delegate(parent.id, "b");
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    s.go("a");
+    s.at(parent.id, 2, TaskStatus::Running).await;
+    let [sent] = &s.mgr.task_comms(parent.id).unwrap().messages[..] else { panic!() };
+    assert_eq!((sent.status, sent.read_at), (MessageStatus::Sent, None), "a CLI ainda não confirmou");
+    s.unmark("mudo-aviso");
+    s.at(parent.id, 2, TaskStatus::Waiting).await;
+    let view = s.mgr.task_comms(parent.id).unwrap();
+    let [got] = &view.messages[..] else { panic!("{view:?}") };
+    assert_eq!((got.from.clone(), got.to.clone()), (Some(NodeRef::Task { id: a }), Some(NodeRef::Task { id: parent.id })));
+    assert_eq!((got.body.as_deref(), got.status, got.confidence), (Some("feito: a"), MessageStatus::Read, Confidence::Exact));
+    assert!(got.handback);
+    // A mesma mensagem na filha e na árvore; a irmã não participou dela.
+    assert_eq!(&s.mgr.task_comms(a).unwrap().messages, &view.messages);
+    assert!(s.mgr.task_comms(quiet).unwrap().messages.is_empty());
+    assert_eq!(s.mgr.comms_tree(&NodeRef::Task { id: a }).unwrap().messages, view.messages);
+    s.mgr.cancel(parent.id).unwrap();
+}

@@ -555,6 +555,12 @@ fn tool_summary(name: &str, input: &serde_json::Value) -> String {
     }
 }
 
+fn delivery_line(i: &av_core::model::DeliveryItem) -> String {
+    let status = i.status.map_or_else(|| "apagada".dimmed().to_string(), status_label);
+    let summary = i.summary.as_deref().map(|s| format!(" {}", one_line(s, 160))).unwrap_or_default();
+    format!("{} {} {status}{summary}", "entrega:".magenta().bold(), short(i.child))
+}
+
 pub fn event(ev: &TaskEvent) {
     let time = ev.ts.with_timezone(&Local).format("%H:%M:%S").to_string();
     let time = time.dimmed();
@@ -571,9 +577,7 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Message { text } => println!("{time} {text}"),
         EventKind::Delivery { items } => {
             for i in items {
-                let status = i.status.map_or_else(|| "apagada".dimmed().to_string(), status_label);
-                let summary = i.summary.as_deref().map(|s| format!(" {}", one_line(s, 160))).unwrap_or_default();
-                println!("{time} {} {} {status}{summary}", "entrega:".magenta().bold(), short(i.child));
+                println!("{time} {}", delivery_line(i));
             }
         }
         EventKind::UserMessage { text, attachments } => {
@@ -860,6 +864,18 @@ pub fn discarded(t: &Task) -> String {
 mod tests {
     use super::*;
     use av_core::{TaskSpec, TaskWorktree, WorktreeState};
+
+    #[test]
+    fn entrega_no_log_mostra_a_subtarefa_e_nao_fala_pelo_usuario() {
+        let item = |status, summary: Option<&str>| av_core::model::DeliveryItem {
+            delivery: Uuid::from_u128(1), child: Uuid::from_u128(0xab << 120), status, summary: summary.map(str::to_owned),
+        };
+        let done = strip(&delivery_line(&item(Some(TaskStatus::Completed), Some("primeira\nsegunda"))));
+        assert!(done.starts_with("entrega: ab000000 ") && done.contains("primeira") && !done.contains('\n'), "{done}");
+        assert!(done.contains(&strip(&status_label(TaskStatus::Completed))), "{done}");
+        assert!(!done.contains("você"));
+        assert_eq!(strip(&delivery_line(&item(None, None))), "entrega: ab000000 apagada");
+    }
 
     #[test]
     fn aviso_de_versao_so_quando_o_daemon_difere() {

@@ -223,6 +223,25 @@ impl Store {
         Ok(stmt.query_map([parent.to_string()], delivery)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Os eventos de entrega do log e as linhas das entregas de uma árvore.
+    pub(crate) fn delivery_log(&self, tree: &[Task]) -> anyhow::Result<(Vec<TaskEvent>, Vec<Delivery>)> {
+        let conn = self.read();
+        let ids = serde_json::to_string(&tree.iter().map(|t| t.id).collect::<Vec<_>>())?;
+        let parents = "SELECT value FROM json_each(?1)";
+        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM task_deliveries d WHERE d.parent IN ({parents})"))?;
+        let deliveries = stmt.query_map([&ids], delivery)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        // O `LIKE` só evita ler o log inteiro: quem decide é o tipo do evento.
+        let mut stmt = conn.prepare(&format!(
+            "SELECT e.data FROM events e
+             WHERE e.task_id IN (SELECT DISTINCT d.parent FROM task_deliveries d WHERE d.parent IN ({parents}))
+               AND e.data LIKE '%\"type\":\"delivery\"%' ORDER BY e.task_id, e.seq"
+        ))?;
+        let rows = stmt.query_map([&ids], |r| r.get::<_, String>(0))?;
+        let mut events: Vec<TaskEvent> = rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<anyhow::Result<_>>()?;
+        events.retain(|e| matches!(e.kind, EventKind::Delivery { .. }));
+        Ok((events, deliveries))
+    }
+
     /// As prontas para `parent`, com a filha (`None`: apagada).
     pub(crate) fn ready_deliveries(&self, parent: Uuid, limit: usize) -> anyhow::Result<Vec<(Delivery, Option<Task>)>> {
         let conn = self.read();
@@ -273,6 +292,20 @@ impl Store {
         self.conn().execute(
             &format!("UPDATE task_deliveries SET cancelled_by_user = 1, updated_at = ?2 WHERE child = ?1 AND state IN {WAITING}"),
             params![child.to_string(), now()],
+        )?;
+        Ok(())
+    }
+
+    /// Pararam `child` junto de tudo, e `parent` já tinha assentado: ela não o acorda, nem no próximo turno dele.
+    /// Sem efeito se ela já assentou: o resultado existe.
+    pub(crate) fn drop_stopped_child(&self, parent: Uuid, child: Uuid) -> anyhow::Result<()> {
+        self.conn().execute(
+            &format!(
+                "UPDATE task_deliveries SET state = 'dropped', reason = 'parada junto com as outras', updated_at = ?3
+                 WHERE parent = ?1 AND child = ?2 AND state IN {WAITING}
+                   AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = ?2 AND t.status IN {UNSETTLED})"
+            ),
+            params![parent.to_string(), child.to_string(), now()],
         )?;
         Ok(())
     }

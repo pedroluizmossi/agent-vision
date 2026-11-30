@@ -253,6 +253,11 @@ fn message(message: &Value, at: DateTime<Utc>, state: &mut State, out: &mut Vec<
                 return;
             }
             let Some(content) = content_text(&message["content"]) else { return };
+            // Num filho quem escreve é quem o criou: o começo da entrega não muda o remetente.
+            if !state.child && let Some(notice) = super::notice(&content, at) {
+                out.push(notice);
+                return;
+            }
             if let Some((from, body)) = irc(&content) {
                 out.push(received(from, body, at));
             } else if state.child && !first {
