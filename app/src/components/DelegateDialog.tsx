@@ -136,6 +136,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 history={form.planned ? [] : form.history}
                 historyIndex={form.historyIndex}
                 onHistoryIndexChange={form.setHistoryIndex}
+                attachments={form.attachments}
                 error={form.error}
               />
 

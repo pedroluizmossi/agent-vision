@@ -3,7 +3,7 @@ import type { ToolsChoice } from "@/components/delegate/ToolsSection";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import type { AgentKind, Autonomy, Task, TaskSpecInput, TaskTemplate, WorkItem } from "@/api";
+import { api, type AgentKind, type Autonomy, type Task, type TaskSpecInput, type TaskTemplate, type WorkItem } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAgents, usePresets, useProjectGit, useProjects, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
 import { recentPrompts } from "@/lib/prompt-history";
@@ -31,6 +31,7 @@ import {
   type DelegateFields,
   type Schedule,
 } from "@/lib/delegate-form";
+import { useAttachmentDraft } from "@/components/ComposerParts";
 import { toWorkItemRef } from "@/components/WorkItems";
 import { otherSourceLinks, replaceWorkItemBlock, workItemPrompt, type DelegateWorkItem, type DraftWorkItem } from "@/lib/work-items";
 import { dateTime } from "@/lib/format";
@@ -86,6 +87,14 @@ export function useDelegateForm(defaults: UserSettings) {
   const [draftItem, setDraftItem] = usePersistentState<DraftWorkItem | null>("av.delegateDraftItem", null);
   // Posição no histórico de prompts (↑/↓ com o campo vazio ou já navegando); -1 = rascunho.
   const [historyIndex, setHistoryIndex] = useState(-1);
+  const attachments = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
+  // Um envio que falhou pode ter consumido os anexos guardados: o próximo os guarda de novo.
+  const attachmentsUsed = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const clearAttachments = () => {
+    attachments.take();
+    attachmentsUsed.current = false;
+  };
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [isolate, setIsolate] = usePersistentState("av.isolate", false);
@@ -115,7 +124,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const scheduleInvalid = isScheduleInvalid(fields.schedule);
   const canSubmit =
     !scheduleInvalid &&
-    prompt.trim() !== "" && project != null && !submitTask.isPending && selected?.available !== false;
+    prompt.trim() !== "" && project != null && !submitting && !attachments.uploading && selected?.available !== false;
 
   // Setters com identidade fixa para as seções memoizadas.
   const set = useMemo(() => {
@@ -209,14 +218,26 @@ export function useDelegateForm(defaults: UserSettings) {
   const submit = async () => {
     if (!canSubmit) return;
     setError(null);
+    setSubmitting(true);
+    const files = attachments.pending.map((p) => p.file);
+    const upload = async () => (await Promise.all(files.map((file) => api.uploadPendingAttachment(file)))).map((a) => a.name);
+    const attach = (names: string[]) => (names.length ? { attachments: names } : {});
     try {
+      const specs = comparing ? compareSpecs(fields, prompt, cwd) : [];
+      // Cada tarefa fica com os próprios arquivos (o daemon os move para a pasta dela): as da comparação
+      // levam cópias, guardadas antes do primeiro envio.
+      const names = attachmentsUsed.current ? await upload() : attachments.ready.map((a) => a.name);
+      const copies = await Promise.all(specs.map(upload));
+      attachmentsUsed.current = true;
       const task = await submitTask.mutateAsync({
         ...currentSpec(),
         ...(planned && { work_id: planned.id }),
+        ...attach(names),
       });
-      const others = comparing
-        ? await Promise.all(compareSpecs(fields, prompt, cwd).map((spec) => submitTask.mutateAsync(withTools(spec))))
-        : [];
+      const others = await Promise.all(
+        specs.map((spec, i) => submitTask.mutateAsync({ ...withTools(spec), ...attach(copies[i]) })),
+      );
+      clearAttachments();
       dispatch({ type: "patch", patch: SUBMITTED_PATCH });
       setTools({ connections: null, skills: null });
       setLastProject(project!.id);
@@ -231,6 +252,8 @@ export function useDelegateForm(defaults: UserSettings) {
       else void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -244,6 +267,8 @@ export function useDelegateForm(defaults: UserSettings) {
     templateInput(name, fields, { prompt, projectId: project?.id ?? null, preset, isolated });
 
   const onOpenChange = (next: boolean) => {
+    // Os anexos acompanham o rascunho; os de um item planejado saem com ele.
+    if (planned) clearAttachments();
     setPlanned(null);
     setError(null);
     if (next) {
@@ -269,7 +294,10 @@ export function useDelegateForm(defaults: UserSettings) {
     if (givenRole) changeRole(givenRole);
     // Sem texto (ex.: "Delegar neste projeto"), só escolhe o projeto e mantém o rascunho.
     const text = given || draftPrompt;
-    if (given) setDraftPrompt(given);
+    if (given) {
+      setDraftPrompt(given);
+      clearAttachments();
+    }
     setHistoryIndex(-1);
     const origin = projectOf(dir, projects);
     if (origin) dispatch({ type: "patch", patch: { projectId: origin.id } });
@@ -286,11 +314,13 @@ export function useDelegateForm(defaults: UserSettings) {
   const applyTask = (task: Task) => {
     dispatch({ type: "patch", patch: taskPatch(task, presets, projects) });
     setDraftPrompt(task.prompt);
+    clearAttachments();
     setDraftItem(null);
   };
 
   const applyPlanned = (target: DelegatePlannedWork) => {
     setPlanned(target);
+    clearAttachments();
     setPlannedPrompt(target.prompt);
     setHistoryIndex(-1);
     dispatch({
@@ -338,7 +368,8 @@ export function useDelegateForm(defaults: UserSettings) {
     isolated,
     scheduleInvalid,
     canSubmit,
-    submitting: submitTask.isPending,
+    submitting,
+    attachments,
     estimateQuery,
     currentSpec,
     submit,

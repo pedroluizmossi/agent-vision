@@ -4135,6 +4135,61 @@ async fn imagem_na_primeira_mensagem_passa_para_a_pasta_da_tarefa() {
     assert!(mgr.submit_with(spec(), again).is_err());
 }
 
+#[tokio::test]
+async fn anexos_da_primeira_mensagem_acompanham_agendamento_repeticao_e_reenvio() {
+    fn first(mgr: &Manager, id: Uuid) -> Vec<av_core::Attachment> {
+        mgr.events(id, None)
+            .unwrap()
+            .into_iter()
+            .find_map(|e| match e.kind {
+                EventKind::UserMessage { attachments, .. } => Some(attachments),
+                _ => None,
+            })
+            .unwrap()
+    }
+    let bin = eco_lento("0");
+    let mgr = manager(bin.clone());
+    let dir = tempfile::tempdir().unwrap();
+    mgr.set_attachments_dir(dir.path().to_path_buf());
+    let log = mgr.save_pending_attachment(Some("erro.log"), "text/plain", b"falhou").unwrap();
+    let at = chrono::Utc::now() + chrono::Duration::milliseconds(300);
+    let scheduled = TaskSpec { start_at: Some(at), repeat_daily: true, ..spec() };
+    let options = av_core::SubmitOptions { attachments: vec![log.name], ..Default::default() };
+    let (task, _) = mgr.submit_with(scheduled, options).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(first(&mgr, task.id).len(), 1);
+
+    // O reenvio e a próxima repetição levam cópias próprias, que sobrevivem à original.
+    let retry = mgr.retry(task.id).unwrap();
+    wait_terminal(&mgr, retry.id).await;
+    let copied = first(&mgr, retry.id);
+    assert!(copied.len() == 1 && copied[0].name.ends_with("-erro.log"));
+    assert_eq!(std::fs::read(&copied[0].path).unwrap(), b"falhou");
+    let next = mgr
+        .list_tasks(10, None, &all())
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id != task.id && t.spec.start_at.is_some())
+        .expect("próxima repetição");
+    let files = std::fs::read_dir(mgr.attachments_dir(next.id)).unwrap();
+    assert!(files.flatten().any(|f| f.file_name().to_string_lossy().ends_with("-erro.log")));
+    mgr.cancel(next.id).unwrap();
+
+    // Daemon reiniciado antes da hora: a agendada ainda leva o anexo.
+    let store = Store::in_memory().unwrap();
+    let mut waiting = done;
+    waiting.status = TaskStatus::Queued;
+    waiting.started_at = None;
+    waiting.finished_at = None;
+    waiting.spec.repeat_daily = false;
+    store.save_task(&waiting).unwrap();
+    let restarted = manager_with_store(store, bin);
+    restarted.set_attachments_dir(dir.path().to_path_buf());
+    assert_eq!(restarted.resume_scheduled().unwrap(), 1);
+    wait_terminal(&restarted, waiting.id).await;
+    assert_eq!(first(&restarted, waiting.id).len(), 1);
+}
+
 /// Espera no barramento o fim do job `id`.
 async fn job_finished(rx: &mut tokio::sync::broadcast::Receiver<BusMessage>, id: Uuid) -> av_core::jobs::Job {
     tokio::time::timeout(Duration::from_secs(5), async {

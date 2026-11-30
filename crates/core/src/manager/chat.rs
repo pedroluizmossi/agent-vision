@@ -13,6 +13,8 @@
 //!   sai da extensão e do conteúdo, não do que o cliente diz. Apagar a tarefa apaga a pasta.
 //!   Os da primeira mensagem, que chegam antes de a tarefa existir, esperam em `attachments/pending/` e
 //!   passam para a pasta da tarefa no envio; os que ninguém usou somem depois de [`PENDING_TTL_HOURS`].
+//!   A lista deles fica em `first-message.json` na pasta da tarefa: a agendada que o daemon religa, o
+//!   reenvio e a repetição diária levam os mesmos arquivos (as tarefas novas, cópias).
 //! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante.
 //!   Numa subtarefa a autonomia nunca passa da do pai (`Manager::delegate`).
 
@@ -36,6 +38,8 @@ pub const MAX_QUEUE: usize = 20;
 pub const PENDING_TTL_HOURS: u64 = 24;
 /// Pasta dos anexos que ainda não têm tarefa (nunca colide com um id de tarefa).
 const PENDING_DIR: &str = "pending";
+/// Lista dos anexos da primeira mensagem, na pasta da tarefa (nunca colide com um anexo, que começa com 32 hex).
+const FIRST_MESSAGE_FILE: &str = "first-message.json";
 
 /// Maior nome de tarefa.
 pub const MAX_TITLE_CHARS: usize = 120;
@@ -112,6 +116,10 @@ impl Manager {
         }
         let dir = self.attachments_dir(task);
         std::fs::create_dir_all(&dir).map_err(anyhow::Error::from)?;
+        // O turno só existe em memória: a lista guardada refaz a primeira mensagem de uma agendada depois
+        // de reiniciar o daemon, e a dos reenvios. Fica antes dos arquivos, que sem ela se perderiam.
+        let list = serde_json::to_vec(names).map_err(anyhow::Error::from)?;
+        std::fs::write(dir.join(FIRST_MESSAGE_FILE), list).map_err(anyhow::Error::from)?;
         names
             .iter()
             .map(|name| {
@@ -120,6 +128,35 @@ impl Manager {
                 std::fs::rename(self.pending_dir().join(name), &path)
                     .map_err(|e| ManagerError::Invalid(format!("anexo não encontrado: {name} ({e})")))?;
                 Ok(Attachment { name: name.clone(), path: path.display().to_string(), mime: mime.to_owned() })
+            })
+            .collect()
+    }
+
+    /// Os anexos da primeira mensagem da tarefa que ainda estão na pasta dela.
+    pub(super) fn first_attachments(&self, task: Uuid) -> Vec<Attachment> {
+        let Ok(list) = std::fs::read(self.attachments_dir(task).join(FIRST_MESSAGE_FILE)) else { return Vec::new() };
+        let names: Vec<String> = serde_json::from_slice(&list).unwrap_or_default();
+        names
+            .iter()
+            .filter_map(|name| {
+                self.resolve_attachments(task, std::slice::from_ref(name))
+                    .inspect_err(|e| tracing::warn!(%task, "anexo da primeira mensagem perdido: {e}"))
+                    .ok()
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// Copia os anexos da primeira mensagem como pendentes, com nomes novos, para outra tarefa com o
+    /// mesmo pedido (reenvio, repetição diária).
+    pub(super) fn copy_first_attachments(&self, task: Uuid) -> Result<Vec<String>> {
+        self.first_attachments(task)
+            .iter()
+            .map(|a| {
+                let bytes = std::fs::read(&a.path).map_err(anyhow::Error::from)?;
+                // O nome guardado é `<32 hex>-<nome>` ou `<32 hex>.<extensão>`.
+                let name = a.name.get(33..).filter(|_| a.name.as_bytes().get(32) == Some(&b'-'));
+                Ok(self.save_pending_attachment(name, &a.mime, &bytes)?.name)
             })
             .collect()
     }

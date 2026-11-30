@@ -63,6 +63,10 @@ de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](..
   repetir e sem subtarefas). **Prompts recentes** lista os mesmos para escolher.
 - O que você digitou e não enviou fica como rascunho, mesmo fechando o diálogo ou o app
   (`av.delegateDraft` no navegador), até ser enviado.
+- **Anexar** guarda arquivos (imagem, PDF ou texto, até 8 de 10 MB) para a primeira mensagem; também dá
+  para colar ou arrastar no campo. Na comparação, cada tarefa leva a própria cópia; o reenvio e a
+  repetição diária levam os mesmos arquivos. Os anexos ficam enquanto o app estiver aberto, mesmo
+  fechando o diálogo; **Editar e reenviar** começa sem eles.
 - A estrela ao lado do prompt guarda o texto nos **Favoritos**. Eles ficam no daemon (tabela
   `settings`, até 50, `GET`/`PUT /api/prompts/favorites`); o menu **Favoritos** devolve o prompt ao
   campo. Na CLI, `av favorites`.

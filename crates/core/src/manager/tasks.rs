@@ -24,7 +24,13 @@ impl Manager {
             at += chrono::Duration::days(1);
         }
         spec.start_at = Some(at);
-        if let Err(e) = self.submit_inner(spec, None, None, None) {
+        // Sem os anexos, a repetição ainda vale: o pedido é o mesmo.
+        let attachments = self.copy_first_attachments(task.id).unwrap_or_else(|e| {
+            tracing::warn!(task = %task.id, "não deu para copiar os anexos para a próxima repetição: {e}");
+            Vec::new()
+        });
+        let options = SubmitOptions { attachments, ..Default::default() };
+        if let Err(e) = self.submit_inner_with(spec, None, None, None, options) {
             tracing::warn!(task = %task.id, "não deu para agendar a próxima repetição: {e}");
         }
     }
@@ -55,7 +61,8 @@ impl Manager {
             }
             let program = self.program_for(task.spec.agent)?;
             let seq = self.inner.store.last_seq(task.id)?;
-            let turn = Turn::first(&task.spec);
+            let mut turn = Turn::first(&task.spec);
+            turn.attachments = self.first_attachments(task.id);
             self.start(task, program, turn, seq)?;
             resumed += 1;
         }
@@ -146,7 +153,8 @@ impl Manager {
         let mut meta = original.meta;
         meta.extend(extra);
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
-        let options = SubmitOptions { meta, ..Default::default() };
+        let attachments = self.copy_first_attachments(id)?;
+        let options = SubmitOptions { meta, attachments, ..Default::default() };
         self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 

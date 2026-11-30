@@ -9,13 +9,14 @@ import { useFavoritePrompts, useSetFavoritePrompts } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { isFavorite, stepHistory, toggleFavorite } from "@/lib/prompt-history";
 import { insertReference, typedMention } from "@/lib/file-match";
+import { AttachButton, AttachmentStrip, type AttachmentDraft } from "@/components/ComposerParts";
 import { FileReferencePicker } from "@/components/FileReferencePicker";
 import { PromptMenu } from "./PromptMenu";
 
 const ghostButton = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none";
 
-/** As instruções: `@arquivo`, favoritos, prompts recentes (também por ↑/↓) e o erro do envio. */
-export function PromptField({ projectId, prompt, onPromptChange, promptRef, history, historyIndex, onHistoryIndexChange, error }: {
+/** As instruções: anexos (botão, colar ou arrastar), `@arquivo`, favoritos, prompts recentes (também por ↑/↓) e o erro do envio. */
+export function PromptField({ projectId, prompt, onPromptChange, promptRef, history, historyIndex, onHistoryIndexChange, attachments, error }: {
   projectId: string | undefined;
   prompt: string;
   onPromptChange: (prompt: string) => void;
@@ -23,6 +24,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
   history: string[];
   historyIndex: number;
   onHistoryIndexChange: (index: number) => void;
+  attachments: AttachmentDraft;
   error: string | null;
 }) {
   const { t } = useTranslation();
@@ -39,6 +41,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
       <span className="flex flex-wrap items-center justify-between gap-2">
         <FieldLabel>{t("delegate.instructions")}</FieldLabel>
         <span className="flex items-center gap-1">
+          <AttachButton draft={attachments} className={ghostButton}>{t("delegate.attach")}</AttachButton>
           <FileReferencePicker
             projectId={projectId}
             open={filePicker}
@@ -90,6 +93,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
           />
         </span>
       </span>
+      <AttachmentStrip draft={attachments} />
       <Textarea
         autoFocus
         rows={10}
@@ -104,6 +108,9 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
             setFilePicker(true);
           }
         }}
+        onPaste={attachments.onPaste}
+        onDragOver={attachments.onDragOver}
+        onDrop={attachments.onDrop}
         // Guarda o cursor ao sair do campo: o botão de arquivo insere ali.
         onBlur={(event: React.FocusEvent<HTMLTextAreaElement>) => {
           caret.current = event.currentTarget.selectionStart;
@@ -124,6 +131,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
         placeholder={t("delegate.instructionsPlaceholder")}
         className="min-h-56 flex-1 resize-none font-mono text-sm leading-relaxed"
       />
+      {attachments.error && <p role="alert" className="text-failed text-sm">{attachments.error}</p>}
       {error !== null ? (
         <FieldError match>
           {error ? t("projects.errorWithDetail", { message: t("delegate.submitError"), detail: error }) : t("delegate.submitError")}
