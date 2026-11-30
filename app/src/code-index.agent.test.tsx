@@ -148,7 +148,7 @@ test("um arquivo central abre o Delegar com a referência no projeto", async () 
   fireEvent.click(ci.getByRole("button", { name: "Perguntar a um agent sobre src/main/Pedido.java" }));
   const prompt = await delegatePrompt();
   await waitFor(() => expect(prompt.value).toBe("Em `src/main/Pedido.java:L14`:\n\n"));
-  expect(within(await screen.findByRole("dialog", { name: "Delegar tarefa" })).getByText(project.path)).toBeTruthy();
+  expect(within(await screen.findByRole("dialog", { name: "Delegar tarefa" })).getByText(project.path, { selector: "[data-slot=field-description]" })).toBeTruthy();
 });
 
 test("delegar correção monta o prompt com as bibliotecas vulneráveis", async () => {

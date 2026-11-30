@@ -14,6 +14,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
+import { cx } from "@/lib/cx";
 import { isPrefill } from "@/lib/ask-agent";
 import { isTask } from "@/lib/delegate-form";
 import { isDelegatePlannedWork } from "@/lib/planned-work";
@@ -29,7 +30,10 @@ import { AgentSection } from "./delegate/AgentSection";
 import { CriteriaField } from "./delegate/CriteriaField";
 import { DuplicateNotice } from "./delegate/DuplicateNotice";
 import { EmbeddedDaemonHint } from "./delegate/EmbeddedDaemonHint";
+import { FolderNotice } from "./delegate/FolderNotice";
 import { LimitsSection } from "./delegate/LimitsSection";
+import { ModeField } from "./delegate/ModeField";
+import { OptionsSection } from "./delegate/OptionsSection";
 import { ProjectField } from "./delegate/ProjectField";
 import { PromptField } from "./delegate/PromptField";
 import { RoleField } from "./delegate/RoleField";
@@ -90,7 +94,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       <Dialog open={open} onOpenChange={form.onOpenChange}>
         <DialogBackdrop />
         <DialogContent finalFocus={delegatingFromMenu ? () => trigger.current : undefined}
-          className="modal-xl h-[min(58rem,calc(100dvh-2rem))] gap-0 overflow-hidden p-0">
+          className={cx(
+            "gap-0 overflow-hidden p-0",
+            form.optionsOpen ? "modal-xl h-[min(58rem,calc(100dvh-2rem))]" : "modal-lg h-[min(44rem,calc(100dvh-2rem))]",
+          )}>
         <form
           className="flex h-full min-h-0 flex-col"
           onSubmit={(e) => {
@@ -108,93 +115,95 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             {!form.planned && <TemplateMenu onPick={form.applyTemplate} />}
           </header>
 
-          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)] lg:overflow-hidden">
-            <div className="flex min-h-0 flex-col gap-5 px-6 py-5 lg:overflow-y-auto">
-              <div className="grid gap-4 md:grid-cols-2">
-                <RoleField role={fields.role} preset={form.preset} presets={form.presets} onChange={form.changeRole} />
-                <ProjectField projects={projects} projectId={fields.projectId} cwd={cwd} onChange={form.changeProject} disabled={!!form.planned} />
-              </div>
-
-              {form.planned && <p className="text-muted-fg text-sm">{t("plannedWork.delegating", { title: form.planned.title })}</p>}
-              {project && !form.planned && (
-                <MemoWorkItemPicker key={project.id} projectId={project.id} value={fields.source} onChange={form.pickWorkItem} />
-              )}
-              {!form.planned && form.otherItems.length > 0 && (
-                <p role="status" className="text-failed -mt-3 text-xs">
-                  {t(fields.source ? "workItems.otherItems" : "workItems.unlinkedItems", {
-                    count: form.otherItems.length,
-                    items: form.otherItems.map(itemLabelFromUrl).join(", "),
-                  })}
-                </p>
-              )}
-
-              <PromptField
-                projectId={project?.id}
-                prompt={prompt}
-                onPromptChange={form.setPrompt}
-                promptRef={form.promptRef}
-                history={form.planned ? [] : form.history}
-                historyIndex={form.historyIndex}
-                onHistoryIndexChange={form.setHistoryIndex}
-                attachments={form.attachments}
-                error={form.error}
-              />
-
-              {form.duplicate && <DuplicateNotice duplicate={form.duplicate} onOpen={() => form.setOpen(false)} />}
-
-              {!form.planned && <CriteriaField value={fields.criteria} onChange={set.criteria} />}
-
-              <SpecPreview spec={form.currentSpec} disabled={!prompt.trim() || !project} />
+          <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+            <div className="grid shrink-0 gap-4 md:grid-cols-2">
+              <ProjectField projects={projects} projectId={fields.projectId} cwd={cwd} onChange={form.changeProject} disabled={!!form.planned} />
+              <ModeField mode={form.mode} modes={form.modes} presets={form.roles} canIsolate={form.canIsolate} onChange={form.changeMode} />
             </div>
+            {form.planned && <p className="text-muted-fg text-sm">{t("plannedWork.delegating", { title: form.planned.title })}</p>}
 
-            <aside className="border-line bg-muted/40 flex min-h-0 flex-col gap-6 border-t px-5 py-5 lg:overflow-y-auto lg:border-s lg:border-t-0">
-              <AgentSection
-                agent={fields.agent}
-                onAgentChange={form.changeAgent}
-                catalogEnabled={open && selected?.available === true}
-                model={fields.model}
-                effort={fields.effort}
-                autonomy={fields.autonomy}
-                onModelChange={set.model}
-                onEffortChange={set.effort}
-                onAutonomyChange={set.autonomy}
-                account={fields.account}
-                onAccountChange={set.account}
-              />
-              <RunSection
-                planned={!!form.planned}
-                schedule={fields.schedule}
-                scheduleInvalid={form.scheduleInvalid}
-                onScheduleChange={set.schedule}
-                waitable={form.waitable}
-                after={fields.after}
-                onAfterChange={set.after}
-                isolated={form.isolated}
-                canIsolate={form.canIsolate}
-                hasRepo={form.hasRepo}
-                comparing={form.comparing}
-                onIsolateChange={form.changeIsolate}
-                agent={fields.agent}
-                alsoTo={fields.alsoTo}
-                onCompareChange={set.compare}
-                presets={form.presets}
-                reviewWith={fields.reviewWith}
-                onReviewWithChange={set.reviewWith}
-              />
-              <ToolsSection open={open} project={project} preset={form.preset} value={form.tools} onChange={form.setTools} />
-              <LimitsSection
-                autoRetry={fields.autoRetry}
-                onAutoRetryChange={set.autoRetry}
-                timeout={fields.timeout}
-                onTimeoutChange={set.timeout}
-              />
-            </aside>
+            <PromptField
+              projectId={project?.id}
+              prompt={prompt}
+              onPromptChange={form.setPrompt}
+              promptRef={form.promptRef}
+              history={form.planned ? [] : form.history}
+              historyIndex={form.historyIndex}
+              onHistoryIndexChange={form.setHistoryIndex}
+              attachments={form.attachments}
+              error={form.error}
+            />
+            {!form.planned && form.otherItems.length > 0 && (
+              <p role="status" className="text-failed text-xs">
+                {t(fields.source ? "workItems.otherItems" : "workItems.unlinkedItems", {
+                  count: form.otherItems.length,
+                  items: form.otherItems.map(itemLabelFromUrl).join(", "),
+                })}
+              </p>
+            )}
+            {form.duplicate && <DuplicateNotice duplicate={form.duplicate} onOpen={() => form.setOpen(false)} />}
+            {form.conflict && <FolderNotice task={form.conflict} onOpen={() => form.setOpen(false)} />}
+
+            <OptionsSection form={form}>
+              <div className="grid gap-6 pt-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]">
+                <div className="flex min-w-0 flex-col gap-5">
+                  <RoleField role={fields.role} preset={form.preset} presets={form.presets} onChange={form.changeRole} />
+                  {project && !form.planned && (
+                    <MemoWorkItemPicker key={project.id} projectId={project.id} value={fields.source} onChange={form.pickWorkItem} />
+                  )}
+                  {!form.planned && <CriteriaField value={fields.criteria} onChange={set.criteria} />}
+                  <SpecPreview spec={form.currentSpec} disabled={!prompt.trim() || !project} />
+                </div>
+                <div className="flex min-w-0 flex-col gap-6">
+                  <AgentSection
+                    agent={fields.agent}
+                    onAgentChange={form.changeAgent}
+                    catalogEnabled={open && selected?.available === true}
+                    model={fields.model}
+                    effort={fields.effort}
+                    autonomy={fields.autonomy}
+                    onModelChange={set.model}
+                    onEffortChange={set.effort}
+                    onAutonomyChange={set.autonomy}
+                    account={fields.account}
+                    onAccountChange={set.account}
+                  />
+                  <RunSection
+                    planned={!!form.planned}
+                    schedule={fields.schedule}
+                    scheduleInvalid={form.scheduleInvalid}
+                    onScheduleChange={set.schedule}
+                    waitable={form.waitable}
+                    after={fields.after}
+                    onAfterChange={set.after}
+                    isolated={form.isolated}
+                    canIsolate={form.canIsolate}
+                    hasRepo={form.hasRepo}
+                    comparing={form.comparing}
+                    onIsolateChange={form.changeIsolate}
+                    agent={fields.agent}
+                    alsoTo={fields.alsoTo}
+                    onCompareChange={set.compare}
+                    presets={form.presets}
+                    reviewWith={fields.reviewWith}
+                    onReviewWithChange={set.reviewWith}
+                  />
+                  <ToolsSection open={open} project={project} preset={form.preset} value={form.tools} onChange={form.setTools} />
+                  <LimitsSection
+                    autoRetry={fields.autoRetry}
+                    onAutoRetryChange={set.autoRetry}
+                    timeout={fields.timeout}
+                    onTimeoutChange={set.timeout}
+                  />
+                </div>
+              </div>
+            </OptionsSection>
           </div>
 
           <footer className="border-line flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t px-6 py-3">
             <EmbeddedDaemonHint enabled={defaults.embeddedDaemonHint} />
             {!form.planned && <SaveTemplatePopover prompt={prompt} template={form.templateFor} />}
-            <div className="ms-auto flex min-w-0 flex-col items-end">
+            <div className="ms-auto flex min-w-56 flex-1 flex-col items-end">
               <MemoEstimateHint enabled={open} timeoutSecs={fields.timeout * 60} query={form.estimateQuery} />
               <LimitWarning agent={fields.agent} />
             </div>

@@ -11,6 +11,7 @@ import {
   COST_DISPLAYS,
   FORECAST_PERIODS,
   DEFAULT_SETTINGS,
+  DELEGATE_MODE_DEFAULTS,
   DENSITIES,
   EDITOR_SPLITS,
   FONT_SIZES,
@@ -244,6 +245,10 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",
     section: "tasks", block: "delegate", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",
   },
+  choice("delegateMode", DELEGATE_MODE_DEFAULTS, (v, t) => t(v === "none" ? "settings.delegateModeNone" : `delegate.mode.${v}`), {
+    section: "tasks", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
+  }, "select"),
+  onOff("delegateOptionsOpen", { section: "tasks", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
     section: "tasks", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
   }, "select"),

@@ -5,6 +5,7 @@ mod client;
 #[cfg(test)]
 mod docs;
 mod mcp;
+mod mode;
 mod render;
 mod watch;
 
@@ -49,7 +50,8 @@ enum Command {
     Agents,
     /// Delega uma tarefa a um agent.
     Run {
-        /// claude, codex, omp ou o nome de um preset (veja `av presets`).
+        /// claude, codex, omp ou o nome de um preset (veja `av presets`). Com --mode, a CLI (no
+        /// coordinated, também o nome do preset Tech lead).
         agent: String,
         /// Instruções para o agent.
         #[arg(required = true, num_args = 1..)]
@@ -72,6 +74,10 @@ enum Command {
         /// Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto.
         #[arg(short, long)]
         worktree: bool,
+        /// Como trabalhar: direct (na pasta), review (worktree e revisão ao concluir) ou coordinated
+        /// (o Tech lead divide e delega). Sem ele, valem só as outras opções.
+        #[arg(long, value_enum, value_name = "MODO", hide_possible_values = true)]
+        mode: Option<mode::Mode>,
         /// Acompanha a saída até a tarefa terminar.
         #[arg(short, long, conflicts_with = "also")]
         follow: bool,
@@ -613,6 +619,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             effort,
             autonomy,
             worktree,
+            mode,
             follow,
             after,
             at,
@@ -622,6 +629,9 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         } => {
             // Valida o horário antes de subir o daemon ou resolver ids.
             let start_at = at.as_deref().map(|at| args::parse_at(at, &chrono::Local::now())).transpose()?;
+            if let Some(mode) = mode {
+                mode::check_flags(mode, role.is_some(), worktree, !also.is_empty())?;
+            }
             client.ensure_daemon().await?;
             let after = match after {
                 Some(id) => Some(client.resolve(&id).await?),
@@ -629,32 +639,43 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             };
             let cwd = std::path::absolute(&cwd)?.display().to_string();
             // Um agent pelo nome, ou um preset; as opções da linha de comando ganham do preset.
-            let preset = match agent.parse::<AgentKind>() {
-                Ok(_) => None,
-                Err(_) => Some(
-                    client
-                        .presets()
-                        .await?
-                        .into_iter()
+            let presets = match agent.parse::<AgentKind>() {
+                Ok(_) if mode.is_none() => Vec::new(),
+                _ => client.presets().await?,
+            };
+            let plan = mode.map(|mode| mode::plan(mode, &agent, worktree, &presets)).transpose()?;
+            let preset = match (&plan, agent.parse::<AgentKind>()) {
+                (Some(plan), _) => plan.preset,
+                (None, Ok(_)) => None,
+                (None, Err(_)) => Some(
+                    presets
+                        .iter()
                         .find(|p| p.name.eq_ignore_ascii_case(&agent))
                         .with_context(|| format!("`{agent}` não é um agent (claude, codex, omp) nem um preset"))?,
                 ),
             };
             let spec = TaskSpec {
-                agent: match &preset {
-                    Some(p) => p.agent,
-                    None => agent.parse().map_err(anyhow::Error::msg)?,
+                agent: match (&plan, preset) {
+                    (Some(plan), _) => plan.agent,
+                    (None, Some(p)) => p.agent,
+                    (None, None) => agent.parse().map_err(anyhow::Error::msg)?,
                 },
                 prompt: prompt.join(" "),
                 cwd,
                 role,
-                model: model.or_else(|| preset.as_ref().and_then(|p| p.model.clone())),
-                effort: effort.or_else(|| preset.as_ref().and_then(|p| p.effort.clone())),
-                autonomy: autonomy.or(preset.as_ref().map(|p| p.autonomy)).unwrap_or_default(),
+                model: model.or_else(|| match &plan {
+                    Some(plan) => plan.model.clone(),
+                    None => preset.and_then(|p| p.model.clone()),
+                }),
+                effort: effort.or_else(|| match &plan {
+                    Some(plan) => plan.effort.clone(),
+                    None => preset.and_then(|p| p.effort.clone()),
+                }),
+                autonomy: autonomy.or(plan.as_ref().map(|p| p.autonomy)).or(preset.map(|p| p.autonomy)).unwrap_or_default(),
                 // Com --also, todas em worktree: é o que permite comparar as respostas.
-                isolated: worktree || !also.is_empty() || preset.as_ref().is_some_and(|p| p.isolated),
+                isolated: worktree || !also.is_empty() || plan.as_ref().map_or(preset.is_some_and(|p| p.isolated), |p| p.isolated),
                 source: None,
-                preset_id: preset.as_ref().map(|p| p.id),
+                preset_id: preset.map(|p| p.id),
                 instructions: None,
                 delegates_to: None,
                 max_cost_usd: None,
@@ -662,7 +683,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 start_at,
                 repeat_daily: daily,
                 auto_retry: 0,
-                review_with: None,
+                review_with: plan.as_ref().and_then(|p| p.review_with).map(|p| p.id),
                 review_of: None,
                 criteria: Vec::new(),
                 timeout_secs: timeout,
@@ -675,6 +696,16 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 skills: None,
                 account: None,
             };
+            // Só um aviso, no stderr: se a lista não vier, a tarefa vai do mesmo jeito.
+            if let Ok(tasks) = client.tasks(1000).await
+                && let Some(busy) = mode::busy_folder(&spec, &tasks, chrono::Utc::now())
+            {
+                let id = busy.id.simple().to_string();
+                eprintln!(
+                    "aviso: a tarefa {} já escreve nesta pasta, e as duas podem se atropelar (use --worktree ou --mode review para isolar)",
+                    &id[..8]
+                );
+            }
             let task = client.submit(&spec).await?;
             if also.is_empty() {
                 if cli.json && follow {
@@ -1530,6 +1561,19 @@ mod tests {
         let cli = Cli::try_parse_from(["av", "diff", "1f81", "--patch"]).unwrap();
         assert!(matches!(cli.command, Command::Diff { patch: true, .. }));
         assert!(Cli::try_parse_from(["av", "diff", "1f81", "--patch", "--stat"]).is_err());
+    }
+
+    #[test]
+    fn run_aceita_os_modos() {
+        let mode_of = |args: &[&str]| match parse(args).unwrap().command {
+            Command::Run { mode, .. } => mode,
+            _ => panic!("não é run"),
+        };
+        assert_eq!(mode_of(&["run", "claude", "x"]), None);
+        assert_eq!(mode_of(&["run", "claude", "x", "--mode", "direct"]), Some(mode::Mode::Direct));
+        assert_eq!(mode_of(&["run", "claude", "x", "--mode", "review"]), Some(mode::Mode::Review));
+        assert_eq!(mode_of(&["run", "claude", "x", "--mode", "coordinated"]), Some(mode::Mode::Coordinated));
+        assert!(parse(&["run", "claude", "x", "--mode", "turbo"]).is_err());
     }
 
     #[test]

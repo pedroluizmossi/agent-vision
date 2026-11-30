@@ -42,7 +42,7 @@ test("o tempo máximo padrão vem das configurações, vai no envio e aparece na
     constructor() { queueMicrotask(() => this.onopen?.()); }
     close() {}
   });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, taskTimeout: "30" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, openFiles: false, taskTimeout: "30" }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
 

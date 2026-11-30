@@ -163,6 +163,8 @@ export function projectDefaultsPatch(
   if (own.agent) {
     patch.agent = own.agent;
     if (!ownPreset) patch.model = defaultModels[own.agent] ?? null;
+    // O modelo e o esforço do preset são de outra CLI.
+    else if (ownPreset.agent !== own.agent) Object.assign(patch, { model: defaultModels[own.agent] ?? null, effort: null });
   }
   if (own.autonomy && own.autonomy !== "full") patch.autonomy = own.autonomy;
   if (own.isolated != null) patch.presetIsolate = own.isolated;
@@ -284,7 +286,8 @@ export function buildSpec(fields: DelegateFields, { prompt, cwd, preset, presets
 }
 
 /** Os outros agents recebem o mesmo pedido, sem o modelo e o esforço (são de outra CLI). */
-export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string): TaskSpecInput[] {
+export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string, presets: Preset[] = []): TaskSpecInput[] {
+  const reviewer = presets.find((p) => p.id === fields.reviewWith);
   return compareTargets(fields).map((kind) => ({
     agent: kind,
     prompt,
@@ -293,6 +296,7 @@ export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string
     autonomy: fields.autonomy,
     isolated: true,
     source: fields.source,
+    ...(reviewer && { review_with: reviewer.id }),
   }));
 }
 

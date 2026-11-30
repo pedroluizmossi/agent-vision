@@ -31,6 +31,7 @@ import {
   type DelegateFields,
   type Schedule,
 } from "@/lib/delegate-form";
+import { deriveMode, folderConflict, isDelegateMode, modePatch, modePresets, modeUnavailable, offeredModes, projectOverridesMode, type DelegateMode } from "@/lib/delegate-modes";
 import { useAttachmentDraft } from "@/components/ComposerParts";
 import { toWorkItemRef } from "@/components/WorkItems";
 import { otherSourceLinks, replaceWorkItemBlock, workItemPrompt, type DelegateWorkItem, type DraftWorkItem } from "@/lib/work-items";
@@ -71,6 +72,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const submitTask = useSubmitTask();
 
   const [open, setOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [fields, dispatch] = useReducer(delegateReducer, defaults, initialFields);
   const [lastProject, setLastProject] = usePersistentState<string | null>("av.lastProject", null);
   // O rascunho sobrevive a fechar o diálogo e a recarregar o app; some ao enviar.
@@ -121,6 +123,10 @@ export function useDelegateForm(defaults: UserSettings) {
   const hasRepo = git != null;
   const comparing = compareTargets(fields).length > 0 && canIsolate && hasRepo;
   const isolated = comparing || ((fields.presetIsolate ?? isolate) && canIsolate);
+  const roles = useMemo(() => modePresets(presets, defaults.coordinatorPreset), [presets, defaults.coordinatorPreset]);
+  const mode = deriveMode(fields, roles, { isolated, canIsolate, preset });
+  const modes = offeredModes(planned);
+  const conflict = open ? folderConflict(allTasks, { cwd, fields, isolated }) : null;
   const scheduleInvalid = isScheduleInvalid(fields.schedule);
   const canSubmit =
     !scheduleInvalid &&
@@ -159,8 +165,13 @@ export function useDelegateForm(defaults: UserSettings) {
       },
     });
   });
+  const changeMode = (next: DelegateMode) => {
+    if (!modes.includes(next) || modeUnavailable(next, roles, canIsolate)) return;
+    dispatch({ type: "patch", patch: modePatch(next, fields, roles, presets, defaults, project) });
+  };
+  // Com a worktree já decidida pelo preset, pelo modo ou pelo projeto, a chave muda só este pedido.
   const changeIsolate = useStableCallback((value: boolean) =>
-    preset ? dispatch({ type: "patch", patch: { presetIsolate: value } }) : setIsolate(value),
+    preset || fields.presetIsolate !== null ? dispatch({ type: "patch", patch: { presetIsolate: value } }) : setIsolate(value),
   );
   const changeAgent = useStableCallback((next: AgentKind) =>
     dispatch({ type: "agent", agent: next, defaultModels: defaults.defaultModels }),
@@ -192,6 +203,7 @@ export function useDelegateForm(defaults: UserSettings) {
   });
   // "Delegar" na janela Work Items: o projeto do item e o item já escolhido.
   const applyWorkItem = ({ projectId, item }: DelegateWorkItem) => {
+    setOptionsOpen(true);
     dispatch({
       type: "patch",
       patch: {
@@ -223,7 +235,7 @@ export function useDelegateForm(defaults: UserSettings) {
     const upload = async () => (await Promise.all(files.map((file) => api.uploadPendingAttachment(file)))).map((a) => a.name);
     const attach = (names: string[]) => (names.length ? { attachments: names } : {});
     try {
-      const specs = comparing ? compareSpecs(fields, prompt, cwd) : [];
+      const specs = comparing ? compareSpecs(fields, prompt, cwd, presets) : [];
       // Cada tarefa fica com os próprios arquivos (o daemon os move para a pasta dela): as da comparação
       // levam cópias, guardadas antes do primeiro envio.
       const names = attachmentsUsed.current ? await upload() : attachments.ready.map((a) => a.name);
@@ -258,7 +270,8 @@ export function useDelegateForm(defaults: UserSettings) {
   };
 
   const applyTemplate = (template: TaskTemplate) => {
-    dispatch({ type: "patch", patch: templatePatch(template, presets, projects) });
+    setOptionsOpen(true);
+    dispatch({ type: "patch", patch: { ...templatePatch(template, presets, projects), reviewWith: null } });
     setPrompt(template.prompt);
     setDraftItem(null);
   };
@@ -278,11 +291,20 @@ export function useDelegateForm(defaults: UserSettings) {
         restored?.projectId && projects.some((p) => p.id === restored.projectId)
           ? restored.projectId
           : defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject);
+      const initial = projects.find((p) => p.id === initialProject);
+      const base = { ...fields, ...openFields(defaults, initialProject) };
+      const startMode = isDelegateMode(defaults.delegateMode) && !projectOverridesMode(initial) ? defaults.delegateMode : null;
+      const start = startMode && modePatch(startMode, base, roles, presets, defaults, initial);
+      const own = projectDefaultsPatch(initial, presets, defaults.defaultModels);
+      setOptionsOpen(defaults.delegateOptionsOpen || restored !== null);
       dispatch({
         type: "patch",
         patch: {
-          ...openFields(defaults, initialProject),
-          ...projectDefaultsPatch(projects.find((p) => p.id === initialProject), presets, defaults.defaultModels),
+          ...base,
+          ...start,
+          ...own,
+          // O projeto que só troca o agent fica com o modelo e o esforço do modo se a CLI for a mesma.
+          ...(start?.role && own.agent && (own.agent === start.agent ? { model: start.model, effort: start.effort } : { effort: null })),
           ...(restored && { source: restored.source }),
         },
       });
@@ -312,7 +334,8 @@ export function useDelegateForm(defaults: UserSettings) {
   };
   // Editar e reenviar: o formulário começa com a tarefa de origem.
   const applyTask = (task: Task) => {
-    dispatch({ type: "patch", patch: taskPatch(task, presets, projects) });
+    setOptionsOpen(true);
+    dispatch({ type: "patch", patch: { ...taskPatch(task, presets, projects), reviewWith: task.review_with ?? null } });
     setDraftPrompt(task.prompt);
     clearAttachments();
     setDraftItem(null);
@@ -341,6 +364,13 @@ export function useDelegateForm(defaults: UserSettings) {
     open,
     planned,
     setOpen,
+    optionsOpen,
+    setOptionsOpen,
+    mode,
+    modes,
+    roles,
+    changeMode,
+    conflict,
     tools,
     setTools,
     onOpenChange,

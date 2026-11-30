@@ -29,7 +29,7 @@ pub mod secret;
 pub mod sessions;
 pub mod skills;
 pub mod statusline;
-mod presets;
+pub mod presets;
 pub mod store;
 pub mod template_vars;
 pub mod work;

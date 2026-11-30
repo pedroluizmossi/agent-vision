@@ -27,7 +27,7 @@ function item(fields: Pick<PlannedWorkItem, "id" | "title"> & Partial<PlannedWor
 }
 
 beforeEach(() => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", agent: "claude_code", showModelBenchmarks: false }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, agent: "claude_code", showModelBenchmarks: false }));
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -199,7 +199,7 @@ test("editar tarefa e feature mostra dependentes, andamento dos filhos e execuç
     ...technicalExecution, started_at: technicalExecution.created_at, finished_at: "2026-11-24T00:00:02.500Z",
     cost_usd: 1.25, api_equivalent_usd: 3,
   }]);
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", costDisplay: "spent" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, costDisplay: "spent" }));
   renderApp();
   const tree = within(await screen.findByRole("tree", { name: "Hierarquia do trabalho" }));
   fireEvent.click(tree.getByText(index.title));

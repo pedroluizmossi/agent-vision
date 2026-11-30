@@ -61,6 +61,10 @@ export const EDITOR_SPLITS = ["vertical", "horizontal"] as const;
 /** Onde avisar do fim de uma tarefa: `both` usa o sistema fora de foco e o toast em foco. */
 export const NOTIFY_CHANNELS = ["both", "app", "system"] as const;
 
+/** Modo com que o Delegar abre (`lib/delegate-modes.ts`). */
+export const DELEGATE_MODE_DEFAULTS = ["none", "direct", "review", "coordinated"] as const;
+export type DelegateModeDefault = (typeof DELEGATE_MODE_DEFAULTS)[number];
+
 export type Theme = (typeof THEMES)[number];
 /** O preset padrão marcado pelo daemon como `tech_lead`, qualquer que seja o id ou o nome dele. */
 export const DEFAULT_COORDINATOR = "builtin:tech_lead";
@@ -210,6 +214,10 @@ export type UserSettings = {
   defaultModels: Partial<Record<AgentKind, string>>;
   /** Id do preset que "Executar feature" escolhe no Delegar; `DEFAULT_COORDINATOR`: o Tech lead padrão; vazio: escolha no diálogo. */
   coordinatorPreset: string;
+  /** Modo com que o Delegar abre; `none`: nenhum, vale a última escolha de worktree e os padrões acima. */
+  delegateMode: DelegateModeDefault;
+  /** O Delegar abre com as Opções expandidas. */
+  delegateOptionsOpen: boolean;
 };
 
 const KEY = "av.settings";
@@ -290,6 +298,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   autonomy: "edit",
   defaultModels: {},
   coordinatorPreset: DEFAULT_COORDINATOR,
+  delegateMode: "none",
+  delegateOptionsOpen: false,
 };
 
 export function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
@@ -407,6 +417,8 @@ export function loadUserSettings(): UserSettings {
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
     defaultModels: readModels(values.defaultModels),
+    delegateMode: oneOf(DELEGATE_MODE_DEFAULTS, values.delegateMode, d.delegateMode),
+    delegateOptionsOpen: bool(values.delegateOptionsOpen, d.delegateOptionsOpen),
     coordinatorPreset: isPresetChoice(values.coordinatorPreset) ? values.coordinatorPreset : d.coordinatorPreset,
   };
 }

@@ -43,7 +43,7 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
     constructor() { queueMicrotask(() => this.onopen?.()); }
     close() {}
   });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
 
@@ -89,7 +89,7 @@ test("escolher um preset na lista do Delegar preenche só o nome e liga o preset
     constructor() { queueMicrotask(() => this.onopen?.()); }
     close() {}
   });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
 

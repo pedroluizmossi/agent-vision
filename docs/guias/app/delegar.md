@@ -30,6 +30,30 @@ consumir o plano ou gerar custo. Ao fechar o formulário, a conversa continua no
 Os presets e modelos de tarefa estão em [Presets e modelos](../presets-e-modelos.md); escolher um item
 de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](../integracoes/azure-devops.md).
 
+## Modos
+
+O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche as opções de uma vez:
+
+| Modo | O que faz | Precisa de |
+| --- | --- | --- |
+| **Direto** | um agent trabalha direto na pasta do projeto | |
+| **Com revisão** | um agent trabalha numa worktree e o preset padrão de revisão confere o diff no fim; você mescla | repositório git com um commit e o preset |
+| **Coordenado** | o preset coordenador divide o pedido e delega a outros agents | o preset de **Preset que executa features** (**Escolher no diálogo** usa o Tech lead) |
+
+- O modo mostrado sai das opções. Se elas não batem com nenhum, aparece **Personalizado**. Um modo
+  indisponível fica desligado, com o motivo embaixo.
+- Trocar de modo nunca liga a autonomia total nem muda a worktree lembrada para os próximos pedidos. Sair do
+  Coordenado volta o agent, o modelo e a autonomia aos padrões.
+- **Com revisão** combina com **Mandar também para**: cada cópia é revisada.
+- Um item planejado só oferece os modos que cabem nele: feature e épico, Coordenado; tarefa, Direto e Com
+  revisão; tarefa que exige integração, só Com revisão. Em **Opções**, ainda dá para mudar à mão.
+- **Opções** guarda o resto (preset, item, critérios, agent, execução, ferramentas, limites e prévia), com um
+  resumo numa linha. Fechar não perde nada do que foi escolhido. Ela abre expandida ao editar e reenviar, usar
+  um modelo de tarefa ou partir de um item. Autonomia total e o que impede o envio aparecem mesmo com ela fechada.
+- Em **Configurações → Tarefas**, **Modo padrão do Delegar** escolhe com qual ele abre (**Nenhum** mantém a
+  última escolha de worktree; padrão), e **Abrir o Delegar com as Opções expandidas** pula o resumo. O modo
+  padrão não vale em projeto com preset ou worktree nos próprios padrões.
+
 ## Padrões
 
 - O agent e a autonomia padrão vêm de **Configurações → Tarefas** (**Agent padrão**, **Autonomia
@@ -86,6 +110,8 @@ de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](..
 - Se o prompt repete uma tarefa do mesmo projeto que está na fila, rodando ou foi concluída nas
   últimas 24 h, um aviso com link para ela aparece acima do botão, sem impedir o envio. Desligue em
   **Configurações → Tarefas → Avisar de pedido repetido no Delegar**.
+- Se a tarefa vai escrever direto na pasta e outra tarefa ativa já escreve nela sem worktree, um aviso com
+  link para a outra aparece, sem impedir o envio.
 - Com o [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) (o que o app subiu e
   termina com ele), uma linha no rodapé lembra que fechar o app para as tarefas. Desligue em
   **Configurações → Tarefas → Avisar no Delegar quando as tarefas param com o app**.

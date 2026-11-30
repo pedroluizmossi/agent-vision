@@ -132,7 +132,7 @@ test("pedir ao agent abre o Delegar com o trecho selecionado, o projeto da taref
   const prompt = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" });
   const expected = "Em `src/titulo.ts:L2-L3`:\n\n```ts\nsegunda\nterceira\n```\n\n";
   await waitFor(() => expect(prompt.value).toBe(expected));
-  expect(within(dialog).getByText(project.path)).toBeTruthy();
+  expect(within(dialog).getByText(project.path, { selector: "[data-slot=field-description]" })).toBeTruthy();
   await waitFor(() => {
     expect(document.activeElement).toBe(prompt);
     expect(prompt.selectionStart).toBe(expected.length);

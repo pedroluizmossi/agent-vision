@@ -2455,6 +2455,37 @@ async fn revisao_automatica_cria_subtarefa_com_o_diff() {
 }
 
 #[tokio::test]
+async fn revisao_automatica_so_depois_de_concluir_e_o_reenvio_a_mantem() {
+    let project = git_project();
+    let mgr = manager(fake_claude("read prompt\nsleep 0.3\nexit 1"));
+    let reviewer = mgr.create_preset(av_core::PresetInput { autonomy: Autonomy::ReadOnly, ..preset_input("Revisor modo") }).unwrap();
+    let reviewed = |cwd: &std::path::Path| TaskSpec {
+        cwd: cwd.display().to_string(),
+        isolated: true,
+        review_with: Some(reviewer.id),
+        ..spec()
+    };
+    let task = mgr.submit(reviewed(&project)).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(mgr.tree(task.id).unwrap().len(), 1, "revisou antes de concluir");
+    assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Failed);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(mgr.tree(task.id).unwrap().len(), 1, "revisou uma tarefa que falhou");
+
+    let again = mgr.retry(task.id).unwrap();
+    assert_eq!((again.spec.isolated, again.spec.review_with), (true, Some(reviewer.id)));
+    assert_ne!(again.worktree.unwrap().path, task.worktree.unwrap().path);
+
+    // Sem repositório, ou sem commit de onde criar a branch, o envio é recusado e nada fica criado.
+    let before = mgr.list_tasks(100, None, &all()).unwrap().len();
+    let plain = tempfile::tempdir().unwrap();
+    assert!(mgr.submit(reviewed(plain.path())).is_err());
+    git2::Repository::init(plain.path()).unwrap();
+    assert!(mgr.submit(reviewed(plain.path())).is_err());
+    assert_eq!(mgr.list_tasks(100, None, &all()).unwrap().len(), before);
+}
+
+#[tokio::test]
 async fn padroes_do_projeto_sao_salvos_e_validados() {
     let mgr = manager(fake_claude("true"));
     let dir = std::env::temp_dir().join(format!("av-padroes-{}", Uuid::new_v4()));

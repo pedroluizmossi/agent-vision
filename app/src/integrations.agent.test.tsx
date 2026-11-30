@@ -62,7 +62,7 @@ class FakeSocket {
 
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true }));
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "tasks").mockResolvedValue([]);

@@ -397,6 +397,8 @@ function WorkExecution({ item, items, blocked }: { item: PlannedWorkItem; items:
           title: item.title,
           prompt: [item.title, item.description, criteria, taskList].filter(Boolean).join("\n\n"),
           ...(coordinates && coordinator && { preset: coordinator.id }),
+          coordinates,
+          integrates: item.integration_required,
         } satisfies DelegatePlannedWork)}>
           <PlayIcon aria-hidden /> {label}
         </Button>

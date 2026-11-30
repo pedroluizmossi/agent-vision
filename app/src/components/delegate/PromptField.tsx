@@ -37,7 +37,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
   const caret = useRef(0);
 
   return (
-    <Field invalid={error != null} className="flex min-h-80 flex-1 flex-col">
+    <Field invalid={error != null} className="flex min-h-64 flex-1 shrink-0 flex-col">
       <span className="flex flex-wrap items-center justify-between gap-2">
         <FieldLabel>{t("delegate.instructions")}</FieldLabel>
         <span className="flex items-center gap-1">
@@ -96,7 +96,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
       <AttachmentStrip draft={attachments} />
       <Textarea
         autoFocus
-        rows={10}
+        rows={6}
         value={prompt}
         ref={promptRef}
         onValueChange={(value) => {
@@ -129,7 +129,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
         submitShortcut="mod+enter"
         required
         placeholder={t("delegate.instructionsPlaceholder")}
-        className="min-h-56 flex-1 resize-none font-mono text-sm leading-relaxed"
+        className="min-h-36 flex-1 resize-none font-mono text-sm leading-relaxed"
       />
       {attachments.error && <p role="alert" className="text-failed text-sm">{attachments.error}</p>}
       {error !== null ? (

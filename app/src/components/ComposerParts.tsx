@@ -175,7 +175,7 @@ export function AttachButton({ draft, className, children }: {
         onClick={() => input.current?.click()}
       >
         <PaperclipIcon aria-hidden className={children ? "size-3.5" : "size-4"} />
-        {children}
+        {children && <span>{children}</span>}
       </Button>
     </>
   );

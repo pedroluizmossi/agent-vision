@@ -77,7 +77,7 @@ class FakeSocket {
 
 beforeEach(() => {
   // Os testes abrem o painel de arquivos pelo botão; o padrão (aberto) tem teste próprio.
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, openFiles: false }));
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "tasks").mockResolvedValue([task]);
@@ -207,7 +207,7 @@ test("avisa pelo sistema quando a tarefa termina com a janela fora de foco", asy
   send({ ...running, status: "completed", summary: "outra vez" });
   expect(shown).toHaveLength(1);
 
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", notifications: false }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, notifications: false }));
   send({ ...running, status: "running" });
   send({ ...running, status: "failed" });
   expect(shown).toHaveLength(1);
@@ -291,7 +291,7 @@ test("abre o diff no editor ao lado da conversa, referencia linhas e resolve con
 });
 
 test("o painel de arquivos já vem aberto e a lista ocupa o painel até escolher um arquivo", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true }));
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   renderApp();
   const trigger = await screen.findByRole("button", { name: "Arquivos" });
@@ -368,7 +368,7 @@ test.each([
   ["horizontal", "o editor fica à direita da conversa", Node.DOCUMENT_POSITION_PRECEDING],
   [undefined, "por padrão, lado a lado", Node.DOCUMENT_POSITION_PRECEDING],
 ] as const)("divisão %s: %s", async (editorSplit, _desc, conversationPosition) => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: true, editorSplit }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, openFiles: true, editorSplit }));
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   vi.spyOn(api, "taskFileBase").mockResolvedValue("antigo");
   vi.spyOn(api, "taskFile").mockResolvedValue({ text: "novo", revision: "rev1" });

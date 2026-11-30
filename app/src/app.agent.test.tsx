@@ -80,7 +80,7 @@ let approve = false;
 const agent = createAgent({ allow: (step) => !step.confirm || approve });
 
 beforeEach(() => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true }));
   approve = false;
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
@@ -427,7 +427,7 @@ test("o que conta como sessão ativa segue a configuração", async () => {
   await waitFor(() => expect(activity()?.textContent).toContain("1 sessão ativa"));
   cleanup();
 
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", sessionActivity: "terminal" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, sessionActivity: "terminal" }));
   renderApp();
   await screen.findByRole("listbox", { name: "Sessões — projeto" });
   expect(activity()).toBeNull();

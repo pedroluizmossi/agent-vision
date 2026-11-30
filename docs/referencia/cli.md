@@ -115,7 +115,7 @@ av run [opções] <AGENT> <PROMPT>...
 
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
-| `<AGENT>` | sim | claude, codex, omp ou o nome de um preset (veja `av presets`). |
+| `<AGENT>` | sim | claude, codex, omp ou o nome de um preset (veja `av presets`). Com --mode, a CLI (no coordinated, também o nome do preset Tech lead). |
 | `<PROMPT>...` | sim | Instruções para o agent. |
 
 | Opção | Padrão | Descrição |
@@ -126,6 +126,7 @@ av run [opções] <AGENT> <PROMPT>...
 | `-e, --effort <EFFORT>` | - | Esforço de raciocínio (low, medium, high...; veja `av models`). |
 | `-a, --autonomy <AUTONOMY>` | - | read-only, edit ou full. Padrão: a do preset, ou edit. |
 | `-w, --worktree` | - | Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto. |
+| `--mode <MODO>` | - | Como trabalhar: direct (na pasta), review (worktree e revisão ao concluir) ou coordinated (o Tech lead divide e delega). Sem ele, valem só as outras opções. Valores: `direct`, `review`, `coordinated`. |
 | `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
 | `--after <ID>` | - | Só começa quando esta tarefa (id ou prefixo) terminar com sucesso. |
 | `--at <HORÁRIO>` | - | Agenda no horário local: "2026-11-25 22:00", ou só "22:00" (hoje, ou amanhã se já passou). |

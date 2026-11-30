@@ -258,6 +258,7 @@ test("preferências são editáveis pelo agent, gravadas na hora e viram padrõe
   fireEvent.click(delegate);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delegar tarefa" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Opções" }));
   expect((await dialog.findByRole("radio", { name: /Oh My Pi/ })).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.getByText("/projetos/meu app", { selector: "[data-slot=field-description]" })).toBeTruthy();
@@ -886,4 +887,22 @@ test("o modelo de resumo usa a chave do OpenCode Go já salva no narrador", asyn
     provider: { kind: "openai", base_url: "https://opencode.ai/inference/go/openai/v1", model: "glm-5.3", credential: { from: "stored" } },
   })));
   expect(saveKey).not.toHaveBeenCalled();
+});
+
+test("modo e Opções do Delegar são preferências, e valor inválido volta ao padrão", async () => {
+  setupDaemon();
+  expect(loadUserSettings()).toMatchObject({ delegateMode: "none", delegateOptionsOpen: false });
+  localStorage.setItem("av.settings", JSON.stringify({ delegateMode: "outro", delegateOptionsOpen: "sim" }));
+  expect(loadUserSettings()).toMatchObject({ delegateMode: "none", delegateOptionsOpen: false });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Tarefas" }));
+  const result = await agent.act({ steps: [
+    { ref: "Modo padrão do Delegar", action: "setValue", args: ["Com revisão"] },
+    { ref: "Abrir o Delegar com as Opções expandidas", action: "setChecked", args: [true] },
+  ] });
+  expect(result.ok, result.error?.message).toBe(true);
+  expect(loadUserSettings()).toMatchObject({ delegateMode: "review", delegateOptionsOpen: true });
 });

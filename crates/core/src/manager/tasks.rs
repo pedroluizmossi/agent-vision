@@ -465,8 +465,8 @@ impl Manager {
     }
 
     /// [`Manager::submit_inner`] com `meta` e `client_ref` (já validados por quem chama). Só o envio
-    /// do cliente, o reenvio e a delegação de um item planejado passam algo aqui: repetição diária,
-    /// revisão e as outras subtarefas nascem sem.
+    /// do cliente, o reenvio, a repetição diária (só os anexos) e a delegação de um item planejado passam
+    /// algo aqui: revisão e as outras subtarefas nascem sem.
     pub(super) fn submit_inner_with(
         &self,
         spec: TaskSpec,
