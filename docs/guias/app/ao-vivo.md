@@ -21,12 +21,29 @@ abruptamente, o estado do hook expira em 30 minutos e o Mural volta a usar a ati
 **Aguardando prompt** deixa de valer quando o histórico da sessão, ou de um subagente dela, é gravado mais
 de 5 segundos depois do sinal: o aviso do turno seguinte pode ter se perdido, e o app não supõe que ela está
 em execução. A sessão fica sem estado até o próximo
-evento do hook. Sessões encerradas seguem a janela de atividade do Mural. A varredura do histórico também preenche a
+evento do hook. Veja também [Em segundo plano](#subagents-em-segundo-plano). Sessões encerradas seguem a janela de atividade do Mural. A varredura do histórico também preenche a
 conversa, o modelo e os subagentes assim que os encontra.
 
-Os hooks enviam só o agente, o ID da sessão, a pasta e o evento ao daemon local. Precisam de um daemon
+Os hooks enviam só o agente, o ID da sessão, a pasta, o evento e, no fim do turno, quantos subagents seguem em
+segundo plano (só o número) ao daemon local. Precisam de um daemon
 em execução e de um binário `av` da mesma versão. O daemon ignora eventos de CLIs desativadas. As tarefas
 gerenciadas pelo agent-vision continuam aparecendo pelos próprios eventos de tarefa.
+
+### Subagents em segundo plano
+
+Quando o turno do chat principal acaba com subagents ainda trabalhando, a sessão fica **Em segundo plano · N**,
+com uma ampulheta, e não em **Aguardando prompt**. N é quantos rodavam no fim daquele turno: não diminui
+enquanto eles acabam, só no fim do próximo turno. Quando um subagent acaba, a CLI acorda a sessão, que volta a
+**Em execução** e depois a um dos dois estados.
+
+- O histórico dos subagents andar não muda o estado. Uma resposta nova da própria sessão, mais de 5 segundos
+  depois do sinal e sem evento do hook, o apaga, como em **Aguardando prompt**.
+- Os 30 minutos contam da última gravação de um subagent: um subagent longo que segue gravando mantém o estado.
+  Um que fique mais de 30 minutos sem gravar nada (um comando longo, por exemplo) deixa o estado expirar.
+- Só o Claude Code informa isso, e foi verificado na versão 2.1.332 em `claude -p`. No Codex, no Oh My Pi e em
+  versões do Claude Code que não informem, o fim do turno continua sendo **Aguardando prompt**.
+- Só subagents contam. Um comando Bash em segundo plano (que o Claude Code informa como `shell`) não muda o
+  estado, e a sessão aparece como **Aguardando prompt**.
 
 ## Narração
 

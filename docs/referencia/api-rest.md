@@ -284,7 +284,7 @@ lidas, e sempre só leitura.
 | GET | `/api/sessions/search?q=&limit=` | Busca de texto nas sessões locais (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200. |
 | GET | `/api/sessions/stats` | Estatísticas das sessões já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros. |
 | GET | `/api/sessions/active?minutes=` | Sessões observadas pelos hooks ou cujo arquivo mudou nos últimos N minutos (padrão 5). Detalhes [abaixo](#apisessionsactive). |
-| POST | `/api/sessions/hook` | Só token mestre. Recebe `{agent, event, session_id, cwd}` do hook local. `event` é `start`, `prompt`, `stop` ou `end`. Responde 204 após tratar o evento. |
+| POST | `/api/sessions/hook` | Só token mestre. Recebe `{agent, event, session_id, cwd, background_subagents?}` do hook local. `event` é `start`, `prompt`, `stop` ou `end`. Responde 204 após tratar o evento. |
 | POST | `/api/sessions/scan` | Indexa as sessões locais agora, num [job](#jobs) `sessions.scan` (`202`); o `result` é `{files, updated}`. |
 | GET | `/api/sessions/{agent}/{id}` | Conversa de uma sessão local (mensagens, raciocínio e ferramentas). |
 | GET | `/api/sessions/{agent}/{id}/stats` | As mesmas estatísticas de `/api/sessions/stats` para uma sessão; 404 se ainda não foi indexada. |
@@ -302,7 +302,11 @@ Cada sessão traz o último modelo (`model`), o começo (`started_at`), até 5 l
 `task_id` como em `/api/sessions` e `children`: as sessões filhas (subagents) mexidas na mesma
 janela, até 12, cada uma com `id`, `title`, `last_event_at`, `model`, `started_at` e `recent`. Uma
 filha mexida mantém a mãe na lista, e o `last_event_at` da mãe é o mais recente entre ela e as filhas.
-O campo opcional `phase` (`waiting`, `running` ou `ended`) vem do hook e expira após 30 minutos.
+O campo opcional `phase` (`waiting`, `running`, `background` ou `ended`) vem do hook e expira após 30 minutos.
+`background` é o turno encerrado com subagents em segundo plano: `background_subagents` traz quantos (só
+nesse estado), e o prazo conta da última gravação de um deles (ver
+[Subagents em segundo plano](../guias/app/ao-vivo.md#subagents-em-segundo-plano)). O `POST /api/sessions/hook`
+aceita a contagem em `background_subagents`, opcional, só no `stop` e até 999 (acima disso vale 999).
 Uma sessão que recebeu um evento pode aparecer antes da indexação do histórico.
 
 ### Comunicação

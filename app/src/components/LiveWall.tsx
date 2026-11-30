@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
+import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HourglassIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
 import { AGENT_LABEL, isSettled, succeeded, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
@@ -24,6 +24,7 @@ import {
   usageParts,
 } from "@/lib/services";
 import { useActiveSessions } from "@/lib/sessions";
+import { backgroundCount } from "@/lib/sidebar-sessions";
 import { toolWindows } from "@/lib/tool-windows";
 import { useUserSettings } from "@/lib/settings-context";
 import { isRunning, useJobs } from "@/lib/jobs";
@@ -663,7 +664,17 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
           <AgentChip agent={session.agent} />
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
           <SourceBadge session />
-          {session.phase && (
+          {session.phase === "background" && (
+            <span
+              title={t("live.sessionBackgroundHint", { count: backgroundCount(session) })}
+              className="text-running inline-flex items-center gap-1 text-xs"
+            >
+              <HourglassIcon aria-hidden className="size-3" />
+              <span aria-hidden>{t("live.sessionPhase.background", { count: backgroundCount(session) })}</span>
+              <span className="sr-only">{t("live.sessionBackgroundHint", { count: backgroundCount(session) })}</span>
+            </span>
+          )}
+          {session.phase && session.phase !== "background" && (
             <span className={session.phase === "running" ? "text-running text-xs" : "text-muted-fg text-xs"}>
               {t(`live.sessionPhase.${session.phase}`)}
             </span>

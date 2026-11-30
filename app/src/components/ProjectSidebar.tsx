@@ -20,7 +20,7 @@ import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuTri
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, FolderXIcon, HandIcon, LayoutDashboardIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, FolderXIcon, HandIcon, HourglassIcon, LayoutDashboardIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts } from "@/api";
@@ -39,7 +39,7 @@ import { basename, count, duration, elapsed, relative } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { sessionKey, useActiveSessions, useProjectSessions, useSessionStatsMap, type LocalSession } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
-import { countPhases, liveSessions, modelLabel, recentSessions, sessionCard, sessionSubagents, sortSessions, type LivePhase } from "@/lib/sidebar-sessions";
+import { backgroundCount, countPhases, liveSessions, modelLabel, recentSessions, sessionCard, sessionSubagents, sortSessions, type LivePhase } from "@/lib/sidebar-sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { isRunning, useJobs } from "@/lib/jobs";
 import { JobItem } from "./JobItem";
@@ -777,14 +777,18 @@ function TaskSessionBadge({ taskId }: { taskId: string }) {
   );
 }
 
-/** Estado de uma sessão viva: bolinha que pulsa rodando, mão levantada aguardando. O texto vai junto. */
-function SessionPhaseMark({ phase }: { phase: LivePhase }) {
+/** Estado de uma sessão viva: bolinha que pulsa rodando, ampulheta em segundo plano, mão levantada aguardando. O texto vai junto. */
+function SessionPhaseMark({ phase, background }: { phase: LivePhase; background: number }) {
   const { t } = useTranslation();
-  const label = t(`sidebar.sessionPhase.${phase}`);
+  const label = phase === "background"
+    ? t("sidebar.sessionPhase.background", { count: background })
+    : t(`sidebar.sessionPhase.${phase}`);
   return (
     <span data-phase={phase} title={label} className="inline-flex h-5 w-3.5 shrink-0 items-center justify-center">
       {phase === "running"
         ? <span aria-hidden className="bg-running size-2 animate-pulse rounded-pill motion-reduce:animate-none" />
+        : phase === "background"
+        ? <HourglassIcon aria-hidden className="text-running size-3.5" />
         : <HandIcon aria-hidden className="text-primary size-3.5" />}
       <span className="sr-only">{label}: </span>
     </span>
@@ -837,7 +841,7 @@ function SessionCardBody({ session, live, stats, models, now }: {
   return (
     <span title={title || undefined} className="flex min-w-0 flex-col gap-1">
       <span className="flex min-w-0 gap-1">
-        {card.phase && <SessionPhaseMark phase={card.phase} />}
+        {card.phase && <SessionPhaseMark phase={card.phase} background={backgroundCount(live)} />}
         <span className="line-clamp-2 min-w-0 text-sm font-medium">{session.title || t("sidebar.untitledSession")}</span>
       </span>{" "}
       <span className={cx("text-muted-fg flex min-w-0 items-center gap-x-2 gap-y-1 text-xs", oneLine ? "whitespace-nowrap" : "flex-wrap")}>
@@ -860,6 +864,7 @@ function SessionCardBody({ session, live, stats, models, now }: {
           {modelName && <span className={oneLine ? "shrink-0" : "min-w-0 truncate"}>{modelName}</span>}
         </span>{" "}
         <span className="ml-auto inline-flex shrink-0 items-center gap-2">
+          {card.phase === "background" && <span className="text-running" aria-hidden>{t("sidebar.sessionBackground", { count: backgroundCount(live) })}</span>}
           {card.phase === "waiting" && <span className="text-primary" aria-hidden>{t("sidebar.sessionWaiting")}</span>}
           <time dateTime={date}>{relative(date, now)}</time>
         </span>
@@ -934,7 +939,7 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
   useEffect(() => {
     if (selectedParent) setSubtasksOpen(`session:${selectedParent}`, true);
   }, [selectedParent]);
-  const page = useLimited(sessions, selected, phases.running + phases.waiting);
+  const page = useLimited(sessions, selected, phases.running + phases.background + phases.waiting);
   const stats = useSessionStatsMap().data;
   const models = useModelNames(new Set(sessionDetails !== "full" ? [] : page.visible
     .filter((s) => stats?.get(sessionKey(s.agent, s.id))?.models.length || childrenOf(s).some((child) => child.model))
@@ -943,6 +948,7 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
   const heading = [
     translate("sidebar.sessionCount", { count: sessions.length }),
     phases.running > 0 && translate("sidebar.sessionsRunning", { count: phases.running }),
+    phases.background > 0 && translate("sidebar.sessionsBackground", { count: phases.background }),
     phases.waiting > 0 && translate("sidebar.sessionsWaiting", { count: phases.waiting }),
   ].filter(Boolean).join(" · ");
 

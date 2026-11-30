@@ -4,7 +4,7 @@ import { sessionKey, type LocalSession } from "@/lib/sessions";
 import type { SessionDetails } from "@/lib/user-settings";
 
 /** Estado de uma sessão viva, o que o hook da CLI informou. */
-export type LivePhase = "running" | "waiting";
+export type LivePhase = "running" | "background" | "waiting";
 
 /** As sessões ativas por `agent:id`. */
 export const liveSessions = (active: readonly ActiveSession[] | undefined): ReadonlyMap<string, ActiveSession> =>
@@ -12,12 +12,17 @@ export const liveSessions = (active: readonly ActiveSession[] | undefined): Read
 
 /** Só vale o que o hook disse: sem `phase`, ou encerrada, a sessão não tem estado. */
 export const livePhase = (session: Pick<ActiveSession, "phase"> | undefined): LivePhase | null =>
-  session?.phase === "running" || session?.phase === "waiting" ? session.phase : null;
+  session?.phase === "running" || session?.phase === "background" || session?.phase === "waiting" ? session.phase : null;
 
-const RANK: Record<LivePhase, number> = { running: 0, waiting: 1 };
+/** Subagents em segundo plano; sem a contagem, ao menos um, que é o que o estado diz. */
+export const backgroundCount = (session: Pick<ActiveSession, "background_subagents"> | undefined): number =>
+  Math.max(1, session?.background_subagents ?? 1);
+
+const RANK: Record<LivePhase, number> = { running: 0, background: 1, waiting: 2 };
+const REST = 3;
 
 /**
- * Rodando, depois aguardando, depois as demais por data. Entre as vivas vale o início da sessão, para o
+ * Rodando, em segundo plano, aguardando e depois as demais por data. Entre as vivas vale o início da sessão, para o
  * cartão não trocar de lugar a cada linha de log.
  */
 export function sortSessions(sessions: readonly LocalSession[], live: ReadonlyMap<string, ActiveSession>): LocalSession[] {
@@ -25,18 +30,18 @@ export function sortSessions(sessions: readonly LocalSession[], live: ReadonlyMa
     .map((session) => {
       const active = live.get(sessionKey(session.agent, session.id));
       const phase = livePhase(active);
-      return { session, rank: phase ? RANK[phase] : 2, started: active?.started_at ?? "" };
+      return { session, rank: phase ? RANK[phase] : REST, started: active?.started_at ?? "" };
     })
     .sort((a, b) => a.rank - b.rank
-      || (a.rank === 2
+      || (a.rank === REST
         ? b.session.updated_at_ms - a.session.updated_at_ms
         : b.started.localeCompare(a.started) || a.session.id.localeCompare(b.session.id)))
     .map(({ session }) => session);
 }
 
-/** Quantas das sessões rodam e quantas aguardam o usuário. */
+/** Quantas das sessões estão em cada estado. */
 export function countPhases(sessions: readonly LocalSession[], live: ReadonlyMap<string, ActiveSession>): Record<LivePhase, number> {
-  const counts = { running: 0, waiting: 0 };
+  const counts = { running: 0, background: 0, waiting: 0 };
   for (const session of sessions) {
     const phase = livePhase(live.get(sessionKey(session.agent, session.id)));
     if (phase) counts[phase]++;
@@ -81,11 +86,12 @@ export function sessionCard(mode: SessionDetails, active: ActiveSession | undefi
 }
 
 /**
- * Os subagents que aparecem aninhados na sessão: só no modo `full` e com ela rodando. Na ordem do início,
- * para a linha não trocar de lugar a cada atividade.
+ * Os subagents que aparecem aninhados na sessão: só no modo `full` e com ela rodando ou em segundo plano. Na
+ * ordem do início, para a linha não trocar de lugar a cada atividade.
  */
 export function sessionSubagents(mode: SessionDetails, active: ActiveSession | undefined): ActiveChild[] {
-  if (mode !== "full" || livePhase(active) !== "running") return [];
+  const phase = livePhase(active);
+  if (mode !== "full" || (phase !== "running" && phase !== "background")) return [];
   return [...(active?.children ?? [])].sort((a, b) =>
     (a.started_at ?? "").localeCompare(b.started_at ?? "") || a.id.localeCompare(b.id));
 }

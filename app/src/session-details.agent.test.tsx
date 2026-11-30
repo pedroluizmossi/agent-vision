@@ -138,3 +138,34 @@ test("com a conversa de um subagent aberta, a sessão dele já vem expandida", a
   const { list } = await open({}, undefined, "/sessions/codex/b");
   expect((await list.findByRole("option", { name: /Ajudante b/ })).getAttribute("aria-selected")).toBe("true");
 });
+
+const fundo = active("fundo", { phase: "background", background_subagents: 2, children: [child("a")] });
+const tres = [session("parada", 5), session("espera", 50), session("fundo", 60), session("roda", 70)];
+const vivas = [active("espera", { phase: "waiting" }), fundo, rodando];
+
+test("em segundo plano: entre rodando e aguardando, com contagem, forma e texto próprios e os subagents", async () => {
+  const { list } = await open({}, tres, "/", vivas);
+  await waitFor(() => expect(ids(list)).toEqual(["roda", "fundo", "espera", "parada"]));
+  expect(await screen.findByRole("button", { name: "Sessões · 4 · 1 rodando · 1 em segundo plano · 1 aguardando" })).toBeTruthy();
+  const [, bg, wait] = cards(list);
+  expect(within(bg!).getByText("Em segundo plano · 2")).toBeTruthy();
+  expect(within(bg!).getByText(/^Em segundo plano: 2 subagents trabalhando:/).className).toContain("sr-only");
+  expect(within(bg!).queryByText("aguardando você")).toBeNull();
+  expect(bg!.querySelector("[data-phase=background] .lucide-hourglass")).toBeTruthy();
+  expect(bg!.querySelector(".animate-pulse")).toBeNull();
+  expect(wait!.querySelector("[data-phase=waiting] .lucide-hand")).toBeTruthy();
+  expect(list.getByRole("option", { name: "Mostrar 1 subagent" })).toBeTruthy();
+});
+
+test("em segundo plano: só o estado mostra, compacto não", async () => {
+  const state = await open({ sessionDetails: "state" }, tres, "/", vivas);
+  await waitFor(() => expect(ids(state.list)).toEqual(["roda", "fundo", "espera", "parada"]));
+  expect(state.list.getByText("Em segundo plano · 2")).toBeTruthy();
+  expect(state.list.queryByRole("option", { name: "Mostrar 1 subagent" })).toBeNull();
+});
+
+test("em segundo plano: compacto não mostra", async () => {
+  const { list } = await open({ sessionDetails: "compact" }, tres, "/", vivas);
+  await act(async () => {});
+  expect(list.queryByText(/Em segundo plano/)).toBeNull();
+});

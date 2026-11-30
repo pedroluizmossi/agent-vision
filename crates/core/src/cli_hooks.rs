@@ -33,7 +33,14 @@ pub struct SessionSignal {
     pub event: SessionHook,
     pub session_id: String,
     pub cwd: String,
+    /// Subagents ainda rodando em segundo plano quando o turno acabou (só no `stop`). Só a contagem: nada
+    /// do que eles fazem sai da CLI. Ausente = 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_subagents: Option<u32>,
 }
+
+/// Teto da contagem de [`SessionSignal::background_subagents`], que vem de fora.
+pub const BACKGROUND_LIMIT: u32 = 999;
 
 fn path(places: &Places, agent: AgentKind) -> PathBuf {
     match agent {

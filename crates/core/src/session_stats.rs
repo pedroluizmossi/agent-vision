@@ -468,6 +468,8 @@ pub struct SessionStats {
 pub enum SessionPhase {
     Waiting,
     Running,
+    /// O turno acabou, mas há subagents em segundo plano trabalhando ([`ActiveSession::background_subagents`]).
+    Background,
     Ended,
 }
 
@@ -499,6 +501,9 @@ pub struct ActiveSession {
     pub children: Vec<ActiveChild>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<SessionPhase>,
+    /// Quantos subagents rodavam em segundo plano no fim do último turno; só com `phase` em `background`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_subagents: Option<u32>,
     /// Arquivo da sessão, para ler as últimas linhas; não sai na API.
     #[serde(skip)]
     pub path: Option<String>,

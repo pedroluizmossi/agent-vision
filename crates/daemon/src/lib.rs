@@ -775,6 +775,26 @@ mod tests {
                 assert_eq!(status, StatusCode::OK);
                 assert_eq!(sessions[0]["id"], id);
                 assert_eq!(sessions[0]["phase"], phase);
+                assert!(sessions[0].get("background_subagents").is_none());
+            }
+            // A contagem do hook: ausente, nula ou zero é aguardando, e só vale no `stop`.
+            for (event, count, phase, shown) in [
+                ("prompt", json!(null), "running", json!(null)),
+                ("stop", json!(2), "background", json!(2)),
+                ("prompt", json!(2), "running", json!(null)),
+                ("stop", json!(100_000), "background", json!(av_core::cli_hooks::BACKGROUND_LIMIT)),
+                ("stop", json!(0), "waiting", json!(null)),
+                ("stop", json!(1), "background", json!(1)),
+                ("stop", json!(null), "waiting", json!(null)),
+                ("stop", json!(1), "background", json!(1)),
+                ("end", json!(1), "ended", json!(null)),
+            ] {
+                let mut body = signal(event, &project).unwrap();
+                body["background_subagents"] = count;
+                assert_eq!(call(&app, Method::POST, "/api/sessions/hook", Some(body)).await.0, StatusCode::NO_CONTENT);
+                let sessions = active().await.1;
+                assert_eq!(sessions[0]["phase"], phase);
+                assert_eq!(sessions[0]["background_subagents"], shown);
             }
             manager.set_session_hooks(agent, None).unwrap();
             assert_eq!(active().await.1, json!([]));

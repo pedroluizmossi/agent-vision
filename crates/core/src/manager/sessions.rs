@@ -27,14 +27,20 @@ pub(super) struct SessionLifecycle {
     started: Option<DateTime<Utc>>,
     at: DateTime<Utc>,
     phase: SessionPhase,
+    /// Subagents em segundo plano contados no `stop`; só vale em [`SessionPhase::Background`].
+    background: u32,
 }
 
 impl SessionLifecycle {
     /// O estado que o sinal ainda sustenta. O sinal do turno seguinte pode se perder (daemon fora do ar, o
     /// hook desiste e não repete): se o histórico (da sessão ou de uma filha, `written`) andou
     /// depois do sinal, ela não está mais esperando, e sem outro sinal não há estado.
+    ///
+    /// Com subagents em segundo plano é normal o histórico das filhas andar, então ali `written` é só a
+    /// última resposta da própria sessão (ver [`Manager::signal_written`]): um turno novo dela é que
+    /// invalida a contagem.
     fn phase_after(&self, written: Option<DateTime<Utc>>) -> Option<SessionPhase> {
-        let stale = self.phase == SessionPhase::Waiting && written.is_some_and(|at| at > self.at + WAITING_SLACK);
+        let stale = matches!(self.phase, SessionPhase::Waiting | SessionPhase::Background) && written.is_some_and(|at| at > self.at + WAITING_SLACK);
         (!stale).then_some(self.phase)
     }
 }
@@ -44,6 +50,26 @@ fn known_project(cwd: &Path, projects: &[String]) -> bool {
 }
 
 impl Manager {
+    /// O sinal passou de [`LIFECYCLE_TTL`]. Com subagents em segundo plano, o prazo conta da última gravação
+    /// de uma filha: um subagent longo que segue gravando mantém o estado, e com tudo quieto ele expira.
+    fn signal_expired(&self, key: &SessionRef, entry: &SessionLifecycle, now: DateTime<Utc>) -> bool {
+        let limit = now - LIFECYCLE_TTL;
+        if entry.at >= limit {
+            return false;
+        }
+        entry.phase != SessionPhase::Background
+            || !self.inner.store.session_children_written_at(key.agent, &key.id).is_ok_and(|at| at >= Some(limit))
+    }
+
+    /// O horário do histórico que [`SessionLifecycle::phase_after`] compara com o sinal: `files`, o dos
+    /// arquivos da sessão e das filhas, ou, em segundo plano, só a última resposta da própria sessão.
+    fn signal_written(&self, key: &SessionRef, entry: &SessionLifecycle, files: Option<DateTime<Utc>>) -> Result<Option<DateTime<Utc>>> {
+        if entry.phase != SessionPhase::Background {
+            return Ok(files);
+        }
+        Ok(self.inner.store.session_answered_at(key.agent, &key.id)?)
+    }
+
     /// Instala ou tira os hooks da CLI e devolve o estado lido da configuração.
     pub fn set_session_hooks(&self, agent: AgentKind, target: Option<(&Path, &str, &Path)>) -> Result<Vec<crate::cli_link::CliLink>> {
         let mut lifecycle = self.inner.session_lifecycle.lock().unwrap();
@@ -66,7 +92,7 @@ impl Manager {
 
     /// Atualiza só o estado transitório. Nenhum conteúdo da sessão vem do hook.
     pub fn observe_session_hook(&self, signal: SessionSignal) -> Result<()> {
-        let SessionSignal { agent, event, session_id, cwd } = signal;
+        let SessionSignal { agent, event, session_id, cwd, background_subagents } = signal;
         if session_id.is_empty() || session_id.len() > 128
             || !session_id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
             || cwd.len() > 4096 || !Path::new(&cwd).is_absolute()
@@ -84,7 +110,7 @@ impl Manager {
         if !cli_hooks::installed(&self.link_places()?, agent) {
             return Ok(());
         }
-        lifecycle.retain(|_, entry| entry.at >= now - LIFECYCLE_TTL);
+        lifecycle.retain(|key, entry| !self.signal_expired(key, entry, now));
         if lifecycle.len() >= LIFECYCLE_LIMIT && !lifecycle.contains_key(&key)
             && let Some(oldest) = lifecycle.iter().min_by_key(|(_, entry)| entry.at).map(|(key, _)| key.clone())
         {
@@ -94,12 +120,17 @@ impl Manager {
             SessionHook::Start => Some(now),
             _ => lifecycle.get(&key).and_then(|entry| entry.started),
         };
+        let background = match event {
+            SessionHook::Stop => background_subagents.unwrap_or(0).min(cli_hooks::BACKGROUND_LIMIT),
+            _ => 0,
+        };
         let phase = match event {
+            SessionHook::Stop if background > 0 => SessionPhase::Background,
             SessionHook::Start | SessionHook::Stop => SessionPhase::Waiting,
             SessionHook::Prompt => SessionPhase::Running,
             SessionHook::End => SessionPhase::Ended,
         };
-        lifecycle.insert(key.clone(), SessionLifecycle { cwd: cwd.to_string_lossy().into_owned(), started, at: now, phase });
+        lifecycle.insert(key.clone(), SessionLifecycle { cwd: cwd.to_string_lossy().into_owned(), started, at: now, phase, background });
         drop(lifecycle);
         self.publish(BusMessage::SessionsChanged(vec![key]));
         Ok(())
@@ -201,13 +232,15 @@ impl Manager {
         let owners = self.inner.store.session_task_ids()?;
         let mut lifecycle = {
             let mut cache = self.inner.session_lifecycle.lock().unwrap();
-            cache.retain(|_, entry| entry.at >= now - LIFECYCLE_TTL && known_project(Path::new(&entry.cwd), &projects));
+            cache.retain(|key, entry| known_project(Path::new(&entry.cwd), &projects) && !self.signal_expired(key, entry, now));
             cache.clone()
         };
         for session in &mut sessions {
-            if let Some(entry) = lifecycle.remove(&SessionRef { agent: session.agent, id: session.id.clone(), root: None }) {
+            let key = SessionRef { agent: session.agent, id: session.id.clone(), root: None };
+            if let Some(entry) = lifecycle.remove(&key) {
                 // Aqui `last_event_at` ainda é só o dos arquivos, da sessão e das filhas.
-                session.phase = entry.phase_after(Some(session.last_event_at));
+                session.phase = entry.phase_after(self.signal_written(&key, &entry, Some(session.last_event_at))?);
+                session.background_subagents = (session.phase == Some(SessionPhase::Background)).then_some(entry.background);
                 session.last_event_at = session.last_event_at.max(entry.at);
                 session.started_at = session.started_at.or(entry.started);
             }
@@ -221,7 +254,7 @@ impl Manager {
         };
         for (key, entry) in lifecycle {
             // Sem estado e fora da janela, não é uma sessão ativa.
-            if entry.phase_after(written.get(&key).copied()).is_none() {
+            if entry.phase_after(self.signal_written(&key, &entry, written.get(&key).copied())?).is_none() {
                 continue;
             }
             if entry.phase == SessionPhase::Ended && entry.at < since {
@@ -235,6 +268,7 @@ impl Manager {
             sessions.push(ActiveSession {
                 agent: key.agent, id: key.id, cwd: Some(entry.cwd), title,
                 last_event_at: entry.at, phase: Some(entry.phase), started_at: entry.started,
+                background_subagents: (entry.phase == SessionPhase::Background).then_some(entry.background),
                 model: None, recent: Vec::new(), task_id: None, children: Vec::new(), path,
             });
         }
@@ -419,7 +453,7 @@ mod tests {
 
         fn signal(&self, phase: SessionPhase, at: DateTime<Utc>) {
             let key = SessionRef { agent: AGENT, id: "s".into(), root: None };
-            let entry = SessionLifecycle { cwd: self.cwd.clone(), started: None, at, phase };
+            let entry = SessionLifecycle { cwd: self.cwd.clone(), started: None, at, phase, background: 2 };
             self.manager.inner.session_lifecycle.lock().unwrap().insert(key, entry);
         }
 
@@ -493,5 +527,59 @@ mod tests {
             scene.signal(phase, at);
             assert_eq!(scene.phase(5), Some(Some(phase)));
         }
+    }
+    /// Uma resposta do modelo na sessão `s`, com o horário da linha.
+    fn answered(scene: &Scene, at: DateTime<Utc>) {
+        let line = serde_json::json!({ "type": "assistant", "timestamp": at.to_rfc3339(),
+            "message": { "id": "m", "model": "claude-x", "content": [], "usage": { "input_tokens": 1, "output_tokens": 1 } } });
+        let parsed = crate::session_stats::parse_lines(AGENT, &format!("{line}\n"), &mut Default::default());
+        let file = SessionFile {
+            path: format!("{}/s.jsonl", scene.cwd), size: 1, mtime: at.timestamp(), offset: 1, state: Default::default(),
+            skipped: false, parent: None, root: None,
+        };
+        scene.manager.inner.store
+            .save_session_chunk(AGENT, "s", Some(&scene.cwd), None, &file, false, &parsed.buckets, &[]).unwrap();
+    }
+
+    const BACKGROUND: Option<Option<SessionPhase>> = Some(Some(SessionPhase::Background));
+
+    #[test]
+    fn em_segundo_plano_so_a_resposta_da_propria_sessao_invalida() {
+        let scene = Scene::new();
+        let at = ago(120);
+        scene.signal(SessionPhase::Background, at);
+        assert_eq!(scene.phase(5), BACKGROUND, "sem histórico, vale o sinal");
+        answered(&scene, at);
+        scene.wrote("filha", Some("s"), at + TimeDelta::seconds(60));
+        assert_eq!(scene.phase(5), BACKGROUND, "a filha andar é normal");
+        scene.wrote("s", None, at + TimeDelta::seconds(60));
+        assert_eq!(scene.phase(5), BACKGROUND, "registro de controle muda o arquivo da mãe sem turno novo");
+        answered(&scene, at + WAITING_SLACK);
+        assert_eq!(scene.phase(5), BACKGROUND, "no limite da folga ainda vale");
+        answered(&scene, at + WAITING_SLACK + TimeDelta::seconds(1));
+        assert_eq!(scene.phase(5), Some(None));
+        let listed = scene.manager.active_sessions(5).unwrap().into_iter().find(|s| s.id == "s").unwrap();
+        assert_eq!(listed.background_subagents, None, "sem o estado, sem a contagem");
+    }
+
+    #[test]
+    fn filha_que_grava_mantem_o_segundo_plano_alem_do_prazo() {
+        let scene = Scene::new();
+        let at = ago(LIFECYCLE_TTL.num_seconds() + 600);
+        scene.signal(SessionPhase::Background, at);
+        answered(&scene, at);
+        scene.wrote("filha", Some("s"), ago(60));
+        assert_eq!(scene.phase(5), BACKGROUND);
+        assert_eq!(scene.manager.active_sessions(5).unwrap()[0].background_subagents, Some(2));
+        scene.wrote("filha", Some("s"), ago(20 * 60));
+        assert_eq!(scene.phase(5), BACKGROUND, "fora da janela, dentro do prazo");
+        assert_eq!(scene.manager.active_sessions(5).unwrap()[0].background_subagents, Some(2));
+        scene.wrote("filha", Some("s"), ago(LIFECYCLE_TTL.num_seconds() + 5));
+        assert_eq!(scene.phase(5), None, "tudo quieto: expirou");
+        assert_eq!(scene.phase(24 * 60), Some(None));
+
+        scene.signal(SessionPhase::Waiting, at);
+        scene.wrote("filha", Some("s"), ago(60));
+        assert_eq!(scene.phase(5), Some(None), "o prazo só se estende em segundo plano");
     }
 }

@@ -458,6 +458,15 @@ test("os hooks atualizam o estado de uma sessão no mural", async () => {
   expect(card.getByText("Em execução")).toBeTruthy();
   const socket = sockets.find((ws) => /\/ws(?:\?|$)/.test(ws.url))!;
   expect(socket).toBeDefined();
+  for (const [count, hint] of [[1, "Em segundo plano: 1 subagent trabalhando"], [2, "Em segundo plano: 2 subagents trabalhando"]] as const) {
+    active.mockResolvedValue([{ ...session, phase: "background", background_subagents: count }]);
+    act(() => socket.emit({ kind: "sessions_changed", data: [{ agent: session.agent, id: session.id }] }));
+    const label = await card.findByText(`Em segundo plano · ${count}`);
+    expect(label.parentElement!.querySelector(".lucide-hourglass")).toBeTruthy();
+    expect(label.parentElement!.querySelector(".animate-pulse")).toBeNull();
+    expect(card.getByText(hint).className).toContain("sr-only");
+    expect(card.queryByText("Em execução")).toBeNull();
+  }
   for (const [phase, label] of [["waiting", "Aguardando prompt"], ["ended", "Encerrada"]] as const) {
     active.mockResolvedValue([{ ...session, phase }]);
     act(() => socket.emit({ kind: "sessions_changed", data: [{ agent: session.agent, id: session.id }] }));

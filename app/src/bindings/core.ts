@@ -65,7 +65,11 @@ task_id: string | null,
  * mais recente para a mais antiga, no máximo [`ACTIVE_CHILDREN`]. Uma filha ativa mantém a mãe na
  * lista mesmo com o arquivo da mãe parado.
  */
-children: Array<ActiveChild>, phase?: SessionPhase | null, };
+children: Array<ActiveChild>, phase?: SessionPhase | null, 
+/**
+ * Quantos subagents rodavam em segundo plano no fim do último turno; só com `phase` em `background`.
+ */
+background_subagents?: number | null, };
 
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
@@ -1291,7 +1295,7 @@ export type SessionList = { sessions: Array<LocalSession>, unreadable: number, }
 /**
  * Estado informado pelo hook da sessão local.
  */
-export type SessionPhase = "waiting" | "running" | "ended";
+export type SessionPhase = "waiting" | "running" | "background" | "ended";
 
 /**
  * Sessão local de uma CLI citada num aviso do barramento.

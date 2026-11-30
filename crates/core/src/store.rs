@@ -2496,6 +2496,7 @@ impl Store {
                 title,
                 last_event_at,
                 phase: None,
+                background_subagents: None,
                 model,
                 started_at: utc(first),
                 recent: Vec::new(),
@@ -2575,6 +2576,21 @@ impl Store {
                 |r| Ok(IndexedSession { path: r.get(0)?, cwd: r.get(1)?, title: r.get(2)?, mtime: r.get(3)?, parent: r.get(4)? }),
             )
             .optional()?)
+    }
+
+    /// Última resposta do modelo na própria sessão. Vem do horário das linhas, e não do arquivo: o Claude Code
+    /// grava no arquivo da mãe registros de controle (`data-flow-records`) a cada resposta de um subagent.
+    pub fn session_answered_at(&self, agent: AgentKind, id: &str) -> anyhow::Result<Option<DateTime<Utc>>> {
+        let sql = "SELECT MAX(last_at) FROM session_usage WHERE agent = ?1 AND id = ?2";
+        Ok(utc(self.read().query_row(sql, params![agent.as_str(), id], |r| r.get(0))?))
+    }
+
+    /// Última gravação no arquivo de uma filha da sessão, de qualquer nível.
+    pub fn session_children_written_at(&self, agent: AgentKind, id: &str) -> anyhow::Result<Option<DateTime<Utc>>> {
+        let sql = "SELECT MAX(mtime) FROM session_files
+                   WHERE agent = ?1 AND skipped = 0 AND parent IS NOT NULL AND COALESCE(root, parent) = ?2";
+        let at: Option<i64> = self.read().query_row(sql, params![agent.as_str(), id], |r| r.get(0))?;
+        Ok(at.and_then(|at| DateTime::from_timestamp(at, 0)))
     }
 
     /// Título e pasta de uma sessão indexada (para rotular os nós da árvore de comunicação).
