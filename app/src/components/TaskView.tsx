@@ -46,7 +46,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { AGENT_LABEL, isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
-import { childProgress, openDeliveries, treeMs } from "@/lib/task-tree";
+import { childProgress, deliveryReasonKey, openDeliveries, treeMs } from "@/lib/task-tree";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useCancelTask, useDeleteTask, useDeliveries, useRetryDeliveries, useModelName, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
@@ -507,7 +507,10 @@ function HeldDelivery({ task }: { task: Task }) {
   const { t } = useTranslation();
   const retry = useRetryDeliveries();
   const held = (useDeliveries(task.id, true).data ?? []).filter((delivery) => delivery.state === "held");
-  const reasons = [...new Set(held.map((delivery) => delivery.reason).filter(Boolean))];
+  const reasons = [...new Set(held.map((delivery) => {
+    const key = deliveryReasonKey(delivery);
+    return key ? t(key) : delivery.reason;
+  }).filter(Boolean))];
   return (
     <div role="status" className="text-blocked flex flex-wrap items-center gap-2 text-sm">
       <span className="min-w-0">{reasons.length > 0 ? reasons.join(" · ") : t("task.held")}</span>

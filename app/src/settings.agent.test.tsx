@@ -625,6 +625,19 @@ test("contagem no título da janela segue a preferência", async () => {
   await waitFor(() => expect(document.title).toBe("(2 ▶) agent-vision"));
 });
 
+test("a principal que espera subtarefas conta como em execução no título, no cabeçalho e na Home", async () => {
+  setupDaemon();
+  vi.mocked(api.taskCounts).mockResolvedValue({ ...taskCountsDefaults, queued: 5, waiting: 2, blocked: 1, completed: 3, review: 1, failed: 4 });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  await waitFor(() => expect(document.title).toBe("(3 ▶) agent-vision"));
+  const stat = screen.getByTitle("2 aguardando subtarefas · 1 com entrega retida");
+  expect(stat.textContent).toBe("3 em execução");
+  expect(stat.parentElement!.textContent).toContain("4 concluídas4 falhas");
+  expect(screen.getByText("5 na fila · 2 aguardando subtarefas · 1 com entrega retida")).toBeTruthy();
+  expect(vi.mocked(api.taskCounts).mock.calls.every(([filter]) => filter?.roots)).toBe(true);
+});
+
 test("efeitos do terminal: liga vários, muda a ordem e o personalizado mostra o código", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
