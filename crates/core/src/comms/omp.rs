@@ -133,6 +133,20 @@ fn received(from: Option<String>, body: Option<String>, at: DateTime<Utc>) -> Co
     }
 }
 
+/// No cabeçalho da sessão, se ela é filha: aponta o arquivo do pai.
+pub(super) fn child_header(row: &Value) -> Option<bool> {
+    (row["type"] == "session").then(|| row["parentSession"].as_str().is_some_and(|p| p.ends_with(".jsonl")))
+}
+
+/// O prompt da mensagem, se é uma entrega de subtarefas do av. Num filho (`child`) quem escreve é quem o criou:
+/// o começo da entrega não muda o remetente.
+pub(super) fn delivery(message: &Value, child: bool) -> Option<String> {
+    if child || message["role"] != "user" || message["parentIrc"].is_object() {
+        return None;
+    }
+    content_text(&message["content"]).filter(|text| text.starts_with(super::DELIVERY_PREFIX))
+}
+
 /// Lê uma linha do Oh My Pi e acrescenta em `out` o que ela diz sobre comunicação.
 pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut Vec<CommsEvent>) {
     match row["type"].as_str() {
@@ -140,7 +154,7 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
             if let Some(id) = text(&row["id"]) {
                 state.session = Some(id);
             }
-            state.child = row["parentSession"].as_str().is_some_and(|p| p.ends_with(".jsonl"));
+            state.child = child_header(row).unwrap_or_default();
         }
         Some("message") => {
             let Some(at) = at else { return };
@@ -252,12 +266,11 @@ fn message(message: &Value, at: DateTime<Utc>, state: &mut State, out: &mut Vec<
                 out.push(received(irc.get("from").and_then(text), irc.get("body").and_then(text), at));
                 return;
             }
-            let Some(content) = content_text(&message["content"]) else { return };
-            // Num filho quem escreve é quem o criou: o começo da entrega não muda o remetente.
-            if !state.child && let Some(notice) = super::notice(&content, at) {
-                out.push(notice);
+            if let Some(prompt) = delivery(message, state.child) {
+                out.push(super::notice(&prompt, at));
                 return;
             }
+            let Some(content) = content_text(&message["content"]) else { return };
             if let Some((from, body)) = irc(&content) {
                 out.push(received(from, body, at));
             } else if state.child && !first {

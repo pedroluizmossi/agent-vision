@@ -116,7 +116,7 @@ use crate::cache::TtlCache;
 use crate::adapters::Orchestration;
 use crate::git::GitError;
 use crate::integrations::{Integrations, RepoStatus};
-use crate::model::{AgentInfo, AgentKind, Autonomy, BusMessage, Project, TaskStatus};
+use crate::model::{AgentInfo, AgentKind, Autonomy, BusMessage, DeliveryReason, Project, TaskStatus};
 use crate::store::Store;
 
 #[derive(Debug, thiserror::Error)]
@@ -143,6 +143,10 @@ pub enum ManagerError {
     SkillNotFound(String),
     #[error("job não encontrado: {0}")]
     JobNotFound(Uuid),
+    /// Não dá para abrir um turno na tarefa; o motivo vira o `reason_code` da entrega retida. Para o cliente é
+    /// um `invalid`.
+    #[error("{1}")]
+    Refused(DeliveryReason, String),
     #[error("{0}")]
     Conflict(String),
     #[error(transparent)]
@@ -155,7 +159,7 @@ impl ManagerError {
     pub fn code(&self) -> &'static str {
         match self {
             ManagerError::NotFound(_) => "task_not_found",
-            ManagerError::Invalid(_) => "invalid",
+            ManagerError::Invalid(_) | ManagerError::Refused(..) => "invalid",
             ManagerError::NotRunning(_) => "task_not_running",
             ManagerError::Busy(_) => "task_busy",
             ManagerError::ProjectNotFound(_) => "project_not_found",
@@ -736,7 +740,7 @@ impl Manager {
 
     fn program_for(&self, kind: AgentKind) -> Result<PathBuf> {
         self.resolve_binary(kind).ok_or_else(|| {
-            ManagerError::Invalid(format!(
+            ManagerError::Refused(DeliveryReason::CliMissing, format!(
                 "`{}` não foi encontrado no PATH do daemon (ou defina {})",
                 kind.binary(),
                 binary_env_var(kind)

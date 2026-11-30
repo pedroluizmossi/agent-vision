@@ -3,6 +3,7 @@
 //! - **Nunca há filha sem entrega:** a linha nasce na transação que grava o turno invocado ([`Store::start_turn`]).
 //! - **Assentar e reabrir a filha** muda a linha dentro do `upsert_task` ([`task_saved`]), o único lugar que
 //!   grava uma tarefa.
+//! - **O motivo tem código** (`reason_code`), e `reason` é só o texto: nenhuma regra compara o texto.
 //! - **O estado do pai** sai das entregas abertas dele ([`turn_state`]). Quem fecha ou retém uma entrega segura
 //!   `Inner.claims` do pai, então o estado calculado e o gravado não se separam.
 
@@ -11,10 +12,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
 use super::{Store, UNSETTLED, keep_user_fields, upsert_task, utc};
-use crate::model::{Delivery, DeliveryState, EventKind, Task, TaskEvent, TaskStatus};
+use crate::model::{Delivery, DeliveryReason, DeliveryState, EventKind, Task, TaskEvent, TaskStatus};
 
-/// Motivo de reter por o pai ter falhado. Só esta volta sozinha, no fim do próximo turno bom dele.
-pub(crate) const PARENT_FAILED: &str = "quem delegou terminou com falha; o próximo turno dele que acabar bem entrega";
 /// Abertas com a CLI do pai fechada. `sending` só existe com um turno aberto.
 const WAITING: &str = "('pending', 'ready', 'held')";
 /// Todas as abertas.
@@ -34,6 +33,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              created_at TEXT NOT NULL,
              updated_at TEXT NOT NULL,
              cancelled_by_user INTEGER NOT NULL DEFAULT 0,
+             reason_code TEXT,
              UNIQUE (parent, child, child_turn)
          );
          CREATE INDEX IF NOT EXISTS task_deliveries_child ON task_deliveries(child);
@@ -48,16 +48,35 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          CREATE INDEX IF NOT EXISTS task_reads_child ON task_reads(child);",
     )?;
     // Bancos dos primeiros builds com a tabela.
-    let has: bool = conn.query_row(
-        "SELECT COUNT(*) > 0 FROM pragma_table_info('task_deliveries') WHERE name = 'cancelled_by_user'",
-        [],
-        |r| r.get(0),
-    )?;
-    if !has {
-        conn.execute_batch("ALTER TABLE task_deliveries ADD COLUMN cancelled_by_user INTEGER NOT NULL DEFAULT 0;")?;
+    for (name, kind) in [("cancelled_by_user", "INTEGER NOT NULL DEFAULT 0"), ("reason_code", "TEXT")] {
+        let has: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('task_deliveries') WHERE name = ?1",
+            [name],
+            |r| r.get(0),
+        )?;
+        if !has {
+            conn.execute_batch(&format!("ALTER TABLE task_deliveries ADD COLUMN {name} {kind};"))?;
+        }
     }
+    conn.execute_batch(FILL_CODES)?;
     Ok(())
 }
+
+/// Linhas gravadas antes de `reason_code`: o código sai do texto que aquela versão gravava. É o único lugar que
+/// olha o texto, e os textos daqui não mudam mais.
+const FILL_CODES: &str = "UPDATE task_deliveries SET reason_code = CASE
+        WHEN reason = 'quem delegou terminou com falha; o próximo turno dele que acabar bem entrega' THEN 'parent_failed'
+        WHEN reason = 'quem delegou foi cancelado' THEN 'parent_cancelled'
+        WHEN reason = 'a tarefa não registrou sessão; não há como continuar' THEN 'no_session'
+        WHEN reason LIKE 'a tarefa já atingiu o teto de custo de US$ %' THEN 'cost_limit'
+        WHEN reason = 'a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova' THEN 'worktree_closed'
+        WHEN reason LIKE '`%` não foi encontrado no PATH do daemon (%' THEN 'cli_missing'
+        WHEN reason = 'apagada' THEN 'child_deleted'
+        WHEN reason = 'substituída por uma instrução nova' THEN 'superseded'
+        WHEN reason = 'parada junto com as outras' THEN 'stopped_together'
+        WHEN reason = 'cancelada por quem a delegou' THEN 'cancelled_by_parent'
+        ELSE 'other' END
+    WHERE reason IS NOT NULL AND reason_code IS NULL;";
 
 /// O que o começo de um turno grava junto com a tarefa.
 #[derive(Debug, Default)]
@@ -88,10 +107,14 @@ fn delivery(row: &Row<'_>) -> rusqlite::Result<Delivery> {
         created_at: utc(row.get(7)?).unwrap_or_default(),
         updated_at: utc(row.get(8)?).unwrap_or_default(),
         cancelled_by_user: row.get(9)?,
+        // Código de uma versão mais nova: o texto continua lá.
+        reason_code: row
+            .get::<_, Option<String>>(10)?
+            .map(|code| serde_json::from_value(code.into()).unwrap_or(DeliveryReason::Other)),
     })
 }
 
-const COLUMNS: &str = "d.id, d.parent, d.child, d.child_turn, d.state, d.reason, d.sent_turn, d.created_at, d.updated_at, d.cancelled_by_user";
+const COLUMNS: &str = "d.id, d.parent, d.child, d.child_turn, d.state, d.reason, d.sent_turn, d.created_at, d.updated_at, d.cancelled_by_user, d.reason_code";
 
 /// A filha assentou: o que esperava por ela fica pronto. Voltou a trabalhar (mensagem do usuário) antes de
 /// sair: a mesma entrega espera de novo.
@@ -107,9 +130,10 @@ pub(super) fn task_deleted(conn: &Connection, id: Uuid) -> anyhow::Result<()> {
     conn.execute("DELETE FROM task_deliveries WHERE parent = ?1", [&id])?;
     conn.execute(
         "UPDATE task_deliveries SET state = CASE state WHEN 'held' THEN 'held' ELSE 'ready' END,
-             reason = CASE state WHEN 'held' THEN reason ELSE 'apagada' END, updated_at = ?2
+             reason = CASE state WHEN 'held' THEN reason ELSE 'apagada' END,
+             reason_code = CASE state WHEN 'held' THEN reason_code ELSE ?3 END, updated_at = ?2
          WHERE child = ?1 AND state IN ('pending', 'ready', 'held')",
-        params![id, now()],
+        params![id, now(), DeliveryReason::ChildDeleted.as_str()],
     )?;
     conn.execute("DELETE FROM task_reads WHERE child = ?1 OR reader = ?1", [&id])?;
     Ok(())
@@ -122,10 +146,10 @@ fn turn_state(conn: &Connection, task: &Task, status: TaskStatus) -> anyhow::Res
     }
     let (open, held): (bool, bool) = conn.query_row(
         &format!(
-            "SELECT COUNT(*) > 0, TOTAL(state = 'held' AND reason IS NOT ?2) > 0
+            "SELECT COUNT(*) > 0, TOTAL(state = 'held' AND reason_code IS NOT ?2) > 0
              FROM task_deliveries WHERE parent = ?1 AND state IN {WAITING}"
         ),
-        params![task.id.to_string(), PARENT_FAILED],
+        params![task.id.to_string(), DeliveryReason::ParentFailed.as_str()],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     Ok(match (held, open) {
@@ -151,10 +175,11 @@ impl Store {
             // Outra instrução de quem já esperava: quem responde agora é o turno novo.
             tx.execute(
                 &format!(
-                    "UPDATE task_deliveries SET state = 'dropped', reason = 'substituída por uma instrução nova', updated_at = ?3
+                    "UPDATE task_deliveries SET state = 'dropped', reason = 'substituída por uma instrução nova',
+                         reason_code = ?4, updated_at = ?3
                      WHERE parent = ?1 AND child = ?2 AND state IN {WAITING}"
                 ),
-                params![parent.to_string(), task.id.to_string(), now()],
+                params![parent.to_string(), task.id.to_string(), now(), DeliveryReason::Superseded.as_str()],
             )?;
             tx.execute(
                 "INSERT INTO task_deliveries (id, parent, child, child_turn, state, created_at, updated_at)
@@ -196,7 +221,7 @@ impl Store {
                 "UPDATE task_deliveries SET state = 'ready', updated_at = ?2 WHERE parent = ?1 AND state = 'sending'",
                 params![id, now()],
             )?,
-            TaskStatus::Cancelled => drop_open(&tx, task.id, CANCELLED)?,
+            TaskStatus::Cancelled => drop_open(&tx, task.id)?,
             _ => {
                 // Saiu bem sem escrever nada: confirmou, ou o mesmo turno se repetiria sem fim.
                 confirm(&tx, task.id)?;
@@ -249,7 +274,7 @@ impl Store {
             "SELECT {COLUMNS}, t.data FROM task_deliveries d LEFT JOIN tasks t ON t.id = d.child
              WHERE d.parent = ?1 AND d.state = 'ready' ORDER BY d.updated_at, d.rowid LIMIT ?2"
         ))?;
-        let rows = stmt.query_map(params![parent.to_string(), limit as i64], |r| Ok((delivery(r)?, r.get::<_, Option<String>>(10)?)))?;
+        let rows = stmt.query_map(params![parent.to_string(), limit as i64], |r| Ok((delivery(r)?, r.get::<_, Option<String>>(11)?)))?;
         rows.map(|row| {
             let (delivery, data) = row?;
             Ok((delivery, data.map(|d| serde_json::from_str(&d)).transpose()?))
@@ -267,10 +292,10 @@ impl Store {
     }
 
     /// Não deu para abrir o turno: retém tudo o que estava pronto.
-    pub(crate) fn hold_ready(&self, parent: Uuid, reason: &str) -> anyhow::Result<()> {
+    pub(crate) fn hold_ready(&self, parent: Uuid, code: DeliveryReason, reason: &str) -> anyhow::Result<()> {
         self.conn().execute(
-            "UPDATE task_deliveries SET state = 'held', reason = ?2, updated_at = ?3 WHERE parent = ?1 AND state = 'ready'",
-            params![parent.to_string(), reason, now()],
+            "UPDATE task_deliveries SET state = 'held', reason = ?2, reason_code = ?4, updated_at = ?3 WHERE parent = ?1 AND state = 'ready'",
+            params![parent.to_string(), reason, now(), code.as_str()],
         )?;
         Ok(())
     }
@@ -283,7 +308,7 @@ impl Store {
 
     /// O pai foi cancelado: nada do que esperava é entregue.
     pub(crate) fn drop_deliveries(&self, parent: Uuid) -> anyhow::Result<()> {
-        drop_open(&self.conn(), parent, CANCELLED)?;
+        drop_open(&self.conn(), parent)?;
         Ok(())
     }
 
@@ -301,11 +326,11 @@ impl Store {
     pub(crate) fn drop_stopped_child(&self, parent: Uuid, child: Uuid) -> anyhow::Result<()> {
         self.conn().execute(
             &format!(
-                "UPDATE task_deliveries SET state = 'dropped', reason = 'parada junto com as outras', updated_at = ?3
+                "UPDATE task_deliveries SET state = 'dropped', reason = 'parada junto com as outras', reason_code = ?4, updated_at = ?3
                  WHERE parent = ?1 AND child = ?2 AND state IN {WAITING}
                    AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = ?2 AND t.status IN {UNSETTLED})"
             ),
-            params![parent.to_string(), child.to_string(), now()],
+            params![parent.to_string(), child.to_string(), now(), DeliveryReason::StoppedTogether.as_str()],
         )?;
         Ok(())
     }
@@ -314,10 +339,10 @@ impl Store {
     pub(crate) fn drop_child_delivery(&self, parent: Uuid, child: Uuid) -> anyhow::Result<()> {
         self.conn().execute(
             &format!(
-                "UPDATE task_deliveries SET state = 'dropped', reason = 'cancelada por quem a delegou', updated_at = ?3
+                "UPDATE task_deliveries SET state = 'dropped', reason = 'cancelada por quem a delegou', reason_code = ?4, updated_at = ?3
                  WHERE parent = ?1 AND child = ?2 AND state IN {WAITING}"
             ),
-            params![parent.to_string(), child.to_string(), now()],
+            params![parent.to_string(), child.to_string(), now(), DeliveryReason::CancelledByParent.as_str()],
         )?;
         Ok(())
     }
@@ -350,7 +375,7 @@ impl Store {
                 // Se a filha voltou a trabalhar depois da leitura, a entrega está `pending` e fica como está.
                 tx.execute(
                     &format!(
-                        "UPDATE task_deliveries SET state = 'read', reason = NULL, updated_at = ?3
+                        "UPDATE task_deliveries SET state = 'read', reason = NULL, reason_code = NULL, updated_at = ?3
                          WHERE parent = ?1 AND child = ?2 AND state IN ('ready', 'held')
                            AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = ?2 AND t.status NOT IN {UNSETTLED})"
                     ),
@@ -380,12 +405,12 @@ impl Store {
     }
 }
 
-const CANCELLED: &str = "quem delegou foi cancelado";
-
-fn drop_open(conn: &Connection, parent: Uuid, reason: &str) -> anyhow::Result<usize> {
+/// O pai foi cancelado: descarta tudo o que estava aberto.
+fn drop_open(conn: &Connection, parent: Uuid) -> anyhow::Result<usize> {
     Ok(conn.execute(
-        &format!("UPDATE task_deliveries SET state = 'dropped', reason = ?2, updated_at = ?3 WHERE parent = ?1 AND state IN {OPEN}"),
-        params![parent.to_string(), reason, now()],
+        &format!("UPDATE task_deliveries SET state = 'dropped', reason = 'quem delegou foi cancelado', reason_code = ?2, updated_at = ?3
+             WHERE parent = ?1 AND state IN {OPEN}"),
+        params![parent.to_string(), DeliveryReason::ParentCancelled.as_str(), now()],
     )?)
 }
 
@@ -395,10 +420,16 @@ fn release(conn: &Connection, parent: Uuid, failed_only: bool) -> anyhow::Result
         &format!(
             "UPDATE task_deliveries SET updated_at = ?2,
                  state = CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id = child AND t.status IN {UNSETTLED}) THEN 'pending' ELSE 'ready' END,
-                 reason = CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id = child) THEN NULL ELSE 'apagada' END
-             WHERE parent = ?1 AND state = 'held' AND (?3 IS NULL OR reason = ?3)"
+                 reason = CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id = child) THEN NULL ELSE 'apagada' END,
+                 reason_code = CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id = child) THEN NULL ELSE ?4 END
+             WHERE parent = ?1 AND state = 'held' AND (?3 IS NULL OR reason_code = ?3)"
         ),
-        params![parent.to_string(), now(), failed_only.then_some(PARENT_FAILED)],
+        params![
+            parent.to_string(),
+            now(),
+            failed_only.then_some(DeliveryReason::ParentFailed.as_str()),
+            DeliveryReason::ChildDeleted.as_str()
+        ],
     )?)
 }
 
@@ -413,7 +444,7 @@ fn confirm(conn: &Connection, parent: Uuid) -> anyhow::Result<()> {
         [parent.to_string()],
     )?;
     conn.execute(
-        "UPDATE task_deliveries SET state = 'delivered', reason = NULL, updated_at = ?2 WHERE parent = ?1 AND state = 'sending'",
+        "UPDATE task_deliveries SET state = 'delivered', reason = NULL, reason_code = NULL, updated_at = ?2 WHERE parent = ?1 AND state = 'sending'",
         params![parent.to_string(), now()],
     )?;
     Ok(())
@@ -440,7 +471,114 @@ mod tests {
         for _ in 0..2 {
             let list = Store::open(&path).unwrap().deliveries(Uuid::from_u128(2)).unwrap();
             assert_eq!((list.len(), list[0].state, list[0].cancelled_by_user), (1, DeliveryState::Held, false));
+            assert_eq!(list[0].reason_code, Some(DeliveryReason::Other));
         }
+    }
+
+    #[test]
+    fn motivos_antigos_em_texto_ganham_o_codigo_na_abertura() {
+        use DeliveryReason::*;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("av.db");
+        let parent = Uuid::from_u128(2);
+        let cases = [
+            ("quem delegou terminou com falha; o próximo turno dele que acabar bem entrega", Some(ParentFailed)),
+            ("quem delegou foi cancelado", Some(ParentCancelled)),
+            ("a tarefa não registrou sessão; não há como continuar", Some(NoSession)),
+            ("a tarefa já atingiu o teto de custo de US$ 0.50", Some(CostLimit)),
+            ("a worktree desta tarefa já foi encerrada; reenvie como uma tarefa nova", Some(WorktreeClosed)),
+            ("`codex` não foi encontrado no PATH do daemon (ou defina AV_CODEX_BIN)", Some(CliMissing)),
+            ("apagada", Some(ChildDeleted)),
+            ("substituída por uma instrução nova", Some(Superseded)),
+            ("parada junto com as outras", Some(StoppedTogether)),
+            ("cancelada por quem a delegou", Some(CancelledByParent)),
+            ("a execução não pode retomar este item", Some(Other)),
+            ("", None),
+        ];
+        Store::open(&path).unwrap();
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch("ALTER TABLE task_deliveries DROP COLUMN reason_code").unwrap();
+        for (i, (reason, _)) in cases.iter().enumerate() {
+            old.execute(
+                "INSERT INTO task_deliveries (id, parent, child, child_turn, state, reason, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, 'held', NULLIF(?5, ''), '2026-11-24T10:00:00Z', '2026-11-24T10:00:00Z')",
+                params![Uuid::new_v4().to_string(), parent.to_string(), Uuid::from_u128(3).to_string(), i as i64, reason],
+            )
+            .unwrap();
+        }
+        drop(old);
+        for _ in 0..2 {
+            let store = Store::open(&path).unwrap();
+            let codes: Vec<_> = store.deliveries(parent).unwrap().iter().map(|d| d.reason_code).collect();
+            assert_eq!(codes, cases.map(|(_, code)| code));
+        }
+        // Código que esta versão não conhece: a linha continua legível, e o já gravado não é refeito.
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("UPDATE task_deliveries SET reason_code = 'futuro' WHERE child_turn = 0").unwrap();
+        drop(db);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.deliveries(parent).unwrap()[0].reason_code, Some(Other));
+    }
+
+    #[test]
+    fn codigo_na_coluna_e_o_mesmo_do_json() {
+        use DeliveryReason::*;
+        for code in [
+            ParentFailed, ParentCancelled, NoSession, CostLimit, WorktreeClosed, CliMissing, ChildDeleted, Superseded,
+            StoppedTogether, CancelledByParent, Other,
+        ] {
+            assert_eq!(serde_json::to_value(code).unwrap(), code.as_str());
+        }
+    }
+
+    #[test]
+    fn so_o_codigo_decide_o_estado_do_pai_e_o_que_volta_sozinho() {
+        let store = Store::in_memory().unwrap();
+        let mut parent: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/tmp", "status": "waiting",
+            "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        store.save_task(&parent).unwrap();
+        let mut child = Task { id: Uuid::new_v4(), parent_id: Some(parent.id), status: TaskStatus::Running, ..parent.clone() };
+        store.start_turn(&mut child, &TurnStart { invoked_by: Some(parent.id), ..Default::default() }).unwrap();
+        child.status = TaskStatus::Completed;
+        store.save_task_state(&mut child).unwrap();
+        // O texto de um com o código do outro.
+        let text = "quem delegou terminou com falha; o próximo turno dele que acabar bem entrega";
+        store.hold_ready(parent.id, DeliveryReason::CostLimit, text).unwrap();
+        assert_eq!(store.turn_state(&parent, TaskStatus::Completed).unwrap(), TaskStatus::Blocked);
+        store.close_turn(&mut parent, TaskStatus::Completed, None).unwrap();
+        assert_eq!(store.deliveries(parent.id).unwrap()[0].state, DeliveryState::Held);
+        store.release_held(parent.id).unwrap();
+        store.hold_ready(parent.id, DeliveryReason::ParentFailed, "um texto qualquer").unwrap();
+        assert_eq!(store.turn_state(&parent, TaskStatus::Completed).unwrap(), TaskStatus::Waiting);
+        store.close_turn(&mut parent, TaskStatus::Completed, None).unwrap();
+        let row = &store.deliveries(parent.id).unwrap()[0];
+        assert_eq!((row.state, &row.reason, row.reason_code), (DeliveryState::Ready, &None, None));
+    }
+
+    #[test]
+    fn instrucao_nova_e_filha_apagada_gravam_o_codigo() {
+        let store = Store::in_memory().unwrap();
+        let mut child: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/tmp", "status": "running", "turns": 1,
+            "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        let parent = Uuid::new_v4();
+        let start = TurnStart { invoked_by: Some(parent), ..Default::default() };
+        store.start_turn(&mut child, &start).unwrap();
+        child.turns = 2;
+        store.start_turn(&mut child, &start).unwrap();
+        task_deleted(&store.conn(), child.id).unwrap();
+        let codes: Vec<_> = store.deliveries(parent).unwrap().iter().map(|d| (d.state, d.reason_code)).collect();
+        assert_eq!(
+            codes,
+            [(DeliveryState::Dropped, Some(DeliveryReason::Superseded)), (DeliveryState::Ready, Some(DeliveryReason::ChildDeleted))]
+        );
     }
 
     #[test]

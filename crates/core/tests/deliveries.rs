@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use av_core::manager::{Limits, Manager, Reader};
-use av_core::{DeliveryState, EventKind, Store, Task, TaskSpec, TaskStatus};
+use av_core::{DeliveryReason, DeliveryState, EventKind, Store, Task, TaskSpec, TaskStatus};
 use scene::Scene;
 use uuid::Uuid;
 
@@ -181,6 +181,7 @@ async fn entrega_retida_bloqueia_o_pai_e_sai_quando_o_usuario_pede() {
     let held = &s.mgr.deliveries(parent.id).unwrap()[0];
     assert_eq!((held.child, held.state), (a, Held));
     assert!(held.reason.as_deref().is_some_and(|r| !r.is_empty()), "{held:?}");
+    assert_eq!(held.reason_code, Some(DeliveryReason::CliMissing));
     // Ainda sem a CLI: retida de novo, sem perder o registro.
     s.mgr.retry_deliveries(parent.id).unwrap();
     assert_eq!(s.states(parent.id), [(a, Held), (b, Pending)]);
@@ -204,6 +205,7 @@ async fn teto_de_custo_do_pai_retem_a_entrega() {
     s.at(parent.id, 1, TaskStatus::Blocked).await;
     let held = &s.mgr.deliveries(parent.id).unwrap()[0];
     assert!(held.state == Held && held.reason.as_deref().unwrap().contains("teto de custo"), "{held:?}");
+    assert_eq!(held.reason_code, Some(DeliveryReason::CostLimit));
 }
 
 #[tokio::test]
@@ -218,11 +220,18 @@ async fn pai_que_falhou_recebe_no_proximo_turno_bom() {
     s.until(a, |t| t.status == TaskStatus::Completed).await;
     s.quiet().await;
     assert_eq!(s.states(parent.id), [(a, Held)]);
+    assert_eq!(code(&s, parent.id), Some(DeliveryReason::ParentFailed));
     assert_eq!(s.mgr.get_task(parent.id).unwrap().status, TaskStatus::Failed);
     s.go("siga");
     s.mgr.send_message(parent.id, "siga".into()).unwrap();
     s.at(parent.id, 3, TaskStatus::Completed).await;
     assert_eq!(s.delivered(parent.id), [vec![a]]);
+    assert_eq!(code(&s, parent.id), None, "entregue não tem motivo");
+}
+
+/// O motivo da primeira entrega.
+fn code(s: &Scene, parent: uuid::Uuid) -> Option<DeliveryReason> {
+    s.mgr.deliveries(parent).unwrap()[0].reason_code
 }
 
 #[tokio::test]
@@ -238,6 +247,7 @@ async fn cancelar_o_pai_descarta_as_entregas_e_ele_nao_acorda() {
     s.quiet().await;
     s.at(parent.id, 1, TaskStatus::Cancelled).await;
     assert_eq!(s.states(parent.id), [(a, Dropped)]);
+    assert_eq!(code(&s, parent.id), Some(DeliveryReason::ParentCancelled));
 }
 
 #[tokio::test]
@@ -265,6 +275,7 @@ async fn filha_cancelada_pelo_proprio_pai_nao_o_acorda() {
     s.go("pai");
     s.at(parent.id, 1, TaskStatus::Completed).await;
     assert_eq!(s.states(parent.id), [(a, Dropped)]);
+    assert_eq!(code(&s, parent.id), Some(DeliveryReason::CancelledByParent));
 }
 
 #[tokio::test]
