@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIcon, ClipboardListIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { useActionKeysLabel } from "@/components/ActionKeys";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cx } from "@/lib/cx";
+import { useTaskCounts } from "@/lib/daemon";
 import { layoutStorage } from "@/lib/layout";
 import {
   TOOL_WINDOWS,
@@ -29,6 +30,7 @@ export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; a
   services: { icon: ServerIcon, label: "services.title", action: "view.toggleServices" },
   workItems: { icon: ClipboardListIcon, label: "workItems.title", action: "view.toggleWorkItems" },
   activity: { icon: ActivityIcon, label: "activity.title", action: "view.toggleActivity" },
+  review: { icon: FileDiffIcon, label: "reviewQueue.title", action: "view.toggleReview" },
 };
 
 const specOf = (id: string) => TOOL_WINDOWS.find((spec) => spec.id === id)!;
@@ -93,12 +95,19 @@ function Frame({ id, floating = false, maximized = false, children }: {
   );
 }
 
+/** Quantas tarefas esperam uma decisão, no botão da Revisão; 0 nos outros. */
+function usePending(id: string) {
+  const counts = useTaskCounts().data;
+  return id === "review" ? (counts?.review ?? 0) + (counts?.blocked ?? 0) : 0;
+}
+
 function StripeButton({ id, layout }: { id: string; layout: Layout }) {
   const { t } = useTranslation();
   const ui = TOOL_WINDOW_UI[id];
   const keys = useActionKeysLabel(ui?.action ?? "");
+  const pending = usePending(id);
   if (!ui) return null;
-  const label = t(ui.label);
+  const label = pending > 0 ? `${t(ui.label)}: ${t("reviewQueue.pending", { count: pending })}` : t(ui.label);
   const visible = isVisible(layout, id);
   return (
     <Button
@@ -112,9 +121,14 @@ function StripeButton({ id, layout }: { id: string; layout: Layout }) {
         event.dataTransfer.setData(DRAG_TYPE, id);
         event.dataTransfer.effectAllowed = "move";
       }}
-      className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg size-8 border-transparent bg-transparent p-0 shadow-none"
+      className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg relative size-8 border-transparent bg-transparent p-0 shadow-none"
     >
       <ui.icon aria-hidden className="size-4" />
+      {pending > 0 && (
+        <span aria-hidden className="bg-primary text-primary-fg rounded-pill absolute -end-0.5 -top-0.5 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums">
+          {pending > 99 ? "99+" : pending}
+        </span>
+      )}
     </Button>
   );
 }

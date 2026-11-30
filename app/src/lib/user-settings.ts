@@ -55,6 +55,10 @@ export const COMMS_PENDING_DAYS = ["1", "3", "7", "30"] as const;
 export type CommsPendingDays = (typeof COMMS_PENDING_DAYS)[number];
 export const REPO_STATUS_REFRESH_MINUTES = [1, 5, 10, 15, 30] as const;
 export type RepoStatusRefreshMinutes = (typeof REPO_STATUS_REFRESH_MINUTES)[number];
+/** Até quando a janela Revisão mostra as tarefas que falharam. */
+export const REVIEW_FAILURES = ["off", "day", "week"] as const;
+export type ReviewFailures = (typeof REVIEW_FAILURES)[number];
+
 export const SESSION_AGES = ["0", "7", "30", "90"] as const;
 export type SessionAge = (typeof SESSION_AGES)[number];
 export const CODE_FONT_SIZES = ["11", "12", "13", "14", "15", "16"] as const;
@@ -191,6 +195,8 @@ export type UserSettings = {
   boardSubtasks: boolean;
   /** Contagens do topo e da lateral somam as subtarefas; desligado, só as tarefas principais. */
   countSubtasks: boolean;
+  /** Tarefas que falharam na janela Revisão: nenhuma, as de hoje ou as da última semana. */
+  reviewFailures: ReviewFailures;
   /** Sessões locais que pertencem a uma tarefa do av aparecem na lista de sessões da lateral. */
   showTaskSessions: boolean;
   /** Seção Backlog (épicos, features e tarefas planejadas) em cada projeto da lateral. */
@@ -288,6 +294,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   boardTreeCost: true,
   boardSubtasks: false,
   countSubtasks: false,
+  reviewFailures: "day",
   showTaskSessions: false,
   sidebarBacklog: true,
   sidebarBacklogAccepted: false,
@@ -410,6 +417,7 @@ export function loadUserSettings(): UserSettings {
     boardTreeCost: bool(values.boardTreeCost, d.boardTreeCost),
     boardSubtasks: bool(values.boardSubtasks, d.boardSubtasks),
     countSubtasks: bool(values.countSubtasks, d.countSubtasks),
+    reviewFailures: oneOf(REVIEW_FAILURES, values.reviewFailures, d.reviewFailures),
     showTaskSessions: bool(values.showTaskSessions, d.showTaskSessions),
     sidebarBacklog: bool(values.sidebarBacklog, d.sidebarBacklog),
     sidebarBacklogAccepted: bool(values.sidebarBacklogAccepted, d.sidebarBacklogAccepted),

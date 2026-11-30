@@ -32,6 +32,7 @@ cliente.
 | **Orçamento do período (US$)** | número ou vazio | vazio | na [projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso), avisa quando o período pode passar do valor, no custo mostrado |
 | **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda** do assistente do [code-index](../guias/integracoes/code-index.md) (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
+| **Falhas na Revisão** | Nenhuma, As de hoje, Últimos 7 dias | As de hoje | quais tarefas que falharam a janela [Revisão](../guias/app/revisao.md) lista |
 | **Mostrar custo da árvore nos cartões** | Ligado, Desligado | Ligado | custo da árvore de delegação e barra de progresso no cartão de quem delegou ([Quadro](../guias/app/quadro.md#subtarefas)) |
 | **Subtarefas como cartões no quadro** | Ligado, Desligado | Desligado | cada subtarefa ganha cartão próprio; desligado, ficam resumidas no cartão da mãe |
 

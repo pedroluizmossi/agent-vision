@@ -24,6 +24,7 @@ import {
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
+  REVIEW_FAILURES,
   SESSION_ACTIVITY,
   SESSION_AGES,
   SESSION_DETAILS,
@@ -128,6 +129,9 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("showCostToday", { section: "general", block: "window", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
   onOff("showActivityButton", { section: "general", block: "window", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription" }),
   onOff("countSubtasks", { section: "general", block: "window", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
+  choice("reviewFailures", REVIEW_FAILURES, (v, t) => t(`settings.reviewFailures.${v}`), {
+    section: "general", block: "window", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
+  }),
   onOff("helpBot", { section: "general", block: "window", label: "settings.helpBot", description: "settings.helpBotDescription" }),
   choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
     section: "general", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",

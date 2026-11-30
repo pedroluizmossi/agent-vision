@@ -65,6 +65,7 @@ export const keys = {
   tasks: ["tasks"] as const,
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
+  worktreeChecks: ["worktree-checks"] as const,
   templates: ["templates"] as const,
   usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
@@ -506,6 +507,7 @@ function upsertTask(qc: QueryClient, task: Task) {
   // Um turno que terminou provavelmente mexeu nos arquivos.
   if (isIdle(task.status)) {
     void qc.invalidateQueries({ queryKey: ["git"] });
+    void qc.invalidateQueries({ queryKey: keys.worktreeChecks });
     void qc.invalidateQueries({ queryKey: ["usage"] });
     void qc.invalidateQueries({ queryKey: ["costliest-tasks"] });
   } else if (costChanged(before, task)) {
@@ -1066,6 +1068,11 @@ export function useProjectChanges(id: string, enabled: boolean) {
     refetchInterval: enabled ? 4000 : false,
     retry: false,
   });
+}
+
+/** O que o merge de cada worktree encontraria; as pastas mudam por fora, então relê enquanto a janela está aberta. */
+export function useWorktreeChecks() {
+  return useQuery({ queryKey: keys.worktreeChecks, queryFn: api.worktreeChecks, staleTime: 0, refetchInterval: 30_000 });
 }
 
 export function useMergeWorktree() {

@@ -1622,6 +1622,18 @@ pub struct WorktreeReport {
     pub orphans: Vec<String>,
 }
 
+/// A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorktreeCheck {
+    pub task_id: Uuid,
+    /// Raiz do repositório de origem: só worktrees do mesmo disputam arquivos.
+    pub repo: String,
+    pub check: Option<crate::git::MergeCheck>,
+    /// Por que não deu para ler a worktree.
+    pub error: Option<String>,
+}
+
 /// Resultado da limpeza de tarefas antigas (`POST /api/tasks/prune`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

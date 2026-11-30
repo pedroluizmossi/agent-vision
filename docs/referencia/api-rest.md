@@ -222,6 +222,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | POST | `/api/tasks/{id}/worktree/merge` | Mescla na branch atual do projeto e remove a worktree (409 em conflito). |
 | POST | `/api/tasks/{id}/worktree/discard` | Apaga a worktree e a branch da tarefa. |
 | GET | `/api/worktrees` | Worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}`. |
+| GET | `/api/worktrees/checks` | O que o merge de cada worktree aberta (as 50 mais novas) encontraria agora, simulado sem gravar nada: `[{task_id, repo, check, error}]`, com `check` = `{paths, files, additions, deletions, target_branch, conflicts, local_changes}` ou `null` e o motivo em `error`. Só o token mestre. |
 
 ### Arquivos da tarefa
 

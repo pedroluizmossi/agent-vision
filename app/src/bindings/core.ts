@@ -839,6 +839,31 @@ url: string,
 token_env?: string | null, };
 
 /**
+ * O que aconteceria se a worktree de uma tarefa fosse mesclada agora ([`merge_check`]).
+ */
+export type MergeCheck = { 
+/**
+ * Arquivos alterados, relativos à raiz do repositório (até `MAX_FILES`).
+ */
+paths: Array<string>, 
+/**
+ * Quantos são ao todo.
+ */
+files: number, additions: number, deletions: number, 
+/**
+ * Branch que recebe o merge; `None` com HEAD destacado.
+ */
+target_branch: string | null, 
+/**
+ * Arquivos em conflito com a branch de destino.
+ */
+conflicts: Array<string>, 
+/**
+ * Arquivos com mudança local no projeto que o merge sobrescreveria.
+ */
+local_changes: Array<string>, };
+
+/**
  * Estado de uma mensagem, do mais fraco ao mais forte.
  */
 export type MessageStatus = "failed" | "sent" | "delivered" | "read";
@@ -2286,6 +2311,19 @@ id: string, label: string,
  * É o estado atual do item.
  */
 current: boolean, };
+
+/**
+ * A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).
+ */
+export type WorktreeCheck = { task_id: string, 
+/**
+ * Raiz do repositório de origem: só worktrees do mesmo disputam arquivos.
+ */
+repo: string, check: MergeCheck | null, 
+/**
+ * Por que não deu para ler a worktree.
+ */
+error: string | null, };
 
 /**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.

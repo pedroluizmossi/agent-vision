@@ -151,6 +151,7 @@ import type {
   WorkItemRef,
   WorkItemRelative,
   WorkItemState,
+  WorktreeCheck,
   WorktreeReport,
   WorktreeState,
 } from "@/bindings/core";
@@ -296,6 +297,7 @@ export type {
   WorkItemRef,
   WorkItemRelative,
   WorkItemState,
+  WorktreeCheck,
   WorktreeReport,
   WorktreeState,
 };
@@ -1255,6 +1257,8 @@ export const api = {
   labels: () => request<LabelCount[]>("/labels"),
   /** Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon. */
   worktrees: () => request<WorktreeReport>("/worktrees"),
+  /** O que o merge de cada worktree aberta encontraria agora (só o token mestre). */
+  worktreeChecks: () => request<WorktreeCheck[]>("/worktrees/checks"),
   /** Tokens com escopo da API (só o token mestre lista, cria e revoga). */
   tokens: () => request<ApiToken[]>("/tokens"),
   /** Os escopos que o daemon conhece, na ordem dele (`scopes::ALL`). */

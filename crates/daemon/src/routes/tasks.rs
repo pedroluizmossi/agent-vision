@@ -28,6 +28,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/wait", post(wait_tasks))
         .route("/api/tasks/activity", get(task_activity))
         .route("/api/worktrees", get(worktrees))
+        .route("/api/worktrees/checks", get(worktree_checks))
         .route("/api/search", get(search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
@@ -275,6 +276,10 @@ async fn cancel_all(State(s): State<AppState>, Json(body): Json<CancelAllBody>) 
 
 async fn worktrees(State(s): State<AppState>) -> Response {
     respond(s.manager.worktree_report().await)
+}
+
+async fn worktree_checks(State(s): State<AppState>) -> Response {
+    respond(s.manager.worktree_checks().await)
 }
 
 #[derive(Deserialize)]

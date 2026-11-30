@@ -221,6 +221,24 @@ pub struct TaskReview {
     pub target_branch: Option<String>,
 }
 
+/// O que aconteceria se a worktree de uma tarefa fosse mesclada agora ([`merge_check`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct MergeCheck {
+    /// Arquivos alterados, relativos à raiz do repositório (até `MAX_FILES`).
+    pub paths: Vec<String>,
+    /// Quantos são ao todo.
+    pub files: usize,
+    pub additions: usize,
+    pub deletions: usize,
+    /// Branch que recebe o merge; `None` com HEAD destacado.
+    pub target_branch: Option<String>,
+    /// Arquivos em conflito com a branch de destino.
+    pub conflicts: Vec<String>,
+    /// Arquivos com mudança local no projeto que o merge sobrescreveria.
+    pub local_changes: Vec<String>,
+}
+
 const MAX_FILES: usize = 300;
 const MAX_PATCH: usize = 256 * 1024;
 
@@ -604,6 +622,70 @@ pub fn merge(wt: &TaskWorktree, summary: &str) -> Result<Oid, GitError> {
             .set_target(target, &format!("agent-vision: merge de {}", wt.branch))?;
     }
     Ok(theirs_id)
+}
+
+/// Simula o [`merge`] sem gravar nada: o que está solto na worktree vira árvore num banco de objetos em
+/// memória, e o índice, as branches e as pastas ficam como estão.
+pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
+    let review = review(wt)?;
+    let mut check = MergeCheck {
+        files: review.files.len() + review.omitted,
+        additions: review.additions,
+        deletions: review.deletions,
+        target_branch: review.target_branch,
+        // O renomeado disputa os dois nomes.
+        paths: review.files.into_iter().flat_map(|f| f.old_path.into_iter().chain([f.path])).collect(),
+        conflicts: Vec::new(),
+        local_changes: Vec::new(),
+    };
+    if check.files == 0 || check.target_branch.is_none() {
+        return Ok(check);
+    }
+
+    let repo = Repository::open(&wt.path)?;
+    let odb = repo.odb()?;
+    // Prioridade acima da dos objetos em disco: tudo o que se grava a partir daqui fica na memória.
+    let _memory = odb.add_new_mempack_backend(1000)?;
+    let mut index = repo.index()?;
+    index.add_all(["*"], IndexAddOption::DEFAULT, None)?;
+    index.update_all(["*"], None)?;
+    let theirs = repo.find_tree(index.write_tree()?)?;
+
+    let project = Repository::open(&wt.repo)?;
+    let ours_commit = project.head()?.peel_to_commit()?;
+    let ours = repo.find_commit(ours_commit.id())?.tree()?;
+    let task_head = repo.head()?.peel_to_commit()?;
+    let base = repo.find_commit(repo.merge_base(ours_commit.id(), task_head.id())?)?.tree()?;
+    let mut merged = repo.merge_trees(&base, &ours, &theirs, None)?;
+    if merged.has_conflicts() {
+        check.conflicts = merged
+            .conflicts()?
+            .filter_map(|c| c.ok())
+            .filter_map(|c| c.our.or(c.their).or(c.ancestor))
+            .map(|entry| String::from_utf8_lossy(&entry.path).into_owned())
+            .collect();
+        check.conflicts.sort();
+        check.conflicts.dedup();
+        return Ok(check);
+    }
+
+    let target = repo.find_tree(merged.write_tree_to(&repo)?)?;
+    let diff = repo.diff_tree_to_tree(Some(&ours), Some(&target), None)?;
+    let touched: std::collections::HashSet<_> = diff
+        .deltas()
+        .flat_map(|d| [d.old_file().path().map(Path::to_path_buf), d.new_file().path().map(Path::to_path_buf)])
+        .flatten()
+        .collect();
+    let mut options = StatusOptions::new();
+    options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false).no_refresh(true);
+    for status in project.statuses(Some(&mut options))?.iter() {
+        if let Ok(path) = status.path()
+            && touched.contains(Path::new(path))
+        {
+            check.local_changes.push(path.to_owned());
+        }
+    }
+    Ok(check)
 }
 
 /// Apaga a worktree e a branch da tarefa. O que não foi mesclado se perde.
@@ -1027,6 +1109,44 @@ mod tests {
         assert!(matches!(&err, GitError::Conflict(m) if m.contains("a.txt")), "{err}");
         assert_eq!(repo.head().unwrap().target().unwrap(), before);
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "do projeto\n");
+        remove_worktree(&wt).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merge_check_preve_o_merge_sem_gravar_nada() {
+        let (dir, repo) = repo_with_commit("wt-check");
+        let wt = worktree(&dir, "av-5");
+        let root = Path::new(&wt.path);
+        assert_eq!(merge_check(&wt).unwrap().files, 0);
+
+        fs::write(root.join("a.txt"), "da tarefa\n").unwrap();
+        fs::write(root.join("novo.txt"), "novo\n").unwrap();
+        let count = |repo: &Repository| {
+            let mut n = 0;
+            repo.odb().unwrap().foreach(|_| { n += 1; true }).unwrap();
+            n
+        };
+        let index_path = Repository::open(root).unwrap().path().join("index");
+        let before = (count(&Repository::open(&dir).unwrap()), fs::read(&index_path).unwrap(), repo.head().unwrap().target());
+        let clean = merge_check(&wt).unwrap();
+        assert_eq!((clean.files, clean.additions, clean.deletions), (2, 2, 2));
+        assert_eq!(clean.target_branch.as_deref(), Some("main"));
+        assert!(clean.conflicts.is_empty() && clean.local_changes.is_empty());
+        let after = (count(&Repository::open(&dir).unwrap()), fs::read(&index_path).unwrap(), repo.head().unwrap().target());
+        assert_eq!(before, after, "a simulação não grava objeto, índice nem branch");
+
+        // Mudança local em arquivo que o merge tocaria; em outro arquivo, não atrapalha.
+        fs::write(dir.join("a.txt"), "local\n").unwrap();
+        fs::write(dir.join("outro.txt"), "meu\n").unwrap();
+        assert_eq!(merge_check(&wt).unwrap().local_changes, ["a.txt"]);
+        assert!(matches!(merge(&wt, "muda a"), Err(GitError::Conflict(_))));
+
+        // Commit divergente no mesmo trecho.
+        commit(&repo, "a.txt", "do projeto\n", "segundo");
+        let check = merge_check(&wt).unwrap();
+        assert_eq!(check.conflicts, ["a.txt"]);
+        assert!(matches!(merge(&wt, "muda a"), Err(GitError::Conflict(_))));
         remove_worktree(&wt).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
