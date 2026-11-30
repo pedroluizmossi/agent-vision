@@ -171,6 +171,14 @@ impl Manager {
         Ok(Some(TerminalTurn { args, env, cancel }))
     }
 
+    /// A sessão é do Code Mode do Claude Code, que só a retoma com ele ligado. Lê o arquivo: fora do runtime.
+    pub fn session_code_mode(&self, agent: crate::AgentKind, session: &str, claude_home: Option<&Path>) -> bool {
+        agent == crate::AgentKind::ClaudeCode
+            && self.homes()
+                .and_then(|homes| crate::sessions::session_file(&homes, agent, session, claude_home))
+                .is_some_and(|file| crate::sessions::claude_code_mode(&file))
+    }
+
     fn terminal_file(&self, task: &Task, session: &str) -> Option<PathBuf> {
         let account = task.spec.account.as_deref().and_then(|a| self.claude_home_for(a));
         crate::sessions::session_file(&self.homes()?, task.spec.agent, session, account.as_deref())

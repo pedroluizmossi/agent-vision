@@ -48,6 +48,15 @@ pub const MCP_TOKEN_ENV: &str = "AV_MCP_TOKEN";
 /// do usuário sabe que está numa tarefa e não oferece as ferramentas do terminal (ADR 0020).
 pub const TASK_ENV: &str = "AV_TASK";
 
+/// Liga ou desliga o Code Mode (experimental) do Claude Code.
+pub const CODE_MODE_ENV: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
+
+/// Valor de `--settings` que fixa o Code Mode. Com `-p`, o Claude Code só o liga por aqui (a variável do
+/// processo não basta), e o que vem aqui vale sobre o `settings.json` do usuário.
+pub fn code_mode_settings(on: bool) -> String {
+    json!({ "env": { CODE_MODE_ENV: if on { "1" } else { "0" } } }).to_string()
+}
+
 /// Variáveis que levam o token da tarefa à CLI.
 fn token_env(turn: &Turn) -> Vec<(String, String)> {
     turn.orchestration.iter().map(|o| (MCP_TOKEN_ENV.to_owned(), o.token.clone())).collect()
@@ -68,6 +77,8 @@ pub struct Turn {
     pub attachments: Vec<Attachment>,
     /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
     pub deliveries: Vec<crate::model::DeliveryItem>,
+    /// A sessão retomada é do Code Mode do Claude Code, que recusa continuá-la com ele desligado.
+    pub code_mode: bool,
 }
 
 impl Turn {
@@ -79,6 +90,7 @@ impl Turn {
             budget_usd: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
+            code_mode: false,
         }
     }
 
@@ -262,6 +274,8 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     if let Some(session) = &turn.resume {
         args.extend(["--resume".into(), session.clone()]);
     }
+    // Fixo nos dois sentidos: o modo não muda com a configuração do usuário, só com a sessão retomada.
+    args.extend(["--settings".into(), code_mode_settings(turn.code_mode)]);
     for dir in turn.attachment_dirs() {
         args.extend(["--add-dir".into(), dir]);
     }
@@ -271,6 +285,11 @@ fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocati
     match spec.autonomy {
         Autonomy::ReadOnly if read_only_mcp => args.extend(
             ["--permission-mode", "dontAsk", "--tools", READ_TOOLS].map(String::from),
+        ),
+        // No Code Mode, o script alcança as ferramentas por dentro: `--tools` tira as de escrita e o shell
+        // (conferido com a CLI real), sem depender do que o modo `plan` barra ali.
+        Autonomy::ReadOnly if turn.code_mode => args.extend(
+            ["--permission-mode", "dontAsk", "--tools", READ_TOOLS, "--allowedTools", READ_TOOLS, "--strict-mcp-config"].map(String::from),
         ),
         Autonomy::ReadOnly => args.extend(["--permission-mode".into(), "plan".into()]),
         Autonomy::Edit => args.extend(["--permission-mode".into(), "acceptEdits".into()]),
@@ -991,6 +1010,22 @@ mod tests {
     }
 
     #[test]
+    fn code_mode_do_claude_segue_a_sessao_e_mantem_o_so_leitura() {
+        let s = spec(AgentKind::ClaudeCode);
+        let settings = |turn: &Turn| build_invocation(&s, "claude".into(), turn).args.windows(2)
+            .find(|w| w[0] == "--settings").map(|w| w[1].clone());
+        let off = Turn::first(&s);
+        assert_eq!(settings(&off).as_deref(), Some(r#"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"0"}}"#));
+        let on = Turn { code_mode: true, resume: Some("s1".into()), ..Turn::first(&s) };
+        assert_eq!(settings(&on).as_deref(), Some(r#"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#));
+
+        let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..s.clone() };
+        let args = build_invocation(&read_only, "claude".into(), &on).args;
+        assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
+    }
+
+    #[test]
     fn codex_invocation_reads_prompt_from_stdin() {
         let s = spec(AgentKind::Codex);
         let inv = build_invocation(&s, "codex".into(), &Turn::first(&s));
@@ -1008,6 +1043,7 @@ mod tests {
             budget_usd: None,
             attachments: vec![],
             deliveries: Vec::new(),
+            code_mode: false,
         };
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
         assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
@@ -1253,6 +1289,7 @@ mod token_tests {
                 Attachment { name: "b.jpg".into(), path: "/dados/attachments/t/b.jpg".into(), mime: "image/jpeg".into() },
             ],
             deliveries: Vec::new(),
+            code_mode: false,
         };
         // Claude Code: a pasta liberada uma vez só e os caminhos no fim do prompt.
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);

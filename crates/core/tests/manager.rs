@@ -560,7 +560,7 @@ async fn send_message_resumes_the_session() {
     let bin = fake_claude(
         r#"read prompt
 echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
-echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $*\"}]}}"
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"')\"}]}}"
 echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\",\"total_cost_usd\":0.25}""#,
     );
     let mgr = manager(bin);
@@ -1717,10 +1717,35 @@ async fn subtarefa_esperando_nao_ocupa_vaga_da_arvore() {
 }
 
 #[tokio::test]
+async fn continuar_sessao_do_code_mode_retoma_com_o_modo_ligado() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("projects/-projeto");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("sess-code.jsonl"), "{\"type\":\"repl-mode\",\"replMode\":true,\"sessionId\":\"sess-code\"}\n").unwrap();
+    std::fs::write(dir.join("sess-comum.jsonl"), "{\"type\":\"user\",\"sessionId\":\"sess-comum\"}\n").unwrap();
+    let bin = fake_claude(
+        r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"')\"}""#,
+    );
+    let mgr = manager(bin);
+    mgr.set_session_homes(av_core::sessions::Homes {
+        claude: vec![home.path().to_owned()],
+        codex: home.path().join("codex"),
+        omp: home.path().join("omp"),
+    });
+    for (session, mode) in [("sess-code", "1"), ("sess-comum", "0")] {
+        let task = mgr.continue_session(spec(), session.into()).unwrap();
+        let done = wait_terminal(&mgr, task.id).await;
+        let args = done.summary.unwrap();
+        assert!(args.contains(&format!("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE:{mode}")), "{args}");
+    }
+}
+
+#[tokio::test]
 async fn continuar_sessao_local_retoma_no_primeiro_turno() {
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $*\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"')\"}""#,
     );
     let mgr = manager(bin);
     let task = mgr
@@ -2253,7 +2278,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"deu certo
 async fn instrucoes_do_projeto_vao_para_as_tarefas_novas() {
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $*\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"')\"}""#,
     );
     let mgr = manager(bin);
     let dir = std::env::temp_dir().join(format!("av-instr-{}", Uuid::new_v4()));
@@ -4125,7 +4150,7 @@ fn eco_lento(pausa: &str) -> PathBuf {
         r#"read prompt
 echo '{{"type":"system","subtype":"init","session_id":"sess-1"}}'
 sleep {pausa}
-echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"args: $*\"}}]}}}}"
+echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"')\"}}]}}}}"
 echo "{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\"}}""#
     ))
 }

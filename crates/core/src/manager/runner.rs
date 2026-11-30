@@ -486,6 +486,10 @@ impl Runner {
         // Os adapters leem o diretório de `spec.cwd`; numa worktree ele é outro.
         let mut spec = self.task.spec.clone();
         spec.cwd = self.task.run_dir().to_owned();
+        if let Some(session) = self.turn.resume.clone() {
+            let home = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a));
+            self.turn.code_mode = off_runtime(|| self.mgr.session_code_mode(spec.agent, &session, home.as_deref()));
+        }
         let inv = adapters::build_invocation(&spec, program, &self.turn);
         let mut cmd = Command::new(&inv.program);
         cmd.args(&inv.args)

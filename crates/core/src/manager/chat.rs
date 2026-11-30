@@ -370,6 +370,8 @@ impl Manager {
                 TurnOrigin::Deliveries(items) => items.clone(),
                 _ => Vec::new(),
             },
+            // Quem abre a CLI confere na sessão (`Runner::execute`).
+            code_mode: false,
         };
         let start = match origin {
             TurnOrigin::User => TurnStart::default(),
