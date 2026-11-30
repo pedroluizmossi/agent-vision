@@ -296,6 +296,7 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
   visível ao usuário: atualize a página do assunto no mesmo commit (cada fato mora numa página só; as
   outras linkam). Rota nova entra em `docs/referencia/api-rest.md`, com o caminho exatamente como no
   `.route(...)` (o teste `--test docs` do daemon confere). `docs/referencia/cli.md`, `mcp.md` e
-  `atalhos.md` são geradas pelos testes (`cargo test -p av referencia_da_cli`, `cargo test -p av-core
-  referencia_mcp`, `pnpm vitest run src/docs-atalhos.test.ts`): não edite à mão, rode e commite. O
+  `atalhos.md` são conferidas pelos testes. Para regerar, prefixe com `UPDATE_REFERENCE_DOCS=1` o
+  comando da página: `cargo test -p av referencia_da_cli_em_dia`, `cargo test -p av-core
+  referencia_mcp_em_dia` ou `pnpm vitest run src/docs-atalhos.test.ts` (em `app/`). Commite o resultado. O
   `README.md` fica curto (o que é, começo rápido e links).

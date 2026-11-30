@@ -66,6 +66,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
 | `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |
 | `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. |
+| `service_suggestions_changed` | `{project_id}` | Uma preparação terminou e pode ter alterado arquivos do projeto, inclusive se falhou ou foi interrompida. O cliente atualiza as sugestões desse projeto. Só para o token mestre. |
 | `journal_changed` | `{target, level}` | O [diário](../guias/app/diario.md) de uma origem (`task:<id>`, `session:<agent>:<id>`, `project:<id>`) ganhou ou perdeu uma entrada do nível `level`. O cliente relê o diário dela. |
 | `job_changed` | um [job](api-rest.md#jobs) | Um job começou, andou (no máximo a cada 400 ms), recebeu pedido de cancelamento ou terminou. Vai só a quem alcança o job: os de hoje são só do token mestre. |
 | `plugins_changed` | (nenhum) | Um plugin subiu, caiu, parou ou foi bloqueado (estado de execução). O cliente relê `GET /api/plugins`. Ver [Plugins](../guias/plugins.md#estados-de-execução). |

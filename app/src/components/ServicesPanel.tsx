@@ -337,7 +337,7 @@ export function ServicesPanel() {
               disabled={remove.isPending}
               onClick={() =>
                 deleting &&
-                remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })
+                remove.mutate(deleting, { onSuccess: () => setDeleting(null) })
               }
             >
               <TrashIcon aria-hidden /> {t("services.delete")}

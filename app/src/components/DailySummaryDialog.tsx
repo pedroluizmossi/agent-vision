@@ -20,21 +20,26 @@ import { useCostDisplay } from "@/lib/cost";
 /** Resumo do que os agents fizeram no período, em Markdown, para colar num status ou daily. */
 export function DailySummaryDialog() {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   const [period, setPeriod] = useState<SummaryPeriod>("today");
   const [kind, setKind] = useState<"summary" | "notes">("summary");
-  const tasks = useTasks().data ?? [];
+  const tasks = useTasks(open).data ?? [];
   const projects = useProjects().data ?? [];
   const costMode = useCostDisplay();
-  const text = kind === "summary"
-    ? dailySummary(tasks, projects, period, new Date(), t, costMode)
-    : releaseNotes(tasks, projects, period, new Date(), t);
+  let text = "";
+  if (open) {
+    const now = new Date();
+    text = kind === "summary"
+      ? dailySummary(tasks, projects, period, now, t, costMode)
+      : releaseNotes(tasks, projects, period, now, t);
+  }
   const copy = () =>
     navigator.clipboard.writeText(text).then(
       () => toast.success(t("summary.copied")),
       (e: Error) => toast.error(t("summary.copyError"), { description: e.message }),
     );
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger>
         <NotebookTextIcon aria-hidden /> {t("summary.open")}
       </DialogTrigger>

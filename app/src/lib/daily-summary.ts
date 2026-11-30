@@ -16,6 +16,18 @@ export function periodRange(period: SummaryPeriod, now: Date): [Date, Date] {
   return [new Date(start.getTime() - 6 * 86_400_000), now];
 }
 
+function groupByProject(tasks: Task[], projects: Project[], t: TFunction): [string, Task[]][] {
+  const groups = new Map<string, Task[]>();
+  const outside = t("summary.outside");
+  for (const task of tasks) {
+    const name = projectOf(task.cwd, projects)?.name ?? outside;
+    const list = groups.get(name);
+    if (list) list.push(task);
+    else groups.set(name, [task]);
+  }
+  return [...groups].sort(([a], [b]) => a.localeCompare(b));
+}
+
 /** Tarefas do usuário criadas no período, agrupadas por projeto, num Markdown para colar em status/daily. */
 export function dailySummary(
   tasks: Task[], projects: Project[], period: SummaryPeriod, now: Date, t: TFunction, mode: CostDisplay = "equivalent",
@@ -31,12 +43,7 @@ export function dailySummary(
   const done = inRange.filter((task) => succeeded(task.status)).length;
   const failed = inRange.filter((task) => task.status === "failed").length;
   lines.push(t("summary.totals", { count: inRange.length, done, failed, cost: money(total) }), "");
-  const groups = new Map<string, Task[]>();
-  for (const task of inRange) {
-    const name = projectOf(task.cwd, projects)?.name ?? t("summary.outside");
-    groups.set(name, [...(groups.get(name) ?? []), task]);
-  }
-  for (const [name, list] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [name, list] of groupByProject(inRange, projects, t)) {
     lines.push(`### ${name}`, "");
     for (const task of list) {
       const mark = succeeded(task.status) ? "x" : " ";
@@ -59,12 +66,7 @@ export function releaseNotes(tasks: Task[], projects: Project[], period: Summary
   });
   const lines = [`## ${t(`notes.heading.${period}`)}`, ""];
   if (merged.length === 0) return [...lines, t("notes.none")].join("\n");
-  const groups = new Map<string, Task[]>();
-  for (const task of merged) {
-    const name = projectOf(task.cwd, projects)?.name ?? t("summary.outside");
-    groups.set(name, [...(groups.get(name) ?? []), task]);
-  }
-  for (const [name, list] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [name, list] of groupByProject(merged, projects, t)) {
     lines.push(`### ${name}`, "");
     for (const task of list) {
       const commit = task.worktree?.commit ? ` (\`${task.worktree.commit.slice(0, 7)}\`)` : "";

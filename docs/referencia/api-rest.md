@@ -616,7 +616,7 @@ result?, cancellable, cancel_requested}`:
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `journal_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `journal_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
 | GET | `/api/live/narration` | WebSocket do narrador do mural. Só o token mestre. Ver [Narração ao vivo](websocket.md#narração-ao-vivo). |
 | GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt, context_minutes?, context_tokens?, credential?, effort?}` (`effort` vai em `reasoning_effort`; sem ele, o llama-swap responde sem raciocinar); `base_url` é `http://` em loopback ou `https://`, e `credential` é `{from: "stored"}` (a chave salva), `{from: "env", var}` ou `{from: "command", command}`, nunca o valor. A resposta traz `key: {host} | null`, a chave salva sem o valor. Só o token mestre. |
 | PUT, DELETE | `/api/live/narration/key` | Salva `{key, base_url}` (a chave da API do narrador, presa ao host de `base_url`) ou apaga a chave salva. Responde só `{host}`. Só o token mestre. |

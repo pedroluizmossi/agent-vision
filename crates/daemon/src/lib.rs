@@ -2142,6 +2142,19 @@ JSON
     #[cfg(unix)]
     #[tokio::test]
     async fn preparacao_roda_antes_no_mesmo_pty_e_falha_impede_o_principal() {
+        async fn aviso_de_sugestoes(rx: &mut tokio::sync::broadcast::Receiver<av_core::BusMessage>, id: &str) {
+            let project_id = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    if let av_core::BusMessage::ServiceSuggestionsChanged { project_id } = rx.recv().await.unwrap() {
+                        return project_id;
+                    }
+                }
+            })
+            .await
+            .expect("a preparação deve avisar quando termina");
+            assert_eq!(project_id.to_string(), id);
+        }
+
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("projeto com espaço");
         std::fs::create_dir_all(project.join("gera dor")).unwrap();
@@ -2178,9 +2191,14 @@ JSON
             "prepare": { "command": "sleep 1; echo \"preparo:$FOO\"; pwd; echo gerado > marca.txt", "cwd": "gera dor" }
         }))
         .await;
+        let mut rx = manager.subscribe();
         let (status, started) = action(&id, "start").await;
         assert_eq!((status, &started["status"]), (StatusCode::OK, &json!("preparing")), "{started}");
         assert!(started["pid"].is_number());
+        while let Ok(msg) = rx.try_recv() {
+            assert!(!matches!(msg, av_core::BusMessage::ServiceSuggestionsChanged { .. }));
+        }
+        aviso_de_sugestoes(&mut rx, &project_id).await;
         let done = wait_service(&app, &id, "exited").await;
         assert_eq!(done["exit_code"], 4);
         let out = scrollback(&id);
@@ -2196,6 +2214,7 @@ JSON
         }))
         .await;
         action(&falha, "start").await;
+        aviso_de_sugestoes(&mut rx, &project_id).await;
         let done = wait_service(&app, &falha, "exited").await;
         assert_eq!(done["exit_code"], 7);
         assert!(!project.join("rodou.txt").exists());
@@ -2208,6 +2227,7 @@ JSON
         .await;
         let (status, body) = action(&so, "prepare").await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        aviso_de_sugestoes(&mut rx, &project_id).await;
         assert_eq!(wait_service(&app, &so, "exited").await["exit_code"], 0);
         assert!(!project.join("principal.txt").exists());
         // Sem `every_start`, a preparação que já deu certo não roda de novo no start.
@@ -2233,6 +2253,7 @@ JSON
         assert_eq!((status, &stopped["status"], &stopped["pid"]), (StatusCode::OK, &json!("stopped"), &json!(null)));
         assert!(!alive(child));
         assert!(!project.join("lento.txt").exists());
+        aviso_de_sugestoes(&mut rx, &project_id).await;
 
         // Preparação que dá certo leva o serviço adiante: `starting` e depois `running`.
         let sobe = create(json!({ "name": "Sobe", "command": "sleep 300", "prepare": { "command": "true" } })).await;

@@ -47,13 +47,13 @@ fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
     (watch.kind == "watch").then(|| watch.tasks.into_iter().collect())
 }
 
-/// Se a mensagem vai para este cliente. Um job só vai a quem tem o escopo dele
-/// ([`super::jobs::visible`]). Dos eventos, só os `task_event` são filtrados, e só depois do primeiro
-/// `watch`: o resto do barramento é pequeno e todo cliente precisa dele. As respostas parciais
-/// (`task_partial`) vão só a quem pediu a tarefa no `watch`: são muitas e só servem a quem mostra a conversa.
+/// Um job só vai a quem tem o escopo dele ([`super::jobs::visible`]); o aviso de sugestões de serviço
+/// segue a rota de sugestões, só do token mestre. Após o primeiro `watch`, os `task_event` ficam
+/// restritos às tarefas pedidas. As respostas parciais sempre exigem que a tarefa esteja no `watch`.
 fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -> bool {
     match (watching, msg) {
         (_, BusMessage::JobChanged(job)) => super::jobs::visible(caller, job),
+        (_, BusMessage::ServiceSuggestionsChanged { .. }) => caller.is_master(),
         (Some(tasks), BusMessage::TaskEvent(event)) => tasks.contains(&event.task_id),
         (Some(tasks), BusMessage::TaskPartial(partial)) => tasks.contains(&partial.task_id),
         (None, BusMessage::TaskPartial(_)) => false,
@@ -145,6 +145,14 @@ mod tests {
         assert!(parse_watch(r#"{"kind":"outra","tasks":[]}"#).is_none());
         assert!(parse_watch(r#"{"kind":"watch","tasks":["nao-e-id"]}"#).is_none());
         assert!(parse_watch("ping").is_none());
+    }
+
+    #[test]
+    fn aviso_de_sugestoes_de_servico_so_vai_ao_token_mestre() {
+        let event = BusMessage::ServiceSuggestionsChanged { project_id: Uuid::new_v4() };
+        let reader = Caller::External { id: Uuid::new_v4(), name: "leitor".into(), scopes: vec!["events:read".into()] };
+        assert!(wanted(&Caller::Master, None, &event));
+        assert!(!wanted(&reader, None, &event));
     }
 
     #[test]

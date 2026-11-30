@@ -46,10 +46,12 @@
 //! - **Cada start é um fluxo novo:** o scrollback começa vazio. Um WebSocket da execução anterior recebe
 //!   `exit` quando ela termina; o cliente reconecta para seguir a nova.
 //! - Toda mudança de estado chama `Manager::notify_services_changed` (`ServicesChanged` no barramento).
+//! - Ao fim de uma preparação, o projeto também recebe um aviso para reler as sugestões de serviço.
 //! - `stop_all` roda quando o daemon recebe o sinal de desligar (`crate::serve`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -372,8 +374,12 @@ impl Services {
         }
 
         let phase = Arc::new(Mutex::new(if prepare.is_some() { Phase::Preparing } else { Phase::Starting }));
+        // A marca pode ter anunciado o fim antes da saída. Falha ou interrupção também pode deixar arquivos.
+        let preparing = Arc::new(AtomicBool::new(prepare.is_some()));
+        let project_id = config.project_id;
         let on_exit = {
             let phase = phase.clone();
+            let preparing = preparing.clone();
             let manager = self.inner.manager.clone();
             let prepared = self.inner.prepared.clone();
             let done = prepare.clone().filter(|_| mode == Mode::PrepareOnly).map(|p| (config.id, p));
@@ -386,6 +392,9 @@ impl Services {
                 };
                 if let Some((id, prepare)) = done.filter(|_| code == 0 && !stopped) {
                     prepared.lock().unwrap().insert(id, prepare);
+                }
+                if preparing.swap(false, Ordering::Relaxed) {
+                    manager.notify_service_suggestions_changed(project_id);
                 }
                 manager.notify_services_changed();
             }
@@ -416,6 +425,9 @@ impl Services {
                     };
                     prepared.lock().unwrap().insert(id, prepare.clone());
                     marker = None;
+                    if preparing.swap(false, Ordering::Relaxed) {
+                        manager.notify_service_suggestions_changed(project_id);
+                    }
                     if moved {
                         manager.notify_services_changed();
                     }

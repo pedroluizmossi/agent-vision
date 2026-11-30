@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import "@/lib/app-actions";
 import { actionCatalog, type ActionCategory, type ActionDef, type TargetKind } from "@/lib/actions";
@@ -7,8 +7,7 @@ import { formatBinding, GLOBAL_SCOPE } from "@/lib/keymap";
 
 /**
  * Gera `docs/referencia/atalhos.md` a partir do catálogo de ações (`defineActions`), com os rótulos
- * em português. Mesma convenção dos tipos gerados do Rust: o teste regrava o arquivo e o CI falha
- * se o arquivo commitado ficar diferente.
+ * em português. O teste só confere o arquivo, salvo com `UPDATE_REFERENCE_DOCS=1`.
  */
 
 // O vitest roda com a raiz em `app/`.
@@ -52,7 +51,7 @@ function render(): string {
     "",
     "> **Página gerada** a partir do catálogo de ações do app (`app/src/lib/app-actions.ts`, `defineActions`) pelo " +
       "teste `app/src/docs-atalhos.test.ts`, com os rótulos em português de `app/src/locales/`. Para mudar, mude o " +
-      "catálogo ou os textos e regenere com `pnpm vitest run src/docs-atalhos.test.ts` (na pasta `app/`); o CI falha " +
+      "catálogo ou os textos e regenere com `UPDATE_REFERENCE_DOCS=1 pnpm vitest run src/docs-atalhos.test.ts` (na pasta `app/`); o CI falha " +
       "se o arquivo commitado ficar diferente.",
     "",
     "Todas as ações do app, com as teclas padrão e onde cada uma vale. O usuário muda as teclas em " +
@@ -93,14 +92,12 @@ test("referência de atalhos em dia (docs/referencia/atalhos.md)", () => {
     expect(i18n.getFixedT("pt-BR")(key), def.id).not.toBe(key);
     expect(page).toContain(`\`${def.id}\``);
   }
-  let current: string | null = null;
-  try {
-    current = readFileSync(PATH, "utf8");
-  } catch {
-    current = null;
-  }
-  if (current !== page) {
+  const current = existsSync(PATH) ? readFileSync(PATH, "utf8") : null;
+  if (current === page) return;
+  if (process.env.UPDATE_REFERENCE_DOCS === "1") {
     mkdirSync("../docs/referencia", { recursive: true });
     writeFileSync(PATH, page);
+    return;
   }
+  expect(current, "Rode `UPDATE_REFERENCE_DOCS=1 pnpm vitest run src/docs-atalhos.test.ts` na pasta app/.").toBe(page);
 });

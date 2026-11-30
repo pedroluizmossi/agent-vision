@@ -16,7 +16,14 @@ import { bytes, percent } from "@/lib/format";
  */
 export const SERVICES_KEY = ["services"] as const;
 
-const SUGGESTIONS_KEY = ["service-suggestions"] as const;
+const suggestionsKey = (projectId: string | null) => ["service-suggestions", projectId] as const;
+
+export async function invalidateServiceSuggestions(qc: QueryClient, projectId: string) {
+  const query = { queryKey: suggestionsKey(projectId), exact: true };
+  // Uma primeira leitura ainda em voo também pode ter visto o estado anterior.
+  await qc.cancelQueries(query);
+  return qc.invalidateQueries(query);
+}
 
 export const servicesQuery = queryOptions({
   queryKey: SERVICES_KEY,
@@ -116,7 +123,7 @@ export const portUrl = (port: number) => `http://localhost:${port}`;
 export function useServiceSuggestions(projectId: string | null) {
   return useQuery({
     // Fora de SERVICES_KEY: os avisos de estado do WebSocket não releem os arquivos do projeto.
-    queryKey: [...SUGGESTIONS_KEY, projectId],
+    queryKey: suggestionsKey(projectId),
     queryFn: () => api.serviceSuggestions(projectId!),
     enabled: !!projectId,
     staleTime: 30_000,
@@ -139,36 +146,43 @@ function put(qc: QueryClient, service: Service) {
       : list && [...list, service]);
 }
 
-function useServiceMutation<V>(fn: (vars: V) => Promise<Service | void>, mutationKey?: readonly unknown[]) {
+function useServiceMutation<V>(fn: (vars: V) => Promise<Service>, options?: {
+  mutationKey?: readonly unknown[];
+  changesRegistration?: boolean;
+}) {
   const qc = useQueryClient();
   return useMutation({
-    mutationKey,
+    mutationKey: options?.mutationKey,
     mutationFn: fn,
     onSuccess: (service) => {
-      if (service) put(qc, service);
+      put(qc, service);
+      if (options?.changesRegistration) void invalidateServiceSuggestions(qc, service.project_id);
     },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: SUGGESTIONS_KEY });
-      return qc.invalidateQueries({ queryKey: SERVICES_KEY });
-    },
+    onSettled: () => qc.invalidateQueries({ queryKey: SERVICES_KEY }),
   });
 }
 
 export const useCreateService = () =>
-  useServiceMutation(({ projectId, input }: { projectId: string; input: ServiceInput }) => api.createService(projectId, input));
+  useServiceMutation(
+    ({ projectId, input }: { projectId: string; input: ServiceInput }) => api.createService(projectId, input),
+    { changesRegistration: true },
+  );
 
 export const useUpdateService = () =>
-  useServiceMutation(({ id, input }: { id: string; input: ServiceInput }) => api.updateService(id, input));
+  useServiceMutation(
+    ({ id, input }: { id: string; input: ServiceInput }) => api.updateService(id, input),
+    { changesRegistration: true },
+  );
 
 export function useDeleteService() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteService(id),
-    onSuccess: (_, id) => qc.setQueryData<Service[]>(SERVICES_KEY, (list) => list?.filter((s) => s.id !== id)),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: SUGGESTIONS_KEY });
-      return qc.invalidateQueries({ queryKey: SERVICES_KEY });
+    mutationFn: ({ id }: Pick<Service, "id" | "project_id">) => api.deleteService(id),
+    onSuccess: (_, { id, project_id }) => {
+      qc.setQueryData<Service[]>(SERVICES_KEY, (list) => list?.filter((s) => s.id !== id));
+      void invalidateServiceSuggestions(qc, project_id);
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: SERVICES_KEY }),
   });
 }
 
@@ -184,7 +198,7 @@ const RUN: Record<ServiceAction, (id: string) => Promise<Service>> = {
 const ACTION_KEY = ["service-action"] as const;
 
 export const useServiceAction = () =>
-  useServiceMutation(({ id, action }: { id: string; action: ServiceAction }) => RUN[action](id), ACTION_KEY);
+  useServiceMutation(({ id, action }: { id: string; action: ServiceAction }) => RUN[action](id), { mutationKey: ACTION_KEY });
 
 /** Pedidos em andamento por serviço (de qualquer componente): o stop pode levar segundos. */
 export function usePendingServiceActions(): Record<string, ServiceAction> {

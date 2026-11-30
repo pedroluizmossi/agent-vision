@@ -1114,6 +1114,8 @@ pub enum BusMessage {
     /// Os serviços mudaram: configuração (criar, editar, apagar, projeto removido) ou estado de
     /// execução (o daemon avisa por [`crate::Manager::notify_services_changed`]). O cliente relê a lista.
     ServicesChanged,
+    /// A preparação de um serviço terminou e pode ter alterado arquivos usados nas sugestões.
+    ServiceSuggestionsChanged { project_id: Uuid },
     /// Os plugins mudaram: estado de execução (subiu, caiu, parou) ou ligar e desligar. O cliente relê
     /// a lista (`GET /api/plugins`). O daemon avisa por [`crate::Manager::notify_plugins_changed`].
     PluginsChanged,

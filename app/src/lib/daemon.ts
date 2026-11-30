@@ -39,7 +39,7 @@ import { invalidateSessions } from "@/lib/session-sync";
 import { JOURNAL_KEY } from "@/lib/journal";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PLUGINS_KEY } from "@/lib/plugins";
-import { SERVICES_KEY } from "@/lib/services";
+import { SERVICES_KEY, invalidateServiceSuggestions } from "@/lib/services";
 import { useUserSettings } from "@/lib/settings-context";
 import { columnOf, columnQuery, matchesBoard, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
 import { upsertLimits } from "@/lib/limits";
@@ -748,6 +748,7 @@ export function useDaemonSync(): Connection {
         }
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
+        else if (bus.kind === "service_suggestions_changed") void invalidateServiceSuggestions(qc, bus.data.project_id);
         else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
         else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
         else if (bus.kind === "job_changed") upsertJob(qc, bus.data);

@@ -2,7 +2,7 @@
 
 <!-- Arquivo gerado: não edite à mão. -->
 
-> **Página gerada** a partir da tabela `TOOLS` de `crates/core/src/orchestration.rs` pelo teste `orchestration::tests::referencia_mcp_em_dia` do crate `av-core`. Para mudar um texto, mude a tabela e regenere com `cargo test -p av-core referencia_mcp`; o CI falha se o arquivo commitado ficar diferente.
+> **Página gerada** a partir da tabela `TOOLS` de `crates/core/src/orchestration.rs` pelo teste `orchestration::tests::referencia_mcp_em_dia` do crate `av-core`. Para mudar um texto, mude a tabela e regenere com `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core referencia_mcp_em_dia`; o CI falha se o arquivo commitado ficar diferente.
 
 Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma tarefa as vê quando pode delegar (`Manager::can_delegate`): a autonomia não é `read-only`, o preset não fechou a lista de para quem delegar e a tarefa não está no último nível de subtarefas (`AV_MAX_DEPTH`, ver [variáveis de ambiente](ambiente.md)). Como usar e os limites: [orquestração](../guias/orquestracao.md).
 

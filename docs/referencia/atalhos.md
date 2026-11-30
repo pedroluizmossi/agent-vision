@@ -2,7 +2,7 @@
 
 <!-- Arquivo gerado: não edite à mão. -->
 
-> **Página gerada** a partir do catálogo de ações do app (`app/src/lib/app-actions.ts`, `defineActions`) pelo teste `app/src/docs-atalhos.test.ts`, com os rótulos em português de `app/src/locales/`. Para mudar, mude o catálogo ou os textos e regenere com `pnpm vitest run src/docs-atalhos.test.ts` (na pasta `app/`); o CI falha se o arquivo commitado ficar diferente.
+> **Página gerada** a partir do catálogo de ações do app (`app/src/lib/app-actions.ts`, `defineActions`) pelo teste `app/src/docs-atalhos.test.ts`, com os rótulos em português de `app/src/locales/`. Para mudar, mude o catálogo ou os textos e regenere com `UPDATE_REFERENCE_DOCS=1 pnpm vitest run src/docs-atalhos.test.ts` (na pasta `app/`); o CI falha se o arquivo commitado ficar diferente.
 
 Todas as ações do app, com as teclas padrão e onde cada uma vale. O usuário muda as teclas em **Configurações → Atalhos** (uma ação pode ficar sem tecla); a paleta de comandos e a ajuda do `?` mostram as teclas em uso. Como usar a paleta e os atalhos: [atalhos e paleta](../guias/app/atalhos-e-paleta.md).
 

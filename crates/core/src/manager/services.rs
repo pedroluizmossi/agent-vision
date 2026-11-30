@@ -106,6 +106,11 @@ impl Manager {
         self.publish(BusMessage::ServicesChanged);
     }
 
+    /// Avisa que as sugestões precisam reler os arquivos de um projeto após uma preparação.
+    pub fn notify_service_suggestions_changed(&self, project_id: Uuid) {
+        self.publish(BusMessage::ServiceSuggestionsChanged { project_id });
+    }
+
     /// Avisa pelo barramento que o estado dos plugins mudou (o hospedeiro de plugins, no daemon, chama
     /// quando um plugin sobe, cai ou para).
     pub fn notify_plugins_changed(&self) {
