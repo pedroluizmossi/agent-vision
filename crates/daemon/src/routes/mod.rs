@@ -73,7 +73,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::SkillNotFound(_) => {
             StatusCode::NOT_FOUND
         }
-        ManagerError::Invalid(_) => StatusCode::BAD_REQUEST,
+        ManagerError::Invalid(_) | ManagerError::Refused(..) => StatusCode::BAD_REQUEST,
         ManagerError::NotRunning(_) | ManagerError::Busy(_) | ManagerError::Conflict(_) => {
             StatusCode::CONFLICT
         }

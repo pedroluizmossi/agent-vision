@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
+import { ongoingCount } from "@/api";
 import { useTaskCounts } from "@/lib/daemon";
 
 export const APP_TITLE = "agent-vision";
 
-/** "(2 ▶ · 1 ✕) agent-vision" com tarefas rodando e falhas não vistas; sem nada, só o nome do app. */
+/** "(2 ▶ · 1 ✕) agent-vision" com tarefas em execução e falhas não vistas; sem nada, só o nome do app. */
 export function documentTitle(running: number, unseenFailed: number, base = APP_TITLE): string {
   const parts = [running > 0 && `${running} ▶`, unseenFailed > 0 && `${unseenFailed} ✕`].filter(Boolean);
   return parts.length > 0 ? `(${parts.join(" · ")}) ${base}` : base;
@@ -26,7 +27,7 @@ function looking() {
 export function useDocumentTitle(enabled = true, countSubtasks?: boolean) {
   const { data: counts } = useTaskCounts(countSubtasks);
   const failed = counts?.failed;
-  const running = counts?.running ?? 0;
+  const running = ongoingCount(counts);
   const seen = useRef<number>(undefined);
 
   useEffect(() => {

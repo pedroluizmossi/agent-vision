@@ -6,6 +6,7 @@ import { tauri } from "@/lib/tauri";
 import type {
   Attachment,
   Delivery,
+  DeliveryReason,
   DeliveryItem,
   JournalEntry,
   JournalLevel,
@@ -171,6 +172,7 @@ export type {
   SummaryItem,
   Attachment,
   Delivery,
+  DeliveryReason,
   DeliveryItem,
   QueuedMessage,
   TaskPartial,
@@ -1623,6 +1625,10 @@ export function isAgentKind(value: unknown): value is AgentKind {
 /** Tarefas ativas nas contagens do daemon: as que ainda não acabaram. */
 export const activeCount = (counts: TaskCounts | undefined) =>
   counts ? counts.queued + counts.running + counts.waiting + counts.blocked : 0;
+
+/** Tarefas em execução nas contagens do daemon: saíram da fila e não acabaram, mesmo com a CLI fechada. */
+export const ongoingCount = (counts: TaskCounts | undefined) =>
+  counts ? counts.running + counts.waiting + counts.blocked : 0;
 
 /** A CLI está fechada: dá para mandar mensagem. */
 export const isIdle = (s: TaskStatus) => s !== "queued" && s !== "running";

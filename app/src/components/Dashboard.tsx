@@ -24,7 +24,7 @@ import {
   SlidersHorizontalIcon,
   CircleStopIcon,
 } from "lucide-react";
-import { AGENT_LABEL, isSettled, succeeded, type Project, type Task } from "@/api";
+import { AGENT_LABEL, isSettled, ongoingCount, succeeded, type Project, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
@@ -109,8 +109,12 @@ export function Dashboard() {
           <Stat
             dot="bg-running"
             label={t("home.stat.running")}
-            value={count(counts?.running ?? 0)}
-            detail={t("home.stat.queued", { count: counts?.queued ?? 0 })}
+            value={count(ongoingCount(counts))}
+            detail={[
+              t("home.stat.queued", { count: counts?.queued ?? 0 }),
+              counts?.waiting && t("task.tree.count.waiting", { count: counts.waiting }),
+              counts?.blocked && t("task.tree.count.blocked", { count: counts.blocked }),
+            ].filter(Boolean).join(" · ")}
           />
           <Stat
             dot="bg-completed"

@@ -84,11 +84,13 @@ O que a lateral mostra se ajusta em **Configurações → Lateral** (ver
 
 ## Cabeçalho e título da janela
 
-- As contagens do cabeçalho (rodando, concluídas, com falha), dos filtros da lateral e do título da
+- As contagens do cabeçalho (em execução, concluídas, com falha), dos filtros da lateral e do título da
   janela contam só as tarefas principais, não as subtarefas que os agents delegaram: um pedido que
   delegou a outros dois agents conta uma vez. **Contar subtarefas** (Configurações → Geral) soma as
   subtarefas também.
-- O título da janela mostra quantas tarefas rodam e quantas falharam desde a última vez que você
+- **Em execução**, no cabeçalho, no título da janela e na Home, é o que saiu da fila e não acabou: rodando,
+  aguardando subtarefas ou com entrega retida. A dica do cabeçalho e a Home dizem quantas estão em cada espera.
+- O título da janela mostra quantas tarefas estão em execução e quantas falharam desde a última vez que você
   olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision` (desligue em **Configurações → Geral → Contagem no
   título da janela**).
 - O cabeçalho soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo

@@ -180,8 +180,8 @@ test("a tela inicial resume o dia e separa o que está rodando do que precisa de
 
   const stats = within(screen.getByRole("region", { name: "Resumo" }));
   const stat = (label: string) => within(stats.getByText(label).parentElement!);
-  expect(stat("Rodando agora").getByText("1")).toBeTruthy();
-  expect(stat("Rodando agora").getByText("2 na fila")).toBeTruthy();
+  expect(stat("Em execução").getByText("1")).toBeTruthy();
+  expect(stat("Em execução").getByText("2 na fila")).toBeTruthy();
   expect(stat("Concluídas hoje").getByText("4")).toBeTruthy();
   expect(stat("Concluídas hoje").getByText("9 no total")).toBeTruthy();
   expect(stat("Falhas hoje").getByText("2")).toBeTruthy();

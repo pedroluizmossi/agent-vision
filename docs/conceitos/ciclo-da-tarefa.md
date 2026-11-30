@@ -107,7 +107,8 @@ repetição diária, revisão automática e subtarefas nascem sem ele.
 
 ## Esperas antes de abrir a CLI
 
-Depois de criada, a tarefa passa por quatro esperas, nesta ordem. Cada uma grava o motivo em `waiting`.
+Depois de criada, a tarefa do usuário passa por quatro esperas, nesta ordem. A subtarefa tem ainda uma quinta, a
+[fila de subtarefas](#fila-de-subtarefas). Cada uma grava o motivo em `waiting`.
 
 ```mermaid
 flowchart LR
@@ -278,7 +279,7 @@ invocação é uma linha de `task_deliveries`, criada na mesma transação que g
 | `sending` | o turno que a leva foi aberto, e a CLI ainda não escreveu nada |
 | `delivered` | a CLI confirmou com o primeiro evento |
 | `read` | quem a invocou leu o fim antes, por `wait` ou `result` |
-| `held` | não deu para abrir o turno; o motivo fica em `reason` |
+| `held` | não deu para abrir o turno; o motivo fica em `reason` (texto) e `reason_code` |
 | `dropped` | não será entregue: quem invocou foi cancelado, cancelou a subtarefa ou mandou outra instrução a ela |
 
 - **Não criam entrega** a revisão automática, o reenvio e a mensagem do usuário à subtarefa, nem as tarefas de

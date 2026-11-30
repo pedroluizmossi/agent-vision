@@ -177,6 +177,24 @@ fn failed_output(output: &Value) -> bool {
     !parsed["error"].is_null() || !output["error"].is_null()
 }
 
+/// Rollout de um subagente: o id dele e o de quem o criou, no `session_meta`.
+pub(super) fn spawned_by(row: &Value) -> Option<(String, String)> {
+    let payload = &row["payload"];
+    if row["type"] != "session_meta" {
+        return None;
+    }
+    text(&payload["id"]).zip(text(&payload["source"]["subagent"]["thread_spawn"]["parent_thread_id"]))
+}
+
+/// O prompt da linha, se é uma entrega de subtarefas do av. Num subagente (`child`) o prompt é de quem o criou.
+pub(super) fn delivery(row: &Value, child: bool) -> Option<&str> {
+    let payload = &row["payload"];
+    if child || row["type"] != "response_item" || payload["type"] != "message" || payload["role"] != "user" {
+        return None;
+    }
+    super::prompt_text(&payload["content"], "input_text").filter(|text| text.starts_with(super::DELIVERY_PREFIX))
+}
+
 /// Lê uma linha do transcript e acrescenta em `out` o que ela diz sobre comunicação.
 pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut Vec<CommsEvent>) {
     let payload = &row["payload"];
@@ -185,7 +203,7 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
             let spawn = &payload["source"]["subagent"]["thread_spawn"];
             state.me = text(&payload["agent_path"]).or_else(|| text(&spawn["agent_path"]));
             state.root = text(&payload["session_id"]).or_else(|| text(&payload["id"]));
-            if let (Some(id), Some(parent)) = (text(&payload["id"]), text(&spawn["parent_thread_id"])) {
+            if let Some((id, parent)) = spawned_by(row) {
                 state.child = true;
                 out.push(CommsEvent::ChildOf {
                     key: id,
@@ -256,9 +274,8 @@ pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut
             }
         }
         // A entrega de subtarefas do av; o que vem de outro agent chega por `agent_message`.
-        (Some("response_item"), Some("message")) if payload["role"] == "user" && !state.child => {
-            let prompt = super::prompt_text(&payload["content"], "input_text");
-            out.extend(at.zip(prompt).and_then(|(at, prompt)| super::notice(prompt, at)));
+        (Some("response_item"), Some("message")) => {
+            out.extend(at.zip(delivery(row, state.child)).map(|(at, prompt)| super::notice(prompt, at)));
         }
         (Some("response_item"), Some("agent_message")) => {
             let Some(at) = at else { return };

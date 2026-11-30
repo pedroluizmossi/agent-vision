@@ -102,9 +102,18 @@ pub struct ConversationEvent {
     ts: Option<String>,
     #[serde(flatten)]
     kind: ConversationKind,
+    /// O prompt é uma entrega de subtarefas do av, e não um pedido do usuário. Só vale na conversa lida desde o
+    /// começo: o cabeçalho diz se a sessão é de um subagente.
+    #[serde(skip)]
+    #[ts(skip)]
+    delivery: bool,
 }
 
 impl ConversationEvent {
+    pub(crate) fn is_delivery(&self) -> bool {
+        self.delivery
+    }
+
     pub fn kind(&self) -> &ConversationKind {
         &self.kind
     }
@@ -695,14 +704,20 @@ fn omp_custom_message(row: &Value) -> Option<ConversationKind> {
     }
 }
 
-fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
+pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
     let mut events = Vec::new();
+    let mut deliveries = crate::comms::DeliveryReader::default();
     for line in reader.lines() {
         let Ok(row) = serde_json::from_str::<Value>(&line?) else {
             continue;
         };
         let ts = row["timestamp"].as_str();
-        let timestamp = |kind| ConversationEvent { ts: ts.map(str::to_owned), kind };
+        let delivery = deliveries.is_delivery(agent, &row);
+        let timestamp = |kind| ConversationEvent {
+            ts: ts.map(str::to_owned),
+            delivery: delivery && matches!(kind, ConversationKind::UserMessage { .. }),
+            kind,
+        };
         match agent {
             Agent::ClaudeCode => {
                 // `isMeta` de outro agent (outra sessão, o pai do subagente) é mensagem; as demais são internas.

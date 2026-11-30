@@ -26,7 +26,7 @@ app mostra:
 O resumo não lê o log bruto. Ele lê uma **evidência compacta**, montada por código: os pedidos e as
 respostas finais de cada turno inteiros, uma linha por chamada de ferramenta, os erros completos, os
 arquivos criados ou editados (e os do diff da worktree), os testes e builds com o resultado, o fim da
-tarefa e as subtarefas. As falas do narrador entram só como pistas de linha do tempo. Tudo passa por um
+tarefa e as subtarefas (na sessão, a entrega do resultado delas, que não conta como pedido). As falas do narrador entram só como pistas de linha do tempo. Tudo passa por um
 filtro que remove os segredos que ele reconhece (tokens com prefixo conhecido, `Bearer ...`, campos como
 `password` e `api_key`, chaves privadas).
 

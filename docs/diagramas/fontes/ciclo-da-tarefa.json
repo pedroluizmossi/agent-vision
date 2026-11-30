@@ -10,135 +10,62 @@
       "url": "https://github.com/pedroluizmossi/agent-vision.git",
       "provider": "github",
       "link_mode": "web",
-      "revision": "a656333388475d6730742e5e3b74e5066761e032"
+      "revision": "1d4c81c4bce53f4347d52d57fe2c25c7fefdd3ea"
     }
   },
   "mainPath": [
-    "horario",
-    "dependencia",
-    "pausa",
-    "vaga",
-    "rodando"
+    "envio",
+    "fila",
+    "rodando",
+    "esperando",
+    "concluida"
   ],
   "states": [
     {
       "id": "envio",
       "type": "decision",
       "label": "Envio",
-      "sublabel": "submit_inner valida",
+      "sublabel": "submit_inner_with",
       "tag": "POST, CLI, MCP",
       "sources": [
         {
           "path": "crates/core/src/manager/tasks.rs",
-          "line": 392,
-          "end_line": 504,
-          "label": "submit_inner"
+          "line": 542,
+          "end_line": 708,
+          "label": "submit_inner_with"
         },
         {
           "path": "crates/core/src/manager/tasks.rs",
-          "line": 293,
-          "end_line": 372,
+          "line": 418,
+          "end_line": 500,
           "label": "prepare_spec"
         }
       ]
     },
     {
-      "id": "horario",
+      "id": "fila",
       "type": "waiting",
-      "label": "Horário",
-      "sublabel": "queued até start_at",
-      "tag": "queued · schedule",
-      "step": "01",
+      "label": "Na fila",
+      "sublabel": "cinco esperas",
+      "tag": "queued",
       "sources": [
         {
           "path": "crates/core/src/manager/runner.rs",
-          "line": 77,
-          "end_line": 100,
-          "label": "espera o horário"
-        },
-        {
-          "path": "crates/core/src/manager/tasks.rs",
-          "line": 184,
-          "end_line": 222,
-          "label": "send_message"
-        },
-        {
-          "path": "crates/core/src/manager/tasks.rs",
-          "line": 48,
-          "end_line": 62,
-          "label": "resume_scheduled"
-        }
-      ]
-    },
-    {
-      "id": "dependencia",
-      "type": "waiting",
-      "label": "Dependência",
-      "sublabel": "queued até after concluir",
-      "tag": "queued · dependency",
-      "step": "02",
-      "sources": [
-        {
-          "path": "crates/core/src/manager/runner.rs",
-          "line": 101,
-          "end_line": 113,
-          "label": "espera a anterior"
+          "line": 171,
+          "end_line": 251,
+          "label": "horário, dependência, pausa"
         },
         {
           "path": "crates/core/src/manager/runner.rs",
-          "line": 287,
-          "end_line": 313,
-          "label": "wait_dependency"
-        }
-      ]
-    },
-    {
-      "id": "pausa",
-      "type": "waiting",
-      "label": "Projeto pausado",
-      "sublabel": "queued até o projeto voltar",
-      "tag": "queued · paused",
-      "step": "03",
-      "sources": [
-        {
-          "path": "crates/core/src/manager/runner.rs",
-          "line": 114,
-          "end_line": 133,
-          "label": "espera retomar"
+          "line": 252,
+          "end_line": 321,
+          "label": "fila de subtarefas e vaga"
         },
         {
-          "path": "crates/core/src/manager/projects.rs",
-          "line": 303,
-          "end_line": 315,
-          "label": "paused_for"
-        }
-      ]
-    },
-    {
-      "id": "vaga",
-      "type": "waiting",
-      "label": "Vaga",
-      "sublabel": "queued até ter vaga",
-      "tag": "AV_MAX_RUNNING · slot",
-      "step": "04",
-      "sources": [
-        {
-          "path": "crates/core/src/manager/runner.rs",
-          "line": 134,
-          "end_line": 169,
-          "label": "fila do projeto"
-        },
-        {
-          "path": "crates/core/src/manager/tasks.rs",
-          "line": 506,
-          "end_line": 528,
-          "label": "slot_for"
-        },
-        {
-          "path": "crates/core/src/manager/tasks.rs",
-          "line": 263,
-          "end_line": 273,
-          "label": "start_now"
+          "path": "crates/core/src/manager/chat.rs",
+          "line": 310,
+          "end_line": 379,
+          "label": "send_locked: turno novo"
         }
       ]
     },
@@ -148,25 +75,78 @@
       "label": "Rodando",
       "sublabel": "running · CLI aberta",
       "tag": "running",
-      "step": "05",
       "sources": [
         {
           "path": "crates/core/src/manager/runner.rs",
-          "line": 345,
-          "end_line": 351,
+          "line": 519,
+          "end_line": 526,
           "label": "spawn e running"
         },
         {
           "path": "crates/core/src/manager/runner.rs",
-          "line": 366,
-          "end_line": 383,
-          "label": "tempo máximo"
+          "line": 552,
+          "end_line": 561,
+          "label": "cancelamento e tempo máximo"
         },
         {
           "path": "crates/core/src/manager/runner.rs",
-          "line": 425,
-          "end_line": 445,
-          "label": "estado do fim do turno"
+          "line": 630,
+          "end_line": 650,
+          "label": "fim do processo"
+        }
+      ]
+    },
+    {
+      "id": "esperando",
+      "type": "waiting",
+      "label": "Espera entregas",
+      "sublabel": "waiting · CLI fechada",
+      "tag": "waiting",
+      "sources": [
+        {
+          "path": "crates/core/src/store/deliveries.rs",
+          "line": 118,
+          "end_line": 136,
+          "label": "turn_state"
+        },
+        {
+          "path": "crates/core/src/manager/deliveries.rs",
+          "line": 132,
+          "end_line": 177,
+          "label": "deliver_locked"
+        },
+        {
+          "path": "crates/core/src/manager/deliveries.rs",
+          "line": 179,
+          "end_line": 191,
+          "label": "reassess"
+        }
+      ]
+    },
+    {
+      "id": "bloqueada",
+      "type": "waiting",
+      "label": "Entrega retida",
+      "sublabel": "blocked · espera você",
+      "tag": "blocked",
+      "sources": [
+        {
+          "path": "crates/core/src/store/deliveries.rs",
+          "line": 118,
+          "end_line": 136,
+          "label": "turn_state"
+        },
+        {
+          "path": "crates/core/src/manager/deliveries.rs",
+          "line": 171,
+          "end_line": 175,
+          "label": "entrega retida"
+        },
+        {
+          "path": "crates/core/src/manager/deliveries.rs",
+          "line": 228,
+          "end_line": 239,
+          "label": "retry_deliveries"
         }
       ]
     },
@@ -178,16 +158,22 @@
       "tag": "review · completed",
       "sources": [
         {
-          "path": "crates/core/src/manager/runner.rs",
-          "line": 436,
-          "end_line": 445,
-          "label": "sucesso sem erro"
+          "path": "crates/core/src/model.rs",
+          "line": 752,
+          "end_line": 760,
+          "label": "settled_as"
         },
         {
           "path": "crates/core/src/model.rs",
-          "line": 374,
-          "end_line": 388,
+          "line": 568,
+          "end_line": 601,
           "label": "TaskStatus"
+        },
+        {
+          "path": "crates/core/src/manager/projects.rs",
+          "line": 218,
+          "end_line": 227,
+          "label": "close_worktree"
         }
       ]
     },
@@ -200,8 +186,8 @@
       "sources": [
         {
           "path": "crates/core/src/manager/tasks.rs",
-          "line": 400,
-          "end_line": 451,
+          "line": 580,
+          "end_line": 641,
           "label": "tetos e validações"
         }
       ]
@@ -215,15 +201,21 @@
       "sources": [
         {
           "path": "crates/core/src/manager/tasks.rs",
-          "line": 275,
-          "end_line": 289,
+          "line": 349,
+          "end_line": 356,
           "label": "cancel"
         },
         {
-          "path": "crates/core/src/manager/runner.rs",
-          "line": 374,
-          "end_line": 379,
-          "label": "cancelada rodando"
+          "path": "crates/core/src/manager/tasks.rs",
+          "line": 366,
+          "end_line": 401,
+          "label": "cancel_targets"
+        },
+        {
+          "path": "crates/core/src/manager/tasks.rs",
+          "line": 403,
+          "end_line": 416,
+          "label": "cancel_parked"
         }
       ]
     },
@@ -236,20 +228,20 @@
       "sources": [
         {
           "path": "crates/core/src/manager/runner.rs",
-          "line": 178,
-          "end_line": 197,
+          "line": 352,
+          "end_line": 371,
           "label": "grava o fim do turno"
         },
         {
           "path": "crates/core/src/model.rs",
-          "line": 834,
-          "end_line": 868,
+          "line": 1404,
+          "end_line": 1423,
           "label": "FailureKind::classify"
         },
         {
           "path": "crates/core/src/manager/mod.rs",
-          "line": 335,
-          "end_line": 351,
+          "line": 505,
+          "end_line": 537,
           "label": "build: interrompidas"
         }
       ]
@@ -262,15 +254,15 @@
       "tag": "review_with",
       "sources": [
         {
-          "path": "crates/core/src/manager/runner.rs",
-          "line": 198,
-          "end_line": 204,
+          "path": "crates/core/src/manager/deliveries.rs",
+          "line": 97,
+          "end_line": 109,
           "label": "condição"
         },
         {
           "path": "crates/core/src/manager/tasks.rs",
-          "line": 103,
-          "end_line": 162,
+          "line": 164,
+          "end_line": 229,
           "label": "start_review"
         }
       ]
@@ -284,20 +276,20 @@
       "sources": [
         {
           "path": "crates/core/src/manager/runner.rs",
-          "line": 205,
-          "end_line": 208,
+          "line": 372,
+          "end_line": 375,
           "label": "condição"
         },
         {
           "path": "crates/core/src/manager/tasks.rs",
-          "line": 164,
-          "end_line": 182,
+          "line": 268,
+          "end_line": 286,
           "label": "schedule_auto_retry"
         },
         {
           "path": "crates/core/src/manager/tasks.rs",
-          "line": 84,
-          "end_line": 101,
+          "line": 131,
+          "end_line": 162,
           "label": "retry_inner"
         }
       ]
@@ -305,219 +297,188 @@
   ],
   "transitions": [
     {
-      "id": "envio-horario",
+      "id": "t00-envio-fila",
       "from": "envio",
-      "to": "horario",
-      "label": "cria Task queued",
+      "to": "fila",
+      "label": "cria Task",
       "variant": "emphasis"
     },
     {
-      "id": "horario-dependencia",
-      "from": "horario",
-      "to": "dependencia"
-    },
-    {
-      "id": "dependencia-pausa",
-      "from": "dependencia",
-      "to": "pausa"
-    },
-    {
-      "id": "pausa-vaga",
-      "from": "pausa",
-      "to": "vaga"
-    },
-    {
-      "id": "vaga-rodando",
-      "from": "vaga",
+      "id": "t01-fila-rodando",
+      "from": "fila",
       "to": "rodando",
-      "label": "abre a CLI"
+      "label": "abre a CLI",
+      "variant": "emphasis"
     },
     {
-      "id": "rodando-concluida",
+      "id": "t02-rodando-cancelada",
+      "from": "rodando",
+      "to": "cancelada",
+      "label": "cancelar"
+    },
+    {
+      "id": "t03-fila-cancelada",
+      "from": "fila",
+      "to": "cancelada",
+      "label": "cancelar"
+    },
+    {
+      "id": "t04-esperando-cancelada",
+      "from": "esperando",
+      "to": "cancelada",
+      "label": "cancelar"
+    },
+    {
+      "id": "t05-bloqueada-cancelada",
+      "from": "bloqueada",
+      "to": "cancelada",
+      "label": "cancelar"
+    },
+    {
+      "id": "t06-envio-recusado",
+      "from": "envio",
+      "to": "recusado",
+      "label": "recusado",
+      "variant": "security"
+    },
+    {
+      "id": "t07-rodando-falhou",
+      "from": "rodando",
+      "to": "falhou",
+      "label": "erro ou reinício",
+      "variant": "security"
+    },
+    {
+      "id": "t08-fila-falhou",
+      "from": "fila",
+      "to": "falhou",
+      "label": "reinício",
+      "variant": "dashed"
+    },
+    {
+      "id": "t09-rodando-esperando",
+      "from": "rodando",
+      "to": "esperando",
+      "label": "há entregas"
+    },
+    {
+      "id": "t10-esperando-fila",
+      "from": "esperando",
+      "to": "fila",
+      "label": "entrega ou mensagem",
+      "variant": "emphasis"
+    },
+    {
+      "id": "t11-esperando-bloqueada",
+      "from": "esperando",
+      "to": "bloqueada",
+      "label": "retida"
+    },
+    {
+      "id": "t12-bloqueada-esperando",
+      "from": "bloqueada",
+      "to": "esperando",
+      "label": "tentar de novo"
+    },
+    {
+      "id": "t13-cancelada-fila",
+      "from": "cancelada",
+      "to": "fila"
+    },
+    {
+      "id": "t14-falhou-fila",
+      "from": "falhou",
+      "to": "fila"
+    },
+    {
+      "id": "t15-concluida-fila",
+      "from": "concluida",
+      "to": "fila",
+      "label": "mensagem"
+    },
+    {
+      "id": "t16-falhou-tentativa",
+      "from": "falhou",
+      "to": "tentativa",
+      "label": "auto_retry > 0"
+    },
+    {
+      "id": "t17-rodando-concluida",
       "from": "rodando",
       "to": "concluida",
       "label": "saiu bem",
       "variant": "emphasis"
     },
     {
-      "id": "envio-recusado",
-      "from": "envio",
-      "to": "recusado",
-      "label": "recusado",
-      "variant": "security",
-      "note": "teto diário ou validação"
+      "id": "t18-esperando-concluida",
+      "from": "esperando",
+      "to": "concluida",
+      "label": "entregues",
+      "variant": "emphasis"
     },
     {
-      "id": "horario-cancelada",
-      "from": "horario",
-      "to": "cancelada",
-      "label": "cancelar"
-    },
-    {
-      "id": "dependencia-cancelada",
-      "from": "dependencia",
-      "to": "cancelada",
-      "label": "cancelar"
-    },
-    {
-      "id": "pausa-cancelada",
-      "from": "pausa",
-      "to": "cancelada",
-      "label": "cancelar"
-    },
-    {
-      "id": "vaga-cancelada",
-      "from": "vaga",
-      "to": "cancelada",
-      "label": "cancelar"
-    },
-    {
-      "id": "rodando-cancelada",
-      "from": "rodando",
-      "to": "cancelada",
-      "label": "cancelar"
-    },
-    {
-      "id": "dependencia-falhou-dep",
-      "from": "dependencia",
-      "to": "cancelada",
-      "label": "anterior falhou",
-      "variant": "security",
-      "note": "ou foi apagada; a CLI não abre"
-    },
-    {
-      "id": "horario-agora",
-      "from": "horario",
-      "to": "rodando",
-      "label": "começar agora",
-      "variant": "dashed"
-    },
-    {
-      "id": "dependencia-agora",
-      "from": "dependencia",
-      "to": "rodando",
-      "label": "começar agora",
-      "variant": "dashed"
-    },
-    {
-      "id": "pausa-agora",
-      "from": "pausa",
-      "to": "rodando",
-      "label": "começar agora",
-      "variant": "dashed"
-    },
-    {
-      "id": "rodando-falhou",
-      "from": "rodando",
-      "to": "falhou",
-      "label": "erro ou timeout",
-      "variant": "security"
-    },
-    {
-      "id": "dependencia-interrompida",
-      "from": "dependencia",
-      "to": "falhou",
-      "label": "daemon reiniciou",
-      "variant": "dashed"
-    },
-    {
-      "id": "pausa-interrompida",
-      "from": "pausa",
-      "to": "falhou",
-      "label": "daemon reiniciou",
-      "variant": "dashed"
-    },
-    {
-      "id": "vaga-interrompida",
-      "from": "vaga",
-      "to": "falhou",
-      "label": "daemon reiniciou",
-      "variant": "dashed"
-    },
-    {
-      "id": "rodando-interrompida",
-      "from": "rodando",
-      "to": "falhou",
-      "label": "daemon reiniciou",
-      "variant": "dashed"
-    },
-    {
-      "id": "concluida-mensagem",
-      "from": "concluida",
-      "to": "horario",
-      "label": "nova mensagem"
-    },
-    {
-      "id": "falhou-mensagem",
-      "from": "falhou",
-      "to": "horario",
-      "label": "mensagem ou retomada"
-    },
-    {
-      "id": "cancelada-mensagem",
-      "from": "cancelada",
-      "to": "horario",
-      "label": "nova mensagem"
-    },
-    {
-      "id": "concluida-revisao",
+      "id": "t19-concluida-revisao",
       "from": "concluida",
       "to": "revisao",
-      "label": "review_with",
-      "note": "worktree ainda aberta"
-    },
-    {
-      "id": "falhou-tentativa",
-      "from": "falhou",
-      "to": "tentativa",
-      "label": "auto_retry > 0",
-      "note": "1º turno; espera retry_delay × n"
+      "label": "review_with"
     }
   ],
   "cards": [
     {
       "dot": "amber",
-      "title": "Esperas antes de abrir a CLI",
+      "title": "Na fila: as cinco esperas",
       "items": [
-        "As quatro esperas são o mesmo estado queued; o motivo fica em Task.waiting (WaitReason) e é limpo quando a CLI abre",
+        "Horário, dependência, pausa e vaga são o mesmo estado queued; o motivo fica em Task.waiting (WaitReason) e é limpo quando a CLI abre",
         "A ordem é fixa: horário, dependência, pausa do projeto, vaga. Uma espera que não se aplica passa direto",
         "Horário relê o relógio a cada 60 s; com repeat_daily, ao fim da espera schedule_next cria a próxima do dia seguinte",
         "Dependência confere a anterior a cada aviso do bus e a cada 2 s; se ela falhar, for cancelada ou apagada, esta vira cancelled sem abrir a CLI",
-        "Pausa e vaga valem só para tarefas do usuário: paused_for e slot_for ignoram subtarefas (o pai já ocupa a vaga). A vaga é um Semaphore FIFO por projeto com AV_MAX_RUNNING",
-        "Começar agora (start_now) põe a tarefa em forced e acorda o Runner por force_wake: ela pula as esperas que faltam e roda fora da fila, sem vaga"
+        "Vaga de subtarefa (subtask): AV_MAX_SUBTASKS por árvore, ou por projeto nas tarefas de terminal, por ordem de chegada. Ao abrir, confere de novo: custo ou teto estourado vira cancelled; revisada ocupada ou worktree que não se cria vira failed",
+        "Vaga do projeto (slot): AV_MAX_RUNNING, só para tarefas sem pai. A pausa também não para subtarefas",
+        "Começar agora (start_now) pula as esperas que faltam e roda fora da fila, sem vaga"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Entregas de subtarefas",
+      "items": [
+        "Fim de turno que saiu bem: blocked com entrega retida; waiting com entrega em aberto; review com a worktree própria aberta; senão, completed. A última entrega que fecha decide do mesmo jeito. Uma entrega retida durante o turno leva running direto a blocked",
+        "Cada subtarefa que assenta abre um turno no pai, sem esperar as irmãs, com até 10 entregas. O turno não refaz a espera por dependência nem disputa vaga, mas respeita a pausa do projeto",
+        "Retida (held): sem sessão, teto de custo atingido, worktree encerrada ou CLI ausente. Tentar de novo solta as retidas e abre o turno; com o projeto pausado, a tarefa fica em waiting até ele voltar",
+        "O que o pai já leu com wait ou result não é entregue de novo: a última leitura também fecha a espera",
+        "Em waiting e blocked o usuário também pode mandar mensagem, e em blocked uma entrega nova pode abrir turno: a tarefa volta a queued sem passar por waiting",
+        "Pai que falhou retém as entregas até o próximo turno dele que acabar bem"
       ]
     },
     {
       "dot": "rose",
       "title": "Envio recusado e fim do turno",
       "items": [
-        "submit_inner recusa (sem criar Task): teto diário global ou do projeto atingido (só envios sem pai), after já failed ou cancelled, preset de review_with inexistente, start_at fora dos próximos 31 dias, mais de 3 auto_retry",
-        "Fim do turno: exit 0 sem result de erro vira review com a worktree própria aberta, senão completed; exit ≠ 0, result com is_error ou falha ao abrir a CLI vira failed",
-        "Mesclar ou descartar a worktree leva review a completed, na mesma gravação; failed e cancelled não mudam",
-        "timeout_secs encerra o grupo de processos (SIGTERM, SIGKILL após 5 s) com TIMEOUT_MARK na mensagem",
+        "O envio é recusado (sem criar Task) com: teto diário global ou do projeto atingido (só sem pai), after já failed ou cancelled, preset de review_with inexistente, start_at fora dos próximos 31 dias, mais de 3 auto_retry",
+        "Exit ≠ 0, result com is_error ou falha ao abrir a CLI vira failed; timeout_secs encerra o grupo de processos (SIGTERM, SIGKILL após 5 s)",
+        "review e completed dividem a caixa Terminou bem. Mesclar ou descartar a worktree leva review a completed, na mesma gravação; failed e cancelled não mudam",
         "failure_kind lê stderr, erros e result do turno e grava failure: timeout, rate_limit, auth, context ou network",
-        "Cancelar (cancel) também cancela tudo o que não terminou abaixo dela; waiting e blocked (reservados às entregas de subtarefas) viram cancelled na hora"
+        "Cancelar também cancela tudo o que não terminou abaixo dela; em waiting e blocked não há CLI a encerrar, e vira cancelled na hora, antes das filhas"
       ]
     },
     {
       "dot": "cyan",
       "title": "Continuar, revisar e tentar de novo",
       "items": [
-        "send_message só aceita tarefa com a CLI fechada (is_idle) e fora do running; recusa sem session_id, com worktree já encerrada ou com o teto de custo da tarefa atingido",
-        "A continuação volta a queued com turns + 1 e reabre a CLI retomando a sessão; passa de novo pelas esperas (o horário já passou; a dependência é conferida outra vez)",
-        "Revisão automática: em review e com review_with, start_review cria uma subtarefa só leitura na worktree, com o diff (até 40 mil caracteres) e os critérios de aceite",
-        "Tentativa automática: failed (não cancelled) no primeiro turno com auto_retry > 0 espera AV_RETRY_DELAY × número da tentativa e reenvia como Task nova com retry_of e uma tentativa a menos; start_at, after e repeat_daily são limpos",
-        "A tarefa original não muda de estado na revisão nem na tentativa: as duas passam por um envio novo (submit_inner)"
+        "As setas sem rótulo de Cancelada e Falhou para a fila são uma mensagem nova. Uma mensagem só entra com a CLI fechada (is_idle); recusa sem session_id, com worktree já encerrada ou com o teto de custo da tarefa atingido",
+        "A continuação volta a queued com turns + 1 e reabre a CLI retomando a sessão; passa de novo pelas esperas",
+        "Revisão automática: ao assentar em review com review_with, start_review cria uma subtarefa só leitura na worktree, com o diff (até 40 mil caracteres) e os critérios de aceite. Ela não gera entrega",
+        "Tentativa automática: failed (não cancelled) no primeiro turno com auto_retry > 0 espera AV_RETRY_DELAY × número da tentativa e reenvia como Task nova com retry_of; start_at, after e repeat_daily são limpos",
+        "A tarefa original não muda de estado na revisão nem na tentativa: as duas passam por um envio novo"
       ]
     },
     {
       "dot": "slate",
       "title": "Subida do daemon",
       "items": [
-        "build marca como failed, com o resumo 'interrompida: o daemon foi reiniciado', tudo o que estava running ou queued, menos agendadas que ainda não começaram (start_at sem started_at)",
-        "interrupted só fica true quando a tarefa já tinha session_id; sem sessão ela é uma falha comum",
-        "serve chama resume_scheduled, que reinicia as agendadas não iniciadas desde a espera do horário",
-        "Com AV_RESUME_INTERRUPTED, resume_interrupted manda RESUME_MESSAGE pela sessão, uma vez, às interrompidas do usuário (sem pai) que têm sessão",
+        "build marca como failed tudo o que estava running ou queued, menos o que nunca abriu a CLI: agendadas, subtarefas e tarefas de terminal voltam à fila (resume_scheduled). Um terminal que estava aberto na tarefa fecha sem falha",
+        "interrupted só fica true quando a tarefa já tinha session_id",
+        "Entregas em sending voltam a ready e saem em resume_deliveries; waiting e blocked não mudam na subida",
+        "Com AV_RESUME_INTERRUPTED, resume_interrupted manda RESUME_MESSAGE, uma vez, às interrompidas sem pai que têm sessão",
         "Interrompidas não disparam a tentativa automática: build grava o estado direto, fora do Runner"
       ]
     }

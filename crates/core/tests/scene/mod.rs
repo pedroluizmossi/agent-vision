@@ -102,6 +102,12 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"feito: '$n
         self.until(id, |t| t.turns == turns && t.status == status).await
     }
 
+    /// Espera a CLI da tarefa escrever. `Running` não basta para tirar o executável do lugar: o `sh` reabre o
+    /// script pelo caminho depois do `exec`.
+    pub async fn opened(&self, id: Uuid) {
+        self.until(id, |t| t.session_id.is_some()).await;
+    }
+
     pub fn states(&self, parent: Uuid) -> Vec<(Uuid, DeliveryState)> {
         self.mgr.deliveries(parent).unwrap().iter().map(|d| (d.child, d.state)).collect()
     }

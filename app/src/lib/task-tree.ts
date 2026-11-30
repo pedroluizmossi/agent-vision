@@ -1,4 +1,4 @@
-import { isSettled, succeeded, type Delivery, type Task, type TaskStatus } from "@/api";
+import { isSettled, succeeded, type Delivery, type DeliveryReason, type Task, type TaskStatus } from "@/api";
 import { taskCost, type CostDisplay } from "@/lib/cost";
 
 export interface TaskTreeNode {
@@ -173,3 +173,21 @@ const OPEN_DELIVERY: ReadonlySet<Delivery["state"]> = new Set(["pending", "ready
 /** Entregas que ainda não chegaram a quem as espera. */
 export const openDeliveries = (list: readonly Pick<Delivery, "state">[]) =>
   list.filter((delivery) => OPEN_DELIVERY.has(delivery.state)).length;
+
+const DELIVERY_REASON_KEY: Record<DeliveryReason, string | null> = {
+  parent_failed: "task.held.parent_failed",
+  parent_cancelled: "task.held.parent_cancelled",
+  no_session: "task.held.no_session",
+  cost_limit: "task.held.cost_limit",
+  worktree_closed: "task.held.worktree_closed",
+  cli_missing: "task.held.cli_missing",
+  child_deleted: "task.held.child_deleted",
+  superseded: "task.held.superseded",
+  stopped_together: "task.held.stopped_together",
+  cancelled_by_parent: "task.held.cancelled_by_parent",
+  other: null,
+};
+
+/** Texto do motivo da entrega; `null` quando só o texto do daemon o explica (`other` ou sem código). */
+export const deliveryReasonKey = ({ reason_code }: Pick<Delivery, "reason_code">): string | null =>
+  (reason_code && DELIVERY_REASON_KEY[reason_code]) ?? null;
