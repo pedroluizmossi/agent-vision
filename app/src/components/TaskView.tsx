@@ -58,6 +58,7 @@ import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
+import { useElementWidth } from "@/hooks/use-element-width";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
 import { modelBrand, type Brand } from "@/lib/brands";
@@ -109,6 +110,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const detailsTrigger = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const [transcriptViewport, transcriptWidth] = useElementWidth<HTMLDivElement>(0);
   const referenceFile = (reference: string) => {
     update((state) => ({
       ...state,
@@ -344,6 +346,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           <ScrollArea stickToEnd aria-label={t(`task.view.${view}`)} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
             {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
             <ScrollAreaViewport
+              ref={transcriptViewport}
               className="h-full overscroll-y-contain"
               {...pointerFocusProps}
             >
@@ -385,6 +388,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 
       <Composer
         task={task}
+        // Arquivos e editor podem remontar a conversa. O formulário fica fora das divisórias.
+        columnWidth={view === "conversation" && transcriptWidth > 0 ? transcriptWidth : undefined}
         text={message}
         setText={(text) => update((state) => ({ ...state, message: text }))}
         inputRef={composer}
