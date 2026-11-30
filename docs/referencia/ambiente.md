@@ -36,7 +36,8 @@ ausente, salvo quando a tabela diz outra coisa.
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
 | `AV_MAX_DEPTH` | `2` | Níveis de subtarefas abaixo da tarefa do usuário. | sim |
-| `AV_MAX_SUBTASKS` | `4` | Subtarefas não finais (na fila ou rodando) ao mesmo tempo, por árvore. | sim |
+| `AV_MAX_SUBTASKS` | `4` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim |
+| `AV_MAX_TREE_TASKS` | `50` | Total de subtarefas criadas por árvore (nas tarefas dos terminais, por sessão). Acima, o `delegate` é recusado. | sim |
 | `AV_MAX_TREE_COST` | vazio (sem teto) | Teto em dólares do custo somado da árvore para continuar delegando. | sim |
 | `AV_MAX_RUNNING` | vazio (sem limite) | Tarefas do usuário rodando ao mesmo tempo por projeto; as demais esperam na fila em ordem de envio. `0` vale como sem limite. | sim |
 | `AV_MAX_DAILY_COST` | vazio (sem teto) | Em dólares: recusa novos envios do usuário quando as tarefas criadas nas últimas 24 h, mais o diário, já custaram isso. Aparece também numa barra na tela **Uso**. | sim |

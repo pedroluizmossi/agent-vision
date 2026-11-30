@@ -123,7 +123,7 @@ test("com teto diário, a tela de uso mostra quanto já foi gasto nas últimas 2
   vi.spyOn(api, "system").mockResolvedValue({
     version: "0.1.0", addr: "127.0.0.1:7317", pid: 1, executable: null, started_at: "2026-11-24T00:00:00Z",
     db_path: "/x.db", worktrees: "/w", mcp_url: null,
-    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: null, max_daily_cost: 5 },
+    limits: { max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: null, max_daily_cost: 5 },
     spent_last_day: 6.5,
   } as never);
   vi.stubGlobal("WebSocket", class {

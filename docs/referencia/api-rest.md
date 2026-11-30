@@ -158,7 +158,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/source/comment` | Comenta `{body}` na issue ou work item de onde a tarefa saiu (pelo `gh`/`az`). |
 | POST | `/api/tasks/{id}/open-editor` | Abre a pasta da tarefa (a worktree, se houver) no editor `AV_EDITOR`. |
 | POST | `/api/tasks/wait` | `{ids, timeout_secs}` (de 1 a 100 ids; `timeout_secs` padrão 30, até 300): segura a resposta até as tarefas pararem ou o prazo acabar e devolve o estado delas. O `av wait` repete até acabar. |
-| GET | `/api/tasks/{id}/deliveries` | As [entregas de subtarefas](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas) para a tarefa, da mais antiga à mais nova: `[{id, parent, child, child_turn, state, reason, sent_turn, created_at, updated_at}]`. |
+| GET | `/api/tasks/{id}/deliveries` | As [entregas de subtarefas](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas) para a tarefa, da mais antiga à mais nova: `[{id, parent, child, child_turn, state, reason, sent_turn, cancelled_by_user, created_at, updated_at}]`. |
 | POST | `/api/tasks/{id}/deliveries/retry` | Solta as entregas retidas (`held`), tenta de novo e devolve a lista; 409 com a CLI aberta. Só o token mestre. |
 | POST | `/api/tasks/cancel-all` | Cancela as tarefas do usuário que não terminaram (`queued`, `running`, `waiting` e `blocked`) `{project?}` (com subtarefas) → `{cancelled}`. |
 | POST | `/api/tasks/prune` | Apaga as tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees. Corpo `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}`. |

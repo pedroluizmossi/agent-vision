@@ -2202,7 +2202,7 @@ export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: num
 /**
  * Motivo da espera de uma tarefa na fila.
  */
-export type WaitReason = "schedule" | "dependency" | "slot" | "paused";
+export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtask";
 
 /**
  * Issue do GitHub ou work item do Azure DevOps.

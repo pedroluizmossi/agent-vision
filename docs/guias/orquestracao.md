@@ -91,7 +91,7 @@ sequenceDiagram
     participant S as Subtarefa (CLI)
     P->>D: tools/call delegate {preset, prompt}
     D->>D: confere limites, autonomia e presets liberados
-    D->>S: inicia a CLI na pasta do pai (ou numa worktree)
+    D->>S: com vaga, inicia a CLI na pasta do pai (ou numa worktree)
     D-->>P: id da subtarefa
     P->>D: tools/call wait {ids}
     S-->>D: eventos e resultado
@@ -122,14 +122,15 @@ sequenceDiagram
 
 ## Limites por árvore
 
-Os limites valem por árvore (a tarefa do usuário e tudo o que saiu dela). Quando um deles é atingido, o
-`delegate` é recusado com uma mensagem para o agent (fazer o trabalho ele mesmo, esperar uma subtarefa
-terminar ou parar de delegar).
+Os limites valem por árvore (a tarefa do usuário e tudo o que saiu dela). Passar do de subtarefas rodando não é
+erro: a subtarefa entra na [fila](../conceitos/ciclo-da-tarefa.md#fila-de-subtarefas), e o agent pode delegar
+tudo de uma vez. Nos outros, o `delegate` é recusado com uma mensagem para o agent.
 
 | Limite                         | Padrão   | Variável           |
 | ------------------------------ | -------- | ------------------ |
 | níveis de subtarefas           | 2        | `AV_MAX_DEPTH`     |
-| subtarefas na fila ou rodando ao mesmo tempo | 4 | `AV_MAX_SUBTASKS` |
+| subtarefas rodando ao mesmo tempo | 4 | `AV_MAX_SUBTASKS` |
+| subtarefas criadas no total    | 50       | `AV_MAX_TREE_TASKS` |
 | custo somado da árvore (US$)   | sem teto | `AV_MAX_TREE_COST` |
 
 Ver [Ambiente](../referencia/ambiente.md) e [Custos e limites](../conceitos/custos-e-limites.md).

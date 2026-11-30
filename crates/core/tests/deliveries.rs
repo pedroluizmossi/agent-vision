@@ -1,169 +1,14 @@
-//! Entrega do resultado de subtarefas a quem as invocou (ADR 0022), com uma CLI falsa.
-//!
-//! Cada turno se chama pela primeira palavra do pedido e espera o arquivo `go-<nome>` na pasta de controle; o
-//! turno aberto por uma entrega se chama `aviso`. `mudo-<nome>` segura a CLI antes do primeiro evento e
-//! `falha-<nome>` a faz sair com erro. `prompts` guarda os pedidos inteiros.
+//! Entrega do resultado de subtarefas a quem as invocou (ADR 0022).
 
-use std::collections::HashMap;
+mod scene;
+
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use av_core::manager::{Limits, Manager, Reader};
-use av_core::{AgentKind, Delegation, DeliveryState, EventKind, Store, Task, TaskSpec, TaskStatus};
+use av_core::{DeliveryState, EventKind, Store, Task, TaskSpec, TaskStatus};
+use scene::Scene;
 use uuid::Uuid;
-
-struct Scene {
-    dir: tempfile::TempDir,
-    mgr: Manager,
-}
-
-impl Scene {
-    fn new() -> Self {
-        Self::with(Limits::default())
-    }
-
-    fn with(limits: Limits) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("cwd")).unwrap();
-        let scene = Self { mgr: Self::open(&dir, limits), dir };
-        scene.go("aviso");
-        scene
-    }
-
-    fn open(dir: &tempfile::TempDir, limits: Limits) -> Manager {
-        Self::write_cli(dir);
-        let bins = HashMap::from([(AgentKind::ClaudeCode, dir.path().join("cli"))]);
-        Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits).unwrap()
-    }
-
-    fn write_cli(dir: &tempfile::TempDir) {
-        let body = r#"#!/bin/sh
-ctl="CTL"
-prompt=$(cat)
-printf '%s\n====\n' "$prompt" >> "$ctl/prompts"
-case "$prompt" in "["*) name=aviso ;; *) name=${prompt%% *} ;; esac
-while [ -f "$ctl/mudo-$name" ]; do sleep 0.01; done
-echo '{"type":"system","subtype":"init","session_id":"sessao-'$$'","model":"fake"}'
-while [ ! -f "$ctl/go-$name" ]; do sleep 0.01; done
-[ -f "$ctl/falha-$name" ] && exit 3
-echo '{"type":"result","subtype":"success","is_error":false,"result":"feito: '$name'","total_cost_usd":1.0}'
-"#;
-        // Grava e renomeia: escrever por cima de um executável em uso daria "text file busy".
-        let path = dir.path().join("cli");
-        let temp = dir.path().join(format!("cli-{}", Uuid::new_v4()));
-        std::fs::write(&temp, body.replace("CTL", &dir.path().display().to_string())).unwrap();
-        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::rename(temp, path).unwrap();
-    }
-
-    fn mark(&self, name: &str) {
-        std::fs::write(self.dir.path().join(name), "").unwrap();
-    }
-
-    fn unmark(&self, name: &str) {
-        std::fs::remove_file(self.dir.path().join(name)).unwrap();
-    }
-
-    fn go(&self, name: &str) {
-        self.mark(&format!("go-{name}"));
-    }
-
-    fn prompts(&self) -> String {
-        std::fs::read_to_string(self.dir.path().join("prompts")).unwrap_or_default()
-    }
-
-    fn spec(&self, prompt: &str) -> TaskSpec {
-        serde_json::from_value(serde_json::json!({
-            "agent": "claude_code", "prompt": prompt, "cwd": self.dir.path().join("cwd"), "autonomy": "edit",
-        }))
-        .unwrap()
-    }
-
-    async fn submit(&self, prompt: &str) -> Task {
-        self.submit_spec(self.spec(prompt)).await
-    }
-
-    async fn submit_spec(&self, spec: TaskSpec) -> Task {
-        let task = self.mgr.submit(spec).unwrap();
-        self.until(task.id, |t| t.status == TaskStatus::Running).await
-    }
-
-    fn delegate(&self, parent: Uuid, prompt: &str) -> Uuid {
-        self.mgr.delegate(parent, delegation(prompt)).unwrap().id
-    }
-
-    async fn until(&self, id: Uuid, ok: impl Fn(&Task) -> bool) -> Task {
-        until(&self.mgr, id, ok).await
-    }
-
-    /// Espera a tarefa ficar neste estado, depois deste tanto de turnos.
-    async fn at(&self, id: Uuid, turns: u32, status: TaskStatus) -> Task {
-        self.until(id, |t| t.turns == turns && t.status == status).await
-    }
-
-    fn states(&self, parent: Uuid) -> Vec<(Uuid, DeliveryState)> {
-        self.mgr.deliveries(parent).unwrap().iter().map(|d| (d.child, d.state)).collect()
-    }
-
-    /// As filhas de cada turno de entrega do log, em ordem.
-    fn delivered(&self, parent: Uuid) -> Vec<Vec<Uuid>> {
-        delivered(&self.mgr, parent)
-    }
-
-    async fn quiet(&self) {
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-
-    fn git(&self) {
-        let repo = git2::Repository::init(self.dir.path().join("cwd")).unwrap();
-        let sig = git2::Signature::now("t", "t@t").unwrap();
-        let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
-        repo.commit(Some("HEAD"), &sig, &sig, "início", &tree, &[]).unwrap();
-    }
-}
-
-fn delegation(prompt: &str) -> Delegation {
-    Delegation {
-        preset: None,
-        agent: Some(AgentKind::ClaudeCode),
-        prompt: prompt.into(),
-        role: None,
-        model: None,
-        effort: None,
-        autonomy: None,
-        isolated: Some(false),
-        work_item: None,
-        review: None,
-    }
-}
-
-async fn until(mgr: &Manager, id: Uuid, ok: impl Fn(&Task) -> bool) -> Task {
-    let done = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let task = mgr.get_task(id).unwrap();
-            if ok(&task) {
-                return task;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await;
-    done.unwrap_or_else(|_| {
-        let task = mgr.get_task(id).unwrap();
-        panic!("não chegou: {:?} turno {} {:?} {:?}", task.status, task.turns, task.summary, mgr.deliveries(id))
-    })
-}
-
-fn delivered(mgr: &Manager, parent: Uuid) -> Vec<Vec<Uuid>> {
-    mgr.events(parent, None)
-        .unwrap()
-        .into_iter()
-        .filter_map(|e| match e.kind {
-            EventKind::Delivery { items } => Some(items.iter().map(|i| i.child).collect()),
-            _ => None,
-        })
-        .collect()
-}
 
 use DeliveryState::*;
 
@@ -406,6 +251,7 @@ async fn filha_cancelada_pelo_usuario_chega_dizendo_para_nao_recriar() {
     s.mgr.cancel(a).unwrap();
     s.at(parent.id, 2, TaskStatus::Completed).await;
     assert!(s.prompts().contains("cancelada pelo usuário, não recrie"), "{}", s.prompts());
+    assert!(s.mgr.deliveries(parent.id).unwrap()[0].cancelled_by_user);
 }
 
 #[tokio::test]
@@ -697,4 +543,18 @@ async fn turno_de_entrega_nao_refaz_a_espera_pela_tarefa_anterior() {
     s.go("a");
     s.at(parent.id, 2, TaskStatus::Completed).await;
     assert_eq!(s.states(parent.id), [(a, Delivered)]);
+}
+
+#[tokio::test]
+async fn cancelamento_do_usuario_nao_gruda_no_turno_seguinte() {
+    let s = Scene::new();
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    s.until(a, |t| t.session_id.is_some()).await;
+    s.mgr.cancel(a).unwrap();
+    s.until(a, |t| t.status == TaskStatus::Cancelled).await;
+    assert!(s.mgr.deliveries(parent.id).unwrap()[0].cancelled_by_user);
+    s.mgr.send_message(a, "usuario".into()).unwrap();
+    assert!(!s.mgr.deliveries(parent.id).unwrap()[0].cancelled_by_user);
+    s.mgr.cancel(parent.id).unwrap();
 }

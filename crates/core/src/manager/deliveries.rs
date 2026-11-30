@@ -197,6 +197,12 @@ impl Manager {
         self.send_locked(child, message, MessageOptions::default(), TurnOrigin::Invoked(parent))
     }
 
+    /// `send` de uma sessão do terminal: espera vaga como o `delegate` dela.
+    pub(crate) fn send_from_terminal(&self, id: Uuid, message: String) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        self.send_locked(id, message, MessageOptions::default(), TurnOrigin::Terminal)
+    }
+
     /// A trava de quem invoca, que precisa estar com o turno aberto: o fim dele conta a entrega.
     pub(super) fn claim_invoker(&self, parent: Uuid) -> Result<KeyGuard<'_>> {
         let claim = self.inner.claims.lock(parent);
@@ -312,7 +318,8 @@ fn delivery_text(ready: &[(Delivery, Option<Task>)]) -> String {
         };
         let who = task.spec.role.clone().unwrap_or_else(|| task.spec.agent.as_str().to_owned());
         out.push_str(&format!("\n- {} (entrega {}, {who}): {}", short(task.id), short(delivery.id), task.status.as_str()));
-        if task.status == TaskStatus::Cancelled {
+        // Um teto ou uma dependência também cancelam: aí o motivo está no resumo.
+        if task.status == TaskStatus::Cancelled && delivery.cancelled_by_user {
             out.push_str("; cancelada pelo usuário, não recrie sem ele pedir");
         }
         if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active) {

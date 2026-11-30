@@ -320,7 +320,7 @@ test("MCP e skill de cada CLI aparecem no Sistema, com instalar e atualizar", as
   vi.spyOn(api, "system").mockResolvedValue({
     version: "0.7.0", addr: "127.0.0.1:7317", pid: 1, started_at: now, db_path: "/d/av.db", worktrees: "/d/wt", executable: "/x/av",
     mcp_url: null, editor: null,
-    limits: { max_depth: 2, max_active: 4, max_cost: null, max_daily_cost: null, prune_days: null, retry_delay_secs: 10, max_running: null, resume_interrupted: false },
+    limits: { max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_daily_cost: null, prune_days: null, retry_delay_secs: 10, max_running: null, resume_interrupted: false },
   } as never);
   const update = vi.spyOn(api, "setCliSkill")
     .mockRejectedValueOnce(new Error("sem permissão na pasta"))

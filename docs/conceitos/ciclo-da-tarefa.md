@@ -35,7 +35,6 @@ Quem **terminou bem** (`succeeded`) está em `review` ou `completed`. Dos estado
 só sai se você continuar a conversa, com uma exceção: mesclar ou descartar a worktree leva `review` a
 `completed`, na mesma gravação. Uma tarefa `failed` ou `cancelled` que perde a worktree continua como estava.
 
-Só `queued` e `running` contam nos limites de subtarefas simultâneas.
 
 ```mermaid
 stateDiagram-v2
@@ -70,7 +69,8 @@ Reenviar (**Reenviar como nova**, `av retry`) e a tentativa automática não mud
 original: criam uma tarefa nova, ligada à anterior por `retry_of`.
 
 Enquanto está em `queued`, a tarefa diz por que ainda não começou em `waiting` (`WaitReason`):
-`schedule` (horário), `dependency` (outra tarefa), `paused` (projeto pausado) ou `slot` (vaga). O campo
+`schedule` (horário), `dependency` (outra tarefa), `paused` (projeto pausado), `subtask` (fila de subtarefas) ou
+`slot` (vaga). O campo
 é limpo quando a CLI abre.
 
 ## Envio
@@ -141,6 +141,21 @@ todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar 
 
 Cancelar durante qualquer espera leva a tarefa a `cancelled` sem abrir a CLI, com o motivo no resumo
 (por exemplo "cancelada enquanto esperava na fila").
+
+### Fila de subtarefas
+
+Uma subtarefa invocada (`delegate` ou `send`) roda se houver vaga na árvore (`AV_MAX_SUBTASKS`); senão espera em
+`queued` e abre por ordem de chegada. As tarefas que os terminais delegam esperam do mesmo jeito, com as vagas
+contadas por projeto ([ADR 0023](../contribuir/decisoes/0023-fila-de-subtarefas.md)).
+
+- **Não ocupa vaga** quem está em `waiting` ou `blocked`, nem quem está dentro da ferramenta `wait`: senão as
+  filhas que esperam netas travariam a árvore. Ao voltar do `wait` a tarefa segue rodando, mesmo que por um
+  instante passe do limite.
+- **Não disputam vaga** os turnos de entrega, a mensagem do usuário e a revisão automática.
+- **Ao abrir**, o daemon confere de novo o custo da árvore e o teto da tarefa (estourado: `cancelled`) e, numa
+  revisão, se a worktree revisada segue aberta e parada (senão, `failed`). A worktree da subtarefa nasce aqui, do
+  commit daquele momento; se não der para criá-la, `failed`. O motivo é entregue a quem a invocou.
+- Cancelar e **Começar agora** valem na fila (o segundo a fura, sem ocupar vaga). Para apagar, cancele antes.
 
 ## Execução e fim do turno
 
@@ -275,7 +290,8 @@ invocação é uma linha de `task_deliveries`, criada na mesma transação que g
 - **Retida** (`held`): sem sessão, teto de custo atingido, worktree encerrada ou CLI ausente. A tarefa fica
   `blocked`, e `POST /api/tasks/{id}/deliveries/retry` tenta de novo. Se quem invocou falhou, a entrega sai
   sozinha no fim do próximo turno dele que acabar bem.
-- **Subtarefa cancelada pelo usuário** é entregue com o aviso de não a recriar; apagada, com o motivo.
+- **Subtarefa cancelada pelo usuário** é entregue com o aviso de não a recriar; cancelada por um
+  teto ou uma dependência, com o motivo; apagada, com o motivo.
 - **Ao menos uma vez:** se o daemon cai antes de a CLI confirmar, a entrega volta a `ready`, e o texto leva o
   id para o agent reconhecer a repetição.
 - Quem está em `waiting` ou `blocked` só **assenta** quando a última entrega fecha. A revisão automática, o
@@ -290,8 +306,8 @@ a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não
 - Tudo o que estava `running` ou `queued` vira `failed` com o resumo "interrompida: o daemon foi
   reiniciado". As que já tinham sessão ficam marcadas como `interrupted`: dá para continuar a conversa
   de onde parou.
-- A exceção são as tarefas **agendadas que ainda não começaram**: elas voltam a esperar o horário
-  (`resume_scheduled`).
+- A exceção são as que **nunca abriram a CLI**: as agendadas voltam a esperar o horário, e as subtarefas e as
+  tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`).
 - Com `AV_RESUME_INTERRUPTED` ligado, o daemon continua sozinho, uma vez, as tarefas **do usuário**
   interrompidas que têm sessão, mandando pela sessão a mensagem "A execução anterior foi interrompida
   (o orquestrador reiniciou). Continue de onde parou." As subtarefas ficam a cargo de quem as delegou.

@@ -53,18 +53,19 @@ impl Manager {
         resumed
     }
 
-    /// Religa as tarefas agendadas que esperavam quando o daemon parou.
+    /// Religa as tarefas agendadas e as subtarefas que esperavam na fila quando o daemon parou, na mesma ordem.
     pub fn resume_scheduled(&self) -> Result<usize> {
         let mut resumed = 0;
-        for task in self.inner.store.tasks_with_status(TaskStatus::Queued)? {
-            if task.spec.start_at.is_none() || task.started_at.is_some() {
-                continue;
-            }
+        let mut waiting = self.inner.store.tasks_with_status(TaskStatus::Queued)?;
+        waiting.retain(Task::waits_again);
+        waiting.sort_by_key(|t| t.created_at);
+        for task in waiting {
             let program = self.program_for(task.spec.agent)?;
             let seq = self.inner.store.last_seq(task.id)?;
             let mut turn = Turn::first(&task.spec);
             turn.attachments = self.first_attachments(task.id);
-            self.start(task, program, turn, seq, TurnStart::default())?;
+            let gated = task.spec.start_at.is_none();
+            self.start(task, program, turn, seq, TurnStart { gated, ..TurnStart::default() })?;
             resumed += 1;
         }
         Ok(resumed)
@@ -245,15 +246,22 @@ impl Manager {
             return invalid("a revisão só alcança uma subtarefa de quem delega");
         }
         let is_parent = parent.is_some_and(|p| p.id == target.id);
+        self.check_review(&target, is_parent)?;
+        target.run_dir().clone_into(&mut spec.cwd);
+        spec.autonomy = Autonomy::ReadOnly;
+        spec.isolated = false;
+        Ok(())
+    }
+
+    /// A worktree de `target` está aberta e parada. A revisão na fila confere de novo ao abrir.
+    pub(super) fn check_review(&self, target: &Task, is_parent: bool) -> Result<()> {
+        let invalid = |message: &str| Err(ManagerError::Invalid(message.into()));
         if !target.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
             return invalid("a subtarefa a revisar não tem uma worktree aberta");
         }
         if !is_parent && self.inner.running.lock().unwrap().contains_key(&target.id) {
             return invalid("a subtarefa a revisar ainda está rodando; espere ela parar");
         }
-        target.run_dir().clone_into(&mut spec.cwd);
-        spec.autonomy = Autonomy::ReadOnly;
-        spec.isolated = false;
         Ok(())
     }
 
@@ -346,6 +354,9 @@ impl Manager {
         let mut senders = Vec::new();
         for target in targets.iter().rev() {
             let _claim = self.inner.claims.lock(*target);
+            if self.inner.store.get_task(*target)?.is_some_and(|t| !t.status.is_settled()) {
+                self.inner.store.mark_cancelled_by_user(*target)?;
+            }
             if let Some(task) = self.cancel_parked(*target)? {
                 parked.push(task);
             } else if let Some(sender) = self.inner.running.lock().unwrap().remove(target) {
@@ -606,12 +617,13 @@ impl Manager {
         }
 
         let id = Uuid::new_v4();
-        let worktree = if spec.isolated {
-            let short = &id.simple().to_string()[..8];
-            let dest = self.inner.worktrees.join(format!("av-{short}"));
-            let wt = git::create_worktree(Path::new(&spec.cwd), &dest, short)?;
-            // A subpasta do projeto pode não ter nada rastreado e não existir na worktree.
-            std::fs::create_dir_all(&wt.dir).map_err(anyhow::Error::from)?;
+        // Subtarefa e tarefa de terminal esperam na fila: a worktree nasce quando elas abrem (`open_subtask`).
+        let gated = options.invoked || options.terminal.is_some();
+        let worktree = if spec.isolated && gated {
+            git::check_worktree(Path::new(&spec.cwd))?;
+            None
+        } else if spec.isolated {
+            let wt = self.create_worktree(id, &spec.cwd)?;
             Some(wt)
         } else {
             None
@@ -670,7 +682,15 @@ impl Manager {
             return Err(e);
         }
         let invoked_by = parent.map(|p| p.id).filter(|_| options.invoked);
-        Ok(self.start(task, program, turn, 0, TurnStart { invoked_by, ..TurnStart::default() })?)
+        Ok(self.start(task, program, turn, 0, TurnStart { invoked_by, gated, ..TurnStart::default() })?)
+    }
+
+    pub(super) fn create_worktree(&self, id: Uuid, cwd: &str) -> Result<crate::model::TaskWorktree> {
+        let short = &id.simple().to_string()[..8];
+        let wt = git::create_worktree(Path::new(cwd), &self.inner.worktrees.join(format!("av-{short}")), short)?;
+        // A subpasta do projeto pode não ter nada rastreado e não existir na worktree.
+        std::fs::create_dir_all(&wt.dir).map_err(anyhow::Error::from)?;
+        Ok(wt)
     }
 
     /// Vaga que a tarefa precisa esperar antes de rodar: só tarefas do usuário, com limite

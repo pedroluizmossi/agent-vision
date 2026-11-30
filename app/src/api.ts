@@ -402,6 +402,7 @@ export interface SystemInfo {
   limits: {
     max_depth: number;
     max_active: number;
+    max_tree_tasks: number;
     max_cost: number | null;
     max_running: number | null;
     max_daily_cost?: number | null;

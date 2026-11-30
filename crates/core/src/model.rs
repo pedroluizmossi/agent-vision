@@ -759,6 +759,14 @@ impl Task {
         }
     }
 
+    /// Está na fila sem nunca ter aberto a CLI e, por ser agendada, subtarefa ou de um terminal, volta a esperar
+    /// depois de um reinício.
+    pub(crate) fn waits_again(&self) -> bool {
+        self.status == TaskStatus::Queued
+            && self.started_at.is_none()
+            && (self.spec.start_at.is_some() || self.parent_id.is_some() || self.terminal.is_some())
+    }
+
     /// Raiz da árvore de delegação a que a tarefa pertence.
     pub fn root(&self) -> Uuid {
         self.root_id.unwrap_or(self.id)
@@ -1225,6 +1233,8 @@ pub struct Delivery {
     pub reason: Option<String>,
     /// O turno do pai que a levou.
     pub sent_turn: Option<u32>,
+    /// O usuário cancelou a subtarefa (e não um teto ou uma dependência).
+    pub cancelled_by_user: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -1539,6 +1549,8 @@ pub enum WaitReason {
     Slot,
     /// O projeto está pausado.
     Paused,
+    /// Subtarefa esperando vaga na árvore, ou tarefa de terminal no projeto (`AV_MAX_SUBTASKS`).
+    Subtask,
 }
 
 /// Worktree aberta de uma tarefa, com o espaço que ocupa (`GET /api/worktrees`).

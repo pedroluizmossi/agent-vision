@@ -92,6 +92,7 @@ export function SystemPanel({ active }: { active: boolean }) {
             <Row label={t("settings.system.mcp")} mono>{info.mcp_url ?? t("settings.system.mcpOff")}</Row>
             <Row label={t("settings.system.maxDepth")}>{limits.max_depth}</Row>
             <Row label={t("settings.system.maxActive")}>{limits.max_active}</Row>
+            <Row label={t("settings.system.maxTreeTasks")}>{limits.max_tree_tasks}</Row>
             <Row label={t("settings.system.maxCost")}>
               {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
             </Row>

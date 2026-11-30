@@ -35,6 +35,10 @@ struct Runner {
     turn_attribution: Option<crate::store::UsageAttribution>,
     /// Resposta parcial ainda não publicada: num lote só sai a última (os pedaços se acumulam).
     partial: Option<crate::model::TaskPartial>,
+    /// O lugar na fila de subtarefas e, depois, a vaga.
+    ticket: Option<super::slots::Ticket>,
+    /// Passou pela fila de subtarefas.
+    gated: bool,
     /// O item planejado aceitou o fim do turno (`finish_work`).
     work_done: bool,
     /// O turno leva entregas e a CLI ainda não escreveu nada.
@@ -94,6 +98,8 @@ impl Manager {
         self.inner.store.start_turn(&mut task, &start)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
+        // Entra na fila aqui, e não na task do `Runner`: a ordem é a de quem chamou.
+        let ticket = start.gated.then(|| self.inner.subtask_slots.enqueue(Self::slot_key(&task), task.id));
         let (cancel_tx, cancel_rx) = oneshot::channel();
         self.inner
             .running
@@ -111,6 +117,8 @@ impl Manager {
             turn_usage: Vec::new(),
             turn_attribution: None,
             partial: None,
+            ticket,
+            gated: start.gated,
             work_done: false,
             unconfirmed: !start.deliveries.is_empty(),
         };
@@ -201,7 +209,10 @@ impl Runner {
         loop {
             match off_runtime(|| self.mgr.work_dependencies_ready(id)) {
                 Ok(true) => break,
-                Ok(false) => self.set_waiting(Some(WaitReason::Dependency)),
+                Ok(false) => {
+                    self.park(true);
+                    self.set_waiting(Some(WaitReason::Dependency));
+                }
                 Err(error) => {
                     self.task.finished_at = Some(Utc::now());
                     self.task.summary = Some(error.to_string());
@@ -220,6 +231,7 @@ impl Runner {
         }
         // Projeto pausado: espera retomar (ou o cancelamento) antes de disputar a vaga.
         if self.mgr.paused_for(&self.task) && !self.forced() {
+            self.park(true);
             self.set_waiting(Some(WaitReason::Paused));
             let mut bus = self.mgr.subscribe();
             while self.mgr.paused_for(&self.task) && !self.forced() {
@@ -236,6 +248,42 @@ impl Runner {
                 }
             }
             self.set_waiting(None);
+        }
+        // Subtarefa: espera a vez dela na árvore.
+        self.park(false);
+        if let Some(ticket) = self.ticket.take() {
+            let limit = self.mgr.inner.limits.max_active;
+            if !self.forced() && !ticket.try_acquire(limit) {
+                self.set_waiting(Some(WaitReason::Subtask));
+                loop {
+                    let mgr = self.mgr.clone();
+                    let forced = mgr.inner.force_wake.notified();
+                    tokio::pin!(forced);
+                    forced.as_mut().enable();
+                    if self.forced() {
+                        break;
+                    }
+                    tokio::select! {
+                        _ = ticket.acquire(limit) => break,
+                        _ = &mut forced => {}
+                        _ = &mut cancel => {
+                            drop(ticket);
+                            self.task.finished_at = Some(Utc::now());
+                            self.task.summary = Some("cancelada enquanto esperava na fila de subtarefas".into());
+                            self.finish(TaskStatus::Cancelled);
+                            return;
+                        }
+                    }
+                }
+            }
+            // Desligando: quem parou soltou a vaga, mas nada novo abre. Continua na fila para a próxima subida.
+            if self.mgr.stopping() {
+                return;
+            }
+            // Mandada começar já: roda fora da fila, sem vaga.
+            if !self.forced() || ticket.try_acquire(limit) {
+                self.ticket = Some(ticket);
+            }
         }
         // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
         let _permit = match self.mgr.slot_for(&self.task).filter(|_| !wake && !self.forced()) {
@@ -272,6 +320,12 @@ impl Runner {
             None => None,
         };
         self.mgr.inner.forced.lock().unwrap().remove(&id);
+        if let Err((status, reason)) = self.open_subtask().await {
+            self.task.finished_at = Some(Utc::now());
+            self.task.summary = Some(reason);
+            self.finish(status);
+            return;
+        }
         self.task.failure = None;
         if let Err(error) = self.mgr.begin_work(id) {
             tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho");
@@ -751,6 +805,31 @@ impl Runner {
         let seq = self.seq + 1;
         self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
         self.seq = seq;
+        // A próxima da fila não espera o que vem depois do fim do turno.
+        self.ticket = None;
+    }
+
+    fn park(&self, parked: bool) {
+        if let Some(ticket) = &self.ticket {
+            ticket.park(parked);
+        }
+    }
+
+    /// O que mudou enquanto a subtarefa esperava a vez: os tetos, a revisada e a worktree, criada agora. `Err`
+    /// com o estado em que ela termina sem abrir a CLI.
+    async fn open_subtask(&mut self) -> std::result::Result<(), (TaskStatus, String)> {
+        if !self.gated {
+            return Ok(());
+        }
+        let (mgr, task) = (self.mgr.clone(), self.task.clone());
+        let opened = tokio::task::spawn_blocking(move || mgr.open_subtask(&task)).await;
+        let worktree = opened.unwrap_or_else(|e| Err((TaskStatus::Failed, e.to_string())))?;
+        if worktree.is_some() {
+            self.task.worktree = worktree;
+            self.save();
+        }
+        self.turn.budget_usd = self.task.spec.max_cost_usd.map(|max| (max - self.task.consumed_usd()).max(0.0));
+        Ok(())
     }
 
     fn set_status(&mut self, status: TaskStatus) {

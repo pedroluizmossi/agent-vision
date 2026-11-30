@@ -3,7 +3,7 @@
 use uuid::Uuid;
 
 use crate::adapters::Orchestration;
-use crate::model::{AgentKind, Autonomy, Preset, Task, TaskSpec};
+use crate::model::{AgentKind, Autonomy, Preset, Task, TaskSpec, TaskStatus};
 
 use super::{Delegation, Manager, ManagerError, Result, SubmitOptions};
 
@@ -62,7 +62,7 @@ impl Manager {
         }
         let limits = self.inner.limits;
         // Uma delegação por árvore de cada vez, da contagem até a subtarefa estar gravada: chamadas
-        // de ferramenta em paralelo do mesmo agent não furam `max_active`.
+        // de ferramenta em paralelo do mesmo agent não furam os limites.
         let _claim = self.inner.claims.lock(parent.root());
         // E a do próprio pai até a entrega estar gravada: o fim do turno dele, sob a mesma trava, a conta.
         let _parent_claim = (parent.root() != parent.id).then(|| self.inner.claims.lock(parent.id));
@@ -76,18 +76,9 @@ impl Manager {
                 limits.max_depth
             )));
         }
-        let active = tree.iter().filter(|t| t.parent_id.is_some() && !t.status.is_idle()).count();
-        if active >= limits.max_active {
-            return Err(ManagerError::Invalid(format!(
-                "já há {active} subtarefas na fila ou rodando (limite {}); espere alguma terminar",
-                limits.max_active
-            )));
-        }
-        let spent: f64 = tree.iter().map(Task::consumed_usd).sum();
-        if let Some(max) = limits.max_cost.filter(|max| spent >= *max) {
-            return Err(ManagerError::Invalid(format!(
-                "a árvore já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"
-            )));
+        self.check_tree_tasks(tree.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
+        if let Some(reason) = self.tree_over_budget(&parent)? {
+            return Err(ManagerError::Invalid(reason));
         }
 
         let allowed = self.delegable_presets(&parent)?;
@@ -176,6 +167,78 @@ impl Manager {
                 other => other,
             },
         }
+    }
+
+    /// A vaga de uma subtarefa é disputada na árvore dela; a de uma tarefa de terminal, no projeto.
+    pub(super) fn slot_key(task: &Task) -> Uuid {
+        match (&task.terminal, task.parent_id) {
+            (Some(origin), None) => origin.project,
+            _ => task.root(),
+        }
+    }
+
+    /// Em que lugar da fila de subtarefas a tarefa está; `None` se ela tem (ou já vai ter) vaga.
+    pub fn queue_position(&self, task: &Task) -> Option<usize> {
+        self.inner.subtask_slots.position(Self::slot_key(task), task.id, self.inner.limits.max_active)
+    }
+
+    /// Enquanto a guarda vive, a tarefa espera outras e a vaga dela fica livre.
+    pub(crate) fn pause_slot(&self, id: Uuid) -> Option<super::slots::Pause> {
+        let task = self.get_task(id).ok()?;
+        self.inner.subtask_slots.pause(Self::slot_key(&task), id)
+    }
+
+    pub(super) fn check_tree_tasks(&self, created: usize, place: &str) -> Result<()> {
+        let max = self.inner.limits.max_tree_tasks;
+        if created >= max {
+            return Err(ManagerError::Invalid(format!(
+                "já foram criadas {created} subtarefas {place} (limite {max}, `AV_MAX_TREE_TASKS`); faça o resto você mesmo"
+            )));
+        }
+        Ok(())
+    }
+
+    /// O motivo, se a árvore (ou a sessão do terminal) já gastou o teto.
+    pub(super) fn tree_over_budget(&self, task: &Task) -> Result<Option<String>> {
+        let Some(max) = self.inner.limits.max_cost else { return Ok(None) };
+        let (trees, what) = match (&task.terminal, task.parent_id) {
+            (Some(origin), None) => (self.session_trees(origin)?, "a sessão"),
+            _ => (self.inner.store.tree(task.root())?, "a árvore"),
+        };
+        let spent: f64 = trees.iter().map(Task::consumed_usd).sum();
+        Ok((spent >= max).then(|| format!("{what} já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais")))
+    }
+
+    /// Tudo o que uma sessão do terminal delegou neste projeto, com as subtarefas.
+    pub(super) fn session_trees(&self, origin: &crate::model::TerminalOrigin) -> Result<Vec<Task>> {
+        let mut out = Vec::new();
+        for task in self.inner.store.terminal_tasks(&origin.project.to_string())? {
+            if task.terminal.as_ref().is_some_and(|o| o.session == origin.session) {
+                out.extend(self.inner.store.tree(task.id)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// O que se confere de novo quando a subtarefa sai da fila. Devolve a worktree, criada agora a partir do
+    /// commit atual, ou o estado e o motivo com que ela termina sem abrir a CLI.
+    pub(super) fn open_subtask(&self, task: &Task) -> std::result::Result<Option<crate::model::TaskWorktree>, (TaskStatus, String)> {
+        let failed = |e: ManagerError| (TaskStatus::Failed, e.to_string());
+        if let Some(reason) = self.tree_over_budget(task).map_err(failed)? {
+            return Err((TaskStatus::Cancelled, format!("não abriu: {reason}")));
+        }
+        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
+            return Err((TaskStatus::Cancelled, format!("não abriu: a tarefa já atingiu o teto de custo de US$ {max:.2}")));
+        }
+        if let Some(target) = task.spec.review_of {
+            let target = self.get_task(target).map_err(failed)?;
+            self.check_review(&target, task.parent_id == Some(target.id)).map_err(failed)?;
+        }
+        if task.spec.isolated && task.worktree.is_none() {
+            return self.create_worktree(task.id, &task.spec.cwd).map(Some)
+                .map_err(|e| (TaskStatus::Failed, format!("não deu para criar a worktree: {e}")));
+        }
+        Ok(None)
     }
 
     /// Presets para os quais a tarefa pode delegar: todos, se ela for livre.

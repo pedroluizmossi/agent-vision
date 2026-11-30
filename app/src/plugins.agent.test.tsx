@@ -203,7 +203,7 @@ test("sem plugins explica onde colocar um", async () => {
   vi.spyOn(api, "system").mockResolvedValue({
     version: "0.1.0", addr: "127.0.0.1:7317", pid: 1, executable: null, started_at: "2026-11-28T00:00:00Z",
     db_path: "/dados/agent-vision.db", worktrees: "/dados/worktrees", mcp_url: null,
-    limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: null },
+    limits: { max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: null },
     plugins_dir: "/dados/plugins",
   });
   const dialog = await openPlugins();
@@ -213,7 +213,7 @@ test("sem plugins explica onde colocar um", async () => {
 const system = {
   version: "0.1.0", addr: "127.0.0.1:7317", pid: 1, executable: null, started_at: "2026-11-28T00:00:00Z",
   db_path: "/dados/agent-vision.db", worktrees: "/dados/worktrees", mcp_url: null,
-  limits: { max_depth: 2, max_active: 4, max_cost: null, max_running: null },
+  limits: { max_depth: 2, max_active: 4, max_tree_tasks: 50, max_cost: null, max_running: null },
   plugins_dir: "/dados/plugins",
 };
 

@@ -33,6 +33,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              sent_turn  INTEGER,
              created_at TEXT NOT NULL,
              updated_at TEXT NOT NULL,
+             cancelled_by_user INTEGER NOT NULL DEFAULT 0,
              UNIQUE (parent, child, child_turn)
          );
          CREATE INDEX IF NOT EXISTS task_deliveries_child ON task_deliveries(child);
@@ -46,6 +47,15 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          );
          CREATE INDEX IF NOT EXISTS task_reads_child ON task_reads(child);",
     )?;
+    // Bancos dos primeiros builds com a tabela.
+    let has: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info('task_deliveries') WHERE name = 'cancelled_by_user'",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has {
+        conn.execute_batch("ALTER TABLE task_deliveries ADD COLUMN cancelled_by_user INTEGER NOT NULL DEFAULT 0;")?;
+    }
     Ok(())
 }
 
@@ -56,6 +66,8 @@ pub(crate) struct TurnStart {
     pub invoked_by: Option<Uuid>,
     /// Entregas que o turno leva à tarefa.
     pub deliveries: Vec<Uuid>,
+    /// Espera vaga na fila de subtarefas. Os turnos de entrega e os do usuário não esperam.
+    pub gated: bool,
 }
 
 fn now() -> String {
@@ -75,10 +87,11 @@ fn delivery(row: &Row<'_>) -> rusqlite::Result<Delivery> {
         sent_turn: row.get(6)?,
         created_at: utc(row.get(7)?).unwrap_or_default(),
         updated_at: utc(row.get(8)?).unwrap_or_default(),
+        cancelled_by_user: row.get(9)?,
     })
 }
 
-const COLUMNS: &str = "d.id, d.parent, d.child, d.child_turn, d.state, d.reason, d.sent_turn, d.created_at, d.updated_at";
+const COLUMNS: &str = "d.id, d.parent, d.child, d.child_turn, d.state, d.reason, d.sent_turn, d.created_at, d.updated_at, d.cancelled_by_user";
 
 /// A filha assentou: o que esperava por ela fica pronto. Voltou a trabalhar (mensagem do usuário) antes de
 /// sair: a mesma entrega espera de novo.
@@ -129,6 +142,11 @@ impl Store {
         let tx = conn.transaction()?;
         keep_user_fields(&tx, task)?;
         upsert_task(&tx, task)?;
+        // Um turno novo: o cancelamento do anterior não é o fim deste.
+        tx.execute(
+            &format!("UPDATE task_deliveries SET cancelled_by_user = 0 WHERE child = ?1 AND cancelled_by_user AND state IN {WAITING}"),
+            [task.id.to_string()],
+        )?;
         if let Some(parent) = start.invoked_by {
             // Outra instrução de quem já esperava: quem responde agora é o turno novo.
             tx.execute(
@@ -212,7 +230,7 @@ impl Store {
             "SELECT {COLUMNS}, t.data FROM task_deliveries d LEFT JOIN tasks t ON t.id = d.child
              WHERE d.parent = ?1 AND d.state = 'ready' ORDER BY d.updated_at, d.rowid LIMIT ?2"
         ))?;
-        let rows = stmt.query_map(params![parent.to_string(), limit as i64], |r| Ok((delivery(r)?, r.get::<_, Option<String>>(9)?)))?;
+        let rows = stmt.query_map(params![parent.to_string(), limit as i64], |r| Ok((delivery(r)?, r.get::<_, Option<String>>(10)?)))?;
         rows.map(|row| {
             let (delivery, data) = row?;
             Ok((delivery, data.map(|d| serde_json::from_str(&d)).transpose()?))
@@ -247,6 +265,15 @@ impl Store {
     /// O pai foi cancelado: nada do que esperava é entregue.
     pub(crate) fn drop_deliveries(&self, parent: Uuid) -> anyhow::Result<()> {
         drop_open(&self.conn(), parent, CANCELLED)?;
+        Ok(())
+    }
+
+    /// O usuário cancelou `child`: quem a invocou precisa saber que foi ele.
+    pub(crate) fn mark_cancelled_by_user(&self, child: Uuid) -> anyhow::Result<()> {
+        self.conn().execute(
+            &format!("UPDATE task_deliveries SET cancelled_by_user = 1, updated_at = ?2 WHERE child = ?1 AND state IN {WAITING}"),
+            params![child.to_string(), now()],
+        )?;
         Ok(())
     }
 
@@ -362,6 +389,26 @@ fn confirm(conn: &Connection, parent: Uuid) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabela_dos_primeiros_builds_ganha_a_coluna_que_faltava() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("av.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(
+            "CREATE TABLE task_deliveries (id TEXT PRIMARY KEY, parent TEXT NOT NULL, child TEXT NOT NULL,
+                 child_turn INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT, sent_turn INTEGER,
+                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (parent, child, child_turn));
+             INSERT INTO task_deliveries VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002',
+                 '00000000-0000-0000-0000-000000000003', 1, 'held', 'x', NULL, '2026-11-24T10:00:00Z', '2026-11-24T10:00:00Z');",
+        )
+        .unwrap();
+        drop(old);
+        for _ in 0..2 {
+            let list = Store::open(&path).unwrap().deliveries(Uuid::from_u128(2)).unwrap();
+            assert_eq!((list.len(), list[0].state, list[0].cancelled_by_user), (1, DeliveryState::Held, false));
+        }
+    }
 
     #[test]
     fn banco_com_os_avisos_antigos_abre_e_os_perde() {

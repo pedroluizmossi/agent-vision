@@ -78,7 +78,9 @@ pub const TOOLS: &[Tool] = &[
         doc: "Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo. \
               A subtarefa trabalha na mesma pasta que você, não recebe o seu contexto e nunca tem \
               mais autonomia que a sua. As que podem escrever rodam numa worktree git própria \
-              (isolada) para não atrapalhar umas às outras: use `merge` para trazer o resultado.",
+              (isolada) para não atrapalhar umas às outras: use `merge` para trazer o resultado. Pode delegar \
+              tudo de uma vez: o que passar do limite de subtarefas rodando espera na fila e abre sozinho, em \
+              ordem. A worktree parte do commit que existir quando ela abrir.",
         params: &[
             param(
                 "preset",
@@ -256,8 +258,9 @@ fn terminal_doc(tool: &str) -> Option<&'static str> {
             Passe `agent` só se precisar da lista de modelos e esforços dele.",
         "delegate" => "Cria uma tarefa no agent-vision para outro agent e devolve o id na hora; ela roda em paralelo e \
             aparece no app. Trabalha na pasta desta sessão e não recebe o seu contexto. Um preset decide se ela roda \
-            numa worktree git própria; sem preset, a que pode escrever roda numa. A worktree parte do último commit: \
-            mudanças sem commit não vão junto. Use `merge` para trazer o resultado.",
+            numa worktree git própria; sem preset, a que pode escrever roda numa. A worktree parte do commit que existir \
+            quando ela abrir: mudanças sem commit não vão junto. Pode delegar tudo de uma vez: o que passar do \
+            limite espera na fila. Use `merge` para trazer o resultado.",
         "wait" => "Espera até a primeira das tarefas desta sessão terminar e devolve as que terminaram e você ainda não \
             viu (em `tasks`) e as que seguem trabalhando (em `waiting`). Chame de novo para esperar a próxima; `done` \
             diz que não falta nenhuma. Se o tempo acabar antes, `tasks` vem vazia.",
@@ -457,7 +460,7 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
                 Caller::Task(id) => mgr.delegate(id, request)?,
                 Caller::Terminal(caller) => mgr.delegate_from_terminal(caller, request)?,
             };
-            pretty(&invoked(caller, &task))
+            pretty(&invoked(mgr, caller, &task))
         }
         "wait" => {
             let ids = match args["ids"].as_array().filter(|l| !l.is_empty()) {
@@ -472,6 +475,11 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             }
             let default = if matches!(caller, Caller::Terminal(_)) { TERMINAL_WAIT_SECS } else { WAIT_DEFAULT_SECS };
             let secs = args["timeout_seconds"].as_f64().map_or(default, |s| s.max(0.0) as u64);
+            // Quem espera não ocupa vaga: as subtarefas dele podem precisar dela.
+            let _pause = match caller {
+                Caller::Task(id) => mgr.pause_slot(id),
+                Caller::Terminal(_) => None,
+            };
             let (tasks, waiting) = mgr.wait_first(&caller.reader(), &ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
             pretty(&json!({
                 "done": waiting.is_empty(),
@@ -499,9 +507,9 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             let message = required("message")?.to_owned();
             let task = match caller {
                 Caller::Task(id) => mgr.send_to_child(id, &target, message)?,
-                Caller::Terminal(_) => mgr.send_message(target.id, message)?,
+                Caller::Terminal(_) => mgr.send_from_terminal(target.id, message)?,
             };
-            pretty(&invoked(caller, &task))
+            pretty(&invoked(mgr, caller, &task))
         }
         "cancel" => {
             let task = child()?;
@@ -610,10 +618,14 @@ fn brief(task: &Task, max_summary: usize) -> Value {
 }
 
 /// O resumo da tarefa invocada, com o aviso de que o resultado chega sozinho (o terminal não é acordado).
-fn invoked(caller: Caller<'_>, task: &Task) -> Value {
+fn invoked(mgr: &Manager, caller: Caller<'_>, task: &Task) -> Value {
     let mut out = brief(task, MAX_SUMMARY);
     if matches!(caller, Caller::Task(_)) {
         out["note"] = DELIVERY_NOTE.into();
+    }
+    if let Some(position) = mgr.queue_position(task) {
+        out["queue_position"] = position.into();
+        out["queue_note"] = format!("Ficou na fila, na posição {position}: abre sozinha quando sobrar vaga. Não precisa reenviar.").into();
     }
     out
 }

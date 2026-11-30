@@ -181,6 +181,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#,
         let child = mgr.delegate(lead.id, to(item)).unwrap();
         assert_eq!(mgr.work_item(project.id, item).unwrap().execution_id, Some(child.id));
         running(child.id).await;
+        let child = mgr.get_task(child.id).unwrap();
         let token = mgr.issue_task_token_for_tests(child.id);
         mgr.report_work(child.id, &token, None, Some(vec!["teste passou".into()])).unwrap();
         std::fs::write(PathBuf::from(&child.worktree.as_ref().unwrap().dir).join("liberar"), "").unwrap();
@@ -230,6 +231,7 @@ async fn running(mgr: &Manager, id: Uuid) {
 async fn deliver(mgr: &Manager, lead: Uuid, item: Uuid) -> av_core::Task {
     let child = mgr.delegate(lead, av_core::Delegation { work_item: Some(item), isolated: Some(true), ..delegation("implemente") }).unwrap();
     running(mgr, child.id).await;
+    let child = mgr.get_task(child.id).unwrap();
     let token = mgr.issue_task_token_for_tests(child.id);
     mgr.report_work(child.id, &token, None, Some(vec!["teste passou".into()])).unwrap();
     std::fs::write(PathBuf::from(&child.worktree.as_ref().unwrap().dir).join("liberar"), "").unwrap();
@@ -961,12 +963,16 @@ async fn limite_de_subtarefas_simultaneas() {
         .unwrap();
     let limit = mgr.limits().max_active;
     let children: Vec<_> = (0..limit).map(|_| mgr.delegate(parent.id, delegation("espera")).unwrap()).collect();
-    assert!(matches!(mgr.delegate(parent.id, delegation("espera")), Err(av_core::ManagerError::Invalid(_))));
+    for child in &children {
+        running(&mgr, child.id).await;
+    }
+    let queued = mgr.delegate(parent.id, delegation("espera")).unwrap();
+    assert_eq!(mgr.queue_position(&queued), Some(1));
 
     // Quando uma termina, abre vaga.
     mgr.cancel(children[0].id).unwrap();
     wait_terminal(&mgr, children[0].id).await;
-    mgr.delegate(parent.id, delegation("espera")).unwrap();
+    running(&mgr, queued.id).await;
 
     // `wait_tasks` devolve o estado do momento quando o tempo acaba.
     let waited = mgr.wait_tasks(&[children[0].id, children[1].id], Duration::from_millis(50)).await.unwrap();
@@ -1003,13 +1009,13 @@ async fn ferramentas_delegam_esperam_e_mesclam_na_worktree_do_pai() {
     let created: serde_json::Value = serde_json::from_str(&created).unwrap();
     let id = created["id"].as_str().unwrap().to_owned();
     let child = mgr.get_task(id.parse().unwrap()).unwrap();
-    let child_wt = child.worktree.clone().expect("quem escreve roda isolado por padrão");
     assert_eq!(child.spec.cwd, parent_dir.display().to_string());
 
     let waited = call(&mgr, parent.id, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap();
     let waited: serde_json::Value = serde_json::from_str(&waited).unwrap();
     assert_eq!(waited["done"], true);
     assert_eq!(waited["tasks"][0]["status"], "review");
+    let child_wt = mgr.get_task(child.id).unwrap().worktree.expect("quem escreve roda isolado por padrão");
 
     // Aceita o começo do id; o resultado traz o diff da worktree.
     let result = call(&mgr, parent.id, "result", &json!({ "id": &id[..8] })).await.unwrap();
@@ -1387,7 +1393,7 @@ async fn revisor_roda_na_worktree_da_subtarefa_e_acha_o_diff() {
     .await
     .unwrap();
     let review = mgr.children(lead.id).unwrap().into_iter().find(|t| t.spec.review_of == Some(work.id)).expect(&out);
-    assert_eq!(review.spec.cwd, work.worktree.as_ref().unwrap().dir);
+    assert_eq!(review.spec.cwd, mgr.get_task(work.id).unwrap().worktree.unwrap().dir);
     assert_eq!(review.spec.autonomy, Autonomy::ReadOnly);
     assert!(review.worktree.is_none() && Manager::uses_review(&review) && !mgr.can_delegate(&review));
 
@@ -1821,21 +1827,22 @@ async fn delegacoes_em_paralelo_respeitam_o_limite_da_arvore() {
         .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
         .unwrap();
     let limit = mgr.limits().max_active;
-    // O agent chama a ferramenta várias vezes de uma vez: só `limit` passam.
+    // O agent chama a ferramenta várias vezes de uma vez: todas entram, e só `limit` abrem.
     let calls: Vec<_> = (0..limit * 4)
         .map(|_| {
             let mgr = mgr.clone();
-            tokio::task::spawn_blocking(move || mgr.delegate(parent.id, delegation("espera")))
+            tokio::task::spawn_blocking(move || mgr.delegate(parent.id, delegation("espera")).unwrap())
         })
         .collect();
-    let mut created = 0;
     for call in calls {
-        if call.await.unwrap().is_ok() {
-            created += 1;
-        }
+        call.await.unwrap();
     }
-    assert_eq!(created, limit);
-    assert_eq!(mgr.children(parent.id).unwrap().len(), limit);
+    let count = |status| mgr.children(parent.id).unwrap().iter().filter(|t| t.status == status).count();
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(count(TaskStatus::Running) <= limit);
+    }
+    assert_eq!((count(TaskStatus::Running), count(TaskStatus::Queued)), (limit, limit * 3));
     mgr.cancel(parent.id).unwrap();
     wait_terminal(&mgr, parent.id).await;
     std::fs::remove_dir_all(dir).unwrap();
@@ -4332,9 +4339,12 @@ async fn limite_de_tarefas_dos_terminais_conta_so_fila_e_rodando() {
     let caller = mgr.terminal_caller("sessao-um", "kiro-cli", &cwd).unwrap().unwrap();
     let ask = |prompt: &str| mgr.delegate_from_terminal(&caller, av_core::Delegation { isolated: Some(false), ..delegation(prompt) });
     let open: Vec<_> = (0..limit).map(|_| ask("espera").unwrap().id).collect();
-    let refused = ask("espera").unwrap_err().to_string();
-    assert!(refused.contains(&format!("já há {limit} tarefas de terminais na fila ou rodando")), "{refused}");
-    for id in open {
+    for id in &open {
+        running(&mgr, *id).await;
+    }
+    let queued = ask("espera").unwrap();
+    assert_eq!(mgr.queue_position(&queued), Some(1));
+    for id in open.into_iter().chain([queued.id]) {
         mgr.cancel(id).unwrap();
         wait_terminal(&mgr, id).await;
     }

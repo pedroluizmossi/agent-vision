@@ -47,7 +47,8 @@
 //!   decide o que mexe na conversa; `is_settled` (o trabalho acabou), o que depende do fim: `after`, revisão,
 //!   `wait`, avisos, webhook, mesclar e descartar; `succeeded`, quem terminou bem. Todo fim de turno passa por
 //!   `Manager::close_turn` (`review` com a worktree própria aberta, `waiting`/`blocked` com entregas abertas), e mesclar ou descartar grava a worktree e o
-//!   `completed` juntos (`close_worktree`). Vagas (`max_active`) contam só `queued` e `running`.
+//!   `completed` juntos (`close_worktree`). Vagas (`max_active`, `slots`, ADR 0023) contam só as subtarefas
+//!   rodando fora de `wait`; as outras invocadas esperam na fila, por ordem de chegada.
 //! - **Fim do turno:** `failure_kind` classifica a falha (`FailureKind::classify`); `timeout_secs` encerra
 //!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`). Em `review` e com `review_with`,
 //!   `start_review` cria a subtarefa de revisão só leitura com o diff. Falha no primeiro turno com
@@ -55,7 +56,7 @@
 //!   tentativa a menos).
 //! - **Confere e depois age:** `send_message` e `delegate` seguram `Inner.claims` (por tarefa e por
 //!   árvore) da checagem até a tarefa estar em `running` ou gravada; sem isso dois pedidos juntos abrem
-//!   duas CLIs na mesma sessão ou furam `max_active`. Operação nova desse tipo usa a mesma trava.
+//!   duas CLIs na mesma sessão ou furam os limites da árvore. Operação nova desse tipo usa a mesma trava.
 //! - **Esperas pelo barramento:** quem espera outra tarefa ou o projeto só relê o banco quando a
 //!   mensagem é sobre o que espera (`task_changed`, `projects_changed`), não a cada evento.
 //! - **Ordem das travas** (`Inner.claims`, não reentrante): projeto do terminal ou `client_ref`, depois a
@@ -87,6 +88,7 @@ mod runner;
 mod services;
 mod sessions;
 mod settings;
+mod slots;
 mod stats;
 mod task_data;
 mod tasks;
@@ -251,6 +253,8 @@ struct Inner {
     claims: KeyLocks,
     /// Tarefas com a worktree sendo mesclada ou descartada: ninguém abre um turno nelas até o fim.
     merging: Mutex<std::collections::HashSet<Uuid>>,
+    /// Vagas das subtarefas ([`slots`]).
+    subtask_slots: Arc<slots::Slots>,
     /// Grupo de processos da CLI de cada tarefa com ela aberta, para o desligamento do daemon.
     children: Mutex<HashMap<Uuid, i32>>,
     /// O daemon está desligando: os `Runner` param de gravar e as tarefas ficam como estavam, para a
@@ -274,7 +278,6 @@ struct KeyGuard<'a> {
 
 impl KeyLocks {
     fn lock(&self, key: Uuid) -> KeyGuard<'_> {
-        let guard = KeyGuard { locks: self, key };
         if !self.held().insert(key) {
             // Quem espera aqui pode estar numa task do runtime (o MCP delegando).
             crate::store::off_runtime(|| {
@@ -284,7 +287,8 @@ impl KeyLocks {
                 }
             });
         }
-        guard
+        // Só com a chave na mão: um guarda criado antes soltaria a de outro se a espera entrasse em pânico.
+        KeyGuard { locks: self, key }
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, std::collections::HashSet<Uuid>> {
@@ -350,8 +354,10 @@ pub struct ProjectRepoStatus {
 pub struct Limits {
     /// Níveis de subtarefa abaixo da tarefa do usuário (`AV_MAX_DEPTH`).
     pub max_depth: u32,
-    /// Subtarefas não finais (na fila ou rodando) ao mesmo tempo, por árvore (`AV_MAX_SUBTASKS`).
+    /// Subtarefas rodando ao mesmo tempo, por árvore; as outras esperam na fila (`AV_MAX_SUBTASKS`).
     pub max_active: usize,
+    /// Subtarefas criadas no total, por árvore; nas tarefas dos terminais, por sessão (`AV_MAX_TREE_TASKS`).
+    pub max_tree_tasks: usize,
     /// Custo somado, em dólares, a partir do qual não se delega mais (`AV_MAX_TREE_COST`).
     pub max_cost: Option<f64>,
     /// Tarefas do usuário rodando ao mesmo tempo por projeto (`AV_MAX_RUNNING`); as outras
@@ -379,6 +385,7 @@ impl Default for Limits {
         Self {
             max_depth: 2,
             max_active: 4,
+            max_tree_tasks: 50,
             max_cost: None,
             max_running: None,
             max_daily_cost: None,
@@ -398,7 +405,9 @@ impl Limits {
         let default = Self::default();
         Self {
             max_depth: var("AV_MAX_DEPTH").unwrap_or(default.max_depth),
-            max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active),
+            // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
+            max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active).max(1),
+            max_tree_tasks: var("AV_MAX_TREE_TASKS").unwrap_or(default.max_tree_tasks),
             max_cost: var("AV_MAX_TREE_COST"),
             max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
             max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
@@ -499,8 +508,8 @@ impl Manager {
         for mut task in store.tasks_with_status(TaskStatus::Running)?
             .into_iter()
             .chain(store.tasks_with_status(TaskStatus::Queued)?)
-            // Agendadas que ainda não começaram voltam a esperar (`resume_scheduled`).
-            .filter(|t| t.spec.start_at.is_none() || t.started_at.is_some())
+            // Agendadas e subtarefas que ainda não começaram voltam a esperar (`resume_scheduled`).
+            .filter(|t| !t.waits_again())
         {
             // Terminal aberto quando o daemon caiu: ninguém pediu um turno automático. Não vira falha nem é
             // retomado sozinho; a conversa só volta ao app.
@@ -580,6 +589,7 @@ impl Manager {
                 jobs: crate::jobs::Jobs::default(),
                 claims: KeyLocks::default(),
                 merging: Mutex::default(),
+                subtask_slots: Default::default(),
                 children: Mutex::new(HashMap::new()),
                 stopping: Default::default(),
             }),

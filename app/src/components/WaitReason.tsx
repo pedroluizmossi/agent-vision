@@ -15,6 +15,7 @@ const WAIT_TEXT: Record<WaitReasonKind, (task: Task, t: TFunction) => string | n
   dependency: (task, t) => (task.after ? t("wait.dependency", { id: shortId(task.after) }) : null),
   slot: (_, t) => t("wait.slot"),
   paused: (_, t) => t("wait.paused"),
+  subtask: (_, t) => t("wait.subtask"),
 };
 
 /** Por que a tarefa na fila ainda não começou: horário, tarefa anterior ou vaga no projeto. */

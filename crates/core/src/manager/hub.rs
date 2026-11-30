@@ -10,7 +10,8 @@
 //!   as tarefas que já existem (`send` e `merge`).
 //! - **A sessão não é uma tarefa.** O que ela delega é tarefa de topo com `Task::terminal`, então os tetos
 //!   diários, a fila e a pausa do projeto valem. Ela só alcança as tarefas da própria sessão.
-//! - `max_active` conta as tarefas de todos os terminais do projeto (abrir outra sessão não fura o limite)
+//! - `max_active` conta as tarefas de todos os terminais do projeto (abrir outra sessão não fura o limite; as
+//!   que não cabem esperam na fila)
 //!   e `max_cost`, o que a sessão gastou.
 
 use std::collections::BTreeMap;
@@ -108,20 +109,13 @@ impl Manager {
         let limits = self.inner.limits;
         // Da contagem até a gravação: chamadas em paralelo não furam o limite.
         let _claim = self.inner.claims.lock(caller.origin.project);
-        let all = self.inner.store.terminal_tasks(&caller.origin.project.to_string())?;
-        let active = all.iter().filter(|t| !t.status.is_idle()).count();
-        if active >= limits.max_active {
-            return invalid(format!(
-                "já há {active} tarefas de terminais na fila ou rodando neste projeto (limite {}); espere alguma terminar",
-                limits.max_active
-            ));
-        }
-        let mut spent = 0.0;
-        for task in all.iter().filter(|t| t.terminal.as_ref().is_some_and(|o| o.session == caller.origin.session)) {
-            spent += self.inner.store.tree(task.id)?.iter().map(Task::consumed_usd).sum::<f64>();
-        }
-        if let Some(max) = limits.max_cost.filter(|max| spent >= *max) {
-            return invalid(format!("a sessão já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"));
+        let all = self.session_trees(&caller.origin)?;
+        self.check_tree_tasks(all.len(), "nesta sessão")?;
+        if let Some(max) = limits.max_cost {
+            let spent: f64 = all.iter().map(Task::consumed_usd).sum();
+            if spent >= max {
+                return invalid(format!("a sessão já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais"));
+            }
         }
         let presets = self.presets()?;
         let preset = match request.preset.as_deref().map(str::trim).filter(|key| !key.is_empty()) {

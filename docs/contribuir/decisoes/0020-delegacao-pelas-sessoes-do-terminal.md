@@ -22,7 +22,7 @@ Codex e o Oh My Pi. Nenhuma precisa de adapter.
 - **O teto é aplicado no daemon.** Sem pedido explícito vale no máximo `edit`, mesmo com teto total ou com um
   preset `full`. Baixar o teto bloqueia `send` e `merge` nas tarefas que passam dele.
 - **A sessão não vira tarefa.** O que ela delega é tarefa de topo com `Task.terminal` (sessão, CLI e projeto),
-  então os tetos diários, a fila e a pausa do projeto valem. `max_active` conta todos os terminais do projeto.
+  então os tetos diários, a fila e a pausa do projeto valem. `max_active` conta as que rodam, de todos os terminais do projeto (acima dele, fila: [ADR 0023](0023-fila-de-subtarefas.md)).
 - **A sessão só alcança o que delegou.** O `av mcp` a identifica pela CLI que o abriu (pid, hora de início e
   boot), então reconectar o MCP não perde as tarefas.
 - **Sem `notify` nem `work_item`:** não há turno para acordar nem item atribuído. `wait` espera 50 s por padrão,
