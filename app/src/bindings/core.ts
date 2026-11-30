@@ -485,7 +485,11 @@ child_turn: number, state: DeliveryState, reason: string | null,
 /**
  * O turno do pai que a levou.
  */
-sent_turn: number | null, created_at: string, updated_at: string, };
+sent_turn: number | null, 
+/**
+ * O usuário cancelou a subtarefa (e não um teto ou uma dependência).
+ */
+cancelled_by_user: boolean, created_at: string, updated_at: string, };
 
 /**
  * Uma entrega dentro do turno que a levou ao pai.

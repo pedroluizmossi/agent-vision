@@ -181,7 +181,7 @@ test("aguardando: resposta do turno neutra, entregas recolhidas, rodapé, 3/N e 
   ]);
   const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
   const delivery = (id: string, state: Delivery["state"]): Delivery =>
-    ({ id, parent: waiting.id, child: child.id, child_turn: 1, state, reason: null, sent_turn: null, created_at: "", updated_at: "" });
+    ({ id, parent: waiting.id, child: child.id, child_turn: 1, state, reason: null, sent_turn: null, cancelled_by_user: false, created_at: "", updated_at: "" });
   const deliveries = vi.spyOn(api, "deliveries").mockResolvedValue([delivery("d2", "pending"), delivery("d1", "delivered")]);
   renderAt(waiting.id);
 
@@ -215,7 +215,7 @@ test("entrega retida mostra o motivo e tenta de novo", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([blocked]);
   vi.spyOn(api, "task").mockResolvedValue(blocked);
   vi.spyOn(api, "taskTree").mockResolvedValue([blocked]);
-  const held = { id: "d1", parent: blocked.id, child: child.id, child_turn: 1, state: "held" as const, reason: "a worktree sumiu", sent_turn: null, created_at: "", updated_at: "" };
+  const held = { id: "d1", parent: blocked.id, child: child.id, child_turn: 1, state: "held" as const, reason: "a worktree sumiu", sent_turn: null, cancelled_by_user: false, created_at: "", updated_at: "" };
   vi.spyOn(api, "deliveries").mockResolvedValue([held]);
   const retry = vi.spyOn(api, "retryDeliveries").mockResolvedValue([]);
   renderAt(blocked.id);
