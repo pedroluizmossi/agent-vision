@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleAlertIcon, CopyIcon, GitBranchIcon, GitForkIcon, ListChecksIcon, ListPlusIcon, TimerIcon } from "lucide-react";
+import { costText, useCostDisplay } from "@/lib/cost";
 import { useTasks } from "@/lib/daemon";
-import { count, elapsed, money } from "@/lib/format";
-import { useUserSettings } from "@/lib/settings-context";
+import { count, elapsed } from "@/lib/format";
 import { workItemInsights, type InsightStatusCounts, type WorkItemInsight, type WorkItemInsightsInput } from "@/lib/work-item-insights";
 
 const icons = {
@@ -18,13 +18,14 @@ const icons = {
 
 export function WorkItemInsights({ draft, backlog, itemId }: Omit<WorkItemInsightsInput, "executions">) {
   const { t, i18n } = useTranslation();
-  const { costDisplay } = useUserSettings();
+  const costDisplay = useCostDisplay();
   // O painel observa a lista já carregada pelo app, sem disparar uma consulta.
-  const { data: tasks } = useTasks(false);
+  const { data: tasks, hasNextPage } = useTasks(false);
+  const complete = tasks !== undefined && !hasNextPage;
   const byId = useMemo(() => new Map(tasks?.map((task) => [task.id, task])), [tasks]);
   const insights = useMemo(() => workItemInsights({
-    draft, backlog, itemId, executions: { byId, now: Date.now(), costMode: costDisplay },
-  }), [draft, backlog, itemId, byId, costDisplay]);
+    draft, backlog, itemId, executions: { byId, now: Date.now(), complete },
+  }), [draft, backlog, itemId, byId, complete]);
   if (insights.length === 0) return null;
 
   const list = new Intl.ListFormat(i18n.resolvedLanguage);
@@ -49,9 +50,16 @@ export function WorkItemInsights({ draft, backlog, itemId }: Omit<WorkItemInsigh
           ? t("plannedWork.insights.familyProgress", { children, statuses: grandchildren })
           : children;
       }
-      case "runs": return t("plannedWork.insights.runs", {
-        count: insight.count, total: count(insight.count), cost: money(insight.costUsd), duration: elapsed(insight.durationMs),
-      });
+      case "runs": {
+        const { count: found, missing, cost, durationMs } = insight;
+        const runs = { count: found, total: count(found) };
+        return [
+          missing > 0 ? t("plannedWork.insights.runsAtLeast", runs) : t("plannedWork.insights.runs", runs),
+          costText(cost, costDisplay),
+          durationMs === null ? null : elapsed(durationMs),
+          missing > 0 ? t("plannedWork.insights.runsMissing", { count: missing, total: count(missing) }) : null,
+        ].filter((part) => part !== null).join(" · ");
+      }
     }
   };
 

@@ -125,10 +125,10 @@ function execution(id: string, fields: Partial<Task> = {}): Task {
 }
 
 test.each([
-  { kind: "task", itemId: "tarefa", costUsd: 1.25, durationMs: 1001, count: 1 },
-  { kind: "feature", itemId: "feature", costUsd: 3.25, durationMs: 5001, count: 2 },
-  { kind: "epic", itemId: "epico", costUsd: 7.25, durationMs: 7001, count: 3 },
-] as const)("soma custo e duração das execuções para $kind", ({ kind, itemId, costUsd, durationMs, count }) => {
+  { kind: "task", itemId: "tarefa", spent: 1, api: 0.25, durationMs: 1001, count: 1 },
+  { kind: "feature", itemId: "feature", spent: 1, api: 2.25, durationMs: 5001, count: 2 },
+  { kind: "epic", itemId: "epico", spent: 5, api: 2.25, durationMs: 7001, count: 3 },
+] as const)("soma custo e duração das execuções para $kind", ({ kind, itemId, spent, api, durationMs, count }) => {
   const backlog = [
     item("epico", { kind: "epic", execution_id: "exec-epico" }),
     item("feature", { kind: "feature", parent_id: "epico", execution_id: "exec-feature" }),
@@ -142,8 +142,8 @@ test.each([
     execution("exec-epico", { cost_usd: 4, finished_at: "2026-11-29T12:00:02.000Z" }),
     execution("exec-avulsa", { cost_usd: 10 }),
   ].map((task) => [task.id, task]));
-  expect(workItemInsights({ draft: draft({ kind }), backlog, itemId, executions: { byId, now } }).find((insight) => insight.kind === "runs"))
-    .toEqual({ kind: "runs", costUsd, durationMs, count });
+  expect(workItemInsights({ draft: draft({ kind }), backlog, itemId, executions: { byId, now, complete: true } }).find((insight) => insight.kind === "runs"))
+    .toEqual({ kind: "runs", cost: { spent, api, estimated: false }, durationMs, count, missing: 0 });
 });
 
 test("segue descendentes sem execução própria e soma uma única vez cada execução disponível", () => {
@@ -156,15 +156,49 @@ test("segue descendentes sem execução própria e soma uma única vez cada exec
   ];
   const insights = workItemInsights({
     draft: draft({ kind: "epic" }), backlog, itemId: "epico",
-    executions: { byId: new Map([[task.id, task]]), now, costMode: "spent" },
+    executions: { byId: new Map([[task.id, task]]), now, complete: true },
   });
-  expect(insights).toContainEqual({ kind: "runs", costUsd: 1, durationMs: 1001, count: 1 });
+  expect(insights).toContainEqual({ kind: "runs", cost: { spent: 1, api: 2, estimated: false }, durationMs: 1001, count: 1, missing: 0 });
 });
 
 test.each([null, "exec-removida"])("omite o insight de execuções quando o único vínculo é %s", (execution_id) => {
   const task = execution("exec-avulsa", { cost_usd: 3 });
   const backlog = [item("tarefa", { execution_id }), item("avulsa", { execution_id: task.id })];
   expect(workItemInsights({
-    draft: draft(), backlog, itemId: "tarefa", executions: { byId: new Map([[task.id, task]]), now },
+    draft: draft(), backlog, itemId: "tarefa", executions: { byId: new Map([[task.id, task]]), now, complete: true },
   })).toEqual([]);
+});
+
+function runs(tasks: Task[], linked: string[], complete: boolean) {
+  const backlog = linked.map((execution_id, index) => item(`tarefa-${index}`, { parent_id: "feature", execution_id }));
+  return workItemInsights({
+    draft: draft({ kind: "feature" }), backlog, itemId: "feature",
+    executions: { byId: new Map(tasks.map((task) => [task.id, task])), now, complete },
+  }).find((insight) => insight.kind === "runs");
+}
+
+test("conta uma vez cada execução não encontrada enquanto a lista está incompleta", () => {
+  const found = execution("a", { cost_usd: 1 });
+  expect(runs([found], ["a", "b", "b", "c"], false)).toMatchObject({ count: 1, missing: 2, durationMs: 1001 });
+  expect(runs([], ["b"], false)).toEqual({
+    kind: "runs", cost: { spent: null, api: null, estimated: false }, durationMs: null, count: 0, missing: 1,
+  });
+  expect(runs([found], ["a"], false)).toMatchObject({ count: 1, missing: 0 });
+  expect(runs([found], ["a", "b"], true)).toMatchObject({ count: 1, missing: 0 });
+});
+
+test("mantém desconhecidos custo e duração sem valor e soma só os conhecidos", () => {
+  const unknown = execution("a", { started_at: null, finished_at: null });
+  expect(runs([unknown], ["a"], true)).toMatchObject({ cost: { spent: null, api: null }, durationMs: null, count: 1 });
+  expect(runs([unknown, execution("b", { cost_usd: 2 })], ["a", "b"], true))
+    .toMatchObject({ cost: { spent: 2, api: null }, durationMs: 1001, count: 2 });
+  expect(runs([execution("c", { cost_usd: 0 })], ["c"], true)).toMatchObject({ cost: { spent: 0 } });
+});
+
+test("a soma só é estimada quando algum gasto conhecido foi estimado", () => {
+  const informed = execution("a", { cost_usd: 2 });
+  expect(runs([informed, execution("b", { cost_usd: 1, cost_estimated: true })], ["a", "b"], true))
+    .toMatchObject({ cost: { spent: 3, estimated: true } });
+  expect(runs([informed, execution("b", { cost_estimated: true })], ["a", "b"], true))
+    .toMatchObject({ cost: { spent: 2, estimated: false } });
 });
