@@ -446,3 +446,21 @@ test("os subagents de uma sessão ficam numa faixa do cartão e, no foco, numa c
   expect(within(column.getByRole("listitem", { name: "Sessão sem título" })).getByText("Sem linhas recentes para mostrar.")).toBeTruthy();
   expect(focused.getByText("lançando os agents")).toBeTruthy();
 });
+
+test("os hooks atualizam o estado de uma sessão no mural", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const session: ActiveSession = {
+    ...activeSessionDefaults, agent: "codex", id: "sessao-hook", cwd: "/p",
+    title: "Sessão do terminal", last_event_at: new Date().toISOString(), phase: "running",
+  };
+  const { active, sockets } = setup([], [session]);
+  const card = within(await screen.findByRole("listitem", { name: "Sessão do terminal" }));
+  expect(card.getByText("Em execução")).toBeTruthy();
+  const socket = sockets.find((ws) => /\/ws(?:\?|$)/.test(ws.url))!;
+  expect(socket).toBeDefined();
+  for (const [phase, label] of [["waiting", "Aguardando prompt"], ["ended", "Encerrada"]] as const) {
+    active.mockResolvedValue([{ ...session, phase }]);
+    act(() => socket.emit({ kind: "sessions_changed", data: [{ agent: session.agent, id: session.id }] }));
+    expect(await card.findByText(label)).toBeTruthy();
+  }
+});

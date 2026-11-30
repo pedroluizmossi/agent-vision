@@ -1,18 +1,98 @@
 //! Indexação das sessões locais das CLIs: varredura, custo, uso e comunicação entre agents.
 
 use std::collections::HashMap;
+use std::path::Path;
 
-use chrono::Utc;
+use chrono::{DateTime, TimeDelta, Utc};
 use uuid::Uuid;
 
-use crate::model::{AgentKind, BusMessage, UsageRow};
+use crate::cli_hooks::{self, SessionHook, SessionSignal};
+use crate::model::{AgentKind, BusMessage, SessionRef, UsageRow};
+use crate::session_stats::{ActiveSession, SessionPhase};
 
 use super::{Manager, ManagerError, Result, HOT_SESSION_SECS, usage_since};
 
 /// Quantas sessões com comunicação recente `comms_pending` resolve, das mais recentes.
 const PENDING_SESSIONS: usize = 200;
 
+// Um fechamento abrupto pode não emitir SessionEnd. A observação expira e o índice volta a valer.
+const LIFECYCLE_TTL: TimeDelta = TimeDelta::minutes(30);
+const LIFECYCLE_LIMIT: usize = 512;
+
+#[derive(Clone)]
+pub(super) struct SessionLifecycle {
+    cwd: String,
+    started: Option<DateTime<Utc>>,
+    at: DateTime<Utc>,
+    phase: SessionPhase,
+}
+
+fn known_project(cwd: &Path, projects: &[String]) -> bool {
+    cwd.is_absolute() && projects.iter().any(|root| cwd.starts_with(root))
+}
+
 impl Manager {
+    /// Instala ou tira os hooks da CLI e devolve o estado lido da configuração.
+    pub fn set_session_hooks(&self, agent: AgentKind, target: Option<(&Path, &str, &Path)>) -> Result<Vec<crate::cli_link::CliLink>> {
+        let mut lifecycle = self.inner.session_lifecycle.lock().unwrap();
+        cli_hooks::set(&self.link_places()?, agent, target).map_err(|e| ManagerError::Invalid(format!("{e:#}")))?;
+        let changed = if target.is_none() {
+            let changed = lifecycle.keys().filter(|key| key.agent == agent).cloned().collect::<Vec<_>>();
+            for key in &changed {
+                lifecycle.remove(key);
+            }
+            changed
+        } else {
+            Vec::new()
+        };
+        drop(lifecycle);
+        if !changed.is_empty() {
+            self.publish(BusMessage::SessionsChanged(changed));
+        }
+        self.cli_links()
+    }
+
+    /// Atualiza só o estado transitório. Nenhum conteúdo da sessão vem do hook.
+    pub fn observe_session_hook(&self, signal: SessionSignal) -> Result<()> {
+        let SessionSignal { agent, event, session_id, cwd } = signal;
+        if session_id.is_empty() || session_id.len() > 128
+            || !session_id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+            || cwd.len() > 4096 || !Path::new(&cwd).is_absolute()
+        {
+            return Err(ManagerError::Invalid("sessão ou diretório do hook inválido".into()));
+        }
+        let Ok(cwd) = Path::new(&cwd).canonicalize() else { return Ok(()) };
+        let projects = self.projects()?.into_iter().map(|p| p.path).collect::<Vec<_>>();
+        if !known_project(&cwd, &projects) {
+            return Ok(());
+        }
+        let key = SessionRef { agent, id: session_id, root: None };
+        let now = Utc::now();
+        let mut lifecycle = self.inner.session_lifecycle.lock().unwrap();
+        if !cli_hooks::installed(&self.link_places()?, agent) {
+            return Ok(());
+        }
+        lifecycle.retain(|_, entry| entry.at >= now - LIFECYCLE_TTL);
+        if lifecycle.len() >= LIFECYCLE_LIMIT && !lifecycle.contains_key(&key)
+            && let Some(oldest) = lifecycle.iter().min_by_key(|(_, entry)| entry.at).map(|(key, _)| key.clone())
+        {
+            lifecycle.remove(&oldest);
+        }
+        let started = match event {
+            SessionHook::Start => Some(now),
+            _ => lifecycle.get(&key).and_then(|entry| entry.started),
+        };
+        let phase = match event {
+            SessionHook::Start | SessionHook::Stop => SessionPhase::Waiting,
+            SessionHook::Prompt => SessionPhase::Running,
+            SessionHook::End => SessionPhase::Ended,
+        };
+        lifecycle.insert(key.clone(), SessionLifecycle { cwd: cwd.to_string_lossy().into_owned(), started, at: now, phase });
+        drop(lifecycle);
+        self.publish(BusMessage::SessionsChanged(vec![key]));
+        Ok(())
+    }
+
     /// Feed de conteúdo local para a narração. O barramento público segue enviando apenas os IDs.
     pub fn subscribe_local_session_events(&self) -> tokio::sync::broadcast::Receiver<crate::sessions::LocalSessionEvent> {
         self.inner.local_session_events.subscribe()
@@ -97,15 +177,44 @@ impl Manager {
         }
     }
 
-    /// Sessões com o arquivo mexido nos últimos `minutes` minutos (ou com uma filha mexida nesse tempo),
+    /// Sessões observadas pelos hooks ou com o arquivo mexido nos últimos `minutes` minutos,
     /// com o último modelo, o começo e as últimas linhas da conversa (lidas do fim do arquivo, só nos
     /// projetos cadastrados), e o mesmo para as filhas da janela. Faz I/O de disco: no daemon, chame
     /// por `blocking`.
-    pub fn active_sessions(&self, minutes: u32) -> Result<Vec<crate::session_stats::ActiveSession>> {
-        let since = Utc::now() - chrono::Duration::minutes(minutes.clamp(1, 24 * 60).into());
+    pub fn active_sessions(&self, minutes: u32) -> Result<Vec<ActiveSession>> {
+        let now = Utc::now();
+        let since = now - TimeDelta::minutes(minutes.clamp(1, 24 * 60).into());
         let mut sessions = self.inner.store.recent_session_files(since.timestamp())?;
         let projects: Vec<String> = self.projects()?.into_iter().map(|p| p.path).collect();
         let owners = self.inner.store.session_task_ids()?;
+        let mut lifecycle = {
+            let mut cache = self.inner.session_lifecycle.lock().unwrap();
+            cache.retain(|_, entry| entry.at >= now - LIFECYCLE_TTL && known_project(Path::new(&entry.cwd), &projects));
+            cache.clone()
+        };
+        for session in &mut sessions {
+            if let Some(entry) = lifecycle.remove(&SessionRef { agent: session.agent, id: session.id.clone(), root: None }) {
+                session.phase = Some(entry.phase);
+                session.last_event_at = session.last_event_at.max(entry.at);
+                session.started_at = session.started_at.or(entry.started);
+            }
+        }
+        for (key, entry) in lifecycle {
+            if entry.phase == SessionPhase::Ended && entry.at < since {
+                continue;
+            }
+            let indexed = self.inner.store.indexed_session(key.agent, &key.id)?;
+            if indexed.as_ref().is_some_and(|session| session.parent.is_some()) {
+                continue;
+            }
+            let (path, title) = indexed.map_or((None, None), |session| (Some(session.path), session.title));
+            sessions.push(ActiveSession {
+                agent: key.agent, id: key.id, cwd: Some(entry.cwd), title,
+                last_event_at: entry.at, phase: Some(entry.phase), started_at: entry.started,
+                model: None, recent: Vec::new(), task_id: None, children: Vec::new(), path,
+            });
+        }
+        sessions.sort_by_key(|session| std::cmp::Reverse(session.last_event_at));
         for session in &mut sessions {
             session.task_id = owners.get(&session.id).cloned();
             let Some(path) = session.path.as_deref() else { continue };

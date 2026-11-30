@@ -9,6 +9,22 @@ Os cartões não trocam de lugar com a atividade: tarefas vêm da mais nova para
 serviços e os subagentes dentro de uma sessão, na ordem em que começaram. Um cartão novo entra sem
 mexer nos outros; quem está ativo agora se vê pelo ponto de atividade e pela hora no rodapé.
 
+## Estado das sessões do terminal
+
+Em **Configurações → Conexões → Ligar as CLIs**, ative **Eventos de sessão** por CLI para o Claude Code,
+Codex ou Oh My Pi (também disponível em Sistema). Abra uma nova sessão no terminal depois da instalação.
+Se o Codex pedir confirmação, revise e autorize o hook em `/hooks`.
+
+Com eventos, uma sessão de projeto cadastrado aparece na abertura e passa por **Em execução**,
+**Aguardando prompt** e **Encerrada** de acordo com o ciclo da CLI. Se um evento se perder ou a CLI fechar
+abruptamente, o estado do hook expira em 30 minutos e o Mural volta a usar a atividade recente do histórico.
+Sessões encerradas seguem a janela de atividade do Mural. A varredura do histórico também preenche a
+conversa, o modelo e os subagentes assim que os encontra.
+
+Os hooks enviam só o agente, o ID da sessão, a pasta e o evento ao daemon local. Precisam de um daemon
+em execução e de um binário `av` da mesma versão. O daemon ignora eventos de CLIs desativadas. As tarefas
+gerenciadas pelo agent-vision continuam aparecendo pelos próprios eventos de tarefa.
+
 ## Narração
 
 O narrador usa um modelo pequeno (por padrão o Spark do llama-swap) para destacar novidades de tarefas, chats e sessões

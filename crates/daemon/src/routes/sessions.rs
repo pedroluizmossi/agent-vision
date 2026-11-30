@@ -18,6 +18,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/sessions/search", get(search_sessions))
         .route("/api/sessions/stats", get(sessions_stats))
         .route("/api/sessions/active", get(active_sessions))
+        .route("/api/sessions/hook", post(session_hook).layer(axum::extract::DefaultBodyLimit::max(8192)))
         .route("/api/sessions/scan", post(scan_sessions))
         .route("/api/sessions/{agent}/{id}/stats", get(session_stats))
         .route("/api/sessions/{agent}/{id}/comms", get(session_comms))
@@ -181,6 +182,14 @@ struct PendingQuery {
 /// Mensagens entre agents que saíram e não chegaram.
 async fn comms_pending(State(s): State<AppState>, Query(q): Query<PendingQuery>) -> Response {
     respond(blocking(&s.manager, move |m| m.comms_pending(q.days.unwrap_or(7))).await)
+}
+
+/// Recebe apenas sinais locais. A rota exige o token mestre pela ausência na tabela de escopos.
+async fn session_hook(State(s): State<AppState>, Json(signal): Json<av_core::cli_hooks::SessionSignal>) -> Response {
+    match blocking(&s.manager, move |m| m.observe_session_hook(signal)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => manager_error(e),
+    }
 }
 
 #[derive(Deserialize)]

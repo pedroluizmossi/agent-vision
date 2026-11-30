@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { AGENT_LABEL, type AgentKind, type CliLink } from "@/api";
-import { useCliLinks, useSetCliLink, useSetCliSkill } from "@/lib/connections";
+import { useCliLinks, useSetCliLink, useSetCliSessionHooks, useSetCliSkill } from "@/lib/connections";
 import { cx } from "@/lib/cx";
 
 type Tone = "ok" | "warn" | "off";
@@ -23,11 +23,12 @@ export function CliLinksBlock() {
   const links = useCliLinks();
   const setLink = useSetCliLink();
   const setSkill = useSetCliSkill();
-  const busy = setLink.isPending || setSkill.isPending;
-  const error = setLink.error ?? setSkill.error;
-  // Cada ação começa sem o erro da outra.
-  const link = (agent: AgentKind, on: boolean) => { setSkill.reset(); setLink.mutate({ agent, on }); };
-  const skill = (agent: AgentKind, on: boolean) => { setLink.reset(); setSkill.mutate({ agent, on }); };
+  const setHooks = useSetCliSessionHooks();
+  const busy = setLink.isPending || setSkill.isPending || setHooks.isPending;
+  const error = setLink.error ?? setSkill.error ?? setHooks.error;
+  const link = (agent: AgentKind, on: boolean) => { setSkill.reset(); setHooks.reset(); setLink.mutate({ agent, on }); };
+  const skill = (agent: AgentKind, on: boolean) => { setLink.reset(); setHooks.reset(); setSkill.mutate({ agent, on }); };
+  const hooks = (agent: AgentKind, on: boolean) => { setLink.reset(); setSkill.reset(); setHooks.mutate({ agent, on }); };
   const mcp = (cli: CliLink): [string, Tone] =>
     cli.linked
       ? cli.command_found ? [t("connections.linked"), "ok"] : [t("connections.commandMissing"), "warn"]
@@ -38,6 +39,9 @@ export function CliLinksBlock() {
       <div className="flex flex-col gap-0.5">
         <h4 id="cli-links-title" className="text-sm font-medium">{t("connections.clis")}</h4>
         <p className="text-muted-fg text-xs">{t("connections.clisHint")}</p>
+        {links.data?.clis.some((cli) => cli.session_hooks != null) && (
+          <p className="text-muted-fg text-xs">{t("connections.sessionHooksHint")}</p>
+        )}
       </div>
       {links.isError && <p role="alert" className="text-failed text-sm">{links.error.message}</p>}
       {links.data && !links.data.av && <p role="alert" className="text-failed text-sm">{t("connections.noAv")}</p>}
@@ -54,6 +58,10 @@ export function CliLinksBlock() {
                 <State label="MCP" text={text} tone={mcpTone} path={cli.command ?? undefined} />
                 <State label={t("connections.skill")} text={t(`connections.skillState.${cli.skill}`)} tone={tone[cli.skill]}
                   path={cli.skill === "missing" ? undefined : cli.skill_path} />
+                {cli.session_hooks != null && (
+                  <State label={t("connections.sessionHooksLabel")} tone={cli.session_hooks ? "ok" : "off"}
+                    text={t(cli.session_hooks ? "connections.sessionHooksOn" : "connections.sessionHooksOff")} />
+                )}
               </div>
               <div className={cx("flex flex-wrap gap-2", busy && "opacity-70")}>
                 {relink && (
@@ -68,6 +76,12 @@ export function CliLinksBlock() {
                 {(cli.skill === "outdated" || (cli.skill === "missing" && cli.linked)) && (
                   <Button disabled={busy} onClick={() => skill(cli.agent, true)}>
                     {t(cli.skill === "outdated" ? "connections.skillUpdate" : "connections.skillInstall", { cli: name })}
+                  </Button>
+                )}
+                {cli.session_hooks != null && (
+                  <Button disabled={busy || (!cli.session_hooks && (!cli.available || !links.data?.av))}
+                    onClick={() => hooks(cli.agent, !cli.session_hooks)}>
+                    {t(cli.session_hooks ? "connections.sessionHooksRemove" : "connections.sessionHooksEnable", { cli: name })}
                   </Button>
                 )}
                 {cli.skill === "current" && (

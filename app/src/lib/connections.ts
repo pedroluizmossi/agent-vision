@@ -123,6 +123,17 @@ export function useSetCliLink() {
   });
 }
 
+export function useSetCliSessionHooks() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ agent, on }: { agent: AgentKind; on: boolean }) => api.setCliSessionHooks(agent, on),
+    onSuccess: (links) => {
+      qc.setQueryData(CLI_LINKS, links);
+      void qc.invalidateQueries({ queryKey: ["active-sessions"] });
+    },
+  });
+}
+
 export function useSetCliSkill() {
   const qc = useQueryClient();
   return useMutation({

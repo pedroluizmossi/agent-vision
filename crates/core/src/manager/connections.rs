@@ -219,7 +219,7 @@ impl Manager {
 
     // -------------------------------------------------------- CLIs ligadas
 
-    fn link_places(&self) -> Result<crate::cli_link::Places> {
+    pub(super) fn link_places(&self) -> Result<crate::cli_link::Places> {
         let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
         let (Some(home), Some(homes)) = (home, self.homes()) else {
             return Err(ManagerError::Invalid("o daemon não sabe onde ficam as configurações das CLIs".into()));

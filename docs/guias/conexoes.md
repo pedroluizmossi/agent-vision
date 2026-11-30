@@ -194,6 +194,11 @@ configuração, mas as ferramentas dela já chegam pelo `agent_vision` do daemon
 reconhece a tarefa por uma marca que o daemon põe em toda CLI de agent, no ambiente dele ou no de qualquer
 processo acima.
 
+A mesma seção permite instalar e remover os [eventos de sessão do Mural](app/ao-vivo.md#estado-das-sessões-do-terminal)
+por CLI. O Claude Code usa `settings.json`, o Codex usa `hooks.json`, e o Oh My Pi recebe uma extensão na
+pasta `extensions`. As entradas de outros hooks são preservadas. Ao editar um JSON existente, a versão
+anterior fica ao lado com o sufixo `.av-hooks-backup`.
+
 ### A skill agent-vision
 
 O `av` traz embutida uma skill que ensina a CLI a usar o MCP e a `av`: quando delegar, o ciclo até o `merge` e os

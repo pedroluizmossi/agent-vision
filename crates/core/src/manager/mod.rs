@@ -236,6 +236,7 @@ struct Inner {
     limits_dir: OnceLock<PathBuf>,
     /// Uma passada do indexador por vez.
     scan_lock: tokio::sync::Mutex<()>,
+    session_lifecycle: Mutex<HashMap<crate::model::SessionRef, sessions::SessionLifecycle>>,
     /// Operações em segundo plano pedidas pelo usuário (decisão 0017).
     jobs: crate::jobs::Jobs,
     /// Uma decisão por tarefa (ou por árvore) de cada vez: quem confere o estado e depois age segura
@@ -546,6 +547,7 @@ impl Manager {
                 claude_labels: Default::default(),
                 limits_dir: OnceLock::new(),
                 scan_lock: tokio::sync::Mutex::new(()),
+                session_lifecycle: Default::default(),
                 jobs: crate::jobs::Jobs::default(),
                 claims: KeyLocks::new(),
                 children: Mutex::new(HashMap::new()),

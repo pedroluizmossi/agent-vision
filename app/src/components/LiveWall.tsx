@@ -663,7 +663,12 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
           <AgentChip agent={session.agent} />
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
           <SourceBadge session />
-          {idle < 1 && (
+          {session.phase && (
+            <span className={session.phase === "running" ? "text-running text-xs" : "text-muted-fg text-xs"}>
+              {t(`live.sessionPhase.${session.phase}`)}
+            </span>
+          )}
+          {!session.phase && idle < 1 && (
             <span
               role="img"
               aria-label={t("live.activeNow")}
@@ -706,7 +711,7 @@ function SessionCard({ session, now, focused, roomy, onFocus }: { session: Activ
           {session.model && <span className="truncate font-mono">{session.model}</span>}
         </span>
         <span className="flex shrink-0 gap-2">
-          {Number.isFinite(started) && <span>{t("live.openFor", { duration: elapsed(now - started) })}</span>}
+          {session.phase !== "ended" && Number.isFinite(started) && <span>{t("live.openFor", { duration: elapsed(now - started) })}</span>}
           <time dateTime={session.last_event_at}>{idle < 1 ? t("live.justNow") : t("live.minutesAgo", { count: idle })}</time>
         </span>
       </div>

@@ -1291,6 +1291,8 @@ export const api = {
   importSkill: (origin: string, name: string, opts: { path?: string; target?: string } = {}) =>
     request<Skill>("/skills/import", { method: "POST", body: JSON.stringify({ origin, name, ...opts }) }),
   cliLinks: () => request<CliLinks>("/hub/clis"),
+  setCliSessionHooks: (agent: AgentKind, on: boolean) =>
+    request<CliLinks>(`/hub/clis/${agent}/hooks`, { method: on ? "POST" : "DELETE" }),
   setCliLink: (agent: AgentKind, on: boolean) =>
     request<CliLinks>(`/hub/clis/${agent}`, { method: on ? "POST" : "DELETE" }),
   /** Instala, atualiza ou tira a skill do agent-vision na CLI, sem mexer no MCP. */

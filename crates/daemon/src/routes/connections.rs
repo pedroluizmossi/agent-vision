@@ -37,6 +37,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/hub/clis", get(cli_links))
         .route("/api/hub/clis/{agent}", post(link_cli).delete(unlink_cli))
         .route("/api/hub/clis/{agent}/skill", post(install_skill).delete(uninstall_skill))
+        .route("/api/hub/clis/{agent}/hooks", post(install_hooks).delete(uninstall_hooks))
         .route("/api/tasks/{id}/tools", get(crate::mcp::task_tools))
 }
 
@@ -265,6 +266,25 @@ async fn set_skill(s: AppState, agent: String, on: bool) -> Response {
         return error(StatusCode::NOT_FOUND, "agent desconhecido");
     };
     match blocking(&s.manager, move |m| m.set_cli_skill(agent, on)).await {
+        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn install_hooks(State(s): State<AppState>, Path(agent): Path<AgentKind>) -> Response {
+    let Some(av) = av_binary() else {
+        return error(StatusCode::BAD_REQUEST, "a CLI `av` não foi encontrada no PATH do daemon");
+    };
+    let addr = s.addr.to_string();
+    let db = s.system.db_path.clone();
+    match blocking(&s.manager, move |m| m.set_session_hooks(agent, Some((&av, &addr, &db)))).await {
+        Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
+        Err(e) => manager_error(e),
+    }
+}
+
+async fn uninstall_hooks(State(s): State<AppState>, Path(agent): Path<AgentKind>) -> Response {
+    match blocking(&s.manager, move |m| m.set_session_hooks(agent, None)).await {
         Ok(links) => Json(json!({ "av": av_binary().map(|p| p.display().to_string()), "clis": links })).into_response(),
         Err(e) => manager_error(e),
     }

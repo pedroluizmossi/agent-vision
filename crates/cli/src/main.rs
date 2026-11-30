@@ -7,6 +7,7 @@ mod docs;
 mod mcp;
 mod mode;
 mod render;
+mod session_hook;
 mod watch;
 
 use std::process::ExitCode;
@@ -36,6 +37,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[command(hide = true)]
+    SessionHook {
+        agent: AgentKind,
+        event: session_hook::Event,
+        db: std::path::PathBuf,
+    },
     /// Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
     #[command(args_conflicts_with_subcommands = true)]
     Daemon {
@@ -558,8 +565,13 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
+    if let Command::SessionHook { agent, event, db } = &cli.command {
+        session_hook::forward(&cli.addr, *agent, *event, db).await;
+        return Ok(ExitCode::SUCCESS);
+    }
     let client = Client::new(&cli.addr);
     match cli.command {
+        Command::SessionHook { .. } => unreachable!("hooks não sobem o daemon"),
         Command::Daemon { action: Some(DaemonAction::Stop), .. } => {
             if client.stop_daemon().await? {
                 eprintln!("daemon em {} parado", cli.addr);

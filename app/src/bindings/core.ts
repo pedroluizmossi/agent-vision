@@ -41,7 +41,7 @@ export type ActiveLine = { kind: ActiveLineKind, text: string, at: string | null
 export type ActiveLineKind = "user" | "agent" | "tool" | "error";
 
 /**
- * Sessão com o arquivo mexido há pouco (`GET /api/sessions/active`).
+ * Sessão observada pelo hook ou com o arquivo mexido há pouco (`GET /api/sessions/active`).
  */
 export type ActiveSession = { agent: AgentKind, id: string, cwd: string | null, title: string | null, last_event_at: string, 
 /**
@@ -65,7 +65,7 @@ task_id: string | null,
  * mais recente para a mais antiga, no máximo [`ACTIVE_CHILDREN`]. Uma filha ativa mantém a mãe na
  * lista mesmo com o arquivo da mãe parado.
  */
-children: Array<ActiveChild>, };
+children: Array<ActiveChild>, phase?: SessionPhase | null, };
 
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
@@ -286,7 +286,7 @@ command_found: boolean,
 /**
  * A skill que ensina a usar o agent-vision (`cli_skill.rs`) e onde ela fica.
  */
-skill: SkillState, skill_path: string, };
+skill: SkillState, skill_path: string, session_hooks?: boolean | null, };
 
 /**
  * Situação da CLI de um serviço.
@@ -1287,6 +1287,11 @@ health_url?: string | null,
 prepare?: ServicePrepare | null, };
 
 export type SessionList = { sessions: Array<LocalSession>, unreadable: number, };
+
+/**
+ * Estado informado pelo hook da sessão local.
+ */
+export type SessionPhase = "waiting" | "running" | "ended";
 
 /**
  * Sessão local de uma CLI citada num aviso do barramento.

@@ -345,3 +345,19 @@ test("MCP e skill de cada CLI aparecem no Sistema, com instalar e atualizar", as
   }
   await waitFor(() => expect(relink).toHaveBeenCalledWith("claude_code", true));
 });
+
+test("os eventos de sessão são habilitados por CLI", async () => {
+  setupDaemon();
+  const configured = { ...links, clis: links.clis.map((cli) => ({ ...cli, available: true, session_hooks: false })) };
+  vi.spyOn(api, "cliLinks").mockResolvedValue(configured);
+  const setHooks = vi.spyOn(api, "setCliSessionHooks").mockResolvedValue({
+    ...configured, clis: configured.clis.map((cli) => ({ ...cli, session_hooks: cli.agent === "omp" })),
+  });
+  const dialog = await openSection("Conexões");
+  await within(dialog).findByRole("button", { name: "Ativar eventos de sessão do Oh My Pi" });
+  const result = await agent.act({ steps: [{ ref: "Ativar eventos de sessão do Oh My Pi", action: "press" }] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(setHooks).toHaveBeenCalledWith("omp", true));
+  expect(await within(dialog).findByRole("button", { name: "Desativar eventos de sessão do Oh My Pi" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Ativar eventos de sessão do Codex" })).toBeTruthy();
+});

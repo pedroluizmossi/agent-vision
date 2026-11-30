@@ -381,6 +381,7 @@ struct AppState {
     connections: std::sync::Arc<connections::Connections>,
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
+    addr: std::net::SocketAddr,
     /// Token mestre: o `guard` exige em toda rota, menos `/api/health` e o MCP (que tem token por tarefa).
     token: std::sync::Arc<str>,
     /// Último uso de cada token com escopo, para gravar `last_used_at` no máximo uma vez por minuto.
@@ -469,6 +470,7 @@ pub(crate) fn router_parts(
         services,
         allowed_origins: std::sync::Arc::new(config.allowed_origins.clone()),
         check_host: config.addr.ip().is_loopback(),
+        addr: config.addr,
         // Sem token (quem monta o router à mão), um aleatório que ninguém conhece: falha fechado.
         token: if config.token.is_empty() {
             tracing::warn!("router sem token mestre: a API vai recusar todo pedido");
@@ -736,6 +738,47 @@ mod tests {
         })
         .await
         .expect("o job não terminou")
+    }
+
+    #[tokio::test]
+    async fn hooks_de_sessao_atualizam_o_mural_das_tres_clis() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projeto");
+        let other = dir.path().join("projeto-fora");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        manager.set_session_homes(av_core::sessions::Homes {
+            claude: vec![dir.path().join("claude")],
+            codex: dir.path().join("codex"),
+            omp: dir.path().join("omp"),
+        });
+        manager.add_project(project.to_str().unwrap(), None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        for agent in av_core::AgentKind::ALL {
+            let id = format!("sessao-{}", agent.as_str());
+            let signal = |event, cwd: &std::path::Path| {
+                Some(json!({ "agent": agent, "event": event, "cwd": cwd, "session_id": id }))
+            };
+            let send = |event, cwd| call(&app, Method::POST, "/api/sessions/hook", signal(event, cwd));
+            assert_eq!(send("start", &project).await.0, StatusCode::NO_CONTENT);
+            let active = || call(&app, Method::GET, "/api/sessions/active", None);
+            assert_eq!(active().await.1, json!([]));
+            manager.set_session_hooks(agent, Some((std::path::Path::new("/tmp/av"), DEFAULT_ADDR, &dir.path().join("db")))).unwrap();
+            assert_eq!(send("start", &other).await.0, StatusCode::NO_CONTENT);
+            assert_eq!(active().await.1, json!([]));
+            assert_eq!(call_with(&app, Method::POST, "/api/sessions/hook", signal("start", &project), None).await.0,
+                StatusCode::UNAUTHORIZED);
+            for (event, phase) in [("start", "waiting"), ("prompt", "running"), ("stop", "waiting"), ("end", "ended")] {
+                assert_eq!(send(event, &project).await.0, StatusCode::NO_CONTENT);
+                let (status, sessions) = active().await;
+                assert_eq!(status, StatusCode::OK);
+                assert_eq!(sessions[0]["id"], id);
+                assert_eq!(sessions[0]["phase"], phase);
+            }
+            manager.set_session_hooks(agent, None).unwrap();
+            assert_eq!(active().await.1, json!([]));
+        }
     }
 
     /// Como [`call`], com outro token (ou nenhum).

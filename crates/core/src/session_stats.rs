@@ -461,7 +461,17 @@ pub struct SessionStats {
     pub last_at: Option<DateTime<Utc>>,
 }
 
-/// Sessão com o arquivo mexido há pouco (`GET /api/sessions/active`).
+/// Estado informado pelo hook da sessão local.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum SessionPhase {
+    Waiting,
+    Running,
+    Ended,
+}
+
+/// Sessão observada pelo hook ou com o arquivo mexido há pouco (`GET /api/sessions/active`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct ActiveSession {
@@ -487,6 +497,8 @@ pub struct ActiveSession {
     /// lista mesmo com o arquivo da mãe parado.
     #[serde(default)]
     pub children: Vec<ActiveChild>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<SessionPhase>,
     /// Arquivo da sessão, para ler as últimas linhas; não sai na API.
     #[serde(skip)]
     pub path: Option<String>,

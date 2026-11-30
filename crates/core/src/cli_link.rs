@@ -40,6 +40,8 @@ pub struct CliLink {
     /// A skill que ensina a usar o agent-vision (`cli_skill.rs`) e onde ela fica.
     pub skill: crate::cli_skill::SkillState,
     pub skill_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_hooks: Option<bool>,
 }
 
 /// Onde ficam as configurações.
@@ -118,6 +120,7 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
             command_found: found(claude.as_ref()),
             skill: skill(AgentKind::ClaudeCode),
             skill_path: skill_path(AgentKind::ClaudeCode),
+            session_hooks: Some(crate::cli_hooks::installed(places, AgentKind::ClaudeCode)),
         },
         CliLink {
             agent: AgentKind::Codex,
@@ -131,6 +134,7 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
             command_found: found(codex_json.as_ref()),
             skill: skill(AgentKind::Codex),
             skill_path: skill_path(AgentKind::Codex),
+            session_hooks: Some(crate::cli_hooks::installed(places, AgentKind::Codex)),
         },
         CliLink {
             agent: AgentKind::Omp,
@@ -141,6 +145,7 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
             command_found: found(omp.as_ref()),
             skill: skill(AgentKind::Omp),
             skill_path: skill_path(AgentKind::Omp),
+            session_hooks: Some(crate::cli_hooks::installed(places, AgentKind::Omp)),
         },
     ]
 }

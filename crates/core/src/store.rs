@@ -2487,6 +2487,7 @@ impl Store {
                 cwd,
                 title,
                 last_event_at,
+                phase: None,
                 model,
                 started_at: utc(first),
                 recent: Vec::new(),

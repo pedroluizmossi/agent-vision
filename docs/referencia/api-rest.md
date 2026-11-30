@@ -283,7 +283,8 @@ lidas, e sempre só leitura.
 | GET | `/api/sessions` | Sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}`. `task_id` é a tarefa do av dona da sessão (a sessão da tarefa ou uma descendente dela), ou `null`. |
 | GET | `/api/sessions/search?q=&limit=` | Busca de texto nas sessões locais (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200. |
 | GET | `/api/sessions/stats` | Estatísticas das sessões já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros. |
-| GET | `/api/sessions/active?minutes=` | Sessões cujo arquivo mudou nos últimos N minutos (padrão 5). Detalhes [abaixo](#apisessionsactive). |
+| GET | `/api/sessions/active?minutes=` | Sessões observadas pelos hooks ou cujo arquivo mudou nos últimos N minutos (padrão 5). Detalhes [abaixo](#apisessionsactive). |
+| POST | `/api/sessions/hook` | Só token mestre. Recebe `{agent, event, session_id, cwd}` do hook local. `event` é `start`, `prompt`, `stop` ou `end`. Responde 204 após tratar o evento. |
 | POST | `/api/sessions/scan` | Indexa as sessões locais agora, num [job](#jobs) `sessions.scan` (`202`); o `result` é `{files, updated}`. |
 | GET | `/api/sessions/{agent}/{id}` | Conversa de uma sessão local (mensagens, raciocínio e ferramentas). |
 | GET | `/api/sessions/{agent}/{id}/stats` | As mesmas estatísticas de `/api/sessions/stats` para uma sessão; 404 se ainda não foi indexada. |
@@ -301,6 +302,8 @@ Cada sessão traz o último modelo (`model`), o começo (`started_at`), até 5 l
 `task_id` como em `/api/sessions` e `children`: as sessões filhas (subagents) mexidas na mesma
 janela, até 12, cada uma com `id`, `title`, `last_event_at`, `model`, `started_at` e `recent`. Uma
 filha mexida mantém a mãe na lista, e o `last_event_at` da mãe é o mais recente entre ela e as filhas.
+O campo opcional `phase` (`waiting`, `running` ou `ended`) vem do hook e expira após 30 minutos.
+Uma sessão que recebeu um evento pode aparecer antes da indexação do histórico.
 
 ### Comunicação
 
@@ -440,10 +443,12 @@ comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credencia
 | GET | `/api/hub/status?cwd=` | O que uma sessão do terminal na pasta recebe: `{project, tools: [{name, source, description}], skipped: [{source, tool?, reason}]}`. |
 | GET | `/api/hub/delegation` | A autonomia máxima que os terminais podem delegar em cada projeto: `{<id do projeto>: "read_only"\|"edit"\|"full"\|null}`; `null` é desligada. Sem escolha, `full`. |
 | PUT | `/api/hub/delegation/{project}` | `{"autonomy": "read_only"\|"edit"\|"full"\|null}`: muda a autonomia máxima, ou desliga com `null`. Responde como o GET. Ver [Delegar do terminal](../guias/conexoes.md#delegar-do-terminal). |
-| GET | `/api/hub/clis` | Se cada CLI está ligada ao agent-vision: `{av, clis: [{agent, available, linked, command?, command_found, config, skill, skill_path}]}`. `skill`: `missing`, `current`, `outdated` ou `foreign` (editada, de outra origem ou um link). `av` é o binário que as CLIs vão abrir. |
+| GET | `/api/hub/clis` | Se cada CLI está ligada ao agent-vision: `{av, clis: [{agent, available, linked, command?, command_found, config, skill, skill_path, session_hooks}]}`. `skill`: `missing`, `current`, `outdated` ou `foreign` (editada, de outra origem ou um link). `av` é o binário que as CLIs vão abrir. |
 | POST | `/api/hub/clis/{agent}` | Liga a CLI (`claude_code`, `codex` ou `omp`): registra `av mcp` como o servidor `agent-vision`. Responde como o GET; 400 sem o `av` no PATH do daemon. |
 | POST | `/api/hub/clis/{agent}/skill` | Instala ou atualiza só a skill `agent-vision` na CLI. Recusa uma cópia editada. Responde como o GET. |
 | DELETE | `/api/hub/clis/{agent}/skill` | Tira a skill, se não foi editada. |
+| POST | `/api/hub/clis/{agent}/hooks` | Instala os hooks de sessão da CLI. `session_hooks` reflete a configuração instalada. Responde como o GET. |
+| DELETE | `/api/hub/clis/{agent}/hooks` | Remove os hooks de sessão da CLI e descarta as observações ativas dela. Responde como o GET. |
 | DELETE | `/api/hub/clis/{agent}` | Tira o servidor `agent-vision` da CLI. |
 | GET | `/api/tasks/{id}/tools` | As ferramentas que a tarefa recebe agora pelo MCP do daemon e o que ficou de fora, com o motivo: `{tools: [{name, source, description}], skipped: [{source, tool?, reason}]}`. Monta o catálogo de verdade (pode subir um servidor stdio). |
 
