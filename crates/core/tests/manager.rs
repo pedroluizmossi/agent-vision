@@ -4221,6 +4221,76 @@ async fn anexos_da_primeira_mensagem_acompanham_agendamento_repeticao_e_reenvio(
     assert_eq!(first(&restarted, waiting.id).len(), 1);
 }
 
+#[tokio::test]
+async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
+    use av_core::{Autonomy, orchestration::call_from_terminal};
+    let mgr = manager(eco_lento("0"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap().display().to_string();
+    let project = mgr.add_project(&path, None).unwrap();
+    let caller = |session: &str| mgr.terminal_caller(session, "kiro-cli", &path).unwrap();
+
+    // Sem escolha, o teto é total; fora de um projeto não há delegação; desligar é gravado.
+    assert_eq!(caller("sessao-um").unwrap().ceiling, Autonomy::Full);
+    mgr.set_terminal_delegation(project.id, None).unwrap();
+    assert!(caller("sessao-um").is_none());
+    assert!(mgr.set_terminal_delegation(Uuid::new_v4(), Some(Autonomy::Edit)).is_err());
+    mgr.set_terminal_delegation(project.id, Some(Autonomy::Edit)).unwrap();
+    assert!(caller("curta").is_none() && caller("com espaco e /").is_none());
+    assert!(mgr.terminal_caller("sessao-um", "x", "/").unwrap().is_none());
+    let one = caller("sessao-um").unwrap();
+
+    let ask = |extra: serde_json::Value| {
+        let mut args = serde_json::json!({ "agent": "claude", "prompt": "oi", "isolated": false });
+        args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        args
+    };
+    let id = |text: String| serde_json::from_str::<serde_json::Value>(&text).unwrap()["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    // Pedir `full` com o teto em `edit` não passa; a tarefa é de topo e guarda de onde saiu.
+    let first = id(call_from_terminal(&mgr, &one, "delegate", &ask(serde_json::json!({ "autonomy": "full" }))).await.unwrap());
+    let task = mgr.get_task(first).unwrap();
+    assert_eq!((task.spec.autonomy, task.parent_id), (Autonomy::Edit, None));
+    let origin = task.terminal.clone().unwrap();
+    assert_eq!((origin.client.as_str(), origin.project), ("kiro-cli", project.id));
+    wait_terminal(&mgr, first).await;
+    assert!(mgr.get_task(first).unwrap().terminal.is_some(), "o fim do turno mantém a origem");
+    // O reenvio é do usuário: não volta para a sessão.
+    assert_eq!(mgr.retry(first).unwrap().terminal, None);
+
+    // Outra sessão e uma tarefa qualquer ficam fora de alcance.
+    let two = caller("sessao-dois").unwrap();
+    let mine = mgr.submit(TaskSpec { cwd: path.clone(), ..spec() }).unwrap();
+    for (who, target) in [(&two, first), (&one, mine.id)] {
+        for tool in ["result", "send", "cancel", "merge", "discard"] {
+            let args = serde_json::json!({ "id": target.to_string(), "message": "x" });
+            assert!(call_from_terminal(&mgr, who, tool, &args).await.unwrap_err().contains("nenhuma subtarefa sua"), "{tool}");
+        }
+        let review = ask(serde_json::json!({ "review": target.to_string() }));
+        assert!(call_from_terminal(&mgr, who, "delegate", &review).await.is_err());
+    }
+    assert!(call_from_terminal(&mgr, &two, "wait", &serde_json::json!({})).await.is_err());
+    assert!(call_from_terminal(&mgr, &one, "delegate", &ask(serde_json::json!({ "notify": true }))).await.is_err());
+
+    // Com o teto em `full`, só o pedido explícito chega lá.
+    mgr.set_terminal_delegation(project.id, Some(Autonomy::Full)).unwrap();
+    let full = caller("sessao-um").unwrap();
+    let plain = id(call_from_terminal(&mgr, &full, "delegate", &ask(serde_json::json!({}))).await.unwrap());
+    assert_eq!(mgr.get_task(plain).unwrap().spec.autonomy, Autonomy::Edit);
+    let high = id(call_from_terminal(&mgr, &full, "delegate", &ask(serde_json::json!({ "autonomy": "full" }))).await.unwrap());
+    assert_eq!(mgr.get_task(high).unwrap().spec.autonomy, Autonomy::Full);
+    wait_terminal(&mgr, high).await;
+
+    // Baixar o teto vale para as que já existem; desligar tira tudo.
+    mgr.set_terminal_delegation(project.id, Some(Autonomy::ReadOnly)).unwrap();
+    let low = caller("sessao-um").unwrap();
+    for tool in ["send", "merge"] {
+        let args = serde_json::json!({ "id": high.to_string(), "message": "x" });
+        assert!(call_from_terminal(&mgr, &low, tool, &args).await.unwrap_err().contains("não permite mais"), "{tool}");
+    }
+    mgr.set_terminal_delegation(project.id, None).unwrap();
+    assert!(caller("sessao-um").is_none());
+}
+
 /// Espera no barramento o fim do job `id`.
 async fn job_finished(rx: &mut tokio::sync::broadcast::Receiver<BusMessage>, id: Uuid) -> av_core::jobs::Job {
     tokio::time::timeout(Duration::from_secs(5), async {

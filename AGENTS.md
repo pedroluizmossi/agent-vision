@@ -51,6 +51,9 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
   - O `Runner` é uma task assíncrona: banco ali só por `store::off_runtime`.
   - Quem confere o estado de uma tarefa e depois age (`send_message`, `delegate`) segura `Inner.claims`
     entre as duas coisas.
+- `manager/hub.rs` (ADR 0020): delegação pelas sessões do terminal (`av mcp`). Teto por projeto em
+  `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`**, senão
+  a tarefa alcança estas ferramentas pelo MCP do usuário.
 - `orchestration.rs`: a tabela `TOOLS` é a fonte única do JSON Schema do MCP e da extensão do Oh My Pi.
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é

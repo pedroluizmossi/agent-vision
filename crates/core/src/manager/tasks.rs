@@ -228,19 +228,25 @@ impl Manager {
     /// Revisão de uma worktree (`TaskSpec::review_of`): só da própria tarefa mãe (a revisão automática)
     /// ou de uma irmã (o `review` do `delegate`), com a worktree aberta e parada. A revisão roda só
     /// leitura, na pasta da worktree, e é dali que a ferramenta `changes` tira o diff.
-    fn bind_review(&self, spec: &mut TaskSpec, target: Uuid, parent: Option<&Task>) -> Result<()> {
+    fn bind_review(&self, spec: &mut TaskSpec, target: Uuid, parent: Option<&Task>, terminal: Option<&crate::model::TerminalOrigin>) -> Result<()> {
         let invalid = |message: &str| Err(ManagerError::Invalid(message.into()));
-        let Some(parent) = parent else {
-            return invalid("só uma subtarefa revisa a worktree de outra tarefa");
+        let target = match (parent, terminal) {
+            (Some(parent), _) if target == parent.id => parent.clone(),
+            (None, None) => return invalid("só uma subtarefa revisa a worktree de outra tarefa"),
+            _ => self.get_task(target)?,
         };
-        let target = if target == parent.id { parent.clone() } else { self.get_task(target)? };
-        if target.id != parent.id && target.parent_id != Some(parent.id) {
+        let owned = match parent {
+            Some(parent) => target.id == parent.id || target.parent_id == Some(parent.id),
+            None => target.terminal.as_ref() == terminal,
+        };
+        if !owned {
             return invalid("a revisão só alcança uma subtarefa de quem delega");
         }
+        let is_parent = parent.is_some_and(|p| p.id == target.id);
         if !target.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
             return invalid("a subtarefa a revisar não tem uma worktree aberta");
         }
-        if target.id != parent.id && self.inner.running.lock().unwrap().contains_key(&target.id) {
+        if !is_parent && self.inner.running.lock().unwrap().contains_key(&target.id) {
             return invalid("a subtarefa a revisar ainda está rodando; espere ela parar");
         }
         target.run_dir().clone_into(&mut spec.cwd);
@@ -477,7 +483,7 @@ impl Manager {
     ) -> Result<Task> {
         let mut spec = spec;
         if let Some(target) = spec.review_of {
-            self.bind_review(&mut spec, target, parent)?;
+            self.bind_review(&mut spec, target, parent, options.terminal.as_ref())?;
         }
         let work_id = match (options.work_id, retry_of) {
             (Some(work), _) => Some(work),
@@ -617,6 +623,7 @@ impl Manager {
             client_ref: options.client_ref,
             title: None,
             queue: Vec::new(),
+            terminal: options.terminal,
         };
         turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;
         if let Some((project, work)) = &work

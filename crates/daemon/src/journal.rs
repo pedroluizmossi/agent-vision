@@ -524,6 +524,7 @@ impl Summarizer {
         command
             .args(&invocation.args)
             .envs(invocation.env.iter().cloned())
+            .env(av_core::adapters::TASK_ENV, "1")
             .current_dir(&dir)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

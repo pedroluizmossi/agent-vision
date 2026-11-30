@@ -347,6 +347,10 @@ pub fn hub_status_text(status: &serde_json::Value) -> String {
         Some(name) => out.push_str(&format!("projeto: {name}\n")),
         None => out.push_str("projeto: nenhum (a pasta não é de um projeto cadastrado)\n"),
     }
+    match status["project"]["delegation"].as_str() {
+        Some(level) => out.push_str(&format!("delegação pelo terminal: até {level}\n")),
+        None => out.push_str("delegação pelo terminal: desligada (mude na tela do projeto, no app)\n"),
+    }
     let tools = status["tools"].as_array().cloned().unwrap_or_default();
     if tools.is_empty() {
         out.push_str("nenhuma ferramenta: marque conexões e skills para o terminal no app ou no projeto\n");
@@ -900,6 +904,7 @@ mod tests {
             client_ref: None,
             title: None,
             queue: Vec::new(),
+            terminal: None,
         }
     }
 

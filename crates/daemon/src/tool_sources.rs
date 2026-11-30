@@ -337,6 +337,40 @@ impl ToolSource for Orchestration {
     }
 }
 
+/// As mesmas ferramentas para uma sessão do terminal (ADR 0020): o teto e o alcance são os dela.
+pub(crate) struct TerminalOrchestration {
+    pub manager: Manager,
+    pub caller: av_core::manager::hub::TerminalCaller,
+}
+
+impl ToolSource for TerminalOrchestration {
+    fn id(&self) -> String {
+        "orchestration".into()
+    }
+
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            Ok(SourceCatalog {
+                tools: av_core::orchestration::terminal_tools(),
+                instructions: Some(av_core::orchestration::TERMINAL_INSTRUCTIONS.to_owned()),
+                ..Default::default()
+            })
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            let outcome = av_core::orchestration::call_from_terminal(&self.manager, &self.caller, tool, arguments).await;
+            let is_error = outcome.is_err();
+            Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
+        })
+    }
+}
+
 // ------------------------------------------------------------------ revisão
 
 /// A ferramenta `changes`, para a tarefa que revisa a worktree de outra (`TaskSpec::review_of`).

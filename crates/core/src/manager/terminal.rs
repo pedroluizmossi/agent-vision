@@ -166,6 +166,8 @@ impl Manager {
         if let Err(error) = self.begin_work(id) {
             tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho no terminal");
         }
+        let mut env = env;
+        env.push((crate::adapters::TASK_ENV.to_owned(), "1".to_owned()));
         Ok(Some(TerminalTurn { args, env, cancel }))
     }
 

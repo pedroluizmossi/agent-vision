@@ -22,6 +22,7 @@ import { ProjectInstructions } from "./ProjectInstructions";
 import { ProjectTools } from "./ProjectTools";
 import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
+import { ProjectTerminalDelegation } from "./ProjectTerminalDelegation";
 import { ProjectCommits } from "./ProjectCommits";
 import { ProjectOverview } from "./ProjectOverview";
 import { ProjectHealth } from "./ProjectHealth";
@@ -121,6 +122,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
       )}
 
       <ProjectCodeIndex project={project} />
+
+      <ProjectTerminalDelegation project={project} />
 
       <ProjectHealth project={project} projects={projects} tasks={mine} />
 

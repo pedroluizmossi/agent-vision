@@ -434,6 +434,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {task.timeout_secs ? (
                 <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : `${task.timeout_secs} s`} />
               ) : null}
+              {task.terminal && <Meta label={t("task.terminalOrigin")} value={task.terminal.client} />}
               {(task.auto_retry ?? 0) > 0 && (
                 <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />
               )}

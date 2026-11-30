@@ -1540,7 +1540,11 @@ title?: string,
  * Mensagens do usuário esperando o turno atual acabar; saem uma por turno, na ordem. Campo do
  * usuário: só [`crate::Store::update_task`] grava.
  */
-queue?: Array<QueuedMessage>, agent: AgentKind, prompt: string, cwd: string, 
+queue?: Array<QueuedMessage>, 
+/**
+ * Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
+ */
+terminal?: TerminalOrigin, agent: AgentKind, prompt: string, cwd: string, 
 /**
  * Função atribuída ao agent (ex.: "revisor", "implementador").
  */
@@ -1933,6 +1937,15 @@ export type TemplateInput = { name: string, agent: AgentKind, prompt: string,
  * Projeto padrão; rodar o modelo pode escolher outro.
  */
 project_id: string | null, preset_id: string | null, role: string | null, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, };
+
+/**
+ * A sessão do terminal de onde uma tarefa saiu.
+ */
+export type TerminalOrigin = { session: string, 
+/**
+ * O nome que a CLI deu de si (`kiro-cli`, `gemini-cli`...): só informação, não identidade.
+ */
+client: string, project: string, };
 
 /**
  * Tokens de um turno ou somados na tarefa. A entrada inclui o que veio do cache.

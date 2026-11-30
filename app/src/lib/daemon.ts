@@ -1116,6 +1116,19 @@ export function useSetClaudeStatusline() {
   });
 }
 
+/** O teto da delegação pelos terminais em cada projeto. */
+export function useTerminalDelegation() {
+  return useQuery({ queryKey: ["terminal-delegation"], queryFn: () => api.terminalDelegation() });
+}
+
+export function useSetTerminalDelegation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ project, autonomy }: { project: string; autonomy: Autonomy | null }) => api.setTerminalDelegation(project, autonomy),
+    onSuccess: (all) => qc.setQueryData(["terminal-delegation"], all),
+  });
+}
+
 /** Regras de etiqueta automática, guardadas no daemon. */
 export function useLabelRules() {
   return useQuery({ queryKey: ["label-rules"], queryFn: () => api.labelRules() });

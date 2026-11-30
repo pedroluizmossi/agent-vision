@@ -503,6 +503,8 @@ impl Store {
              -- Envio idempotente: um `client_ref` só aparece numa tarefa, também sob concorrência.
              CREATE UNIQUE INDEX IF NOT EXISTS tasks_client_ref ON tasks(json_extract(data, '$.client_ref'))
                  WHERE json_extract(data, '$.client_ref') IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS tasks_terminal ON tasks(json_extract(data, '$.terminal.project'))
+                 WHERE json_extract(data, '$.terminal.project') IS NOT NULL;
              -- Feed durável de mudanças das tarefas, gravado por `upsert_task`/`delete_task`.
              CREATE TABLE IF NOT EXISTS task_changes (
                  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1344,6 +1346,15 @@ impl Store {
     }
 
     /// A tarefa enviada com este `client_ref`, se houver.
+    /// As tarefas delegadas pelos terminais do projeto, da mais antiga à mais nova.
+    pub fn terminal_tasks(&self, project: &str) -> anyhow::Result<Vec<Task>> {
+        let conn = self.read();
+        // A mesma expressão do índice `tasks_terminal`.
+        let mut stmt = conn.prepare("SELECT data FROM tasks WHERE json_extract(data, '$.terminal.project') = ?1 ORDER BY rowid")?;
+        let rows = stmt.query_map([project], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
     pub fn task_by_client_ref(&self, client_ref: &str) -> anyhow::Result<Option<Task>> {
         // A mesma expressão do índice `tasks_client_ref`.
         let data: Option<String> = self

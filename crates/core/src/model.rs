@@ -694,6 +694,20 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<QueuedMessage>>")]
     pub queue: Vec<QueuedMessage>,
+    /// Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub terminal: Option<TerminalOrigin>,
+}
+
+/// A sessão do terminal de onde uma tarefa saiu.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TerminalOrigin {
+    pub session: String,
+    /// O nome que a CLI deu de si (`kiro-cli`, `gemini-cli`...): só informação, não identidade.
+    pub client: String,
+    pub project: Uuid,
 }
 
 impl Task {

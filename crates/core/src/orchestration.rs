@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::manager::hub::TerminalCaller;
 use crate::manager::{Delegation, Manager, ManagerError};
 use crate::model::{Task, WorktreeState};
 
@@ -25,6 +26,8 @@ uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent 
 cada subtarefa começa sem o seu contexto, então escreva um prompt completo.";
 
 const WAIT_DEFAULT_SECS: u64 = 120;
+/// Algumas CLIs cortam uma chamada de ferramenta em 60 s.
+const TERMINAL_WAIT_SECS: u64 = 50;
 const WAIT_MAX_SECS: u64 = 300;
 /// Limite de caracteres de diff devolvido por `result`.
 const MAX_DIFF: usize = 30_000;
@@ -212,13 +215,82 @@ pub fn omp_extension_source() -> String {
         .replace("__TOKEN_ENV__", crate::adapters::MCP_TOKEN_ENV)
 }
 
+/// Quem chama as ferramentas: uma tarefa, ou uma sessão do terminal (ADR 0020).
+#[derive(Clone, Copy)]
+enum Caller<'a> {
+    Task(Uuid),
+    Terminal(&'a TerminalCaller),
+}
+
+impl Caller<'_> {
+    fn children(self, mgr: &Manager) -> Result<Vec<Task>, ManagerError> {
+        match self {
+            Caller::Task(id) => mgr.children(id),
+            Caller::Terminal(caller) => mgr.terminal_children(caller),
+        }
+    }
+
+    /// Uma tarefa já tem o teto conferido na delegação; o do terminal pode ter mudado desde então.
+    fn check(self, mgr: &Manager, task: &Task) -> Result<(), ManagerError> {
+        match self {
+            Caller::Task(_) => Ok(()),
+            Caller::Terminal(caller) => mgr.check_terminal_ceiling(caller, task),
+        }
+    }
+}
+
+/// Orientação para as sessões do terminal.
+pub const TERMINAL_INSTRUCTIONS: &str = "Ferramentas do agent-vision para delegar trabalho a outros agents a partir \
+desta sessão. Use `list_agents` para ver os presets, `delegate` para criar uma tarefa (roda em paralelo e devolve um \
+id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o \
+trabalho isolado para a pasta do projeto. Você só alcança as tarefas criadas nesta sessão. Delegue só quando o \
+usuário pedir ou quando o ganho for claro: cada tarefa gasta do plano dele. Só peça autonomia `full` se o usuário \
+pedir isso. A tarefa começa sem o seu contexto, então escreva um prompt completo.";
+
+/// Parâmetros que dependem de um turno ou de um item planejado, que o terminal não tem.
+const TASK_ONLY: [&str; 2] = ["notify", "work_item"];
+
+/// As ferramentas como o `tools/list` do terminal as devolve, com as marcas que a CLI usa para pedir
+/// aprovação.
+pub fn terminal_tools() -> Vec<Value> {
+    TOOLS
+        .iter()
+        .map(|tool| {
+            let mut schema = input_schema(tool);
+            if let Some(properties) = schema["properties"].as_object_mut() {
+                properties.retain(|name, _| !TASK_ONLY.contains(&name.as_str()));
+                if let Some(timeout) = properties.get_mut("timeout_seconds") {
+                    timeout["description"] = format!("Tempo máximo de espera (padrão {TERMINAL_WAIT_SECS}, máximo {WAIT_MAX_SECS}).").into();
+                }
+            }
+            json!({
+                "name": tool.name,
+                "description": tool.doc,
+                "inputSchema": schema,
+                "annotations": {
+                    "readOnlyHint": matches!(tool.name, "list_agents" | "wait" | "result"),
+                    "destructiveHint": matches!(tool.name, "delegate" | "send" | "cancel" | "merge" | "discard"),
+                },
+            })
+        })
+        .collect()
+}
+
+/// Executa uma ferramenta em nome de uma sessão do terminal.
+pub async fn call_from_terminal(mgr: &Manager, caller: &TerminalCaller, name: &str, args: &Value) -> Result<String, String> {
+    if TASK_ONLY.iter().any(|field| !args[*field].is_null()) {
+        return Err("`notify` e `work_item` não valem no terminal; use `wait` para esperar".into());
+    }
+    run(mgr, Caller::Terminal(caller), name, args).await.map_err(|e| e.to_string())
+}
+
 /// Executa uma ferramenta em nome da tarefa `caller`. O texto devolvido vai para o agent;
 /// `Err` vira um resultado de ferramenta com erro, que o agent também lê.
 pub async fn call(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<String, String> {
-    run(mgr, caller, name, args).await.map_err(|e| e.to_string())
+    run(mgr, Caller::Task(caller), name, args).await.map_err(|e| e.to_string())
 }
 
-async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<String, ManagerError> {
+async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Result<String, ManagerError> {
     let text = |field: &str| args[field].as_str().map(str::trim).filter(|s| !s.is_empty());
     let required = |field: &str| {
         text(field).ok_or_else(|| ManagerError::Invalid(format!("o argumento `{field}` é obrigatório")))
@@ -242,8 +314,11 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
                     json!({ "agent": a.kind.as_str(), "label": a.label, "models": models })
                 })
                 .collect();
-            let presets: Vec<Value> = mgr
-                .delegable_presets(&mgr.get_task(caller)?)?
+            let allowed = match caller {
+                Caller::Task(id) => mgr.delegable_presets(&mgr.get_task(id)?)?,
+                Caller::Terminal(_) => mgr.presets()?,
+            };
+            let presets: Vec<Value> = allowed
                 .into_iter()
                 .map(|p| {
                     json!({
@@ -268,22 +343,23 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
             fn parse<T: std::str::FromStr<Err = String>>(value: Option<&str>) -> Result<Option<T>, ManagerError> {
                 value.map(str::parse).transpose().map_err(ManagerError::Invalid)
             }
-            let task = mgr.delegate(
-                caller,
-                Delegation {
-                    preset: text("preset").map(str::to_owned),
-                    agent: parse(text("agent"))?,
-                    prompt: required("prompt")?.to_owned(),
-                    role: text("role").map(str::to_owned),
-                    model: text("model").map(str::to_owned),
-                    effort: text("effort").map(str::to_owned),
-                    autonomy: parse(text("autonomy"))?,
-                    isolated: args["isolated"].as_bool(),
-                    work_item: text("work_item").map(|id| id.parse()).transpose()
-                        .map_err(|_| ManagerError::Invalid("`work_item` precisa ser o id de um item planejado".into()))?,
-                    review: text("review").map(|id| resolve(mgr, caller, id).map(|t| t.id)).transpose()?,
-                },
-            )?;
+            let request = Delegation {
+                preset: text("preset").map(str::to_owned),
+                agent: parse(text("agent"))?,
+                prompt: required("prompt")?.to_owned(),
+                role: text("role").map(str::to_owned),
+                model: text("model").map(str::to_owned),
+                effort: text("effort").map(str::to_owned),
+                autonomy: parse(text("autonomy"))?,
+                isolated: args["isolated"].as_bool(),
+                work_item: text("work_item").map(|id| id.parse()).transpose()
+                    .map_err(|_| ManagerError::Invalid("`work_item` precisa ser o id de um item planejado".into()))?,
+                review: text("review").map(|id| resolve(mgr, caller, id).map(|t| t.id)).transpose()?,
+                };
+            let task = match caller {
+                Caller::Task(id) => mgr.delegate(id, request)?,
+                Caller::Terminal(caller) => mgr.delegate_from_terminal(caller, request)?,
+            };
             pretty(&with_notice(mgr, caller, &task, args)?)
         }
         "wait" => {
@@ -292,12 +368,13 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
                     .iter()
                     .map(|v| resolve(mgr, caller, v.as_str().unwrap_or_default()).map(|t| t.id))
                     .collect::<Result<Vec<_>, _>>()?,
-                None => mgr.children(caller)?.into_iter().map(|t| t.id).collect(),
+                None => caller.children(mgr)?.into_iter().map(|t| t.id).collect(),
             };
             if ids.is_empty() {
-                return Err(ManagerError::Invalid("esta tarefa não delegou nenhuma subtarefa".into()));
+                return Err(ManagerError::Invalid("você não delegou nenhuma tarefa".into()));
             }
-            let secs = args["timeout_seconds"].as_f64().map_or(WAIT_DEFAULT_SECS, |s| s.max(0.0) as u64);
+            let default = if matches!(caller, Caller::Terminal(_)) { TERMINAL_WAIT_SECS } else { WAIT_DEFAULT_SECS };
+            let secs = args["timeout_seconds"].as_f64().map_or(default, |s| s.max(0.0) as u64);
             // Quem não quer segurar o turno aqui pede o aviso (`notify`) e encerra o turno.
             let tasks = mgr.wait_tasks(&ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
             let pending = tasks.iter().filter(|t| !t.status.is_terminal()).count();
@@ -324,7 +401,13 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
             out
         }
         "send" => {
-            let task = mgr.send_to_child(caller, &child()?, required("message")?.to_owned())?;
+            let target = child()?;
+            caller.check(mgr, &target)?;
+            let message = required("message")?.to_owned();
+            let task = match caller {
+                Caller::Task(id) => mgr.send_to_child(id, &target, message)?,
+                Caller::Terminal(_) => mgr.send_message(target.id, message)?,
+            };
             pretty(&with_notice(mgr, caller, &task, args)?)
         }
         "cancel" => {
@@ -332,7 +415,11 @@ async fn run(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<St
             mgr.cancel(task.id)?;
             format!("cancelamento pedido para {}", task.id)
         }
-        "merge" => pretty(&brief(&mgr.merge_worktree(child()?.id).await?, MAX_SUMMARY)),
+        "merge" => {
+            let target = child()?;
+            caller.check(mgr, &target)?;
+            pretty(&brief(&mgr.merge_worktree(target.id).await?, MAX_SUMMARY))
+        }
         "discard" => pretty(&brief(&mgr.discard_worktree(child()?.id).await?, MAX_SUMMARY)),
         other => return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
     })
@@ -391,10 +478,10 @@ fn diff_text(review: &crate::git::TaskReview, path: Option<&str>) -> String {
     out
 }
 
-fn resolve(mgr: &Manager, caller: Uuid, id: &str) -> Result<Task, ManagerError> {
+fn resolve(mgr: &Manager, caller: Caller<'_>, id: &str) -> Result<Task, ManagerError> {
     let id = id.trim().to_ascii_lowercase();
-    let mut matches: Vec<Task> = mgr
-        .children(caller)?
+    let mut matches: Vec<Task> = caller
+        .children(mgr)?
         .into_iter()
         .filter(|t| !id.is_empty() && t.id.to_string().starts_with(&id))
         .collect();
@@ -427,10 +514,12 @@ fn brief(task: &Task, max_summary: usize) -> Value {
 }
 
 /// O resumo da subtarefa e, com `notify` nos argumentos, o pedido de aviso registrado.
-fn with_notice(mgr: &Manager, caller: Uuid, task: &Task, args: &Value) -> Result<Value, ManagerError> {
+fn with_notice(mgr: &Manager, caller: Caller<'_>, task: &Task, args: &Value) -> Result<Value, ManagerError> {
     let mut out = brief(task, MAX_SUMMARY);
-    if args["notify"].as_bool() == Some(true) {
-        mgr.request_notice(caller, task.id)?;
+    if let Caller::Task(parent) = caller
+        && args["notify"].as_bool() == Some(true)
+    {
+        mgr.request_notice(parent, task.id)?;
         out["notify"] = NOTIFY_NOTE.into();
     }
     Ok(out)

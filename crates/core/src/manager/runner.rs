@@ -454,6 +454,7 @@ impl Runner {
         let mut cmd = Command::new(&inv.program);
         cmd.args(&inv.args)
             .envs(inv.env.iter().map(|(k, v)| (k, v)))
+            .env(adapters::TASK_ENV, "1")
             .current_dir(&spec.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

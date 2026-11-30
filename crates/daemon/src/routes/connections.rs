@@ -32,9 +32,28 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/skills/{name}/file", get(get_skill_file).put(put_skill_file))
         .route("/api/hub/mcp", post(crate::mcp::hub))
         .route("/api/hub/status", get(crate::mcp::hub_status))
+        .route("/api/hub/delegation", get(delegation))
+        .route("/api/hub/delegation/{project}", axum::routing::put(set_delegation))
         .route("/api/hub/clis", get(cli_links))
         .route("/api/hub/clis/{agent}", post(link_cli).delete(unlink_cli))
         .route("/api/tasks/{id}/tools", get(crate::mcp::task_tools))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DelegationInput {
+    /// O teto; `null` desliga. Obrigatório: um corpo vazio não desliga por engano.
+    #[serde(deserialize_with = "Option::deserialize")]
+    autonomy: Option<av_core::Autonomy>,
+}
+
+async fn delegation(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.terminal_delegation()).await)
+}
+
+/// Muda o teto ou desliga a delegação pelos terminais de um projeto (ADR 0020). Só o token mestre: dá até `full`.
+async fn set_delegation(State(s): State<AppState>, Path(project): Path<uuid::Uuid>, Json(input): Json<DelegationInput>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_terminal_delegation(project, input.autonomy)).await)
 }
 
 async fn list(State(s): State<AppState>) -> Response {

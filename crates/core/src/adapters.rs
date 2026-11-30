@@ -44,6 +44,10 @@ pub struct Orchestration {
 /// Variável de ambiente com o token da tarefa no servidor MCP do daemon (as três CLIs).
 pub const MCP_TOKEN_ENV: &str = "AV_MCP_TOKEN";
 
+/// Marca toda CLI que o daemon abre para um agent, com ou sem MCP: é por ela que o `av mcp` da configuração
+/// do usuário sabe que está numa tarefa e não oferece as ferramentas do terminal (ADR 0020).
+pub const TASK_ENV: &str = "AV_TASK";
+
 /// Variáveis que levam o token da tarefa à CLI.
 fn token_env(turn: &Turn) -> Vec<(String, String)> {
     turn.orchestration.iter().map(|o| (MCP_TOKEN_ENV.to_owned(), o.token.clone())).collect()

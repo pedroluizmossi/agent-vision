@@ -509,7 +509,7 @@ async fn create_task(
     if let Some((key, value)) = origin_meta(&caller) {
         meta.insert(key, value);
     }
-    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref, attachments, work_id }) {
+    match s.manager.submit_with(spec, SubmitOptions { meta, client_ref, attachments, work_id, terminal: None }) {
         Ok((task, true)) => (StatusCode::CREATED, Json(task)).into_response(),
         Ok((task, false)) => (StatusCode::OK, Json(task)).into_response(),
         Err(e) => manager_error(e),

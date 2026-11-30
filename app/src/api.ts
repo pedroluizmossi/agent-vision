@@ -1581,6 +1581,11 @@ export const api = {
   /** Põe (`on`) ou tira o repasse dos limites do plano no statusline da conta. */
   setClaudeStatusline: (account: string, on: boolean) =>
     request<ClaudeAccounts>(`/accounts/claude/${encodeURIComponent(account)}/statusline`, { method: on ? "POST" : "DELETE" }),
+  /** O teto de autonomia da delegação pelos terminais em cada projeto, por id; `null` é desligada. */
+  terminalDelegation: () => request<Record<string, Autonomy | null>>("/hub/delegation"),
+  /** Muda o teto ou desliga (`null`) a delegação pelos terminais no projeto. */
+  setTerminalDelegation: (project: string, autonomy: Autonomy | null) =>
+    request<Record<string, Autonomy | null>>(`/hub/delegation/${project}`, { method: "PUT", body: JSON.stringify({ autonomy }) }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>

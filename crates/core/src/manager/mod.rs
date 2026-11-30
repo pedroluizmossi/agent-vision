@@ -70,6 +70,7 @@ mod chat;
 mod api_tokens;
 mod connections;
 mod delegation;
+pub mod hub;
 mod forecast;
 mod jobs;
 mod journal;
@@ -394,6 +395,8 @@ pub struct SubmitOptions {
     pub attachments: Vec<String>,
     /// Tarefa de trabalho que esta execução vai atender.
     pub work_id: Option<Uuid>,
+    /// Sessão do terminal que delega (`delegate_from_terminal`).
+    pub terminal: Option<crate::model::TerminalOrigin>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
