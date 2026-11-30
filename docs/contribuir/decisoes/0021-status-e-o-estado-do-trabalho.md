@@ -1,6 +1,6 @@
 # 0021. O status da tarefa é o estado do trabalho
 
-- **Estado:** aceita; implementados `review` e os predicados. `waiting` e `blocked` existem, mas nada os grava ainda
+- **Estado:** aceita e implementada; `waiting` e `blocked` são gravados pela [0022](0022-entrega-de-subtarefas.md)
 - **Data:** 2026-11-29
 
 ## Contexto

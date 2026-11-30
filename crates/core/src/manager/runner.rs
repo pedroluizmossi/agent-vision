@@ -15,6 +15,7 @@ use crate::process::{CappedLines, Line};
 use crate::model::{AgentKind, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WaitReason};
 
 use super::Manager;
+use crate::store::deliveries::TurnStart;
 use crate::store::off_runtime;
 
 /// Executa um turno de uma tarefa, do início ao fim.
@@ -34,6 +35,10 @@ struct Runner {
     turn_attribution: Option<crate::store::UsageAttribution>,
     /// Resposta parcial ainda não publicada: num lote só sai a última (os pedaços se acumulam).
     partial: Option<crate::model::TaskPartial>,
+    /// O item planejado aceitou o fim do turno (`finish_work`).
+    work_done: bool,
+    /// O turno leva entregas e a CLI ainda não escreveu nada.
+    unconfirmed: bool,
 }
 
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
@@ -83,10 +88,10 @@ async fn ready_now<F: std::future::Future>(fut: F) -> Option<F::Output> {
 }
 
 impl Manager {
-    pub(super) fn start(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64) -> anyhow::Result<Task> {
+    pub(super) fn start(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64, start: TurnStart) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
         turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0));
-        self.inner.store.save_task_state(&mut task)?;
+        self.inner.store.start_turn(&mut task, &start)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
         let (cancel_tx, cancel_rx) = oneshot::channel();
@@ -106,6 +111,8 @@ impl Manager {
             turn_usage: Vec::new(),
             turn_attribution: None,
             partial: None,
+            work_done: false,
+            unconfirmed: !start.deliveries.is_empty(),
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
@@ -148,15 +155,7 @@ impl Runner {
         if self.mgr.stopping() || !self.task.status.is_idle() {
             return;
         }
-        let (mgr, id, parent) = (&self.mgr, self.task.id, self.task.parent_id);
-        off_runtime(|| {
-            if let Some(parent) = parent {
-                mgr.deliver_notices(parent);
-            }
-            mgr.deliver_notices(id);
-            // Avisos de subtarefa primeiro; a fila do usuário sai no fim do turno que eles abrirem.
-            mgr.deliver_queued(id);
-        });
+        off_runtime(|| self.mgr.turn_ended(&self.task, self.work_done));
     }
 
     async fn turn(&mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
@@ -173,10 +172,9 @@ impl Runner {
                     _ = tokio::time::sleep(left.min(Duration::from_secs(60))) => {}
                     _ = self.mgr.inner.force_wake.notified() => {}
                     _ = &mut cancel => {
-                        self.mgr.inner.running.lock().unwrap().remove(&id);
                         self.task.finished_at = Some(Utc::now());
                         self.task.summary = Some("cancelada antes do horário agendado".into());
-                        self.set_status(TaskStatus::Cancelled);
+                        self.finish(TaskStatus::Cancelled);
                         return;
                     }
                 }
@@ -186,16 +184,18 @@ impl Runner {
             }
         }
         // Encadeada: espera a tarefa anterior terminar bem; se ela falhar, esta nem roda.
-        if self.task.spec.after.is_some() {
+        // O turno que leva entregas continua um trabalho que já esperou tudo isso.
+        let wake = !self.turn.deliveries.is_empty();
+        let after = self.task.spec.after.filter(|_| !wake);
+        if after.is_some() {
             self.set_waiting(Some(WaitReason::Dependency));
         }
-        if let Some(dep) = self.task.spec.after
+        if let Some(dep) = after
             && let Err(reason) = self.wait_dependency(dep, &mut cancel).await
         {
-            self.mgr.inner.running.lock().unwrap().remove(&id);
             self.task.finished_at = Some(Utc::now());
             self.task.summary = Some(reason);
-            self.set_status(TaskStatus::Cancelled);
+            self.finish(TaskStatus::Cancelled);
             return;
         }
         loop {
@@ -203,19 +203,17 @@ impl Runner {
                 Ok(true) => break,
                 Ok(false) => self.set_waiting(Some(WaitReason::Dependency)),
                 Err(error) => {
-                    self.mgr.inner.running.lock().unwrap().remove(&id);
                     self.task.finished_at = Some(Utc::now());
                     self.task.summary = Some(error.to_string());
-                    self.set_status(TaskStatus::Failed);
+                    self.finish(TaskStatus::Failed);
                     return;
                 }
             }
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                 _ = &mut cancel => {
-                    self.mgr.inner.running.lock().unwrap().remove(&id);
                     self.task.finished_at = Some(Utc::now());
-                    self.set_status(TaskStatus::Cancelled);
+                    self.finish(TaskStatus::Cancelled);
                     return;
                 }
             }
@@ -230,10 +228,9 @@ impl Runner {
                     _ = self.mgr.inner.force_wake.notified() => {}
                     _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                     _ = &mut cancel => {
-                        self.mgr.inner.running.lock().unwrap().remove(&id);
                         self.task.finished_at = Some(Utc::now());
                         self.task.summary = Some("cancelada enquanto o projeto estava pausado".into());
-                        self.set_status(TaskStatus::Cancelled);
+                        self.finish(TaskStatus::Cancelled);
                         return;
                     }
                 }
@@ -241,7 +238,7 @@ impl Runner {
             self.set_waiting(None);
         }
         // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
-        let _permit = match self.mgr.slot_for(&self.task).filter(|_| !self.forced()) {
+        let _permit = match self.mgr.slot_for(&self.task).filter(|_| !wake && !self.forced()) {
             Some(slot) if slot.available_permits() == 0 => {
                 self.set_waiting(Some(WaitReason::Slot));
                 loop {
@@ -254,11 +251,10 @@ impl Runner {
                             }
                         }
                         _ = &mut cancel => {
-                            self.mgr.inner.running.lock().unwrap().remove(&id);
                             self.task.waiting = None;
                             self.task.finished_at = Some(Utc::now());
                             self.task.summary = Some("cancelada enquanto esperava na fila".into());
-                            self.set_status(TaskStatus::Cancelled);
+                            self.finish(TaskStatus::Cancelled);
                             return;
                         }
                     }
@@ -267,10 +263,9 @@ impl Runner {
             Some(slot) => tokio::select! {
                 permit = slot.acquire_owned() => permit.ok(),
                 _ = &mut cancel => {
-                    self.mgr.inner.running.lock().unwrap().remove(&id);
                     self.task.finished_at = Some(Utc::now());
                     self.task.summary = Some("cancelada enquanto esperava na fila".into());
-                    self.set_status(TaskStatus::Cancelled);
+                    self.finish(TaskStatus::Cancelled);
                     return;
                 }
             },
@@ -297,7 +292,6 @@ impl Runner {
             self.flush_events();
             return;
         }
-        self.mgr.inner.running.lock().unwrap().remove(&id);
         self.mgr.inner.activity.lock().unwrap().remove(&id);
         self.finish_turn().await;
 
@@ -305,7 +299,6 @@ impl Runner {
             Ok(o) => o,
             Err(e) => (TaskStatus::Failed, None, Some(format!("{e:#}"))),
         };
-        let status = self.task.settled_as(status);
         if let Some(message) = failure {
             self.emit(EventKind::Error {
                 message: message.clone(),
@@ -321,15 +314,7 @@ impl Runner {
         }
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
         self.mgr.inner.git.clear();
-        let ready_for_review = self.mgr.finish_work(&self.task, status).unwrap_or_else(|error| {
-            tracing::error!(task = %id, %error, "não foi possível finalizar o item de trabalho");
-            false
-        });
-        self.set_status(status);
-        // Revisão automática: concluída numa worktree, chama o preset revisor sobre o diff.
-        if status == TaskStatus::Review && ready_for_review && self.task.spec.review_with.is_some() {
-            self.mgr.start_review(&self.task);
-        }
+        self.finish(status);
         // Falha (não cancelamento) com tentativas sobrando: reenvia sozinha depois de esperar.
         if status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1 {
             self.mgr.schedule_auto_retry(&self.task);
@@ -473,9 +458,9 @@ impl Runner {
         #[cfg(unix)]
         cmd.process_group(0);
 
-        self.emit(EventKind::UserMessage {
-            text: self.turn.prompt.clone(),
-            attachments: self.turn.attachments.clone(),
+        self.emit(match self.turn.deliveries.clone() {
+            items if !items.is_empty() => EventKind::Delivery { items },
+            _ => EventKind::UserMessage { text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone() },
         });
         let mut child = cmd.spawn()?;
         // Com `process_group(0)`, o id do grupo é o pid da CLI.
@@ -534,6 +519,7 @@ impl Runner {
                                         if let EventKind::Result { is_error, .. } = &ev {
                                             result_error = Some(*is_error);
                                         }
+                                        self.confirm_deliveries();
                                         self.emit(ev);
                                     }
                                 }
@@ -747,6 +733,24 @@ impl Runner {
             self.task.waiting = reason;
             self.save();
         }
+    }
+
+    /// A CLI escreveu: as entregas que este turno leva chegaram.
+    fn confirm_deliveries(&mut self) {
+        if std::mem::take(&mut self.unconfirmed)
+            && let Err(e) = off_runtime(|| self.mgr.inner.store.confirm_deliveries(self.task.id))
+        {
+            tracing::error!(task = %self.task.id, "falha ao confirmar as entregas do turno: {e:#}");
+        }
+    }
+
+    /// Fim do turno: grava o estado do trabalho, com o evento.
+    fn finish(&mut self, status: TaskStatus) {
+        self.task.waiting = None;
+        self.flush_events();
+        let seq = self.seq + 1;
+        self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
+        self.seq = seq;
     }
 
     fn set_status(&mut self, status: TaskStatus) {

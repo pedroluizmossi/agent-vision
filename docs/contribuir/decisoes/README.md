@@ -62,3 +62,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0019](0019-terminal-da-tarefa-abre-um-turno.md) | O terminal de uma tarefa abre um turno dela | 2026-11-29 |
 | [0020](0020-delegacao-pelas-sessoes-do-terminal.md) | Delegação pelas sessões do terminal | 2026-11-29 |
 | [0021](0021-status-e-o-estado-do-trabalho.md) | O status da tarefa é o estado do trabalho | 2026-11-29 |
+| [0022](0022-entrega-de-subtarefas.md) | O resultado de uma subtarefa é entregue a quem a invocou | 2026-11-29 |

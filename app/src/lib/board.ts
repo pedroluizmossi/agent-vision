@@ -110,6 +110,7 @@ export function currentActivity(events: TaskEvent[] | undefined): Activity | nul
       case "thinking":
         return { kind: "thinking", text: firstLine(event.text) };
       case "user_message":
+      case "delivery":
         return null;
     }
   }

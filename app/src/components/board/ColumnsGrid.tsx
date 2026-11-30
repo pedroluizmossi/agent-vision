@@ -91,6 +91,8 @@ export function ColumnsGrid({
             const ids = state.lists[column] ?? [];
             const loaded = lists[column]?.length ?? 0;
             const total = columnTotal(counts, column);
+            // Estados de espera: sem cartões, a coluna só ocuparia espaço.
+            if ((column === "waiting" || column === "blocked") && !loaded && !total && ids.length === 0) return null;
             const hint = DROP_HINT[column];
             const folded = collapsed.includes(column);
             const name = label(column);

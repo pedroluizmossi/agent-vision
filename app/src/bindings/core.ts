@@ -475,6 +475,33 @@ export type DayValue = {
 day: string, value: number, };
 
 /**
+ * O resultado de uma invocação de subtarefa (`delegate` ou `send`), a caminho de quem a invocou.
+ */
+export type Delivery = { id: string, parent: string, child: string, 
+/**
+ * O turno da subtarefa que a invocação abriu.
+ */
+child_turn: number, state: DeliveryState, reason: string | null, 
+/**
+ * O turno do pai que a levou.
+ */
+sent_turn: number | null, created_at: string, updated_at: string, };
+
+/**
+ * Uma entrega dentro do turno que a levou ao pai.
+ */
+export type DeliveryItem = { delivery: string, child: string, 
+/**
+ * `None`: a subtarefa foi apagada.
+ */
+status: TaskStatus | null, summary: string | null, };
+
+/**
+ * Onde está a entrega do resultado de uma subtarefa a quem a invocou.
+ */
+export type DeliveryState = "pending" | "ready" | "sending" | "delivered" | "read" | "held" | "dropped";
+
+/**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
  */
 export type EstimateBasis = "preset" | "model" | "agent";
@@ -486,7 +513,7 @@ export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "u
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1730,7 +1757,7 @@ export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "session_started", session_id: string, model: string | null, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).

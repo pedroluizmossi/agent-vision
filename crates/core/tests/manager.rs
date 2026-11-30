@@ -1799,25 +1799,6 @@ async fn indice_de_arquivos_respeita_o_gitignore_e_inclui_novos() {
     std::fs::remove_dir_all(plain).ok();
 }
 
-/// CLI falsa para os avisos: o pai e as subtarefas demoram tempos diferentes, e o turno aberto pelo
-/// aviso responde na hora.
-const NOTIFIED: &str = r#"read prompt
-echo '{"type":"system","subtype":"init","session_id":"sess-n","model":"fake"}'
-answer="feito: $prompt"
-case "$prompt" in
-  *Aviso*) answer="acordado" ;;
-  *filho-lento*) sleep 1.2 ;;
-  *filho*) sleep 0.5 ;;
-  *pai-longo*) sleep 1.5 ;;
-  *pai*) sleep 0.3 ;;
-esac
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"$answer\"}""#;
-
-async fn tool(mgr: &Manager, caller: Uuid, name: &str, args: serde_json::Value) -> serde_json::Value {
-    let text = av_core::orchestration::call(mgr, caller, name, &args).await.unwrap();
-    serde_json::from_str(&text).unwrap()
-}
-
 async fn wait_turns(mgr: &Manager, id: Uuid, turns: u32) -> av_core::Task {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -1830,83 +1811,6 @@ async fn wait_turns(mgr: &Manager, id: Uuid, turns: u32) -> av_core::Task {
     })
     .await
     .expect("o turno não terminou a tempo")
-}
-
-#[tokio::test]
-async fn pai_que_pediu_aviso_e_acordado_quando_todas_as_subtarefas_terminam() {
-    let dir = plain_dir();
-    let mgr = manager(fake_claude(NOTIFIED));
-    let parent = mgr
-        .submit(TaskSpec { prompt: "pai".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
-        .unwrap();
-    let delegate = |prompt: &'static str| {
-        tool(&mgr, parent.id, "delegate", serde_json::json!({ "agent": "claude", "prompt": prompt, "notify": true }))
-    };
-    let fast = delegate("filho").await;
-    let slow = delegate("filho-lento").await;
-    assert!(fast["notify"].as_str().unwrap().contains("acordado"));
-    let id = |v: &serde_json::Value| v["id"].as_str().unwrap().parse::<Uuid>().unwrap();
-    let (fast, slow) = (id(&fast), id(&slow));
-
-    // O pai encerra o turno sem esperar; a primeira subtarefa termina e ele continua parado.
-    assert_eq!(wait_turns(&mgr, parent.id, 1).await.status, TaskStatus::Completed);
-    wait_terminal(&mgr, fast).await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert_eq!(mgr.get_task(parent.id).unwrap().turns, 1);
-
-    // Quando a última termina, o daemon abre um turno no pai com o resultado das duas.
-    wait_terminal(&mgr, slow).await;
-    let woken = wait_turns(&mgr, parent.id, 2).await;
-    assert_eq!(woken.status, TaskStatus::Completed);
-    assert_eq!(woken.summary.as_deref(), Some("acordado"));
-    let notices: Vec<String> = mgr
-        .events(parent.id, None)
-        .unwrap()
-        .into_iter()
-        .filter_map(|e| match e.kind {
-            EventKind::UserMessage { text, .. } if text.contains("Aviso do agent-vision") => Some(text),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(notices.len(), 1);
-    for (child, answer) in [(fast, "feito: filho"), (slow, "feito: filho-lento")] {
-        assert!(notices[0].contains(&child.simple().to_string()[..8]), "{}", notices[0]);
-        assert!(notices[0].contains(answer), "{}", notices[0]);
-    }
-    // Um aviso só: o turno aberto por ele não gera outro.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(mgr.get_task(parent.id).unwrap().turns, 2);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[tokio::test]
-async fn pai_que_ja_leu_o_fim_ou_foi_cancelado_nao_e_acordado() {
-    let dir = plain_dir();
-    let mgr = manager(fake_claude(NOTIFIED));
-    let submit = |prompt: &str| {
-        mgr.submit(TaskSpec { prompt: prompt.into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
-            .unwrap()
-    };
-    let notify = serde_json::json!({ "agent": "claude", "prompt": "filho", "notify": true });
-
-    // Pediu aviso, mas esperou com `wait` e viu o fim: não precisa de outro turno.
-    let waited = submit("pai-longo");
-    let child = tool(&mgr, waited.id, "delegate", notify.clone()).await;
-    let done = tool(&mgr, waited.id, "wait", serde_json::json!({ "ids": [child["id"]] })).await;
-    assert_eq!(done["done"], true);
-
-    // Cancelado pelo usuário: as subtarefas caem junto e ninguém o reabre.
-    let cancelled = submit("pai-longo");
-    let orphan = tool(&mgr, cancelled.id, "delegate", notify).await;
-    mgr.cancel(cancelled.id).unwrap();
-    wait_terminal(&mgr, orphan["id"].as_str().unwrap().parse().unwrap()).await;
-
-    assert_eq!(wait_turns(&mgr, waited.id, 1).await.status, TaskStatus::Completed);
-    assert_eq!(wait_terminal(&mgr, cancelled.id).await.status, TaskStatus::Cancelled);
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(mgr.get_task(waited.id).unwrap().turns, 1);
-    assert_eq!(mgr.get_task(cancelled.id).unwrap().turns, 1);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2395,7 +2299,7 @@ async fn cancelar_tarefa_esperando_sem_filhas_grava_o_fim_na_hora() {
         let store = Store::in_memory().unwrap();
         let task = parked(status, None, "/tmp");
         store.save_task(&task).unwrap();
-        let mgr = manager_with_store(store, fake_claude(NOTIFIED));
+        let mgr = manager_with_store(store, fake_claude("cat >/dev/null"));
         let seq = mgr.last_change_seq().unwrap();
         let mut bus = mgr.subscribe();
         mgr.cancel(task.id).unwrap();
@@ -2429,13 +2333,9 @@ async fn cancelar_pai_esperando_cancela_a_arvore_e_nao_abre_turno_novo() {
         store.save_task(task).unwrap();
     }
     let mgr = manager_with_store(store, fake_claude(ORCHESTRATED));
-    // A folha volta a rodar; o pai pediu aviso do fim dela e de uma que já acabou.
+    // A folha volta a rodar.
     mgr.send_message(leaf.id, "espera".into()).unwrap();
     running(&mgr, leaf.id).await;
-    for child in [leaf.id, finished.id] {
-        mgr.request_notice(parent.id, child).unwrap();
-        mgr.request_notice(middle.id, child).unwrap();
-    }
     mgr.cancel(parent.id).unwrap();
     // Os parados já estão cancelados antes de a filha terminar.
     for id in [parent.id, middle.id] {
@@ -2460,7 +2360,7 @@ async fn parar_tudo_leva_as_que_esperam_subtarefas() {
     for task in &tasks {
         store.save_task(task).unwrap();
     }
-    let mgr = manager_with_store(store, fake_claude(NOTIFIED));
+    let mgr = manager_with_store(store, fake_claude("cat >/dev/null"));
     assert_eq!(mgr.cancel_all(None).unwrap(), 2);
     let after: Vec<_> = tasks.iter().map(|t| mgr.get_task(t.id).unwrap().status).collect();
     use TaskStatus::*;
@@ -4499,7 +4399,7 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
         assert!(call_from_terminal(&mgr, who, "delegate", &review).await.is_err());
     }
     assert!(call_from_terminal(&mgr, &two, "wait", &serde_json::json!({})).await.is_err());
-    assert!(call_from_terminal(&mgr, &one, "delegate", &ask(serde_json::json!({ "notify": true }))).await.is_err());
+    assert!(call_from_terminal(&mgr, &one, "delegate", &ask(serde_json::json!({ "work_item": Uuid::new_v4() }))).await.is_err());
 
     // Com o teto em `full`, só o pedido explícito chega lá.
     mgr.set_terminal_delegation(project.id, Some(Autonomy::Full)).unwrap();

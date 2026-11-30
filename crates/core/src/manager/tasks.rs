@@ -10,8 +10,9 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus, WorktreeState};
 
+use crate::store::deliveries::TurnStart;
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions, expand_home};
 
 impl Manager {
@@ -63,7 +64,7 @@ impl Manager {
             let seq = self.inner.store.last_seq(task.id)?;
             let mut turn = Turn::first(&task.spec);
             turn.attachments = self.first_attachments(task.id);
-            self.start(task, program, turn, seq)?;
+            self.start(task, program, turn, seq, TurnStart::default())?;
             resumed += 1;
         }
         Ok(resumed)
@@ -117,18 +118,19 @@ impl Manager {
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
     pub fn retry(&self, id: Uuid) -> Result<Task> {
-        self.retry_inner(id, false, BTreeMap::new(), None)
+        self.retry_inner(id, false, BTreeMap::new(), None, false)
     }
 
     /// Como [`Manager::retry`], acrescentando `extra` ao `meta` copiado da original (o daemon marca ali
     /// o reenvio pedido por um plugin).
     pub fn retry_with(&self, id: Uuid, extra: BTreeMap<String, String>) -> Result<Task> {
-        self.retry_inner(id, false, extra, None)
+        self.retry_inner(id, false, extra, None, false)
     }
 
     /// Reenvio automático de uma tarefa que falhou: gasta uma das tentativas que ela tinha. `prompt`
-    /// troca as instruções (a nova tentativa de um item devolvido pela coordenadora).
-    pub(super) fn retry_inner(&self, id: Uuid, automatic: bool, extra: BTreeMap<String, String>, prompt: Option<String>) -> Result<Task> {
+    /// troca as instruções (a nova tentativa de um item devolvido pela coordenadora); `invoked`: o resultado é
+    /// entregue à tarefa mãe.
+    pub(super) fn retry_inner(&self, id: Uuid, automatic: bool, extra: BTreeMap<String, String>, prompt: Option<String>, invoked: bool) -> Result<Task> {
         let mut original = self.get_task(id)?;
         if let Some(prompt) = prompt {
             original.spec.prompt = prompt;
@@ -154,7 +156,7 @@ impl Manager {
         meta.extend(extra);
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
-        let options = SubmitOptions { meta, attachments, ..Default::default() };
+        let options = SubmitOptions { meta, attachments, invoked, ..Default::default() };
         self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
@@ -269,7 +271,7 @@ impl Manager {
         let id = task.id;
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
-            if let Err(e) = mgr.retry_inner(id, true, BTreeMap::new(), None) {
+            if let Err(e) = mgr.retry_inner(id, true, BTreeMap::new(), None, false) {
                 tracing::warn!(task = %id, "a tentativa automática não começou: {e}");
             }
         });
@@ -334,53 +336,49 @@ impl Manager {
     }
 
     /// Cancela a tarefa e, junto, tudo o que ainda não terminou abaixo dela. As paradas (`waiting` e
-    /// `blocked`) vão primeiro, de cima para baixo: o fim de uma filha não acorda um pai já cancelado.
+    /// `blocked`) são gravadas aqui, e tudo vai de cima para baixo: as entregas de uma tarefa caem, sob a trava
+    /// dela, antes de qualquer filha parar, então o fim de uma filha não acorda um pai já cancelado.
     pub fn cancel(&self, id: Uuid) -> Result<()> {
         let task = self.get_task(id)?;
         let mut targets: Vec<Uuid> = self.descendants(&task)?.into_iter().map(|t| t.id).collect();
         targets.push(id);
-        let mut parked = 0;
+        let mut parked = Vec::new();
+        let mut senders = Vec::new();
         for target in targets.iter().rev() {
-            parked += usize::from(self.cancel_parked(*target)?);
+            let _claim = self.inner.claims.lock(*target);
+            if let Some(task) = self.cancel_parked(*target)? {
+                parked.push(task);
+            } else if let Some(sender) = self.inner.running.lock().unwrap().remove(target) {
+                self.inner.store.drop_deliveries(*target)?;
+                senders.push(sender);
+            }
         }
-        let mut running = self.inner.running.lock().unwrap();
-        let senders: Vec<_> = targets.into_iter().filter_map(|id| running.remove(&id)).collect();
-        if senders.is_empty() && parked == 0 {
+        if senders.is_empty() && parked.is_empty() {
             return Err(ManagerError::NotRunning(id));
         }
         for tx in senders {
             let _ = tx.send(());
         }
+        // As que rodavam avisam quem as delegou no fim do turno delas.
+        for task in parked {
+            self.settled(&task, false);
+        }
         Ok(())
     }
 
     /// Cancela uma tarefa parada que ainda não terminou: não há CLI a encerrar, então o fim é gravado aqui.
-    /// `false` se ela não está em `waiting` nem `blocked`. Quem abre um turno também segura `claims` até
-    /// gravar o estado, então ou o turno já aparece aqui, ou encontra a tarefa cancelada.
-    fn cancel_parked(&self, id: Uuid) -> Result<bool> {
-        let _claim = self.inner.claims.lock(id);
+    /// `None` se ela não está em `waiting` nem `blocked`. Chamado com `claims` dela seguro, como quem abre um
+    /// turno: ou o turno já aparece aqui, ou encontra a tarefa cancelada.
+    fn cancel_parked(&self, id: Uuid) -> Result<Option<Task>> {
         // Apagada entre a listagem e aqui: não há o que cancelar.
-        let Some(mut task) = self.inner.store.get_task(id)? else { return Ok(false) };
+        let Some(mut task) = self.inner.store.get_task(id)? else { return Ok(None) };
         if !task.status.is_idle() || task.status.is_settled() {
-            return Ok(false);
+            return Ok(None);
         }
         task.finished_at = Some(Utc::now());
-        // Solta a declaração do item planejado que esperava a tarefa assentar.
-        if let Err(error) = self.finish_work(&task, TaskStatus::Cancelled) {
-            tracing::error!(task = %id, %error, "não foi possível finalizar o item de trabalho da tarefa cancelada");
-        }
-        task.status = TaskStatus::Cancelled;
-        let event = TaskEvent {
-            task_id: id,
-            seq: self.inner.store.last_seq(id)? + 1,
-            ts: Utc::now(),
-            kind: EventKind::Status { status: task.status },
-        };
-        self.inner.store.append_events(std::slice::from_ref(&event))?;
-        self.publish(BusMessage::TaskEvent(event));
-        self.inner.store.save_task_state(&mut task)?;
-        self.publish(BusMessage::TaskUpdated(task));
-        Ok(true)
+        let seq = self.inner.store.last_seq(id)? + 1;
+        self.close_locked(&mut task, TaskStatus::Cancelled, Some(seq));
+        Ok(Some(task))
     }
 
     /// O que o envio faz com o pedido antes de abrir a CLI: copia o preset, acrescenta critérios
@@ -671,7 +669,8 @@ impl Manager {
             }
             return Err(e);
         }
-        Ok(self.start(task, program, turn, 0)?)
+        let invoked_by = parent.map(|p| p.id).filter(|_| options.invoked);
+        Ok(self.start(task, program, turn, 0, TurnStart { invoked_by, ..TurnStart::default() })?)
     }
 
     /// Vaga que a tarefa precisa esperar antes de rodar: só tarefas do usuário, com limite

@@ -23,7 +23,7 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import { ChevronRightIcon, CopyIcon, CornerDownRightIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, FolderXIcon, HandIcon, HourglassIcon, LayoutDashboardIcon, MessageSquareIcon, PinIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
-import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts } from "@/api";
+import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
 import type { ActiveChild } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
 import { useAddProject, useLabels, useModels, useProjectGit, useProjects, useRemoveProject, useTaskCounts, useTasks } from "@/lib/daemon";
@@ -32,7 +32,7 @@ import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { taskName } from "@/lib/task-name";
 import { setGroupOpen, setSectionCollapsed, setSessionAgent, setSubtasksOpen, setTaskLabel, setTaskPinnedOnly, useSidebarState } from "@/lib/sidebar-state";
-import { aggregateStatus, nestSubtasks } from "@/lib/task-tree";
+import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress } from "@/lib/task-tree";
 import { terminalsQuery } from "@/lib/terminals";
 import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { basename, count, duration, elapsed, relative } from "@/lib/format";
@@ -51,9 +51,19 @@ import { LabelList } from "./TaskLabels";
 /** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
 export type TaskListFilter = { pinnedOnly?: boolean; label?: string | null };
 
+/** O que espera uma ação do usuário, nas tarefas principais. */
+const YOUR_TURN: ReadonlySet<TaskStatus> = new Set(["review", "blocked", "failed"]);
+
+const FILTER_TEST: Record<Filter, (task: Task) => boolean> = {
+  active: (t) => !isSettled(t.status),
+  yours: (t) => !t.parent_id && YOUR_TURN.has(t.status),
+  all: () => true,
+  failed: (t) => t.status === "failed",
+};
+
 export function applyFilter(tasks: Task[], filter: Filter, { pinnedOnly, label }: TaskListFilter = {}): Task[] {
   return tasks.filter((t) =>
-    (filter === "active" ? !isSettled(t.status) : filter !== "failed" || t.status === "failed") &&
+    FILTER_TEST[filter](t) &&
     (!pinnedOnly || !!t.pinned) &&
     (!label || !!t.labels?.includes(label)),
   );
@@ -63,8 +73,10 @@ export function isFiltered(filter: Filter, { pinnedOnly, label }: TaskListFilter
   return filter !== "all" || !!pinnedOnly || !!label;
 }
 
-export function filterCount(counts: TaskCounts | undefined, filter: Filter): number | undefined {
+export function filterCount(counts: TaskCounts | undefined, filter: Filter, roots = false): number | undefined {
   if (!counts) return undefined;
+  // Só as contagens das principais servem: com as subtarefas junto, não há como separar.
+  if (filter === "yours") return roots ? counts.review + counts.blocked + counts.failed : undefined;
   if (filter === "active") return activeCount(counts);
   if (filter === "failed") return counts.failed;
   return Object.values(counts).reduce((sum, n) => sum + n, 0);
@@ -221,7 +233,8 @@ export function ProjectSidebar({
               {t(`sidebar.taskFilter.${f}`)}
               <span aria-hidden className="text-muted-fg tabular-nums">
                 {/* As contagens do daemon não conhecem fixadas e etiquetas: com eles, conta o que já veio. */}
-                {(pinnedOnly || label ? undefined : filterCount(counts.data, f)) ?? applyFilter(countable, f, extra).length}
+                {(pinnedOnly || label ? undefined : filterCount(counts.data, f, !settings.countSubtasks))
+                  ?? (f === "yours" ? null : applyFilter(countable, f, extra).length)}
               </span>
             </SegmentedControlItem>
           ))}
@@ -613,6 +626,9 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
   const now = useNow();
   const flip = useFlip<HTMLDivElement>({ enter: false });
   const expanded = useSidebarState((s) => s.subtasks);
+  // De todas as carregadas, não só das filtradas: em Ativas, as filhas que acabaram saem da lista e contam.
+  const loaded = useTasks().data;
+  const progress = useMemo(() => childProgress(loaded ?? []), [loaded]);
   // Fixadas primeiro; dentro de cada grupo, a ordem do daemon (mais novas antes). As subtarefas
   // ficam dentro da tarefa principal da árvore delas.
   const nested = useMemo(
@@ -644,10 +660,10 @@ function TaskItems({ tasks, filtered, label, stateKey }: { tasks: Task[]; filter
           >
             {page.visible.flatMap(({ task, subtasks }) => {
               const open = !!expanded[task.id];
-              const items = [<TaskOption key={task.id} task={task} now={now} />];
+              const items = [<TaskOption key={task.id} task={task} progress={progress.get(task.id)} now={now} />];
               if (subtasks.length > 0) {
                 items.push(<SubtasksToggle key={`${SUBTASKS_PREFIX}${task.id}`} parent={task} subtasks={subtasks} open={open} />);
-                if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} now={now} nested />));
+                if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} progress={progress.get(sub.id)} now={now} nested />));
               }
               return items;
             })}
@@ -703,7 +719,7 @@ function NestedToggle({ value, name, total, text, open, mark }: {
   );
 }
 
-function TaskOption({ task: t, now, nested = false }: { task: Task; now: number; nested?: boolean }) {
+function TaskOption({ task: t, progress, now, nested = false }: { task: Task; progress?: ChildProgress; now: number; nested?: boolean }) {
   const { t: translate } = useTranslation();
   return (
     <ListboxItem
@@ -735,6 +751,8 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
       {t.status === "failed" && t.failure && (
         <span className="text-failed ps-4 text-xs">{translate(`failure.${t.failure}.title`)} </span>
       )}
+      {t.status === "blocked" && <span className="text-blocked ps-4 text-xs">{translate("task.status.blocked")} </span>}
+      {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
       <span className="text-muted-fg flex min-w-0 items-center gap-2 ps-4 text-xs">
         <span className="shrink-0">{AGENT_LABEL[t.agent]}</span>{" "}
         {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
@@ -751,6 +769,27 @@ function TaskOption({ task: t, now, nested = false }: { task: Task; now: number;
         </span>
       </span>
     </ListboxItem>
+  );
+}
+
+/** "Aguardando subtarefas · 3/10", a barra e quantas rodam e esperam na fila. */
+function WaitingProgress({ progress }: { progress?: ChildProgress }) {
+  const { t } = useTranslation();
+  const label = t("task.status.waiting");
+  if (!progress) return <span className="text-waiting ps-4 text-xs">{label} </span>;
+  const { total, settled, running, queued } = progress;
+  const detail = [
+    running > 0 && t("task.tree.count.running", { count: running }),
+    queued > 0 && t("task.tree.count.queued", { count: queued }),
+  ].filter(Boolean).join(" · ");
+  return (
+    <span className="flex min-w-0 flex-col gap-1 ps-4 text-xs">
+      <span className="text-waiting tabular-nums">{label} {t("task.childProgress", { done: settled, total })} </span>
+      <span aria-hidden className="bg-muted h-1 overflow-hidden rounded-pill">
+        <span className="av-bar bg-waiting block h-full rounded-pill" style={{ width: `${(settled / total) * 100}%` }} />
+      </span>
+      {detail && <span className="text-muted-fg tabular-nums">{detail} </span>}
+    </span>
   );
 }
 

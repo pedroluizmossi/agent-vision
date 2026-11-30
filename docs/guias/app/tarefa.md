@@ -24,6 +24,10 @@ pede, depois da estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sess
   e o do trabalho atual abre sozinho enquanto a tarefa roda. Dentro dele, cada chamada é uma linha
   baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) ou os arquivos mudados, e abre a entrada
   e a saída; uma chamada que falhou leva só uma marca de erro.
+  A resposta que fecha cada turno fica num cartão **Resposta · turno N**; o cartão **Resultado** só aparece quando
+  a tarefa acaba. O resultado de uma subtarefa chega numa linha própria, que abre com o resumo e o link dela.
+  Enquanto a tarefa aguarda subtarefas, o fim da conversa diz quantas faltam. Com **Entrega retida**, o topo
+  mostra o motivo e **Tentar de novo**; com subtarefas ativas, **Cancelar tudo** interrompe todas.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
   com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa

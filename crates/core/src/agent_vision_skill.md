@@ -21,7 +21,7 @@ Servidor `agent-vision`. Os parâmetros estão na descrição de cada ferramenta
 
 1. `list_agents`: os presets. Prefira um preset ao agent solto.
 2. `delegate`: guarda o id. O preset decide se roda numa worktree.
-3. `wait`: repita até terminar. O agent-vision **não acorda** esta sessão.
+3. `wait`: volta na primeira que terminar, sem repetir as que já mostrou; repita até `done`. O agent-vision **não acorda** esta sessão.
 4. `result`: leia a resposta **e o diff**; não confie só no resumo.
 5. Revisar: `delegate` ao revisor com `review` = id da tarefa, depois de ela parar. Não cole o diff.
 6. Ajustar: `send` para a mesma tarefa.

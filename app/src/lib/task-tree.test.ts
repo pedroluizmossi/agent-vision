@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Task } from "@/api";
-import { aggregateStatus, branchIds, buildTaskTree, countStatuses, nestSubtasks, summarizeTree } from "./task-tree";
+import { aggregateStatus, branchIds, buildTaskTree, countStatuses, nestSubtasks, summarizeTree, childProgress, treeMs } from "./task-tree";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
@@ -120,4 +120,20 @@ describe("nestSubtasks", () => {
     expect(nestSubtasks([a, a1]).map((n) => [n.task.id, n.subtasks.map((t) => t.id)])).toEqual([["a", ["a1"]]]);
     expect(nestSubtasks([b, a1]).map((n) => n.task.id)).toEqual(["b", "a1"]);
   });
+});
+
+test("o andamento conta as filhas diretas que já acabaram, rodam ou esperam", () => {
+  const kid = (id: string, status: Task["status"]) => make(id, { parent_id: "mae", status });
+  const map = childProgress([kid("1", "review"), kid("2", "failed"), kid("3", "running"), kid("4", "queued"), kid("5", "waiting"), make("neta", { parent_id: "1" })]);
+  expect(map.get("mae")).toEqual({ total: 5, settled: 2, running: 1, queued: 1 });
+  expect(map.get("outra")).toBeUndefined();
+});
+
+test("o tempo da árvore vai do primeiro início ao último fim, ou até agora", () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 10, 24, 0, 0, s)).toISOString();
+  const first = make("1", { status: "completed", started_at: at(0), finished_at: at(10) });
+  const second = make("2", { status: "review", started_at: at(5), finished_at: at(30) });
+  expect(treeMs([first, second], Date.parse(at(99)))).toBe(30_000);
+  expect(treeMs([first, { ...second, status: "waiting" }], Date.parse(at(99)))).toBe(99_000);
+  expect(treeMs([make("3", { status: "queued", started_at: null, finished_at: null })], 0)).toBeNull();
 });

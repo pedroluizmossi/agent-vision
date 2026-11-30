@@ -51,6 +51,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido (no Windows, no
     `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
   - `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (CLI fechada) e `is_settled`
     (trabalho acabou), e use `succeeded` em vez de comparar com `Completed`.
+  - Todo fim de turno passa por `Manager::close_turn`, e toda invocação de subtarefa por `Store::start_turn`
+    (ADR 0022): fora deles a entrega ao pai se perde. A ordem das travas está no `//!` de `manager/mod.rs`.
   - O `Runner` é uma task assíncrona: banco ali só por `store::off_runtime`.
   - Quem confere o estado de uma tarefa e depois age (`send_message`, `delegate`) segura `Inner.claims`
     entre as duas coisas.

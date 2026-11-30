@@ -17,8 +17,8 @@ O estado (`TaskStatus`) é o do **trabalho**, e não só o da CLI: o turno pode 
 | ------ | ------ |
 | `queued` | Criada e ainda sem a CLI aberta: esperando horário, dependência, pausa do projeto ou vaga. Também é o estado de uma tarefa que recebeu uma mensagem nova e vai abrir a CLI de novo. |
 | `running` | A CLI do agent está aberta. |
-| `waiting` | O turno acabou bem e há entregas de subtarefas em aberto. Reservado: nada o grava ainda. |
-| `blocked` | Há uma entrega de subtarefa retida. Reservado: nada o grava ainda. |
+| `waiting` | O turno acabou bem e há [entregas de subtarefas](#entregas-de-subtarefas) em aberto. |
+| `blocked` | O turno acabou bem e há uma entrega retida, que espera o usuário. |
 | `review` | A tarefa terminou bem e a [worktree](worktrees.md) própria continua aberta, para mesclar ou descartar. |
 | `completed` | A tarefa terminou bem e não tem worktree própria aberta. |
 | `failed` | A CLI terminou com erro, passou do tempo máximo, não abriu, ou o daemon caiu com ela rodando. |
@@ -45,6 +45,14 @@ stateDiagram-v2
     queued --> failed: daemon reiniciou
     running --> review: saiu bem,<br/>worktree aberta
     running --> completed: saiu bem,<br/>sem worktree aberta
+    running --> waiting: saiu bem,<br/>entregas em aberto
+    waiting --> queued: entrega abre um turno<br/>ou nova mensagem
+    waiting --> blocked: não deu para entregar
+    blocked --> waiting: tentar de novo
+    blocked --> queued: entrega ou nova mensagem
+    waiting --> completed: última entrega fechou
+    waiting --> cancelled: cancelada
+    blocked --> cancelled: cancelada
     review --> completed: mesclada ou descartada
     running --> failed: erro, tempo máximo<br/>ou daemon reiniciou
     running --> cancelled: cancelada
@@ -142,7 +150,7 @@ turno decide o estado:
 
 | Como terminou | Estado |
 | ------------- | ------ |
-| Processo saiu com sucesso e o `result` não veio com erro | `review` com a worktree própria aberta; senão, `completed` |
+| Processo saiu com sucesso e o `result` não veio com erro | `blocked` com entrega retida; `waiting` com entrega em aberto; `review` com a worktree própria aberta; senão, `completed` |
 | Processo saiu com sucesso, mas o `result` veio com erro | `failed` |
 | Processo saiu com código diferente de zero | `failed` ("processo terminou com ...") |
 | Passou do **tempo máximo** (`timeout_secs`) | `failed`: a CLI é encerrada e o motivo começa com "tempo máximo de" |
@@ -232,7 +240,7 @@ A mensagem pode levar:
 
 **Fila.** Com a tarefa rodando, `queue: true` guarda a mensagem em `queue` (campo do usuário, até 20)
 em vez de recusar. No fim de um turno que acabou **bem** o daemon manda a primeira da fila (depois dos
-avisos de subtarefas, se houver), uma por turno. Turno que falha ou é cancelado segura a fila; uma
+entregas de subtarefas, se houver), uma por turno. Turno que falha ou é cancelado segura a fila; uma
 mensagem enviada na hora destrava, e a fila volta a andar quando esse turno concluir.
 
 Duas variações:
@@ -241,6 +249,38 @@ Duas variações:
   sessão feita fora do daemon, na pasta da sessão e sem worktree.
 - **Continuar em tarefa nova** (no app) abre o Delegar com um prompt que resume a tarefa anterior; o
   envio é uma tarefa comum.
+
+## Entregas de subtarefas
+
+O resultado de toda subtarefa que uma tarefa invoca (`delegate` ou `send`) chega a ela assim que a subtarefa
+assenta ([ADR 0022](../contribuir/decisoes/0022-entrega-de-subtarefas.md)). Não há opção a ligar. Cada
+invocação é uma linha de `task_deliveries`, criada na mesma transação que grava o turno da subtarefa:
+
+| Estado | Quando |
+| ------ | ------ |
+| `pending` | a subtarefa não assentou (em `waiting` ou `blocked` ela ainda trabalha) |
+| `ready` | assentou; espera a CLI de quem a invocou fechar, ou o projeto ser retomado |
+| `sending` | o turno que a leva foi aberto, e a CLI ainda não escreveu nada |
+| `delivered` | a CLI confirmou com o primeiro evento |
+| `read` | quem a invocou leu o fim antes, por `wait` ou `result` |
+| `held` | não deu para abrir o turno; o motivo fica em `reason` |
+| `dropped` | não será entregue: quem invocou foi cancelado, cancelou a subtarefa ou mandou outra instrução a ela |
+
+- **Não criam entrega** a revisão automática, o reenvio e a mensagem do usuário à subtarefa, nem as tarefas de
+  um [terminal](../guias/conexoes.md). Se o usuário fala com uma subtarefa cuja entrega ainda não saiu, a mesma
+  entrega espera ela assentar de novo.
+- O turno de entrega leva até 10 de uma vez, sem esperar as irmãs e antes da fila do usuário. Não disputa vaga
+  nem refaz a espera por outra tarefa, mas respeita o projeto pausado. No log ele é um evento `delivery`, e não
+  uma mensagem do usuário.
+- **Retida** (`held`): sem sessão, teto de custo atingido, worktree encerrada ou CLI ausente. A tarefa fica
+  `blocked`, e `POST /api/tasks/{id}/deliveries/retry` tenta de novo. Se quem invocou falhou, a entrega sai
+  sozinha no fim do próximo turno dele que acabar bem.
+- **Subtarefa cancelada pelo usuário** é entregue com o aviso de não a recriar; apagada, com o motivo.
+- **Ao menos uma vez:** se o daemon cai antes de a CLI confirmar, a entrega volta a `ready`, e o texto leva o
+  id para o agent reconhecer a repetição.
+- Quem está em `waiting` ou `blocked` só **assenta** quando a última entrega fecha. A revisão automática, o
+  `after`, o webhook e a declaração do item planejado esperam por isso; a declaração vale nos turnos abertos por
+  entregas e deixa de valer com uma mensagem nova do usuário.
 
 ## Interrompidas na subida do daemon
 
@@ -255,6 +295,8 @@ a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não
 - Com `AV_RESUME_INTERRUPTED` ligado, o daemon continua sozinho, uma vez, as tarefas **do usuário**
   interrompidas que têm sessão, mandando pela sessão a mensagem "A execução anterior foi interrompida
   (o orquestrador reiniciou). Continue de onde parou." As subtarefas ficam a cargo de quem as delegou.
+- As entregas em `sending` voltam a `ready`, e o que está pronto é entregue. Uma subtarefa interrompida é
+  entregue como falha; um pai interrompido retém as dele até o próximo turno que acabar bem.
 
 ## Campos do usuário
 

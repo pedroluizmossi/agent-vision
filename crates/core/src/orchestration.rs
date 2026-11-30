@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::manager::hub::TerminalCaller;
-use crate::manager::{Delegation, Manager, ManagerError};
+use crate::manager::{Delegation, Manager, ManagerError, Reader};
 use crate::model::{Task, WorktreeState};
 
 /// Variável com o endpoint MCP da tarefa, lida pela extensão do Oh My Pi.
@@ -20,9 +20,9 @@ pub const OMP_DELEGATE_ENV: &str = "AV_MCP_DELEGATE";
 pub const INSTRUCTIONS: &str = "Ferramentas do agent-vision para dividir o trabalho com outros agents. \
 Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar \
 uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, \
-`result` para ler a resposta e o diff, `delegate` com `notify` para encerrar o seu turno e ser acordado com \
-o resultado em vez de esperar, `send` para pedir ajustes e `merge` para trazer o trabalho de \
-uma subtarefa isolada para a sua pasta. Delegue só o que ganha com outro agent ou com paralelismo; \
+`result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de \
+uma subtarefa isolada para a sua pasta. O resultado de cada subtarefa chega a você assim que ela termina: se não \
+tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent ou com paralelismo; \
 cada subtarefa começa sem o seu contexto, então escreva um prompt completo.";
 
 const WAIT_DEFAULT_SECS: u64 = 120;
@@ -62,19 +62,9 @@ const fn param(name: &'static str, kind: ParamKind, required: bool, doc: &'stati
 
 const ID: Param = param("id", ParamKind::Text, true, "Id da subtarefa (ou o começo dele).");
 
-const NOTIFY: Param = param(
-    "notify",
-    ParamKind::Flag,
-    false,
-    "Avisar você quando a subtarefa terminar, em vez de você esperar com `wait`: encerre o seu turno e o \
-     agent-vision abre um turno novo em você com o resultado. Com várias subtarefas com `notify`, o aviso \
-     vem uma vez só, quando todas terminarem. Se você ler o fim dela antes com `wait` ou `result`, o aviso \
-     não vem.",
-);
-
-/// O que a resposta de `delegate` e `send` diz quando o aviso foi pedido.
-const NOTIFY_NOTE: &str = "Você será acordado com o resultado quando ela terminar (junto com as outras de que \
-pediu aviso). Pode encerrar o turno em vez de esperar.";
+/// O que a resposta de `delegate` e `send` diz a uma tarefa.
+const DELIVERY_NOTE: &str = "O resultado chega a você assim que ela terminar. Pode encerrar o turno em vez de esperar: \
+o agent-vision abre um turno novo em você com ele.";
 
 pub const TOOLS: &[Tool] = &[
     Tool {
@@ -126,13 +116,13 @@ pub const TOOLS: &[Tool] = &[
                  dentro da worktree e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; \
                  diga o que foi pedido e o que conferir.",
             ),
-            NOTIFY,
         ],
     },
     Tool {
         name: "wait",
-        doc: "Espera subtarefas terminarem e devolve o estado de cada uma. Se o tempo acabar antes, \
-              devolve o estado do momento: chame de novo para continuar esperando.",
+        doc: "Espera até a primeira das subtarefas terminar e devolve as que terminaram e você ainda não viu (em \
+              `tasks`) e as que seguem trabalhando (em `waiting`). Chame de novo para esperar a próxima; `done` diz \
+              que não falta nenhuma. Se o tempo acabar antes, `tasks` vem vazia.",
         params: &[
             param("ids", ParamKind::TextList, false, "Subtarefas a esperar. Vazio: todas as suas."),
             param("timeout_seconds", ParamKind::Number, false, "Tempo máximo de espera (padrão 120, máximo 300)."),
@@ -149,7 +139,7 @@ pub const TOOLS: &[Tool] = &[
               que responde por uma tarefa da feature que você coordena, devolve a tarefa: em revisão ou aceita \
               sozinha, ela volta a andar (aceita pelo usuário, é recusada). Se a worktree já foi mesclada, abre \
               uma nova tentativa do mesmo item, a partir do código atual, e devolve o id dela.",
-        params: &[ID, param("message", ParamKind::Text, true, "A instrução."), NOTIFY],
+        params: &[ID, param("message", ParamKind::Text, true, "A instrução.")],
     },
     Tool { name: "cancel", doc: "Cancela uma subtarefa em execução (e as que ela delegou).", params: &[ID] },
     Tool {
@@ -230,6 +220,13 @@ impl Caller<'_> {
         }
     }
 
+    fn reader(self) -> Reader {
+        match self {
+            Caller::Task(id) => Reader::Task(id),
+            Caller::Terminal(caller) => Reader::Terminal(caller.origin.session.clone()),
+        }
+    }
+
     /// Uma tarefa já tem o teto conferido na delegação; o do terminal pode ter mudado desde então.
     fn check(self, mgr: &Manager, task: &Task) -> Result<(), ManagerError> {
         match self {
@@ -247,8 +244,8 @@ trabalho isolado para a pasta do projeto. Você só alcança as tarefas criadas 
 usuário pedir ou quando o ganho for claro: cada tarefa gasta do plano dele. Só peça autonomia `full` se o usuário \
 pedir isso. A tarefa começa sem o seu contexto, então escreva um prompt completo.";
 
-/// Parâmetros que dependem de um turno ou de um item planejado, que o terminal não tem.
-const TASK_ONLY: [&str; 2] = ["notify", "work_item"];
+/// Parâmetros que dependem de um item planejado, que o terminal não tem.
+const TASK_ONLY: [&str; 1] = ["work_item"];
 
 /// O texto de cada ferramenta no terminal, onde não há tarefa pai: o de [`TOOLS`] fala de subtarefas e da
 /// autonomia de quem delega.
@@ -261,8 +258,9 @@ fn terminal_doc(tool: &str) -> Option<&'static str> {
             aparece no app. Trabalha na pasta desta sessão e não recebe o seu contexto. Um preset decide se ela roda \
             numa worktree git própria; sem preset, a que pode escrever roda numa. A worktree parte do último commit: \
             mudanças sem commit não vão junto. Use `merge` para trazer o resultado.",
-        "wait" => "Espera as tarefas desta sessão terminarem e devolve o estado de cada uma. Se o tempo acabar antes, \
-            devolve o estado do momento: chame de novo para continuar esperando.",
+        "wait" => "Espera até a primeira das tarefas desta sessão terminar e devolve as que terminaram e você ainda não \
+            viu (em `tasks`) e as que seguem trabalhando (em `waiting`). Chame de novo para esperar a próxima; `done` \
+            diz que não falta nenhuma. Se o tempo acabar antes, `tasks` vem vazia.",
         "result" => "Resposta final de uma tarefa desta sessão e, se ela rodou isolada, o diff do que mudou.",
         "send" => "Manda uma nova instrução para uma tarefa parada desta sessão, que continua a mesma conversa.",
         "cancel" => "Cancela uma tarefa em execução desta sessão (e as que ela delegou).",
@@ -331,7 +329,7 @@ pub fn terminal_tools() -> Vec<Value> {
 /// Executa uma ferramenta em nome de uma sessão do terminal.
 pub async fn call_from_terminal(mgr: &Manager, caller: &TerminalCaller, name: &str, args: &Value) -> Result<String, String> {
     if TASK_ONLY.iter().any(|field| !args[*field].is_null()) {
-        return Err("`notify` e `work_item` não valem no terminal; use `wait` para esperar".into());
+        return Err("`work_item` não vale no terminal".into());
     }
     run(mgr, Caller::Terminal(caller), name, args).await.map_err(|e| e.to_string())
 }
@@ -459,7 +457,7 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
                 Caller::Task(id) => mgr.delegate(id, request)?,
                 Caller::Terminal(caller) => mgr.delegate_from_terminal(caller, request)?,
             };
-            pretty(&with_notice(mgr, caller, &task, args)?)
+            pretty(&invoked(caller, &task))
         }
         "wait" => {
             let ids = match args["ids"].as_array().filter(|l| !l.is_empty()) {
@@ -474,22 +472,18 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             }
             let default = if matches!(caller, Caller::Terminal(_)) { TERMINAL_WAIT_SECS } else { WAIT_DEFAULT_SECS };
             let secs = args["timeout_seconds"].as_f64().map_or(default, |s| s.max(0.0) as u64);
-            // Quem não quer segurar o turno aqui pede o aviso (`notify`) e encerra o turno.
-            let tasks = mgr.wait_tasks(&ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
-            let pending = tasks.iter().filter(|t| !t.status.is_settled()).count();
-            // O que terminou já está sendo lido agora: não precisa acordar o pai por isso depois.
-            let seen: Vec<Uuid> = tasks.iter().filter(|t| t.status.is_settled()).map(|t| t.id).collect();
-            mgr.notices_seen(&seen)?;
+            let (tasks, waiting) = mgr.wait_first(&caller.reader(), &ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
             pretty(&json!({
-                "done": pending == 0,
-                "pending": pending,
+                "done": waiting.is_empty(),
+                "pending": waiting.len(),
                 "tasks": tasks.iter().map(|t| brief(t, MAX_SUMMARY)).collect::<Vec<_>>(),
+                "waiting": waiting.iter().map(|t| brief(t, MAX_SUMMARY)).collect::<Vec<_>>(),
             }))
         }
         "result" => {
             let task = child()?;
             if task.status.is_settled() {
-                mgr.notices_seen(&[task.id])?;
+                mgr.mark_read(&caller.reader(), std::slice::from_ref(&task))?;
             }
             let mut out = pretty(&brief(&task, usize::MAX));
             if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
@@ -507,11 +501,14 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
                 Caller::Task(id) => mgr.send_to_child(id, &target, message)?,
                 Caller::Terminal(_) => mgr.send_message(target.id, message)?,
             };
-            pretty(&with_notice(mgr, caller, &task, args)?)
+            pretty(&invoked(caller, &task))
         }
         "cancel" => {
             let task = child()?;
-            mgr.cancel(task.id)?;
+            match caller {
+                Caller::Task(id) => mgr.cancel_child(id, task.id)?,
+                Caller::Terminal(_) => mgr.cancel(task.id)?,
+            }
             format!("cancelamento pedido para {}", task.id)
         }
         "merge" => {
@@ -612,16 +609,13 @@ fn brief(task: &Task, max_summary: usize) -> Value {
     })
 }
 
-/// O resumo da subtarefa e, com `notify` nos argumentos, o pedido de aviso registrado.
-fn with_notice(mgr: &Manager, caller: Caller<'_>, task: &Task, args: &Value) -> Result<Value, ManagerError> {
+/// O resumo da tarefa invocada, com o aviso de que o resultado chega sozinho (o terminal não é acordado).
+fn invoked(caller: Caller<'_>, task: &Task) -> Value {
     let mut out = brief(task, MAX_SUMMARY);
-    if let Caller::Task(parent) = caller
-        && args["notify"].as_bool() == Some(true)
-    {
-        mgr.request_notice(parent, task.id)?;
-        out["notify"] = NOTIFY_NOTE.into();
+    if matches!(caller, Caller::Task(_)) {
+        out["note"] = DELIVERY_NOTE.into();
     }
-    Ok(out)
+    out
 }
 
 fn pretty(value: &Value) -> String {

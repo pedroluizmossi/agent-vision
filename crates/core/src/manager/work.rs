@@ -345,7 +345,7 @@ impl Manager {
     pub fn send_to_child(&self, caller: Uuid, child: &Task, message: String) -> Result<Task> {
         let item = self.work_for_execution(child.id)?;
         let (Some(item), Some(_)) = (item, self.work_coordinated(caller)?) else {
-            return self.send_message(child.id, message);
+            return self.send_invoked(caller, child.id, message);
         };
         let reason: String = message.chars().take(1_000).collect();
         let note = format!("Devolvido pela coordenadora: {reason}");
@@ -380,7 +380,7 @@ impl Manager {
         }
         let merged = child.worktree.as_ref().is_some_and(|w| w.state != crate::model::WorktreeState::Active);
         if !merged {
-            return self.send_message(child.id, message);
+            return self.send_invoked(caller, child.id, message);
         }
         // A worktree foi mesclada e removida: uma nova tentativa do mesmo item, que já parte do código mesclado.
         let summary: String = child.summary.as_deref().unwrap_or_default().chars().take(2_000).collect();
@@ -390,7 +390,9 @@ impl Manager {
              Resumo da tentativa anterior:\n{summary}",
             child.spec.prompt, &child.id.simple().to_string()[..8],
         );
-        let again = self.retry_inner(child.id, false, std::collections::BTreeMap::new(), Some(prompt))?;
+        let claim = self.claim_invoker(caller)?;
+        let again = self.retry_inner(child.id, false, std::collections::BTreeMap::new(), Some(prompt), true)?;
+        drop(claim);
         // O vínculo da nova tentativa limpa a nota: o motivo da devolução volta para ela.
         self.inner.store.write_work(|conn| {
             if let Some(mut work) = db::get(conn, item)?.filter(|w| w.execution_id == Some(again.id) && w.note.is_none()) {

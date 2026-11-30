@@ -16,6 +16,8 @@ import {
   CheckCircle2Icon,
   FilePenIcon,
   GlobeIcon,
+  HourglassIcon,
+  InboxIcon,
   InfoIcon,
   LoaderCircleIcon,
   TerminalIcon,
@@ -24,17 +26,18 @@ import {
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@ui-sdk/react/avatar";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import type { NodeRef } from "@/api";
+import type { DeliveryItem, NodeRef } from "@/api";
 import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@/lib/agent-messages";
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
-import { cost, timeOfDay, toolSummary } from "@/lib/format";
+import { cost, shortId, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { messageText, metadataOf, turnOf, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment } from "@/api";
 import { CodeBlock, Markdown } from "./Content";
 import { CopyButton } from "./CopyButton";
+import { StatusBadge } from "./StatusBadge";
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResult = Extract<MessagePart, { type: "tool-result" }>;
@@ -51,8 +54,11 @@ const TOOL_ICONS: Record<string, typeof WrenchIcon> = {
   web_search: GlobeIcon,
 };
 
-/** Resultado (ou motivo da falha) de uma tarefa encerrada, mostrado em destaque no fim da conversa. */
-export type TaskResult = { text: string; failed: boolean };
+/**
+ * O que fecha a conversa em destaque: o resultado (ou o motivo da falha) de uma tarefa encerrada, ou, em
+ * `reply`, só a resposta do último turno de uma tarefa que ainda espera subtarefas.
+ */
+export type TaskResult = { text: string; failed: boolean; reply?: boolean };
 
 export const RESULT_ID = "task-result";
 
@@ -65,6 +71,12 @@ interface Props {
   agentLink?: AgentLink;
   /** Tarefa dona da conversa, para mostrar os anexos dos pedidos. */
   taskId?: string;
+  /** Põe a resposta final de cada turno encerrado num cartão "Resposta · turno N" (a tela da tarefa). */
+  turnCards?: boolean;
+  /** Nome de uma subtarefa pelo id, para as linhas de entrega. */
+  taskLabel?: (id: string) => string | undefined;
+  /** Quantas subtarefas faltam entregar: aparece no fim da conversa. */
+  awaiting?: number;
   /**
    * Anima o texto que chega com a conversa aberta (`lib/text-motion.ts`). O que já estava na tela ao abrir
    * aparece parado. Padrão: ligado.
@@ -79,7 +91,7 @@ const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as C
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function Transcript({ messages, running, showTechnical, result, agentLink, taskId, animateNew = true }: Props) {
+export function Transcript({ messages, running, showTechnical, result, agentLink, taskId, turnCards = false, taskLabel, awaiting = 0, animateNew = true }: Props) {
   const { t } = useTranslation();
   // As mensagens que já existiam quando a animação passou a valer (a conversa carregada): não animam.
   const opened = useRef<ReadonlySet<string> | null>(null);
@@ -95,6 +107,7 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
       {messages.map((m) => (
         <li key={m.id} className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
           {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
+          {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} />}
           {m.role === "user" ? (
             <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
           ) : (
@@ -104,15 +117,21 @@ export function Transcript({ messages, running, showTechnical, result, agentLink
               arrived={openedIds !== null && !openedIds.has(m.id)}
               animateNew={openedIds !== null}
               showTechnical={showTechnical}
+              turnCard={turnCards && !(running && m.id === last?.id) && !(m.id === last?.id && result && !result.reply)}
               agentLink={agentLink}
-              result={m.id === last?.id && resultPart >= 0 ? { part: resultPart, value: result! } : null}
+              result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
             />
           )}
         </li>
       ))}
       {result && resultPart < 0 && (
         <li>
-          <ResultCard result={result} />
+          {result.reply ? <ReplyCard text={result.text} number={(last && turnOf(last))?.number ?? 1} /> : <ResultCard result={result} />}
+        </li>
+      )}
+      {awaiting > 0 && (
+        <li role="status" className="text-waiting flex items-center gap-2 text-sm">
+          <HourglassIcon aria-hidden className="size-3.5 shrink-0" /> {t("transcript.awaiting", { count: awaiting })}
         </li>
       )}
       {running && messages.at(-1)?.role === "user" && !metadataOf(messages.at(-1)!)?.streaming && (
@@ -133,6 +152,58 @@ function SectionDivider({ section }: { section: "terminal" | "app" }) {
       <span className="inline-flex items-center gap-1.5 font-medium"><Icon aria-hidden className="size-3.5" /> {label}</span>
       <span aria-hidden className="border-line flex-1 border-t" />
     </div>
+  );
+}
+
+/** A resposta que fechou um turno. Neutra: o verde é só do resultado da tarefa. */
+function ReplyCard({ text, number }: { text: string; number: number }) {
+  const { t } = useTranslation();
+  const title = t("transcript.reply", { number });
+  return (
+    <section aria-label={title} className="border-line flex flex-col gap-3 rounded-lg border p-4">
+      <header className="text-muted-fg flex items-center gap-2 text-sm font-medium">
+        <h3>{title}</h3>
+        <span className="ms-auto"><CopyButton text={text} label={t("transcript.copyReply")} /></span>
+      </header>
+      <Markdown text={text} />
+    </section>
+  );
+}
+
+/** Resultados de subtarefas que o daemon trouxe: uma linha que abre, nunca um balão do usuário. */
+function DeliveryRow({ items, taskLabel }: { items: DeliveryItem[]; taskLabel?: (id: string) => string | undefined }) {
+  const { t } = useTranslation();
+  const name = (id: string) => taskLabel?.(id) ?? shortId(id);
+  return (
+    <Collapsible className="border-line mb-3 rounded-lg border">
+      <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+        <InboxIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">
+          {t("transcript.deliveries", { count: items.length })}
+          {items.length === 1 && ` · ${name(items[0]!.child)}`}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <ul className="border-line divide-line flex flex-col divide-y border-t">
+          {items.map((item) => (
+            <li key={item.delivery} className="flex min-w-0 flex-col gap-1.5 px-3 py-2">
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                {item.status ? (
+                  <>
+                    <StatusBadge status={item.status} className="shrink-0" />
+                    <Link to="/tasks/$taskId" params={{ taskId: item.child }} search={(s) => s} className="min-w-0 truncate">
+                      {name(item.child)}
+                    </Link>
+                  </>
+                ) : <span className="text-muted-fg">{t("transcript.deliveryDeleted", { id: shortId(item.child) })}</span>}
+              </span>
+              {item.summary && <Markdown text={item.summary} className="text-muted-fg text-sm" />}
+            </li>
+          ))}
+        </ul>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -359,6 +430,7 @@ const AssistantMessage = memo(function AssistantMessage({
   arrived,
   animateNew,
   showTechnical,
+  turnCard,
   result,
   agentLink,
 }: {
@@ -368,6 +440,8 @@ const AssistantMessage = memo(function AssistantMessage({
   arrived: boolean;
   animateNew: boolean;
   showTechnical: boolean;
+  /** O turno acabou: a última fala dele vira cartão. */
+  turnCard: boolean;
   result: { part: number; value: TaskResult } | null;
   agentLink?: AgentLink;
 }) {
@@ -379,6 +453,7 @@ const AssistantMessage = memo(function AssistantMessage({
   );
   const turn = turnOf(message);
   const streaming = metadataOf(message)?.streaming;
+  const replyPart = turnCard ? message.parts.findLastIndex((p) => p.type === "text") : -1;
   const copyText = messageText(message);
   // Partes a partir desta posição chegaram depois de a mensagem aparecer na tela.
   const firstNew = useRef(arrived ? 0 : message.parts.length);
@@ -399,6 +474,8 @@ const AssistantMessage = memo(function AssistantMessage({
           key,
           node: i === result?.part
             ? <ResultCard key={key} result={result.value} />
+            : i === replyPart
+            ? <ReplyCard key={key} text={part.content} number={turn?.number ?? 1} />
             : <TextPart key={key} text={part.content} live={isNew(i)} caret={false} busy={false} />,
         };
       case "thinking":

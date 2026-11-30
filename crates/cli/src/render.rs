@@ -569,6 +569,13 @@ pub fn event(ev: &TaskEvent) {
             .dimmed()
         ),
         EventKind::Message { text } => println!("{time} {text}"),
+        EventKind::Delivery { items } => {
+            for i in items {
+                let status = i.status.map_or_else(|| "apagada".dimmed().to_string(), status_label);
+                let summary = i.summary.as_deref().map(|s| format!(" {}", one_line(s, 160))).unwrap_or_default();
+                println!("{time} {} {} {status}{summary}", "entrega:".magenta().bold(), short(i.child));
+            }
+        }
         EventKind::UserMessage { text, attachments } => {
             println!("{time} {} {}", "você:".magenta().bold(), one_line(text, 200));
             for a in attachments {

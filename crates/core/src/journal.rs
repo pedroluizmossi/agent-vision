@@ -463,6 +463,13 @@ pub fn task_evidence(ctx: &TaskContext, after: u64) -> Evidence {
         last = last.max(at);
         match &event.kind {
             EventKind::UserMessage { text, .. } => builder.request(at, text),
+            EventKind::Delivery { items } => {
+                let list: Vec<String> = items
+                    .iter()
+                    .map(|i| format!("{} {}", &i.child.simple().to_string()[..8], i.status.map_or("apagada", |s| s.as_str())))
+                    .collect();
+                builder.push(at, EvidenceKind::Subtask, format!("entrega de subtarefas: {}", list.join(", ")));
+            }
             EventKind::Message { text } => builder.message(at, text),
             EventKind::ToolCall { id, name, input } => builder.tool_call(at, id.as_deref(), name, input),
             EventKind::ToolResult { id, output, is_error } => builder.tool_result(at, id.as_deref(), output, *is_error),

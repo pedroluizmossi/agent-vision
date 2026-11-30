@@ -134,3 +134,36 @@ export function summarizeTree(tasks: Task[], root: Task, mode: CostDisplay = "eq
   }
   return { cost: tree.branchCost, total: tree.size - 1, done: counts.review + counts.completed, counts };
 }
+
+/** Andamento das subtarefas diretas de uma tarefa. */
+export interface ChildProgress {
+  total: number;
+  /** As que já acabaram, bem ou mal: é o que o pai espera. */
+  settled: number;
+  running: number;
+  queued: number;
+}
+
+/** O andamento por tarefa mãe, a partir das tarefas já carregadas. */
+export function childProgress(tasks: readonly Task[]): Map<string, ChildProgress> {
+  const out = new Map<string, ChildProgress>();
+  for (const task of tasks) {
+    if (!task.parent_id) continue;
+    let entry = out.get(task.parent_id);
+    if (!entry) out.set(task.parent_id, (entry = { total: 0, settled: 0, running: 0, queued: 0 }));
+    entry.total++;
+    if (isSettled(task.status)) entry.settled++;
+    else if (task.status === "queued") entry.queued++;
+    else if (task.status === "running") entry.running++;
+  }
+  return out;
+}
+
+/** Tempo da árvore em ms: do primeiro início ao último fim, ou até agora se algo ainda não acabou. */
+export function treeMs(tasks: readonly Task[], now: number): number | null {
+  const starts = tasks.flatMap((t) => (t.started_at ? [Date.parse(t.started_at)] : []));
+  if (starts.length === 0) return null;
+  const ends = tasks.flatMap((t) => (t.finished_at ? [Date.parse(t.finished_at)] : []));
+  const end = ends.length === 0 || tasks.some((t) => !isSettled(t.status)) ? now : Math.max(...ends);
+  return Math.max(0, end - Math.min(...starts));
+}

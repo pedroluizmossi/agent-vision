@@ -113,12 +113,17 @@ impl Manager {
         let mut doomed = self.descendants(&task)?;
         doomed.push(task);
         {
-            let running = self.inner.running.lock().unwrap();
-            if let Some(busy) = doomed.iter().find(|t| !t.status.is_idle() || running.contains_key(&t.id)) {
+            if let Some(busy) = doomed.iter().find(|t| !t.status.is_idle() || self.engaged(t.id)) {
                 return Err(ManagerError::Busy(busy.id));
             }
         }
+        let parent = doomed.last().and_then(|t| t.parent_id);
         for task in doomed {
+            // Uma entrega pode ter aberto um turno entre a conferência e aqui.
+            let _claim = self.inner.claims.lock(task.id);
+            if self.get_task(task.id).is_ok_and(|t| !t.status.is_idle()) || self.engaged(task.id) {
+                return Err(ManagerError::Busy(task.id));
+            }
             // O que não foi mesclado vai embora junto com a tarefa.
             if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active) {
                 git::remove_worktree(wt)?;
@@ -128,6 +133,9 @@ impl Manager {
             }
             self.drop_attachments(task.id);
             self.publish(BusMessage::TaskDeleted(task.id));
+        }
+        if let Some(parent) = parent {
+            self.deliver(parent);
         }
         Ok(())
     }

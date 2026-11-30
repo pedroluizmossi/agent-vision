@@ -5,6 +5,8 @@ import { tauri } from "@/lib/tauri";
 // rode `cargo bindings`; o CI confere se o arquivo gerado está em dia.
 import type {
   Attachment,
+  Delivery,
+  DeliveryItem,
   JournalEntry,
   JournalLevel,
   JournalTarget,
@@ -168,6 +170,8 @@ export type {
   Summary,
   SummaryItem,
   Attachment,
+  Delivery,
+  DeliveryItem,
   QueuedMessage,
   TaskPartial,
   ActiveLine,
@@ -1485,6 +1489,9 @@ export const api = {
   wsUrl: () => `${wsBase()}/ws`,
   liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>
     `${wsBase()}/live/narration?interval_secs=${interval}&language=${language}`,
+  deliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries`),
+  /** Solta as entregas retidas e tenta entregar de novo. */
+  retryDeliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries/retry`, { method: "POST" }),
   taskReview: (id: string) => request<TaskReview>(`/tasks/${id}/review`),
   taskFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),

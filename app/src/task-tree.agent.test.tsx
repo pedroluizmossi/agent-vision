@@ -161,3 +161,53 @@ test("o agent lê a árvore e recolhe um ramo", async () => {
   expect(result.ok).toBe(true);
   await waitFor(() => expect(within(tree).queryByText("rode os testes")).toBeNull());
 });
+
+test("aguardando: resposta do turno neutra, entregas recolhidas, rodapé, 3/N e Cancelar tudo com confirmação", async () => {
+  const waiting = { ...root, status: "waiting" as const, summary: "Deleguei.", finished_at: "2026-11-24T00:02:00Z" };
+  const done = { ...sibling, status: "completed" as const };
+  const list = [waiting, { ...child, status: "running" as const }, grandchild, done];
+  vi.spyOn(api, "tasks").mockResolvedValue(list);
+  vi.spyOn(api, "task").mockImplementation(async (id) => list.find((x) => x.id === id)!);
+  vi.spyOn(api, "taskTree").mockResolvedValue(list);
+  const base = { task_id: waiting.id, ts: "2026-11-24T00:00:00Z" };
+  vi.spyOn(api, "events").mockResolvedValue([
+    { ...base, seq: 1, type: "user_message", text: "faça tudo" },
+    { ...base, seq: 2, type: "message", text: "Primeira parte." },
+    { ...base, seq: 3, type: "delivery", items: [{ delivery: "d1", child: done.id, status: "completed", summary: "tudo verde" }] },
+    { ...base, seq: 4, type: "message", text: "Deleguei." },
+  ]);
+  const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
+  renderAt(waiting.id);
+
+  expect(await screen.findByRole("region", { name: "Resposta · turno 1" })).toBeTruthy();
+  const reply = screen.getByRole("region", { name: "Resposta · turno 2" });
+  expect(within(reply).getByText("Deleguei.")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Resultado" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Ver resultado" })).toBeNull();
+  const row = screen.getByRole("button", { name: /O agent-vision entregou o resultado de uma subtarefa/ });
+  expect(row.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(row);
+  expect(await screen.findByText("tudo verde")).toBeTruthy();
+  expect(await screen.findByText("Aguardando 1 · a próxima chega sozinha")).toBeTruthy();
+  expect((await screen.findAllByText("· 1/2")).length).toBeGreaterThan(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar tudo" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(cancel).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar tudo" }));
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(waiting.id));
+});
+
+test("entrega retida mostra o motivo e tenta de novo", async () => {
+  const blocked = { ...root, status: "blocked" as const };
+  vi.spyOn(api, "tasks").mockResolvedValue([blocked]);
+  vi.spyOn(api, "task").mockResolvedValue(blocked);
+  vi.spyOn(api, "taskTree").mockResolvedValue([blocked]);
+  const held = { id: "d1", parent: blocked.id, child: child.id, child_turn: 1, state: "held" as const, reason: "a worktree sumiu", sent_turn: null, created_at: "", updated_at: "" };
+  vi.spyOn(api, "deliveries").mockResolvedValue([held]);
+  const retry = vi.spyOn(api, "retryDeliveries").mockResolvedValue([]);
+  renderAt(blocked.id);
+  expect(await screen.findByText("a worktree sumiu")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+  await waitFor(() => expect(retry).toHaveBeenCalledWith(blocked.id));
+});

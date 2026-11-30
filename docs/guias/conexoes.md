@@ -218,7 +218,7 @@ Uma CLI com MCP aberta na pasta de um projeto pode delegar tarefas ao agent-visi
 que ele executa. Em **Visão do projeto → Delegação pelo terminal**, a **Permissão máxima** vem em **Total**:
 vale em todo projeto cadastrado, até você baixar ou desligar ali. Depois de mudar, reconecte o MCP na CLI. `av mcp status` mostra o que está valendo.
 
-- As ferramentas são as da [orquestração](orquestracao.md), sem `notify` e sem itens planejados: `list_agents`,
+- As ferramentas são as da [orquestração](orquestracao.md), sem itens planejados e sem a entrega automática do resultado (use `wait`): `list_agents`,
   `delegate`, `wait`, `result`, `send`, `cancel`, `merge` e `discard`. Quem executa é o Claude Code, o Codex
   ou o Oh My Pi.
 - `list_agents` traz os presets e, de cada agent, só o modelo padrão e a quantidade; com `agent`, a lista de

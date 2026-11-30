@@ -86,3 +86,16 @@ test("link da tarefa usa o endereço do app com a rota em hash", () => {
   expect(taskLink("abc", { origin: "http://localhost:1420", pathname: "/" })).toBe("http://localhost:1420/#/tasks/abc");
   expect(taskLink("abc", { origin: "tauri://localhost", pathname: "/index.html" })).toBe("tauri://localhost/index.html#/tasks/abc");
 });
+
+test("Sua vez mostra só as principais para revisar, retidas ou com falha, e soma com fixadas e etiqueta", () => {
+  const list = [
+    task("v", "review", { pinned: true, labels: ["ui"] }), task("k", "blocked"), task("f", "failed", { labels: ["ui"] }),
+    task("w", "waiting"), task("c", "completed"), task("filha", "failed", { parent_id: "v" }),
+  ];
+  expect(ids(applyFilter(list, "yours"))).toEqual(["v", "k", "f"]);
+  expect(ids(applyFilter(list, "yours", { label: "ui" }))).toEqual(["v", "f"]);
+  expect(ids(applyFilter(list, "yours", { pinnedOnly: true, label: "ui" }))).toEqual(["v"]);
+  const counts = { ...taskCountsDefaults, review: 1, blocked: 2, failed: 3, completed: 9 };
+  expect(filterCount(counts, "yours", true)).toBe(6);
+  expect(filterCount(counts, "yours")).toBeUndefined();
+});

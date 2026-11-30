@@ -5,7 +5,7 @@
 //!   põe a tarefa no mapa `running`. O chat enfileira as mensagens (`Task.queue`) em vez de retomar a
 //!   mesma sessão ao mesmo tempo, e `cancel` fecha o terminal pelo mesmo canal do runner.
 //! - **O fim fecha como o runner.** Fechar o terminal derruba o token, aplica a declaração do item
-//!   planejado ([`Manager::finish_work`]) e entrega os avisos de subtarefa e a fila da conversa.
+//!   planejado ([`Manager::finish_work`]) e leva as entregas de subtarefas e a fila da conversa.
 //! - **A conversa vem do mesmo arquivo.** A cada passada ([`Manager::sync_terminal_turn`]) o trecho novo
 //!   vira eventos da tarefa, entre dois [`EventKind::Terminal`], para a tela separar o que veio do terminal.
 //! - **O custo vem do arquivo da sessão.** A saída de um PTY é tela, não JSON: o uso do turno é lido do
@@ -118,7 +118,7 @@ impl Manager {
     pub fn begin_terminal_turn(&self, id: Uuid) -> Result<Option<TerminalTurn>> {
         let _claim = self.inner.claims.lock(id);
         let mut task = self.get_task(id)?;
-        if !task.status.is_idle() || self.inner.running.lock().unwrap().contains_key(&id) {
+        if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }
         let Some(session) = task.session_id.clone() else { return Ok(None) };
@@ -299,31 +299,17 @@ impl Manager {
         mark.push(id, Utc::now(), EventKind::Terminal { open: false });
         self.flush_terminal(&mut mark);
         // Só agora a tarefa deixa de contar como rodando: um turno do chat não numera eventos junto.
-        let finish = self.get_task(id).map(|mut task| {
-            let status = task.settled_as(if cancelled { TaskStatus::Cancelled } else { TaskStatus::Completed });
-            task.finished_at = Some(Utc::now());
-            task.exit_code = exit_code;
-            if let Err(error) = self.finish_work(&task, status) {
-                tracing::error!(task = %id, %error, "não foi possível finalizar o item de trabalho do terminal");
-            }
-            task.status = status;
-            if let Err(error) = off_runtime(|| self.inner.store.save_task_state(&mut task)) {
-                tracing::error!(task = %id, "falha ao gravar o fim do turno do terminal: {error:#}");
-            }
-            task
-        });
-        self.inner.running.lock().unwrap().remove(&id);
-        let Ok(task) = finish else { return };
-        let parent = task.parent_id;
-        self.publish(BusMessage::TaskUpdated(task));
-        if self.stopping() || cancelled { return; }
-        off_runtime(|| {
-            if let Some(parent) = parent {
-                self.deliver_notices(parent);
-            }
-            self.deliver_notices(id);
-            self.deliver_queued(id);
-        });
+        let Ok(mut task) = self.get_task(id) else {
+            self.inner.running.lock().unwrap().remove(&id);
+            return;
+        };
+        task.finished_at = Some(Utc::now());
+        task.exit_code = exit_code;
+        let status = if cancelled { TaskStatus::Cancelled } else { TaskStatus::Completed };
+        self.close_turn(&mut task, status, None);
+        if self.stopping() { return; }
+        // Olhar a tarefa no terminal não pede outra revisão automática.
+        off_runtime(|| self.turn_ended(&task, false));
     }
 
     /// O uso que a CLI gravou na sessão no trecho, precificado como no runner.

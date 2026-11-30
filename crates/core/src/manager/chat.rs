@@ -27,6 +27,7 @@ use crate::adapters::Turn;
 use crate::model::{Attachment, Autonomy, BusMessage, QueuedMessage, Task, TaskStatus, WorktreeState};
 
 use super::{Manager, ManagerError, Result};
+use crate::store::deliveries::TurnStart;
 
 /// Maior anexo aceito.
 pub const MAX_ATTACHMENT_BYTES: usize = 10 << 20;
@@ -63,6 +64,15 @@ pub struct MessageOptions {
     pub model: Option<String>,
     /// Novo esforço de raciocínio, do turno em diante (`Some("")` volta ao padrão do modelo).
     pub effort: Option<String>,
+}
+
+/// Quem abre o turno.
+pub(super) enum TurnOrigin {
+    User,
+    /// A tarefa mãe, por `send`: recebe o resultado.
+    Invoked(Uuid),
+    /// O daemon, com o resultado de subtarefas.
+    Deliveries(Vec<crate::model::DeliveryItem>),
 }
 
 impl Manager {
@@ -291,14 +301,14 @@ impl Manager {
     /// Continua a conversa com as opções do turno (anexos, autonomia e modelo).
     pub fn send_message_with(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
-        self.send_locked(id, text, options)
+        self.send_locked(id, text, options, TurnOrigin::User)
     }
 
     /// [`Manager::send_message_with`] já com `claims` seguro.
-    pub(super) fn send_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+    pub(super) fn send_locked(&self, id: Uuid, text: String, options: MessageOptions, origin: TurnOrigin) -> Result<Task> {
         validate_message(&text, &options.attachments)?;
         let mut task = self.get_task(id)?;
-        if !task.status.is_idle() || self.inner.running.lock().unwrap().contains_key(&id) {
+        if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }
         let _work_claim = self.work_for_execution(id)?.map(|work| self.inner.claims.lock(work));
@@ -352,8 +362,17 @@ impl Manager {
             orchestration: None,
             budget_usd: None,
             attachments: options.attachments,
+            deliveries: match &origin {
+                TurnOrigin::Deliveries(items) => items.clone(),
+                _ => Vec::new(),
+            },
         };
-        Ok(self.start(task, program, turn, seq)?)
+        let start = match origin {
+            TurnOrigin::User => TurnStart::default(),
+            TurnOrigin::Invoked(parent) => TurnStart { invoked_by: Some(parent), ..TurnStart::default() },
+            TurnOrigin::Deliveries(items) => TurnStart { deliveries: items.iter().map(|i| i.delivery).collect(), ..TurnStart::default() },
+        };
+        Ok(self.start(task, program, turn, seq, start)?)
     }
 
     /// Mensagem do usuário que espera a vez: com a tarefa parada vai na hora (como
@@ -362,9 +381,9 @@ impl Manager {
         validate_message(&text, &attachments)?;
         let _claim = self.inner.claims.lock(id);
         let task = self.get_task(id)?;
-        let busy = !task.status.is_idle() || self.inner.running.lock().unwrap().contains_key(&id);
+        let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {
-            return self.send_locked(id, text, MessageOptions { attachments, ..Default::default() });
+            return self.send_locked(id, text, MessageOptions { attachments, ..Default::default() }, TurnOrigin::User);
         }
         let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, created_at: Utc::now() };
         let (task, _) = self
@@ -414,10 +433,10 @@ impl Manager {
         let Some(next) = task.queue.first().cloned() else { return };
         // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila.
         let held = !task.status.is_idle() || matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
-        if held || self.inner.running.lock().unwrap().contains_key(&id) {
+        if held || self.engaged(id) {
             return;
         }
-        match self.send_locked(id, next.text.clone(), MessageOptions { attachments: next.attachments.clone(), ..Default::default() }) {
+        match self.send_locked(id, next.text.clone(), MessageOptions { attachments: next.attachments.clone(), ..Default::default() }, TurnOrigin::User) {
             Ok(_) => {
                 match self.inner.store.update_task(id, |task| {
                     let before = task.queue.len();

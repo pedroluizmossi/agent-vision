@@ -68,6 +68,10 @@ canto do cabeçalho.
 - As subtarefas ficam dentro da tarefa mãe, recolhidas: abaixo dela, uma linha **↳ N** com a cor do
   estado do grupo (rodando, senão falhou, senão concluída) abre e fecha a lista. A escolha fica em
   `av.sidebar`.
+- Uma tarefa que **aguarda subtarefas** mostra quantas das diretas já acabaram (`3/10`), a barra e quantas rodam
+  ou estão na fila, contando as tarefas carregadas.
+- O filtro **Sua vez** mostra as tarefas principais para revisar, com entrega retida ou que falharam. Ele só
+  tem número com **Contar subtarefas** desligado e sem **Só fixadas** nem etiqueta, que se somam a ele.
 - Uma subtarefa cuja mãe não está carregada aparece solta, e **Tarefas · N** conta só as tarefas
   principais.
 - Além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas** restringem as tarefas de cada

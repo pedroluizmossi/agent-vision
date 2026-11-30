@@ -243,6 +243,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         0 => {}
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
     }
+    manager.resume_deliveries();
     tracing::info!(
         addr = %config.addr,
         db = %config.db_path.display(),
@@ -1314,6 +1315,27 @@ JSON
         assert_eq!(call(&app, Method::DELETE, &missing, None).await.0, StatusCode::NOT_FOUND);
         let page = format!("/api/tasks?before={}", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &page, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn entregas_da_tarefa_listam_e_tentam_de_novo() {
+        let store = av_core::Store::in_memory().unwrap();
+        let task: av_core::Task = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": "/tmp", "status": "blocked",
+            "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        store.save_task(&task).unwrap();
+        let app = router(Manager::new(store).unwrap(), &Config::for_tests());
+        let uri = format!("/api/tasks/{}/deliveries", task.id);
+        assert_eq!(call(&app, Method::GET, &uri, None).await, (StatusCode::OK, json!([])));
+        // Nada em aberto: tentar de novo só acerta o estado.
+        assert_eq!(call(&app, Method::POST, &format!("{uri}/retry"), None).await, (StatusCode::OK, json!([])));
+        let (_, after) = call(&app, Method::GET, &format!("/api/tasks/{}", task.id), None).await;
+        assert_eq!(after["status"], "completed");
+        let missing = format!("/api/tasks/{}/deliveries/retry", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &missing, None).await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

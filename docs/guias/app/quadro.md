@@ -20,6 +20,8 @@ diff.
 
 As mesmas ações, e a revisão do diff, estão no menu `…` de cada cartão.
 
+**Aguardando subtarefas** e **Entrega retida** só aparecem quando há cartões nelas.
+
 ## Cartões
 
 Os cartões mostram:

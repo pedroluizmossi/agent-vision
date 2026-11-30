@@ -960,6 +960,10 @@ pub enum EventKind {
         #[ts(optional, as = "Option<Vec<Attachment>>")]
         attachments: Vec<Attachment>,
     },
+    /// O turno foi aberto pelo daemon para entregar o resultado de subtarefas (ADR 0022).
+    Delivery {
+        items: Vec<DeliveryItem>,
+    },
     /// A conversa passou para o terminal (`open`) ou voltou ao app: o que fica entre os dois veio de lá
     /// (ADR 0019).
     Terminal {
@@ -1175,6 +1179,54 @@ impl ProjectDefaults {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// Uma entrega dentro do turno que a levou ao pai.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct DeliveryItem {
+    pub delivery: Uuid,
+    pub child: Uuid,
+    /// `None`: a subtarefa foi apagada.
+    pub status: Option<TaskStatus>,
+    pub summary: Option<String>,
+}
+
+/// Onde está a entrega do resultado de uma subtarefa a quem a invocou.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryState {
+    /// A subtarefa não assentou.
+    Pending,
+    /// Assentou e espera um turno do pai.
+    Ready,
+    /// O turno que a leva foi aberto, mas a CLI ainda não confirmou.
+    Sending,
+    Delivered,
+    /// O pai a leu por `wait` ou `result`.
+    Read,
+    /// Não deu para abrir o turno; o motivo está em `reason`.
+    Held,
+    /// Não será entregue (o pai foi cancelado, ou a subtarefa recebeu outra instrução dele).
+    Dropped,
+}
+
+/// O resultado de uma invocação de subtarefa (`delegate` ou `send`), a caminho de quem a invocou.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct Delivery {
+    pub id: Uuid,
+    pub parent: Uuid,
+    pub child: Uuid,
+    /// O turno da subtarefa que a invocação abriu.
+    pub child_turn: u32,
+    pub state: DeliveryState,
+    pub reason: Option<String>,
+    /// O turno do pai que a levou.
+    pub sent_turn: Option<u32>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, ts_rs::TS)]

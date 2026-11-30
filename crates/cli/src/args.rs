@@ -153,7 +153,7 @@ pub fn keep_event(ev: &av_core::TaskEvent, since: Option<chrono::DateTime<chrono
         return true;
     }
     let kind = match &ev.kind {
-        K::UserMessage { .. } => EventFilter::User,
+        K::UserMessage { .. } | K::Delivery { .. } => EventFilter::User,
         K::Message { .. } => EventFilter::Message,
         K::Thinking { .. } => EventFilter::Thinking,
         K::ToolCall { .. } | K::ToolResult { .. } => EventFilter::Tool,

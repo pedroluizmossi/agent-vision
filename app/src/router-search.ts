@@ -1,7 +1,7 @@
 import type { AgentKind, TaskStatus } from "@/api";
 import { TABLE_AGENTS, TABLE_PERIODS, TABLE_STATUSES, type TableFilters, type TablePeriod } from "@/lib/task-table";
 
-export const FILTERS = ["active", "all", "failed"] as const;
+export const FILTERS = ["active", "yours", "all", "failed"] as const;
 export type Filter = (typeof FILTERS)[number];
 
 export interface RootSearch {

@@ -15,6 +15,7 @@ use crate::connections::{Connection as McpConnection, ToolCallRecord, Connection
 use crate::estimate::EstimateSample;
 use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, ServiceConfig, TaskTemplate, ToolUsage};
 
+pub(crate) mod deliveries;
 mod usage;
 pub(crate) mod work;
 
@@ -339,6 +340,29 @@ fn migrate_review(conn: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn insert_event(conn: &Connection, event: &TaskEvent) -> anyhow::Result<()> {
+    conn.prepare_cached("INSERT OR REPLACE INTO events (task_id, seq, data) VALUES (?1, ?2, ?3)")?
+        .execute(params![event.task_id.to_string(), event.seq as i64, serde_json::to_string(event)?])?;
+    Ok(())
+}
+
+/// Põe em `task` o que está gravado dos campos do usuário.
+fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Result<()> {
+    let stored: Option<String> = conn
+        .query_row("SELECT data FROM tasks WHERE id = ?1", [task.id.to_string()], |r| r.get(0))
+        .optional()?;
+    if let Some(user) = stored.and_then(|data| serde_json::from_str::<UserFields>(&data).ok()) {
+        task.pinned = user.pinned;
+        task.notes = user.notes;
+        task.labels = user.labels;
+        task.spec.chat = user.chat;
+        task.meta = user.meta;
+        task.title = user.title;
+        task.queue = user.queue;
+    }
+    Ok(())
+}
+
 /// O único lugar que grava uma tarefa. Sempre dentro de uma transação de quem chama: lê o estado
 /// anterior e, se a tarefa nasceu ou mudou de estado, grava a linha do feed `task_changes` junto,
 /// então o feed nunca perde nem inventa uma mudança.
@@ -368,6 +392,7 @@ fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> {
         }
         Some(_) => {}
     }
+    deliveries::task_saved(conn, task)?;
     usage::task_saved(conn, task)?;
     Ok(())
 }
@@ -527,11 +552,6 @@ impl Store {
                  data    TEXT NOT NULL,
                  PRIMARY KEY (task_id, seq)
              );
-             CREATE TABLE IF NOT EXISTS task_notices (
-                 child  TEXT PRIMARY KEY,
-                 parent TEXT NOT NULL
-             );
-             CREATE INDEX IF NOT EXISTS task_notices_parent ON task_notices(parent);
              CREATE TABLE IF NOT EXISTS projects (
                  id   TEXT PRIMARY KEY,
                  path TEXT NOT NULL UNIQUE,
@@ -618,6 +638,7 @@ impl Store {
              );
              CREATE INDEX IF NOT EXISTS session_usage_hour ON session_usage(hour);",
         )?;
+        deliveries::init(&conn)?;
         usage::init(&conn)?;
         // Ferramentas por nome nas sessões. Num banco que já tinha o índice sem elas, apaga o índice
         // para o indexador reler as sessões (só leitura nas pastas das CLIs; nada se perde).
@@ -794,18 +815,7 @@ impl Store {
     fn save_task_usage_state(&self, task: &mut Task, first_part: usize, usage: &[TurnUsage], new_session: bool) -> anyhow::Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let stored: Option<String> = tx
-            .query_row("SELECT data FROM tasks WHERE id = ?1", [task.id.to_string()], |r| r.get(0))
-            .optional()?;
-        if let Some(user) = stored.and_then(|data| serde_json::from_str::<UserFields>(&data).ok()) {
-            task.pinned = user.pinned;
-            task.notes = user.notes;
-            task.labels = user.labels;
-            task.spec.chat = user.chat;
-            task.meta = user.meta;
-            task.title = user.title;
-            task.queue = user.queue;
-        }
+        keep_user_fields(&tx, task)?;
         upsert_task(&tx, task)?;
         if new_session {
             usage::claim_session(&tx, task, true)?;
@@ -815,49 +825,6 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
-    }
-
-    /// O pai pediu para ser avisado quando a subtarefa `child` terminar.
-    pub fn add_notice(&self, parent: Uuid, child: Uuid) -> anyhow::Result<()> {
-        self.conn().execute(
-            "INSERT INTO task_notices (child, parent) VALUES (?1, ?2)
-             ON CONFLICT(child) DO UPDATE SET parent = excluded.parent",
-            params![child.to_string(), parent.to_string()],
-        )?;
-        Ok(())
-    }
-
-    /// O pai já viu o fim destas subtarefas (por `wait` ou `result`): o aviso não é mais preciso.
-    pub fn drop_notices(&self, children: &[Uuid]) -> anyhow::Result<()> {
-        let conn = self.conn();
-        for child in children {
-            conn.execute("DELETE FROM task_notices WHERE child = ?1", [child.to_string()])?;
-        }
-        Ok(())
-    }
-
-    /// Se todas as subtarefas de que `parent` pediu aviso já terminaram, tira os pedidos e devolve
-    /// as subtarefas, na ordem em que foram criadas; com alguma ainda viva (ou sem pedido), devolve
-    /// vazio e nada muda. Ler e apagar acontecem na mesma transação: dois fins de subtarefa ao mesmo
-    /// tempo não entregam o mesmo aviso duas vezes.
-    pub fn take_ready_notices(&self, parent: Uuid) -> anyhow::Result<Vec<Task>> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        let tasks: Vec<Task> = {
-            // Pedido de uma subtarefa que já foi apagada não segura os outros (o `JOIN` a deixa de fora).
-            let mut stmt = tx.prepare(
-                "SELECT t.data FROM task_notices n JOIN tasks t ON t.id = n.child
-                 WHERE n.parent = ?1 ORDER BY t.created_at, t.id",
-            )?;
-            let rows = stmt.query_map([parent.to_string()], |r| r.get::<_, String>(0))?;
-            rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<anyhow::Result<_>>()?
-        };
-        if tasks.is_empty() || tasks.iter().any(|t| !t.status.is_settled()) {
-            return Ok(Vec::new());
-        }
-        tx.execute("DELETE FROM task_notices WHERE parent = ?1", [parent.to_string()])?;
-        tx.commit()?;
-        Ok(tasks)
     }
 
     /// Lê a tarefa, aplica `change` e grava, tudo na mesma transação: o resto da tarefa (estado,
@@ -1342,7 +1309,7 @@ impl Store {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM events WHERE task_id = ?1", [id.to_string()])?;
-        tx.execute("DELETE FROM task_notices WHERE child = ?1 OR parent = ?1", [id.to_string()])?;
+        deliveries::task_deleted(&tx, id)?;
         let previous: Option<String> = tx
             .query_row("DELETE FROM tasks WHERE id = ?1 RETURNING status", [id.to_string()], |r| r.get(0))
             .optional()?;
@@ -1907,11 +1874,8 @@ impl Store {
         }
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        {
-            let mut stmt = tx.prepare_cached("INSERT OR REPLACE INTO events (task_id, seq, data) VALUES (?1, ?2, ?3)")?;
-            for event in events {
-                stmt.execute(params![event.task_id.to_string(), event.seq as i64, serde_json::to_string(event)?])?;
-            }
+        for event in events {
+            insert_event(&tx, event)?;
         }
         tx.commit()?;
         Ok(())
@@ -2740,38 +2704,6 @@ mod tests {
         }
         let mode: i64 = store.conn().query_row("PRAGMA auto_vacuum", [], |r| r.get(0)).unwrap();
         assert_eq!(mode, 2);
-    }
-
-    #[test]
-    fn avisos_so_saem_quando_todas_as_subtarefas_pedidas_terminaram() {
-        let store = Store::in_memory().unwrap();
-        let parent = Uuid::new_v4();
-        let child = |status: &str, created: &str| {
-            let t = task(created, "codex", None, status, 0.0);
-            store.save_task(&t).unwrap();
-            store.add_notice(parent, t.id).unwrap();
-            t
-        };
-        assert!(store.take_ready_notices(parent).unwrap().is_empty());
-        let done = child("completed", "2026-11-24T10:00:00Z");
-        let mut slow = child("running", "2026-11-24T11:00:00Z");
-        // Uma ainda roda: nada sai e os pedidos ficam.
-        assert!(store.take_ready_notices(parent).unwrap().is_empty());
-        slow.status = TaskStatus::Failed;
-        store.save_task(&slow).unwrap();
-        let ready: Vec<Uuid> = store.take_ready_notices(parent).unwrap().iter().map(|t| t.id).collect();
-        assert_eq!(ready, vec![done.id, slow.id]);
-        // Entregue uma vez só.
-        assert!(store.take_ready_notices(parent).unwrap().is_empty());
-
-        // O pai viu o fim por `wait`, ou a subtarefa foi apagada: o pedido some.
-        let seen = child("completed", "2026-11-24T12:00:00Z");
-        let gone = child("completed", "2026-11-24T13:00:00Z");
-        let kept = child("completed", "2026-11-24T14:00:00Z");
-        store.drop_notices(&[seen.id]).unwrap();
-        store.delete_task(gone.id).unwrap();
-        let ready: Vec<Uuid> = store.take_ready_notices(parent).unwrap().iter().map(|t| t.id).collect();
-        assert_eq!(ready, vec![kept.id]);
     }
 
     #[test]

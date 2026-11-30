@@ -221,7 +221,7 @@ function FileCard({ file, defaultOpen, commenting }: { file: FileDiff; defaultOp
   );
 }
 
-function Confirm({
+export function Confirm({
   trigger,
   triggerClassName,
   disabled,

@@ -98,6 +98,7 @@ export const keys = {
   labels: ["labels"] as const,
   /** Árvore de delegação, pela tarefa raiz. */
   tree: (root: string) => ["tree", root] as const,
+  deliveries: (id: string) => ["deliveries", id] as const,
   limits: ["limits"] as const,
   /** Subtarefas recentes, para o quadro saber quais cartões têm subtarefas sem carregá-las nas colunas. */
   boardSubtasks: ["board-subtasks"] as const,
@@ -484,6 +485,7 @@ function upsertTask(qc: QueryClient, task: Task) {
     return { ...old, pages };
   });
   qc.setQueryData(keys.task(task.id), task);
+  void qc.invalidateQueries({ queryKey: keys.deliveries(task.id) });
   // Subtarefa nova ou que mudou: quem mostra a árvore relê.
   if (task.root_id) {
     void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
@@ -988,6 +990,19 @@ export function useUnqueueMessage() {
   return useMutation({
     mutationFn: ({ id, item }: { id: string; item: string }) => api.unqueueMessage(id, item),
     onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+/** Entregas de subtarefas da tarefa; releem a cada mudança dela. Só quem mostra o motivo da retenção pede. */
+export function useDeliveries(id: string, enabled: boolean) {
+  return useQuery({ queryKey: keys.deliveries(id), queryFn: () => api.deliveries(id), enabled, retry: false });
+}
+
+export function useRetryDeliveries() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.retryDeliveries(id),
+    onSuccess: (list, id) => qc.setQueryData(keys.deliveries(id), list),
   });
 }
 

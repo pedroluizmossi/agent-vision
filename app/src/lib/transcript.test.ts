@@ -164,3 +164,20 @@ describe("userHistory", () => {
     expect(userHistory(messages)).toEqual(["a", "b"]);
   });
 });
+
+describe("entrega de subtarefas", () => {
+  test("abre uma resposta nova e não vira mensagem do usuário", () => {
+    seq = 0;
+    const messages = eventsToMessages(task, [
+      ev({ type: "user_message", text: "delegue" }),
+      ev({ type: "message", text: "delegado" }),
+      ev({ type: "delivery", items: [{ delivery: "d1", child: "c1", status: "review", summary: "feito" }, { delivery: "d2", child: "c2", status: null, summary: null }] }),
+      ev({ type: "message", text: "recebi" }),
+    ]);
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(metadataOf(messages[2])?.deliveries).toHaveLength(2);
+    expect(messages.map((m) => metadataOf(m)?.turn?.number)).toEqual([undefined, 1, 2]);
+    expect(messageText(messages[2])).toBe("recebi");
+    expect(userHistory(messages)).toEqual(["delegue"]);
+  });
+});

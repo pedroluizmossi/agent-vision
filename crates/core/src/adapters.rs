@@ -66,6 +66,8 @@ pub struct Turn {
     /// resto, e tudo no Claude Code e no Oh My Pi, vai pelo caminho no fim do prompt (lido pela ferramenta
     /// de leitura da CLI), com a pasta liberada no Claude.
     pub attachments: Vec<Attachment>,
+    /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
+    pub deliveries: Vec<crate::model::DeliveryItem>,
 }
 
 impl Turn {
@@ -76,6 +78,7 @@ impl Turn {
             orchestration: None,
             budget_usd: None,
             attachments: Vec::new(),
+            deliveries: Vec::new(),
         }
     }
 
@@ -1004,6 +1007,7 @@ mod tests {
             orchestration: None,
             budget_usd: None,
             attachments: vec![],
+            deliveries: Vec::new(),
         };
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
         assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
@@ -1248,6 +1252,7 @@ mod token_tests {
                 Attachment { name: "a.png".into(), path: "/dados/attachments/t/a.png".into(), mime: "image/png".into() },
                 Attachment { name: "b.jpg".into(), path: "/dados/attachments/t/b.jpg".into(), mime: "image/jpeg".into() },
             ],
+            deliveries: Vec::new(),
         };
         // Claude Code: a pasta liberada uma vez só e os caminhos no fim do prompt.
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
